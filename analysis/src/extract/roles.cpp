@@ -94,6 +94,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test;
         } else if (name == "test.suite") {
             r.kind = RoleKind::test_suite;
+        } else if (name == "test.named") {
+            r.kind = RoleKind::test_named;
         } else if (name == "scope.file") {
             r.kind = RoleKind::file_scope;
         } else if (name == "scope.global") {

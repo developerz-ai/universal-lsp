@@ -232,6 +232,26 @@
   method: (identifier) @_m (#any-of? @_m "it" "specify" "test" "should")
   arguments: (argument_list . (string) @name)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
+; And a method of a program that is only called so (`def test_file?(name)`), or one of a module of
+; tests that others include: in a module, on a class, in a class that neither its name nor its
+; superclass's calls one of tests, and one that has to be given something.
+(module body: (body_statement
+  (method name: (identifier) @name) @test.named (#match? @name "^test_")))
+(singleton_class body: (body_statement
+  (method name: (identifier) @name) @test.named (#match? @name "^test_")))
+(class
+  name: (_) @_c (#not-match? @_c "Test|Spec|Case")
+  !superclass
+  body: (body_statement
+    (method name: (identifier) @name) @test.named (#match? @name "^test_")))
+(class
+  name: (_) @_c (#not-match? @_c "Test|Spec|Case")
+  superclass: (superclass (_) @_s (#not-match? @_s "Test|Spec|Case"))
+  body: (body_statement
+    (method name: (identifier) @name) @test.named (#match? @name "^test_")))
+(method
+  name: (identifier) @name (#match? @name "^test_")
+  parameters: (method_parameters . (identifier))) @test.named
 
 ; Environment variables: ENV["X"], ENV.fetch("X").
 (element_reference

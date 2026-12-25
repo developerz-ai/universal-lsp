@@ -286,9 +286,11 @@ or `all` is true and `total` 0.
 | `tests_not_indexed[]` | string            | a path                                                                                                |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
 | `documents[]`         | string            | a path                                                                                                |
-| `doubts`              | array             | what the change reaches, and no code here shows all that leads to                                     |
+| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |
 | `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
 | `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |
+| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route     |
+| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it    |
 | `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path    |
 | `no_test_rule[]`      | string            | a language's id                                                                                       |
 | `index`               | [index](#index)   | the index the answer is from                                                                          |

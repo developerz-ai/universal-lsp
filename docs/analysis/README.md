@@ -469,7 +469,11 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   holds `Shop`). **Assumption:** an ancestor outside the workspace (a gem's `Minitest::Test`,
   `ActiveRecord::Base`) holds no constant the reference means, so the top level answers past it
   (`RubyConstants.AnAncestorOutsideTheWorkspaceIsAssumedToHoldNoConstant`). A base the workspace
-  has two classes of its name for may hold it: no certain answer, and so does a guarded base
+  has two classes of its name for (`Minitest::Test`, opened in a gem and in a test helper) may hold
+  it where one of them does, or anything they are built on: no certain answer then. Where none
+  does, it does not matter which one the base is, and the top level answers. More than 256 such
+  classes, or a base that may be an assigned constant (`Test = Other::Base`), are not weighed: no
+  certain answer. No certain answer has a guarded base either
   (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,

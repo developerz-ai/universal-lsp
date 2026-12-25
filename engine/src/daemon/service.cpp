@@ -2,6 +2,7 @@
 
 #include "daemon/spawn.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/core/units.hpp"
 #include "engine/daemon/protocol.hpp"
@@ -101,7 +102,11 @@ void write_file(const fs::path& file, const std::string& contents) {
                                 "check that the directory is writable");
         }
     }
-    fs::rename(temp, file);
+    if (const auto refused = core::move_file(temp, file)) {
+        throw core::IoError("ulsp service",
+                            "cannot replace '" + file.string() + "': " + refused.message(),
+                            "check that the directory is writable");
+    }
 }
 
 /// Whether a connection starts the daemon. nullopt under launchd: only launchd knows what

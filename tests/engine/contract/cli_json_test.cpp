@@ -184,6 +184,13 @@ void CliJson::check_commands() {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("check-docs", {"check-docs"}, Exit::verdict_false);
     answers("affected", {"affected", "docs/drift.md"}); // `documents`
+    // `doubts[].guessed`: the program may ask any of the two whether it is open.
+    spit(repo() / "gates/gate.py", "class Gate:\n    def is_open(self):\n        return 1\n");
+    spit(repo() / "gates/door.py", "class Door:\n    def is_open(self):\n        return 1\n");
+    spit(repo() / "gates/run.py", "import sys\n\nif __name__ == \"__main__\":\n"
+                                  "    sys.argv[0].is_open()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("affected", {"affected", "gates/gate.py"});
     answers("check-layers", {"check-layers"}, Exit::verdict_false);
 }
 

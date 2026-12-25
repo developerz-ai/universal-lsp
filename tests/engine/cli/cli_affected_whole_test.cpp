@@ -158,6 +158,15 @@ TEST_F(CliAffectedWhole, AFileOfShouldaTestsIsATestFile) {
     expect_whole(run({"affected", "test/till_test.rb"}), "test/till_test.rb\n");
 }
 
+// In the program a `test_it` is no test, but this file's path says that a runner starts it: it is
+// no fixture that any other may be given.
+TEST_F(CliAffectedWhole, AMethodCalledLikeATestIsOneBesideTheTests) {
+    const std::string test_it = "\n  def test_it\n    assert 1\n  end\nend\n";
+    const Files files{{"test/probe.rb", "class Probe" + test_it},
+                      {"test/other_test.rb", "class OtherTest < Minitest::Test" + test_it}};
+    expect_whole(affected(files, "test/probe.rb"), "test/probe.rb\n");
+}
+
 TEST_F(CliAffectedWhole, AFunctionOfATestFileLeadsToTheTestsThatWriteItsName) {
     const Files files{{"tests/test_make.py", "def make():\n    return 1\n\n\n"
                                              "def test_make():\n    assert make()\n"},
@@ -231,6 +240,27 @@ TEST_F(CliAffectedWhole, ARouteBoundsNothing) {
     const auto doubts = json.root().require("data").require("doubts").elements();
     ASSERT_EQ(doubts.size(), 1U);
     EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
+    EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
+}
+
+// Once every test file is the answer, another reason changes nothing: `--json` read each name of a
+// repository for hundreds of them, ten seconds where the plain list took a tenth of one.
+TEST_F(CliAffectedWhole, TheReasonsOfTheJsonAreThoseThePlainListStopsAt) {
+    Files files = python("pkg/web.py", "from flask import Flask\n\n"
+                                       "app = Flask(__name__)\n\n\n"
+                                       "@app.route(\"/size\")\ndef size():\n"
+                                       "    return leaf()\n");
+    // Its name alone, in a string, leads from `spare` to a second start.
+    files.emplace_back("pkg/spare.py",
+                       "from pkg.leaf import leaf\n\n\ndef spare():\n    return leaf()\n");
+    files.emplace_back("pkg/late.py", "def main(kit):\n    return kit.run(\"spare\")\n\n\n"
+                                      "if __name__ == \"__main__\":\n    main(None)\n");
+    const auto r = affected(files, "pkg/leaf.py");
+    expect_every(r, "tests/test_other.py\n", "the change reaches route GET /size (pkg/web.py:");
+    EXPECT_EQ(r.err.find("more reason"), std::string::npos) << r.err;
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    const auto doubts = json.root().require("data").require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
     EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
 }
 

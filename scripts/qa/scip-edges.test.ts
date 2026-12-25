@@ -58,6 +58,7 @@ const edge = (from: number, to: number, kind = 'calls', certain = true): GraphEd
   to,
   kind,
   provenance: certain ? 'resolved' : 'heuristic',
+  candidates: 0,
   certain,
 });
 const graph = (edges: GraphEdge[]) => ({ nodes: new Map(nodes.map((n) => [n.id, n])), edges });
@@ -230,6 +231,16 @@ describe('scoreEdges', () => {
     expect(scores.candidate).toEqual({ judged: 1, right: 1, precision: 1 });
     expect(scores.certain.raw.judged).toBe(0);
     expect(scores.certain.unjudged).toBe(1);
+  });
+
+  it('scores a guess at the only definition of a name apart from one at several', () => {
+    const guess = (from: number, to: number, candidates: number): GraphEdge => ({
+      ...edge(from, to, 'calls_candidate', false),
+      candidates,
+    });
+    const { scores } = score([guess(3, 1, 1), guess(2, 1, 1), guess(3, 1, 2), guess(2, 1, 2)]);
+    expect(scores.candidate).toEqual({ judged: 4, right: 2, precision: 0.5 });
+    expect(scores.alone).toEqual({ judged: 2, right: 1, precision: 0.5 });
   });
 
   it('accepts module_function for the module that declares it, not a method of the same name', () => {

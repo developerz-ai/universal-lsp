@@ -1,5 +1,6 @@
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/owned_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
@@ -225,7 +226,9 @@ void PrivateDir::replace(const fs::path& staged_name, const fs::path& dest_name)
     }
     copy_file_access(path_ / staged_name, dest); // a 0600 file never becomes 0644
 #if defined(_WIN32)
-    ec = rename_in_parent(directory_.get(), staged_name, parent_.get(), requested, true);
+    ec = when_free([&] {
+        return rename_in_parent(directory_.get(), staged_name, parent_.get(), requested, true);
+    });
 #else
     struct stat staged {};
 
@@ -251,9 +254,11 @@ void PrivateDir::replace(const fs::path& staged_name, const fs::path& dest_name)
 
 void publish_new(const fs::path& staged, const fs::path& dest) {
 #if defined(_WIN32)
-    if (::MoveFileExW(staged.c_str(), dest.c_str(), 0) == 0) {
-        check_publication(dest, last_error());
-    }
+    check_publication(dest, when_free([&] {
+                          return ::MoveFileExW(staged.c_str(), dest.c_str(), 0) == 0
+                                     ? last_error()
+                                     : std::error_code();
+                      }));
 #else
     check_publication(dest, rename_in_parent(AT_FDCWD, staged, AT_FDCWD, dest));
 #endif

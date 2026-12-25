@@ -30,6 +30,7 @@ const reads = (from: number, to: number) => ({
   to,
   kind: 'reads',
   provenance: 'resolved',
+  candidates: 0,
   certain: true,
 });
 

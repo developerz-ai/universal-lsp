@@ -43,6 +43,15 @@ L169 class ::Rooted::Inner
 L170 module ::Rooted::Deep::Kit
 L171 class ::Rooted::One::Two::Three::Four
 L172 class ::Alone
+L176 class AreaTest
+L177 def test_sides
+L180 def test_with
+L184 class Probe
+L185 def test_sides?
+L187 class << self
+L188 def test_order
+L192 module Checks
+L193 def test_shared
 
 ## facts
 language ruby
@@ -107,6 +116,14 @@ def module Outer @168:1-173:4 name@168:8-168:13 sig="module Outer"
   def module Rooted::Deep::Kit @170:3-170:34 name@170:26-170:29 sig="module ::Rooted::Deep::Kit; end"
   def class Rooted::One::Two::Three::Four @171:3-171:45 name@171:36-171:40 sig="class ::Rooted::One::Two::Three::Four; end"
   def class Alone @172:3-172:21 name@172:11-172:16 sig="class ::Alone; end"
+def class AreaTest @176:1-182:4 name@176:7-176:15 sig="class AreaTest < Minitest::Test" doc="# A test by its name and its class, and what only its name c..."
+  def method AreaTest::test_sides @177:3-178:6 name@177:7-177:17 sig="def test_sides"
+  def method AreaTest::test_with @180:3-181:6 name@180:7-180:16 sig="def test_with(sides)"
+def class Probe @184:1-190:4 name@184:7-184:12 sig="class Probe"
+  def method Probe::test_sides? @185:3-185:25 name@185:7-185:18 sig="def test_sides? ="
+  def method Probe::test_order @188:5-188:29 name@188:9-188:19 mods=static sig="def test_order ="
+def module Checks @192:1-195:4 name@192:8-192:14 sig="module Checks"
+  def method Checks::test_shared @193:3-194:6 name@193:7-193:18 sig="def test_shared"
 ref call require @4:1-4:8
 ref call require_relative @5:1-5:17
 ref call require_relative @6:1-6:17
@@ -208,12 +225,19 @@ ref constant Rooted @171:11-171:17 in=Rooted::One::Two::Three::Four recv=class
 ref constant One @171:19-171:22 in=Rooted::One::Two::Three::Four recv=?
 ref constant Two @171:24-171:27 in=Rooted::One::Two::Three::Four recv=?
 ref constant Three @171:29-171:34 in=Rooted::One::Two::Three::Four recv=?
+ref constant Minitest @176:18-176:26 in=AreaTest
+ref inherit Test @176:28-176:32 in=AreaTest recv=Minitest
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point
 import "json" @4:1-4:15
 import "store/repo" @5:1-5:30
 import "./kinds" @6:1-6:27
 import "tasks/shop.rake" @7:1-7:23
+test test "test_sides" @177:3-178:6 def=AreaTest::test_sides
+test named "test_with" @180:3-181:6 def=AreaTest::test_with
+test named "test_sides?" @185:3-185:25 def=Probe::test_sides?
+test named "test_order" @188:5-188:29 def=Probe::test_order
+test named "test_shared" @193:3-194:6 def=Checks::test_shared
 
 ## edges
 constructs.rb -references[name_unique]-> constructs.rb:Shop::Area::ClassMethods

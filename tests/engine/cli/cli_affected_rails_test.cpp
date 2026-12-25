@@ -1,0 +1,117 @@
+// `ulsp affected` in a Rails application. Rails loads `app/` by the names of its constants, so a
+// model is bounded by who writes its name; what a request or the boot runs is not, and the line on
+// stderr says which of them it was.
+#include "cli_fixture.hpp"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+class CliAffectedRails : public CliFixture {
+protected:
+    void SetUp() override {
+        CliFixture::SetUp();
+        fs::remove_all(repo());
+        const std::vector<std::pair<std::string, std::string>> files{
+            {"Gemfile", "gem \"rails\"\n"},
+            {"Rakefile", "require_relative \"config/application\"\n"
+                         "Rails.application.load_tasks\n"},
+            {"config/application.rb", "require \"rails/all\"\n\nmodule Shop\n"
+                                      "  class Application < Rails::Application\n"
+                                      "    config.load_defaults 7.1\n  end\nend\n"},
+            {"config/environment.rb",
+             "require_relative \"application\"\nRails.application.initialize!\n"},
+            {"config/routes.rb", "Rails.application.routes.draw do\n"
+                                 "  resources :orders, only: [:index]\nend\n"},
+            {"config/initializers/money.rb", "Money.default_currency = \"EUR\"\n"},
+            {"app/controllers/orders_controller.rb",
+             "class OrdersController < ApplicationController\n  def index\n"
+             "    @orders = Order.unpaid\n  end\nend\n"},
+            {"app/models/application_record.rb", "class ApplicationRecord < ActiveRecord::Base\n"
+                                                 "  self.abstract_class = true\nend\n"},
+            {"app/models/order.rb", "class Order < ApplicationRecord\n"
+                                    "  validates :number, presence: true\n\n"
+                                    "  def self.unpaid\n    where(paid: false)\n  end\nend\n"},
+            {"app/models/invoice.rb", "class Invoice < ApplicationRecord\n"
+                                      "  belongs_to :customer\n\n"
+                                      "  def due_total\n    total - paid\n  end\nend\n"},
+            {"app/models/customer.rb", "class Customer < ApplicationRecord\n"
+                                       "  has_many :invoices\n\n"
+                                       "  def owed\n    invoices.sum(&:due_total)\n  end\nend\n"},
+            {"app/services/billing.rb", "class Billing\n  def self.run(id)\n"
+                                        "    Invoice.find(id).due_total\n  end\nend\n"},
+            {"test/test_helper.rb", "require_relative \"../config/environment\"\n"
+                                    "require \"rails/test_help\"\n"},
+            {"test/models/invoice_test.rb", unit("Invoice", "Invoice.new(total: 6).due_total")},
+            {"test/models/customer_test.rb", unit("Customer", "Customer.new.owed")},
+            {"test/models/order_test.rb", unit("Order", "Order.unpaid")},
+            {"test/services/billing_test.rb", unit("Billing", "Billing.run(1)")},
+            {"test/integration/orders_test.rb",
+             "require \"test_helper\"\n\nclass OrdersTest < ActionDispatch::IntegrationTest\n"
+             "  test \"lists\" do\n    get \"/orders\"\n  end\nend\n"},
+        };
+        for (const auto& [path, text] : files) {
+            spit(repo() / path, text);
+        }
+        ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    }
+
+    static std::string unit(const std::string& name, const std::string& call) {
+        return "require \"test_helper\"\n\nclass " + name +
+               "Test < ActiveSupport::TestCase\n  test \"it\" do\n    assert " + call +
+               "\n  end\nend\n";
+    }
+};
+
+// Its own test, that of who writes its name, and that of who has one through an association.
+TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
+    const auto r = run({"affected", "app/models/invoice.rb"});
+    EXPECT_EQ(r.out, "test/models/customer_test.rb\ntest/models/invoice_test.rb\n"
+                     "test/services/billing_test.rb\n");
+    EXPECT_EQ(r.err, "");
+    EXPECT_EQ(r.exit, Exit::ok);
+    EXPECT_EQ(run({"affected", "app/services/billing.rb"}).out, "test/services/billing_test.rb\n");
+}
+
+TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
+    const std::string every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
+                              "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
+                              "test/services/billing_test.rb\ntest/test_helper.rb\n";
+    const std::string starts = ", which a request, a process or a framework may start";
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {"app/models/order.rb",
+         "the change reaches route GET /orders (config/routes.rb:2)" + starts},
+        {"app/controllers/orders_controller.rb",
+         "the change reaches route GET /orders (config/routes.rb:2)" + starts},
+        {"config/routes.rb", "the change reaches route GET /orders (config/routes.rb:2)" + starts},
+        {"config/initializers/money.rb",
+         "nothing indexed uses the changed file (config/initializers/money.rb)"},
+    };
+    for (const auto& [changed, reason] : cases) {
+        const auto r = run({"affected", changed});
+        EXPECT_EQ(r.out, every) << changed;
+        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: " + reason))
+            << changed << ": " << r.err;
+        EXPECT_EQ(r.exit, Exit::ok) << changed;
+    }
+}
+
+// With a second class of that name nobody can say which of them the route is for.
+TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {
+    spit(repo() / "shop/app/controllers/orders_controller.rb",
+         "class OrdersController < ApplicationController\n  def index\n    head :ok\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"affected", "app/controllers/orders_controller.rb"});
+    EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: the change may reach route "
+                                  "GET /orders (config/routes.rb:2) by a guessed use of "
+                                  "`OrdersController::index`"))
+        << r.err;
+}
+
+} // namespace
+} // namespace ulsp::test

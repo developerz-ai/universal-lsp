@@ -232,6 +232,8 @@ export interface EdgeScores {
   };
   /** Candidate edges, raw: guesses, held to no target. */
   candidate: EdgeScore;
+  /** Of those, the ones to the only definition here that has the name. */
+  alone: EdgeScore;
 }
 
 export interface WrongEdge {
@@ -334,7 +336,7 @@ export function scoreEdges(
   const cxx = new CxxRules(graph.nodes.values(), scip);
   let [judged, right, unseen, macroBody, macroConfirmed] = [0, 0, 0, 0, 0];
   let clang = false;
-  let [silent, unjudged, guesses, guessed] = [0, 0, 0, 0];
+  let [silent, unjudged, guesses, guessed, alone, aloneRight] = [0, 0, 0, 0, 0, 0];
   for (const e of graph.edges) {
     const from = graph.nodes.get(e.from);
     const to = graph.nodes.get(e.to);
@@ -356,6 +358,10 @@ export function scoreEdges(
     if (!e.certain) {
       guesses++;
       if (hit) guessed++;
+      if (e.candidates === 1) {
+        alone++;
+        if (hit) aloneRight++;
+      }
       continue;
     }
     judged++;
@@ -410,6 +416,7 @@ export function scoreEdges(
         unjudged,
       },
       candidate: scoreOf(guessed, guesses),
+      alone: scoreOf(aloneRight, alone),
     },
     wrong,
     noAnswer,

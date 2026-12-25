@@ -43,6 +43,8 @@ struct FactsSummary {
     /// A test stands in it (FileFacts::tests): asked of every file by an answer that says there is
     /// none, which decodes no facts for it.
     bool tests = false;
+    /// The same of what only its name calls one (TestKind::named).
+    bool named_tests = false;
 
     friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
 };

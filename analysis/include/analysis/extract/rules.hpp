@@ -128,6 +128,9 @@
 //                                         using`, at a Rust crate's root `extern
 //                                         crate`): Imports::project_wide
 //   @test | @test.suite [+ @name]         a test or a test group
+//   @test.named [+ @name]                 in place of @test, and over one on the
+//                                         same node: only its name says so, and it
+//                                         is one where its file's path agrees
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
 //                                         namespace, `static` function):

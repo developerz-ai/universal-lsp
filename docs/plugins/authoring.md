@@ -509,10 +509,11 @@ entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
 
 Tests and the strings that name something outside the code are captures in `facts`:
 
-| Capture                                       | Says                                                                                                                                     |
-| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `@test`, `@test.suite`, with `@name`          | this definition or call is a test. Without one, only the path says so (`test/`, `*_spec.lua`): add it where a test has a form of its own |
-| `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                            |
+| Capture                                       | Says                                                                                                                                                                                                  |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@test`, `@test.suite`, with `@name`          | this definition or call is a test. Without one, only the path says so (`test/`, `*_spec.lua`): add it where a test has a form of its own                                                              |
+| `@test.named`, with `@name`                   | only the name of this definition says that it is a test: it is one in a file whose path says so too. It wins over a `@test` on the same node. `def test_connection` in a class of the program is none |
+| `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                                                                                         |
 
 ## Routes
 

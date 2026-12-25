@@ -30,6 +30,7 @@ const edge = (from: number, to: number, kind = 'calls', certain = true): GraphEd
   to,
   kind,
   provenance: certain ? 'resolved' : 'heuristic',
+  candidates: 0,
   certain,
 });
 

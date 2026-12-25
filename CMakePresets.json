@@ -159,7 +159,8 @@
     },
     {
       "name": "release-static",
-      "configurePreset": "release-static"
+      "configurePreset": "release-static",
+      "targets": ["ulsp"]
     },
     {
       "name": "bench",

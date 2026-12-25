@@ -51,7 +51,7 @@ function scoreOne(files: Record<string, string>, nodes: Node[], kind = 'calls') 
     id,
     { id, kind: k, name, path, line, end_line: end },
   ]);
-  const edges = [{ from: 0, to: 1, kind, provenance: 'resolved', certain: true }];
+  const edges = [{ from: 0, to: 1, kind, provenance: 'resolved', candidates: 0, certain: true }];
   const { certain } = scoreEdges({ nodes: new Map(all), edges }, scip).scores;
   expect(certain.raw).toEqual({ judged: 1, right: 0, precision: 0 }); // raw never moves
   return certain;
@@ -149,7 +149,9 @@ describe('macro bodies: every use is in the text of a #define', () => {
       { id, kind, name, path: 'a.cc', line, end_line: line },
     ];
     const nodes = new Map([node(0, 'macro', 'CALL', 2), node(1, 'function', 'f', 1)]);
-    const edges = [{ from: 0, to: 1, kind: 'calls', provenance: 'resolved', certain: true }];
+    const edges = [
+      { from: 0, to: 1, kind: 'calls', provenance: 'resolved', candidates: 0, certain: true },
+    ];
     expect(scoreEdges({ nodes, edges }, scip).scores.certain).toMatchObject({
       raw: RIGHT,
       opinion: RIGHT,

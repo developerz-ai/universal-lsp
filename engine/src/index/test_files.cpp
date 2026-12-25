@@ -52,13 +52,22 @@ TestFiles::Rule TestFiles::rule(std::string_view language) const {
     return rules_.emplace(language, rule).first->second;
 }
 
+bool TestFiles::built_with(std::string_view language, std::string_view path) const {
+    const auto* plugin = snap_.languages().find_by_name(language);
+    return plugin != nullptr &&
+           std::ranges::any_of(plugin->spec().file_names, [&](const std::string& name) {
+               return name == path.substr(path.rfind('/') + 1);
+           });
+}
+
 bool TestFiles::runs(std::uint32_t file) const {
     return has(file) || runs_by_path(file);
 }
 
 bool TestFiles::runs_by_path(std::uint32_t file) const {
     const auto& record = *snap_.files()[file];
-    return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code;
+    return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code &&
+           !built_with(record.language(), record.path);
 }
 
 bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {

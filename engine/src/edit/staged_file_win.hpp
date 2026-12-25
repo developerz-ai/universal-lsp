@@ -5,6 +5,7 @@
 #if defined(_WIN32)
 #include "engine/core/handles.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/private_dir.hpp"
 #include "staged_swap.hpp"
 
@@ -76,9 +77,7 @@ public:
     }
 
     void rename_over() {
-        std::error_code ec;
-        fs::rename(held_, target_, ec);
-        if (ec) {
+        if (const auto ec = core::move_file(held_, target_)) {
             cannot("replace", target_, ec.value(), replace_fix);
         }
     }

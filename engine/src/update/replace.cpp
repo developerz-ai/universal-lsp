@@ -1,5 +1,7 @@
 #include "engine/update/replace.hpp"
 
+#include "engine/core/move_file.hpp"
+
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -116,7 +118,7 @@ core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to)
     fs::remove(to, error);
 #if defined(_WIN32)
     if (error) { // a session of the version before is still open: it can be renamed, not removed
-        fs::rename(to, sibling(to, std::string(kStillRan) + pid_suffix() + ".exe"), error);
+        error = core::move_file(to, sibling(to, std::string(kStillRan) + pid_suffix() + ".exe"));
     }
 #endif
     if (error) {
@@ -125,7 +127,7 @@ core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to)
 #if defined(_WIN32)
     // A running image can be renamed but not replaced in place, so on Windows
     // the old binary moves aside instead of gaining a second name.
-    fs::rename(from, to, error);
+    error = core::move_file(from, to);
 #else
     fs::create_hard_link(from, to, error);
     if (error) {
@@ -181,11 +183,11 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
         fs::remove(staging, error);
         return kept;
     }
-    fs::rename(staging, target, error);
+    error = core::move_file(staging, target);
     if (error) {
         const std::string why = error.message();
 #if defined(_WIN32)
-        fs::rename(previous, target, error); // put the running image back
+        error = core::move_file(previous, target); // put the running image back
         if (error) {
             return core::fail(core::IoError("update::replace",
                                             target.string() + ": cannot move the new binary in (" +
@@ -212,12 +214,12 @@ core::Result<std::monostate> rollback_binary(const fs::path& target) {
     if (core::Result<std::monostate> kept = keep_copy(target, swap); !kept) {
         return kept;
     }
-    fs::rename(previous, target, error);
+    error = core::move_file(previous, target);
     if (error) {
         return core::fail(
             replace_error(target, "cannot restore the previous binary: " + error.message()));
     }
-    fs::rename(swap, previous, error);
+    error = core::move_file(swap, previous);
     if (error) {
         return core::fail(
             replace_error(previous, "cannot keep the replaced binary: " + error.message()));

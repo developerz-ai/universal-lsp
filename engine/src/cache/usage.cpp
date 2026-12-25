@@ -1,6 +1,7 @@
 #include "engine/cache/usage.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/move_file.hpp"
 
 #include <array>
 #include <atomic>
@@ -249,9 +250,7 @@ void write_usage(const fs::path& cache_dir, const fs::path& root, const RootIden
         }
     }
     set_modified_time(tmp, at);
-    std::error_code ec;
-    fs::rename(tmp, cache_dir / last_used_file, ec);
-    if (ec) {
+    if (const auto ec = core::move_file(tmp, cache_dir / last_used_file)) {
         std::error_code ignored;
         fs::remove(tmp, ignored);
         throw core::IoError("cache::write_usage",

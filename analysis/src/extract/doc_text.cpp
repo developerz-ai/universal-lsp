@@ -31,6 +31,115 @@ std::string_view line_mark(std::string_view line) {
     return line.substr(0, std::min(line.find_first_not_of("/#-%;!"), line.size()));
 }
 
+/// The C# XML documentation vocabulary. A known name is what tells a tag from
+/// a type argument in prose (`Vec<T>`) or a comparison (`a < b`).
+constexpr std::string_view kTags[]{
+    "c",    "code",    "example",     "exception",  "inheritdoc",   "list",
+    "para", "param",   "paramref",    "permission", "remarks",      "returns",
+    "see",  "seealso", "summary",     "typeparam",  "typeparamref", "value",
+    "item", "term",    "description", "listheader",
+};
+
+bool is_doc_tag(std::string_view name) {
+    return std::ranges::find(kTags, name) != std::end(kTags);
+}
+
+/// The end of the C# doc tag at `at`, or `npos` if this `<` is not one.
+std::size_t tag_end(std::string_view text, std::size_t at) {
+    if (at == std::string_view::npos || at + 1 >= text.size() || text[at] != '<') {
+        return std::string_view::npos;
+    }
+    std::size_t i = at + 1;
+    if (text[i] == '/') {
+        ++i;
+    }
+    if (i >= text.size() || !std::isalpha(static_cast<unsigned char>(text[i]))) {
+        return std::string_view::npos;
+    }
+    const auto start = i;
+    while (i < text.size() && (std::isalnum(static_cast<unsigned char>(text[i])) != 0 ||
+                               text[i] == ':' || text[i] == '-')) {
+        ++i;
+    }
+    if (!is_doc_tag(text.substr(start, i - start))) {
+        return std::string_view::npos;
+    }
+    if (i < text.size() && text[i] != '>' && text[i] != '/' &&
+        !std::isspace(static_cast<unsigned char>(text[i]))) {
+        return std::string_view::npos;
+    }
+    const auto close = text.find('>', i);
+    if (close == std::string_view::npos || text.find('<', i) < close) {
+        return std::string_view::npos;
+    }
+    char quote = 0;
+    for (std::size_t j = i; j < close; ++j) {
+        if (quote != 0) {
+            if (text[j] == quote) {
+                quote = 0;
+            }
+        } else if (std::string_view("\"'").find(text[j]) != std::string_view::npos) {
+            quote = text[j];
+        }
+    }
+    return quote == 0 ? close + 1 : std::string_view::npos;
+}
+
+/// The quoted values of a tag's attributes: `Store` of `<see cref="Store"/>`.
+std::string attribute_values(std::string_view tag) {
+    std::string out;
+    std::size_t at = 0;
+    while (true) {
+        const auto q = tag.find_first_of("\"'", at);
+        if (q == std::string_view::npos) {
+            break;
+        }
+        const char quote = tag[q];
+        const auto end = tag.find(quote, q + 1);
+        if (end == std::string_view::npos) {
+            break;
+        }
+        if (!out.empty()) {
+            out.push_back(' ');
+        }
+        out.append(tag.substr(q + 1, end - q - 1));
+        at = end + 1;
+    }
+    return out;
+}
+
+/// C# XML doc markup contributes its text, not its element and attribute names.
+void append_without_xml_tags(std::string& out, std::string_view text) {
+    while (!text.empty()) {
+        auto at = text.find('<');
+        auto end = tag_end(text, at);
+        while (end == std::string_view::npos && at != std::string_view::npos) {
+            at = text.find('<', at + 1);
+            end = tag_end(text, at);
+        }
+        if (end == std::string_view::npos) {
+            out.append(text);
+            return;
+        }
+        const auto tag = text.substr(at + 1, end - at - 2);
+        out.append(text.substr(0, at));
+        if (!tag.starts_with('/')) {
+            const auto value = attribute_values(tag);
+            if (!value.empty()) {
+                out.append(value).push_back(' ');
+            }
+        }
+        text.remove_prefix(end);
+    }
+    while (true) {
+        const auto space = out.find("  ");
+        if (space == std::string::npos) {
+            return;
+        }
+        out.erase(space, 1);
+    }
+}
+
 } // namespace
 
 std::string doc_text(std::string_view raw) {
@@ -72,8 +181,11 @@ std::string doc_text(std::string_view raw) {
         }
         line = trimmed(line);
         line.remove_prefix(line.starts_with("| ") && out.empty() ? 2 : 0); // Haskell's `-- | `
-        if (!line.empty() || !out.empty()) {
-            out.append(line).push_back('\n');
+        if (!line.empty()) {
+            append_without_xml_tags(out, line);
+            out.push_back('\n');
+        } else if (!out.empty()) {
+            out.push_back('\n');
         }
     }
     while (!out.empty() && out.back() == '\n') {

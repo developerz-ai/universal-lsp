@@ -71,6 +71,15 @@ TEST(ClosedSets, WhatOnlyHasTheNameIsNone) {
     EXPECT_EQ(sets(overloads, "A.java:Use.run", "size").closed, 0U);
 }
 
+// Both namespaces are used, so one of the two is not what compiles there: neither has to be meant.
+TEST(ClosedSets, TypesOfTwoNamespacesAreNoPlacesOfOne) {
+    const Files files{
+        {"a.cs", "namespace A { public class Till {} }\n"},
+        {"b.cs", "namespace B { public class Till {} }\n"},
+        {"u.cs", "using A;\nusing B;\nclass Use { object Run() { return new Till(); } }\n"}};
+    EXPECT_EQ(sets(files, "u.cs:Use.Run", "Till"), (Sets{.closed = 0, .open = 2}));
+}
+
 TEST(ClosedSets, PlacesOfAContainerNamedInsideItAre) {
     const Files files{{"lib/a.rb", "module Banks\n  class Client\n    def go; end\n  end\nend\n"},
                       {"lib/b.rb", "module Banks\n  class Client\n    def stop; end\n  end\nend\n"},
@@ -122,6 +131,27 @@ TEST(ClosedSets, ABaseThatIsNotHereLeavesThemOpen) {
                                 "  int size(String s) { return 1; }\n}\n"
                                 "class Use {\n  int run(Box b) { return b.size(1); }\n}\n"}};
     EXPECT_EQ(sets(java, "A.java:Use.run", "size"), (Sets{.closed = 0, .open = 2}));
+}
+
+// `equals(Object)` is there too, though no source says so.
+TEST(ClosedSets, WhatEveryObjectHasMayBeMeantBesideThem) {
+    const auto box = [](const std::string& name) {
+        return Files{{"A.java", "class Box {\n  boolean " + name + "(Box b) { return true; }\n" +
+                                    "  boolean " + name + "(String s) { return true; }\n}\n" +
+                                    "class Use {\n  boolean run(Box b, Object o) { return b." +
+                                    name + "(o); }\n}\n"}};
+    };
+    EXPECT_EQ(sets(box("same"), "A.java:Use.run", "same"), (Sets{.closed = 2, .open = 0}));
+    EXPECT_EQ(sets(box("equals"), "A.java:Use.run", "equals"), (Sets{.closed = 0, .open = 2}));
+}
+
+TEST(ClosedSets, AnotherPartOfAClassMayNameABaseThatIsNotHere) {
+    Files files{{"A.cs", "partial class Use {\n  int Size(int n) { return n; }\n"
+                         "  int Size(string s) { return 1; }\n"
+                         "  int Run(dynamic d) { return Size(d); }\n}\n"}};
+    EXPECT_EQ(sets(files, "A.cs:Use.Run", "Size"), (Sets{.closed = 2, .open = 0}));
+    files["B.cs"] = "partial class Use : Other.Source {}\n";
+    EXPECT_EQ(sets(files, "A.cs:Use.Run", "Size"), (Sets{.closed = 0, .open = 2}));
 }
 
 TEST(ClosedSets, AnExtensionMayBeMeantBesideThem) {

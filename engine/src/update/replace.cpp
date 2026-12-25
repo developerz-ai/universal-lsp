@@ -47,9 +47,7 @@ core::Result<std::monostate> write_new(const fs::path& path, std::string_view by
     return std::monostate{};
 }
 
-core::Result<std::monostate> sync_dir(const fs::path& /*dir*/) {
-    return std::monostate{};
-}
+void sync_dir(const fs::path& /*dir*/) {}
 
 std::string pid_suffix() {
     return std::to_string(::_getpid());
@@ -79,13 +77,13 @@ core::Result<std::monostate> write_new(const fs::path& path, std::string_view by
     return std::monostate{};
 }
 
-/// Makes the renames themselves durable.
-core::Result<std::monostate> sync_dir(const fs::path& dir) {
+/// Makes the renames themselves durable. They are done and seen whatever this comes to: after a
+/// power loss the name is the old binary's or the new one's, and both are whole.
+void sync_dir(const fs::path& dir) {
     const core::UniqueFd fd(::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
-    if (!fd.valid() || ::fsync(fd.get()) != 0) {
-        return core::fail(replace_error(dir, std::string("fsync: ") + std::strerror(errno)));
+    if (fd.valid()) {
+        static_cast<void>(::fsync(fd.get()));
     }
-    return std::monostate{};
 }
 
 std::string pid_suffix() {
@@ -198,7 +196,8 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
         fs::remove(staging, error);
         return core::fail(replace_error(target, "cannot move the new binary in: " + why));
     }
-    return sync_dir(target.parent_path());
+    sync_dir(target.parent_path());
+    return std::monostate{};
 }
 
 core::Result<std::monostate> rollback_binary(const fs::path& target, const Accept& accept) {
@@ -224,10 +223,14 @@ core::Result<std::monostate> rollback_binary(const fs::path& target, const Accep
     }
     error = core::move_file(swap, previous);
     if (error) {
-        return core::fail(
-            replace_error(previous, "cannot keep the replaced binary: " + error.message()));
+        return core::fail(core::IoError(
+            "update::rollback",
+            target.string() + " is rolled back, but the binary it replaced cannot be kept as " +
+                previous.string() + ": " + error.message(),
+            "it is at " + swap.string() + ": move it there by hand to be able to undo this"));
     }
-    return sync_dir(target.parent_path());
+    sync_dir(target.parent_path());
+    return std::monostate{};
 }
 
 } // namespace ulsp::update

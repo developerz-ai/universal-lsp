@@ -1,6 +1,7 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/def_extents.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -197,6 +198,10 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                 return core::fail(cancelled());
             }
             injected.push_back(std::move(parsed).value());
+            if (context.extents != nullptr &&
+                ts_node_has_error(ts_tree_root_node(injected.back().get()))) {
+                ++context.extents->broken_guests;
+            }
             for (const auto& range : region.ranges) {
                 snippets.push_back({{range.start_byte, range.end_byte}, guest->id()});
             }
@@ -213,7 +218,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),
-                                              language.rules().receivers, macros);
+                                              language.rules().receivers, macros, context.extents);
     } catch (const core::Cancelled&) {
         return core::fail(cancelled()); // parse::TimeLimit
     }
@@ -246,7 +251,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = language.type_rules()) {
+    if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget,
                                             .stop = context.stop,

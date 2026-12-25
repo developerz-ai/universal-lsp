@@ -195,6 +195,10 @@ ulsp_add_test(analysis_doc_comments_test
     SOURCES doc_comments_test.cpp xml_doc_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_def_extents_test
+    SOURCES def_extents_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_packed_edges_test
     SOURCES packed_edges_test.cpp short_list_test.cpp
     LINK    ulsp::analysis)

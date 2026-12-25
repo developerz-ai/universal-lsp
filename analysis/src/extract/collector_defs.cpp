@@ -252,13 +252,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     ItemBlocks item_blocks;
     // Per `kept`: its name was too long to give, or it is inside one whose was.
     std::pmr::vector<bool> unnamed(rows.kept.size(), false, scratch_);
-    const DocContext doc_context{
-        .first_text = first_text(source_),
-        .other = [&](TSNode node) { return rows.by_node_span.contains(span_key(node)); },
-        .attribute = [&](TSNode node) -> std::optional<Span> {
-            const auto at = doc_attributes_.find(span_key(node));
-            return at == doc_attributes_.end() ? std::nullopt : std::optional(at->second);
-        }};
+    const DocContext context = doc_context(rows);
     // `int a, b;` is one node with one doc. Its definitions follow each other (keep_defs).
     std::uint64_t asked = 0; // span_key of the last node looked above, no node's at first
     Span above;
@@ -375,7 +369,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         const bool look = d.doc.empty() && !d.positional;
         if (look && span_key(d.node) != asked) {
             asked = span_key(d.node);
-            above = doc_above(d.node, source_, doc_context);
+            above = doc_above(d.node, source_, context);
         }
         const auto doc = look ? above : d.doc;
         const auto emit = [&](TSNode extra) {

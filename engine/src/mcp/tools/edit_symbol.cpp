@@ -15,6 +15,7 @@
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/symbol_edit.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
@@ -33,29 +34,10 @@ struct EditParams {
     detail::Keep keep{{}};
 };
 
-/// How many definitions of `after` have the qualified name of row `row` of the snapshot;
-/// nothing when its language cannot be read.
-std::optional<std::size_t> declared(const indexer::IndexSnapshot& snap, indexer::Row row,
-                                    const std::string& after, const std::stop_token& stop) {
-    const auto& t = snap.symbols();
-    const auto* language = snap.languages().find(t.language(row));
-    if (language == nullptr) {
-        return std::nullopt;
-    }
-    const auto facts =
-        analysis::extract::extract_file_facts(*language, after,
-                                              {.registry = &snap.languages(),
-                                               .stop = stop,
-                                               .scratch = std::pmr::get_default_resource(),
-                                               .skip = {}});
-    if (!facts) {
-        throw core::Cancelled("edit_symbol", "stopped while reading the edited file",
-                              "none: the request was cancelled");
-    }
-    return static_cast<std::size_t>(
-        std::ranges::count_if(facts.value().defs.qualified_name, [&](const auto& name) {
-            return facts.value().str(name) == t.qualified_name(row);
-        }));
+/// How many definitions of `facts` have the qualified name `name`.
+std::size_t declared(const analysis::extract::FileFacts& facts, std::string_view name) {
+    return static_cast<std::size_t>(std::ranges::count_if(
+        facts.defs.qualified_name, [&](const auto& ref) { return facts.str(ref) == name; }));
 }
 
 /// What else defines the symbol of `row` (index/symbol_parts.hpp), for an edit that takes
@@ -83,10 +65,10 @@ struct LeftBehind {
     std::string lines; // `- path:line  code` each
 };
 
-/// What still uses `row` once its file loses bytes [begin, end), but for what
+/// What still uses `row` once its file loses the bytes of `cut`, but for what
 /// `keep` lists. `gone`: nothing takes its place, which who imports it by another name
 /// would get instead (`export default` of a new name).
-LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin, std::uint32_t end,
+LeftBehind left_behind(const ToolEnv& env, indexer::Row row, const std::vector<edit::TextEdit>& cut,
                        bool gone, const detail::Keep& keep) {
     constexpr std::size_t scan_limit = 5000;
     constexpr std::size_t listed = 40;
@@ -98,8 +80,11 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     const auto add = [&](std::uint32_t file, std::uint32_t at, std::uint32_t line,
                          std::string_view what) {
         const auto& path = snap.files()[file]->path;
-        if ((file == snap.row_file(row) && at >= begin && at < end) ||
-            !seen.insert({file, line}).second || keep.covers(path, line)) {
+        const bool goes =
+            file == snap.row_file(row) && std::ranges::any_of(cut, [&](const edit::TextEdit& e) {
+                return at >= e.begin && at < e.end;
+            });
+        if (goes || !seen.insert({file, line}).second || keep.covers(path, line)) {
             return;
         }
         if (out.count++ < listed) {
@@ -172,11 +157,22 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     return out;
 }
 
-std::string with_newline(std::string text) {
-    if (!text.empty() && !text.ends_with('\n')) {
-        text += '\n';
+/// The refusal of an edit that is not certain to change this definition alone, with the ones
+/// it would take along.
+render::Frame not_alone(const std::string& target, const std::string& path,
+                        const edit::Definitions& before, const std::string& why) {
+    render::Frame f;
+    f.status = "refused";
+    f.summary = target + ": it cannot be taken out alone; nothing was written";
+    f.body = "cause: " + why + "\n";
+    if (const auto others = edit::beside(before, before.extents.row); !others.empty()) {
+        f.body += "other definitions there (" + std::to_string(others.size()) + "):\n";
+        for (const auto other : others) {
+            f.body += detail::definition_line(before, path, other) + "\n";
+        }
     }
-    return text;
+    f.body += "fix: edit the file by hand\n";
+    return f;
 }
 
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
@@ -191,61 +187,56 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     if (!before) {
         return f;
     }
-    const auto& facts = snap.files()[file]->extracted->facts();
     const auto def = snap.row_def(*row);
-    const auto range = facts.defs.range[def];
-    const auto src = render::SourceFile::from_text(*before);
-    const auto line_begin = src.line_start(range.start_line + 1);
-    const auto next_line = src.line_start(range.end_line + 2);
-    edit::TextEdit e;
-    if (p.op == "replace_body") {
-        e = {range.bytes.begin, range.bytes.end, p.text};
-    } else if (p.op == "replace_signature") {
-        const auto sig = facts.defs.signature[def];
-        if (sig.empty()) {
-            f.status = "refused";
-            f.summary = "no signature is recorded for " + p.spec;
-            f.body = "fix: read it, then op replace_body with the whole definition\n";
-            f.next.push_back(
-                {"symbol", {{"handle", render::quote(indexer::symbol_handle(snap, *row))}}});
-            return f;
-        }
-        e = {sig.begin, sig.end, p.text};
-    } else if (p.op == "insert_before") {
-        e = {line_begin, line_begin, with_newline(p.text)};
-    } else if (p.op == "insert_after") {
-        const bool eof_without_newline = next_line == before->size() && !before->ends_with('\n');
-        e = {next_line, next_line, (eof_without_newline ? "\n" : "") + with_newline(p.text)};
-    } else { // delete: the definition's whole lines
-        e = {line_begin, next_line, ""};
+    const auto& language = detail::language_of(snap, file);
+    const auto stop = env.deadline.stop();
+    const auto was = edit::read_definitions(snap.languages(), language, *before, def, stop);
+    if (def >= was.facts.defs.size() ||
+        was.facts.str(was.facts.defs.qualified_name[def]) != snap.symbols().qualified_name(*row)) {
+        throw core::InvariantError("mcp::edit_symbol",
+                                   "definition " + std::to_string(def) + " of " + p.spec +
+                                       " is another one when its unchanged file is read again",
+                                   "report it: the same text must give the same definitions");
+    }
+    if (p.op == "replace_signature" && was.facts.defs.signature[def].empty()) {
+        f.status = "refused";
+        f.summary = "no signature is recorded for " + p.spec;
+        f.body = "fix: read it, then op replace_body with the whole definition\n";
+        f.next.push_back(
+            {"symbol", {{"handle", render::quote(indexer::symbol_handle(snap, *row))}}});
+        return f;
     }
     const auto v = indexer::view(snap, snap.row_node(*row));
     detail::WriteRequest request;
     request.tool = "edit_symbol";
     request.target = p.op + " " + v.name + " " + indexer::symbol_handle(snap, *row) + " (" +
                      v.path + ":" + std::to_string(v.line) + ")";
-    request.files.push_back({file, *before, {e}});
-    const auto& t = snap.symbols();
-    const auto had = static_cast<std::size_t>(
-        std::ranges::count_if(snap.rows_of_file(file), [&](indexer::Row r) {
-            return t.qualified_name(r) == t.qualified_name(*row);
-        }));
-    const std::size_t has =
-        p.op == "insert_before" || p.op == "insert_after"
-            ? had
-            : declared(snap, *row, edit::apply_edits(*before, {e}), env.deadline.stop())
-                  .value_or(had);
+    const auto plan =
+        detail::plan_symbol_edit(snap.languages(), language, was, {p.op, p.text}, stop);
+    if (!plan.refused.empty()) {
+        return not_alone(request.target, v.path, was, plan.refused);
+    }
+    request.files.push_back({file, *before, plan.edits, plan.aim});
+    const auto name = snap.symbols().qualified_name(*row);
+    const auto had = declared(was.facts, name);
+    const auto text = edit::apply_edits(*before, plan.edits);
+    const auto has = plan.aim.beside
+                         ? had
+                         : declared(edit::read_definitions(snap.languages(), language, text,
+                                                           analysis::extract::kNone, stop)
+                                        .facts,
+                                    name);
     const bool removes = has == 0;
-    const LeftBehind left = removes ? left_behind(env, *row, range.bytes.begin, range.bytes.end,
-                                                  p.op == "delete", p.keep)
-                                    : LeftBehind{};
+    const LeftBehind left =
+        removes ? left_behind(env, *row, plan.edits, p.op == "delete", p.keep) : LeftBehind{};
     const std::string left_text =
         left.count == 0
             ? std::string()
             : "uses that would name nothing (" + std::to_string(left.count) + "):\n" + left.lines +
                   "fix: change those first (settle, then ask again), or list the ones "
                   "that may stay in keep (\"path:line\", or a file or directory)\n";
-    request.notes = left_text + (has < had ? other_definitions(env, *row) : std::string());
+    request.notes =
+        plan.notes + left_text + (has < had ? other_definitions(env, *row) : std::string());
     request.again = env.call.with("handle", render::quote(indexer::symbol_handle(snap, *row)));
     // What stops the edit itself, a parse error or a drifted file, is said first.
     request.apply = p.apply && left.count == 0;

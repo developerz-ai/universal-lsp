@@ -32,7 +32,8 @@ return {
     injections = "queries/injections.scm",
   },
 
-  extraction = { qualifier = "::", setter_suffix = "=" },
+  -- `private def area`, `attr_reader :side`: a call that is there for the definition in it.
+  extraction = { qualifier = "::", setter_suffix = "=", wrappers = { "call" } },
 
   -- require_relative from the file's dir first, then the load path roots
   -- Bundler and Rails set up. A `require` brings every top-level name in.

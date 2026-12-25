@@ -1,11 +1,13 @@
 // The write tools' shared commit path (gold-standards mcp-write-safety):
 // preview by default, the same diff on apply, refuse an edit that adds parse
-// errors (nothing is written then), refuse a file that drifted since
+// errors or harms a definition it is not about (edit/definition_guard.hpp;
+// nothing is written then), refuse a file that drifted since
 // indexing, write nothing when any file cannot be replaced, and one audit
 // line per call.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 #define ULSP_ENGINE_SRC_MCP_TOOLS_WRITE_PLAN_HPP
 
+#include "engine/edit/definition_guard.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
 
@@ -18,6 +20,8 @@ struct FilePlan {
     std::uint32_t file = 0; // index into the snapshot's files
     std::string before;     // the file's current (fresh) text
     std::vector<edit::TextEdit> edits;
+    /// The definition of the file the edits are about; every other one has to stay as it is.
+    edit::Aim aim{};
 };
 
 /// The uses a caller has read and wants left as they are (`keep`): `path:line`,
@@ -55,6 +59,13 @@ struct WriteRequest {
 /// The file's text when it still holds what the index saw; nullopt (and
 /// `frame` refused) when it drifted or vanished.
 std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file, render::Frame& frame);
+
+/// The language the index read `file` in.
+const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
+                                             std::uint32_t file);
+
+/// `- kind name (path:line)` of a definition of a file, as an answer lists it.
+std::string definition_line(const edit::Definitions& in, std::string_view path, std::uint32_t row);
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 

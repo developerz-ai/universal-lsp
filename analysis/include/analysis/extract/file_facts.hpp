@@ -389,6 +389,8 @@ std::vector<std::uint32_t> titled_tests(const FileFacts& facts);
 /// enum's member: a bare name reaches one in C, in a Java `case`, in OCaml.
 bool is_member(const FileFacts& facts, std::uint32_t def);
 
+struct DefExtents; // extract/def_extents.hpp
+
 struct ExtractContext {
     /// Resolves injected languages; injections are skipped when null.
     const parse::LanguageRegistry* registry = nullptr;
@@ -399,6 +401,9 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
+    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
+    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    DefExtents* extents = nullptr;
 };
 
 /// Parses `bytes` and extracts. Skipped input (skip_policy) yields an

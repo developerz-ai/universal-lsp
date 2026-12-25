@@ -1,6 +1,11 @@
 # The write tools' file replacement (edit::atomic_write, replace_files) on a real filesystem.
 ulsp_add_test(engine_atomic_write_test
-    SOURCES atomic_write_test.cpp replace_files_test.cpp staging_test.cpp
+    SOURCES atomic_write_test.cpp durability_test.cpp replace_files_test.cpp staging_test.cpp
     LINK    ulsp::index
     ISOLATED "its tests set the umask, two limits and the signal of one")
 target_include_directories(engine_atomic_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# What an edit does to the definitions it is not about (edit::harm): texts alone.
+ulsp_add_test(engine_definition_guard_test
+    SOURCES definition_guard_test.cpp
+    LINK    ulsp::index)

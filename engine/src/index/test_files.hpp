@@ -54,6 +54,17 @@ public:
         return false;
     }
 
+    /// Whether `row` is what a test framework hands to those that ask for it (`@pytest.fixture`).
+    bool provides(analysis::index::Row row) const {
+        const auto& tests = snap_.files()[snap_.row_file(row)]->extracted->surface().tests;
+        for (std::size_t i = 0; i < tests.size(); ++i) {
+            if (tests.def[i] == snap_.row_def(row) && analysis::extract::provides(tests.kind[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// Whether a test stands in it: Rust's `mod tests`, whatever its path says. The index has it
     /// beside the facts, and nothing is decoded for it.
     bool has(std::uint32_t file) const {

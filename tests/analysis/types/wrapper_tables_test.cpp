@@ -2,6 +2,7 @@
 // each type and each entry of each row: wrappers/<language>. Every use there is certain, and a
 // row, a type or an entry that no code uses fails, for nothing would say that it is true.
 #include "../project.hpp"
+#include "analysis/extract/type_hints.hpp"
 
 #include <gtest/gtest.h>
 
@@ -131,7 +132,9 @@ TEST_P(WrapperTables, EveryEntryIsUsed) {
         }
         auto entries = row.gives;
         entries.insert(entries.end(), row.keeps.begin(), row.keeps.end());
-        entries.insert(entries.end(), row.passes.begin(), row.passes.end());
+        for (const auto& passes : row.passes) { // `map_or:2`: at which place is not looked at
+            entries.emplace_back(extract::passed_to(passes).method);
+        }
         entries.insert(entries.end(), row.wraps.begin(), row.wraps.end());
         for (const auto& makes : row.makes) {
             entries.insert(entries.end(), makes.by.begin(), makes.by.end());

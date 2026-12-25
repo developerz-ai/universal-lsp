@@ -142,6 +142,9 @@ std::vector<TermId> Generator::impl_parameters(TSNode n, const NodeRule& r, Sym 
     if (a == nullptr || a->form != AnnotationForm::generic) {
         return {}; // `impl<T> From<T> for Store`: `Store` has none
     }
+    if (ts_node_eq(class_name(n, r), type)) {
+        return {}; // `impl Port for Shelf<Row>`: a type of its own
+    }
     const auto types = [this](TSNode list) {
         auto out = named(list);
         std::erase_if(out, [this](TSNode t) { return no_type(t); });

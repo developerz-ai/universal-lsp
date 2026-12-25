@@ -156,11 +156,28 @@ constexpr Wrapped wrapped(std::string_view hint) noexcept {
 }
 
 /// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
-/// pattern's name `'Some`, the parameter `'|map` of a function given to `map`.
+/// pattern's name `'Some`, the parameter `'|map` of a function given to `map` (PassedTo).
 inline constexpr char kSyntaxStep = '\'';
 inline constexpr std::string_view kAwaitStep = "'await";
 inline constexpr std::string_view kIndexStep = "'[]";
 inline constexpr char kPassedTo = '|';
+
+/// `map_or:2`: the function that `map_or` calls is its second argument. That it is the first
+/// goes without saying: `map`. The plugin's `types.wrappers[].passes` spell it so, and a step.
+struct PassedTo {
+    std::string_view method;
+    std::uint32_t place = 1;
+};
+
+constexpr PassedTo passed_to(std::string_view spelled) noexcept {
+    const auto colon = spelled.rfind(':');
+    if (colon == std::string_view::npos || colon + 2 != spelled.size() || spelled.back() < '2' ||
+        spelled.back() > '9') {
+        return {.method = spelled};
+    }
+    return {.method = spelled.substr(0, colon),
+            .place = static_cast<std::uint32_t>(spelled.back() - '0')};
+}
 
 /// The name in a hint, whatever stands in front of it.
 constexpr std::string_view untagged(std::string_view hint) noexcept {

@@ -12,16 +12,19 @@ std::vector<TSNode> Generator::own_members_of(TSNode body, Sym sym, int depth) {
         return named(body);
     }
     std::vector<TSNode> out;
-    auto parts = named(body);
-    for (std::size_t i = 0; i < parts.size() && !cancelled(); ++i) {
-        if (intersection(parts[i])) { // two at a time: `(A & B) & C`
-            const auto inner = named(parts[i]);
-            parts.insert(parts.end(), inner.begin(), inner.end());
+    // In the order they are written: of two that have a member, the first is meant.
+    std::vector<TSNode> pending{body};
+    while (!pending.empty() && !cancelled()) {
+        const auto part = pending.back();
+        pending.pop_back();
+        if (intersection(part)) { // two at a time: `(A & B) & C`
+            const auto inner = named(part);
+            pending.insert(pending.end(), inner.rbegin(), inner.rend());
             continue;
         }
-        if (annotation_rule(parts[i]) == nullptr) {
-            if (std::string_view(ts_node_type(parts[i])) == "object_type") {
-                const auto inner = named(parts[i]);
+        if (annotation_rule(part) == nullptr) {
+            if (std::string_view(ts_node_type(part)) == "object_type") {
+                const auto inner = named(part);
                 out.insert(out.end(), inner.begin(), inner.end());
             } else {
                 solver_.klass(sym).bases.push_back(kNoId); // what it adds is not known
@@ -29,7 +32,7 @@ std::vector<TSNode> Generator::own_members_of(TSNode body, Sym sym, int depth) {
             }
             continue;
         }
-        const auto type = annotation(parts[i], depth + 1);
+        const auto type = annotation(part, depth + 1);
         const auto& t = store_.term(type);
         const bool known = t.kind == TermKind::nominal && t.name != sym;
         const auto base = known ? t.name : kNoId;

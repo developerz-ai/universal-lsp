@@ -214,9 +214,10 @@ TermId Generator::member(TSNode n, const NodeRule& r, int depth, TermId* object,
     return read_through(n, r, obj, read_member(obj, field(n, r.property), n, true, gives_object));
 }
 
-TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule) {
+TermId Generator::narrowed(TermId type, Narrow part, TSNode n, std::string_view rule,
+                           TermId value) {
     const auto out = store_.fresh_var(solver_.level());
-    solver_.narrow(type, part, out, why(n, rule));
+    solver_.narrow(type, part, out, why(n, rule), value);
     return out;
 }
 
@@ -326,9 +327,10 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     const bool member_callee = cr != nullptr && cr->role == Role::member;
     if (r.arguments.find('/') != std::string::npos) {
         called = text(member_callee ? field(callee, cr->property) : callee);
-        if (index_.passes(called) && (member_callee || one_node)) { // `rows.map { r -> .. }`
+        const auto place = arg_nodes.size() + 1; // behind those in the parentheses
+        if (index_.passes(called, place) && (member_callee || one_node)) { // `rows.map { r -> .. }`
             lambda_of = store_.fresh_var(solver_.level());
-            passed_ = unwrap(lambda_of, extract::kPassedTo + std::string(called), n);
+            passed_ = unwrap(lambda_of, passed_step(called, place), n);
         }
         lambda = trailing(n, r, called, depth);
         passed_ = kNoId;
@@ -435,9 +437,9 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
                         : member_callee ? text(field(callee, cr->property))
                                         : std::string_view{};
     const auto first = args.size();
-    for (const auto a : arg_nodes) {
-        passed_ = passed_by(object, method, a);
-        args.push_back(expr(a, depth + 1));
+    for (std::size_t i = 0; i < arg_nodes.size(); ++i) {
+        passed_ = passed_by(object, method, i + 1, arg_nodes[i]);
+        args.push_back(expr(arg_nodes[i], depth + 1));
         passed_ = kNoId;
     }
     expected_.leave();

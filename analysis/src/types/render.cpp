@@ -372,6 +372,9 @@ std::string FileTypes::hint(TermId type, int depth) const {
         return out;
     }
     const auto& given = store_.term(store_.shallow_const(args[at - 1]));
+    if (given.kind == TermKind::nominal && solver_.is_self(given.name)) {
+        return out; // a trait's `Option<Self>`: of the type it is called on, which no name says
+    }
     auto inner = given.kind == TermKind::prim && store_.name(given.name) == extract::kGivenArgument
                      ? std::string(extract::kGivenArgument)
                      : hint(args[at - 1], depth + 1);

@@ -17,17 +17,19 @@ TEST_P(Destructured, KeysAreMembers) {
 
 EdgeCase ts(const char* what, const std::string& text, const std::string& to = "deps.ts:Deps.load",
             const std::string& expected = "certain", const std::string& in = "use.ts") {
-    return {what,
-            {{"store.ts", "export class Store { find(id: string) { return id; } }\n"},
-             {"deps.ts", "import { Store } from './store';\n"
-                         "export interface Deps { load: (id: string) => number; store: Store;\n"
-                         "  base: { url: string }; stores: Store[]; save(id: string): void }\n"
-                         "export function makeDeps(): Deps { throw 0; }\n"
-                         "export const deps: Deps = makeDeps();\n"},
-             {in, "import { makeDeps, type Deps } from './deps';\n" + text}},
-            in + ":run",
-            to,
-            expected};
+    return {
+        what,
+        {{"store.ts", "export class Store { find(id: string) { return id; } }\n"},
+         {"deps.ts", "import { Store } from './store';\n"
+                     "export interface Deps { load: (id: string) => number; store: Store;\n"
+                     "  base: { url: string }; stores: Store[]; save(id: string): void }\n"
+                     "export function makeDeps(): Deps { throw 0; }\n"
+                     "export const deps: Deps = makeDeps();\n"},
+         {in, "import { makeDeps, type Deps } from './deps';\nimport { Store } from './store';\n" +
+                  text}},
+        in + ":run",
+        to,
+        expected};
 }
 
 const std::string kFind = "store.ts:Store.find";
@@ -44,6 +46,24 @@ INSTANTIATE_TEST_SUITE_P(
         ts("of a call", "export function run() { const { load } = makeDeps(); load('x'); }\n"),
         ts("under another name", "export function run({ load: get }: Deps) { get('x'); }\n"),
         ts("with a default", "export function run({ load = () => 1 }: Deps) { load('x'); }\n"),
+        ts("with a default of its class",
+           "interface Some { store?: Store }\n"
+           "export function run({ store = new Store() }: Some) { store.find('x'); }\n",
+           kFind),
+        ts("with a list for a default",
+           "interface Some { all?: Store[] }\n"
+           "export function run({ all: [s] = [] }: Some) { s.find('x'); }\n",
+           kFind),
+        // It may be either, `Own` as much as the `Store`: `find` is certain of neither. By its
+        // name alone it is guessed to be the one of the file.
+        ts("with a default of another class",
+           "class Own { find(id: string) {} }\n"
+           "export function run({ store = new Own() }: Deps) { store.find('x'); }\n",
+           "use.ts:Own.find", "candidate"),
+        ts("under another name, with such a default",
+           "class Own { find(id: string) {} }\n"
+           "export function run({ store: s = new Own() }: Deps) { s.find('x'); }\n",
+           kFind, "candidate"),
         ts("a method", "export function run({ save }: Deps) { save('x'); }\n", "deps.ts:Deps.save"),
         ts("what the name holds", "export function run({ store }: Deps) { store.find('x'); }\n",
            kFind),

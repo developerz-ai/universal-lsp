@@ -3,13 +3,16 @@
 // were published to them. A string's bytes and its id never move, so a new
 // version appends without copying — and without racing — the old ones.
 //
-// Storage: the table a cache adopted, where it is mapped; for what is interned after it a
-// fixed directory of 4096-id blocks (allocated once), character chunks that are never
-// reallocated, and a writer-only map, built on first use (reads do without it).
+// Storage: the table a cache adopted, where it is mapped, with a writer-only index of it that
+// is built on first use (reads do without it); for what is interned after it a fixed directory
+// of 4096-id blocks (allocated once), character chunks that are never reallocated, and a
+// writer-only map.
 // Strings are never freed: a read model that sheds many strings is compacted
 // into a new store.
 #ifndef ULSP_ENGINE_CORE_STRING_STORE_HPP
 #define ULSP_ENGINE_CORE_STRING_STORE_HPP
+
+#include "engine/core/string_index.hpp"
 
 #include <ankerl/unordered_dense.h>
 
@@ -46,8 +49,8 @@ public:
 
     /// Writer only. Throws InvariantError past max_blocks * block_size strings.
     Id intern(std::string_view s);
-    /// Writer only.
-    std::optional<Id> find(std::string_view s);
+    /// Writer only, const as it is: the first call indexes the adopted table.
+    std::optional<Id> find(std::string_view s) const;
 
     /// Any thread, for an id issued before the caller's version was published.
     std::string_view str(Id id) const noexcept {
@@ -64,7 +67,6 @@ public:
     std::size_t memory_bytes() const noexcept;
 
 private:
-    void build_map();
     std::string_view copy_in(std::string_view s);
 
     std::unique_ptr<std::unique_ptr<std::string_view[]>[]> blocks_;
@@ -84,8 +86,9 @@ private:
         std::uint64_t operator()(std::string_view s) const noexcept;
     };
 
+    mutable std::optional<StringIndex> adopted_ids_;
+    /// Of what was interned here.
     ankerl::unordered_dense::map<std::string_view, Id, Hash> ids_;
-    bool map_built_ = true;
     std::shared_ptr<const void> keep_;
 };
 

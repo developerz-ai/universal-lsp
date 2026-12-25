@@ -97,6 +97,11 @@ ulsp_add_test(analysis_random_saves_test
 target_compile_definitions(analysis_random_saves_test PRIVATE
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
+# What one change reads of a workspace a cache saved.
+ulsp_add_test(analysis_saved_files_test
+    SOURCES saved_files_test.cpp
+    LINK    ulsp::analysis)
+
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES

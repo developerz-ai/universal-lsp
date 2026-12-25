@@ -14,7 +14,7 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-bool includes(const Workspace& ws, FileId importer, FileId header) {
+bool includes(Workspace& ws, FileId importer, FileId header) {
     return std::ranges::any_of(ws.records[importer].imports, [&](const ImportResolution& imp) {
         return std::ranges::find(imp.targets, header) != imp.targets.end();
     });
@@ -22,7 +22,7 @@ bool includes(const Workspace& ws, FileId importer, FileId header) {
 
 /// An #include in `importer` spells the header's name, whatever it resolved
 /// to last time: the header may have just arrived, or shadow another.
-bool spells(const Workspace& ws, FileId importer, std::string_view header) {
+bool spells(Workspace& ws, FileId importer, std::string_view header) {
     const auto& facts = ws.records[importer].surface();
     return std::ranges::any_of(facts.imports.spec, [&](extract::StrRef spec) {
         return paths::basename(facts.str(spec)) == paths::basename(header);
@@ -102,7 +102,7 @@ std::map<OpenImport, std::uint32_t> open_imports(const extract::FileFacts& facts
 }
 
 /// Whether a declared `type` names something that is defined here.
-bool names_ours(const Workspace& ws, std::string_view type) {
+bool names_ours(Workspace& ws, std::string_view type) {
     const auto word = [](char c) {
         const auto byte = static_cast<unsigned char>(c);
         return c == '_' || byte >= 0x80 || std::isalnum(byte) != 0;
@@ -151,7 +151,7 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .class_bases = record.class_bases};
 }
 
-void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
+void dependents_of_entry(Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty) {
     const auto name = std::get<0>(entry);
     ws.reverse.dependents_of_name(name, dirty);
     ws.reverse.dependents_of_name(std::get<1>(entry), dirty); // cpp_definition_edges
@@ -170,7 +170,7 @@ void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId
     }
 }
 
-void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
+void dependents_of_members(Workspace& ws, std::span<const MemberWrite> writes,
                            std::span<const ClassBase> bases, FlatSet<FileId>& dirty) {
     for (const auto& w : writes) {
         ws.reverse.dependents_of_name(w.member, dirty);

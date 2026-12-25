@@ -133,7 +133,7 @@ Outcome CppLookup::c_tag(std::string_view name, Site site) {
         }
         if (e.ref.file == root_ || unit_->tu.first(e.ref.file, 0)) {
             later.push_back(e.ref);
-        } else if (!e.file_local) {
+        } else if (!ws_.file_local(e)) {
             hidden.push_back(e.ref);
         }
     }

@@ -44,17 +44,22 @@ std::shared_ptr<StringStore> StringStore::adopt(std::string_view blob,
     store->adopted_ = n;
     store->blob_ = blob.data();
     store->offsets_ = offsets.data();
-    store->map_built_ = false;
     store->keep_ = std::move(keep);
     return store;
 }
 
-void StringStore::build_map() {
-    ids_.reserve(size_);
-    for (std::size_t i = 0; i < size_; ++i) {
-        ids_.emplace(str(static_cast<Id>(i)), static_cast<Id>(i));
+std::optional<StringStore::Id> StringStore::find(std::string_view s) const {
+    if (adopted_ != 0) {
+        const auto text = [this](Id id) { return str(id); };
+        if (!adopted_ids_) {
+            adopted_ids_.emplace(static_cast<Id>(adopted_), text);
+        }
+        if (const auto id = adopted_ids_->find(s, text)) {
+            return id;
+        }
     }
-    map_built_ = true;
+    const auto it = ids_.find(s);
+    return it == ids_.end() ? std::nullopt : std::optional<Id>(it->second);
 }
 
 std::string_view StringStore::copy_in(std::string_view s) {
@@ -81,11 +86,8 @@ std::string_view StringStore::copy_in(std::string_view s) {
 }
 
 StringStore::Id StringStore::intern(std::string_view s) {
-    if (!map_built_) {
-        build_map();
-    }
-    if (const auto it = ids_.find(s); it != ids_.end()) {
-        return it->second;
+    if (const auto known = find(s)) {
+        return *known;
     }
     if (size_ == max_blocks * block_size) {
         throw InvariantError("core::StringStore::intern",
@@ -104,14 +106,6 @@ StringStore::Id StringStore::intern(std::string_view s) {
     return id;
 }
 
-std::optional<StringStore::Id> StringStore::find(std::string_view s) {
-    if (!map_built_) {
-        build_map();
-    }
-    const auto it = ids_.find(s);
-    return it == ids_.end() ? std::nullopt : std::optional<Id>(it->second);
-}
-
 std::size_t StringStore::memory_bytes() const noexcept {
     std::size_t blocks = 0;
     for (std::size_t b = 0; b < max_blocks; ++b) {
@@ -119,7 +113,7 @@ std::size_t StringStore::memory_bytes() const noexcept {
     }
     return char_bytes_ + blocks + max_blocks * sizeof(void*) +
            ids_.values().capacity() * sizeof(std::pair<std::string_view, Id>) +
-           ids_.bucket_count() * 8;
+           ids_.bucket_count() * 8 + (adopted_ids_ ? adopted_ids_->memory_bytes() : 0);
 }
 
 } // namespace ulsp::core

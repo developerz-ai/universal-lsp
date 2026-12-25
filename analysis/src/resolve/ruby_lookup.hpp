@@ -37,7 +37,7 @@ using RubyAncestors = std::vector<RubyAncestor>;
 
 /// Several entries for one Ruby constant are a reopened module or class: keeps the one in
 /// Zeitwerk's file for the constant, its home (ruby_constants.cpp).
-void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector<SymRef>& refs);
+void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs);
 
 class RubyLookup {
 public:

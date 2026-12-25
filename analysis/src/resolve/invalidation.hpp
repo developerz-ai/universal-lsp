@@ -51,11 +51,11 @@ void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
 
 /// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
 /// namespace declared as `A.B` its last part.
-void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
+void dependents_of_entry(Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
 
 /// Whoever asked who may write one of these members, or what is above and below one of
 /// these classes (written_elsewhere).
-void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
+void dependents_of_members(Workspace& ws, std::span<const MemberWrite> writes,
                            std::span<const ClassBase> bases, FlatSet<FileId>& dirty);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in

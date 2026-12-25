@@ -132,6 +132,7 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
                         const render::Call& again, std::string_view argument) {
     render::Frame f;
     f.status = "not_found";
+    f.missing = true;
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
     const auto hits = indexer::search(snap, spec, 8);
     if (hits.empty()) {

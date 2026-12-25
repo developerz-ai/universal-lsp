@@ -68,6 +68,7 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
             return f;
         }
         f.status = "not_found";
+        f.missing = true;
         if (const auto& shortest = result.shortest_beyond) {
             f.summary = "the shortest path is " + std::to_string(shortest->edges.size()) +
                         " hops, over max_hops " + std::to_string(p.max_hops);

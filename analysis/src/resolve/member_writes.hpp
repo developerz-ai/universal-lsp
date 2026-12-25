@@ -46,6 +46,10 @@ struct ClassBase {
 /// Row `r` of the references writes a member by its name. Kept in a surface.
 bool writes_member(const extract::FileFacts& facts, std::uint32_t r);
 
+/// Whether any file of its language may write a member of another's class, and no declaration
+/// says so: member_writes() and class_bases() are of these alone.
+bool writes_from_anywhere(std::string_view language);
+
 /// The language the file's code writes members in, interned: a page's script is JavaScript.
 Sid speech_of(StringPool& strings, const FileRecord& record);
 
@@ -55,6 +59,11 @@ std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record
 
 class MemberWrites {
 public:
+    /// The rows of one name stay where they are while other names get theirs: who writes a
+    /// member is asked, row by row, about classes that have writers and bases of their own.
+    template <class Row>
+    using Table = ankerl::unordered_dense::segmented_map<Sid, ShortList<Row>>;
+
     struct Writer {
         FileId file;
         Sid on; // MemberWrite::on
@@ -74,9 +83,9 @@ public:
     std::span<const Kin> heirs(Sid base) const;
 
 private:
-    FlatMap<Sid, ShortList<Writer>> writers_;
-    FlatMap<Sid, ShortList<Kin>> bases_;
-    FlatMap<Sid, ShortList<Kin>> heirs_;
+    Table<Writer> writers_;
+    Table<Kin> bases_;
+    Table<Kin> heirs_;
 };
 
 /// Per file and member asked about, for one batch: the answer and the names it depends on.

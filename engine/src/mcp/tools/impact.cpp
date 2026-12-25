@@ -181,6 +181,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     if (seeds.empty()) {
         f.status = "not_found";
+        f.missing = true;
         f.summary = "the change names nothing indexed";
         for (const auto& u : unknown) {
             f.body += "- not indexed: " + u + "\n";

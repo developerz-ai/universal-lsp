@@ -19,6 +19,9 @@ namespace ulsp::cli {
 
 class Session {
 public:
+    /// Changed files a question takes in whatever it is about.
+    static constexpr std::size_t taken_in_at_once = indexer::WorkspaceIndex::bulk_batch;
+
     /// The workspace is the operand the command table marks so, `--root`, or the one the
     /// current directory belongs to (cache/workspace_root.hpp).
     Session(const Parsed& parsed, const CliEnv& env);
@@ -59,11 +62,17 @@ public:
     /// VerbFailure with Exit::usage: without it every file would be parsed.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
 
-    /// Opens the index for query verbs and reconciles with the disk. No
+    /// Opens the index for query verbs and takes in what changed on disk since it was saved,
+    /// for this answer: nothing is written. Of more than `taken_in_at_once` files only those
+    /// whose path or text has a word of the command's operands; the others stay pending. No
     /// usable checkpoint is a VerbFailure with Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
 
-    /// `open_for_query` without the answers: what the workspace says of itself
+    /// The index as it was saved, compared with the disk: what changed since is pending. Same
+    /// failures as `open_for_query`.
+    indexer::WorkspaceIndex& open_as_saved();
+
+    /// `open_as_saved` without the answers: what the workspace says of itself
     /// (its status, what it leaves out), without decoding the index.
     indexer::WorkspaceIndex& open_for_status();
 
@@ -104,6 +113,8 @@ private:
     /// Opens the cached checkpoint, answers not decoded yet. No usable one
     /// is a VerbFailure with Exit::unusable.
     void open_checkpoint();
+    /// Throws when the cache turned out unusable since it was opened.
+    void require_loaded() const;
 
     const Parsed& parsed_;
     const CliEnv& env_;

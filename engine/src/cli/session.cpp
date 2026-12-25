@@ -8,6 +8,7 @@
 #include "engine/render/left_out.hpp"
 #include "engine/render/stats.hpp"
 #include "engine/session/cache_writer.hpp"
+#include "engine/session/demand.hpp"
 #include "engine/session/workspace_languages.hpp"
 
 #include <ostream>
@@ -263,7 +264,34 @@ indexer::WorkspaceIndex& Session::open_for_status() {
     return *index_;
 }
 
+void Session::require_loaded() const {
+    const auto& load = index_->load_report();
+    if (load.source == indexer::LoadReport::Source::none) {
+        throw VerbFailure(Exit::unusable,
+                          "the index for " + root_.string() + " is unusable: " + load.discarded,
+                          "run `ulsp init " + root_.string() + "` to rebuild it");
+    }
+}
+
 indexer::WorkspaceIndex& Session::open_for_query() {
+    open_as_saved();
+    session::PathSet wanted = index_->pending();
+    if (wanted.size() > taken_in_at_once) {
+        session::Demand asked{.paths = parsed_.positional, .query = {}};
+        for (const auto& word : parsed_.positional) {
+            asked.query += (asked.query.empty() ? "" : " ") + word;
+        }
+        const std::vector<std::string> pending(wanted.begin(), wanted.end());
+        wanted = session::select_seed(pending, root_, asked, {}, *pool_, {});
+    }
+    if (!wanted.empty()) {
+        index_->integrate_unsaved(wanted);
+        require_loaded();
+    }
+    return *index_;
+}
+
+indexer::WorkspaceIndex& Session::open_as_saved() {
     open_checkpoint();
     const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk
@@ -272,11 +300,7 @@ indexer::WorkspaceIndex& Session::open_for_query() {
     if (load.source == indexer::LoadReport::Source::base) {
         index_->drop_gone(); // files of the other checkout that this one never had
     }
-    if (load.source == indexer::LoadReport::Source::none) {
-        throw VerbFailure(Exit::unusable,
-                          "the index for " + root_.string() + " is unusable: " + load.discarded,
-                          "run `ulsp init " + root_.string() + "` to rebuild it");
-    }
+    require_loaded();
     return *index_;
 }
 

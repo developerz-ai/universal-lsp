@@ -1,6 +1,7 @@
 #include "engine/mcp/code_tools.hpp"
 
 #include "engine/cache/byte_codec.hpp"
+#include "engine/core/count.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/session/workspace_host.hpp"
 
@@ -132,6 +133,20 @@ ToolSpec status_tool(const ToolContext& ctx) {
 
 } // namespace
 
+bool mark_behind(render::Frame& frame, const indexer::IndexStatus& status) {
+    if (!frame.missing || status.pending == 0 ||
+        (frame.status != "ok" && frame.status != "not_found")) {
+        return false;
+    }
+    frame.status = "partial";
+    frame.summary += "; " + core::counted(status.pending, "file") +
+                     " changed on disk since the index was made may have it";
+    const render::Call settle{"settle", {}};
+    std::erase(frame.next, settle);
+    frame.next.insert(frame.next.begin(), settle);
+    return true;
+}
+
 ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestContext& request,
                     const std::function<render::Frame(const ToolEnv&)>& answer) {
     return run_tool(
@@ -169,6 +184,8 @@ ToolResult run_tool(const ToolContext& ctx, const ToolArgs& args, rpc::RequestCo
         render::Frame frame = answer(env);
         if (ready.timed_out) {
             mark_cut_short(frame, ready);
+        } else if (mark_behind(frame, snap->status())) {
+            frame.retry_after_s = 1; // they are being read
         }
         if (frame.freshness.empty()) {
             frame.freshness = render::freshness(snap->status());

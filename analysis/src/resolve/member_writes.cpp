@@ -23,11 +23,6 @@ std::string_view speech(std::string_view language) {
 /// Lua's table of the global names, which types/rebinds.cpp says one is a member of.
 constexpr std::string_view kLuaGlobals = "_G";
 
-bool writes_from_anywhere(std::string_view language) {
-    const auto spoken = speech(language);
-    return spoken == "python" || spoken == "js" || spoken == "lua" || spoken == "ruby";
-}
-
 /// The row of the class whose instance `self` or `this` is at reference `r`, or kNone.
 std::uint32_t own_class(const extract::FileFacts& facts, std::string_view receiver,
                         std::uint32_t r) {
@@ -79,7 +74,7 @@ void sort_once(std::vector<T>& rows) {
 }
 
 template <class Row>
-void drop(FlatMap<Sid, ShortList<Row>>& table, Sid key, FileId file) {
+void drop(MemberWrites::Table<Row>& table, Sid key, FileId file) {
     const auto it = table.find(key);
     if (it == table.end()) {
         return; // its last row went with another of the file's
@@ -91,7 +86,7 @@ void drop(FlatMap<Sid, ShortList<Row>>& table, Sid key, FileId file) {
 }
 
 template <class Row>
-std::span<const Row> rows_of(const FlatMap<Sid, ShortList<Row>>& table, Sid key) {
+std::span<const Row> rows_of(const MemberWrites::Table<Row>& table, Sid key) {
     const auto it = table.find(key);
     return it == table.end() ? std::span<const Row>{} : it->second.rows();
 }
@@ -99,7 +94,7 @@ std::span<const Row> rows_of(const FlatMap<Sid, ShortList<Row>>& table, Sid key)
 /// The classes that may have an instance in common with one, by name.
 class Relations {
 public:
-    Relations(const Workspace& ws, Sid family, Sid klass, std::vector<Sid>& asked)
+    Relations(Workspace& ws, Sid family, Sid klass, std::vector<Sid>& asked)
         : ws_(ws), family_(family), asked_(asked) {
         below_ = reached({klass}, [&](Sid name) { return ws_.member_writes.heirs(name); });
         above_ = reached({klass}, [&](Sid name) { return ws_.member_writes.bases(name); });
@@ -135,6 +130,7 @@ private:
                 continue;
             }
             asked_.push_back(name);
+            ws_.join_those_with(name);
             for (const auto& kin : next(name)) {
                 pending.push_back(kin.name);
             }
@@ -144,7 +140,7 @@ private:
     }
 
     /// `Alias = Box; class Sub(Alias)`: of what class it is a name is not told.
-    bool another_name(Sid name) const {
+    bool another_name(Sid name) {
         bool other = false;
         for (const auto& e : ws_.names.by_name(name)) {
             if (e.family == family_ && extract::names_type(e.kind)) {
@@ -155,7 +151,7 @@ private:
         return other;
     }
 
-    const Workspace& ws_;
+    Workspace& ws_;
     Sid family_;
     std::vector<Sid>& asked_;
     FlatSet<Sid> below_;
@@ -196,6 +192,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         }
         return relations->share(on);
     };
+    ws.join_those_with(name);
     for (const auto& w : ws.member_writes.writers(name)) {
         if (ws.records[w.file].speech == spoken &&
             (w.on == MemberWrite::any ? w.file != home : may_be(w.file, w.on))) {
@@ -217,7 +214,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         if (parent == kNone || !extract::owns_members(defs.kind[parent])) {
             // Lua: `M.api = other` declares a field, `api = other` a global.
             const bool field = there.def_qname[e.ref.def] != name;
-            const bool same = member.klass == kLuaGlobals ? !field && !e.file_local : field;
+            const bool same = member.klass == kLuaGlobals ? !field && !ws.file_local(e) : field;
             if ((ruby || (lua && same)) && e.ref.file != home) {
                 return true;
             }
@@ -238,6 +235,11 @@ bool writes_member(const extract::FileFacts& facts, std::uint32_t r) {
     return refs.context[r] == RefContext::write &&
            (refs.receiver[r].length != 0 || facts.language == "lua") && // a global of every file
            writes_from_anywhere(facts.language);
+}
+
+bool writes_from_anywhere(std::string_view language) {
+    const auto spoken = speech(language);
+    return spoken == "python" || spoken == "js" || spoken == "lua" || spoken == "ruby";
 }
 
 Sid speech_of(StringPool& strings, const FileRecord& record) {

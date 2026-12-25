@@ -46,7 +46,7 @@ std::vector<std::string> subject_names(std::string_view name) {
 constexpr std::array kJsExtensions{std::string_view{".ts"}, std::string_view{".tsx"},
                                    std::string_view{".js"}, std::string_view{".jsx"}};
 
-std::optional<FileId> subject_file(const Workspace& ws, FileId test, std::string_view base) {
+std::optional<FileId> subject_file(Workspace& ws, FileId test, std::string_view base) {
     const auto& r = ws.records[test];
     std::vector<FileId> candidates;
     auto collect = [&](std::string_view b) {

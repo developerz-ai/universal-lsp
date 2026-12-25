@@ -1,9 +1,11 @@
 #include "engine/index/live_index.hpp"
 
 #include "engine/core/error.hpp"
+#include "index/saved_index.hpp"
 
 #include <algorithm>
 #include <iterator>
+#include <numeric>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -18,7 +20,7 @@ std::shared_ptr<const analysis::resolve::FactsSource> facts_of(const FileRecord&
     return record.extracted;
 }
 
-/// Rewrites every FileId of `r` through `map` (old id -> new id).
+/// Rewrites every FileId of `r` through `map` (graph id -> ordinal).
 void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& map,
               const std::string& path) {
     const auto to = [&](FileId id) {
@@ -38,6 +40,10 @@ void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& m
     for (auto& edge : r.edges) {
         edge.to.file = to(edge.to.file);
     }
+}
+
+std::string unusable(const core::Error& why) {
+    return std::string("cached resolutions unusable, re-resolving every file: ") + why.what();
 }
 
 /// Whether `record` names the nodes the graph has for `file` now.
@@ -76,6 +82,7 @@ void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader r
     model_ = std::move(model);
     adopted_resolutions_ = std::move(resolutions);
     adopted_node_end_ = node_end;
+    stored_.reset();
     code_graph_.reset();
     rank_ = analysis::rank::PageRankJob{};
 }
@@ -87,7 +94,8 @@ std::uint64_t LiveIndex::node_end() const noexcept {
 void LiveIndex::drop_graph(std::shared_ptr<const ReadModel> model) {
     model_ = std::move(model); // building the graph may have made a new one
     adopted_node_end_ = std::max(adopted_node_end_, node_end());
-    adopted_resolutions_ = nullptr; // may be used up: resolve anew
+    adopted_resolutions_ = nullptr; // may be what is wrong: resolve anew
+    stored_.reset();
     code_graph_.reset();
     rank_ = analysis::rank::PageRankJob{};
 }
@@ -153,31 +161,22 @@ std::vector<GraphEdge> LiveIndex::edges_of(FileId file) const {
     return out;
 }
 
-bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
+bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     if (!adopted_resolutions_) {
         return false;
     }
     const auto check = [&stop] {
         if (stop.stop_requested()) {
-            throw core::Cancelled("indexer::LiveIndex::restore", "stopped while going live",
+            throw core::Cancelled("indexer::LiveIndex::attach", "stopped while going live",
                                   "none: the index is closing, or drops its cache");
         }
     };
     try {
-        auto resolutions = adopted_resolutions_();
-        std::size_t sources = 0;
-        for (const auto& record : model_->records()) {
-            sources += record->is_config() ? 0U : 1U;
-        }
-        if (resolutions.size() != sources) {
-            throw core::InvariantError("indexer::LiveIndex::restore",
-                                       std::to_string(resolutions.size()) +
-                                           " cached resolutions for " + std::to_string(sources) +
-                                           " source files",
-                                       "save one resolution per source record");
-        }
+        check();
+        stored_ = adopted_resolutions_();
+        check();
+        auto saved = std::make_shared<const SavedIndex>(model_, stored_, adopted_node_end_);
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
-        code_graph_->begin_restore(adopted_node_end_, sources);
         for (const auto& record : model_->records()) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
@@ -185,36 +184,14 @@ bool LiveIndex::restore(ApplyStats& stats, const std::stop_token& stop) {
                 }
             }
         }
-        FileId next = 0;
-        for (const auto& record : model_->records()) {
-            if (record->is_config()) {
-                continue;
-            }
-            check();
-            const FileId id =
-                code_graph_->restore(record->path, facts_of(*record), std::move(resolutions[next]),
-                                     record->file_node, record->def_nodes);
-            if (id != next) {
-                throw core::InvariantError("indexer::LiveIndex::restore",
-                                           "'" + record->path + "' restored as file id " +
-                                               std::to_string(id) + ", not " + std::to_string(next),
-                                           "restore into a fresh CodeGraph, in path order");
-            }
-            ++next;
-        }
-        resolutions = {};
-        for (FileId f = 0; f < next; ++f) {
-            check();
-            code_graph_->restore_edges(f);
-        }
-        code_graph_->finish_restore();
+        check();
+        code_graph_->attach(std::move(saved));
     } catch (const core::Cancelled&) {
         throw;
     } catch (const core::Error& e) {
-        stats.problems.push_back(std::string("cached resolutions unusable, "
-                                             "re-resolving every file: ") +
-                                 e.what());
         code_graph_.reset();
+        stored_.reset();
+        stats.problems.push_back(unusable(e));
         return false;
     }
     std::vector<float> scores(adopted_node_end_, 0.0F);
@@ -267,7 +244,7 @@ void LiveIndex::materialize(ApplyStats& stats) {
 }
 
 void LiveIndex::go_live(ApplyStats& stats, const std::stop_token& stop) {
-    if (!restore(stats, stop)) {
+    if (!attach(stats, stop)) {
         materialize(stats);
     }
     adopted_resolutions_ = nullptr;
@@ -281,6 +258,7 @@ ApplyStats LiveIndex::prepare(const std::stop_token& stop) {
             go_live(stats, stop);
         } catch (const core::Cancelled&) {
             code_graph_.reset(); // half built; what it is built from is untouched
+            stored_.reset();
         } catch (...) {
             drop_graph(before);
             throw;
@@ -292,8 +270,24 @@ ApplyStats LiveIndex::prepare(const std::stop_token& stop) {
 ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
     const auto before = model_;
+    std::string problem;
     try {
         return apply_changes(upserts, removals);
+    } catch (const core::Error& e) {
+        const bool saved = stored_ != nullptr;
+        drop_graph(before);
+        if (!saved) {
+            throw;
+        }
+        problem = unusable(e); // of what a cache saved, a part is read when it is needed
+    } catch (...) {
+        drop_graph(before);
+        throw;
+    }
+    try {
+        auto stats = apply_changes(upserts, removals);
+        stats.problems.push_back(std::move(problem));
+        return stats;
     } catch (...) {
         drop_graph(before);
         throw;
@@ -316,8 +310,7 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
                                        "removing '" + path + "', which is not indexed",
                                        "remove only paths a record exists for");
         }
-        const RecordPtr& old = model.records()[*index];
-        if (old->is_config()) {
+        if (model.records()[*index]->is_config()) {
             code_graph_->remove_config(path);
         } else {
             code_graph_->remove(path);
@@ -425,39 +418,51 @@ bool LiveIndex::replace(const std::shared_ptr<const ReadModel>& held,
 }
 
 LiveIndex::Resolutions::Resolutions(const LiveIndex& live) {
-    if (!live.code_graph_) {
-        if (live.adopted_resolutions_) {
-            cached_ = live.adopted_resolutions_();
+    std::vector<FileId> moved;
+    auto stored = live.stored_;
+    if (live.code_graph_) {
+        const auto& resolver = live.code_graph_->resolver();
+        ordinal_.assign(resolver.file_end(), kNoFile);
+        for (const auto& record : live.model_->records()) {
+            if (!record->is_config()) {
+                const auto id = live.file_of(record->path);
+                ordinal_[id] = static_cast<FileId>(ids_.size());
+                ids_.push_back(id);
+            }
         }
-        return;
+        if (stored) {
+            moved.assign(ordinal_.begin(), ordinal_.begin() + stored->files());
+        }
+    } else if (live.adopted_resolutions_) { // the cache's own, all of them
+        stored = live.adopted_resolutions_();
+        ids_.resize(stored->files());
+        std::iota(ids_.begin(), ids_.end(), 0);
+        moved = ids_;
     }
-    const auto& resolver = live.code_graph_->resolver();
-    ordinal_.assign(resolver.file_end(), kNoFile);
-    for (const auto& record : live.model_->records()) {
-        if (record->is_config()) {
-            continue;
-        }
-        const auto id = live.file_of(record->path);
-        ordinal_[id] = static_cast<FileId>(ids_.size());
-        ids_.push_back(id);
+    if (stored) {
+        encoder_.emplace(std::move(stored), std::move(moved));
+    } else {
+        encoder_.emplace();
     }
 }
 
-bool LiveIndex::Resolutions::read(
-    const LiveIndex& live, std::size_t files,
-    const std::function<void(const analysis::resolve::FileResolution&)>& fn) {
-    const auto end = std::min(next_ + files, std::max(ids_.size(), cached_.size()));
-    for (; next_ < end; ++next_) {
-        if (ids_.empty()) {
-            fn(cached_[next_]);
+bool LiveIndex::Resolutions::encode(const LiveIndex& live, std::size_t files) {
+    // A kept one is some bytes to copy.
+    constexpr std::size_t kept_for_one = 64;
+    for (std::size_t left = files * kept_for_one; next_ < ids_.size() && left != 0; ++next_) {
+        const auto id = ids_[next_];
+        if (!live.code_graph_ || live.code_graph_->resolver().as_saved(id)) {
+            encoder_->keep(id);
+            --left;
             continue;
         }
         const auto& resolver = live.code_graph_->resolver();
-        auto resolution = resolver.resolution(ids_[next_]);
-        renumber(resolution, ordinal_, std::string(resolver.path(ids_[next_])));
-        fn(resolution);
+        auto resolution = resolver.resolution(id);
+        renumber(resolution, ordinal_, std::string(resolver.path(id)));
+        encoder_->add(resolution);
+        left -= std::min(left, kept_for_one);
     }
-    return next_ < std::max(ids_.size(), cached_.size());
+    return next_ < ids_.size();
 }
 
 SnapshotPtr LiveIndex::publish(const IndexStatus& status, const IndexSnapshot* previous) const {

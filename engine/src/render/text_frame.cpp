@@ -48,6 +48,14 @@ std::string freshness(const indexer::IndexStatus& status) {
 }
 
 std::string render(const Frame& frame) {
+    std::vector<std::string> next;
+    for (const auto& call : frame.next) {
+        next.push_back(to_string(call));
+    }
+    return render(frame, next);
+}
+
+std::string render(const Frame& frame, const std::vector<std::string>& commands) {
     std::string out =
         "status: " + frame.status + "\nsummary: " + core::one_line(frame.summary) + "\n";
     if (!frame.freshness.empty()) {
@@ -68,8 +76,8 @@ std::string render(const Frame& frame) {
     // What does not fit is cut from the body, never from here: the way to the rest of an
     // answer is worth more than its last lines. A call stands whole or not at all.
     std::string next;
-    for (const auto& call : frame.next) {
-        const std::string line = "next: " + core::one_line(to_string(call)) + "\n";
+    for (const auto& command : commands) {
+        const std::string line = "next: " + core::one_line(command) + "\n";
         if (next.size() + line.size() < frame.cap / 2) {
             next += line;
         }

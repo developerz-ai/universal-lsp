@@ -391,7 +391,8 @@ CheckpointReader::load(const indexer::FactsLookup& base,
         adopt_view(file_, out.state.records, file.section(search_section).value_or(""));
     if (file.section(resolve_section)) {
         out.resolutions = [mapping = file_] {
-            return decode_resolutions(*mapping->section(resolve_section));
+            return std::make_shared<const StoredResolutions>(*mapping->section(resolve_section),
+                                                             mapping);
         };
     }
     return out;

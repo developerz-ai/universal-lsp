@@ -179,6 +179,7 @@ add_library(ulsp_analysis
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp
+    src/resolve/saved_files.cpp
     src/resolve/shifted_facts.cpp
     src/resolve/synthesize.cpp
     src/resolve/translation_unit.cpp

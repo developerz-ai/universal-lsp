@@ -177,9 +177,7 @@ std::optional<ControlReply> ask_control(std::string_view command,
     if (!stream) {
         return std::nullopt;
     }
-    if (patience) {
-        limit_waits(stream->get(), *patience);
-    }
+    limit_waits(stream->get(), patience);
     const fs::path cwd = fs::current_path(ec);
     if (!write_all(stream->get(), encode(Hello{std::string(version_string()), ClientKind::control,
                                                ec ? fs::path("/") : cwd}) +

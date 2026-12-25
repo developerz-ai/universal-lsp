@@ -6,6 +6,7 @@
 #include "records.hpp"
 
 #include <algorithm>
+#include <ranges>
 
 namespace ulsp::analysis::resolve {
 
@@ -22,7 +23,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                 continue;
             }
             std::string line(use.reexport ? "pub" : use.restriction);
-            line += use.conditional ? "#[cfg]" : "";
+            line += use.given ? "given" : use.conditional ? "#[cfg]" : "";
             line += use.of_crate ? "extern" : "";
             for (const auto& part : use.path) {
                 line += part + "::";
@@ -35,11 +36,24 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                               '\x1f' + std::string(facts.receiver_of(d)));
             }
         }
-        // A macro is seen below it: which of the file's modules that is.
-        const auto macro = [&](extract::DefKind kind) { return kind == extract::DefKind::macro; };
-        if (std::ranges::any_of(facts.defs.kind, macro)) {
-            for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-                if (macro(facts.defs.kind[d]) || facts.defs.kind[d] == extract::DefKind::module) {
+        // A macro is seen below it: which of the file's modules that is, and of its calls that
+        // are given items.
+        const auto shows = [&](std::uint32_t d) { // a macro, or those of a file
+            return facts.defs.kind[d] == extract::DefKind::macro ||
+                   (facts.defs.kind[d] == extract::DefKind::module &&
+                    (facts.defs.modifiers[d] & extract::modifier::exported) != 0);
+        };
+        const auto rows = std::views::iota(0U, static_cast<std::uint32_t>(facts.defs.size()));
+        if (std::ranges::any_of(rows, shows)) {
+            const auto& given = *facts.given;
+            std::uint32_t call = 0;
+            for (const auto d : rows) {
+                for (; call < given.size() &&
+                       given.text[call].begin <= facts.defs.range[d].bytes.begin;
+                     ++call) {
+                    out.push_back("given " + std::string(facts.str(given.macro[call])));
+                }
+                if (shows(d) || facts.defs.kind[d] == extract::DefKind::module) {
                     out.push_back("macro " + std::string(facts.str(facts.defs.name[d])));
                 }
             }

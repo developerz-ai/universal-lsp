@@ -11,6 +11,7 @@
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
 #include "rust_attributes.hpp"
+#include "rust_given_items.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -129,13 +130,27 @@ void snippets_into(FileFacts& facts, std::vector<std::pair<Span, std::string_vie
 
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
                                           std::string_view bytes, const ExtractContext& context) {
-    const TSNode root = ts_tree_root_node(tree);
+    TSNode root = ts_tree_root_node(tree);
+    std::optional<detail::RustGivenItems> given;
+    if (language.id() == "rust") {
+        auto read = detail::RustGivenItems::read(language.ts_language(), root, bytes, context.stop);
+        if (!read) {
+            return core::fail(cancelled());
+        }
+        if (!read.value().empty()) {
+            root = given.emplace(std::move(read).value()).root();
+        }
+    }
     // For every parse::parent_of() below, on this thread. Not const: they
     // move its cursor, through the thread's pointer to it.
     parse::ParentCache parents;
     detail::Collector collector(bytes, context.scratch);
     Status status;
     run_language(language, root, bytes, context, collector, status);
+    if (given) {
+        std::ranges::for_each(given->names(),
+                              [&](TSNode name) { collector.add_macro_call(name); });
+    }
 
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
@@ -190,6 +205,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     if (facts.language == "rust") {
         detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+    }
+    if (given) {
+        given->into(facts, bytes, context.scratch);
     }
     if (context.words != nullptr) {
         std::vector<Span> guests;
@@ -253,6 +271,15 @@ std::string_view FileFacts::language_at(std::uint32_t at) const {
         return language;
     }
     return str(snippet_languages[static_cast<std::size_t>(next - snippets.begin() - 1)]);
+}
+
+std::uint32_t GivenItems::around(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(text, at, {}, &Span::begin);
+    auto call = next == text.begin() ? kNone : static_cast<std::uint32_t>(next - text.begin() - 1);
+    while (call != kNone && text[call].end <= at) {
+        call = outer[call];
+    }
+    return call;
 }
 
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at) {
@@ -390,11 +417,13 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans->text) + v(code_spans->line) +
-           v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(snippets) +
+           v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(given->text) +
+           v(given->macro) + v(given->outer) + v(snippets) +
            v(snippet_languages) + (cpp.allocated() ? sizeof(CppFacts) : 0) +
            (namespace_directives.allocated() ? sizeof(NamespaceDirectives) : 0) +
            (namespace_aliases.allocated() ? sizeof(NamespaceAliases) : 0) +
            (routes.allocated() ? sizeof(Routes) : 0) +
+           (given.allocated() ? sizeof(GivenItems) : 0) +
            (code_spans.allocated() ? sizeof(CodeSpans) : 0);
 }
 

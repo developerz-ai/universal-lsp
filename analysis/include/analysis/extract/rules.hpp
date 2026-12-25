@@ -216,6 +216,9 @@ inline constexpr std::uint16_t handed = 1U << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
 inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
+/// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
+/// macro's to say. The resolver asks its rules.
+inline constexpr std::uint16_t given = 1U << (count + 6U);
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.

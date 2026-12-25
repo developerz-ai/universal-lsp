@@ -3,8 +3,9 @@
 --
 -- `use`/`mod` resolution is native (analysis/src/resolve: crate roots,
 -- mod.rs / foo.rs module files, workspace members from Cargo.toml), so
--- `imports` declares the import forms only. No injections: a macro's token
--- tree is not Rust items, and analysing it as such would invent definitions.
+-- `imports` declares the import forms only. No injections: most of what a macro
+-- is given is no Rust, and analysing it as such would invent definitions. A call
+-- given nothing but items is found natively (analysis/src/extract/rust_given_items.hpp).
 -- Macro expansion is out of reach; what a macro generates stays unknown.
 return {
   name = "rust",

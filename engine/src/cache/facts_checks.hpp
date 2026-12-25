@@ -46,11 +46,12 @@ inline void check_definitions(const ByteReader& in, const std::vector<std::uint3
     }
 }
 
-/// An enclosing definition comes first, so a walk up the parents ends.
-inline void check_parents(const ByteReader& in, const std::vector<std::uint32_t>& parent) {
-    for (std::size_t row = 0; row < parent.size(); ++row) {
-        if (parent[row] != analysis::extract::kNone && parent[row] >= row) {
-            in.fail("a definition's parent does not precede it");
+/// What is around a row comes first, so a walk outwards ends.
+inline void check_nested(const ByteReader& in, const std::vector<std::uint32_t>& around,
+                         const char* what) {
+    for (std::size_t row = 0; row < around.size(); ++row) {
+        if (around[row] != analysis::extract::kNone && around[row] >= row) {
+            in.fail(std::string(what) + "'s parent does not precede it");
         }
     }
 }
@@ -76,9 +77,10 @@ inline void check_bound_names(const ByteReader& in, const analysis::extract::Imp
 /// Every string reference column of `f`, which the decoder checks against its pool.
 /// facts_codec_test counts them against file_facts.hpp and cpp_facts.hpp: a column
 /// added there and not here fails it. The others are what `f` has on demand.
-template <class Facts, class Directives, class Aliases, class Cpp, class Routes, class Spans>
+template <class Facts, class Directives, class Aliases, class Cpp, class Routes, class Spans,
+          class Given>
 auto string_columns(Facts& f, Directives& directives, Aliases& aliases, Cpp& cpp, Routes& routes,
-                    Spans& spans) {
+                    Spans& spans, Given& given) {
     return std::array{&f.defs.name,
                       &f.defs.qualified_name,
                       &f.defs.type,
@@ -112,12 +114,13 @@ auto string_columns(Facts& f, Directives& directives, Aliases& aliases, Cpp& cpp
                       &spans.text,
                       &spans.section,
                       &f.macro_names,
+                      &given.macro,
                       &f.snippet_languages};
 }
 
 inline auto string_columns(const analysis::extract::FileFacts& f) {
     return string_columns(f, *f.namespace_directives, *f.namespace_aliases, *f.cpp, *f.routes,
-                          *f.code_spans);
+                          *f.code_spans, *f.given);
 }
 
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {
@@ -141,12 +144,12 @@ inline void drop_unused_strings(analysis::extract::FileFacts& f) {
         }
     }
     using namespace analysis::extract;
-    std::tuple<NamespaceDirectives, NamespaceAliases, CppFacts, Routes, CodeSpans> none;
+    std::tuple<NamespaceDirectives, NamespaceAliases, CppFacts, Routes, CodeSpans, GivenItems> none;
     const auto held = [&]<class T>(analysis::OnDemand<T>& table) -> T& {
         return table.allocated() ? table.edit() : std::get<T>(none);
     };
     const auto columns = string_columns(f, held(f.namespace_directives), held(f.namespace_aliases),
-                                        held(f.cpp), held(f.routes), held(f.code_spans));
+                                        held(f.cpp), held(f.routes), held(f.code_spans), held(f.given));
     std::vector<std::uint32_t> at(f.strings.size() + 1); // of a byte: how many name it
     for (const auto* column : columns) {
         for (const auto s : *column) {

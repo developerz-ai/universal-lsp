@@ -114,6 +114,7 @@ FileFacts sample_facts() {
     f.code_spans.edit() = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
     f.macro_names = {name};
+    f.given.edit() = {{span}, {label}, {kNone}};
     f.snippets = {scope};
     f.snippet_languages = {name};
     f.partial = true;

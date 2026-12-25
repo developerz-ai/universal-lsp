@@ -159,6 +159,7 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
             use.restriction = facts.str(imports.restriction[row]);
             restricted = restricted || !use.restriction.empty();
             use.conditional = imports.conditional[row] != 0;
+            use.given = imports.conditional[row] == extract::Imports::kGiven;
             use.of_crate = imports.project_wide[row] != 0;
             if (use.path.size() == 1 && !use.glob && imports.bound_count[row] == 1) {
                 // `extern crate a as b;`: the name is no part of the spec.

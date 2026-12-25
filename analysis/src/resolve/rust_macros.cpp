@@ -28,7 +28,7 @@ void RustPaths::Query::exported(FileId root, std::string_view name, bool& condit
         if (same != RustSees::no) {
             out.refs.push_back(e.ref);
             conditional =
-                conditional || same == RustSees::maybe || record.rust_conditional(e.ref.def);
+                conditional || same == RustSees::maybe || this->conditional(e.ref.file, e.ref.def);
         }
     }
 }
@@ -91,7 +91,7 @@ RustFound RustPaths::Query::written(FileId file, std::string_view name, std::uin
                 continue;
             }
         }
-        const bool conditional = record.rust_conditional(row) || one.doubt;
+        const bool conditional = one.doubt || this->conditional(file, row);
         out.add(one);
         out.doubt = out.doubt || conditional;
         if (!conditional) {

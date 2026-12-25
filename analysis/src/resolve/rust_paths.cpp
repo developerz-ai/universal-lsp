@@ -56,7 +56,7 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
         if (facts.defs.kind[row] == DefKind::module) {
             const bool file = rust_out_of_line(record, row);
             (file ? file_module : inline_module) = true;
-            conditional_file = conditional_file || (file && record.rust_conditional(row));
+            conditional_file = conditional_file || (file && this->conditional(in.file, row));
             file_seen = file ? seen(facts.defs.visibility[row], asker) : file_seen;
             if (const auto path = file ? paths_.path_of(in, row) : std::nullopt) {
                 trace_->stems.insert(ws_.strings.intern(paths::stem(*path))); // it may appear
@@ -88,7 +88,8 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
                 continue;
             }
             out.refs.push_back({in.file, row});
-            conditional = conditional || record.rust_conditional(row) || shown == RustSees::maybe;
+            conditional =
+                conditional || shown == RustSees::maybe || this->conditional(in.file, row);
         }
     };
     const bool macros = need && rust_macro_name(*need) && ws_.cargo.proc_macros(in.file);
@@ -155,7 +156,8 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
                 const auto one = used(in, use, need);
                 missed = missed || one.refs.empty();
                 // Whatever it leads to, a crate not indexed too, the build may leave it out.
-                conditional = conditional || use.conditional || seen == RustSees::maybe;
+                conditional = conditional || seen == RustSees::maybe ||
+                              this->conditional(in.file, use);
                 out.add(one);
             }
             return true;
@@ -176,7 +178,8 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     for (const auto& [use, unseen] : globs) {
         auto one = through(in.file, *use, name, need);
         one.external = false; // a crate's glob says nothing about this name
-        conditional = conditional || ((use->conditional || unseen) && !one.refs.empty());
+        conditional = conditional ||
+                      (!one.refs.empty() && (unseen || this->conditional(in.file, *use)));
         out.add(one);
     }
     out.doubt = out.doubt || conditional;
@@ -392,7 +395,7 @@ RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
 }
 
 template <class Ask>
-RustFound RustPaths::asked(RustTrace& trace, const Ask& ask) {
+auto RustPaths::asked(RustTrace& trace, const Ask& ask) {
     Query query(*this, trace);
     auto found = ask(query);
     query.keep();
@@ -427,6 +430,10 @@ RustFound RustPaths::used(const RustSpace& from, const RustUse& use, RustNeed ne
 RustFound RustPaths::textual(FileId file, std::string_view name, std::uint32_t at,
                              RustTrace& trace) {
     return asked(trace, [&](Query& q) { return q.textual(file, name, at); });
+}
+
+RustHands RustPaths::hands(FileId file, std::uint32_t call, RustTrace& trace) {
+    return asked(trace, [&](Query& q) { return q.hands(file, call); });
 }
 
 RustFound RustPaths::macros_of_crates(FileId file, std::string_view name, RustTrace& trace) {

@@ -43,6 +43,15 @@ are relative to it; `--json` has it in `data.index.root`. A file or directory yo
 relative to where you are (`affected`, `sg`, `map`), also with `--root`. What a pipe names,
 `affected --stdin` and `--diff`, is relative to the root.
 
+**A home directory is no repository.** Nor is the root of the filesystem, `/usr`, `/home`, `/tmp`
+or their like, on Windows a drive's root or `C:\Users`: no command, tool call or editor's folder
+indexes one, by name or by standing in it, because that reads every file below. The answer says so
+(exit 2) and what to do. Every directory below them is taken: `/app`, `/usr/src/app`, `~/project`.
+One that is a project after all says so with something in it: a git repository (dotfiles kept in
+`~`), an index marker, or an `ulsp.toml`, for which an empty file is enough. In a container whose
+code is in `/`, or whose `HOME` is the project's directory, add that file to the image; for `/`,
+name the code in it: `index.include = ["src/"]` ([config.md](config.md)).
+
 So `ulsp init` in `services/api` indexes the whole repository. For an index of that part alone:
 `ulsp init .` there, or `ulsp init services/api`. It then answers whoever stands inside it.
 

@@ -1,5 +1,6 @@
 #include "engine/session/workspace_registry.hpp"
 
+#include "engine/cache/workspace_root.hpp"
 #include "engine/core/heap.hpp"
 #include "engine/crash/crash.hpp"
 
@@ -54,6 +55,9 @@ Lease WorkspaceRegistry::acquire(const fs::path& root) {
     }
     if (auto known = hosted(real)) {
         return Lease(std::move(known));
+    }
+    if (const auto refused = cache::no_project_in(real, options_.host.cache_env)) {
+        throw core::ConfigError("session::WorkspaceRegistry", refused->problem, refused->fix);
     }
     // Reads the disk, so not under the lock: every session's requests and the
     // daemon's I/O thread take it. Of two made at once, the first one in is kept.

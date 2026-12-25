@@ -95,6 +95,32 @@ TEST_F(CliUpdate, AnIndexOfAnotherTreeAtThePathIsNoConsent) {
     EXPECT_FALSE(built());
 }
 
+// Versions before this one indexed a home directory. That was no consent either.
+TEST_F(CliUpdate, AHomeDirectoryThatAnOlderVersionIndexedIsNotIndexedAgain) {
+    spit(home() / "a.py", "def alpha():\n    pass\n");
+    spit(home() / "ulsp.toml", ""); // makes it a project, so that this version indexes it
+    ASSERT_EQ(run({"init", "--no-marker"}, {}, home()).exit, Exit::ok);
+    fs::remove(home() / "ulsp.toml");
+    const fs::path own = cache::cache_dir_for(home(), cache_env());
+    const auto name = cache::parse_cache_name(own.filename().string());
+    fs::rename(own, own.parent_path() / (name.value().root + "-1.2.0-f12"));
+
+    const std::string snapshot = (scratch_.path() / "snapshot").string();
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"search", "alpha"},
+          {"explore", "alpha"},
+          {"status"},
+          {"sync"},
+          {"index", "snapshot", snapshot}}) {
+        const auto r = run(args, {}, home());
+        EXPECT_EQ(r.exit, Exit::usage) << args.front() << ": " << r.err;
+        EXPECT_NE(r.err.find("is your home directory, not a project"), std::string::npos)
+            << args.front() << ": " << r.err;
+        EXPECT_EQ(r.err.find("ulsp: indexing "), std::string::npos) << r.err;
+        EXPECT_FALSE(fs::exists(own)) << args.front();
+    }
+}
+
 TEST_F(CliUpdate, ASecondCommandWaitsForTheOneThatBuilds) {
     cache::ensure_private_dir(cache_dir());
     session::CacheWriterLock first(cache_dir());

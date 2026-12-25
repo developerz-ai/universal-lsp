@@ -223,7 +223,8 @@ index of another version was indexed because its owner wanted that, so the new v
 own without being asked again (`cache::index_before_update`): a session from `initialized` on
 ([mcp.md](mcp.md#the-index-behind-the-tools)), a question on the command line before it answers
 ([cli.md](cli.md#after-an-update)). An index of another tree at the same path, by the
-[stamp](#hygiene), is no consent.
+[stamp](#hygiene), is no consent. Nor is one of a home directory, which 1.2.0 indexed for every
+agent opened there: it is [no project](cli.md#which-repository) until it says so.
 
 The other version's cache is not read, for each of its files would have to be proven the same
 ([ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)), and not

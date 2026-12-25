@@ -5,6 +5,7 @@
 #include "engine/core/clock.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/log.hpp"
+#include "engine/daemon/protocol.hpp"
 
 #if defined(_WIN32)
 #include "transport/windows_stream_io.hpp"
@@ -14,13 +15,19 @@
 #include <gtest/gtest.h>
 
 #if !defined(_WIN32)
+#include "process.hpp"
+
 #include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
 #endif
 
+#include <array>
 #include <chrono>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
@@ -28,6 +35,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 
 namespace {
@@ -305,6 +313,61 @@ TEST(LocalStream, AControlQuestionIsNotAskedThroughSomebodyElsesDirectory) {
     } else {
         ::unsetenv("XDG_RUNTIME_DIR");
     }
+}
+#endif
+
+#if !defined(_WIN32)
+// A daemon whose answers wait reads no further. A shim that waited for it to read, and
+// not for what it says, would wait for ever.
+TEST(LocalStream, TheShimTakesAnswersWhileTheDaemonTakesNoQuestions) {
+    const std::string questions(std::size_t{4} << 20, 'q'); // over every buffer on the way
+    const std::string answers(questions.size(), 'a');
+    std::array<int, 2> ends{};
+    ASSERT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()), 0);
+    daemon::OwnedHandle served(ends[0]);
+    daemon::OwnedHandle shims(ends[1]);
+    test::ProcessPipe in;
+    test::ProcessPipe out;
+    const pid_t shim = ::fork();
+    ASSERT_GE(shim, 0);
+    if (shim == 0) {
+        ::dup2(in[0], STDIN_FILENO);
+        ::dup2(out[1], STDOUT_FILENO);
+        ::close(in[1]); // or its input never ends
+        ::close(served.get());
+        ::_exit(daemon::forward_stdio(shims.get()).value_or(99));
+    }
+    shims = {};
+    daemon::OwnedHandle asks(in.release(1));
+    const daemon::OwnedHandle reads(out.release(0));
+    ::close(out.release(1));
+    daemon::limit_waits(served.get(), std::chrono::seconds{20}); // a failure ends, too
+    const std::jthread client([&] {
+        EXPECT_TRUE(daemon::write_all(asks.get(), questions));
+        asks = {};
+    });
+    std::string got;
+    std::jthread reader([&] {
+        std::array<char, 65536> more{};
+        while (const auto size = daemon::read_some(reads.get(), more)) {
+            got.append(more.data(), size);
+        }
+    });
+    const bool taken = daemon::write_all(served.get(), answers);
+    EXPECT_TRUE(taken) << "it waits for the daemon to read";
+    std::size_t asked = 0;
+    std::array<char, 65536> more{};
+    while (const auto size = daemon::read_some(served.get(), more)) {
+        asked += size;
+    }
+    EXPECT_EQ(asked, questions.size());
+    EXPECT_TRUE(daemon::write_all(served.get(), daemon::encode_ending(7)));
+    served = {};
+    int status = 0;
+    ASSERT_EQ(::waitpid(shim, &status, 0), shim);
+    EXPECT_EQ(WIFEXITED(status) ? WEXITSTATUS(status) : -1, 7);
+    reader.join();
+    EXPECT_TRUE(got == answers) << got.size();
 }
 #endif
 

@@ -109,6 +109,8 @@ public:
     Exit emit(const Answer& answer);
 
 private:
+    /// Throws VerbFailure for a directory no command indexes (cache::no_project_in).
+    void require_project() const;
     indexer::IndexOptions options(bool load_cache);
     /// `options`, showing on a terminal how far the index is.
     indexer::IndexOptions options_to_build(bool load_cache);

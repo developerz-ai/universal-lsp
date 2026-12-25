@@ -102,8 +102,8 @@ A change of the folders — those `initialize` names, then each
 Every message handled on a worker that the client sent after it waits until it is done, in
 the session and on no worker (`rpc::Dispatcher::run_ahead`); `shutdown` and `exit` wait for
 nothing. A malformed folder URI is refused at once, with the whole change; a folder that
-does not open (no such directory, an `ulsp.toml` that is wrong or cannot be read) is that
-folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
+does not open (no such directory, a home directory that is [no project](cli.md#which-repository),
+an `ulsp.toml` that is wrong or cannot be read) is that folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
 not load (an `ulsp.lock` that is wrong). Each request tries again, one load at a time, and
 the first one after the fix starts what the first load would have been.
 

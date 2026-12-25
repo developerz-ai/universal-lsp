@@ -79,6 +79,34 @@ TEST(EngineInstallJson, RemovesAFirstOrMiddleMemberCleanly) {
     EXPECT_EQ(removed("{\"a\": 1}", {}), "{\"a\": 1}"); // absent: unchanged
 }
 
+// A comment is the user's, whichever side of the entry it is on, and what is left parses.
+TEST(EngineInstallJson, RemovingAMemberKeepsEveryComment) {
+    struct Case {
+        std::string before;
+        std::string after;
+    };
+
+    const std::vector<Case> cases{
+        {"{\n  \"ulsp\": 1, // mine\n  \"b\": 2\n}", "{\n  // mine\n  \"b\": 2\n}"},
+        {"{\n  \"ulsp\": 1,\n  // of b\n  \"b\": 2\n}", "{\n  // of b\n  \"b\": 2\n}"},
+        {"{\n  \"a\": 1, // of a, too\n  \"ulsp\": 2\n}", "{\n  \"a\": 1 // of a, too\n}"},
+        {"{\n  \"a\": 1, // of a\n  \"ulsp\": 2,\n  \"b\": 3\n}",
+         "{\n  \"a\": 1, // of a\n  \"b\": 3\n}"},
+        {"{\n  \"a\": 1,\n  \"ulsp\": 2, // mine\n  \"b\": 3\n}",
+         "{\n  \"a\": 1, // mine\n  \"b\": 3\n}"},
+        {"{\n  \"a\": 1,\n  \"ulsp\": 2 // last\n}", "{\n  \"a\": 1 // last\n}"},
+        {"{\r\n  // of it\r\n  \"ulsp\": 2,\r\n}", "{\r\n  // of it\r\n}"},
+        {"{ \"ulsp\": 1 /* a, b */ , }", "{ /* a, b */  }"},
+        {"{\"a\": 1, /* x */ \"ulsp\": 2}", "{\"a\": 1 /* x */ }"},
+    };
+    for (const Case& c : cases) {
+        EXPECT_EQ(removed(c.before, {}), c.after) << c.before;
+        EXPECT_FALSE(ulsp::install::has_member(removed(c.before, {}), {}, "ulsp").value());
+    }
+    const std::string commented = "{ // nothing yet\n}\n";
+    EXPECT_EQ(removed(inserted(commented, {}), {}), commented);
+}
+
 TEST(EngineInstallJson, RefusesAnExistingEntryAndMalformedFiles) {
     const auto twice = insert_member(R"({"ulsp": 1})", {}, "ulsp", kValue);
     ASSERT_FALSE(twice);

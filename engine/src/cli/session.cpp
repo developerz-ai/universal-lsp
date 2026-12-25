@@ -132,6 +132,12 @@ const std::shared_ptr<const analysis::parse::LanguageRegistry>& Session::languag
     return languages_;
 }
 
+void Session::require_project() const {
+    if (const auto refused = cache::no_project_in(root_, env_.cache)) {
+        throw VerbFailure(Exit::usage, refused->problem, refused->fix);
+    }
+}
+
 indexer::IndexOptions Session::options(bool load_cache) {
     cache::ensure_private_dir(cache_dir_);
     if (!log_) {
@@ -167,6 +173,7 @@ indexer::IndexOptions Session::options_to_build(bool load_cache) {
 }
 
 indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
+    require_project();
     index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options_to_build(!rebuild));
     if (const auto& refused = index_->load_report().base_refused; !refused.empty()) {
         throw VerbFailure(Exit::usage, "--base cannot be used: " + refused,
@@ -180,6 +187,7 @@ indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
 }
 
 void Session::build_after_an_update() {
+    require_project();
     const auto left = [this] { return cache::index_before_update(root_, env_.cache); };
     const auto theirs = left();
     if (!theirs) {
@@ -215,6 +223,7 @@ void Session::build_after_an_update() {
 }
 
 void Session::open_checkpoint() {
+    require_project(); // or it would be told to run `ulsp init` here
     std::error_code ec;
     const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
     if (!own && !cache::default_base_dir(root_, env_.cache)) {

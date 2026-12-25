@@ -29,6 +29,13 @@ breaking change. So is what refuses a caller who was fine: a new limit or list o
 argument, another order of operands, exit 1 from a command that never had it.
 `tests/engine/contract/recorded.cpp` holds the MCP tools and the command line to this.
 
+One kind of refusal can come in a minor release: of what would harm the machine or the other clients
+of the shared daemon. There are three so far, each answered with what to do: a home or system directory
+without a sign of a project is not indexed ([which](cli.md#which-repository)), a JSON-RPC batch of over
+256 messages is not run ([mcp.md](mcp.md#transport)), and a client that does not read its answers is
+not read on ([daemon.md](daemon.md#a-client-that-does-not-read)). What marks a directory as a project
+(`.git`, `ulsp.toml`, `.ulsp/index.json`) stays.
+
 The values of `status` in an MCP answer may grow. Take one you do not know as `partial`: there is
 an answer to read, and it may not be the whole one.
 

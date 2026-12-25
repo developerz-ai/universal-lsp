@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-
+import { Glob } from 'bun';
 import { GATE_STEPS } from './gate.ts';
-import { narrowToFiles, repoPaths, scriptTestsFor } from './narrow.ts';
+import { REPO_ROOT } from './git.ts';
+import {
+  narrowToChange,
+  narrowToFiles,
+  READS_PRODUCT,
+  repoPaths,
+  scriptTestsFor,
+} from './narrow.ts';
 
 describe('repoPaths', () => {
   it('reads paths as the caller typed them: ./x, from a subdirectory, or absolute', () => {
@@ -109,5 +116,52 @@ describe('narrowToFiles', () => {
       'bun install --frozen-lockfile',
       'bun run scripts/lint/index.ts',
     ]);
+  });
+});
+
+describe('narrowToChange', () => {
+  const FAST = GATE_STEPS.filter(({ scope }) => scope !== 'full');
+  const steps = (files: string[]) => narrowToChange(FAST, files, tests, '');
+  const argv = (files: string[], id: string) => steps(files).find((s) => s.id === id)?.argv;
+  const all = (id: string) => GATE_STEPS.find((s) => s.id === id)?.argv;
+
+  it('formats and lints what changed, and still builds and tests', () => {
+    const files = ['engine/src/core/error.cpp', 'docs/README.md'];
+    expect(argv(files, 'format')).toEqual([...(all('format') ?? []), files[0] as string]);
+    expect(argv(files, 'ts-lint')).toContain('docs/README.md');
+    expect(argv(files, 'guards')).toEqual(all('guards'));
+    for (const id of ['build', 'test', 'test-budget', 'standalone-build'])
+      expect(argv(files, id)).toEqual(all(id));
+  });
+
+  it('runs every script test unless the change is to the product alone', () => {
+    const cpp = ['engine/src/core/error.cpp', 'plugins/python/plugin.lua'];
+    expect(argv(cpp, 'script-tests')).toEqual([
+      'bun',
+      'run',
+      'scripts/script-tests.ts',
+      ...READS_PRODUCT,
+      '--parallel=4',
+      '--timeout',
+      '60000',
+    ]);
+    expect(argv(cpp, 'script-test-budget')).toEqual(all('script-test-budget'));
+    for (const other of ['scripts/lib/pool.ts', 'engine/CMakeLists.txt', 'docs/README.md'])
+      expect(argv([...cpp, other], 'script-tests')).toEqual(all('script-tests'));
+  });
+
+  it('knows every script test that looks through the product', async () => {
+    const looks =
+      /'git',[^\]]{0,80}'grep'|\['grep', |\['ls-files', '-z'\]|new Glob\('tests\/[^']*\.cpp'\)/s;
+    for (const file of READS_PRODUCT)
+      expect({ file, there: await Bun.file(`${REPO_ROOT}/${file}`).exists() }).toEqual({
+        file,
+        there: true,
+      });
+    for await (const file of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT })) {
+      if (file === 'scripts/lib/narrow.test.ts') continue;
+      if (looks.test(await Bun.file(`${REPO_ROOT}/${file}`).text()))
+        expect(READS_PRODUCT).toContain(file);
+    }
   });
 });

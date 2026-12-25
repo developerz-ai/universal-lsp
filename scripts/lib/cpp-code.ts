@@ -4,16 +4,39 @@
  * literal's, not a comment: `"https://"` hides nothing after it. `literals`
  * says what is left of a literal: kept whole, or its quotes around blanks (a
  * guard looking for calls never reads one in a message).
+ *
+ * Each text is read once, for both: eighteen guards ask it of the same sources.
  */
-export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'): string[] {
-  const out: string[] = [];
+export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'): readonly string[] {
+  let code = read.get(text);
+  if (code === undefined) {
+    code = codeLines(text);
+    read.set(text, code);
+  }
+  return code[literals];
+}
+
+type Code = Record<'keep' | 'blank', readonly string[]>;
+const read = new Map<string, Code>();
+
+function codeLines(text: string): Code {
+  const keep: string[] = [];
+  const blank: string[] = [];
   let line = '';
+  let blanked = '';
+  const code = (part: string) => {
+    line += part;
+    blanked += part;
+  };
   const put = (c: string, literal: boolean) => {
     if (c === '\n') {
-      out.push(line);
+      keep.push(line);
+      blank.push(blanked);
       line = '';
+      blanked = '';
     } else {
-      line += literal && literals === 'blank' ? ' ' : c;
+      line += c;
+      blanked += literal ? ' ' : c;
     }
   };
   let i = 0;
@@ -22,7 +45,7 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
     SPECIAL.lastIndex = i;
     const next = SPECIAL.exec(text)?.index ?? text.length;
     if (next > i) {
-      line += text.slice(i, next);
+      code(text.slice(i, next));
       i = next;
       continue;
     }
@@ -54,9 +77,9 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
       const close = `)${opening}"`;
       const end = text.indexOf(close, i + opening.length + 3);
       const stop = end < 0 ? text.length : end + close.length;
-      line += `R"${opening}(`;
+      code(`R"${opening}(`);
       for (i += opening.length + 3; i < stop - close.length; i += 1) put(text[i], text[i] !== '\n');
-      line += close;
+      code(close);
       i = stop;
       continue;
     }
@@ -84,12 +107,13 @@ export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'):
     put(c, false);
     i += 1;
   }
-  out.push(line);
-  return out;
+  keep.push(line);
+  blank.push(blanked);
+  return { keep, blank };
 }
 
 /** Where something other than plain code may start: a comment, a literal, a line end. */
-const SPECIAL = /[\/"'R\n]/g;
+const SPECIAL = /[/"'R\n]/g;
 
 /**
  * The delimiter of the raw string literal whose `R` is at `i` (`R"delim(`), or undefined when

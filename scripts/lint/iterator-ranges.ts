@@ -34,6 +34,8 @@ const COMPARED_BEFORE = new RegExp(String.raw`(${RANGE})${END}\s*[=!]=\s*$`);
 
 /** `== all.begin() + 1`, and the other way round. A computed step is mostly held to the size. */
 const MOVED = String.raw`(${RANGE})(\.|->)c?r?(?:begin|end)\(\)\s*[-+]\s*\d+`;
+/** What every such move holds: cheap to look for, where the whole of it is not. */
+const MOVES = /(?:begin|end)\(\)\s*[-+]\s*\d/;
 const MOVED_TO_COMPARE = [
   new RegExp(String.raw`[=!]=\s*${MOVED}`, 'g'),
   new RegExp(String.raw`${MOVED}\s*[=!]=`, 'g'),
@@ -57,6 +59,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
           'Guard: scripts/lint/iterator-ranges.ts',
       });
     }
+    if (!MOVES.test(code)) continue;
     for (const match of MOVED_TO_COMPARE.flatMap((moved) => [...code.matchAll(moved)])) {
       findings.push({
         file: rel,

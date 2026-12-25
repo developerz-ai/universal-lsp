@@ -11,8 +11,12 @@
  *                 workflow, a doc, a manifest it reads (dropped when none)
  *   script-test-budget  judges the tests that ran (dropped with script-tests)
  *
- * The repo guards stay whole-tree: their subject is the repo. `--changed` and the full gate
- * run every step unnarrowed, as CI does.
+ * The repo guards stay whole-tree: their subject is the repo.
+ *
+ * `bin/check --changed` (narrowToChange) formats and lints the changed files: the others are
+ * as main has them. It runs every script test, as CI and the full gate do, but for a change to
+ * the product alone, where those that read the product are enough: they are most of what the
+ * tier costs, and a C++ slice cannot move the others.
  */
 
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -102,4 +106,46 @@ export function narrowToFiles(
     } else out.push(s);
   }
   return out;
+}
+
+/** C, C++, Lua and queries: what the product is made of, and its tests. */
+const PRODUCT =
+  /^(?:graph-lite|engine|analysis|daemon|cli|plugins|tests)\/.*\.(?:c|cc|cpp|h|hpp|lua|scm)$/;
+
+/**
+ * The script tests that look through the product's sources (found with strace, and by the
+ * guard). Guard: narrow.test.ts holds every one that greps the tree or globs tests/ against it.
+ */
+export const READS_PRODUCT = [
+  'scripts/ci-portability.test.ts',
+  'scripts/dz-cutover.test.ts',
+  'scripts/lib/test-targets.test.ts',
+  'scripts/project-build.test.ts',
+  'scripts/public-tree.test.ts',
+  'scripts/qa/evals/offline.test.ts',
+  'scripts/release/npm.test.ts',
+  'scripts/release/platforms.test.ts',
+  'scripts/shared-entry.test.ts',
+];
+
+/** The steps of `bin/check --changed` for `changed`, never empty and never `UNKNOWN_BASE`. */
+export function narrowToChange(
+  steps: GateStep[],
+  changed: string[],
+  tests: Map<string, string>,
+  cutoverDoc: string,
+): GateStep[] {
+  const product = changed.every((file) => PRODUCT.test(file));
+  const always = narrowToFiles(steps, changed, tests, cutoverDoc).filter(
+    ({ id }) => !id.startsWith('script-test'),
+  );
+  const own = [
+    ...new Set([...scriptTestsFor(changed, tests, cutoverDoc), ...READS_PRODUCT]),
+  ].sort();
+  const scripts = steps
+    .filter(({ id }) => id.startsWith('script-test'))
+    .map((s) =>
+      product ? { ...s, argv: s.argv.flatMap((arg) => (arg === 'scripts/' ? own : [arg])) } : s,
+    );
+  return [...always, ...scripts, ...steps.filter(({ scope }) => scope !== 'always')];
 }

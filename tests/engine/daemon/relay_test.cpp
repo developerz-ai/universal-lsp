@@ -3,6 +3,7 @@
 #include "daemon/relay.hpp"
 #include "engine/core/error.hpp"
 #include "engine/daemon/protocol.hpp"
+#include "engine/rpc/dispatcher.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/transport/framing.hpp"
 
@@ -338,6 +339,23 @@ TEST(Relay, ABatchIsOneMessage) {
     ASSERT_EQ(told.size(), 2U) << s.told;
     EXPECT_TRUE(told[0].require("error").is_object());
     EXPECT_TRUE(told[1].require("result").require("isError").as_bool());
+}
+
+// The daemon answers it once, by no id. Waited for by its ids, it went to every daemon after that
+// one, and an idle session started each.
+TEST(Relay, ABatchTheDaemonRefusesIsNotWaitedFor) {
+    Session s;
+    s.begin();
+    s.client_says(call("7", "search"));
+    std::string batch = R"([{"jsonrpc":"2.0","method":"notifications/cancelled",)"
+                        R"("params":{"requestId":7}})";
+    for (std::size_t id = 100; id < 100 + rpc::max_batch; ++id) {
+        batch += R"(,{"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":"ping"})";
+    }
+    EXPECT_EQ(s.client_says(batch + "]\n"), batch + "]\n");
+    EXPECT_EQ(past_handshake(s.another_daemon()), call("7", "search")) << "nor is 7 cancelled";
+    s.daemon_says(answer("7"));
+    EXPECT_FALSE(s.relay.needs_daemon());
 }
 
 TEST(Relay, KnowsAnAnswerWhereverItsIdStands) {

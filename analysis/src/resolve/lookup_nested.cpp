@@ -53,7 +53,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
             }
         }
         if (self_.language == "ruby") {
-            prefer_zeitwerk(ws_, q, found);
+            ruby().prefer_home(q, found);
         }
         if (auto o = Outcome::of(std::move(found), Provenance::resolved);
             o.kind != Outcome::Kind::none) {

@@ -19,6 +19,7 @@ constexpr std::array kRefContexts{
     std::pair{RefContext::decorate, std::string_view{"decorate"}},
     std::pair{RefContext::constant, std::string_view{"constant"}},
     std::pair{RefContext::macro, std::string_view{"macro"}},
+    std::pair{RefContext::association, std::string_view{"association"}},
 };
 
 constexpr std::array kModifiers{
@@ -161,6 +162,9 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "write.also") {
         return RefContext::write;
     }
+    if (suffix == "association.many") {
+        return RefContext::association;
+    }
     for (const auto& [c, name] : kRefContexts) {
         if (name == suffix) {
             return c;
@@ -175,6 +179,7 @@ int ref_context_rank(RefContext context) noexcept {
     case RefContext::inherit:
     case RefContext::instantiate:
     case RefContext::decorate:
+    case RefContext::association:
         return 4;
     case RefContext::write: // an assignment's target is written, not called
     case RefContext::macro:

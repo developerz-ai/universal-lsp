@@ -120,6 +120,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
         return {}; // a keyword label binds through keyword_argument only
     }
+    if (context == RefContext::association) {
+        return ruby().associated(ref);
+    }
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     at_ = refs.range[ref].bytes.begin;
     const bool c = c_family(self_.language);
@@ -405,6 +408,12 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         o.kind = Outcome::Kind::parked;
         return o;
     }
+    const bool ruby_top = self_.language == "ruby" && !member && context != RefContext::call;
+    if (ruby_top) {
+        if (auto home = ruby().autoloaded(name, context, enclosing); home.found()) {
+            return home;
+        }
+    }
     // Bounded work per reference whatever the bucket size: a name defined
     // hundreds of times is over the cap before any entry is inspected.
     if (entries.size() > std::size_t{4} * kCandidateCap) {
@@ -461,8 +470,9 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         certain = certain && reach == Reach::yes;
         found.push_back(e.ref);
     }
-    if (self_.language == "ruby") {
-        prefer_zeitwerk(ws_, ws_.strings.str(name), found);
+    if (ruby_top) {
+        ruby().prefer_home(ws_.strings.str(name), found);
+        certain = certain && !ruby().library_may_have(ws_.strings.str(name), enclosing);
     }
     certain = cpp_entities(found) || certain;
     o = Outcome::of(std::move(found), Provenance::name_unique);

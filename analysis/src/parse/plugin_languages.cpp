@@ -31,6 +31,8 @@ LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageS
         .interpreters = language.shebangs,
         .aliases = language.aliases,
         .imports = plugin.rules.imports,
+        .autoload = plugin.rules.autoload,
+        .associations = plugin.rules.associations,
         .entrypoints = plugin.rules.entrypoints,
         .types = nullptr,
         .completion = plugin.rules.completion,

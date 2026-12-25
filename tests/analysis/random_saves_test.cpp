@@ -256,6 +256,32 @@ const test::Project kOpenImports{
     {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
     {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
 
+/// Where a constant is loaded from is what files elsewhere say, by being there and by a string
+/// in one: the application, a root it sets, an engine, a gem.
+const test::Project kAutoloads{
+    {"Gemfile", "gem 'stripe'\ngem 'till', path: 'parts/till'\ngem 'order'\n"},
+    {"config/application.rb", "module Shop\n  class Application\n    config.autoload_lib(ignore: "
+                              "%w[tasks])\n    config.autoload_paths << 'extras'\n  end\nend\n"},
+    {"config/initializers/inflections.rb", "inflect.acronym 'HTTP'\ninflect.acronym 'API'\n"},
+    {"app/models/application_record.rb", "class ApplicationRecord < ActiveRecord::Base\nend\n"},
+    {"app/models/customer.rb", "class Customer < ApplicationRecord\n  has_many :http_calls\n  "
+                               "belongs_to :till, class_name: 'Till::Drawer'\nend\n"},
+    {"app/models/customer/note.rb", "class Customer\n  class Note\n  end\nend\n"},
+    {"app/models/http_call.rb",
+     "class HTTPCall < ApplicationRecord\n  belongs_to :customer\nend\n"},
+    {"app/services/stripe/sync.rb", "module Stripe\n  class Sync\n    def run\n      Customer.new\n"
+                                    "      Order.new\n    end\n  end\nend\n"},
+    {"app/services/count.rb", "class Count\n  def run\n    Customer.new\n    HTTPCall.new\n    "
+                              "Order.new\n    Till::Drawer.new\n  end\nend\n"},
+    {"lib/order.rb", "class Order\nend\n"},
+    {"lib/tasks/order.rb", "class Order\nend\n"},
+    {"lib/other.rb", "module Other\n  class Order\n  end\n  class Customer\n  end\n  class "
+                     "HTTPCall\n  end\nend\n"},
+    {"parts/till/till.gemspec", "Gem::Specification.new do |s|\n  s.name = 'till'\nend\n"},
+    {"parts/till/app/models/till/drawer.rb",
+     "module Till\n  class Drawer < ApplicationRecord\n    has_many :customers\n  end\nend\n"},
+    {"parts/till/app/models/customer.rb", "class Customer\nend\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -279,6 +305,7 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                          name_seed_start);
 
 const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
+                                                            {"autoloads", &kAutoloads},
                                                             {"crates", &kRustCrates},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
@@ -326,6 +353,12 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
+INSTANTIATE_TEST_SUITE_P(Autoloads, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("autoloads"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
                                           testing::Values(1U, 3U, 5U, 7U),
@@ -357,8 +390,9 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
 
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
 INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
-                         testing::Combine(testing::Values("a_crate_of_scopes", "crates", "headers",
-                                                          "macros", "overrides", "php_scopes",
+                         testing::Combine(testing::Values("a_crate_of_scopes", "autoloads",
+                                                          "crates", "headers", "macros",
+                                                          "overrides", "php_scopes",
                                                           "python_scopes", "routes"),
                                           testing::Values(1U, 2U, 3U),
                                           testing::Values("extracted", "restored")),

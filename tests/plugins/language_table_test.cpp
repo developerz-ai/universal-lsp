@@ -71,6 +71,13 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     number(rc.declarations);
     number(rc.unseen_names);
     frame(out, types);
+    if (!r.singular.empty()) {
+        number(r.singular.size());
+        for (const auto& [many, one] : r.singular) {
+            frame(out, many);
+            frame(out, one);
+        }
+    }
     return out;
 }
 

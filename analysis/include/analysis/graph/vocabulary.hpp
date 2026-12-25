@@ -59,6 +59,7 @@ enum class EdgeKind : std::uint8_t {
     overrides,
     instantiates,
     instantiates_candidate,
+    /// A class -> the class of a member that a framework makes in it (Rails' `belongs_to`).
     type_of,
     returns,
     decorates,

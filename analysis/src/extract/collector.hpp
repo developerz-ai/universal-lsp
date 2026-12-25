@@ -242,6 +242,8 @@ private:
         bool also = false;    // @reference.<context>.also: beside another use of the name
         bool guarded = false; // @reference.inherit.guarded: the body may not run it
         bool bare = false;    // a read that @reference.local asks about
+        /// @reference.association.many: how a name of several reads for one.
+        const std::vector<plugin::SingularEnding>* many = nullptr;
     };
 
     struct RawImportPiece {
@@ -271,6 +273,7 @@ private:
     struct RawLiteral {
         std::string_view label;
         TSNode node;
+        std::string text; // what `#strip!` leaves of it
     };
 
     /// What finalize()'s steps know of the definitions and references so far.

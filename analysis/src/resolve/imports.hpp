@@ -61,13 +61,6 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
 /// The names `path` can satisfy in import_stems(): its stem, its directory.
 std::vector<std::string_view> file_stems(std::string_view path);
 
-/// Zeitwerk: `Shapes::CircleArea` -> "shapes/circle_area".
-std::string zeitwerk_path(std::string_view constant);
-
-/// Files Zeitwerk would autoload `constant` from: `lib/<path>.rb` or
-/// `app/<any>/<path>.rb`.
-std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files);
-
 struct Workspace;
 
 /// Rebuilds the per-import lookup tables from rec.imports.

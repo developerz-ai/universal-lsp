@@ -1,9 +1,8 @@
 -- The official Ruby plugin. Reference: plugins/lua/plugin.lua,
 -- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
 --
--- `require` resolution is the table below. Zeitwerk autoloading
--- (`Shapes::Circle` -> lib/shapes/circle.rb or app/*/shapes/circle.rb) is
--- native in analysis/src/resolve: it maps constants, not import specs.
+-- `require` resolution is the `imports` table. Zeitwerk's, which maps constants
+-- and not import specs (`Shapes::Circle` -> app/*/shapes/circle.rb), is `autoload`.
 return {
   name = "ruby",
   version = "0.1.0",
@@ -41,6 +40,61 @@ return {
     resolvers = {
       { kind = "relative", suffixes = { ".rb" } },
       { kind = "rooted", roots = { "lib", "app", "" }, suffixes = { ".rb" } },
+    },
+  },
+
+  -- Zeitwerk, as Rails sets it up. `lib` is a root where a file of the application, or of an
+  -- engine, says so (queries/facts.scm, `@literal.autoload_root`). Capitals are read off the
+  -- definition: html_parser.rb that defines `HTMLParser` is that constant's, whatever
+  -- `inflect.acronym` says, for Zeitwerk raises where the two disagree.
+  autoload = {
+    suffix = ".rb",
+    application = "config/application.rb",
+    parts = { "*.gemspec", "package.yml", "lib/*/engine.rb" },
+    roots = { "app/*", "app/*/concerns" },
+    load_path = { "lib", "app/*", "" },
+  },
+
+  -- Rails: `has_many :line_items` in a model is of a `LineItem`. The endings are Active
+  -- Support's own for English, in its order: what an initializer adds to them is not seen,
+  -- and a name it would change most likely leads to no class here.
+  associations = {
+    models = { "ActiveRecord::Base", "ApplicationRecord" },
+    singular = {
+      { many = "equipment", one = "equipment" }, { many = "information", one = "information" },
+      { many = "rice", one = "rice" }, { many = "money", one = "money" },
+      { many = "species", one = "species" }, { many = "series", one = "series" },
+      { many = "fish", one = "fish" }, { many = "sheep", one = "sheep" },
+      { many = "jeans", one = "jeans" }, { many = "police", one = "police" },
+      { many = "zombies", one = "zombie" }, { many = "moves", one = "move" },
+      { many = "sexes", one = "sex" }, { many = "children", one = "child" },
+      { many = "men", one = "man" }, { many = "people", one = "person" },
+      { many = "databases", one = "database" }, { many = "quizzes", one = "quiz" },
+      { many = "matrices", one = "matrix" }, { many = "vertices", one = "vertex" },
+      { many = "indices", one = "index" }, { many = "aliases", one = "alias" },
+      { many = "alias", one = "alias" }, { many = "statuses", one = "status" },
+      { many = "status", one = "status" }, { many = "octopi", one = "octopus" },
+      { many = "octopus", one = "octopus" }, { many = "viri", one = "virus" },
+      { many = "virus", one = "virus" }, { many = "crises", one = "crisis" },
+      { many = "crisis", one = "crisis" }, { many = "shoes", one = "shoe" },
+      { many = "oes", one = "o" }, { many = "buses", one = "bus" }, { many = "bus", one = "bus" },
+      { many = "mice", one = "mouse" }, { many = "xes", one = "x" }, { many = "ches", one = "ch" },
+      { many = "sses", one = "ss" }, { many = "shes", one = "sh" },
+      { many = "movies", one = "movie" }, { many = "quies", one = "quy" },
+      { many = "aies", one = "aie" }, { many = "eies", one = "eie" }, { many = "iies", one = "iie" },
+      { many = "oies", one = "oie" }, { many = "uies", one = "uie" }, { many = "yies", one = "yie" },
+      { many = "ies", one = "y" }, { many = "lves", one = "lf" }, { many = "rves", one = "rf" },
+      { many = "tives", one = "tive" }, { many = "hives", one = "hive" },
+      { many = "fves", one = "fve" }, { many = "ves", one = "fe" },
+      { many = "analyses", one = "analysis" }, { many = "analysis", one = "analysis" },
+      { many = "bases", one = "basis" }, { many = "basis", one = "basis" },
+      { many = "diagnoses", one = "diagnosis" }, { many = "diagnosis", one = "diagnosis" },
+      { many = "parentheses", one = "parenthesis" }, { many = "parenthesis", one = "parenthesis" },
+      { many = "prognoses", one = "prognosis" }, { many = "prognosis", one = "prognosis" },
+      { many = "synopses", one = "synopsis" }, { many = "synopsis", one = "synopsis" },
+      { many = "theses", one = "thesis" }, { many = "thesis", one = "thesis" },
+      { many = "ta", one = "tum" }, { many = "ia", one = "ium" }, { many = "news", one = "news" },
+      { many = "ss", one = "ss" }, { many = "s", one = "" },
     },
   },
 

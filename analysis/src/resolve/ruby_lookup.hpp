@@ -9,6 +9,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/resolve/types.hpp"
+#include "autoload.hpp"
 #include "outcome.hpp"
 #include "workspace.hpp"
 
@@ -35,9 +36,10 @@ struct RubyAncestor {
 
 using RubyAncestors = std::vector<RubyAncestor>;
 
-/// Several entries for one Ruby constant are a reopened module or class: keeps the one in
-/// Zeitwerk's file for the constant, its home (ruby_constants.cpp).
-void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector<SymRef>& refs);
+/// Written as a constant is: `Foo`, never `foo`.
+inline bool ruby_constant(std::string_view name) noexcept {
+    return !name.empty() && name.front() >= 'A' && name.front() <= 'Z';
+}
 
 class RubyLookup {
 public:
@@ -78,6 +80,26 @@ public:
     std::vector<std::pair<SymRef, bool>> overridden(SymRef owner, std::string_view name,
                                                     bool on_class);
 
+    // ruby_autoload.cpp
+    /// Several entries for one constant are a reopened module or class: keeps the one in the
+    /// file the constant's name spells, its home (autoload.hpp). All, where they are not one:
+    /// two have such a file, or one is a class and one a module.
+    void prefer_home(std::string_view constant, std::vector<SymRef>& found);
+    /// The constant `name` of the top level, where neither the nesting around `enclosing` nor
+    /// an ancestor has one, by its place in the program: autoloaded from the one file that
+    /// place names. None: no such file, two, or what is nearer may have one.
+    Outcome autoloaded(Sid name, extract::RefContext context, std::uint32_t enclosing);
+    /// `constant`, of the top level, may be a library's, or hidden by one: `Money` where a gem
+    /// is called that, `Customer` in a `module Stripe` that a gem has too.
+    bool library_may_have(std::string_view constant, std::uint32_t enclosing);
+    /// `enclosing` is in a module that a library defines too.
+    bool in_library(std::uint32_t enclosing);
+
+    // ruby_associations.cpp
+    /// Reference `ref`, of an association, to a class as Rails looks one up: by the whole name
+    /// of the model, from the inside out, whatever is written around it.
+    Outcome associated(std::uint32_t ref);
+
     // ruby_constants.cpp
     /// `found` in `owner`, and where an ancestor of it may not be there (`include M if x`),
     /// what the lookup finds past the class too, neither certain.
@@ -92,9 +114,20 @@ private:
     /// Whether `owner`, a class of this file, may have a constant `name` from any class or module
     /// called like one it is built on, however far up.
     bool any_may_hold(SymRef owner, std::string_view name);
+    /// A base of `owner` that the workspace has a class of its name for, but none proven, may be
+    /// one that holds the constant.
+    bool unproven_base_may_hold(SymRef owner, std::string_view name);
     /// Whether `base`, written in `file`, may be the constant `value` (`Base = Other::Base`):
     /// which class that is, nothing here has read. One that a class inherits is not asked here.
     bool may_be_base(SymRef value, const BaseRef& base, FileId file) const;
+
+    // ruby_autoload.cpp
+    /// The one of `found` whose file is the constant's home for this one, as surely as `least`.
+    std::optional<SymRef> home_of(std::string_view constant, std::span<const SymRef> found,
+                                  Autoload::Home least);
+    // ruby_associations.cpp
+    /// Whether `cls` is built on a class that has associations (plugin.lua `associations`).
+    bool is_model(SymRef cls);
 
     /// What asking ancestors for a method gives.
     struct Answer {

@@ -39,6 +39,7 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/associations.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
@@ -100,6 +101,7 @@ add_library(ulsp_analysis
     src/parse/time_limit.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/autoload.cpp
     src/resolve/constructors.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp
@@ -166,6 +168,8 @@ add_library(ulsp_analysis
     src/resolve/resolver_configs.cpp
     src/resolve/reverse_names.cpp
     src/resolve/ruby_ancestors.cpp
+    src/resolve/ruby_associations.cpp
+    src/resolve/ruby_autoload.cpp
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp

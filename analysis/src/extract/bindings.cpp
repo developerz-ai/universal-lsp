@@ -323,6 +323,7 @@ bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
         case RefContext::inherit:
         case RefContext::decorate:
         case RefContext::macro:
+        case RefContext::association:
         case RefContext::constant: // `type: GET` is a hash pair, not an annotation
             break;
         }

@@ -81,6 +81,7 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                       : name == "reference.write.also"                ? ".also"
                       : name == "reference.provided"                  ? ".provided"
                       : name == "reference.association.many"          ? ".many"
+                      : name.ends_with(".key")                        ? ".key"
                                                                       : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;

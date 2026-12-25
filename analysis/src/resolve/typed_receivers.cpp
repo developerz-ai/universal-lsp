@@ -4,7 +4,6 @@
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
-#include "providers.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 #include "wrappers.hpp"
@@ -32,6 +31,18 @@ std::uint32_t outermost(const extract::FileFacts& facts, std::uint32_t at) {
 std::uint32_t outside(const extract::FileFacts& facts, std::uint32_t at) {
     const auto top = outermost(facts, at);
     return top == extract::kNone ? at : facts.defs.range[top].bytes.begin;
+}
+
+/// The import statement that loads the module `type` is (extract::kModuleType).
+std::optional<std::size_t> loads(const extract::FileFacts& facts, std::string_view type) {
+    if (!type.starts_with(extract::kModuleType)) {
+        return std::nullopt;
+    }
+    const auto& specs = facts.imports.spec;
+    const auto row = std::ranges::find(specs, type.substr(extract::kModuleType.size()),
+                                       [&](auto spec) { return facts.str(spec); });
+    return row == specs.end() ? std::nullopt
+                              : std::optional(static_cast<std::size_t>(row - specs.begin()));
 }
 
 } // namespace
@@ -81,6 +92,13 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         }
         if (name.starts_with(extract::kTag)) {
             return cpp().c_tag(extract::untagged(name), {.offset = at_, .enclosing = enclosing});
+        }
+        if (name.starts_with(extract::kModuleType)) { // `new api.Pool()`, api a loaded module
+            const auto dot = name.rfind('.');
+            const auto module = name.substr(0, dot);
+            return loads(facts_, module)
+                       ? member_of_type(module, name.substr(dot + 1), RefContext::type, enclosing)
+                       : Outcome{};
         }
         if (name.find('.') != std::string_view::npos && sees_by_import()) {
             const auto type = type_at(name, enclosing); // `store.Finder`, of a module imported here
@@ -158,6 +176,14 @@ std::optional<SymRef> Lookup::c_typedef_target(SymRef type, Provenance& provenan
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
                                std::uint32_t enclosing) {
+    if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
+        const auto& from = self_.imports[*row];
+        auto o = in_exports(from.targets, name, context);
+        if (o.kind == Outcome::Kind::none && context == RefContext::call) {
+            o = in_exports(from.targets, name, RefContext::read); // `run = wrap(...)`
+        }
+        return o;
+    }
     Provenance p = Provenance::resolved;
     if (auto cls = type_named(type, enclosing, p)) {
         if (self_.language == "c") {
@@ -232,13 +258,6 @@ std::uint32_t Lookup::c_place(SymRef def) const {
     return outside(facts_, at_); // no struct of the function around `at_`
 }
 
-/// The function `name` calls from `enclosing`, or whose result a framework hands under it.
-static Outcome callee_of(Lookup& from, std::string_view name, std::uint32_t enclosing) {
-    return name.starts_with(extract::kProvidedType)
-               ? Providers(from).handed(name.substr(extract::kProvidedType.size()), enclosing)
-               : from.by_name(name, RefContext::call, enclosing);
-}
-
 std::optional<TypeIn> Lookup::type_of(SymRef target) {
     if (target.def == extract::kNone) {
         return std::nullopt;
@@ -279,7 +298,7 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         // What a provider gives is what it called: `return Store()`.
         Lookup there(ws_, target.file, facts, consulted_, stems_);
         there.walks_ = walks_ + 1;
-        const auto callee = callee_of(there, type.substr(0, type.size() - 2), target.def);
+        const auto callee = there.callee_of(type.substr(0, type.size() - 2), target.def);
         const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
         return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
     }
@@ -296,42 +315,6 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
     return at;
 }
 
-std::optional<TypeIn> Lookup::walk(const TypeIn& at, std::string_view path) {
-    std::optional<TypeIn> here = at;
-    while (here && !path.empty()) {
-        const auto next = extract::first_step(path);
-        here = step(*here, path.substr(0, next));
-        path.remove_prefix(std::min(next + 1, path.size()));
-    }
-    return here;
-}
-
-std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, bool called) {
-    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
-    // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
-    // types from other files, each hop certain or the whole path unknown.
-    const auto end = extract::first_step(path);
-    auto base = path.substr(0, end);
-    path.remove_prefix(std::min(end + 1, path.size()));
-    std::optional<TypeIn> at;
-    if (called || base.ends_with("()")) {
-        if (base.ends_with("()")) {
-            base.remove_suffix(2);
-        }
-        const auto callee = callee_of(*this, base, here.enclosing);
-        if (!callee.certain() || callee.provenance != Provenance::resolved) {
-            return std::nullopt;
-        }
-        at = type_of(callee.targets.front());
-    } else if (path.starts_with(extract::kClassItself) &&
-               variable_named(extract::untagged(base), here.enclosing)) {
-        return std::nullopt; // `Repo.create()` where a variable is called Repo: not the class
-    } else {
-        at = Wrappers::read(base, here);
-    }
-    return at ? walk(*at, path) : std::nullopt;
-}
-
 std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     if (member == extract::kClassItself) {
         auto itself = in;
@@ -342,7 +325,20 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         return *given;
     }
     if (member.starts_with(extract::kSyntaxStep)) {
-        return std::nullopt; // of a type of the workspace: what it does by it is not read
+        // Of a type of the workspace what it does by it is not read, but that JavaScript's
+        // `await` of what has no `then`, in any base of it, gives the very thing.
+        if (member != extract::kAwaitStep ||
+            ws_.languages.family(rec(in.file).language) != "javascript") {
+            return std::nullopt;
+        }
+        Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
+        there.at_ = in.at;
+        auto proven = Provenance::resolved;
+        const auto type = there.type_named(in.type, in.enclosing, proven);
+        const auto then = type && proven == Provenance::resolved
+                              ? find_member(*type, "then", RefContext::read, 0)
+                              : std::nullopt;
+        return then && then->empty() ? std::optional(in) : std::nullopt;
     }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
     // object itself, or that type; `new()~.` an instance of the class it is
@@ -358,9 +354,10 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         }
         member = member.substr(0, mark);
     }
-    // `find()`: what the method returns; `store`: the field's type.
+    // `find()`: what the method returns; `store`: the field's type; `start(1)`: what it takes.
     const bool called = member.ends_with("()");
-    const auto name = called ? member.substr(0, member.size() - 2) : member;
+    const auto [taker, parameter] = extract::taken(member);
+    const auto name = called ? member.substr(0, member.size() - 2) : taker.empty() ? member : taker;
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
     there.walks_ = walks_;
@@ -380,8 +377,14 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto context = called ? RefContext::call : RefContext::read;
     // Rust's `db::load`: what stands before the name may be a module.
     const bool path = in.itself && there.self_.language == "rust";
-    const auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
-                        : there.member_of_type(in.type, name, context, in.enclosing);
+    auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
+                  : there.member_of_type(in.type, name, context, in.enclosing);
+    if (auto p = Provenance::resolved;
+        !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
+        if (const auto read = getter_of(ws_, o.targets)) {
+            o = Outcome::of({*read}, p);
+        }
+    }
     // Kotlin: its own, an extension of that name the value may take, or the
     // standard scope function: the arguments decide, unread.
     if (otherwise && called && rec(ws_.speaker).language == "kotlin" &&
@@ -410,14 +413,18 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     // `Repo.build` is no method of a Repo, and `repo.find` none of the class.
     if (const bool shared = rec(target.file).is_static(target.def);
-        in.itself ? !shared && marks_statics(rec(target.file).language)
+        in.itself ? !shared && marks_statics(rec(target.file).language) &&
+                        extract::is_member(rec(target.file).surface(), target.def)
                   : shared && rec(in.file).language == "ruby") {
         return std::nullopt;
+    }
+    if (!taker.empty()) {
+        return taken(target, parameter);
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(ws_.speaker).language;
-    const bool callable = extract::callable(kind) ||
+    const bool callable = (extract::callable(kind) && !getter_of(ws_, {&target, 1})) ||
                           (called && extract::names_type(kind) &&
                            (language == "python" || language == "kotlin" || language == "swift"));
     const auto& found = rec(target.file);
@@ -439,15 +446,16 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                       std::uint32_t enclosing) {
     // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
     // much as the member: never certain then, both candidates.
-    // C has no methods: `s->ops->get(s)` calls through the field `get`, the
-    // function pointer, and that field is what Tier 3 proved is called.
-    const auto looked =
-        self_.language == "c" && context == RefContext::call ? RefContext::read : context;
+    // `deps.load()`: where the type has no such method, the call goes through the field that
+    // holds the function, and that field is what is proven to be used.
+    const bool fields = self_.callable_fields && context == RefContext::call;
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
-        auto o = at.member_of_type(type, name, looked, scope);
-        if (looked != context) { // a field alone holds a function to call
+        auto o = at.member_of_type(type, name, context, scope);
+        if (fields && !o.found()) {
+            o = at.member_of_type(type, name, RefContext::read, scope);
             std::erase_if(o.targets, [&](SymRef t) {
-                return rec(t.file).surface().defs.kind[t.def] != DefKind::field;
+                return t.def == extract::kNone ||
+                       !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
             });
             o = Outcome::of(std::move(o.targets), o.provenance);
         }
@@ -488,12 +496,17 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         there.rust_value_ = rust_value_;
         return or_extensions(there, held->type, held->enclosing);
     }
-    auto at = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
-    if (at) {
-        at = on(*at);
-    }
-    if (!at) {
+    const auto of = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
+    if (!of) {
         return {};
+    }
+    const auto at = on(*of);
+    if (!at) { // `load().then()`: the library's own, whatever is called so here
+        Lookup there(ws_, of->file, rec(of->file).surface(), consulted_, stems_);
+        there.at_ = of->at;
+        Outcome o;
+        o.kind = there.external_type(of->type, of->enclosing) ? Outcome::Kind::external : o.kind;
+        return o;
     }
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;

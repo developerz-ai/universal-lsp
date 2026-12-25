@@ -118,6 +118,8 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     implicit_self = true,
     directory_package = true,
     members_only = true,
+    callable_fields = true,
+    globals = { "JSON" },
   },
 })lua"}});
     const auto r = extract::rules_from_plugin(p).receivers;
@@ -126,7 +128,8 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_EQ(r.constructors, std::vector<std::string>{"initialize"});
     EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
-    EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
+    EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only && r.callable_fields);
+    EXPECT_EQ(r.globals, std::vector<std::string>{"JSON"});
 
     EXPECT_TRUE(r.family.empty() && !r.elsewhere.file_class && !r.elsewhere.accessors);
 
@@ -140,7 +143,8 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_FALSE(g.arrow || g.colon || g.type_call || g.literal || g.any_case_literal);
     EXPECT_TRUE(g.new_method);
     EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
-    EXPECT_FALSE(g.implicit_self || g.directory_package);
+    EXPECT_FALSE(g.implicit_self || g.directory_package || g.callable_fields);
+    EXPECT_TRUE(g.globals.empty());
 }
 
 TEST(RulesFromPlugin, MapsTheReopenedTable) {
@@ -214,12 +218,14 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
-               order, self, package, members, unseen, agreeing, family, elsewhere] = receivers;
+               order, self, package, members, callable, unseen, globals, agreeing, family,
+               elsewhere] = receivers;
         // No extraction reads them.
         static_cast<void>(std::tie(constructors, separator, reopened, family, elsewhere));
-        const auto all = std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names,
-                                  limit, arrow, colon, type_call, literal, any_case, new_method,
-                                  order, self, package, members, unseen, agreeing, singular);
+        const auto all =
+            std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names, limit, arrow,
+                     colon, type_call, literal, any_case, new_method, order, self, package, members,
+                     callable, unseen, globals, agreeing, singular);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -230,7 +236,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 20;
+    constexpr std::size_t rules = 22;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";

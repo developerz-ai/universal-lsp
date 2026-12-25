@@ -79,7 +79,8 @@ std::vector<FileId> module_exporters(const FileSet& files, std::string_view lang
 inline constexpr std::string_view kDefaultExport = "default";
 
 /// What the module calls the name import `i` of `r` binds as `bound`; empty when it is the
-/// module itself, or not told. kDefaultExport for its default, whatever that is named.
+/// module itself, or not told. kDefaultExport for its default, whatever that is named, and
+/// extract::kWholeModule where the statement says that it is the module.
 std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 
 /// The import that place `at` of Imports::bound_names is of.

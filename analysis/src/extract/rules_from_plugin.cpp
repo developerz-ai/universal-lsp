@@ -82,7 +82,9 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                    .implicit_self = rt.implicit_self,
                    .directory_package = rt.directory_package,
                    .members_only = rt.members_only,
+                   .callable_fields = rt.callable_fields,
                    .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
+                   .globals = rt.globals,
                    .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes,
                    .family = rt.family,
                    .elsewhere = rt.elsewhere};
@@ -153,7 +155,8 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     static_cast<void>(reopened); // no fact of a file depends on it
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
                  instance_separator, declarations, implicit_self, directory_package, members_only,
-                 unseen_names, agreeing_writes, family, elsewhere] = receivers;
+                 callable_fields, unseen_names, globals, agreeing_writes, family, elsewhere] =
+        receivers;
     static_cast<void>(constructors); // no fact of a file depends on them
     static_cast<void>(family);
     static_cast<void>(elsewhere);
@@ -171,12 +174,14 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     out.list(wrappers, [&out](const std::string& w) { out.add(w); });
     out.add(name_visibility);
     out.add(match_limit);
-    for (const bool flag : {arrow, colon, type_call, literal, any_case_literal, new_method,
-                            implicit_self, directory_package, members_only, agreeing_writes}) {
+    for (const bool flag :
+         {arrow, colon, type_call, literal, any_case_literal, new_method, implicit_self,
+          directory_package, members_only, callable_fields, agreeing_writes}) {
         out.add(flag);
     }
     out.add(declarations);
     out.add(unseen_names);
+    out.list(globals, [&out](const std::string& name) { out.add(name); });
     out.add(types);          // "" when the language has no type rules
     if (!singular.empty()) { // a language without any hashes what it did before there were
         out.list(singular, [&out](const plugin::SingularEnding& ending) {

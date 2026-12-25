@@ -167,7 +167,10 @@ ulsp_add_test(analysis_resolve_test
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
-            resolve_imported_values_test.cpp resolve_nested_types_test.cpp
+            resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_nested_types_test.cpp resolve_callable_fields_test.cpp
+            resolve_getters_test.cpp resolve_destructured_test.cpp
+            resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp

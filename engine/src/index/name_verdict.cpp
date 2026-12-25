@@ -173,14 +173,37 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     return out;
 }
 
-/// `export const { run } = till;` defines `run` and reads the member: only the syntax tells
-/// it from `run` after a comma of another kind.
-bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begin) const {
-    if (!subject.member || speech(language_->id()) != speech("javascript")) {
+/// `export const { run } = till;` defines `run` and reads the member, or what a module that is
+/// loaded there exports: only the syntax tells it from `run` after a comma of another kind.
+bool FileNames::may_take_a_member(std::uint32_t begin) const {
+    if (speech(language_->id()) != speech("javascript")) {
         return false;
     }
     const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
+}
+
+/// `{ tick() {} }`, `new Source() { void tick() {} }`: a method of an object no type names,
+/// which may be given as the type that declares the other of the two.
+bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def) {
+    const auto& t = snap_.symbols();
+    const auto may_be = [&](std::uint32_t node) {
+        const auto implements = [](const QueryEdge& e) {
+            return e.kind == EdgeKind::overrides && certain(e);
+        };
+        return in_unnamed_object(t, snap_.graph().ref(node).row) &&
+               std::ranges::none_of(snap_.graph().out(node), implements); // that one, no other
+    };
+    if (!subject.member || rows_[def] == kNoIndex) {
+        return false;
+    }
+    if (may_be(node_of(def))) {
+        const auto as = analysis::extract::untagged(facts_->receiver_of(def));
+        return as.find_first_of(" (") != std::string_view::npos || !excludes(as, subject);
+    }
+    const auto kind = t.kind[rows_[def]];
+    return (kind == NodeKind::method || kind == NodeKind::field) &&
+           std::ranges::any_of(subject.nodes, may_be);
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
@@ -233,10 +256,10 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
         if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
-            may_take_a_member(subject, begin)) {
+            may_take_a_member(begin)) {
             return std::nullopt;
         }
-        return linked ? NameVerdict::open : NameVerdict::explained;
+        return linked || of_unnamed_object(subject, d) ? NameVerdict::open : NameVerdict::explained;
     }
     return parameters_at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }

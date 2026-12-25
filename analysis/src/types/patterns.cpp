@@ -54,6 +54,10 @@ void Generator::bind_pattern(TSNode pattern, TermId type, int depth) {
         declare_typed(pattern, type);
         return;
     }
+    if (script()) {
+        take_apart(pattern, type, depth);
+        return;
+    }
     if (r != nullptr && r->role == Role::transparent) { // `ref r`, `&r`, `Some(r) if r.ok()`
         const auto inner = named(pattern);
         const auto held = !r->value.empty() ? field(pattern, r->value)

@@ -189,6 +189,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const auto [list, own] = parameter_list(n, r);
     parameters_of_ = n;
     auto passed = passed_; // to a parameter outside the list, where it has none
+    if (passed == kNoId && script()) {
+        passed = expected_.handed_to(n, 0, depth); // `{ run: ctx => ctx.db }`
+    }
     const auto arity = parameters(list, params, depth, own);
     for (const auto c : r.parameters.empty() ? named(n) : std::vector<TSNode>{}) {
         if (const auto* cr = rule(c); cr != nullptr && cr->role == Role::declares) {
@@ -414,7 +417,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
-    const auto members = named(body);
+    const auto members = own_members_of(body, sym, depth);
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);

@@ -228,6 +228,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     const bool rust = self_.language == "rust";
     rust_value_ = rust && !path;
+    // `{ save }` may fill a method, which no write means.
+    context = receiver == extract::kObjectOfKey ? RefContext::read : context;
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
         o.demote();
@@ -245,8 +247,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
-        } else if (o.found() &&
-                   (o.closed || self_.language == "kotlin" || self_.language == "csharp")) {
+        } else if (o.kind == Outcome::Kind::external ||
+                   (o.found() &&
+                    (o.closed || self_.language == "kotlin" || self_.language == "csharp"))) {
             return o; // one of the type's overloads, or an extension the value may take
         }
     }
@@ -254,6 +257,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         Outcome o; // `t.Run()` on a `testing.T`: that type's, whatever is called so here
         o.kind = Outcome::Kind::external;
         return o;
+    }
+    if (receiver == extract::kObjectOfKey) {
+        return Outcome::park();
     }
     if (receiver == "?") {
         return global(name_sid, context, true, false, enclosing);
@@ -507,8 +513,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
     }
     if (types.certain() || path || named) {
+        return Outcome::park();
+    }
+    if (external_type(receiver, enclosing)) { // `JSON.parse()`
         Outcome o;
-        o.kind = Outcome::Kind::parked;
+        o.kind = Outcome::Kind::external;
         return o;
     }
     return global(name_sid, context, true, false, enclosing);

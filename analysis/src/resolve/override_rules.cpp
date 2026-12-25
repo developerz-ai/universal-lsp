@@ -27,7 +27,7 @@ OverrideRule rule_of(std::string_view language) {
         std::string_view{"javascript"}, std::string_view{"typescript"}, std::string_view{"tsx"},
         std::string_view{"vue"},        std::string_view{"svelte"},     std::string_view{"astro"}};
     if (std::ranges::find(kByName, language) != kByName.end()) {
-        return {.by = By::name, .fields = true, .statics = true};
+        return {.by = By::name, .fields = true, .statics = true, .objects = true};
     }
     if (language == "python" || language == "php" || language == "ruby" || language == "dart" ||
         language == "gdscript") {

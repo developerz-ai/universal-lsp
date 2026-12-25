@@ -203,7 +203,8 @@ std::vector<std::uint32_t> FileNames::imports_of(std::uint32_t file,
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
             const auto bound = facts_->str(imports.bound_names[imports.first_bound[i] + k]);
             const auto taken = facts_->str(imports.exported_names[imports.first_bound[i] + k]);
-            takes = takes || (taken.empty() ? bound != "*" : named(taken));
+            const bool all = taken.empty() || taken == analysis::extract::kWholeModule;
+            takes = takes || (all ? bound != "*" : named(taken));
         }
         if (takes) {
             out.push_back(at.begin);

@@ -31,9 +31,9 @@ namespace ulsp::cache {
 
 /// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
 ///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
-///     each file (workspace::FileStat::change_ns). modifier::partial, which moves every bit
-///     behind it by one: 17 bits, in a column that holds 32. A number is stored in as many
-///     bytes as it needs, so the width costs none.
+///     each file (workspace::FileStat::change_ns). modifier::partial and modifier::getter,
+///     which move every bit behind them: 18 bits, in a column that holds 32. A number is stored in
+///     as many bytes as it needs, so the width costs none.
 /// 33: that summary also says whether something stands there that only its name calls a test
 ///     (TestKind::named, one more kind in FACTS entries).
 /// 32: a FACTS entry's summary says whether a test stands in the file.

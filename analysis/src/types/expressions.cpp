@@ -17,7 +17,7 @@ TermId Generator::expr(TSNode n, int depth) {
     const auto* r = rule(n);
     if (r == nullptr) {
         children(n, depth); // calls inside an unknown construct still get typed
-        return store_.unknown();
+        return loaded_module(n);
     }
     switch (r->role) {
     case Role::literal:
@@ -435,6 +435,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (lambda_of != kNoId) {
         equal(lambda_of, object == kNoId ? store_.unknown() : object, n, "passed");
     }
+    expected_.enter(n, object);
     const auto method = one_node        ? text(callee)
                         : member_callee ? text(field(callee, cr->property))
                                         : std::string_view{};
@@ -444,6 +445,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         args.push_back(expr(a, depth + 1));
         passed_ = kNoId;
     }
+    expected_.leave();
     if (const auto held = wrapped_in(one_node        ? receiver
                                      : member_callee ? field(callee, cr->object)
                                                      : TSNode{},

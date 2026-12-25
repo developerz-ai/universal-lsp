@@ -237,6 +237,7 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
 bool writes_member(const extract::FileFacts& facts, std::uint32_t r) {
     const auto& refs = facts.refs;
     return refs.context[r] == RefContext::write &&
+           facts.str(refs.receiver[r]) != extract::kObjectOfKey && // a new object, nobody's yet
            (refs.receiver[r].length != 0 || facts.language == "lua") && // a global of every file
            writes_from_anywhere(facts.language);
 }
@@ -285,7 +286,8 @@ std::vector<ClassBase> class_bases(StringPool& strings, const FileRecord& record
         // `from a import Box as Base`: both, where two imports bind the name.
         for (const auto at : record.bound.find(strings.intern(base))) {
             if (const auto exported = facts.str(im.exported_names[at]);
-                !exported.empty() && exported != base && exported != kDefaultExport) {
+                !exported.empty() && exported != base && exported != kDefaultExport &&
+                exported != extract::kWholeModule) {
                 out.push_back({.klass = under, .base = strings.intern(exported)});
             }
         }

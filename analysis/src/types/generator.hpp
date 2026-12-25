@@ -16,6 +16,7 @@
 #include "analysis/types/infer.hpp"
 #include "analysis/types/rule_index.hpp"
 #include "checks.hpp"
+#include "expected.hpp"
 #include "generator_scopes.hpp"
 #include "walk_limits.hpp"
 
@@ -37,7 +38,10 @@ public:
     /// Walks the tree from `root`; false when cancelled.
     bool run(TSNode root);
 
+    std::vector<Implemented>& implemented() noexcept { return expected_.implemented(); }
+
 private:
+    friend class Expected;
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -71,9 +75,11 @@ private:
     /// its last such binding. A class or function of that name is not what the
     /// name is wherever it is read.
     StringMap<std::uint32_t> assigned_names(TSNode block);
-    /// `const { Till } = require("./till")` at the top of a file (JavaScript): an import, whose
-    /// names are the resolver's to know, as those of an `import` statement are.
+    /// `const { Till } = require("./till")`, `await import("./till")` (JavaScript): an import,
+    /// whose names are the resolver's to know, as those of an `import` statement are.
     bool required_module(TSNode n, const NodeRule& r);
+    /// `n`, the `import` of `import("./till")`: what the call gives; unknown for any other node.
+    TermId loaded_module(TSNode n);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
     /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a> Guard<'a, Store>`.
@@ -169,6 +175,8 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// intersections.cpp: what stands in a body; the parts `A & B` names become bases of `sym`.
+    std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
     /// Rust: the type of the alias itself, for whoever reads a value of it.
     void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
@@ -233,6 +241,8 @@ private:
     /// given: Python, JavaScript, Lua.
     bool holds_anything() const { return holds_anything_; }
 
+    bool script() const { return rules_.style == Style::typescript; } // and JavaScript
+
     /// A value that may be anything there, and so may whatever is said to hold it.
     TermId untyped();
     /// Others may have the object: nobody says what a list of it holds from then on.
@@ -242,6 +252,9 @@ private:
     void new_variable(TSNode target, TermId x, bool declares, bool global);
     /// The names of a pattern, each a new one.
     void declare_unknown(TSNode pattern);
+    // destructuring.cpp: the names of one that takes a value of `type` apart.
+    void take_apart(TSNode pattern, TermId type, int depth);
+    void take_member(TSNode part, TermId type, int depth);
     /// JavaScript's `var api`: whether it writes to a variable that its function has, which
     /// one in a block is made to be.
     bool writes_var(TSNode target);
@@ -312,9 +325,8 @@ private:
     TermId operation(TSNode n, int depth);
     /// The part of `type` that `part` names, for the value of `n`.
     TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
-    /// `type`, read through `object` by the `member` or `call` node `n`: null
-    /// too when the object may be and `n` says so (`a?.b`), and so is whatever
-    /// the rest of the chain reads of that.
+    /// `type`, read through `object` by the `member` or `call` node `n`: null too when the object
+    /// may be and `n` says so (`a?.b`), and so is what the rest of the chain reads of that.
     TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);
     /// The row is `optional`, and where it names tokens `n` has one of them.
     bool optional(TSNode n, const NodeRule& r);
@@ -471,6 +483,7 @@ private:
     std::vector<Scope> scopes_;
     std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
+    Expected expected_{*this};
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;
     /// What the switches around take apart, innermost last.

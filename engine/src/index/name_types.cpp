@@ -8,6 +8,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <set>
 
@@ -109,6 +110,16 @@ std::string_view arguments(std::string_view rest) {
 /// `typedef`, `type Props = ...`: another name. Go's `type ID int` is a type of its own.
 bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
+}
+
+/// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
+/// the name says nothing of what its values have.
+bool worked_out(std::string_view type, std::string_view language) {
+    static constexpr auto kNames = std::to_array<std::string_view>(
+        {"Awaited", "Exclude", "Extract", "InstanceType", "NoInfer", "NonNullable", "Omit",
+         "Partial", "Pick", "Readonly", "Record", "Required", "ReturnType", "ThisType"});
+    return speech(language) == speech("typescript") &&
+           std::ranges::find(kNames, type) != kNames.end();
 }
 
 /// Where each name before the one at `at` begins, the nearest first: `Gate`, then `ns` of
@@ -403,7 +414,8 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         it->second = true; // a type of ours, and not related
         return true;
     }
-    it->second = !brought && !inherits_outside(type, subject) &&
+    it->second = !brought && !worked_out(type, language_->id()) &&
+                 !inherits_outside(type, subject) &&
                  !any_place(text_, type, [&](std::string_view rest, std::size_t) {
                      return any_word(arguments(rest), may_be);
                  });

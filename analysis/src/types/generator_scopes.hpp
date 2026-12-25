@@ -2,6 +2,8 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 
+#include "analysis/extract/type_hints.hpp"
+#include "analysis/types/infer.hpp"
 #include "provided.hpp"
 
 #include <tree_sitter/api.h>
@@ -14,8 +16,8 @@
 namespace ulsp::analysis::types::detail {
 
 /// How a value is read of what holds it, for constraints that have a kind of their own.
-inline constexpr std::string_view kAwaitStep = "'await";
-inline constexpr std::string_view kIndexStep = "'[]";
+using extract::kAwaitStep;
+using extract::kIndexStep;
 inline constexpr std::string_view kLoopStep = "'for";
 
 struct Binding {

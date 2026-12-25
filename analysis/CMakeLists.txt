@@ -172,6 +172,7 @@ add_library(ulsp_analysis
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
+    src/resolve/member_paths.cpp
     src/resolve/member_writes.cpp
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
@@ -232,15 +233,18 @@ add_library(ulsp_analysis
     src/types/declarations.cpp
     src/types/decorators.cpp
     src/types/declarators.cpp
+    src/types/destructuring.cpp
     src/types/diagnostics.cpp
     src/types/doc_types.cpp
     src/types/doubts.cpp
+    src/types/expected.cpp
     src/types/expressions.cpp
     src/types/extensions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
     src/types/hoist.cpp
     src/types/infer.cpp
+    src/types/intersections.cpp
     src/types/literals.cpp
     src/types/members.cpp
     src/types/members_gen.cpp

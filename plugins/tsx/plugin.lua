@@ -29,7 +29,20 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module", family = "javascript" },
+  receivers = {
+    constructors = { "constructor" },
+    unseen_names = "es_module",
+    family = "javascript",
+    callable_fields = true,
+    globals = {
+      "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
+      "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",
+      "Proxy", "RangeError", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Reflect", "RegExp",
+      "Set", "String", "Symbol", "TypeError", "URL", "URLSearchParams", "WeakMap", "WeakRef",
+      "WeakSet", "console", "crypto", "document", "localStorage", "navigator", "performance",
+      "process", "sessionStorage",
+    },
+  },
 
   -- What TypeScript merges, where files share a scope: scripts, and `declare global`.
   reopened = { kinds = { "interface", "module", "enum" }, package_files = { "package.json" } },
@@ -37,6 +50,7 @@ return {
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
+      { token = "get", modifiers = { "getter" } },
       { token = "static", modifiers = { "static" } },
       { token = "export", modifiers = { "export" } },
       { token = "const", modifiers = { "const" } },
@@ -133,7 +147,7 @@ return {
       },
       { types = { "WeakRef" }, gives = { "deref()" } },
       -- The members of its argument, each the same declaration.
-      { types = { "Readonly", "Partial", "Required", "NonNullable" }, through = true },
+      { types = { "Readonly", "Partial", "Required", "NonNullable", "Pick", "Omit" }, through = true },
     },
     closed_classes = true,
     static_receivers = true,
@@ -153,6 +167,7 @@ return {
 
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+      { node = "readonly_type", role = "annotation", form = "wrapper" }, -- `readonly Row[]`
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "type_identifier", role = "annotation", form = "named" },
       { node = "nested_type_identifier", role = "annotation", form = "named" },

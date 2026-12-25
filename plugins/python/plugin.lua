@@ -36,6 +36,8 @@ return {
       { token = "async", modifiers = { "async" } },
       { token = "staticmethod", modifiers = { "static" } },
       { token = "abstractmethod", modifiers = { "abstract" } },
+      { token = "property", modifiers = { "getter" } },
+      { token = "cached_property", modifiers = { "getter" } },
     },
     wrappers = { "decorated_definition" },
     -- pytest hands the fixtures of a conftest.py to every test below its directory.
@@ -45,7 +47,7 @@ return {
 
   receivers = {
     constructors = { "__init__", "__new__", "__post_init__" },
-    constructions = { "type_call" }, unseen_names = "module",
+    constructions = { "type_call" }, unseen_names = "module", callable_fields = true,
   },
 
   entrypoints = {
@@ -144,6 +146,8 @@ return {
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },
       { node = "binary_operator", role = "annotation", form = "union", operators = { "|" } },
+      -- `a.total() + 1`: what is in it is read; what it gives, any class may say (`__add__`).
+      { node = "binary_operator", role = "operator" },
       { node = "assignment", role = "binding", name = "left", annotation = "type", value = "right", assign = true },
       { node = "named_expression", role = "binding", name = "name", value = "value", assign = true },
       { node = "typed_parameter", role = "parameter", annotation = "type" },

@@ -141,8 +141,9 @@ private:
                     continue;
                 }
                 const auto taken = facts.str(imports.exported_names[imports.first_bound[i] + k]);
-                const auto called =
-                    taken.empty() ? taken_from(facts.str(imports.spec[i]), bound) : taken;
+                const auto called = taken.empty() || taken == analysis::extract::kWholeModule
+                                        ? taken_from(facts.str(imports.spec[i]), bound)
+                                        : taken;
                 if (called == name_ || handed_on(file, called, hops)) {
                     return true;
                 }

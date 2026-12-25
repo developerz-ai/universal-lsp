@@ -157,8 +157,13 @@ a rename of one neither takes the other along nor refuses for it:
 - **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
   `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
   type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
-- **An object without a class has none**: a Java anonymous class, an object literal in TypeScript,
-  Kotlin's `object : Port { }`, a lambda for an interface of one method.
+- **An object without a class has none**: a Java anonymous class, Kotlin's `object : Port { }`, a
+  lambda for an interface of one method. In TypeScript and JavaScript an object literal has one
+  where its type is written: on the variable, on the result, behind `satisfies`, for the parameter
+  it is given to, for a field or an element of any of these. None where a call infers it
+  (`make({ step() {} })` of `make<T>(port: T)`), or where the type comes from a package. A rename
+  of a method of such an object, or of one it may implement, refuses. Pinned: `LiteralOverrides`,
+  `NameObjects`.
 - **A Swift type that conforms in an extension in another file** (`extension Fake: Port {}`): only
   what names the protocol in the type's own file counts.
 - **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
@@ -196,6 +201,10 @@ of one another.
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
 `affected` follows them. `impact` looks for them in test files alone, and says so.
 
+- **TypeScript: a callback without written types takes nothing from the function it is given to**:
+  `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
+  their like does (`types.wrappers`), and in an object literal too: `ctx` of
+  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
   alone it would hide the use it is.

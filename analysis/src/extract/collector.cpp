@@ -354,12 +354,14 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         }
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
+        const bool key = ref_role.label == ".key";
         refs_.push_back(
             {ref_role.context, ts_node_is_null(name) ? ref : name, qualifier, qualifier_more,
              ref_role.label == ".unnamed", ref_role.label.starts_with(".singleton"),
-             ref_role.label == ".also", ref_role.label.ends_with(".guarded"), bare_read,
+             ref_role.label == ".also" || key, ref_role.label.ends_with(".guarded"), bare_read,
              ref_role.label == ".provided", ref_role.label == ".many" ? &rules.singular : nullptr,
              name_cut, query.property(match.pattern, "reference.receiver").value_or("")});
+        refs_.back().key = key;
     }
     if (!ts_node_is_null(provider)) {
         providers_.push_back({provider, provided_name, everywhere});

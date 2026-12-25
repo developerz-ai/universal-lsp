@@ -215,6 +215,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             // A copy: the recursion may rehash the map.
             const auto targets = module_exporters(ws_.files, r.language,
                                                   r.surface().str(im.spec[i]), it->second, there);
+            if (there == extract::kWholeModule) {
+                out.modules.insert(out.modules.end(), targets.begin(), targets.end());
+                return;
+            }
             if (there == kDefaultExport) {
                 out.guessed = true;
                 there = called;
@@ -241,7 +245,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 continue;
             }
             for (const auto k : r.bound.find(own)) {
-                // Not the default, nor a module as a whole: neither has a name there.
+                // Not the default, nor a module by `require`: neither has a name there.
                 if (const auto i = import_of(im, k);
                     !exports_import(r.surface(), i) && im.exported_names[k].length != 0) {
                     pass_on(i, called, own);

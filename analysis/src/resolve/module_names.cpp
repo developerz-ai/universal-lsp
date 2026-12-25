@@ -56,6 +56,15 @@ bool Lookup::unimported(SymRef target) const {
 }
 
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
+    if (type.starts_with(extract::kModuleType)) {
+        const auto& specs = facts_.imports.spec;
+        for (std::size_t row = 0; row < specs.size(); ++row) {
+            if (facts_.str(specs[row]) == type.substr(extract::kModuleType.size())) {
+                return self_.imports[row].external;
+            }
+        }
+        return false;
+    }
     const auto [outer, held] = extract::wrapped(type);
     if (!held.empty() && self_.type_rules != nullptr) {
         // `Annotated[Repo, Depends()]`: its members are what it holds.
@@ -63,6 +72,9 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
         if (rule != nullptr && rule->through) {
             return false;
         }
+    }
+    if (std::ranges::find(self_.globals, outer) != self_.globals.end()) {
+        return !by_name(outer, extract::RefContext::read, enclosing).found(); // `declare global`
     }
     const auto first = ws_.strings.find(outer.substr(0, outer.find('.')));
     if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {

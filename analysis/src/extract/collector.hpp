@@ -304,7 +304,8 @@ private:
         parse::Cut cut{}; // `#strip! @name`
         /// `#set! reference.receiver`: what it hangs off, that no node of the match spells.
         std::string_view receiver{};
-        TSNode type{}; // @binding.type of the local `owner` is; may be null
+        TSNode type{};    // @binding.type of the local `owner` is; may be null
+        bool key = false; // @reference.<context>.key: `also`, of an object nothing spells
     };
 
     struct RawImportPiece {

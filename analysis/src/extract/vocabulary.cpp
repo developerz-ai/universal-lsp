@@ -33,6 +33,7 @@ constexpr std::array kModifiers{
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
     std::pair{modifier::partial, std::string_view{"partial"}},
+    std::pair{modifier::getter, std::string_view{"getter"}},
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},
@@ -180,11 +181,14 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
     if (suffix == "parameter_read") {
         return RefContext::read;
     }
-    if (suffix == "write.also") {
+    if (suffix == "write.also" || suffix == "write.key") {
         return RefContext::write;
     }
     if (suffix == "association.many") {
         return RefContext::association;
+    }
+    if (suffix == "read.key") {
+        return RefContext::read;
     }
     for (const auto& [c, name] : kRefContexts) {
         if (name == suffix) {

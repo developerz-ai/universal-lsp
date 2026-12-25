@@ -32,6 +32,7 @@ return {
     declarations = "name_type",
     directory_package = true,
     unseen_names = "module",
+    callable_fields = true,
   },
 
   entrypoints = {

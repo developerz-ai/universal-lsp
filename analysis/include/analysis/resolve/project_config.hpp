@@ -1,5 +1,5 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
-// (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `main`),
+// (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `imports`, `main`),
 // go.mod (`module`), composer.json (PSR-4 `autoload`) and
 // compile_commands.json (include directories). Never a
 // compiler or a package manager invocation — the doctrine is no external
@@ -40,6 +40,9 @@ struct PackageJson {
     std::string name;
     /// `exports` subpath ("." or "./sub") -> target, workspace-relative.
     std::vector<std::pair<std::string, std::string>> exports;
+    /// `imports`, what the package's own files call `#sub` -> target, workspace-relative; none
+    /// for another package.
+    std::vector<std::pair<std::string, std::string>> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
 };
@@ -76,6 +79,8 @@ public:
     /// with `extends` applied.
     TsConfig tsconfig_for(std::string_view file) const;
     const PackageJson* package_named(std::string_view name) const;
+    /// The nearest package.json above `file`, whose `imports` it may name.
+    const PackageJson* package_around(std::string_view file) const;
     /// (module path, go.mod directory) of the module containing `file`.
     std::pair<std::string_view, std::string_view> go_module_for(std::string_view file) const;
     /// The PSR-4 rules (`autoload` and `autoload-dev`) of the composer.json

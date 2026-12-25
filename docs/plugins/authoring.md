@@ -259,6 +259,9 @@ These captures say what a shape alone does not:
   of the match spells it: the `:id` of Elixir's `@enforce_keys [:id]` is a key of the module.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
   `level`, then `level=`.
+- `@reference.read.key`, `@reference.write.key`: a key of an object that is taken apart
+  (`const { load } = deps`) or made (`{ load: x }`), beside any other use of the name there. It is
+  a member of the type that `types` finds for the object; where it finds none, the key is dropped.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
@@ -563,10 +566,17 @@ receivers = {
                                    -- no bare name reaches a member (TS, Python, Go)
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
+  callable_fields = true,          -- `deps.load()` may call the function that a field holds
+  globals = { "JSON", "Array" },   -- the language's own: a member read of one is nobody's here
   unseen_names = "module",         -- what a bare name the file never shows can mean
   family = "javascript",           -- languages with the same word see each other's definitions
 },
 ```
+
+`callable_fields` is asked last: a method of the name comes first, and only a field that can hold
+a function is an answer. What fills the field is one `overrides` edge further. A name of
+`globals` that a file declares, imports or binds itself is not the language's there, nor is one
+that a `declare global` of the workspace has.
 
 `unseen_names` decides what one definition of a name is worth to a file that
 neither declares nor imports that name. State what the language does:

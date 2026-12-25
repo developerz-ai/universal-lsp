@@ -84,6 +84,12 @@
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
 //                                         `level=`)
+//   @reference.read.key, @reference.write.key   a key of an object that is taken
+//                                         apart (`const { load } = deps`) or made
+//                                         (`{ load: x }`), beside any other use of
+//                                         the name there: a member of what Tier 3
+//                                         says the object is, or no reference
+//                                         (kObjectOfKey)
 //   @reference.call on `super`, `this` or `base`   the keyword that runs a constructor
 //                                         of the base, or of the class (`super(1)`); on
 //                                         the arguments of a class's head (`class Sub :
@@ -253,8 +259,10 @@ inline constexpr Modifiers final_ = Modifiers{1} << 7U;
 inline constexpr Modifiers readonly_ = Modifiers{1} << 8U;
 /// One part of several, each of which says so: C# `partial`, Kotlin `expect` and `actual`.
 inline constexpr Modifiers partial = Modifiers{1} << 9U;
+/// A method that a read calls: `get size()`, Python's `@property`. The type is the member's.
+inline constexpr Modifiers getter = Modifiers{1} << 10U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr unsigned count = 10;
+inline constexpr unsigned count = 11;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
 inline constexpr Modifiers conditional = Modifiers{1} << count;
@@ -349,7 +357,12 @@ struct ReceiverRules {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// `x.f()` calls the function that the field `f` holds, where the type has no such method.
+    bool callable_fields = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// What every file sees of the language and its runtime (`JSON`, `Array`): what a member is
+    /// read of there is nothing of the workspace, unless something here declares the name.
+    std::vector<std::string> globals;
     /// The `types` table's key: a name has a type only when every value given
     /// to it has that type (types::TypeRules::agreeing_writes).
     bool agreeing_writes = false;

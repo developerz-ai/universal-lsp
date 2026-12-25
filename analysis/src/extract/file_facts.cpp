@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/def_extents.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -11,6 +12,7 @@
 #include "code_spans.hpp"
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
+#include "refs_rows.hpp"
 #include "rust_attributes.hpp"
 #include "rust_given_items.hpp"
 
@@ -240,6 +242,11 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         types::annotate(*inferred, facts, root, bytes);
     }
     detail::type_subject(facts, described);
+    // A key of an object that nothing says the type of is no reference.
+    detail::keep_labelled_refs(facts.refs, [&facts](std::uint32_t r) {
+        return facts.refs.receiver_type[r].length != 0 ||
+               facts.str(facts.refs.receiver[r]) != kObjectOfKey;
+    });
     return facts;
 }
 

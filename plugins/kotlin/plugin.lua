@@ -75,6 +75,7 @@ return {
         { name = "MutableMap", names = { "Map" } },
       },
     },
+    callable_fields = true, -- `val load: (String) -> Int`
   },
 
   -- A multiplatform `expect class` and each `actual class`: source sets of one module.

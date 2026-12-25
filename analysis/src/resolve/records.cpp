@@ -26,8 +26,8 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
 /// and whether a Rust module is a file.
 static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
-    constexpr std::uint32_t read =
-        m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
+    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
+                                   m::abstract_ | m::override_ | m::getter;
     constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
     // Past every modifier, and in the 32 bits returned.
     static_assert(m::last + 1U < 32U);
@@ -179,6 +179,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
+    r.callable_fields = rules.receivers.callable_fields;
+    r.globals = rules.receivers.globals;
     r.constructors_as_type = std::ranges::find(rules.receivers.constructors, "@type") !=
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;

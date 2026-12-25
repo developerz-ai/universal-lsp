@@ -200,8 +200,7 @@ private:
     Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
 
     // reexports.cpp
-    /// `name` in the export tables of `files`, following re-exports
-    /// (`export * from`, `export { name } from`) where a file has none.
+    /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
@@ -274,8 +273,11 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives: a callee's declared type, a class's instance.
+    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
     std::optional<TypeIn> type_of(SymRef target);
+    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
+    Outcome callee_of(std::string_view name, std::uint32_t enclosing);
     /// One hop, and every hop, of a member path (types::FileTypes::foreign_path); what one
     /// ends at, read where `here` is, its base a function's name where `called`.
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
@@ -283,9 +285,8 @@ private:
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
-    /// A C typedef as the struct it names: the one it defines (`typedef
-    /// struct S { ... } T;`), or the one its definition column holds (`typedef
-    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    /// A C typedef as the struct it names: the one it defines, or the one its definition column
+    /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(BaseRow at);
     std::optional<SymRef> named_base(const BaseRef& ref);

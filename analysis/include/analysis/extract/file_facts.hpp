@@ -266,9 +266,9 @@ struct Routes {
 
 /// Rust: the calls of a macro that are given items, `cfg_net! { pub fn connect() {} }`, where
 /// an item may stand. What they hold is defined in the file as its other items are; those the
-/// macro is given itself have modifier::given (an `impl` has, its methods have not). What the
-/// macro makes of them its rules say (rust_hands_on), and it may be another file's. In
-/// document order.
+/// macro is given itself have modifier::given (an `impl` has, its methods have not), and so
+/// has what an `extern` block holds, for that is the module's. What the macro makes of them its
+/// rules say (rust_hands_on), and it may be another file's. In document order.
 struct GivenItems {
     /// Between the brackets of the call.
     std::vector<Span> text;

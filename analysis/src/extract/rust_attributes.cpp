@@ -198,7 +198,8 @@ std::string_view rust_aliased(TSNode item, std::string_view source) {
     return path.find_first_of("<> \t\r\n/") == std::string_view::npos ? path : std::string_view{};
 }
 
-bool rust_conditional(TSNode item, std::string_view source) {
+/// `item` may be left out by what is written before it or at the head of its body.
+static bool may_be_left_out(TSNode item, std::string_view source) {
     if (any_attribute(
             item, [&](TSNode attribute_item) { return rust_removes(attribute_item, source); })) {
         return true;
@@ -215,6 +216,12 @@ bool rust_conditional(TSNode item, std::string_view source) {
         }
     }
     return false;
+}
+
+bool rust_conditional(TSNode item, std::string_view source) {
+    const auto block = parse::parent_of(parse::parent_of(item)); // past the list of its items
+    return may_be_left_out(item, source) ||
+           (type_of(block) == "foreign_mod_item" && may_be_left_out(block, source));
 }
 
 std::optional<std::string> rust_relocated(TSNode item, std::string_view source) {

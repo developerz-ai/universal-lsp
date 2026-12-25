@@ -134,6 +134,13 @@ TEST_F(AskedName, WhoIsNotAskedHasNothingToSay) {
         {"web/b.js", "import { run, Till } from './a';\nconst till = new Till();\n"
                      "export const go = () => { run(); till.run(); };\n"},
         {"web/c.js", "const all = require('./a');\nconst { run } = all;\nrun();\n"},
+        // Objects of no type of their own, which may be given as any that has a `run`.
+        {"ts/d.ts", "export interface Clock { run(n: number): number }\n"
+                    "export class Watch { run(n: number) { return n; } }\n"
+                    "export const make = (): Clock => ({ run: (n) => n });\n"
+                    "export const till = { run(n: number) { return n; } };\n"},
+        {"src/shop/Use.java", "package shop;\nclass Use {\n  Object make() {\n"
+                              "    return new Other() { public void run(int n) {} };\n  }\n}\n"},
         // A field, a method and a function, by an interface nothing names.
         {"go/till.go", "package till\n\ntype Till struct{ total int }\n\n"
                        "func (t Till) run() int { return t.total }\n\nfunc run() int {\n"

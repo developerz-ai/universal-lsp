@@ -50,6 +50,10 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     if (subject.member && !subject.owner.empty()) {
         by_type_[subject.owner].push_back(symbol);
     }
+    if (std::ranges::any_of(subject.nodes,
+                            [&](std::uint32_t node) { return of_any_type(snap_, node); })) {
+        of_any_type_.push_back(symbol);
+    }
 }
 
 std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& place) {
@@ -59,6 +63,9 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
         return std::nullopt;
     }
     Symbols out = by_attribute_;
+    if (place.definition) {
+        out.insert(out.end(), of_any_type_.begin(), of_any_type_.end());
+    }
     for (const Row row : place.rows) {
         const auto node = snap_.row_node(row);
         const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;

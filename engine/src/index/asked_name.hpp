@@ -63,6 +63,7 @@ private:
     bool types_ = false; // one is a type
     Symbols symbols_;
     Symbols by_attribute_; // those that this is NameSubject::attribute of: other rules hold
+    Symbols of_any_type_;  // indexer::of_any_type: each definition of a member may be theirs
     analysis::FlatMap<std::uint32_t, Symbols> by_node_;
     analysis::FlatMap<std::uint32_t, Symbols> by_qualified_; // SymbolTable::qname_sid
     analysis::StringMap<Symbols> by_type_;                   // members, by the type's name

@@ -186,24 +186,17 @@ bool FileNames::may_take_a_member(std::uint32_t begin) const {
 /// `{ tick() {} }`, `new Source() { void tick() {} }`: a method of an object no type names,
 /// which may be given as the type that declares the other of the two.
 bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def) {
-    const auto& t = snap_.symbols();
-    const auto may_be = [&](std::uint32_t node) {
-        const auto implements = [](const QueryEdge& e) {
-            return e.kind == EdgeKind::overrides && certain(e);
-        };
-        return in_unnamed_object(t, snap_.graph().ref(node).row) &&
-               std::ranges::none_of(snap_.graph().out(node), implements); // that one, no other
-    };
     if (!subject.member || rows_[def] == kNoIndex) {
         return false;
     }
-    if (may_be(node_of(def))) {
+    if (of_any_type(snap_, node_of(def))) {
         const auto as = analysis::extract::untagged(facts_->receiver_of(def));
         return as.find_first_of(" (") != std::string_view::npos || !excludes(as, subject);
     }
-    const auto kind = t.kind[rows_[def]];
+    const auto kind = snap_.symbols().kind[rows_[def]];
     return (kind == NodeKind::method || kind == NodeKind::field) &&
-           std::ranges::any_of(subject.nodes, may_be);
+           std::ranges::any_of(subject.nodes,
+                               [&](std::uint32_t node) { return of_any_type(snap_, node); });
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,

@@ -126,6 +126,10 @@ bool crowded_name(const IndexSnapshot& snap, std::string_view name);
 /// here; `row` may be kNoRow.
 bool in_unnamed_object(const analysis::index::SymbolTable& t, analysis::index::Row row);
 
+/// And it is not proven to override a method of a type that has one: it may be given as any type,
+/// so whoever asks about a member of its name is told of it, and it of theirs.
+bool of_any_type(const IndexSnapshot& snap, std::uint32_t node);
+
 /// What a page and a style sheet name things by, and code only in a string.
 enum class PageName : std::uint8_t {
     none,

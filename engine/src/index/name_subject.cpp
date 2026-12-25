@@ -80,6 +80,13 @@ bool in_unnamed_object(const analysis::index::SymbolTable& t, Row row) {
            owner_part(t.qualified_name(row)).empty();
 }
 
+bool of_any_type(const IndexSnapshot& snap, std::uint32_t node) {
+    return in_unnamed_object(snap.symbols(), snap.graph().ref(node).row) &&
+           std::ranges::none_of(snap.graph().out(node), [](const QueryEdge& e) {
+               return e.kind == analysis::graph::EdgeKind::overrides && certain(e);
+           });
+}
+
 namespace {
 
 /// A sheet's own words, `$gap` and `@mixin card`, are none: SCSS alone reads them.

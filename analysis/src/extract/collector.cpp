@@ -7,6 +7,7 @@
 #include "cpp_macro_use.hpp"
 #include "csharp_records.hpp"
 #include "def_attributes.hpp"
+#include "def_extents.hpp"
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "interner.hpp"
@@ -15,6 +16,7 @@
 #include "rust_tokens.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -349,8 +351,29 @@ void Collector::join_import_parts() {
     import_parts_.clear();
 }
 
+DocContext Collector::doc_context(const Rows& rows) const {
+    return {.first_text = first_text(source_),
+            .other = [&](TSNode node) { return rows.by_node_span.contains(span_key(node)); },
+            .attribute = [this](TSNode node) -> std::optional<Span> {
+                const auto at = doc_attributes_.find(span_key(node));
+                return at == doc_attributes_.end() ? std::nullopt : std::optional(at->second);
+            }};
+}
+
+void Collector::add_extents(const FileFacts& f, const Rows& rows, DefExtents& out) const {
+    std::vector<std::string_view> wrappers; // of every language in the file
+    std::set<const ExtractionRules*> seen;
+    for (const RawDef* d : rows.kept) {
+        if (d->rules != nullptr && seen.insert(d->rules).second) {
+            wrappers.insert(wrappers.end(), d->rules->wrappers.begin(), d->rules->wrappers.end());
+        }
+    }
+    const DocContext context = doc_context(rows);
+    def_extents({f.defs, rows.def_nodes, source_, std::move(wrappers), context}, out);
+}
+
 FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers,
-                              std::span<const parse::MacroSpan> macros) && {
+                              std::span<const parse::MacroSpan> macros, DefExtents* extents) && {
     FileFacts f;
     f.language = std::move(language);
     Interner intern(f.strings, scratch_);
@@ -385,6 +408,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         if (std::ranges::all_of(*names, [](StrRef s) { return s.length == 0; })) {
             names->clear(); // absent: no definition has one
         }
+    }
+    if (extents != nullptr) {
+        add_extents(f, rows, *extents);
     }
     link_routes(f, rows);
     mark_scopes(file_scopes_, Visibility::file, f.defs);

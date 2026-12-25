@@ -1,0 +1,220 @@
+// What belongs to a definition (extract/def_extents.hpp), in every language with a construct
+// that does: decorators, attributes, annotations, template heads, `export`, doc comments,
+// Elixir's `@doc` and `@spec`, Go's directives. And what is left of a file once one definition
+// is cut out of it: the others, each as it was.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <ostream>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+struct Read {
+    extract::FileFacts facts;
+    extract::DefExtents extents;
+};
+
+Read read(std::string_view language, std::string_view text, std::uint32_t row) {
+    const auto& registry = parse::LanguageRegistry::builtin();
+    Read out;
+    out.extents.row = row;
+    auto facts = extract::extract_file_facts(
+        *registry.find(language), text,
+        {.registry = &registry, .stop = {}, .skip = {}, .extents = &out.extents});
+    out.facts = std::move(facts).value();
+    return out;
+}
+
+/// The first definition named `name`; `name#2`: the second.
+std::uint32_t row_of(const extract::FileFacts& facts, std::string_view name) {
+    const auto hash = name.find('#');
+    auto nth = hash == std::string_view::npos ? 1 : name.back() - '0';
+    for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
+        if (facts.str(facts.defs.name[row]) == name.substr(0, hash) && --nth == 0) {
+            return row;
+        }
+    }
+    ADD_FAILURE() << "no definition " << name;
+    return 0;
+}
+
+struct Case {
+    std::string_view language;
+    std::string_view text; // `«` and `»` around what belongs to the definition
+    std::string_view name;
+    std::string_view left; // of the text, once it is cut; "?": not certain
+};
+
+void PrintTo(const Case& c, std::ostream* out) {
+    *out << c.language << " " << c.name << ": " << c.text;
+}
+
+class DefExtents : public testing::TestWithParam<Case> {};
+
+TEST_P(DefExtents, HoldWhatBelongsToTheDefinitionAndLeaveTheRest) {
+    const Case& c = GetParam();
+    constexpr std::string_view open = "«";
+    constexpr std::string_view shut = "»";
+    std::string text(c.text);
+    const auto begin = text.find(open);
+    text.erase(begin, open.size());
+    const auto end = text.find(shut);
+    text.erase(end, shut.size());
+
+    const auto row = row_of(read(c.language, text, extract::kNone).facts, c.name);
+    const auto [facts, extents] = read(c.language, text, row);
+    const auto [from, to] = extents.target.whole;
+    EXPECT_EQ(text.substr(from, to - from), text.substr(begin, end - begin));
+    std::string left = text;
+    for (auto cut = extents.target.cut.rbegin(); cut != extents.target.cut.rend(); ++cut) {
+        left.erase(cut->begin, cut->end - cut->begin);
+    }
+    EXPECT_EQ(extents.target.cut.empty(), !extents.target.uncertain.empty());
+    EXPECT_EQ(extents.target.cut.empty() ? "?" : left, c.left) << extents.target.uncertain;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Python, DefExtents,
+    testing::Values(
+        Case{"python",
+             "# Kept.\n\n«# Doc.\n@cache\n@wraps(f)\ndef a():\n    return 1»\n\n\ndef b(): pass\n",
+             "a", "# Kept.\n\n\n\ndef b(): pass\n"},
+        Case{"python",
+             "class A:\n    «@property\n    def x(self):\n        return 1»\n\n    y = 2\n", "x",
+             "class A:\n\n    y = 2\n"},
+        Case{"python", "«LOW = 3»; HIGH = 5\n", "LOW", "HIGH = 5\n"},
+        Case{"python", "LOW = 3; «HIGH = 5»\n", "HIGH", "LOW = 3\n"},
+        Case{"python", "class A:\n    def run(self):\n        «self.low, self.high = pair()»\n",
+             "low", "?"},
+        Case{"python", "«LOW = 3»  # the least\nHIGH = 5\n", "LOW", "HIGH = 5\n"}));
+
+INSTANTIATE_TEST_SUITE_P(
+    TypeScript, DefExtents,
+    testing::Values(
+        Case{"typescript", "«/** Doc. */\n@Injectable()\nexport class A {}»\nclass B {}\n", "A",
+             "class B {}\n"},
+        Case{"typescript",
+             "class A {\n  «/** Doc. */\n  @Get('/')\n  run() {}»\n\n  stop() {}\n}\n", "run",
+             "class A {\n\n  stop() {}\n}\n"},
+        Case{"typescript", "export const «a = 1», b = 2;\n", "a", "export const b = 2;\n"},
+        Case{"typescript", "export const a = 1, «b = 2»;\n", "b", "export const a = 1;\n"},
+        Case{"typescript", "const x = 0;\n«export const a = 1;» // one\nconst b = 2;\n", "a",
+             "const x = 0;\nconst b = 2;\n"},
+        Case{"typescript", "export enum E { «A», B }\n", "A", "export enum E { B }\n"},
+        Case{"typescript", "export enum E {\n  A, // a\n  «B» // b\n}\n", "B",
+             "export enum E {\n  A // a\n}\n"},
+        Case{"typescript", "«export function a() {}» export function b() {}\n", "a",
+             "export function b() {}\n"},
+        Case{"typescript", "interface I { «a: number»; b: string }\n", "a",
+             "interface I { b: string }\n"},
+        Case{"typescript", "«declare function a(): void;»\nfunction b() {}\n", "a",
+             "function b() {}\n"},
+        Case{"javascript", "const o = {\n  «a() {}»,\n  b() {},\n};\n", "a",
+             "const o = {\n  b() {},\n};\n"},
+        Case{"javascript", "«export default function a() {}»\n", "a", ""},
+        Case{"typescript", "«export const { a, b } = f();»\n", "a", "export const { b } = f();\n"},
+        Case{"typescript", "«export const { a, ...b } = f();»\n", "a", "?"},
+        Case{"typescript", "«export const [a, b] = f();»\n", "a", "export const [, b] = f();\n"},
+        Case{"typescript", "«export const [a, b] = f();»\n", "b", "export const [a] = f();\n"},
+        Case{"javascript", "run(1, «function a() {}»);\n", "a", "?"},
+        Case{"javascript", "function f() { return «function a() {}»; }\n", "a", "?"}));
+
+INSTANTIATE_TEST_SUITE_P(
+    Rust, DefExtents,
+    testing::Values(
+        Case{
+            "rust",
+            "#![allow(x)]\n«/// Doc.\n#[cfg(test)]\n\n#[inline]\npub fn a() {}»\n\npub fn b() {}\n",
+            "a", "#![allow(x)]\n\npub fn b() {}\n"},
+        Case{"rust", "pub enum E {\n    A,\n    «#[default]\n    B»,\n    C,\n}\n", "B",
+             "pub enum E {\n    A,\n    C,\n}\n"},
+        Case{"rust", "struct S { «a: i32», b: i32 }\n", "a", "struct S { b: i32 }\n"},
+        Case{"rust", "«#[a]\n// between\n#[b]\nstruct S;»\nstruct T;\n", "S", "struct T;\n"}));
+
+INSTANTIATE_TEST_SUITE_P(
+    Jvm, DefExtents,
+    testing::Values(
+        Case{"java",
+             "class A {\n  «/** Doc. */\n  @Override\n  public void a() {}»\n\n  void b() {}\n}\n",
+             "a", "class A {\n\n  void b() {}\n}\n"},
+        Case{"java", "class A {\n  «@Id\n  int a, b;»\n}\n", "a",
+             "class A {\n  @Id\n  int b;\n}\n"},
+        Case{"java", "enum E { «A», B; void f() {} }\n", "A", "enum E { B; void f() {} }\n"},
+        Case{"java", "enum E { A, «B»; void f() {} }\n", "B", "enum E { A; void f() {} }\n"},
+        Case{"kotlin", "«/** Doc. */\n@Deprecated(\"x\")\nfun a() {}»\n\nfun b() {}\n", "a",
+             "\nfun b() {}\n"},
+        Case{"kotlin", "@file:JvmName(\"M\")\npackage p\n\n«@Jvm\nclass A»\nclass B\n", "A",
+             "@file:JvmName(\"M\")\npackage p\n\nclass B\n"},
+        Case{"scala",
+             "object O {\n  «/** Doc. */\n  @tailrec\n  def a(): Int = 1»\n  def b(): Int = 2\n}\n",
+             "a", "object O {\n  def b(): Int = 2\n}\n"}));
+
+INSTANTIATE_TEST_SUITE_P(
+    CFamily, DefExtents,
+    testing::Values(
+        Case{"cpp", "«// Doc.\ntemplate <typename T>\nT a(T v) {\n  return v;\n}»\n\nint b();\n",
+             "a", "\nint b();\n"},
+        Case{"cpp", "«[[nodiscard]]\nint a() { return 1; }»\nint b() { return 2; }\n", "a",
+             "int b() { return 2; }\n"},
+        Case{"cpp", "«template <class T> struct A { T x; };»\nstruct B {};\n", "A",
+             "struct B {};\n"},
+        Case{"c", "«int a, *b;»\n", "a", "int *b;\n"}, Case{"c", "«int a, *b;»\n", "b", "int a;\n"},
+        Case{"c", "enum e { «A = 1», B };\n", "A", "enum e { B };\n"},
+        Case{"csharp",
+             "class A {\n  «/// Doc.\n  [Fact]\n  public void a() {}»\n  void b() {}\n}\n", "a",
+             "class A {\n  void b() {}\n}\n"},
+        Case{"csharp", "[assembly: X]\n«[Serializable]\nclass A {}»\nclass B {}\n", "A",
+             "[assembly: X]\nclass B {}\n"}));
+
+INSTANTIATE_TEST_SUITE_P(
+    Others, DefExtents,
+    testing::Values(
+        Case{"php", "<?php\n«/** Doc. */\n#[Pure]\nfunction a() {}»\n\nfunction b() {}\n", "a",
+             "<?php\n\nfunction b() {}\n"},
+        Case{"swift", "«/// Doc.\n@discardableResult\nfunc a() -> Int { 1 }»\nfunc b() {}\n", "a",
+             "func b() {}\n"},
+        Case{"swift", "enum E {\n  «case red, green»\n}\n", "red", "enum E {\n  case green\n}\n"},
+        Case{"go", "package p\n\n«// Doc.\n//\n//go:noinline\nfunc a() {}»\n\nfunc b() {}\n", "a",
+             "package p\n\n\nfunc b() {}\n"},
+        Case{"go", "package p\n\n«//go:embed a.txt\nvar a string»\n\nvar b int\n", "a",
+             "package p\n\n\nvar b int\n"},
+        Case{"go", "package p\n\nconst (\n\t«A = iota»\n\tB\n)\n", "A", "?"},
+        Case{"go", "package p\n\nconst (\n\tA = iota\n\t«B»\n)\n", "B",
+             "package p\n\nconst (\n\tA = iota\n)\n"},
+        Case{"go", "package p\n\ntype T struct {\n\t«x, y int»\n}\n", "y",
+             "package p\n\ntype T struct {\n\tx int\n}\n"},
+        Case{"elixir",
+             "defmodule M do\n  «@doc \"one\"\n  @spec one() :: integer\n  def one, do: 1»\n\n  "
+             "def two, do: 2\nend\n",
+             "one", "defmodule M do\n\n  def two, do: 2\nend\n"},
+        Case{"elixir",
+             "defmodule M do\n  «@doc \"one\"\n  def one(0), do: 1»\n  def one(n), do: n\nend\n",
+             "one", "defmodule M do\n  @doc \"one\"\n  def one(n), do: n\nend\n"},
+        Case{"dart", "«/// Doc.\n@override\nint a() => 1;»\nint b() => 2;\n", "a",
+             "int b() => 2;\n"},
+        Case{"ruby", "class A\n  «# Doc.\n  def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
+             "class A\n\n  def b; end\nend\n"}));
+
+// What an edit must not give to another definition, or take from it.
+TEST(DefHeads, AreWhatWouldMeanAnotherDefinitionWithoutThisOne) {
+    const std::string text = "[A] [B(1)]\nclass C {\n  [D] int x, y;\n  void f() {}\n}\n";
+    const auto [facts, extents] = read("csharp", text, extract::kNone);
+    const auto of = [&](std::string_view name) {
+        std::string out;
+        for (const auto& head : extents.heads[row_of(facts, name)]) {
+            out += text.substr(head.at.begin, head.at.end - head.at.begin) + "|";
+        }
+        return out;
+    };
+    ASSERT_EQ(extents.heads.size(), facts.defs.size());
+    EXPECT_EQ(of("f"), "");
+    EXPECT_EQ(of("x"), of("y"));
+}
+
+} // namespace

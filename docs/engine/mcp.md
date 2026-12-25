@@ -202,7 +202,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                            | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                |
 | `status`            | read  | `projectPath`: only that repository (every one served)                                                                       | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed/tier per language, failed files, watcher (`native, ok` or `native, degraded` plus a `watch_problem:` line naming the reason and fix), skipped files by reason (size, binary, symlink, unreadable), `left_out:` what ulsp left out by name or `.gitattributes`, with its tracked files and the `ulsp.toml` line that brings it back |
 | `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000 (5000)                                                                                          | new epoch, changed files, files that gained or lost parse errors                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven)                                                                                                                                                                                                                                                                                                                        |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `keep[]`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name, [uses left behind](#writes-that-cannot-be-proven), [harm to another definition](#an-edit-changes-one-definition)                                                                                                                                                                                                                                                                                                                        |
 | `rename`            | write | `handle`, `new_name`, `allow_heuristic` (false), `keep[]`, `apply` (false)                                                   | proven sites only; refuses and lists the others: [below](#writes-that-cannot-be-proven)                                                                                                                                                                                                                                                                                                                                                                                       |
 | `changes_since`     | read  | `epoch` (from any answer's `index:` line), `until`, `cursor`                                                                 | per definition: added / removed / signature / body since that epoch, keyed by symbol key, and `moved` / `renamed` (below); the host keeps the tail of complete epochs (restarts on reload); `not_found` past it                                                                                                                                                                                                                                                               |
 | `trace_to_symbols`  | read  | `trace` (≤ 200 000 characters)                                                                                               | Python, JS/TS, Go, Rust, Java, sanitizer and compiler frames; each in-workspace frame's enclosing definition, handle and callers; library frames counted                                                                                                                                                                                                                                                                                                                      |
@@ -397,6 +397,38 @@ that declares another) while uses of it are left: they would name nothing. `keep
 the ones that may, as for two functions that call only each other. An editor's
 `textDocument/rename` refuses too, from the same search over its open buffers, and has no
 way to say `keep`: that is what the MCP tool is for.
+
+#### An edit changes one definition
+
+Before `edit_symbol` or `rename` writes a file, or shows its diff, the file is read as it is and as
+it would be (`engine/edit/definition_guard.hpp`). Every definition the call is not about has to be
+there still: by its name's place, its kind, what it is in, and the attributes, decorators and doc
+before it. If one is not, the answer is `refused`, preview or not, and names it:
+
+```text
+other definitions it would change (1):
+- function next_one (app/a.py:9)  would get `@cache`
+```
+
+What belongs to a definition is part of it (`analysis/extract/def_extents.hpp`): decorators,
+attributes and annotations, `template <...>`, `export`, the declaration around a single name, the
+doc comment, and what a plugin marks as `@doc.attribute` (Elixir's `@doc` and `@spec`). So:
+
+- `delete` takes all of that. On a line it shares, only its own part goes, with one separator:
+  `const a = 1, b = 2;` becomes `const b = 2;`, an enum loses one member. Where the rest would
+  mean something else it is refused, with the cause and the others named: `low, high = pair()`,
+  an element that goes by its position, a Go `const` the next one takes its value from.
+- `insert_before` stands above the attributes and the doc, `insert_after` below the whole
+  statement. On a line with something else on it, they split the line.
+- `replace_body` keeps what stands before the definition unless `text` brings the same: a text
+  with a decorator replaces the decorators there, one with a doc comment the doc and all after it.
+  An attribute that goes for that, and is not in `text`, is named under the diff.
+
+A file with CRLF line ends gets CRLF from every edit. The new file is on the disk before it takes
+the old one's name (fsync, then the swap, then the directory): a machine that stops has one or the
+other, never an empty one.
+
+`ulsp sg --rewrite` is not checked so: its pattern may well be meant to change many definitions.
 
 **One symbol, several definitions.** No edge joins the parts of a C# partial class, a Ruby
 class opened again, the blocks of a C++ namespace, or what TypeScript merges; a rename of one

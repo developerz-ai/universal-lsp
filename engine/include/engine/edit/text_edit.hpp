@@ -38,6 +38,8 @@ std::string unified_diff(std::string_view path, std::string_view before,
 
 /// ERROR and MISSING nodes in `text` parsed as `language`.
 std::size_t syntax_error_count(const analysis::parse::Language& language, std::string_view text);
+/// The same of a text parsed already.
+std::size_t syntax_error_count(const TSTree* tree);
 
 /// Writes `text` to `path` through a temporary file in the same directory
 /// and a rename, keeping the file's owner, group, mode and ACL. A file whose

@@ -178,7 +178,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),
-                                              language.rules().receivers, macros);
+                                              language.rules().receivers, macros, context.extents);
     } catch (const core::Cancelled&) {
         return core::fail(cancelled()); // parse::TimeLimit
     }
@@ -208,7 +208,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = language.type_rules()) {
+    if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
         const auto inferred = types::infer(*index, root, bytes,
                                            {.budget = types::kDefaultBudget, .stop = context.stop});
         if (context.stop.stop_requested() || parse::TimeLimit::reached()) {

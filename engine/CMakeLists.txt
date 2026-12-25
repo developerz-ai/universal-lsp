@@ -307,6 +307,7 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
+    src/edit/definition_guard.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
@@ -425,6 +426,7 @@ add_library(ulsp_index
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp
+    src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp
     src/mcp/tools/trace.cpp
     src/mcp/tools/write_plan.cpp

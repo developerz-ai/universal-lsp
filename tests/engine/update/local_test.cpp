@@ -171,6 +171,27 @@ TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
     EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator{}), 2);
 }
 
+#if !defined(_WIN32)
+// A directory that cannot be brought to the disk is found out after the new binary is in place:
+// to say "left unchanged" then sends its reader after an update that is there.
+TEST(EngineUpdateReplace, ADirectoryThatCannotBeSyncedIsNoFailure) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root opens any directory";
+    }
+    const ulsp::test::TempDir dir;
+    const fs::path bin = dir.path() / "bin";
+    fs::create_directory(bin);
+    const fs::path target = bin / "ulsp";
+    spit(target, "old");
+    fs::permissions(bin, fs::perms::owner_write | fs::perms::owner_exec);
+    EXPECT_TRUE(ulsp::update::replace_binary(target, "new", any));
+    EXPECT_EQ(slurp(target), "new");
+    EXPECT_TRUE(ulsp::update::rollback_binary(target));
+    EXPECT_EQ(slurp(target), "old");
+    fs::permissions(bin, fs::perms::owner_all);
+}
+#endif
+
 // The binary it refuses may be the second in a row: the one kept from before stays too.
 TEST(EngineUpdateReplace, ARefusedBinaryChangesNothing) {
     const ulsp::test::TempDir dir;

@@ -11,6 +11,7 @@
 #include "analysis/parse/prefix_macros.hpp"
 #include "analysis/support/scoped_rows.hpp"
 #include "csharp_records.hpp"
+#include "doc_comments.hpp"
 #include "routes.hpp"
 
 #include <cstddef>
@@ -122,8 +123,9 @@ public:
 
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
+    /// `extents`: ExtractContext's; may be null.
     FileFacts finalize(std::string language, const ReceiverRules& receivers,
-                       std::span<const parse::MacroSpan> macros) &&;
+                       std::span<const parse::MacroSpan> macros, DefExtents* extents) &&;
 
 private:
     struct Rows;
@@ -142,6 +144,8 @@ private:
     /// Once every definition has its row: which one each route decorates.
     void link_routes(FileFacts& f, const Rows& rows);
     void add_defs(FileFacts& f, Interner& intern, Rows& rows) const;
+    DocContext doc_context(const Rows& rows) const;
+    void add_extents(const FileFacts& f, const Rows& rows, DefExtents& out) const;
     // collector_refs.cpp
     void add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers, Rows& rows);
 

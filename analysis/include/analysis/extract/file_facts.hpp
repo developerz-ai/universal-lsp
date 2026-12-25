@@ -12,6 +12,7 @@
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
 #include "analysis/extract/cpp_facts.hpp"
+#include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/text_ref.hpp"
 #include "analysis/extract/type_hints.hpp"
@@ -371,6 +372,9 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
+    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
+    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    DefExtents* extents = nullptr;
 };
 
 /// Parses `bytes` and extracts. Skipped input (skip_policy) yields an

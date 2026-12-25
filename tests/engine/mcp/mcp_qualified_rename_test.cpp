@@ -142,6 +142,21 @@ TEST_F(EngineMcpAccessorRename, IsRefusedUntilTheAccessorsAreKept) {
     EXPECT_EQ(slurp(repo() / "shop/Use.java"), kUse);
 }
 
+/// What overrides it is renamed with it, so an accessor of that one is named wrongly too.
+TEST_F(EngineMcpAccessorRename, OfOneThatOverridesItStopsItAsWell) {
+    write_file("shop/Basket.kt",
+               "package shop\nopen class Basket {\n"
+               "  open fun getWeight(): Int = 1\n}\n"
+               "class Bag : Basket() {\n  override fun getWeight(): Int = 2\n}\n");
+    write_file("shop/Load.java", "package shop;\nclass Load extends Basket {\n"
+                                 "  @Override int getWeight() { return 3; }\n}\n");
+    write_file("shop/Weigh.kt", "package shop\nfun weigh(l: Load): Int { return l.weight }\n");
+    const auto r =
+        call("rename", R"({"handle":"shop/Basket.kt:Basket.getWeight","new_name":"getMass"})");
+    EXPECT_NE(r.text.find("by an accessor of another language"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("shop/Weigh.kt:2"), std::string::npos) << r.text;
+}
+
 TEST_F(EngineMcpAccessorRename, NorIsThePropertyDeletedUnderThem) {
     const auto r =
         call("edit_symbol", R"({"handle":"shop/Cart.kt:Cart.gone","op":"delete","apply":true})");

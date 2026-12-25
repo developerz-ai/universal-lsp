@@ -428,6 +428,7 @@ add_library(ulsp_index
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
     src/lsp/rename_local.cpp
+    src/lsp/rename_refusals.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
@@ -448,6 +449,7 @@ add_library(ulsp_index
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/rename.cpp
+    src/mcp/tools/rename_accessors.cpp
     src/mcp/tools/rename_family.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp

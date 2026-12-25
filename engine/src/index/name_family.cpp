@@ -269,4 +269,20 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
     return out;
 }
 
+std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family) {
+    std::map<std::pair<std::uint32_t, std::uint32_t>, ReferenceSite> found;
+    for (const auto node : family.nodes) {
+        for (auto& site : accessor_sites(snap, node)) {
+            const std::pair place{site.file, site.begin};
+            found.try_emplace(place, std::move(site));
+        }
+    }
+    std::vector<ReferenceSite> out;
+    out.reserve(found.size());
+    for (auto& [place, site] : found) {
+        out.push_back(std::move(site));
+    }
+    return out;
+}
+
 } // namespace ulsp::indexer

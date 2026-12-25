@@ -90,13 +90,11 @@ export interface SoakMeasure {
   incomplete: Incomplete[];
   /** Answers that said to ask again: still loading, or partial (the tool contract). */
   retried: Array<{ repo: string; why: 'loading' | 'partial' }>;
-  /** Sessions that ended with no kill or upgrade to explain it. */
-  unexplainedLosses: string[];
+  /** Sessions that ended under their agent. None may: not by a kill, not by the upgrade. */
+  losses: string[];
   events: EventRecord[];
   /** Each repository's first call (or retry) after each kill, run seconds: the answer it owes. */
   askedAfterKill: Array<{ repo: string; killS: number; atS: number }>;
-  /** Loss of a session to a kill → its next answer, per repository. */
-  recoveries: Array<{ repo: string; ms: number }>;
   /** An idle period that ended: was the workspace offloaded when it did. */
   idles: Array<{ repo: string; offloaded: boolean }>;
   memory: MemoryPoint[];
@@ -136,7 +134,7 @@ export function repoRows(m: SoakMeasure): RepoRow[] {
     const mine = m.samples.filter((s) => s.repo === label && s.binary === 'new');
     const steady = stat(mine.filter((s) => s.kind === 'steady').map((s) => s.ms));
     const reload = stat(mine.filter((s) => s.kind === 'after-offload').map((s) => s.ms));
-    const recovery = stat(m.recoveries.filter((r) => r.repo === label).map((r) => r.ms));
+    const recovery = stat(mine.filter((s) => s.kind === 'after-kill').map((s) => s.ms));
     const switches = m.events.filter((e) => e.kind === 'branch-switch' && e.repo === label);
     const settle = stat(switches.flatMap((e) => (e.ms === null ? [] : [e.ms])));
     return {
@@ -279,11 +277,7 @@ export function soakChecks(m: SoakMeasure): Check[] {
         'every written definition found',
       ),
     ),
-    add(
-      'no session lost unexplained',
-      m.unexplainedLosses.length === 0,
-      some(m.unexplainedLosses, 'none'),
-    ),
+    add('no session lost', m.losses.length === 0, some(m.losses, 'none')),
     add(
       'every kill recovered, every repository served after it',
       kills.length === m.planned.kills &&
@@ -292,7 +286,10 @@ export function soakChecks(m: SoakMeasure): Check[] {
         unserved.length === 0,
       kills.length !== m.planned.kills || kills.length === 0
         ? killed
-        : some(unserved, `${kills.length} kills, ${m.recoveries.length} sessions back`),
+        : some(
+            unserved,
+            `${kills.length} kills, ${m.samples.filter((s) => s.kind === 'after-kill').length} sessions went on`,
+          ),
     ),
     m.idles.length === 0
       ? gap('idle workspaces offloaded and reloaded', 'no idle period ended in the run')
@@ -353,7 +350,7 @@ export function soakMarkdown(m: SoakMeasure): string {
   const out: string[] = [];
   out.push(
     `**Per repository** (steady answers of the new binary; reload: first answer after an idle offload; ` +
-      `recovery: session lost to a kill → next answer; switch: branch switch → settled)\n`,
+      `recovery: first answer after a kill, on the same session; switch: branch switch → settled)\n`,
     markdownTable(
       [
         'repository',

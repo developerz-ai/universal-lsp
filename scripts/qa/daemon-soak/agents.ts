@@ -55,7 +55,7 @@ export interface RunState {
 
 export interface Session {
   client: McpClient;
-  /** When its last answered call was sent, else when it opened: a kill after this ended its daemon. */
+  /** When its last answered call was sent, else when it opened: a kill after this took its daemon. */
   since: number;
   binary: 'old' | 'new';
 }
@@ -180,7 +180,7 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
   const rand = mulberry32(0x50a4 + repo.index * 31 + n);
   let session = await open(s, repo);
   let pending: SampleKind | null = null;
-  let lostAt: number | null = null;
+  let lost = false;
   let quiet = false;
   let lastAnswer = 0;
   const cut = (why: Incomplete['why'], askedMs: number, detail: string) =>
@@ -240,25 +240,24 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
         const left = s.deadline - performance.now();
         const r = await ask(session, tool, query, Math.min(AGENT.callTimeoutMs, left));
         if (r.lost) {
-          const at = now(s);
-          if (!killBetween(s.kills, session.since, at))
-            s.m.unexplainedLosses.push(
-              `${repo.label}: session ended at ${(at / 1000).toFixed(0)} s`,
-            );
+          // Whatever happened to its daemon: a session outlives that (docs/engine/daemon.md).
+          s.m.losses.push(`${repo.label}: session ended at ${(now(s) / 1000).toFixed(0)} s`);
           forget(s, session);
           await session.client[Symbol.asyncDispose]();
           // A session lost again before answering: a daemon that cannot come back. Report, pace, go on.
-          if (lostAt !== null) await Bun.sleep(1000);
+          if (lost) await Bun.sleep(1000);
           if (performance.now() > s.deadline) return;
           told = null;
-          lostAt ??= at;
+          lost = true;
           session = await open(s, repo);
-          pending = 'after-kill';
           asked = now(s);
           continue;
         }
         // An answer, even an error, says the daemon lived when the call was sent.
-        if (r.answered) session.since = sent;
+        if (r.answered) {
+          if (killBetween(s.kills, session.since, now(s))) pending = 'after-kill';
+          session.since = sent;
+        }
         const retry = retryAfter(r.text);
         // Too late to be a sample, whatever it says: the run it would speak of is over. A timer
         // may fire a little early, so a call that had only the rest of the run needs no clock.
@@ -309,10 +308,9 @@ export async function agent(s: RunState, repo: SoakRepo, n: number): Promise<voi
               atS: at / 1000,
               answer: r.text.split('\n').slice(0, 4).join(' / '),
             });
-          if (lostAt !== null) s.m.recoveries.push({ repo: repo.label, ms: at - lostAt });
         }
         pending = null;
-        lostAt = null;
+        lost = false;
         lastAnswer = at;
         break;
       }

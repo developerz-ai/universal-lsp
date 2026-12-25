@@ -10,6 +10,83 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.0](https://github.com/developerz-ai/universal-lsp/compare/v0.7.0...v1.0.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** `affected` exits 0 with every test file where nothing bounds the change, and says why on stderr. Exit 1 is left for what even that list may miss. A script that ran the whole suite on exit 1 of its own can drop that.
+* **config:** `index.deprioritize` in `ulsp.toml` is refused. It had no effect: delete the line.
+* **plugins:** `engine = ">=0.N"` is refused, write `engine = ">=1.0"`. The tables `scopes`, `test_markers`, `string_literals`, `imports.calls` and `imports.nodes`, `queries.textobjects`, and `grammar.path`, `.symbol` and `.abi` are gone: delete them. `ulsp plugin check <dir>` names each.
+* **plugins:** symbol kinds mean the same in every language: `doc_section` is `section`, a struct, an enum and an interface are that everywhere, a Haskell type with constructors is an `enum` or a `struct`. Symbols whose kind or qualified name changed have new handles.
+* **mcp:** MCP `rename` takes `allow_heuristic`, not `include_candidates`. `rename` and `edit_symbol` refuse while a use of the name is not proven. `symbol` takes `handle`, not `name`, and repeats source unless `dedup` is true. An unknown `kind` or `lang` and a number out of range are refused.
+* **workspace:** files git tracks in `deps/`, `vendor/`, `build/`, `dist/`, `target/`, `generated/`, `external/` and `extern/` are indexed, and so are tracked files that `.gitignore` matches. An `[index] exclude` entry in `ulsp.toml` keeps one out.
+* **cli:** a command or client below the root of a repository is about the whole repository, not about the directory it was started in.
+* **cli:** `affected` and `impact` exit 1 for a path that is not indexed and 2 for `--diff` input that is no diff; both exited 0. A failed file or network operation of `update`, `install` and `plugin` is exit 4, not 1.
+* **cli:** `--json` shapes: `languages.<id>.level` is `tier` (`syntax`, `structure`, `semantics`), a check of `doctor` has `status` and `fix` in place of `ok`, `path` has `paths[]` for every `--k`, `check-layers` has symbols in `from` and `to`, `truncated` of `impact` means the limit alone and `deeper` the depth. `relations` lists 50 edges each way unless `--limit` says more.
+* **config:** `watch.quiet_ms` and `watch.max_wait_ms` in `ulsp.toml` are refused, write `quiet = "100ms"` and `max_wait = "500ms"`. `ULSP_DAEMON_IDLE_EXIT_MS`, `ULSP_WORKSPACE_GRACE_MS` and `ULSP_WORKSPACE_IDLE_MS` are refused: the names without `_MS` take a time with its unit, such as `30m`.
+* **cache:** the cache of a workspace is at `<cache home>/ulsp/<hash>-<version>-f<format>/`. Read `cache_dir` in `.ulsp/index.json` or in `ulsp status --json`. The first use of 1.0 builds each index anew.
+
+### Features
+
+* a one-hour daemon soak, fair queueing per workspace, and the upgrade bug the soak found ([#400](https://github.com/developerz-ai/universal-lsp/issues/400)) ([86f0446](https://github.com/developerz-ai/universal-lsp/commit/86f04464a8beee119f0ac2011a4db744a56faa61))
+* add ## Rows section to improve brief with existing check definitions ([#407](https://github.com/developerz-ai/universal-lsp/issues/407)) ([d6cb96a](https://github.com/developerz-ai/universal-lsp/commit/d6cb96a6096f34e1d9ff350425fc27863c250676))
+* affected prints a list that is safe to run, overrides have edges, and nothing unproven is certain ([#418](https://github.com/developerz-ai/universal-lsp/issues/418)) ([de0f86b](https://github.com/developerz-ai/universal-lsp/commit/de0f86b92d9a0c5cace227366dec10a05d8d524c))
+* **analysis:** constants, fields, properties, macros, enumerators and ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **analysis:** the calls of a constructor are the places that make one ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* answers that say what they do not know, and one contract for 1.0 ([#406](https://github.com/developerz-ai/universal-lsp/issues/406)) ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* batch 3 — C# compilation projects, Swift value-type writes, tests that count work, release-safe squash commits ([#399](https://github.com/developerz-ai/universal-lsp/issues/399)) ([55c3e33](https://github.com/developerz-ai/universal-lsp/commit/55c3e330ba061972e6974f628a46e7dfeb4b8b23))
+* **cache:** every version of ulsp has a cache directory of its own ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **cli:** a command or client below the root is about the repository ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **cli:** a long index says on a terminal how far it is, and doctor ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **cli:** affected prints a list that is safe to run, or every test ([de0f86b](https://github.com/developerz-ai/universal-lsp/commit/de0f86b92d9a0c5cace227366dec10a05d8d524c))
+* **cli:** one table of commands, and `--json` shapes that hold for 1.x ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **config:** times and sizes carry their unit ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **cpp:** macros in front of a declaration and around a call, access of ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **csharp:** global usings and projects decide what a name can mean ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **extract:** the comment above a definition is its documentation, in ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **java,kotlin:** a test sees the sources of its package, whatever the ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **javascript:** values are typed by how they are made and by JSDoc ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **lsp:** completion behind a member operator offers the members of the ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **lsp:** definition, references, highlight, hover and rename of a ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **lsp:** initialize is answered before the folders are open, and a ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **mcp:** a zero is checked against the text of the code: an answer ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **mcp:** rename and edit_symbol refuse while they know of a use they ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **plugins:** a manifest is for one major version and says which keys ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **plugins:** one closed vocabulary of symbol kinds, the same in every ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **rust:** names resolve across crates, read from Cargo.toml ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **search:** a question is ranked by how much of it a definition ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **workspace:** what git tracks is indexed, whatever its directory is ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+
+
+### Bug Fixes
+
+* **analysis:** a saved file leaves the same graph as a fresh index ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* batch 4 — macOS indexes at full disk speed; 5 GB dev trees, cached and sharded CI ([#403](https://github.com/developerz-ai/universal-lsp/issues/403)) ([44f4098](https://github.com/developerz-ai/universal-lsp/commit/44f409892ae8c4a7e20d47e8a3a277a02d4ec58f))
+* **ci:** a later push trusts only a run its own planner planned, and builds for a binding ([#412](https://github.com/developerz-ai/universal-lsp/issues/412)) ([4b3d4ad](https://github.com/developerz-ai/universal-lsp/commit/4b3d4ad8fd685cef23b7985162f596af156cc9b3))
+* **cli:** affected and impact never answer bad input with an empty ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **config:** a setting that did nothing is refused ([de0f86b](https://github.com/developerz-ai/universal-lsp/commit/de0f86b92d9a0c5cace227366dec10a05d8d524c))
+* **daemon:** a full disk, a dead disk or an editor that leaves stops no ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **index:** after a restart, a save that only moves text loses no ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **install:** wget2 stays on https, and a wget that hides where it was ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* reject discarded macro arguments as injected-class evidence ([#416](https://github.com/developerz-ai/universal-lsp/issues/416)) ([656af84](https://github.com/developerz-ai/universal-lsp/commit/656af840aa3fbfb47aa4cc8a32c8e0687b86f7b3))
+* **security:** parsing, facts, types, names and uses have work and time ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **update:** a downloaded version runs once before it replaces the old ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **windows:** an oversized or unreadable .gitignore no longer ends the ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+
+
+### Performance
+
+* **index:** a save costs what it changed, and waits for no work on the ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **lsp:** a range of semantic tokens reads the file once a version, ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+* **resolve:** a new or removed file resolves again only what it moves ([d11d8d5](https://github.com/developerz-ai/universal-lsp/commit/d11d8d5e7b554f5f044cb57d1dc9a31cc40a3b33))
+
+
+### Documentation
+
+* CLAUDE.md says what ships today, not that the engine is unwritten ([#409](https://github.com/developerz-ai/universal-lsp/issues/409)) ([36719c4](https://github.com/developerz-ai/universal-lsp/commit/36719c4c32e2091a0d62abb8d10d6b44f54e41d3))
+* say who maintains ulsp, shorten the front door, and map CodeGraph to it ([#415](https://github.com/developerz-ai/universal-lsp/issues/415)) ([6d91c0c](https://github.com/developerz-ai/universal-lsp/commit/6d91c0cc89202a5d28eff9454381f3a82a4a0bbe))
+
 ## [0.7.0](https://github.com/developerz-ai/universal-lsp/compare/v0.6.0...v0.7.0) (2026-12-21)
 
 

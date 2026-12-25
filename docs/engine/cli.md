@@ -116,8 +116,10 @@ It is listed, and `all` of `--json` is true, when
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
 The line on stderr has the first of these that holds, in this order, and how many others were met by
-then: the search ends with the first place where the program starts. `--json` searches to the end
-for them all, and for `sure`: the tests that proven edges alone tie to the change, the nearest first.
+then: the search ends with the first place where the program starts. A place that proven edges lead
+to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and the line then says
+"may reach" and names what was guessed. `--json` searches to the end for them all, and for `sure`:
+the tests that proven edges alone tie to the change, the nearest first.
 Run those first, or alone where a quick answer is worth more than a whole one.
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:

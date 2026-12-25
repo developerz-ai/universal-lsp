@@ -50,6 +50,11 @@ std::string_view to_string(DoubtKind kind) noexcept;
 struct Doubt {
     std::uint32_t node = 0; // dense
     DoubtKind kind = DoubtKind::entry_point;
+    /// Certain edges from the change to it. kNoIndex: it may be reached, and that is not proven.
+    std::uint32_t hops = kNoIndex;
+    /// What was used by a guess on the way there, the first of them: `empty?` of the changed class,
+    /// called on something nobody knows the type of. kNoIndex: nothing was.
+    std::uint32_t guessed = kNoIndex;
 };
 
 inline constexpr std::uint32_t kAnyDepth = 0xffffffff;

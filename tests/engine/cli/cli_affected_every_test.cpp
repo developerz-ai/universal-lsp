@@ -157,6 +157,102 @@ TEST_F(CliAffectedEvery, TheReasonThatSaysMostStandsAlone) {
                   "a framework may start (and 1 more reason)\n");
 }
 
+// `x.empty?` in a Rakefile may be the one of any class. That it is started is no reason to name
+// first, where a proven one is there, and a guess is called one where nothing else is.
+TEST_F(CliAffectedEvery, AGuessIsNoReasonBeforeAProvenOne) {
+    Files files{{"lib/crew.rb", "class Crew\n  def empty? = true\n\n  def go = 1\nend\n"},
+                {"lib/other.rb", "class Other\n  def empty? = false\nend\n"},
+                {"Rakefile", "task(:one) if ARGV.empty?\n"},
+                {"test/other_test.rb", "class OtherTest < Minitest::Test\n  def test_it\n"
+                                       "    assert 1\n  end\nend\n"}};
+    index(files);
+    const std::string every = "ulsp: every test file is listed: the change ";
+    const std::string starts = ", which a request, a process or a framework may start";
+    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
+              every + "may reach file (Rakefile) by a guessed use of `Crew::empty?`" + starts +
+                  "\n");
+    const auto guess = run({"affected", "lib/crew.rb", "--json"}).json();
+    std::string guessed;
+    for (const auto& doubt : guess.root().require("data").require("doubts").elements()) {
+        if (doubt.require("path").as_string() == "Rakefile") {
+            EXPECT_FALSE(doubt.require("proven").as_bool());
+            guessed = doubt.require("guessed").as_string();
+        }
+    }
+    EXPECT_EQ(guessed, "Crew::empty?");
+
+    files.emplace_back("bin/crew", "#!/usr/bin/env ruby\nCrew.new.go\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
+              every + "reaches file (bin/crew)" + starts + " (and 1 more reason)\n");
+    const auto both = run({"affected", "lib/crew.rb", "--json"}).json();
+    for (const auto& doubt : both.root().require("data").require("doubts").elements()) {
+        const bool proven = doubt.require("path").as_string() == "bin/crew";
+        EXPECT_EQ(doubt.require("proven").as_bool(), proven);
+        EXPECT_EQ(doubt.field("guessed").present(), !proven);
+    }
+}
+
+// The place to look at first: the path that sorts first may be a program five calls away.
+TEST_F(CliAffectedEvery, TheNearestProvenPlaceIsTheReason) {
+    Files files = leaf();
+    files.emplace_back("pkg/tree.py", "from pkg.leaf import leaf\n\n\ndef tree():\n    leaf()\n");
+    files.emplace_back("bin/far.py", "from pkg.tree import tree\n\n\ndef main():\n    tree()\n");
+    files.emplace_back("bin/near.py", "from pkg.leaf import leaf\n\n\ndef main():\n    leaf()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).err,
+              "ulsp: every test file is listed: the change reaches function main (bin/near.py:4), "
+              "which a request, a process or a framework may start (and 1 more reason)\n");
+}
+
+// Proven comes before guessed, whatever starts there: a program says more than what a test
+// framework loads, but not where only a guess leads to it.
+TEST_F(CliAffectedEvery, WhatTheTestsLoadComesBeforeAGuessedStart) {
+    Files files = leaf();
+    files.emplace_back("pkg/gate.py", "class Gate:\n    def is_open(self):\n        return 1\n\n\n"
+                                      "def gate():\n    return 1\n");
+    files.emplace_back("pkg/door.py", "class Door:\n    def is_open(self):\n        return 1\n");
+    files.emplace_back("bin/run.py", "import sys\n\n\ndef main():\n    sys.argv[0].is_open()\n");
+    files.emplace_back("tests/serve.py",
+                       "from pkg.gate import gate\n\n\ndef main():\n    gate()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/gate.py"}).err,
+              "ulsp: every test file is listed: the change reaches function main "
+              "(tests/serve.py:4), which a test framework loads and no test names "
+              "(and 1 more reason)\n");
+}
+
+// Of two guesses on the way it is the first that whoever reads the line can check: the one of
+// what was changed.
+TEST_F(CliAffectedEvery, OfSeveralGuessesTheFirstIsNamed) {
+    index({{"lib/crew.rb", "class Crew\n  def spare? = true\nend\n"},
+           {"lib/other.rb", "class Other\n  def spare? = false\n\n  def deep(x) = 1\nend\n"},
+           {"lib/mid.rb", "class Mid\n  def deep(x) = x.spare?\nend\n"},
+           {"Rakefile", "ARGV.deep(1)\n"},
+           {"test/other_test.rb", "class OtherTest < Minitest::Test\n  def test_it\n"
+                                  "    assert 1\n  end\nend\n"}});
+    EXPECT_EQ(run({"affected", "lib/crew.rb"}).err,
+              "ulsp: every test file is listed: the change may reach file (Rakefile) by a guessed "
+              "use of `Crew::spare?`, which a request, a process or a framework may start\n");
+}
+
+// `test_kinds.rb` may be the test of `kinds.rb`: its name alone says so. A file has no name of its
+// own, and `guessed` was empty.
+TEST_F(CliAffectedEvery, AFileThatIsGuessedAtIsNamedByItsPath) {
+    index({{"lib/kinds.rb", "Profiles.define \"kinds\" do\n  1\nend\n"},
+           {"lib/test_kinds.rb", "Profiles.define \"test_kinds\" do\n  2\nend\n"},
+           {"test/other_test.rb", "class OtherTest < Minitest::Test\n  def test_it\n"
+                                  "    assert 1\n  end\nend\n"}});
+    const auto json = run({"affected", "lib/kinds.rb", "--json"}).json();
+    std::string guessed;
+    for (const auto& doubt : json.root().require("data").require("doubts").elements()) {
+        if (doubt.require("path").as_string() == "lib/test_kinds.rb") {
+            guessed = doubt.require("guessed").as_string();
+        }
+    }
+    EXPECT_EQ(guessed, "lib/kinds.rb");
+}
+
 // Proven edges alone, the nearest first: the test beside it, the one two calls away, and none
 // that only spells the name, or that has an instance of the class.
 TEST_F(CliAffectedEvery, SureIsProvenAndTheNearestFirst) {

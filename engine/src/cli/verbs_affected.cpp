@@ -14,6 +14,7 @@
 #include <iterator>
 #include <set>
 #include <span>
+#include <tuple>
 
 namespace ulsp::cli {
 namespace {
@@ -29,15 +30,34 @@ std::string place(const IndexSnapshot& snap, std::uint32_t node) {
            (v.row ? ":" + std::to_string(v.line) : "") + ")";
 }
 
+/// Whether certain edges alone lead there.
+bool proven(const Doubt& doubt) {
+    return doubt.hops != indexer::kNoIndex;
+}
+
+/// Doubt::guessed by its name, a file by its path; empty where nothing was guessed.
+std::string guessed(const IndexSnapshot& snap, const Doubt& doubt) {
+    if (proven(doubt) || doubt.guessed == indexer::kNoIndex) {
+        return {};
+    }
+    auto v = indexer::view(snap, doubt.guessed);
+    return v.row ? std::move(v.name) : std::move(v.path);
+}
+
 std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
     const std::string at = place(snap, doubt.node);
+    std::string reaches =
+        "the change " + std::string(proven(doubt) ? "reaches " : "may reach ") + at;
+    if (const auto by = guessed(snap, doubt); !by.empty()) {
+        reaches += " by a guessed use of `" + by + "`";
+    }
     switch (doubt.kind) {
     case DoubtKind::unused_file:
         return "nothing indexed uses the changed " + at;
     case DoubtKind::entry_point:
-        return "the change reaches " + at + ", which a request, a process or a framework may start";
+        return reaches + ", which a request, a process or a framework may start";
     case DoubtKind::test_support:
-        return "the change reaches " + at + ", which a test framework loads and no test names";
+        return reaches + ", which a test framework loads and no test names";
     case DoubtKind::unread_uses:
         return "more places spell the name of " + at + " than were read";
     }
@@ -45,21 +65,16 @@ std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
 }
 
 /// Why the list is every test file: the reason that says most, and how many others were met.
-/// First what was changed itself, then what it leads to.
+/// First what was changed itself, then what it leads to: what is proven, the nearest of that, and
+/// then what a guess leads to, which most of a program is.
 std::string reason(const IndexSnapshot& snap, const std::vector<std::string>& unknown,
                    const std::vector<Doubt>& doubts) {
     const auto rank = [](const Doubt& doubt) {
-        switch (doubt.kind) {
-        case DoubtKind::unused_file:
-            return 0;
-        case DoubtKind::entry_point:
-            return 1;
-        case DoubtKind::test_support:
-            return 2;
-        case DoubtKind::unread_uses:
-            return 3;
-        }
-        return 4;
+        const int kind = doubt.kind == DoubtKind::unused_file    ? 0
+                         : doubt.kind == DoubtKind::entry_point  ? 1
+                         : doubt.kind == DoubtKind::test_support ? 2
+                                                                 : 3;
+        return std::tuple(kind == 3, !proven(doubt), kind, doubt.hops);
     };
     const std::string first =
         unknown.empty() ? why(snap, *std::ranges::min_element(doubts, {}, rank))
@@ -102,9 +117,13 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
-    for (const auto& [node, kind] : tests.doubts) {
-        const auto item = render::node_json(d, snap, node);
-        d.set(item, "why", d.string(indexer::to_string(kind)));
+    for (const auto& doubt : tests.doubts) {
+        const auto item = render::node_json(d, snap, doubt.node);
+        d.set(item, "why", d.string(indexer::to_string(doubt.kind)));
+        d.set(item, "proven", d.boolean(proven(doubt)));
+        if (const auto by = guessed(snap, doubt); !by.empty()) {
+            d.set(item, "guessed", d.string(by));
+        }
         d.push(doubts, item);
     }
     d.set(s.data(), "doubts", doubts);

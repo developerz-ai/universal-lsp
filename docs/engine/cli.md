@@ -125,7 +125,8 @@ Two things that are started without an edge are followed too:
 
 - what a test framework loads, to the tests that get it, by the plugin of the language
   ([`tests.given`](../plugins/authoring.md#agent-facts-tests-entry-points-string-literals)): a
-  `conftest.py` to those in its directory and below, RSpec's `spec/support/` to those of that `spec/`;
+  `conftest.py` to those in its directory and below, RSpec's `spec/support/` to those of that `spec/`.
+  A pytest fixture goes to the tests that take it, and to all of those where none is seen to;
 - a program that nothing starts without its name (`tools/show.py` with a `#!` line or a `__main__`,
   one in `examples/`, a sample beside the tests), to the code that writes that name or goes through
   its directory. One that a build, a container or a package's list of programs names stays a reason

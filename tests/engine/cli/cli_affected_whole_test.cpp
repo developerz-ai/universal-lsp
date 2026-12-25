@@ -290,6 +290,8 @@ TEST_F(CliAffectedWhole, AFixtureLeadsToTheTestsThatTakeIt) {
     Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
     files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
     expect_whole(affected(files, "pkg/leaf.py"), "tests/test_one.py\n");
+    // The file by its name: what changed may be the code outside of the fixture.
+    expect_whole(affected(files, "tests/conftest.py"), "tests/test_one.py\ntests/test_other.py\n");
 }
 
 // It may be asked for by a name that is put together, or in a setting.

@@ -35,7 +35,11 @@ public:
         for (const auto node : changed) {
             if (node != kNoIndex) {
                 walk_.start(node);
-                changed_.insert(g_.ref(node).file);
+                const NodeRef ref = g_.ref(node);
+                changed_.insert(ref.file);
+                if (ref.row == kNoIndex) {
+                    hand(ref.file); // the code of a conftest.py that is in no fixture
+                }
             }
         }
         AffectedTests out;

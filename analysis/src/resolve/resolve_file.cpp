@@ -106,7 +106,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
                 edges.push_back({from, t, graph::candidate_of(edge_to(ws, rec.language, edge, t)),
-                                 o.provenance, count});
+                                 o.closed ? Provenance::resolved : o.provenance, count});
             }
             break;
         }

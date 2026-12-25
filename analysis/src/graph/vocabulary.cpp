@@ -242,6 +242,14 @@ EdgeKind certain_of(EdgeKind kind) noexcept {
     return is_candidate(kind) ? static_cast<EdgeKind>(static_cast<std::uint8_t>(kind) - 1) : kind;
 }
 
+bool means_one_of(EdgeKind kind, Provenance provenance) noexcept {
+    return is_candidate(kind) && provenance == Provenance::resolved;
+}
+
+Provenance told_provenance(EdgeKind kind, Provenance provenance) noexcept {
+    return is_candidate(kind) ? Provenance::heuristic : provenance;
+}
+
 bool is_call(EdgeKind kind) noexcept {
     return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate ||
            kind == EdgeKind::instantiates || kind == EdgeKind::instantiates_candidate;

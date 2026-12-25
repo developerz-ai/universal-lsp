@@ -100,6 +100,7 @@ add_library(ulsp_analysis
     src/parse/time_limit.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/closed_sets.cpp
     src/resolve/constructors.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp

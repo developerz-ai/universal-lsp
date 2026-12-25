@@ -78,7 +78,8 @@ enum class Provenance : std::uint8_t {
     resolved,
     /// The only definition of that name in the workspace.
     name_unique,
-    /// A guess: a candidate edge, or a receiver typed from a lexical hint.
+    /// A guess: a candidate edge, or a receiver typed from a lexical hint. A candidate edge that
+    /// is `resolved` is one of a closed set (means_one_of).
     heuristic,
     /// Bridged from a convention (test → subject), never from a reference.
     synthesized,
@@ -131,6 +132,16 @@ bool is_candidate(EdgeKind kind) noexcept;
 
 /// `calls_candidate` → `calls`; a kind that is no candidate is itself.
 EdgeKind certain_of(EdgeKind kind) noexcept;
+
+/// Whether the candidates are a closed set: the lookup proved the scope they are in, and could not
+/// choose. The reference means one of them, whichever, as a call of an overloaded method does
+/// where the type of the receiver is known. That of any other candidate edge may mean none: all
+/// they have is the name.
+bool means_one_of(EdgeKind kind, Provenance provenance) noexcept;
+
+/// What an answer gives as an edge's provenance: a candidate is a guess in every one,
+/// means_one_of() or not.
+Provenance told_provenance(EdgeKind kind, Provenance provenance) noexcept;
 
 /// `calls`, `instantiates` and their candidates: what "callers" and "callees" count.
 /// `new Till(3)` runs code of Till, as `Till(3)` does where no `new` is written. A trait

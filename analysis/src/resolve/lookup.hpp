@@ -269,9 +269,8 @@ private:
     Tri csharp_named(std::string_view space, std::uint32_t enclosing);
     /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
     Tri csharp_sees(SymRef e);
-    /// Kotlin: a certain top-level extension no import or package shows to this file
-    /// (found through its receiver's member table) becomes a candidate.
-    void kotlin_unseen_extension(Outcome& o);
+    /// Kotlin: whether `e` is a top-level extension no import or package shows to this file.
+    bool kotlin_unseen_extension(SymRef e);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
@@ -333,8 +332,8 @@ private:
     // module_names.cpp
     /// A file of this language sees of another only what it imports.
     bool sees_by_import() const;
-    /// `o`, found by its qualified name alone, is another file's in such a language.
-    bool unimported(const Outcome& o) const;
+    /// `target`, found by its qualified name alone, is another file's in such a language.
+    bool unimported(SymRef target) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
@@ -459,6 +458,7 @@ private:
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
+    friend class ClosedSets;
     friend class CppLookup;
     friend class RubyLookup;
     friend class PythonSuper;

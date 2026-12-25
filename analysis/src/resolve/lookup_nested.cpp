@@ -1,4 +1,5 @@
 // A bare name in a type or a namespace: what the ones around it declare, from the inside out.
+#include "closed_sets.hpp"
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
@@ -57,6 +58,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         }
         if (auto o = Outcome::of(std::move(found), Provenance::resolved);
             o.kind != Outcome::Kind::none) {
+            ClosedSets(*this).of_places(o);
             return o;
         }
     }

@@ -11,6 +11,7 @@ using extract::RefContext;
 using graph::Provenance;
 
 void Outcome::demote() {
+    closed = false;
     if (kind == Kind::resolved) {
         kind = Kind::candidates;
         provenance = Provenance::heuristic;

@@ -1,5 +1,6 @@
 #include "cpp_lookup.hpp"
 
+#include "closed_sets.hpp"
 #include "cpp_entities.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
@@ -393,6 +394,12 @@ Outcome CppLookup::outcome(CppFound found, RefContext context) const {
     const bool certain = !found.uncertain && !found.hidden && !found.conditional &&
                          std::ranges::none_of(found.targets, doubtful);
     auto out = Outcome::of(std::move(found.targets), Provenance::resolved);
+    // The first scope that has the name hides all further out: of a class, whatever its bases
+    // have. A namespace is open, so all of the unit has to have been read.
+    const auto member = [&](SymRef t) { return is_member(rec(t.file).surface(), t.def); };
+    out.closed = out.kind == Outcome::Kind::candidates &&
+                 ClosedSets::one_name(lookup_, out.targets) &&
+                 (unit_->tu.complete() || std::ranges::all_of(out.targets, member));
     if (!certain) {
         out.demote();
     }

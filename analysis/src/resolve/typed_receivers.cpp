@@ -1,4 +1,5 @@
 // Tier 3 receivers: members reached through a type, named or proven by the type engine.
+#include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
@@ -162,7 +163,14 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         } else if (self_.language == "rust") {
             cls = rust_unaliased(*cls);
         }
-        return cls ? Outcome::of(member_of(*cls, name, context, 0), p) : Outcome{};
+        if (!cls) {
+            return {};
+        }
+        auto o = Outcome::of(member_of(*cls, name, context, 0), p);
+        if (p == Provenance::resolved) {
+            ClosedSets(*this).of_members(o, *cls);
+        }
+        return o;
     }
     // Rust shows a type a file can spell: one not found comes from a crate.
     if (self_.language == "rust") {
@@ -186,7 +194,8 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         return {}; // a base may have the type: the file's by its name is a guess
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain() && !unimported(o)) {
+    if (auto o = qualified(type, name, context, enclosing);
+        o.certain() && !unimported(o.targets.front())) {
         return o;
     }
     return {};

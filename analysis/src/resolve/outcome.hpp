@@ -8,6 +8,7 @@
 #include "analysis/resolve/types.hpp"
 #include "workspace.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -37,6 +38,9 @@ struct Outcome {
 
     Kind kind = Kind::none;
     graph::Provenance provenance = graph::Provenance::resolved;
+    /// Of candidates: the reference is proven to mean one of them, whichever
+    /// (closed_sets.cpp). Else they are what has the name, and it may mean none of them.
+    bool closed = false;
     std::vector<SymRef> targets;
     std::uint32_t count = 0;
 
@@ -53,8 +57,17 @@ struct Outcome {
 
     bool certain() const noexcept { return kind == Kind::resolved; }
 
-    /// A certain target becomes the one candidate: the evidence is incomplete.
+    /// A certain target becomes the one candidate, and of several it may be none: the evidence
+    /// is incomplete.
     void demote();
+
+    /// demote() where `doubted(target)` holds for any target.
+    template <class Doubted>
+    void demote_if(Doubted&& doubted) {
+        if (found() && std::ranges::any_of(targets, doubted)) {
+            demote();
+        }
+    }
 };
 
 /// Declared directly in a C++ namespace body.

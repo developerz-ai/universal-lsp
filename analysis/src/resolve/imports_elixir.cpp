@@ -1,6 +1,7 @@
 // Elixir names modules whole: `Repo.get` is `Shop.Repo.get` only through
 // `alias Shop.Repo`, and `Totals` is `Shop.Orders.Totals` only where that
 // module is nested in this file. `String` is never `Shop.Orders.String`.
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 
@@ -144,6 +145,7 @@ Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {
         }
     }
     auto o = Outcome::of(std::move(found), Provenance::resolved);
+    ClosedSets(*this).of_module(o);
     if (o.kind == Outcome::Kind::none) {
         o.kind = Outcome::Kind::parked; // a module named whole is that module or none here
     }

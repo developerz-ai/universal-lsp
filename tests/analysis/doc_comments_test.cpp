@@ -20,8 +20,8 @@ std::string docs(std::string_view language, const std::string& text) {
     std::string out;
     for (std::size_t i = 0; i < facts.defs.size(); ++i) {
         const auto span = facts.defs.doc[i];
-        const auto doc =
-            extract::doc_text(std::string_view(text).substr(span.begin, span.end - span.begin));
+        const auto doc = extract::doc_text(
+            std::string_view(text).substr(span.begin, span.end - span.begin), facts.language);
         out += (out.empty() ? "" : "|") + std::string(facts.str(facts.defs.name[i])) +
                (doc.empty() ? "" : "=" + doc);
     }
@@ -176,6 +176,14 @@ TEST(DocText, IsWhatACommentSaysWithoutItsMarks) {
          "/// <param name=\"path\">where</param>",
          "Opens the Store file.\npath where"},
         {"///<summary>A lid.</summary>", "A lid."},
+        {"/// <summary>\n/// Opens it.\n/// </summary>", "Opens it."},
+        {"/// <summary>\n/// Opens the <see cref=\"Store\"/> file.\n/// </summary>\n"
+         "/// <list type=\"bullet\">\n/// <item><description>An <paramref "
+         "name=\"id\"/>.</description></item>\n"
+         "/// </list>",
+         "Opens the Store file.\nAn id."},
+        {"/// <code language=\"csharp\">x</code>\n/// Returns a <see cref=\"Foo\"/>",
+         "x\nReturns a Foo"},
         {"/// Uses <c>Vec<T></c> and a < b.", "Uses Vec<T> and a < b."},
         {"\"\"\"Says so.\n\n    Now.\n    \"\"\"", "Says so.\n\nNow."},
         {"r\"\"\"Says so.\"\"\"", "Says so."},
@@ -186,8 +194,11 @@ TEST(DocText, IsWhatACommentSaysWithoutItsMarks) {
         {"/**/", ""},
     };
     for (const auto& [raw, said] : cases) {
-        EXPECT_EQ(extract::doc_text(raw), said) << raw;
+        EXPECT_EQ(extract::doc_text(raw, "csharp"), said) << raw;
     }
+    // In every other language, these are words and comparisons, not XML.
+    EXPECT_EQ(extract::doc_text("/// Usage: set <value>", "python"), "Usage: set <value>");
+    EXPECT_EQ(extract::doc_text("/// rm <item> and a < b", "rust"), "rm <item> and a < b");
 }
 
 } // namespace

@@ -8,9 +8,10 @@
 namespace ulsp::analysis::extract {
 
 /// The lines of `raw` (FileFacts' defs.doc) without their marks: `///`, `/** ... */`, `#`,
-/// `--`, `;;`, `(** *)`, `"""`. A line comment's mark is read from its first line, so no
-/// language is named here and none has to say how it writes comments.
-std::string doc_text(std::string_view raw);
+/// `--`, `;;`, `(** *)`, `"""`. A line comment's mark is read from its first line. C# XML
+/// documentation tags are dropped; for any other language `<value>` and `<item>` are words,
+/// not markup. `language` is a plugin id (`csharp`), not a file extension.
+std::string doc_text(std::string_view raw, std::string_view language);
 
 } // namespace ulsp::analysis::extract
 

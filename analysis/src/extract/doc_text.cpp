@@ -85,31 +85,45 @@ std::size_t tag_end(std::string_view text, std::size_t at) {
     return quote == 0 ? close + 1 : std::string_view::npos;
 }
 
-/// The quoted values of a tag's attributes: `Store` of `<see cref="Store"/>`.
+/// The attributes of a tag whose values say something: `cref` of `<see cref="Store"/>`.
+/// `type="bullet"` and `language="csharp"` are markup, not documentation.
+constexpr std::string_view kValueAttributes[]{"cref", "name", "langword", "href"};
+
+/// The values of those attributes: `Store` of `<see cref="Store"/>`.
 std::string attribute_values(std::string_view tag) {
     std::string out;
     std::size_t at = 0;
     while (true) {
-        const auto q = tag.find_first_of("\"'", at);
-        if (q == std::string_view::npos) {
+        const auto name_end = tag.find_first_of(" =\t", at);
+        if (name_end == std::string_view::npos) {
             break;
         }
-        const char quote = tag[q];
-        const auto end = tag.find(quote, q + 1);
+        const auto name = tag.substr(at, name_end - at);
+        auto value_at = tag.find_first_not_of(" =\t", name_end);
+        if (value_at == std::string_view::npos || (tag[value_at] != '"' && tag[value_at] != '\'')) {
+            at = name_end + 1; // skip a valueless attribute, not the next one's quote
+            continue;
+        }
+        at = value_at;
+        const char quote = tag[at++];
+        const auto end = tag.find(quote, at);
         if (end == std::string_view::npos) {
             break;
         }
-        if (!out.empty()) {
-            out.push_back(' ');
+        if (std::ranges::find(kValueAttributes, name) != std::end(kValueAttributes)) {
+            if (!out.empty()) {
+                out.push_back(' ');
+            }
+            out.append(tag.substr(at, end - at));
         }
-        out.append(tag.substr(q + 1, end - q - 1));
         at = end + 1;
     }
     return out;
 }
 
 /// C# XML doc markup contributes its text, not its element and attribute names.
-void append_without_xml_tags(std::string& out, std::string_view text) {
+std::string without_xml_tags(std::string_view text) {
+    std::string out;
     while (!text.empty()) {
         auto at = text.find('<');
         auto end = tag_end(text, at);
@@ -119,30 +133,31 @@ void append_without_xml_tags(std::string& out, std::string_view text) {
         }
         if (end == std::string_view::npos) {
             out.append(text);
-            return;
+            break;
         }
         const auto tag = text.substr(at + 1, end - at - 2);
         out.append(text.substr(0, at));
         if (!tag.starts_with('/')) {
             const auto value = attribute_values(tag);
-            if (!value.empty()) {
-                out.append(value).push_back(' ');
+            out.append(value);
+            const auto after = text.substr(end);
+            if (!value.empty() && !after.empty() &&
+                (std::isalnum(static_cast<unsigned char>(after.front())) != 0)) {
+                out.push_back(' ');
             }
         }
         text.remove_prefix(end);
     }
-    while (true) {
-        const auto space = out.find("  ");
-        if (space == std::string::npos) {
-            return;
-        }
-        out.erase(space, 1);
+    for (std::size_t at = out.find("  "); at != std::string::npos; at = out.find("  ", at)) {
+        out.erase(at, 1);
     }
+    return out;
 }
 
 } // namespace
 
-std::string doc_text(std::string_view raw) {
+std::string doc_text(std::string_view raw, std::string_view language) {
+    const bool xml = language == "csharp";
     raw = trimmed(raw.substr(std::min(raw.find_first_not_of(" \t\r\n"), raw.size())));
     const auto quote = raw.find_first_of("\"'");
     if (quote != std::string_view::npos && quote <= 2 &&
@@ -182,8 +197,10 @@ std::string doc_text(std::string_view raw) {
         line = trimmed(line);
         line.remove_prefix(line.starts_with("| ") && out.empty() ? 2 : 0); // Haskell's `-- | `
         if (!line.empty()) {
-            append_without_xml_tags(out, line);
-            out.push_back('\n');
+            const std::string said = xml ? without_xml_tags(line) : std::string(line);
+            if (!said.empty()) {
+                out.append(said).push_back('\n');
+            }
         } else if (!out.empty()) {
             out.push_back('\n');
         }

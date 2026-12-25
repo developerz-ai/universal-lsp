@@ -61,6 +61,14 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
     }
     out.wrappers = strings_at(*table, "wrappers");
     out.provider_files = strings_at(*table, "provider_files");
+    for (std::size_t i = 0; i < out.provider_files.size(); ++i) {
+        const std::string& name = out.provider_files[i];
+        if (name.empty() || name.find_first_of("/*") != std::string::npos) {
+            fail_at(source, item_key("extraction.provider_files", i),
+                    "is \"" + name + "\", not the name of a file",
+                    R"(write the name alone, e.g. "conftest.py": one in any directory is meant)");
+        }
+    }
     if (const std::string* nv = string_at(*table, "name_visibility")) {
         out.name_visibility = index_of(name_visibility_names, *nv);
     }

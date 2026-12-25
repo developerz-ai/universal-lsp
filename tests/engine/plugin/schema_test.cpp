@@ -223,6 +223,45 @@ TEST(EnginePluginSchema, ALibraryTypeHasOneRowAndMakesOneThatHasOne) {
                "types.wrappers names (fix: add a row for it, or drop this one)"));
 }
 
+// A name spelled as no code spells it is never found: the row would load, and do nothing.
+TEST(EnginePluginSchema, ANameThatIsNeverFoundIsRefused) {
+    const auto row = [](const std::string& keys) {
+        return load_error(manifest("x", "  types = { style = 'rust', nodes = {}, wrappers = { { "
+                                        "types = { 'Option' }, " +
+                                            keys + " } } },\n"));
+    };
+    const std::string passes = ", not a method that is given a function (fix: write its name, "
+                               "\"map\", or \"map_or:2\" where the function is its second argument "
+                               "(2 to 9: the first goes without saying))";
+    for (const std::string entry : {"map()", "map:1", "map:0", "map:", "map:12", "Option::map"}) {
+        EXPECT_EQ(row("passes = { 'filter', '" + entry + "' }"),
+                  expect("key 'types.wrappers[1].passes[2]' is \"" + entry + "\"" + passes));
+    }
+    EXPECT_EQ(row("wraps = { 'new()' }"),
+              expect("key 'types.wrappers[1].wraps[1]' is \"new()\", not a method's name (fix: "
+                     "write the name alone, e.g. \"new\")"));
+    EXPECT_EQ(load_error(manifest("x", "  types = { style = 'rust', nodes = {}, wrappers = { { "
+                                       "types = { 'Rc', 'std::sync::Arc' } } } },\n")),
+              expect("key 'types.wrappers[1].types[2]' is \"std::sync::Arc\", and a type is looked "
+                     "up by its name alone (fix: write the name without its path or its "
+                     "arguments, e.g. \"Arc\")"));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua",
+          manifest("x", "  types = { style = 'rust', nodes = {}, wrappers = { { types = { "
+                        "'Option', '#pair', '[]' }, passes = { 'map', 'map_or:2' }, wraps = { "
+                        "'new' } } } },\n")}}));
+    EXPECT_EQ(load_error(manifest("x", "  types = { style = 'rust', nodes = { { node = "
+                                       "'try_expression', role = 'unwrap' } } },\n")),
+              expect("key 'types.nodes[1].type' is missing, and an `unwrap` row says by it how the "
+                     "value is taken (fix: name the syntax as types.wrappers[].gives does, e.g. "
+                     "type = \"?\")"));
+    EXPECT_EQ(load_error(manifest("x", "  extraction = { provider_files = { 'conftest.py', "
+                                       "'tests/conftest.py' } },\n")),
+              expect("key 'extraction.provider_files[2]' is \"tests/conftest.py\", not the name of "
+                     "a file (fix: write the name alone, e.g. \"conftest.py\": one in any "
+                     "directory is meant)"));
+}
+
 TEST(EnginePluginSchema, ArgumentsAreLuaPositions) {
     EXPECT_EQ(load_error(manifest("x", "  types = { style = 'lua', nodes = {}, metatables = "
                                        "{ { call = 'setmetatable', argument = 0 } } },\n")),

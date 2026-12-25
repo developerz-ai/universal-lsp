@@ -42,7 +42,7 @@ private:
 
 /// What a cache keeps of a graph, as a warm start has it (indexer::SavedIndex): sources in path
 /// order, their ids rewritten to that order.
-class SavedProject final : public graph::SavedGraph {
+class SavedProject : public graph::SavedGraph {
 public:
     using FileId = resolve::FileId;
     using SymRef = resolve::SymRef;

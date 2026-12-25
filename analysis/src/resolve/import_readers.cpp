@@ -76,6 +76,16 @@ std::vector<bool> seen_from_outside(const extract::FileFacts& facts,
     return out;
 }
 
+std::vector<std::uint32_t> module_holders(const extract::FileFacts& facts) {
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.str(facts.defs.type[d]).find(extract::kModuleType) != std::string_view::npos) {
+            out.push_back(d);
+        }
+    }
+    return out;
+}
+
 bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::string_view spec) {
     const auto type = facts.str(facts.defs.type[def]);
     const auto at = type.find(extract::kModuleType);

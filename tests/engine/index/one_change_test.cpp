@@ -81,29 +81,39 @@ protected:
     }
 
     /// Files that are joined by what neither names in the other: an autoloader's roots, what a
-    /// test framework hands on, the class of a file of another language. And names that none has
-    /// but its own file: a method of an example group, a test's title, a program in a string.
+    /// test framework hands on, the class of a file of another language, a module that is handed on
+    /// whole. And names that none has but its own file: a method of an example group, a test's
+    /// title, a program in a string.
     static std::map<std::string, std::string> by_agreement(int i) {
         const std::string n = std::to_string(i);
         const std::string next = std::to_string((i + 1) % 6);
         const std::string here = std::to_string(i % 2);
-        return {{"extras/shelf" + n + ".rb", "class Shelf" + n + "\n  def own" + n + "\n    Shelf" +
-                                                 next + ".new.own" + next + "\n  end\nend\n"},
-                {"lib/shelves" + n + ".rb", "module Other\n  class Shelf" + n + "\n    def own" +
-                                                next + "\n    end\n  end\nend\n"},
-                {"spec/r" + n + "_spec.rb",
-                 "describe 'own" + n + "' do\n  let(:own" + n + ") { Shelf" + n +
-                     ".new }\n  it 'own" + next + "' do\n    own" + n + ".own" + n + "\n    own" +
-                     next + "\n    run(<<~RUBY)\n      class Shelf" + n + "\n        def own" +
-                     next + "\n        end\n      end\n    RUBY\n  end\nend\n"},
-                {"py/test_mod" + n + ".py",
-                 "def test_own" + n + "(own" + n + ", own" + next + "):\n    own" + n + "\n"},
-                {"java/p" + here + "/K" + n + ".kt",
-                 "package p" + here + "\n\nfun own" + n + "(): Int { return 1 }\n\nclass K" + n +
-                     " {\n    val size: Int = own" + n + "()\n}\n"},
-                {"java/p" + here + "/U" + n + ".java",
-                 "package p" + here + ";\n\nclass U" + n + " {\n  int own(K" + n +
-                     " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"}};
+        const std::string module =
+            "'../" + module_path(i).substr(0, module_path(i).size() - 3) + "'";
+        return {
+            {"web/whole" + n + ".ts", "export * as api" + n + " from " + module +
+                                          ";\nexport const held" + n + " = await import(" + module +
+                                          ");\n"},
+            {"web/use" + n + ".ts", "import { api" + n + ", held" + n + " } from './whole" + n +
+                                        "';\napi" + n + ".own" + n + "(1);\nheld" + n + ".own" + n +
+                                        "(2);\nnew held" + n + ".Box" + n + "().read(3);\n"},
+            {"extras/shelf" + n + ".rb", "class Shelf" + n + "\n  def own" + n + "\n    Shelf" +
+                                             next + ".new.own" + next + "\n  end\nend\n"},
+            {"lib/shelves" + n + ".rb", "module Other\n  class Shelf" + n + "\n    def own" + next +
+                                            "\n    end\n  end\nend\n"},
+            {"spec/r" + n + "_spec.rb",
+             "describe 'own" + n + "' do\n  let(:own" + n + ") { Shelf" + n + ".new }\n  it 'own" +
+                 next + "' do\n    own" + n + ".own" + n + "\n    own" + next +
+                 "\n    run(<<~RUBY)\n      class Shelf" + n + "\n        def own" + next +
+                 "\n        end\n      end\n    RUBY\n  end\nend\n"},
+            {"py/test_mod" + n + ".py",
+             "def test_own" + n + "(own" + n + ", own" + next + "):\n    own" + n + "\n"},
+            {"java/p" + here + "/K" + n + ".kt", "package p" + here + "\n\nfun own" + n +
+                                                     "(): Int { return 1 }\n\nclass K" + n +
+                                                     " {\n    val size: Int = own" + n + "()\n}\n"},
+            {"java/p" + here + "/U" + n + ".java",
+             "package p" + here + ";\n\nclass U" + n + " {\n  int own(K" + n +
+                 " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"}};
     }
 
     /// Every edge with the lines it joins and all it says of itself, every definition.

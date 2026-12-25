@@ -113,6 +113,24 @@ TEST(Fuzzy, TypoMatchIsBoundedByLength) {
     EXPECT_FALSE(search::typo_match("Circle", "Square").has_value());
 }
 
+// Whoever looks a name up for another file leaves these rows out (resolve::Saved).
+TEST(SymbolTable, SaysOfARowThatNoOtherFileHasANameForIt) {
+    const std::string text = "class Shelf\n  def total\n  end\nend\n"
+                             "describe 'a till' do\n  let(:till) { Shelf.new }\nend\n";
+    index::SymbolTable table;
+    table.add_file("spec/till_spec.rb", test::extract("ruby", text), text);
+    std::vector<std::string> open;
+    std::vector<std::string> confined;
+    for (index::Row r = 0; r < table.size(); ++r) {
+        const bool alone = (table.flags[r] & index::symbol_flags::confined) != 0;
+        (alone ? confined : open).emplace_back(table.name(r));
+    }
+    EXPECT_NE(std::ranges::find(confined, "till"), confined.end());
+    EXPECT_EQ(std::ranges::find(confined, "Shelf"), confined.end());
+    EXPECT_EQ(std::ranges::find(confined, "total"), confined.end());
+    EXPECT_EQ(std::ranges::find(open, "till"), open.end());
+}
+
 TEST(IntervalIndex, FindsTheInnermostEnclosingDefinition) {
     const std::string text = "class A:\n"           // 0
                              "    def run(self):\n" // 1

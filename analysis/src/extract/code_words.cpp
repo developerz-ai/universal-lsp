@@ -292,12 +292,6 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
     add_names(facts.refs.name);
     add_names(facts.imports.bound_names);
     add_names(facts.imports.exported_names);
-    // `@fixture(name="till")`: who is handed a `till` asks for the file by it.
-    for (std::size_t i = 0; i < facts.tests.size(); ++i) {
-        if (provides(facts.tests.kind[i])) {
-            add_names({facts.tests.name[i]});
-        }
-    }
 
     std::string set(std::max<std::size_t>(words.size(), 1), '\0');
     for (const auto word : words) {

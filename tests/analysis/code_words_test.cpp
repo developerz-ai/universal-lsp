@@ -49,6 +49,8 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Values(Case{"python", "def open_till():\n    return drawer\n", "drawer", true},
                     Case{"python", "def open_till():\n    return drawer\n", "open_till", true},
                     Case{"python", "def open_till():\n    return drawer\n", "till", false},
+                    // Who is handed a `till` asks for the file by it.
+                    Case{"python", "@fixture(name='till')\ndef f(): ...\n", "till", true},
                     // Said, not run: in a comment, a docstring, a message.
                     Case{"python", "x = 1  # shuts the drawer\n", "drawer", false},
                     Case{"python", "def f():\n    \"\"\"Shuts the drawer.\"\"\"\n", "drawer",

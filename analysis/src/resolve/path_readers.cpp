@@ -89,7 +89,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_vie
             return !moved_specs.contains(std::get<1>(binding));
         });
         dependents_of_bindings(ws, nullptr, facts, bindings, dirty);
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        for (const auto d : module_holders(facts)) {
             if (std::ranges::any_of(moved_specs, [&](std::string_view spec) {
                     return hands_on_module(facts, d, spec);
                 })) {

@@ -189,6 +189,73 @@ TEST(SavedFiles, AWriteOfAMemberReadsThoseThatMayHaveIt) {
     EXPECT_LE(read.size(), 4U);
 }
 
+/// 40 classes that an application loads and as many tests of them, by the names of files.
+Files framework() {
+    Files files{{"config/application.rb",
+                 "module Shop\n  class Application\n    config.autoload_paths << "
+                 "'extras'\n  end\nend\n"},
+                {"py/conftest.py", "import pytest\n\n@pytest.fixture\ndef till():\n    return 1\n"},
+                {"py/far.py", "import pytest\n\n@pytest.fixture\ndef drawer():\n    return 1\n"}};
+    for (int i = 0; i < 40; ++i) {
+        const std::string n = std::to_string(i);
+        files["extras/shelf" + n + ".rb"] = "class Shelf" + n + "\nend\n";
+        files["spec/shelf" + n + "_spec.rb"] =
+            "describe 'it' do\n  let(:shelf) { Shelf" + n + ".new }\nend\n";
+        files["py/test_" + n + ".py"] = "def test_" + n + "(till):\n    assert till\n";
+    }
+    return files;
+}
+
+// Where constants are loaded from any file may say: those that do are read at the start.
+TEST(SavedFiles, WhatSetsTheAutoloaderIsReadAtTheStartAndNoOther) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.saved->read(), (std::set<std::string>{"config/application.rb"}));
+}
+
+TEST(SavedFiles, AMethodOfAnExampleGroupIsNewsToNoOtherFile) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.read_by("spec/shelf7_spec.rb",
+                             "describe 'it' do\n  let(:shelf) { Shelf7.new }\n"
+                             "  let(:other) { shelf }\nend\n"),
+              (std::set<std::string>{"config/application.rb", "extras/shelf7.rb",
+                                     "spec/shelf7_spec.rb"}));
+}
+
+// What a test is handed no import says: the files that hand something on, all of them at once.
+TEST(SavedFiles, ATestReadsTheFilesThatProvideAndNoOtherTest) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.read_by("py/test_7.py", "def test_7(till):\n    assert till + 1\n"),
+              (std::set<std::string>{"config/application.rb", "py/conftest.py", "py/far.py",
+                                     "py/test_7.py"}));
+}
+
+/// Says of no file that it has a part in what no name of it leads to.
+class Silent final : public test::SavedProject {
+public:
+    using SavedProject::SavedProject;
+
+    bool sets_autoload(FileId /*file*/) const override { return false; }
+
+    bool provides(FileId /*file*/) const override { return false; }
+};
+
+// A cache that forgot it would have the change answered without that file.
+TEST(SavedFiles, AreRefusedWhenTheySayLessThanTheirFactsDo) {
+    for (const auto& [path, text] :
+         Files{{"config/application.rb", "config.autoload_paths << 'other'\n"},
+               {"py/conftest.py", "import pytest\n"}}) {
+        const auto files = framework();
+        test::ExtractedFiles extracted;
+        graph::CodeGraph first(parse::LanguageRegistry::builtin());
+        test::load(first, files, extracted);
+        graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+        graph.attach(std::make_shared<const Silent>(first, files, extracted));
+        EXPECT_THROW(test::feed(graph, path, text, extracted);
+                     graph.settle(), ulsp::core::InvariantError)
+            << path;
+    }
+}
+
 // Attached to twice, or after files were given, ids would mean two files each.
 TEST(SavedFiles, AreTakenByAnEmptyGraphAlone) {
     Opened opened(modules());

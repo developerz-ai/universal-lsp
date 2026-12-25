@@ -62,8 +62,12 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
 std::vector<bool> seen_from_outside(const extract::FileFacts& facts,
                                     std::span<const std::string_view> names);
 
-/// Whether definition `def` of `facts` has the module `spec` in its type, or may: who has the one
-/// has all of the other, which no name is bound to (extract::kModuleType).
+/// The definitions of `facts` with a module in their type: who has one of them has all that the
+/// module exports, which no name is bound to (extract::kModuleType).
+std::vector<std::uint32_t> module_holders(const extract::FileFacts& facts);
+
+/// Whether the module in the type of `def`, one of the module_holders() of `facts`, is `spec`, or
+/// may be.
 bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::string_view spec);
 
 /// Every file whose translation unit `id` is part of, `id` left out, and the

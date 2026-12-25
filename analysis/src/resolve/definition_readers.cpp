@@ -59,6 +59,8 @@ void pass_on(Workspace& ws, FileId importer, std::optional<FileId> file, PassedO
     const auto& facts = record.surface();
     const auto& im = facts.imports;
     const bool known = file && record.imports.size() == im.size();
+    const auto holders = module_holders(facts);
+    out.all = out.all || (!known && !holders.empty());
     std::vector<std::string_view> bound;
     std::vector<std::uint32_t> places;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
@@ -67,9 +69,9 @@ void pass_on(Workspace& ws, FileId importer, std::optional<FileId> file, PassedO
             continue;
         }
         out.all = out.all || (exports_import(facts, i) && exports_all(facts, i));
-        for (std::uint32_t d = 0; !out.all && d < facts.defs.size(); ++d) {
-            out.all = hands_on_module(facts, d, facts.str(im.spec[i]));
-        }
+        out.all = out.all || std::ranges::any_of(holders, [&](std::uint32_t d) {
+                      return hands_on_module(facts, d, facts.str(im.spec[i]));
+                  });
         for (std::uint32_t k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
             places.push_back(k);
             bound.push_back(facts.str(im.bound_names[k]));

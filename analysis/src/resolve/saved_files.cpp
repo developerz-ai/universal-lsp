@@ -41,12 +41,10 @@ Joins joins(std::string_view language) {
 bool found_by_no_name(const FileRecord& record) {
     const auto& facts = record.surface();
     return !facts.package.empty() || !record.folded.empty() || !record.rust_moved.empty() ||
-           facts.cpp.allocated() ||
-           record.file_class.has_value() ||
-           std::ranges::any_of(facts.defs.modifiers,
-                               [](extract::Modifiers m) {
-                                   return (m & extract::modifier::receiver) != 0;
-                               }) ||
+           facts.cpp.allocated() || record.file_class.has_value() ||
+           std::ranges::any_of(
+               facts.defs.modifiers,
+               [](extract::Modifiers m) { return (m & extract::modifier::receiver) != 0; }) ||
            std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; });
 }
 
@@ -69,8 +67,7 @@ void check_joins(const Saved& saved, FileId file, const FileRecord& record) {
     if ((when != Joins::at_once && found_by_no_name(record)) ||
         (when == Joins::never && under_names)) {
         throw core::InvariantError("resolve::FileRecords",
-                                   "'" + path +
-                                       "' adds more to the tables than its language does",
+                                   "'" + path + "' adds more to the tables than its language does",
                                    "say in joins() (saved_files.cpp) when '" +
                                        record.surface().language + "' files have to be read");
     }
@@ -153,10 +150,9 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
 
 std::string_view Workspace::language(FileId file) const {
     const auto* record = records.known(file);
-    return record != nullptr ? std::string_view(record->language)
-           : saved != nullptr && file < saved->files()
-               ? program_of(saved->language(file))
-               : std::string_view{};
+    return record != nullptr                           ? std::string_view(record->language)
+           : saved != nullptr && file < saved->files() ? program_of(saved->language(file))
+                                                       : std::string_view{};
 }
 
 void Workspace::join(FileId file) {

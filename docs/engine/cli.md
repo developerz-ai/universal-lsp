@@ -24,8 +24,15 @@ the daemon. Commands, flags, defaults and exit codes are stable
 - On a terminal, `init`, `sync`, `settle` and `index --rebuild` show on stderr how many of the
   files they know are read. Not under `--json`, nor in a pipe.
 - A wrong command line is exit 2 and two lines: what is wrong with the nearest right word, and the
-  usage. `ulsp <command> --help` and `-h` are exit 0.
-- `source <(ulsp completions bash)`; `zsh` and `fish` too.
+  usage. `ulsp <command> --help` and `-h` are exit 0. A word other tools have for a command
+  (`callers`, `refs`, `find`, `version`) is refused too, with the command that does it, your
+  arguments in it.
+- In a checkout that cannot be written to, `init` and `sync` index as anywhere, write no marker and
+  say so on stderr; the exit code is the index's. A cache that cannot be written to ends `init`,
+  `sync` and `serve` at once, with the directory and the fix; `doctor` has it as a failed row.
+- Where no file is in a programming language ulsp reads, `init` and `doctor` say so, with the three
+  commonest kinds of file they saw.
+- `source <(ulsp completions bash)`; `zsh` and `fish` too. The deb and the rpm install them.
 
 ## Which repository
 
@@ -43,6 +50,15 @@ are relative to it; `--json` has it in `data.index.root`. A file or directory yo
 relative to where you are (`affected`, `sg`, `map`), also with `--root`. What a pipe names,
 `affected --stdin` and `--diff`, is relative to the root.
 
+**A home directory is no repository.** Nor is the root of the filesystem, `/usr`, `/home`, `/tmp`
+or their like, on Windows a drive's root or `C:\Users`: no command, tool call or editor's folder
+indexes one, by name or by standing in it, because that reads every file below. The answer says so
+(exit 2) and what to do. Every directory below them is taken: `/app`, `/usr/src/app`, `~/project`.
+One that is a project after all says so with something in it: a git repository (dotfiles kept in
+`~`), an index marker, or an `ulsp.toml`, for which an empty file is enough. In a container whose
+code is in `/`, or whose `HOME` is the project's directory, add that file to the image; for `/`,
+name the code in it: `index.include = ["src/"]` ([config.md](config.md)).
+
 So `ulsp init` in `services/api` indexes the whole repository. For an index of that part alone:
 `ulsp init .` there, or `ulsp init services/api`. It then answers whoever stands inside it.
 
@@ -51,13 +67,16 @@ So `ulsp init` in `services/api` indexes the whole repository. For an index of t
 What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
 [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
 name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
-(`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1 with a
-`ulsp search` to run. Of a name that several symbols have, `symbol`, `relations` and `path` take the
-only one that is outside tests and data files, and name the others first
+(`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1, with the
+names that are a slip or two away and, in `next`, the same question about each. Of a name that
+several symbols have, `symbol`, `relations` and `path` take the only one that is outside tests and
+data files, and name the others first
 ([when they do not](mcp.md#naming-a-symbol)). Else it is exit 2, with the handle of each, how often it
 is used and, in `next`, the same question about each. `impact` starts from them all and says so. The overloads of a name in one file, a declaration and its definition, and a type
 and its constructor are one symbol: `path` takes a route between any of them, `relations` is about
-the first and names the others.
+the first and names the others. A class, a module or a namespace that several files of one package
+open is one as well, and every answer is about all of its places, which it lists
+([what is one](mcp.md#naming-a-symbol)).
 
 `--diff` reads `git diff` output from a file or stdin. ulsp runs no git
 ([ADR 0003](../architecture/decisions/0003-no-external-language-servers.md)):
@@ -79,6 +98,11 @@ break, it is those tests, and no other test here can reach the change; one that 
 Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
 printed, on stderr either, and exit 0: no test here can break.
 
+**The tests that proven edges tie to the change come first**, the nearest before those further
+away; then the others, by path. `--sure` prints the first part alone (`sure` in `--json`). Those are
+few, and right to run while you work; a test may break that is not among them, so no pipeline should
+run them alone. Where the list is every test file, the line on stderr has both numbers.
+
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
 
@@ -97,13 +121,23 @@ From the change, and from everything that depends on it, `affected` follows
 What a test file defines leads to other tests alone, and the method of a class in it to whoever names
 that class: a `run` of its own is no `x.run` of the program.
 
-**"Every test file" is every one that ulsp recognises**: a file with a test in it, by the rule of
-its language's plugin (Rust's `mod tests`, `it "adds" do`), and a file of code with the path of a
-test (`tests/`, `spec/`, `test_x.py`, `x.test.ts`), its helpers too. A test of a language whose
-plugin has no such rule is known by its path alone: `no_test_rule` of `--json` names those that have
-files here (Bash, C). Never listed are fixtures in YAML, JSON or HTML, a page that shows how to write
-a test, a tool's file (`test/dummy/Gemfile`, `Rakefile`), and a method that is only called like a
-test: a `def test_connection` outside of `test/`, in a class that is none of tests.
+Two things that are started without an edge are followed too:
+
+- what a test framework loads, to the tests that get it, by the plugin of the language
+  ([`tests.given`](../plugins/authoring.md#agent-facts-tests-entry-points-string-literals)): a
+  `conftest.py` to those in its directory and below, RSpec's `spec/support/` to those of that `spec/`;
+- a program that nothing starts without its name (`tools/show.py` with a `#!` line or a `__main__`,
+  one in `examples/`, a sample beside the tests), to the code that writes that name or goes through
+  its directory. One that a build, a container or a package's list of programs names stays a reason
+  for every test file: nobody can say who starts it then.
+
+**A file is listed when its language's plugin calls it a test**: there is a test in it (Rust's
+`mod tests`, `it "adds" do`), or its path is one that a runner is given (`*_test.go`, `test_x.py`,
+`x.test.ts`). A helper, a fixture and a `run.sh` beside them are not; a line on stderr, and `unlisted` of
+`--json`, name a program beside the tests that is left out, for it may be how some of them are run.
+In a language whose plugin does not say which files are tests (C, Objective-C), every file of code
+with the path of a test is (`tests/`, `spec/`). `no_test_rule` of `--json` names the languages that
+have files here and no rule for what a test in one looks like.
 
 It is listed, and `all` of `--json` is true, when
 
@@ -112,15 +146,14 @@ It is listed, and `all` of `--json` is true, when
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
+| it reaches what helps the tests, no test names it, and no plugin says which tests get it                                         | `doubts[].why`: `test_support` |
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
 
 The line on stderr has the first of these that holds, in this order, and how many others were met by
 then: the search ends with the first place where the program starts. A place that proven edges lead
 to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and the line then says
 "may reach" and names what was guessed. `--json` stops at the same place, with the reasons found by
-then, and adds `sure`: the tests that proven edges alone tie to the change, the nearest first.
-Run those first, or alone where a quick answer is worth more than a whole one.
+then.
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 
@@ -131,7 +164,28 @@ Run those first, or alone where a quick answer is worth more than a whole one.
 | a changed file that may be a test is not in the index: no plugin reads its language, it is excluded | `tests_not_indexed`   |
 | it should be every test file, and the index knows none                                              | `all`, `total` 0      |
 
-A program reaches its `main` from most of its code, so for one the list is often every test file.
+### Which tests start the program
+
+A program reaches its `main` or a route from most of its code, so for one the list is often every
+test file. No code says which tests start it, and you do:
+
+```toml
+[affected]
+outside = ["tests/e2e/", "tests/api/test_*.py"]
+```
+
+A change that reaches a route, a `main` or a class that a framework finds by its name then has those
+tests on its list, beside the ones that reach it in the code, and `all` is false. The places stay in
+`doubts`. `outside = []` says that no test starts the program. An entry that covers no test file is
+a configuration error (exit 3): a typo there would take tests off every list.
+
+It does not bound what every test runs with: a changed `CMakeLists.txt`, `Rakefile` or `build.rs`, a
+file of settings, a `vite.config.ts` that loads the change.
+
+Nor does it bound a file that code loads by its name, a template, an initializer, a `.rake` file:
+the test of what loads it would be missed. A commit in a large application often reaches one, or
+changes a file that is not indexed (a lockfile), and its list is every test file with the key too.
+`--sure` is the short list then.
 
 `impact --diff` has exit 1 for a path that is not indexed alone. Input that is no diff is exit 2. No
 change at all is exit 0 with nothing printed.
@@ -149,6 +203,11 @@ reported (`data.index.pending_files`, a `note:` line in text), not taken in: tha
 and keeps a question read-only. The gates (`check-layers`, `check-docs`, `sg --rules`,
 `sg --rewrite`) answer about the code as it is now, so for them a changed file is exit 3.
 
+So a "0 callers", or a name that is not found, is about the files as they were at the last `sync`. While
+others have changed, the note says so in every form: under the text, at the end of `summary` with
+`--json`, on stderr where stdout is data, and as `status: partial` in the commands that print an MCP
+tool's answer (`explore`, `map`, `sg`, `trace`, `changes`). The exit code is that of the answer.
+
 A list a `--limit` cuts says out of how many, in text and as `total` and `truncated`.
 
 Certain edges answer by default. An edge that is only a guess is counted, listed as `uncertain`
@@ -165,7 +224,26 @@ That reads the files of the language for 8 s at most; past them the line says ho
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
 and never says "dead": exported definitions, plugin entry points,
-tests, overrides and dunders are left out, and reflection is invisible.
+tests, overrides and dunders are left out, and reflection is invisible. It reads to the end,
+with no deadline: a second process would begin the search again, not go on with it as an agent's
+session does. On a terminal stderr shows how far it is; Ctrl-C ends it, and leaves nothing behind.
+
+## After an update
+
+Each version of ulsp keeps an index of its own ([cache.md](cache.md#after-an-update)), and updates
+come by themselves. The first question about a repository that only an earlier version has indexed
+builds the new index, as long as `ulsp init` takes, and is then answered. One line on stderr says so:
+
+```text
+ulsp: indexing /srv/repo for ulsp 1.3.0: its index is of 1.2.0, and each version keeps its own
+```
+
+Stdout and the exit code are the answer's, so a script, or a CI job that restores an older cache,
+needs no change. A second command meanwhile waits for the first one's index, 2 minutes at most, then it
+is exit 3 (`a running ulsp is building it`). `status` and `doctor` are about the index and build none:
+`status` is exit 3 until there is one. A repository nobody has indexed is exit 3 for every question, as
+ever: `ulsp init` is how its owner asks for it. No `.ulsp/` marker is written either way: that is
+`init`'s and `sync`'s.
 
 ## `sg`: search, rewrite, gate
 
@@ -367,7 +445,7 @@ The change is the symbols named, a diff, or both.
                      file
 
   --diff <file>      the change: `git diff` output in a file, or - for stdin
-  --depth <n>        at most this many hops away (default: 3)
+  --depth <n>        dependents at most this many hops away; tests have no limit (default: 3)
   --limit <n>        at most this many dependents; the total is always said (default: 200)
   --allow-heuristic  also follow edges that are not proven (heuristic, candidate)
   --root <dir>       the repository (default: the one this directory is in)
@@ -384,18 +462,21 @@ examples:
 #### `affected`
 
 ```text
-usage: ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
+usage: ulsp affected [file...] [--stdin] [--diff <file>] [--sure] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
 
 the test files to run for a change, one per line (CI test selection)
 
-The list is safe to run as it is. A test that only may depend on the change is on it; where
-nothing bounds what the change can break (a lockfile, a route, `main`), it is every test file,
-and one line on stderr says why.
+The list is safe to run as it is, those that proven edges tie to the change first. A test that
+only may depend on it is on it too; where nothing bounds what the change can break (a lockfile,
+a route, `main`), it is every test file, and one line on stderr says why. `[affected] outside` in
+ulsp.toml bounds a route and a `main`.
 
   file...        a changed file
 
   --stdin        read changed files, one per line, relative to the repository's root
   --diff <file>  the change: `git diff` output in a file, or - for stdin
+  --sure         only the tests that proven edges tie to the change, the nearest first; others
+                 may break
   --depth <n>    at most this many hops away (default: all of them)
   --limit <n>    at most this many test files; the total is always said (default: 10000)
   --root <dir>   the repository (default: the one this directory is in)
@@ -406,6 +487,7 @@ exit 1: a test may be missing from the list, stderr says which: files changed si
 examples:
   git diff main... | ulsp affected --diff -
   git diff --name-only main... | ulsp affected --stdin
+  git diff | ulsp affected --diff - --sure
 ```
 
 #### `path`

@@ -7,8 +7,10 @@
 
 #include "file_record.hpp"
 
+#include <map>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -75,6 +77,10 @@ public:
     std::span<const NameEntry> by_name(Sid name) const;
     std::span<const NameEntry> by_qname(Sid qname) const;
     std::span<const FileId> in_package(Sid package) const;
+    /// The files whose class is called `name` (FileRecord::file_class).
+    std::span<const FileId> file_class(Sid name) const;
+    /// Two languages of `family` have files here, and share their packages.
+    bool mixed(Sid family) const;
     /// The constants called `name` of a family's files, not in a body: what a
     /// case label may read, without a row of another language's.
     std::span<const SymRef> global_constants(Sid family, Sid name) const;
@@ -87,6 +93,9 @@ public:
     /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
     /// types name no interface they implement.
     std::span<const SymRef> interface_methods(Sid family, Sid name) const;
+    /// The functions of a family's files whose result a framework hands on under `name`
+    /// (`@provider`); under kEverywhere, those it hands to every test.
+    std::span<const SymRef> providers(Sid family, Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -97,8 +106,12 @@ private:
     FlatMap<Sid, NameEntries> names_;
     FlatMap<Sid, NameEntries> qnames_;
     FlatMap<Sid, std::vector<FileId>> packages_;
+    FlatMap<Sid, std::vector<FileId>> file_classes_;
+    /// Family -> its languages that have packages, and how many files are of each.
+    FlatMap<Sid, std::map<std::string, std::uint32_t>> sharing_;
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_;         // family << 32 | name
     FlatMap<std::uint64_t, std::vector<SymRef>> interface_methods_; // family << 32 | name
+    FlatMap<std::uint64_t, std::vector<SymRef>> providers_;         // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
     FlatMap<std::uint64_t, std::vector<Inclusion>> included_; // family << 32 | name
     FlatMap<Sid, std::vector<Inclusion>> mixed_into_;

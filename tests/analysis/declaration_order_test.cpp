@@ -69,12 +69,7 @@ const std::map<std::string, std::set<std::string>>& known() {
     static const std::map<std::string, std::set<std::string>> edges{
         {"typescript_types_shapes",
          {"shapes.ts -calls[resolved]-> shapes.ts:Circle.save",
-          "shapes.ts -calls_candidate[heuristic of 1]-> shapes.ts:Circle.save",
-          "shapes.ts:run -calls[resolved]-> shapes.ts:Base.area",
-          "shapes.ts:run -calls_candidate[heuristic of 1]-> shapes.ts:Base.area"}},
-        {"javascript_types_shapes",
-         {"shapes.js:run -calls[resolved]-> shapes.js:Base.area",
-          "shapes.js:run -calls_candidate[heuristic of 1]-> shapes.js:Base.area"}},
+          "shapes.ts -calls_candidate[heuristic of 1]-> shapes.ts:Circle.save"}},
         {"rust_plugin_main",
          {"main.rs:show_user -reads[resolved]-> main.rs:User::name",
           "main.rs:show_user -reads_candidate[heuristic of 1]-> main.rs:User::name"}}};

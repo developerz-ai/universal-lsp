@@ -60,9 +60,10 @@ struct DaemonConfig {
     std::optional<int> inherited_socket;
 };
 
-/// Serves until drained; returns the process exit code. `instance` is the
-/// held instance lock. Throws IoError when the socket cannot be bound.
-int serve_daemon(DaemonConfig config, core::FileLock instance, core::Logger& log,
+/// Serves until drained; returns the process exit code. `instance` is the held
+/// instance lock; nullopt only on an inherited socket, which is one daemon's as it is.
+/// Throws IoError when the socket cannot be bound.
+int serve_daemon(DaemonConfig config, std::optional<core::FileLock> instance, core::Logger& log,
                  const core::Clock& clock);
 
 } // namespace ulsp::daemon

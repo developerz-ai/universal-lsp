@@ -5,6 +5,7 @@
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 namespace ulsp::analysis::resolve {
 
@@ -64,7 +65,7 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     case UnseenNames::es_module:
         return there.script ? Reach::maybe : Reach::no;
     case UnseenNames::package:
-        if (there.package != self_.package) {
+        if (there.package != self_.package || !seen_bare(self_, there, e.ref.def)) {
             return Reach::no;
         }
         return plain ? Reach::yes : Reach::maybe;

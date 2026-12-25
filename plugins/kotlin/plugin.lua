@@ -35,6 +35,8 @@ return {
       { token = "override", modifiers = { "override" } },
       { token = "suspend", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
+      { token = "expect", modifiers = { "partial" } },
+      { token = "actual", modifiers = { "partial" } },
     },
   },
 
@@ -42,9 +44,53 @@ return {
   receivers = {
     constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
+    -- One package holds both a Java file's classes and these: each is seen as the class file
+    -- it becomes.
+    family = "jvm",
+    elsewhere = {
+      file_class = "Kt",
+      accessors = true,
+      instances = { "INSTANCE", "Companion" },
+      types = {
+        { name = "Any", names = { "Object" } },
+        { name = "Boolean", names = { "boolean", "Boolean" } },
+        { name = "Byte", names = { "byte", "Byte" } },
+        { name = "Char", names = { "char", "Character" } },
+        { name = "Short", names = { "short", "Short" } },
+        { name = "Int", names = { "int", "Integer" } },
+        { name = "Long", names = { "long", "Long" } },
+        { name = "Float", names = { "float", "Float" } },
+        { name = "Double", names = { "double", "Double" } },
+        { name = "BooleanArray", names = { "boolean[]" } },
+        { name = "ByteArray", names = { "byte[]" } },
+        { name = "CharArray", names = { "char[]" } },
+        { name = "IntArray", names = { "int[]" } },
+        { name = "LongArray", names = { "long[]" } },
+        { name = "FloatArray", names = { "float[]" } },
+        { name = "DoubleArray", names = { "double[]" } },
+        { name = "MutableIterable", names = { "Iterable" } },
+        { name = "MutableCollection", names = { "Collection" } },
+        { name = "MutableList", names = { "List" } },
+        { name = "MutableSet", names = { "Set" } },
+        { name = "MutableMap", names = { "Map" } },
+      },
+    },
+    callable_fields = true, -- `val load: (String) -> Int`
   },
 
-  entrypoints = { functions = { "main" } },
+  -- A multiplatform `expect class` and each `actual class`: source sets of one module.
+  reopened = { package_files = { "build.gradle.kts" } },
+
+  entrypoints = {
+    functions = { "main" },
+    private_decorators = {
+      "Deprecated", "Suppress", "OptIn", "PublishedApi", "Throws", "JvmStatic", "JvmField",
+      "JvmOverloads", "JvmName", "JvmInline", "JvmSynthetic", "Synchronized", "Volatile",
+      "Transient", "Strictfp", "DslMarker",
+    },
+  },
+
+  tests = { files = { "*Test.kt", "*Tests.kt", "*Spec.kt" } },
 
   completion = {
     keywords = {

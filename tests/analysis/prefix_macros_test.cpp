@@ -230,9 +230,13 @@ TEST(PrefixMacros, AnEditElsewhereParsesAsAFreshText) {
 }
 
 TEST(PrefixMacros, OnlyCAndCppHaveThem) {
-    EXPECT_TRUE(parse::has_prefix_macros(cpp()));
-    EXPECT_TRUE(parse::has_prefix_macros(find_grammar("c")->language));
-    EXPECT_FALSE(parse::has_prefix_macros(find_grammar("java")->language));
+    const auto unseen = [](const char* language) {
+        return parse::unseen_macros(find_grammar(language)->language, "API void f();").size();
+    };
+    EXPECT_EQ(unseen("cpp"), 1U);
+    EXPECT_EQ(unseen("c"), 1U);
+    EXPECT_EQ(unseen("objc"), 0U);
+    EXPECT_EQ(unseen("java"), 0U);
 }
 
 } // namespace

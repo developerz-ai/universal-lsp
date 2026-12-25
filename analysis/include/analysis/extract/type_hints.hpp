@@ -25,11 +25,37 @@ enum class TypeVia : std::uint8_t {
     member_path,
 };
 
+/// In a path, what parameter 1 of `boot` takes: `boot(1)`, `Hub start(1)`. As a Defs::receiver it
+/// may be the first step: TypeScript's `boot(name, { tick() {} })`.
+struct Taken {
+    std::string_view callee; // empty: the step is no parameter
+    std::uint32_t parameter = 0;
+};
+
+constexpr Taken taken(std::string_view step) noexcept {
+    const auto open = step.rfind('(');
+    if (open == std::string_view::npos || !step.ends_with(')') || open + 2 >= step.size()) {
+        return {}; // `boot()` is what it returns
+    }
+    std::uint32_t at = 0;
+    for (const char c : step.substr(open + 1, step.size() - open - 2)) {
+        if (c < '0' || c > '9' || at > 999) {
+            return {};
+        }
+        at = at * 10 + static_cast<std::uint32_t>(c - '0');
+    }
+    return {.callee = step.substr(0, open), .parameter = at};
+}
+
 /// The step of a member path that is the class itself, not an instance.
 inline constexpr std::string_view kClassItself = ".";
 /// The receiver of a Java `case NAME:` when the type switched over is not told: NAME is
 /// a member of some enum, or a constant in view.
 inline constexpr std::string_view kCaseLabel = "?case";
+
+/// The receiver of a key in `const { load } = deps` and `{ load: x }`: the object that is taken
+/// apart or made, whose type Tier 3 says. Where it does not, the key is no reference.
+inline constexpr std::string_view kObjectOfKey = "?{}";
 
 /// The receiver of a Python `self.side` in a class that assigns it and has a base: the
 /// `side` a base here declares, or the instance's own, and no other class's.
@@ -40,7 +66,11 @@ inline constexpr std::string_view kOwnAttribute = "?own";
 inline constexpr std::string_view kBaseConstructor = "?super";
 inline constexpr std::string_view kOwnConstructor = "?this";
 
-/// Whether `receiver` is one of those two.
+/// The receiver of a name by which a framework hands a function's result: a parameter of a
+/// pytest test (`def test_total(store)`), `usefixtures("store")` (`@reference.provided`).
+inline constexpr std::string_view kProvided = "?provided";
+
+/// Whether `receiver` is one of the two that run a constructor.
 constexpr bool runs_constructor(std::string_view receiver) noexcept {
     return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);
 }
@@ -62,11 +92,18 @@ inline constexpr std::string_view kLocalType = "local:";
 /// `file:struct:node`. With neither mark it is what the name means where it stands.
 inline constexpr std::string_view kFileType = "file:";
 
+/// In front of what TypeScript's `await import("./cmd")` gives, the module: `import:./cmd`.
+inline constexpr std::string_view kModuleType = "import:";
+
 /// In front of a type that rests on members no declaration types, which any code that has
 /// the object may write: `held:Box.api,.client;Second`. Each is a class and its member; the
 /// class is `?` where it has no name to tell, and empty for a member of a module, a table or
 /// an object of no class.
 inline constexpr std::string_view kHeld = "held:";
+
+/// In front of the callee of a TypeVia::call_result or a path that no code calls:
+/// `provided:store` is what the framework hands under that name (kProvided).
+inline constexpr std::string_view kProvidedType = "provided:";
 
 struct Held {
     std::string_view members;
@@ -121,6 +158,8 @@ constexpr Wrapped wrapped(std::string_view hint) noexcept {
 /// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
 /// pattern's name `'Some`, the parameter `'|map` of a function given to `map`.
 inline constexpr char kSyntaxStep = '\'';
+inline constexpr std::string_view kAwaitStep = "'await";
+inline constexpr std::string_view kIndexStep = "'[]";
 inline constexpr char kPassedTo = '|';
 
 /// The name in a hint, whatever stands in front of it.

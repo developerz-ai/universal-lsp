@@ -1,22 +1,21 @@
 ## Code navigation: ulsp
 
-The `ulsp` MCP server has a code index of this workspace: it builds it on first use and
-keeps it in step with the disk, including files written without an editor.
+The `ulsp` MCP server has parsed this repository: it knows which definition a call means, and
+keeps in step with the disk, including files written without an editor. A text search finds a
+name. When several classes have a method of that name, or the answer is several calls away,
+ask ulsp.
 
-- **Start with the `explore` tool** (or `ulsp explore <query>` in a shell). One call
-  takes a question or symbol names and returns the definitions, their callers, their
-  tests and line-numbered source — what a `rg` + `sed -n` loop would assemble, in one
-  round trip.
-- **Before changing a symbol, call `impact`** with its handle or the working diff
-  (`ulsp impact <symbol>`, `git diff | ulsp impact --diff -`): what depends on it, a
-  risk class, and the covering tests. `git diff | ulsp affected --diff -` prints only
-  the test files to run, all of them where nothing bounds the change.
-- **Use the graph to look ahead.** A bug in one caller is often in its siblings: check
-  every caller `impact` lists, fix the cause where they meet, and run the tests it names.
-  Before you finish, `impact` on your diff shows what you changed without meaning to.
+- **Who calls X? Is X used? How does Y work?** `explore` with `Class.method`, other names or
+  the question (`ulsp explore <query>` in a shell). It lists the uses as `path:line` and says
+  whether that is all of them, with the tests and the source.
+- **What breaks if X changes? Which tests run it?** `impact` with its handle or the working
+  diff (`ulsp impact <symbol>`, `git diff | ulsp impact --diff -`), before the change and on
+  your diff. A bug in one caller is often in its siblings: fix the cause where they meet.
+  `git diff | ulsp affected --diff -` prints only the test files to run, all of them where
+  nothing bounds the change.
+- **How does A get to B?** `path`. **What is in this repository?** `map`. **Where is code of
+  this shape?** `structural_search` (`ulsp sg '<pattern>' --lang <id>`), with `$X` and `$$$`.
 - Symbol lines carry a `#handle` that every tool accepts instead of a name.
-- `map` gives a ranked repo map for orientation; `structural_search`
-  (`ulsp sg '<pattern>' --lang <id>`) matches code shapes with `$X` and `$$$`.
-- `edit_symbol` and `rename` preview unless `apply` is true, and refuse edits that add
-  parse errors. `settle` waits until files just written are indexed.
-- `rg` stays the right tool for strings, comments, config values and non-code files.
+- `edit_symbol` and `rename` preview unless `apply` is true, and refuse edits that add parse
+  errors. `settle` waits until files just written are indexed.
+- `rg` stays the right tool for strings, comments, config values and files that are not code.

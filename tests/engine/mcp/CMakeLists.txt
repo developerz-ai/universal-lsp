@@ -12,7 +12,7 @@ ulsp_add_test(engine_mcp_server_test
 # McpServer. Goldens live in fixtures/ (ULSP_UPDATE_GOLDEN=1 rewrites them).
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-foreach(suite guesses tools explore conformance budget write write_guard type_rename qualified_rename zero memory agent federation next naming impact overrides paging dedup hostile root known_places)
+foreach(suite guesses tools explore explore_order rank_lower conformance budget write write_guard type_rename qualified_rename zero memory agent federation next naming impact overrides paging dedup hostile root known_places unfinished call_sites framework_rename verdicts edit_extent struct_key_rename elixir_modules reopened)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
         LINK    ulsp::index
@@ -21,6 +21,7 @@ foreach(suite guesses tools explore conformance budget write write_guard type_re
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # ADR 0023 end to end: sessions built by the daemon's own front-end, so each
 # call is queued under the workspace it names.
@@ -29,6 +30,14 @@ ulsp_add_test(engine_mcp_fairness_test
     LINK    ulsp::daemon
     LABELS  concurrency)
 target_compile_definitions(engine_mcp_fairness_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
+
+# What a session starts by itself, before its first question.
+ulsp_add_test(engine_mcp_update_test
+    SOURCES mcp_update_test.cpp
+    LINK    ulsp::daemon
+    LABELS  concurrency)
+target_compile_definitions(engine_mcp_update_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 
 ulsp_add_test(engine_mcp_dz_format_test

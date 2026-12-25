@@ -1,5 +1,6 @@
 // Which functions of one name a C++ call can mean: those whose parameter list
 // takes as many arguments as the call passes.
+#include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
 #include "lookup.hpp"
 #include "overrides.hpp"
@@ -78,9 +79,10 @@ bool Lookup::takes_arguments(SymRef target) {
             }
             const auto declared = takes(there.surface(), e.ref.def);
             const bool unknown = !declared || declared->parameters == extract::kUnknownParameters;
-            const bool gives =
-                unknown ? same_name && (!declared || fits(*declared, *passed_))
-                        : declared->parameters == own->parameters && fits(*declared, *passed_);
+            const bool gives = unknown
+                                   ? same_name && (!declared || fits(*declared, *passed_))
+                                   : extract::cpp_alike(declared->parameters, own->parameters) &&
+                                         fits(*declared, *passed_);
             // A class shows the members its bodies name before their place.
             return gives &&
                    (in_class(there.surface(), e.ref.def) ||
@@ -168,7 +170,8 @@ std::optional<bool> CppLookup::same_function(SymRef a, SymRef b) const {
         right->parameters == extract::kUnknownParameters) {
         return std::nullopt;
     }
-    return left->parameters == right->parameters;
+    return left->parameters == right->parameters ||
+           (extract::cpp_alike(left->parameters, right->parameters) && cpp_one_function(ws_, a, b));
 }
 
 void CppLookup::add_definitions(CppFound& found) const {

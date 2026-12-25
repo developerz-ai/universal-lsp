@@ -35,4 +35,9 @@ return {
   },
 
   entrypoints = { files = { "lib/main.dart", "bin/*.dart" }, functions = { "main" } },
+
+  tests = {
+    files = { "*_test.dart" },
+    given = { { files = { "flutter_test_config.dart" }, to = "below" } },
+  },
 }

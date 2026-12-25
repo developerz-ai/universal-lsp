@@ -16,6 +16,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string>
 #include <string_view>
@@ -49,8 +50,20 @@ bool is_page(std::string_view language);
 /// framework looks it up, not a sentence that has the word in it.
 bool names_it(std::string_view text, std::size_t at, std::size_t length);
 
-/// The words of `text`: those outside prose, those of a string that is a name (names_it), all of
-/// a page's markup (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
+/// The controller of `click->chat#send`, which binds an event of a page to the method at `at`:
+/// `chat`; "" where none does. A string may hold several: `click->chat#send input->chat#typed`.
+std::string_view bound_by(std::string_view text, std::size_t at, std::size_t length);
+
+/// What the words of a list stand for: `%w[run stop]` of Ruby, `qw(run stop)` of Perl and
+/// `~w(run stop)` of Elixir for strings, `%i[run stop]` and `~w(run stop)a` for symbols.
+enum class WordList : std::uint8_t { none, strings, symbols };
+
+/// `node`: the literal itself.
+WordList word_list(TSNode node, std::string_view text);
+
+/// The words of `text`: those outside prose, those of a string that is a name (names_it, or one in
+/// a word_list) or that binds or calls it (bound_by; `"go()"` in Ruby), all of a page's markup
+/// (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
 /// in strings). `root` is its tree and `guests` the spans another language reads, sorted: what is
 /// prose there, its own grammar says, so every word of one counts. Never empty.
 std::string code_words(const FileFacts& facts, TSNode root, std::string_view text,

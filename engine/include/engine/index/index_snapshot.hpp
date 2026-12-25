@@ -31,6 +31,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::workspace {
+class Config;
+}
+
 namespace ulsp::indexer {
 
 class ReadPlaces;
@@ -51,9 +55,17 @@ struct IndexStatus {
     /// not about those files. Null before the disk was walked.
     std::shared_ptr<const workspace::LeftOutReport> left_out = nullptr;
     /// By file: the signature (workspace::FileTable) of the bytes it was indexed from, 0
-    /// where no stat can show that it still has them. Null while files are pending, or before
-    /// the disk was walked.
+    /// where no stat can show that it still has them, as of a pending one. Null before the disk
+    /// was walked, and while more files are pending than WorkspaceIndex::bulk_batch: a cold index
+    /// publishes at every chunk, and would go through all of its files each time.
     std::shared_ptr<const std::vector<std::uint64_t>> signatures = nullptr;
+    /// The settings it was published under: which files rank below the rest. No row holds that,
+    /// so an edited `ulsp.toml` needs no parse. Null before the disk was walked.
+    std::shared_ptr<const workspace::Config> config = nullptr;
+
+    /// It has every file as it is on disk. Only then may an answer say that something is not
+    /// there, or that a list has everything (render::qualify; the LSP's lsp/method_reads.hpp).
+    bool whole() const noexcept { return reconciled && pending == 0; }
 };
 
 class IndexSnapshot {
@@ -132,6 +144,11 @@ public:
     /// name index alone, so a lookup never pays for building `search()`, nor
     /// for loading all of the one a cache saved.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
+
+    /// Calls `found(row, edits)` for each live row whose normalized name is normalize(name)
+    /// but for at most `edits` slips (PrefixIndex::near), over the same name index.
+    void near(std::string_view name, std::size_t edits,
+              const std::function<void(analysis::index::Row row, std::size_t edits)>& found) const;
 
     /// Live Java and Kotlin type rows with this exact package and nested name.
     std::vector<analysis::index::Row> exact_jvm_type(std::string_view qualified) const;

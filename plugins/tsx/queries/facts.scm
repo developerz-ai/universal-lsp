@@ -54,6 +54,15 @@
   (identifier) @name @reference.write @reference.local
   (assignment_pattern left: (identifier) @name @reference.write @reference.local)
   (rest_pattern (identifier) @name @reference.write @reference.local)]))
+; `const { load } = deps`, `({ base: { url }, load = none }: Deps)`: a key is a member of what is
+; taken apart, whose type Tier 3 says. Of a module it says none: the name is the import's.
+(object_pattern [
+  (shorthand_property_identifier_pattern) @name
+  (object_assignment_pattern left: (shorthand_property_identifier_pattern) @name)
+  (pair_pattern key: (property_identifier) @name)]) @reference.read.key
+; `const real: Deps = { load, size: 1 }`: and of what the object is written for.
+(pair key: (property_identifier) @name) @reference.write.key
+(shorthand_property_identifier) @name @reference.write.key
 ; A bare name that no parameter or local of a function declares.
 ([(identifier) (shorthand_property_identifier)] @name @reference.read @reference.local)
 
@@ -229,7 +238,7 @@
       (array_pattern [(identifier) @name (rest_pattern (identifier) @name)])]) @definition.variable))])
   (#has-field? @definition.variable value))
 ((variable_declarator name: [(object_pattern) (array_pattern)] value: (_) @_value) @definition.skip
-  (#match? @_value "^require\\("))
+  (#match? @_value "^(require\\(|await\\s+import\\(\\s*['\"])"))
 ([(lexical_declaration
    (variable_declarator
      name: (object_pattern)
@@ -246,6 +255,19 @@
 (variable_declarator name: (object_pattern [
   (shorthand_property_identifier_pattern) @import.name
   (pair_pattern value: (identifier) @import.name)])) @import.part
+; `const { load } = await import("./api")`; what `const api = await ...` holds, Tier 3 says.
+([(lexical_declaration
+   (variable_declarator
+     name: (object_pattern)
+     value: (await_expression (call_expression
+       function: (import)
+       arguments: (arguments . (string) @import.source)))) @import.part)
+  (variable_declaration
+   (variable_declarator
+     name: (object_pattern)
+     value: (await_expression (call_expression
+       function: (import)
+       arguments: (arguments . (string) @import.source)))) @import.part)] @import)
 ; `import("./lazy")`: the module is loaded when the call runs.
 (call_expression function: (import) arguments: (arguments . (string) @import.source)) @import
 ; `require("./till")(1)`, `app.use(require("./till"))`: used where it is loaded, it has no
@@ -503,12 +525,68 @@
   (generic_type name: [
     (type_identifier) @name
     (nested_type_identifier name: (type_identifier) @name)])])) @reference.inherit
-(extends_type_clause [
+((extends_type_clause [
   (type_identifier) @name
   (nested_type_identifier name: (type_identifier) @name)
   (generic_type name: [
     (type_identifier) @name
     (nested_type_identifier name: (type_identifier) @name)])]) @reference.inherit
+  (#not-any-of? @name "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required"))
+; `type Both = Named & Timed & { at: Date }`, `type Fake = Partial<Deps>`, `extends Omit<Deps, "at">`:
+; the members of what it is made of are its own. Any other type worked out of one is not read.
+((type_alias_declaration value: [
+  (type_identifier) @name
+  (nested_type_identifier name: (type_identifier) @name)
+  (generic_type name: [
+    (type_identifier) @name
+    (nested_type_identifier name: (type_identifier) @name)])
+  (intersection_type [
+    (type_identifier) @name
+    (nested_type_identifier name: (type_identifier) @name)
+    (generic_type name: [
+      (type_identifier) @name
+      (nested_type_identifier name: (type_identifier) @name)])
+    (intersection_type [
+      (type_identifier) @name
+      (nested_type_identifier name: (type_identifier) @name)
+      (generic_type name: [
+        (type_identifier) @name
+        (nested_type_identifier name: (type_identifier) @name)])
+      (intersection_type [
+        (type_identifier) @name
+        (nested_type_identifier name: (type_identifier) @name)
+        (generic_type name: [
+          (type_identifier) @name
+          (nested_type_identifier name: (type_identifier) @name)])])])])]) @reference.inherit
+  (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
+((type_alias_declaration value: [
+  (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+    (type_identifier) @name
+    (nested_type_identifier name: (type_identifier) @name)
+    (generic_type name: (type_identifier) @name)]))
+  (intersection_type [
+    (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+      (type_identifier) @name
+      (nested_type_identifier name: (type_identifier) @name)
+      (generic_type name: (type_identifier) @name)]))
+    (intersection_type [
+      (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+        (type_identifier) @name
+        (nested_type_identifier name: (type_identifier) @name)
+        (generic_type name: (type_identifier) @name)]))
+      (intersection_type [
+        (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+          (type_identifier) @name
+          (nested_type_identifier name: (type_identifier) @name)
+          (generic_type name: (type_identifier) @name)]))])])])]) @reference.inherit
+  (#any-of? @_same "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required")
+  (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
+((extends_type_clause (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+  (type_identifier) @name
+  (nested_type_identifier name: (type_identifier) @name)
+  (generic_type name: (type_identifier) @name)]))) @reference.inherit
+  (#any-of? @_same "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required")
+  (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
 (type_alias_declaration name: (type_identifier) @name) @definition.type
 (enum_declaration name: (identifier) @name) @definition.enum
 (program [

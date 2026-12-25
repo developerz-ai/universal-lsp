@@ -1,9 +1,11 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <ranges>
@@ -107,7 +109,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     const auto sid = consult(name);
     auto usable = [&](const FileRecord& r, std::uint32_t d) {
         ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d);
+        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d) &&
+               seen_bare(self_, r, d);
     };
     std::vector<SymRef> found;
     bool barrel = false;
@@ -129,7 +132,9 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     if (!barrel) {
-        return Outcome::of(std::move(found), Provenance::resolved);
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        ClosedSets(*this).of_module(o);
+        return o;
     }
     // A barrel (`export * from`): the walk is shared by every lookup of this
     // batch; the stems of what it followed are replayed into this file's.
@@ -153,6 +158,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     auto o = Outcome::of(std::move(found), Provenance::resolved);
+    ClosedSets(*this).of_module(o);
     if (walk.guessed) {
         o.demote();
     }
@@ -209,6 +215,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             // A copy: the recursion may rehash the map.
             const auto targets = module_exporters(ws_.files, r.language,
                                                   r.surface().str(im.spec[i]), it->second, there);
+            if (there == extract::kWholeModule) {
+                out.modules.insert(out.modules.end(), targets.begin(), targets.end());
+                return;
+            }
             if (there == kDefaultExport) {
                 out.guessed = true;
                 there = called;
@@ -235,7 +245,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 continue;
             }
             for (const auto k : r.bound.find(own)) {
-                // Not the default, nor a module as a whole: neither has a name there.
+                // Not the default, nor a module by `require`: neither has a name there.
                 if (const auto i = import_of(im, k);
                     !exports_import(r.surface(), i) && im.exported_names[k].length != 0) {
                     pass_on(i, called, own);

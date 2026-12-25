@@ -7,6 +7,7 @@
 #include "engine/install/clients.hpp"
 #include "engine/update/verify.hpp"
 #include "json_scan.hpp"
+#include "toml_scan.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -32,11 +33,25 @@ inline core::Result<std::string> apply_edit(const FileEdit& edit, std::string_vi
         return insert_member(text, json->path, json->name, std::get<FlatObject>(json->value));
     }
     const auto& block = std::get<BlockEdit>(edit.edit);
-    if (!block.conflict.empty() && !has_block(text, block.markers) &&
-        text.find(block.conflict) != std::string_view::npos) {
-        return core::fail(core::ConfigError(
-            "install", "'" + block.conflict + "' is already configured",
-            "it was not written by `ulsp install`; remove it by hand or leave it"));
+    if (!block.table.empty() && !has_block(text, block.markers)) {
+        const auto found = detail::place_for_table(text, block.table);
+        if (!found) {
+            return core::fail(found.error());
+        }
+        const auto& [state, line] = found.value();
+        const std::string on_line = "line " + std::to_string(line);
+        if (state == detail::TomlPlace::State::defined) {
+            return core::fail(core::ConfigError(
+                "install", "ulsp is already configured on " + on_line,
+                "it was not written by `ulsp install`; remove it by hand or leave it"));
+        }
+        if (state == detail::TomlPlace::State::closed) {
+            return core::fail(core::ConfigError(
+                "install",
+                on_line + " gives " + block.table.front() +
+                    " as a value, which no table can be added to",
+                "nothing was changed; add this inside its braces by hand: " + block.inline_entry));
+        }
     }
     return append_block(text, block.markers, block.body);
 }

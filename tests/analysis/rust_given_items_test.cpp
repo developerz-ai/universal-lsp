@@ -130,10 +130,10 @@ TEST(RustGivenItems, AnAttributeOfTheCallIsOfAllItsItems) {
     for (const std::string_view name : {"f", "g", "h"}) {
         const auto row = test::find_def(f, name);
         ASSERT_NE(row, extract::kNone) << name;
-        EXPECT_NE(f.defs.modifiers[row] & modifier::conditional, 0) << name;
+        EXPECT_NE(f.defs.modifiers[row] & modifier::conditional, 0U) << name;
     }
     for (const std::string_view name : {"after", "i"}) {
-        EXPECT_EQ(f.defs.modifiers[test::find_def(f, name)] & modifier::conditional, 0) << name;
+        EXPECT_EQ(f.defs.modifiers[test::find_def(f, name)] & modifier::conditional, 0U) << name;
     }
     ASSERT_EQ(f.imports.size(), 1U);
     EXPECT_EQ(f.imports.conditional[0], extract::Imports::kConditional | extract::Imports::kGiven);

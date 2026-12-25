@@ -6,17 +6,12 @@
 //
 // Wake-ups are measured over a real quiet window: there is no clock to
 // inject, because what is measured is whether the process wakes at all.
+#include "activation.hpp"
 #include "daemon_fixture.hpp"
 #include "engine/daemon/footprint.hpp"
-#include "engine/daemon/socket_activation.hpp"
 
-#include <fcntl.h>
 #include <poll.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 
-#include <array>
-#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <optional>
@@ -274,100 +269,12 @@ TEST_F(DaemonIdleTest, AnOffloadedWorkspaceCostsNothingWhileItsSessionStays) {
     EXPECT_EQ(session.process->wait(), 0);
 }
 
-/// A listening socket at `path`, as systemd's ulsp.socket would hold it.
-int listen_at(const fs::path& path) {
-    fs::create_directories(path.parent_path());
-    fs::permissions(path.parent_path(), fs::perms::owner_all);
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    EXPECT_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    EXPECT_EQ(::listen(fd, 16), 0);
-    return fd;
-}
-
-/// A datagram socket at `path`, as systemd's $NOTIFY_SOCKET.
-int notify_at(const fs::path& path) {
-    const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    EXPECT_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    return fd;
-}
-
-std::vector<std::string> notifications(int fd) {
-    std::vector<std::string> out;
-    std::array<char, 256> buffer{};
-    for (ssize_t n = 0; (n = ::recv(fd, buffer.data(), buffer.size(), MSG_DONTWAIT)) > 0;) {
-        out.emplace_back(buffer.data(), static_cast<std::size_t>(n));
-    }
-    return out;
-}
-
-/// `ulsp daemon run` the way systemd starts it: the socket on fd 3,
-/// LISTEN_PID naming the child itself, LISTEN_FDS=1.
-pid_t start_activated(int listener, const std::map<std::string, std::string>& env) {
-    std::vector<std::string> flat;
-    for (const auto& [k, v] : env) {
-        flat.push_back(k + "=" + v);
-    }
-    flat.emplace_back("LISTEN_FDS=1");
-    std::string pid_var = "LISTEN_PID=" + std::string(24, '\0'); // filled in the child
-    std::vector<char*> envp;
-    for (auto& s : flat) {
-        envp.push_back(s.data());
-    }
-    envp.push_back(pid_var.data());
-    envp.push_back(nullptr);
-    std::string exe = ULSP_BINARY;
-    std::string daemon = "daemon";
-    std::string run = "run";
-    std::array<char*, 4> argv{exe.data(), daemon.data(), run.data(), nullptr};
-    const pid_t child = ::fork();
-    if (child == 0) {
-        // Async-signal-safe only: dup2, fcntl, getpid, digits by hand, execve.
-        ::dup2(listener, daemon::listen_fds_start);
-        // dup2 clears close-on-exec, but not when the listener already is that descriptor,
-        // as it is in a run by hand.
-        ::fcntl(daemon::listen_fds_start, F_SETFD, 0);
-        char* digits = pid_var.data() + std::strlen("LISTEN_PID=");
-        char reversed[24];
-        int n = 0;
-        for (pid_t p = ::getpid(); p > 0; p /= 10) {
-            reversed[n++] = static_cast<char>('0' + p % 10);
-        }
-        while (n > 0) {
-            *digits++ = reversed[--n];
-        }
-        const int null = ::open("/dev/null", O_RDWR);
-        ::dup2(null, 0);
-        ::dup2(null, 1);
-        ::execve(argv[0], argv.data(), envp.data());
-        ::_exit(127);
-    }
-    return child;
-}
-
-/// Until a client waits at `listener`: when systemd starts the service.
-bool client_waits(int listener) {
-    pollfd waiting{.fd = listener, .events = POLLIN, .revents = 0};
-    return ::poll(&waiting, 1, 60'000) == 1;
-}
-
-int exit_status(pid_t pid) {
-    int status = 0;
-    ::waitpid(pid, &status, 0);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-}
-
 TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlivesIt) {
     test::make_chain_repo(repo("a"), "alpha", 5);
-    const int listener = listen_at(socket());
+    const int listener = test::listen_at(socket());
     ASSERT_GT(listener, 2);
     const fs::path notify_path = runtime_ / "notify";
-    const int notify = notify_at(notify_path);
+    const int notify = test::notify_at(notify_path);
     auto env = this->env();
     env["ULSP_WORKSPACE_GRACE"] = "50ms";
     env["ULSP_DAEMON_IDLE_EXIT"] = "200ms";
@@ -378,28 +285,53 @@ TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlives
         // The client first, as under systemd: a daemon started before it is idle, and exits
         // in 200 ms, which a busy machine may need to start the client.
         auto session = mcp_started(repo("a")); // the shim connects; nothing is spawned
-        ASSERT_TRUE(client_waits(listener));
-        const pid_t pid = start_activated(listener, env);
+        ASSERT_TRUE(test::client_waits(listener));
+        const pid_t pid = test::start_activated(ULSP_BINARY, listener, env);
         session.client->initialize();
         const std::string status = session.client->tool("status");
         EXPECT_EQ(field(status, "pid"), std::to_string(pid)) << "the activated daemon serves";
         session.process->close_input();
         EXPECT_EQ(session.process->wait(), 0);
-        EXPECT_EQ(exit_status(pid), 0) << "idle: exits by itself, status 0 (no restart loop)";
+        EXPECT_EQ(test::exit_status(pid), 0) << "idle: exits by itself, status 0 (no restart loop)";
         EXPECT_TRUE(fs::is_socket(socket())) << "the manager's socket is never unlinked";
-        EXPECT_EQ(notifications(notify), (std::vector<std::string>{"READY=1", "STOPPING=1"}));
+        EXPECT_EQ(test::notifications(notify), (std::vector<std::string>{"READY=1", "STOPPING=1"}));
     }
     ::close(listener);
     ::close(notify);
     fs::remove(socket());
 }
 
+// `systemctl --user enable --now ulsp.socket`, with an agent at work: the daemon it has keeps the
+// instance lock and serves it, and is out of everybody else's reach.
+TEST_F(DaemonIdleTest, ActivatedBesideADaemonThatRunsItServesWhoeverComes) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    const auto before = mcp(repo("a"));
+    const auto plain = daemon_pid();
+    ASSERT_GT(plain, 0);
+    fs::remove(socket()); // as systemd does before it binds its own
+    {
+        test::Manager manager(socket());
+        auto env = this->env();
+        env["PATH"] = "/usr/bin:/bin";
+        const auto after = mcp_started(repo("a"));
+        const auto activated = manager.start_on_connect(ULSP_BINARY, env);
+        after.client->initialize();
+        EXPECT_EQ(field(after.client->tool("status"), "pid"), std::to_string(activated));
+        EXPECT_EQ(field(before.client->tool("status"), "pid"), std::to_string(plain));
+        after.process->close_input();
+        EXPECT_EQ(after.process->wait(), 0);
+    }
+    before.process->close_input();
+    EXPECT_EQ(before.process->wait(), 0);
+    EXPECT_TRUE(terminate(plain));
+}
+
 TEST_F(DaemonIdleTest, AnActivatedSocketBoundElsewhereIsRefusedAtStart) {
-    const int listener = listen_at(runtime_ / "elsewhere" / "x.sock");
+    const int listener = test::listen_at(runtime_ / "elsewhere" / "x.sock");
     auto env = this->env();
     env["PATH"] = "/usr/bin:/bin";
-    const pid_t pid = start_activated(listener, env);
-    EXPECT_EQ(exit_status(pid), 2) << "a ConfigError: the shim could never reach it";
+    const pid_t pid = test::start_activated(ULSP_BINARY, listener, env);
+    EXPECT_EQ(test::exit_status(pid), 2) << "a ConfigError: the shim could never reach it";
     EXPECT_FALSE(fs::exists(socket()));
     ::close(listener);
 }

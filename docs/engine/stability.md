@@ -13,21 +13,28 @@ Unchanged until the next major version. Additions are not changes: a new tool, v
 JSON field, capability or optional argument can come in a minor release, so read what you know
 and ignore the rest.
 
-| Surface       | What                                                                                                                                                              | Reference                                                                                                                                            |
-| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| MCP           | tool and argument names, defaults, `explore`'s layout, the frame keys (`status`, `summary`, `index`, `root`, `retry_after`, `next`, `cause`, `fix`, `retry`)      | [mcp.md](mcp.md)                                                                                                                                     |
-| CLI           | verbs, flags, exit codes, the fields of `--json`; the plain text of `--version`, `sync` and `affected`                                                            | [cli.md](cli.md)                                                                                                                                     |
-| LSP           | the capabilities advertised, the `ulsp/*` methods and their fields                                                                                                | [lsp.md](lsp.md)                                                                                                                                     |
-| Configuration | `ulsp.toml` keys, environment variables, their units and defaults                                                                                                 | [config.md](config.md), [environment](config.md#environment)                                                                                         |
-| Index marker  | the path `.ulsp/index.json` and its fields                                                                                                                        | [ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)                                                                 |
-| Identity      | [symbol kinds](../plugins/kinds.md), how a qualified name is written, and that a `#handle` names one symbol for as long as its path, kind and qualified name last | [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md), [0025](../architecture/decisions/0025-one-closed-vocabulary-of-kinds.md) |
-| Plugins       | the manifest, `ulsp.lock`, and every schema key marked `stable`                                                                                                   | [Plugins](#plugins)                                                                                                                                  |
-| Tiers         | the names `syntax`, `structure`, `semantics`, `relationships`                                                                                                     | [tiers.md](../architecture/tiers.md)                                                                                                                 |
+| Surface       | What                                                                                                                                                                    | Reference                                                                                                                                            |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| MCP           | tool and argument names, defaults, `explore`'s layout, the frame keys (`status`, `summary`, `index`, `root`, `problem`, `retry_after`, `next`, `cause`, `fix`, `retry`) | [mcp.md](mcp.md)                                                                                                                                     |
+| CLI           | verbs, flags, exit codes, the fields of `--json`; the plain text of `--version`, `sync` and `affected`                                                                  | [cli.md](cli.md)                                                                                                                                     |
+| LSP           | the capabilities advertised, the `ulsp/*` methods and their fields                                                                                                      | [lsp.md](lsp.md)                                                                                                                                     |
+| Configuration | `ulsp.toml` keys, environment variables, their units and defaults                                                                                                       | [config.md](config.md), [environment](config.md#environment)                                                                                         |
+| Index marker  | the path `.ulsp/index.json` and its fields                                                                                                                              | [ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)                                                                 |
+| Identity      | [symbol kinds](../plugins/kinds.md), how a qualified name is written, and that a `#handle` names one symbol for as long as its path, kind and qualified name last       | [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md), [0025](../architecture/decisions/0025-one-closed-vocabulary-of-kinds.md) |
+| Plugins       | the manifest, `ulsp.lock`, and every schema key marked `stable`                                                                                                         | [Plugins](#plugins)                                                                                                                                  |
+| Tiers         | the names `syntax`, `structure`, `semantics`, `relationships`                                                                                                           | [tiers.md](../architecture/tiers.md)                                                                                                                 |
 
 A default counts, in a schema or in the words beside it: changing what an absent flag means is a
 breaking change. So is what refuses a caller who was fine: a new limit or list of values on an old
 argument, another order of operands, exit 1 from a command that never had it.
 `tests/engine/contract/recorded.cpp` holds the MCP tools and the command line to this.
+
+One kind of refusal can come in a minor release: of what would harm the machine or the other clients
+of the shared daemon. There are three so far, each answered with what to do: a home or system directory
+without a sign of a project is not indexed ([which](cli.md#which-repository)), a JSON-RPC batch of over
+256 messages is not run ([mcp.md](mcp.md#transport)), and a client that does not read its answers is
+not read on ([daemon.md](daemon.md#a-client-that-does-not-read)). What marks a directory as a project
+(`.git`, `ulsp.toml`, `.ulsp/index.json`) stays.
 
 The values of `status` in an MCP answer may grow. Take one you do not know as `partial`: there is
 an answer to read, and it may not be the whole one.
@@ -42,7 +49,8 @@ May change in any release, a patch included:
 - plain CLI text, but for the three verbs above: use `--json`;
 - the answers themselves. A better release finds more edges and drops wrong ones;
 - the cache: its place, layout and format. Never read it, and delete it when you like;
-- the handshake between `ulsp` and its daemon, which are always one binary's two halves;
+- the handshake between `ulsp` and its daemon, but for the part by which an open session goes on at
+  a daemon of another version ([daemon.md](daemon.md#a-session-outlives-its-daemon));
 - what the schema marks `provisional`.
 
 ## Plugins
@@ -50,11 +58,11 @@ May change in any release, a patch included:
 `engine = ">=M.N"` in `plugin.lua` means minor N **or later of major M**. ulsp 2.0 refuses a
 plugin written for 1.x and says so; it never runs one on a guess.
 
-| Part                                                                                                                                                      | Promise                        |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion` | stable                         |
-| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                          | stable, route captures aside   |
-| `types`, `receivers`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`                                                              | provisional: any minor release |
+| Part                                                                                                                                                                                                              | Promise                        |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion`                                                         | stable                         |
+| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                                                                                  | stable, but for the next row   |
+| `types`, `receivers`, `reopened`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`, `@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver` and `@receiver.interface` | provisional: any minor release |
 
 [schema.md](../plugins/schema.md) marks each key. `ulsp plugin check <dir>` lists what a plugin
 uses that is provisional: run it after each minor release.
@@ -123,7 +131,7 @@ tested. Raising a minimum is a minor release, named in its notes.
 | the cache at `<cache home>/ulsp/<hash>/`                                                                                | `<cache home>/ulsp/<hash>-<version>-f<format>/`; read `cache_dir` in the marker or `status --json`                                                      |
 | `ULSP_DAEMON_IDLE_EXIT_MS`, `ULSP_WORKSPACE_GRACE_MS`, `ULSP_WORKSPACE_IDLE_MS`                                         | without `_MS`, and with a unit: `ULSP_DAEMON_IDLE_EXIT=30m`                                                                                             |
 | `ulsp.toml`: `watch.quiet_ms`, `watch.max_wait_ms`                                                                      | `watch.quiet = "100ms"`, `watch.max_wait = "500ms"`                                                                                                     |
-| `ulsp.toml`: `index.deprioritize`                                                                                       | gone, it had no effect: delete the line                                                                                                                 |
+| `ulsp.toml`: `index.deprioritize`                                                                                       | gone, it had no effect: delete the line. `index.rank_lower` ranks files below the rest                                                                  |
 | MCP `rename`: `include_candidates`                                                                                      | `allow_heuristic`                                                                                                                                       |
 | MCP `rename`, `edit_symbol`: wrote what was proven and left the rest                                                    | refused while a use of the name is not proven; `keep` leaves one, `allow_heuristic` renames it                                                          |
 | MCP and LSP rename: one part of a C# partial class, a reopened Ruby class or a merged TypeScript type                   | all parts in its scope; refused, the others listed, where another file may add to it. `edit_symbol` names those that stay                               |

@@ -71,7 +71,7 @@ protected:
             << "golden " << file << " differs; regenerate with `bin/dev golden cli`";
     }
 
-    core::SystemClock clock_;
+    PassingClock clock_;
     const core::Clock* told_ = &clock_; // what `run` hands in
     TempDir scratch_;
 };

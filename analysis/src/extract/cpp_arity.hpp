@@ -3,10 +3,12 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_ARITY_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "cpp_spelling.hpp"
 
 #include <tree_sitter/api.h>
 
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -26,6 +28,12 @@ public:
     void definition(TSNode node);
     /// A C declaration or definition of a function, and nothing else.
     void c_function(TSNode node, std::string_view source);
+
+    /// `namespace fs = std::filesystem;`, which the types below it may be written by.
+    void space_alias(std::string_view name, std::string_view target) {
+        aliases_.insert_or_assign(std::string(name), std::string(target));
+    }
+
     /// A variable outside functions and classes; `defined`: here, not only declared.
     void variable(TSNode name, bool defined);
     /// A `template_declaration`.
@@ -45,12 +53,14 @@ private:
         std::uint32_t parameters;
     };
 
+    SpaceAliases aliases_;
     std::vector<Call> calls_;
     std::vector<Function> functions_;
 
     struct Template {
         std::uint32_t name;
         std::string head;
+        std::string bare; // with no path in front of a type's name
     };
 
     /// Name starts of the functions defined, of those under a `template` with

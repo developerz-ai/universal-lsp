@@ -42,4 +42,10 @@ return {
       { kind = "rooted" },
     },
   },
+
+  tests = {
+    files = {
+      "*_test.sh", "*_test.bash", "*.test.sh", "**/tests/**/test_*.sh", "**/test/**/test_*.sh",
+    },
+  },
 }

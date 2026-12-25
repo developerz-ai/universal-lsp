@@ -40,11 +40,17 @@ return {
   receivers = {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
+    family = "jvm",
   },
 
   entrypoints = {
     functions = { "main" },
+    private_decorators = {
+      "Override", "Deprecated", "SuppressWarnings", "SafeVarargs", "FunctionalInterface",
+    },
   },
+
+  tests = { files = { "*Test.java", "*Tests.java", "Test*.java", "*TestCase.java", "*IT.java" } },
 
   completion = {
     keywords = {

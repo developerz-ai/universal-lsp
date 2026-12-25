@@ -57,7 +57,20 @@ return {
     member_access = { "arrow" }, declarations = "type_name", unseen_names = "namespace",
   },
 
-  entrypoints = { files = { "index.php", "public/index.php", "artisan", "bin/*" } },
+  reopened = { kinds = { "module" }, package_files = { "composer.json" } },
+
+  entrypoints = {
+    files = { "index.php", "public/index.php", "artisan", "bin/*" },
+    private_decorators = {
+      "Override", "Deprecated", "ReturnTypeWillChange", "AllowDynamicProperties", "NoDiscard",
+      "Attribute",
+    },
+  },
+
+  tests = {
+    files = { "*Test.php" },
+    given = { { files = { "**/tests/bootstrap.php", "**/tests/Pest.php" }, to = "suite" } },
+  },
 
   completion = {
     keywords = {

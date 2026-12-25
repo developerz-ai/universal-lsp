@@ -41,7 +41,7 @@ target_include_directories(engine_cli_allocator_test PRIVATE ${PROJECT_SOURCE_DI
 ulsp_add_test(engine_cli_verbs_test
     SOURCES cli_verbs_test.cpp cli_names_test.cpp cli_affected_test.cpp
         cli_affected_every_test.cpp cli_affected_whole_test.cpp cli_impact_tests_test.cpp
-        progress_line_test.cpp cli_affected_rails_test.cpp
+        progress_line_test.cpp cli_affected_rails_test.cpp cli_affected_select_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_cli_verbs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_cli_verbs_test PRIVATE
@@ -65,6 +65,15 @@ target_compile_definitions(engine_cli_exit_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
+# What somebody new meets: a slip in a name, commands to paste, a language or a directory
+# ulsp can do nothing with.
+ulsp_add_test(engine_cli_first_minutes_test
+    SOURCES cli_first_minutes_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_first_minutes_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
 # Which repository a command is about when nobody names one.
 ulsp_add_test(engine_cli_root_test
     SOURCES cli_root_test.cpp
@@ -79,6 +88,14 @@ ulsp_add_test(engine_cli_doctor_test
     LINK    ulsp::index
     ISOLATED "its tests set environment variables")
 target_compile_definitions(engine_cli_doctor_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# The first command after an update: the index there is the version before's.
+ulsp_add_test(engine_cli_update_test
+    SOURCES cli_update_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_update_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 

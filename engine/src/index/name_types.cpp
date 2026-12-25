@@ -8,6 +8,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <set>
 
@@ -111,6 +112,16 @@ bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
 }
 
+/// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
+/// the name says nothing of what its values have.
+bool worked_out(std::string_view type, std::string_view language) {
+    static constexpr auto kNames = std::to_array<std::string_view>(
+        {"Awaited", "Exclude", "Extract", "InstanceType", "NoInfer", "NonNullable", "Omit",
+         "Partial", "Pick", "Readonly", "Record", "Required", "ReturnType", "ThisType"});
+    return speech(language) == speech("typescript") &&
+           std::ranges::find(kNames, type) != kNames.end();
+}
+
 /// Where each name before the one at `at` begins, the nearest first: `Gate`, then `ns` of
 /// `ns::Gate<T>::run`.
 std::vector<std::size_t> scopes_before(std::string_view text, std::size_t at) {
@@ -157,15 +168,7 @@ std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject, std::u
         return same_template(t.qualified_name(type), subject) ? NameVerdict::open
                                                               : NameVerdict::explained;
     };
-    if (!heads_) {
-        heads_.emplace(defs.size(), [&](std::uint32_t d) {
-            return analysis::extract::callable(defs.kind[d])
-                       ? analysis::extract::Span{defs.range[d].bytes.begin,
-                                                 defs.name_range[d].bytes.end}
-                       : analysis::extract::Span{};
-        });
-    }
-    for (const auto d : heads_->at(begin)) {
+    for (const auto d : heads_at(begin)) {
         const auto name = defs.name_range[d].bytes;
         const auto said = facts_->str(defs.name[d]);
         if (!text_.substr(0, name.end).ends_with(said)) {
@@ -411,7 +414,8 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         it->second = true; // a type of ours, and not related
         return true;
     }
-    it->second = !brought && !inherits_outside(type, subject) &&
+    it->second = !brought && !worked_out(type, language_->id()) &&
+                 !inherits_outside(type, subject) &&
                  !any_place(text_, type, [&](std::string_view rest, std::size_t) {
                      return any_word(arguments(rest), may_be);
                  });
@@ -428,7 +432,7 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (type == subject.owner) {
         return NameVerdict::open;
     }
-    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
+    if (subject.namesake_in(type)) {
         return NameVerdict::explained;
     }
     if (subject.owner.empty() || related(type, subject)) {

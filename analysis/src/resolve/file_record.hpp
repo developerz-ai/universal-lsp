@@ -13,6 +13,7 @@
 #include "analysis/support/scoped_rows.hpp"
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
+#include "engine/plugin/elsewhere.hpp"
 #include "imports.hpp"
 #include "member_writes.hpp"
 #include "packed_edges.hpp"
@@ -21,6 +22,7 @@
 #include <cstdint>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -128,9 +130,14 @@ struct Resolved {
 struct FileRecord : Resolved {
     bool live = false;
     std::string language;
-    /// Interned family (imports::family): which files' definitions it sees.
+    /// Interned family (parse::Language::family): which files' definitions it sees.
     Sid family = 0;
     Sid package = 0;
+    /// The class the others of its family see what it declares outside its types in
+    /// (shared_packages.hpp).
+    std::optional<Sid> file_class;
+    /// Of its language's rules, never null.
+    const plugin::Elsewhere* elsewhere = nullptr;
     /// The language's qualified-name separator ("." or "::"). Into its rules
     /// (records.cpp `rules_of`), like `setter_suffix`.
     std::string_view sep = ".";
@@ -144,6 +151,10 @@ struct FileRecord : Resolved {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// `x.f()` may call the function a field holds.
+    bool callable_fields = false;
+    /// Into its rules, as `sep` is: the names of the language's own (`JSON`).
+    std::span<const std::string> globals;
     /// A constructor has its class's name (Java, C#, C++, Dart).
     bool constructors_as_type = false;
     /// What a bare name nothing here shows can mean elsewhere.
@@ -174,6 +185,21 @@ struct FileRecord : Resolved {
                 .guarded = refs.guarded[row] != 0,
                 .mixin = refs.mixed(row),
                 .listed = refs.mixin_listed(row)};
+    }
+
+    /// The rows called `name` that stand where `def` does: in its quoted program, or in none.
+    std::span<const std::uint32_t> named_beside(std::uint32_t def, Sid name) const {
+        return (is_quoted(def) ? *quoted : by_name).find(name);
+    }
+
+    /// No other file can name `def`.
+    bool is_confined(std::uint32_t def) const {
+        return is_quoted(def) || std::ranges::binary_search(*of_blocks, def);
+    }
+
+    bool is_quoted(std::uint32_t def) const {
+        return quoted.allocated() &&
+               surface().quoted_at(surface().defs.name_range[def].bytes.begin) != extract::kNone;
     }
 
     bool is_static(std::uint32_t row) const {
@@ -244,8 +270,18 @@ struct FileRecord : Resolved {
     };
 
     std::vector<Folded> folded;
-    /// Every definition, by name: local-scope lookup.
+
+    /// A definition row and what it is asked for by beside its name: what a framework hands its
+    /// result under (`@fixture(name="till")`), kEverywhere where it asks nobody.
+    std::vector<std::pair<std::uint32_t, Sid>> provided_as;
+    /// Every definition, by name: local-scope lookup. Not those of `quoted`.
     Index by_name;
+    /// The definitions of the programs quoted in strings of the file (FileFacts::quoted_at):
+    /// no name of another program means one, so they are in no other table.
+    OnDemand<Index> quoted;
+    /// Ruby: the methods of an example group (extract::BlockScopes), ascending. Its file alone
+    /// has a name for one.
+    OnDemand<std::vector<std::uint32_t>> of_blocks;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
     /// Rust: every definition by its qualified name (`a::b::f`), which a path asks for.

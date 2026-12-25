@@ -11,6 +11,7 @@ using extract::RefContext;
 using graph::Provenance;
 
 void Outcome::demote() {
+    closed = false;
     if (kind == Kind::resolved) {
         kind = Kind::candidates;
         provenance = Provenance::heuristic;
@@ -69,6 +70,8 @@ bool accepts(RefContext context, DefKind kind) noexcept {
         return extract::owns_members(kind);
     case RefContext::decorate: // Java's `@Override` names an annotation interface
         return kind == DefKind::function || extract::names_type(kind);
+    case RefContext::association:
+        return extract::names_type(kind);
     case RefContext::constant:
         return extract::owns_members(kind) || kind == DefKind::constant;
     case RefContext::write:
@@ -81,6 +84,28 @@ bool accepts(RefContext context, DefKind kind) noexcept {
         break;
     }
     return false;
+}
+
+std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found) {
+    const auto first = found.front();
+    if (first.def == extract::kNone) {
+        return std::nullopt;
+    }
+    const auto& record = ws.records[first.file];
+    const auto& defs = record.surface().defs;
+    const auto beside = [&](SymRef t) {
+        return t.file == first.file && t.def != extract::kNone &&
+               defs.parent[t.def] == defs.parent[first.def];
+    };
+    if (!std::ranges::all_of(found, beside)) {
+        return std::nullopt; // members of several types: whose is read is not told
+    }
+    for (const auto row : record.by_name.find(record.def_name[first.def])) {
+        if (beside({first.file, row}) && (defs.modifiers[row] & extract::modifier::getter) != 0) {
+            return SymRef{first.file, row};
+        }
+    }
+    return std::nullopt;
 }
 
 bool may_hold_function(DefKind kind) noexcept {

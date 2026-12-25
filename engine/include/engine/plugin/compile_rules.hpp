@@ -7,6 +7,8 @@
 #ifndef ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 #define ULSP_ENGINE_PLUGIN_COMPILE_RULES_HPP
 
+#include "engine/plugin/definition_kinds.hpp"
+#include "engine/plugin/elsewhere.hpp"
 #include "engine/plugin/schema.hpp"
 
 #include <array>
@@ -29,16 +31,21 @@ inline constexpr std::array<std::string_view, 4> resolver_kind_names{"relative",
                                                                      "callback"};
 
 /// What a `@literal.<kind>` capture says a string names.
-inline constexpr std::array<std::string_view, 5> literal_kind_names{"env_var", "sql_table", "topic",
-                                                                    "event", "css_class"};
+/// From `autoload_root` on they are read of a project's settings, for `autoload` (AutoloadRules):
+/// a directory below which constants are autoloaded, one that is not, a library the project
+/// depends on, a word whose capitals are its own (`HTTP`).
+inline constexpr std::array<std::string_view, 9> literal_kind_names{
+    "env_var",       "sql_table",       "topic",   "event",  "css_class",
+    "autoload_root", "autoload_ignore", "library", "acronym"};
 
 /// `extraction.keywords[].visibility` values; a rule stores the index.
 inline constexpr std::array<std::string_view, 5> visibility_names{"public", "protected", "private",
                                                                   "internal", "package"};
 
 /// `extraction.keywords[].modifiers[]` values; bit i of a rule's mask is name i.
-inline constexpr std::array<std::string_view, 9> modifier_names{
-    "static", "async", "abstract", "const", "export", "override", "virtual", "final", "readonly"};
+inline constexpr std::array<std::string_view, 11> modifier_names{
+    "static",  "async", "abstract", "const",   "export", "override",
+    "virtual", "final", "readonly", "partial", "getter"};
 
 /// `extraction.name_visibility` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> name_visibility_names{"capitalized_is_public",
@@ -54,9 +61,19 @@ inline constexpr std::array<std::string_view, 4> construction_names{
 /// `receivers.declarations` values; the rules store the index.
 inline constexpr std::array<std::string_view, 2> declaration_order_names{"type_name", "name_type"};
 
+/// `receivers.instance_separator` values: what specs are read with (index/method_side.hpp).
+inline constexpr std::array<std::string_view, 1> instance_separator_names{"#"};
+
 /// `receivers.unseen_names` values; the rules store the index.
 inline constexpr std::array<std::string_view, 7> unseen_names_names{
     "candidates", "workspace", "linker", "module", "es_module", "package", "namespace"};
+
+/// `reopened.kinds[]` values: the kinds of a definition that others are declared in.
+inline constexpr std::array<std::string_view, 5> reopened_kind_names{"module", "class", "struct",
+                                                                     "interface", "enum"};
+
+/// `reopened.apart_by[]` values; bit i of the mask is name i.
+inline constexpr std::array<std::string_view, 2> apart_by_names{"method", "base"};
 
 struct ImportResolver {
     ResolverKind kind{};
@@ -71,9 +88,58 @@ struct ImportRules {
     std::vector<ImportResolver> resolvers;
 };
 
+/// Where a constant is found that no file requires (Ruby's Zeitwerk): in the file its name
+/// spells, below a root. Paths are globs, `*` for any part of one name.
+struct AutoloadRules {
+    std::string suffix;             // of the files: ".rb"; empty: the language has no autoloader
+    std::string application;        // a file; the directory it is below is a program of its own
+    std::vector<std::string> parts; // files that make a directory a part of one: an engine
+    std::vector<std::string> roots; // directories of an application or a part
+    std::vector<std::string> load_path; // directories where a `require` looks: a rival, no proof
+};
+
+/// `ies` of several is `y` of one.
+struct SingularEnding {
+    std::string many;
+    std::string one;
+};
+
+/// The calls by which a class says which others it holds (`@reference.association`).
+struct AssociationRules {
+    std::vector<std::string> models;      // the classes that have those calls
+    std::vector<SingularEnding> singular; // the first that a name ends with
+};
+
 struct EntrypointRules {
     std::vector<std::string> files;
     std::vector<std::string> functions;
+    /// The programs nothing starts without writing their file's name, by path or by a word in
+    /// them (`__main__`). One with a `#!` line is one in every language.
+    std::vector<std::string> named_files;
+    std::vector<std::string> named_marks;
+    /// The decorators that hand what they stand on to nobody.
+    std::vector<std::string> private_decorators;
+};
+
+/// Which tests a framework gives what it loads to: those below its directory, those of the suite
+/// (`test/`, `spec/`) it is in, or every one of the language.
+enum class GivenTo : std::uint8_t { below, suite, all };
+
+/// `tests.given[].to` values, in the order of GivenTo.
+inline constexpr std::array<std::string_view, 3> given_to_names{"below", "suite", "all"};
+
+/// What a test framework hands to tests that do not name it.
+struct GivenRule {
+    std::vector<std::string> files;
+    std::vector<std::string> functions;
+    GivenTo to{};
+};
+
+struct TestRules {
+    /// The files a runner is given. Absent: the plugin does not say, and a path like `tests/`
+    /// tells. Empty: no file of this language is one.
+    std::optional<std::vector<std::string>> files;
+    std::vector<GivenRule> given;
 };
 
 struct Snippet {
@@ -90,7 +156,7 @@ struct CompletionRules {
 struct KeywordToken {
     std::string token;
     std::optional<std::uint8_t> visibility; // index into visibility_names
-    std::uint16_t modifiers = 0;            // bit i: modifier_names[i]
+    Modifiers modifiers = 0;                // bit i: modifier_names[i]
 };
 
 /// P1.5: the spellings receiver typing reads off the source text.
@@ -98,11 +164,24 @@ struct ReceiverTable {
     std::uint8_t member_access = 0;           // bit i: member_access_names[i]
     std::uint8_t constructions = 0;           // bit i: construction_names[i]
     std::vector<std::string> constructors;    // names, or "@type"
+    std::string instance_separator;           // of instance_separator_names; empty: none
     std::optional<std::uint8_t> declarations; // index into declaration_order_names
     bool implicit_self = false;
     bool directory_package = false;
     bool members_only = false;
+    bool callable_fields = false;
     std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
+    std::vector<std::string> globals;
+    std::string family; // empty: the language alone
+    Elsewhere elsewhere;
+};
+
+/// Which definitions another file opens again.
+struct ReopenedTable {
+    std::vector<DefinitionKind> kinds; // of reopened_kind_names
+    std::uint8_t apart_by = 0;         // bit i: apart_by_names[i]
+    std::vector<std::string> package_files;
+    bool nested_packages = true;
 };
 
 struct ExtractionTable {
@@ -111,6 +190,7 @@ struct ExtractionTable {
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
+    std::vector<std::string> provider_files;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };
 
@@ -252,8 +332,12 @@ struct TypeRuleTables {
 struct Rules {
     ExtractionTable extraction;
     ImportRules imports;
+    AutoloadRules autoload;
+    AssociationRules associations;
     ReceiverTable receivers;
+    ReopenedTable reopened;
     EntrypointRules entrypoints;
+    TestRules tests;
     CompletionRules completion;
     /// Absent: the language has no Tier 3.
     std::optional<TypeRuleTables> types;

@@ -130,6 +130,32 @@ void CliJson::question_commands() {
         answers(command, {command, "Store.get"}); // `guesses`
     }
     answers("relations", {"relations", "native/put.cpp:put"}); // `overloads`
+    // `proven_by`: a call of any of the clauses. `imports`: a file that only hands a name on.
+    spit(repo() / "lib/area.ex", "defmodule Area do\n  def of(0), do: 0\n  def of(n), do: n\nend\n"
+                                 "defmodule Plot do\n  def go(n), do: Area.of(n)\nend\n");
+    spit(repo() / "web/names.ts", "export function given() {}\n");
+    spit(repo() / "web/index.ts", "export { given } from './names';\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("relations", {"relations", "Area.of"});
+    answers("impact", {"impact", "Area.of"});
+    answers("relations", {"relations", "given"});
+    answers("impact", {"impact", "given"});
+    answers("symbol", {"symbol", "given"});
+    // `places`, `read_as`, and `place_count`: a class of two files, and another package's.
+    spit(repo() / "shop/Gemfile", "");
+    spit(repo() / "shop/till.rb", "class Till\n  def self.open = 1\nend\n");
+    spit(repo() / "shop/cash.rb", "class Till\n  def count = Till.open\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string command : {"symbol", "relations"}) {
+        answers(command, {command, "Till"});
+        answers(command, {command, "Till#open"});
+    }
+    answers("path", {"path", "Till", "Till#open"});
+    answers("path", {"path", "Till.count", "Till", "--allow-heuristic"});
+    spit(repo() / "bank/Gemfile", "");
+    spit(repo() / "bank/till.rb", "class Till\n  def shut = 1\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    hold("relations", run({"relations", "Till", "--json"}).json().root().require("data"), false);
     const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"
                              "--- a/src/config.ts\n+++ b/src/config.ts\n"
                              "@@ -2,1 +2,1 @@\n-x\n+y\n"
@@ -161,6 +187,14 @@ void CliJson::question_commands() {
     }
     fs::remove(repo() / "tests/fakes.py");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (Args slip : {Args{"search", "sevre"}, // `nearest`
+                      {"symbol", "open_stroe"},
+                      {"relations", "open_stroe"},
+                      {"impact", "open_stroe"},
+                      {"path", "serve", "open_stroe"}}) {
+        slip.push_back("--json");
+        hold(std::string(slip.front()), run(slip).json().root().require("data"), false);
+    }
     answers("explore", {"explore", "parseConfig"});
     answers("map", {"map"});
     answers("trace", {"trace"}, Exit::ok, "  File \"pkg/store.py\", line 7, in open_store\n");

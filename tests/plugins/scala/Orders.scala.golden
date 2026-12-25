@@ -43,28 +43,29 @@ def class FlatPricer @31:1-34:2 name@31:7-31:17 sig="class FlatPricer extends Pr
 def type Lines @36:1-36:24 name@36:6-36:11 sig="type Lines = List[Line]"
 def function total @38:1-38:67 name@38:5-38:10 sig="def total(pricer: Pricer, order: Order): Int ="
 def class OrderSuite @40:1-46:2 name@40:7-40:17 sig="class OrderSuite extends AnyFunSuite"
+  def method OrderSuite.adds a line @41:3-45:4 name@41:8-41:21 sig="test(\"adds a line\") {"
 ref call getOrElse @19:33-19:42 in=Regions.current recv=sys.env
 ref inherit Pricer @31:26-31:32 in=FlatPricer
 ref call price @38:55-38:60 in=total recv=pricer
 ref inherit AnyFunSuite @40:26-40:37 in=OrderSuite
-ref call test @41:3-41:7 in=OrderSuite
-ref instantiate Order @42:21-42:26 in=OrderSuite
-ref call add @43:11-43:14 in=OrderSuite recv=order
-ref call Line @43:15-43:19 in=OrderSuite
-ref call assert @44:5-44:11 in=OrderSuite
-ref call total @44:12-44:17 in=OrderSuite
-ref instantiate FlatPricer @44:22-44:32 in=OrderSuite
-bind order: Order in=OrderSuite
-test test "adds a line" @41:3-45:4
+ref call test @41:3-41:7 in=OrderSuite.adds a line
+ref instantiate Order @42:21-42:26 in=OrderSuite.adds a line
+ref call add @43:11-43:14 in=OrderSuite.adds a line recv=order
+ref call Line @43:15-43:19 in=OrderSuite.adds a line
+ref call assert @44:5-44:11 in=OrderSuite.adds a line
+ref call total @44:12-44:17 in=OrderSuite.adds a line
+ref instantiate FlatPricer @44:22-44:32 in=OrderSuite.adds a line
+bind order: Order in=OrderSuite.adds a line
+test titled "adds a line" @41:3-45:4 def=OrderSuite.adds a line
 literal env_var "SHOP_REGION" @19:43-19:56
 
 ## edges
 Orders.scala:FlatPricer -extends[resolved]-> Orders.scala:Pricer
 Orders.scala:FlatPricer.price -overrides[heuristic]-> Orders.scala:Pricer.price
-Orders.scala:OrderSuite -calls[heuristic]-> Orders.scala:Order.add
-Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:Line
-Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:total
-Orders.scala:OrderSuite -instantiates[resolved]-> Orders.scala:FlatPricer
-Orders.scala:OrderSuite -instantiates[resolved]-> Orders.scala:Order
+Orders.scala:OrderSuite.adds a line -calls[heuristic]-> Orders.scala:Order.add
+Orders.scala:OrderSuite.adds a line -calls[resolved]-> Orders.scala:Line
+Orders.scala:OrderSuite.adds a line -calls[resolved]-> Orders.scala:total
+Orders.scala:OrderSuite.adds a line -instantiates[resolved]-> Orders.scala:FlatPricer
+Orders.scala:OrderSuite.adds a line -instantiates[resolved]-> Orders.scala:Order
 Orders.scala:total -calls_candidate[heuristic of 2]-> Orders.scala:FlatPricer.price
 Orders.scala:total -calls_candidate[heuristic of 2]-> Orders.scala:Pricer.price

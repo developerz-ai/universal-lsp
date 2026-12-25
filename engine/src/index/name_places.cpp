@@ -51,25 +51,27 @@ std::string_view first_part(std::string_view chain) {
     return chain.substr(0, chain.find_first_of(".:?-!& \t\r\n"));
 }
 
-/// `./load`, `pkg.load`, `a::load` names the file `load` or `load/index`.
+} // namespace
+
 bool spec_names(std::string_view spec, std::string_view path) {
-    auto stem = path.substr(0, path.rfind('.'));
+    const auto ends_in = [&](std::string_view stem) {
+        const auto name = stem.substr(stem.rfind('/') + 1);
+        auto said = spec;
+        if (const auto dot = said.rfind('.');
+            dot != std::string_view::npos && dot != 0 && said.substr(0, dot).ends_with(name)) {
+            said = said.substr(0, dot); // `./load.js`
+        }
+        return !name.empty() && said.ends_with(name) &&
+               (said.size() == name.size() || !name_byte(said[said.size() - name.size() - 1]));
+    };
+    const auto stem = path.substr(0, path.rfind('.'));
     for (const std::string_view index : {"/index", "/__init__", "/mod", "/init"}) {
-        if (stem.ends_with(index)) {
-            stem.remove_suffix(index.size());
-            break;
+        if (stem.ends_with(index)) { // `./load`, and `./load/index`
+            return ends_in(stem.substr(0, stem.size() - index.size())) || ends_in(stem);
         }
     }
-    const auto name = stem.substr(stem.rfind('/') + 1);
-    if (const auto dot = spec.rfind('.');
-        dot != std::string_view::npos && dot != 0 && spec.substr(0, dot).ends_with(name)) {
-        spec = spec.substr(0, dot); // `./load.js`
-    }
-    return !name.empty() && spec.ends_with(name) &&
-           (spec.size() == name.size() || !name_byte(spec[spec.size() - name.size() - 1]));
+    return ends_in(stem);
 }
-
-} // namespace
 
 std::vector<std::uint32_t> FileNames::binding(std::string_view name,
                                               std::optional<std::uint32_t> at) const {
@@ -182,19 +184,6 @@ bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, s
            (text_[next] != '.' && !text_.substr(next).starts_with("::"));
 }
 
-std::vector<std::string_view> FileNames::types_around(std::uint32_t offset) const {
-    std::vector<std::string_view> out;
-    const auto& defs = facts_->defs;
-    for (auto d = enclosing(offset); d != kNone; d = defs.parent[d]) {
-        if (names_type(defs.kind[d])) {
-            out.push_back(facts_->str(defs.name[d]));
-        } else if (defs.kind[d] == DefKind::method && defs.parent[d] == kNone) {
-            out.push_back(owner_part(facts_->str(defs.qualified_name[d])));
-        }
-    }
-    return out;
-}
-
 bool FileNames::declares(std::string_view name) {
     const auto named = [&](const std::vector<analysis::extract::StrRef>& column) {
         return std::ranges::any_of(
@@ -217,6 +206,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     }
     const auto root = first_part(place.receiver);
     const auto last = last_part(place.receiver);
+    if (subject.member && subject.language == "elixir") { // a struct's key
+        return module_written(root) ? NameVerdict::explained : NameVerdict::open;
+    }
     if (language_->id() == "elixir" && last == owner_part(subject.qualified)) {
         return NameVerdict::open; // `Layouts.app()`: a `use` may bring the alias
     }
@@ -230,8 +222,7 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
     if (module_word(root)) {
         return NameVerdict::open;
     }
-    if (any && last != subject.owner &&
-        std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == last; })) {
+    if (any && last != subject.owner && subject.namesake_in(last)) {
         return NameVerdict::explained; // `Color.RED`: that type has its own
     }
     if (const auto rows = binding(root, begin); !rows.empty()) {
@@ -256,6 +247,9 @@ NameVerdict FileNames::through(const NameSubject& subject, const Place& place,
         const bool type_like = !root.empty() && root.front() >= 'A' && root.front() <= 'Z';
         if ((path || type_like) && type_parameter(text_, root)) {
             return NameVerdict::open; // `T::run()`
+        }
+        if (path && type_like && in_a_macros_body(begin, true)) {
+            return NameVerdict::open; // gtest's `TestFixture::run()`: the macro declares it
         }
         // `console`, `string`: a language that has values of its own. In Rust and C a
         // value nothing declares stands in a macro, which no tree describes.
@@ -309,6 +303,12 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
     const auto& rules = spoken.rules().receivers;
     const auto types = types_around(begin);
     const bool in_owner = std::ranges::find(types, subject.owner) != types.end();
+    if (subject.member && subject.language == "elixir") {
+        // `Map.get(till, :cash)`, and `{@till.cash}` in a `~H`, which is not read as Elixir. A
+        // bare `cash` is a variable or a call.
+        const bool key = begin != 0 && (text_[begin - 1] == ':' || text_[begin - 1] == '.');
+        return key ? NameVerdict::open : NameVerdict::explained;
+    }
     if (subject.member) {
         if (!rules.implicit_self) {
             return in_owner && !types.empty() && types.front() == subject.owner &&
@@ -324,7 +324,8 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
             // Ruby evaluates a block for another object (`configure { run 1 }`), as Kotlin does
             // (`till.apply { run(1) }`, `fun Till.more() = run(1)`), and Scala imports an
             // object's members (`import shop.Till.{run => go}`).
-            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala"
+            return spoken.id() == "ruby" || spoken.id() == "kotlin" || spoken.id() == "scala" ||
+                           in_a_macros_body(begin)
                        ? NameVerdict::open
                        : NameVerdict::explained;
         }
@@ -374,12 +375,7 @@ NameVerdict FileNames::plain(const NameSubject& subject, const Place& place, std
                    : NameVerdict::explained;
     case UnseenNames::es_module: {
         const bool global = std::ranges::any_of(subject.files, [&](std::uint32_t f) {
-            const auto& surface = snap_.files()[f]->extracted->surface();
-            const auto exported = [&](std::uint16_t m) {
-                return (m & analysis::extract::modifier::exported) != 0;
-            };
-            return surface.imports.size() == 0 &&
-                   std::ranges::none_of(surface.defs.modifiers, exported);
+            return snap_.files()[f]->extracted->surface().is_script();
         });
         return global ? NameVerdict::open : NameVerdict::explained;
     }
@@ -400,6 +396,10 @@ NameVerdict FileNames::by_place(const NameSubject& subject, const Place& place, 
     case Place::Kind::quoted:
         return NameVerdict::quoted;
     case Place::Kind::local:
+        // `store.save()` in `def test_total(store)`: renamed with the fixture, or it is broken.
+        if (const auto handed = by_provided(subject, place.declared)) {
+            return *handed == NameVerdict::known ? NameVerdict::along : *handed;
+        }
         // A function or constant of a callback is a symbol and a local at once.
         for (std::uint32_t d = 0; d < facts_->defs.size(); ++d) {
             const auto name = facts_->defs.name_range[d].bytes;

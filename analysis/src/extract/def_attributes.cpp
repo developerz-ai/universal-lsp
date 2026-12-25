@@ -45,7 +45,7 @@ void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAtt
             if (k.visibility != Visibility::unspecified) {
                 out.visibility = k.visibility;
             }
-            out.modifiers = static_cast<std::uint16_t>(out.modifiers | k.modifiers);
+            out.modifiers |= k.modifiers;
         }
     }
 }
@@ -189,7 +189,7 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
         }
     }
     if (ruby_singleton(def)) {
-        out.modifiers = static_cast<std::uint16_t>(out.modifiers | modifier::static_);
+        out.modifiers |= modifier::static_;
     }
     if (out.visibility == Visibility::unspecified) {
         const auto text = parse::node_text(name, source);
@@ -259,14 +259,32 @@ void mark_scopes(std::pmr::vector<Span>& scopes, Visibility visibility, Defs& de
     }
 }
 
-Range range_of(TSNode node, std::uint32_t skip) {
+Range range_of(TSNode node) {
     const auto start = ts_node_start_point(node);
     const auto end = ts_node_end_point(node);
-    return {.bytes = {ts_node_start_byte(node) + skip, ts_node_end_byte(node)},
+    return {.bytes = {ts_node_start_byte(node), ts_node_end_byte(node)},
             .start_line = start.row,
-            .start_col = start.column + skip,
+            .start_col = start.column,
             .end_line = end.row,
             .end_col = end.column};
+}
+
+Range range_of(TSNode node, std::string_view source, parse::Cut cut) {
+    auto range = range_of(node);
+    range.bytes.begin += cut.front;
+    range.start_col += cut.front;
+    range.bytes.end -= cut.back;
+    // Elixir's `age:` and the end of its line are one token.
+    const auto left = source.substr(range.bytes.end, cut.back);
+    if (const auto lines = std::ranges::count(left, '\n'); lines != 0) {
+        const auto line = source.substr(0, range.bytes.end).rfind('\n');
+        range.end_line -= static_cast<std::uint32_t>(lines);
+        range.end_col = range.bytes.end -
+                        static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
+    } else {
+        range.end_col -= cut.back;
+    }
+    return range;
 }
 
 Range section_range(TSNode node) {

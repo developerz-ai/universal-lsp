@@ -4,24 +4,29 @@
 // also uses another symbol of the name), and a use of the name no edge explains
 // (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
 // code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
-// a C# partial class is not renamed by halves. The caller reads the listed lines and says which are
-// which: `allow_heuristic` renames them, `keep` leaves them.
+// a C# partial class is not renamed by halves. A method is renamed with what it overrides and
+// what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
+// stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
+// them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
+// Kotlin's `size`) is proven and not the name: `keep` alone passes it.
 #include "engine/core/count.hpp"
-#include "engine/core/one_line.hpp"
-#include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/rename_accessors.hpp"
+#include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <algorithm>
 #include <cctype>
 #include <map>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
@@ -98,9 +103,13 @@ public:
         }
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
-        const bool blocked = !p_.allow_heuristic && (!open.empty() || unread);
-        std::string notes;
-        if (blocked) {
+        const bool blocked =
+            !accessors_.empty() ||
+            (!p_.allow_heuristic && (!open.empty() || unread || !family_.outside.empty()));
+        std::string notes = detail::renamed_with_it(snap_, family_) +
+                            detail::outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
+        notes += detail::accessor_lines(snap_, accessors_, p_.new_name);
+        if (!p_.allow_heuristic && (!open.empty() || unread)) {
             notes += unproven(open, pending);
         } else if (!open.empty()) {
             notes += std::to_string(open.size()) + " of these edits are at uses not proven to mean "
@@ -162,16 +171,19 @@ private:
     /// Every site with its text checked. False: a file drifted, `f` says so.
     bool collect(render::Frame& f) {
         std::map<std::pair<std::uint32_t, std::uint32_t>, Site> found;
-        for (const auto twin : snap_.graph().entity(node_)) {
-            const auto row = snap_.graph().ref(twin).row;
-            const auto file = snap_.row_file(row);
-            const auto& defs = snap_.files()[file]->extracted->facts().defs;
-            const auto& name = defs.name_range[snap_.row_def(row)];
-            found[{file, name.bytes.begin}] = {
-                file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+        family_ = indexer::name_family(snap_, node_, detail::name_scan(env_, scan_limit));
+        for (const auto each : family_.nodes) {
+            for (const auto twin : snap_.graph().entity(each)) {
+                const auto row = snap_.graph().ref(twin).row;
+                const auto file = snap_.row_file(row);
+                const auto& defs = snap_.files()[file]->extracted->facts().defs;
+                const auto& name = defs.name_range[snap_.row_def(row)];
+                found[{file, name.bytes.begin}] = {
+                    file, name.bytes.begin, name.start_line + 1, Site::Kind::proven, {}};
+            }
         }
         for (const auto& s :
-             indexer::settled_sites(snap_, node_, detail::name_scan(env_, scan_limit))) {
+             indexer::family_sites(snap_, family_, detail::name_scan(env_, scan_limit))) {
             const auto* text = text_of(s.file, f);
             if (text == nullptr) {
                 return false;
@@ -192,11 +204,19 @@ private:
         }
         auto scan = detail::name_scan_to_write(env_, scan_limit);
         scan.again = true;
-        uses_ = indexer::unexplained_uses(snap_, node_, scan);
+        uses_ = indexer::family_uses(snap_, family_, scan);
         indexer::drop_explained(snap_, node_, uses_.aliases);
-        for (const auto& use : uses_.along) {
-            found[{use.file, use.begin}] = {
-                use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
+        auto accessors = detail::accessors_to_edit(
+            snap_, family_, uses_, p_.keep, [&](std::uint32_t file) { return text_of(file, f); });
+        if (!accessors) {
+            return false;
+        }
+        accessors_ = std::move(*accessors);
+        for (const auto* proven : {&uses_.along, &uses_.taken}) {
+            for (const auto& use : *proven) {
+                found[{use.file, use.begin}] = {
+                    use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
+            }
         }
         for (const auto& use : uses_.unexplained) {
             found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
@@ -212,7 +232,7 @@ private:
                 return false;
             }
             if (site.kind == Site::Kind::candidate) {
-                site.code = line_at(*text, site.begin);
+                site.code = detail::line_at(*text, site.begin);
             }
             proven_ += site.kind == Site::Kind::proven ? 1 : 0;
             sites_.push_back(std::move(site));
@@ -230,14 +250,6 @@ private:
             it = texts_.emplace(file, std::move(*text)).first;
         }
         return &it->second;
-    }
-
-    static std::string line_at(const std::string& text, std::uint32_t at) {
-        const auto begin = at == 0 ? std::string::npos : text.rfind('\n', at - 1);
-        const auto from = text.find_first_not_of(" \t", begin == std::string::npos ? 0 : begin + 1);
-        constexpr std::size_t longest = 160;
-        const auto line = std::string_view(text).substr(from, text.find('\n', at) - from);
-        return core::one_line(std::string(core::utf8::head(line, longest)));
     }
 
     std::map<std::uint32_t, detail::FilePlan> plans(const std::vector<const Site*>& open) {
@@ -273,6 +285,9 @@ private:
             static_cast<std::size_t>(std::ranges::count(open, Site::Kind::definition, &Site::kind));
         const std::size_t uses = open.size() - definitions;
         std::string out;
+        if (!accessors_.empty()) {
+            return detail::accessor_reason(accessors_.size());
+        }
         if (uses != 0) {
             out = std::to_string(uses) + (uses_.more ? "+" : "") +
                   (uses == 1 ? " use is" : " uses are") + " not proven to mean this symbol";
@@ -281,6 +296,9 @@ private:
             out += (out.empty() ? "" : " and ") + std::to_string(definitions) +
                    (definitions == 1 ? " place is" : " places are") +
                    " of another definition that may be this symbol's";
+        }
+        if (const auto base = detail::outside_reason(snap_, family_); !base.empty()) {
+            out += (out.empty() ? "" : " and ") + base;
         }
         if (!out.empty()) {
             return out;
@@ -302,10 +320,12 @@ private:
                 continue;
             }
             out += std::string(title) + " (" + std::to_string(count) + "):\n";
-            std::size_t shown = 0;
+            std::size_t shown = 0; // lines: what is on one is read, and kept, together
+            std::string last;
             for (const Site* s : open) {
-                if (s->kind == kind && shown++ < uses_listed) {
-                    out += "- " + place(*s) + "  " + s->code + "\n";
+                if (s->kind == kind && std::exchange(last, place(*s)) != place(*s) &&
+                    shown++ < uses_listed) {
+                    out += "- " + last + "  " + s->code + "\n";
                 }
             }
             if (shown > uses_listed) {
@@ -340,12 +360,21 @@ private:
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
-        f.next.push_back(again().with("allow_heuristic", "true"));
-        if (!open.empty() && open.size() <= few) {
+        if (accessors_.empty()) {
+            f.next.push_back(again().with("allow_heuristic", "true"));
+        }
+        const auto listed = open.size() + accessors_.size();
+        if (listed != 0 && listed <= few) {
             std::vector<std::string> places;
-            places.reserve(open.size());
+            places.reserve(listed);
             for (const Site* s : open) {
-                places.push_back(place(*s));
+                if (places.empty() || places.back() != place(*s)) {
+                    places.push_back(place(*s));
+                }
+            }
+            for (const auto& use : accessors_) {
+                places.push_back(snap_.files()[use.file]->path + ":" +
+                                 std::to_string(use.line + 1));
             }
             f.next.push_back(again().with("keep", p_.keep.json(places)));
         }
@@ -356,11 +385,13 @@ private:
     const RenameParams& p_;
     indexer::Row row_;
     std::uint32_t node_;
+    indexer::NameFamily family_;
     std::string old_name_;
     std::string target_;
     std::map<std::uint32_t, std::string> texts_;
     indexer::NameUses uses_;
     std::vector<Site> sites_; // by file, then offset
+    std::vector<indexer::NameUse> accessors_;
     std::size_t proven_ = 0;
 };
 
@@ -386,6 +417,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     render::Frame f;
     // A type and the constructors called what it is are one symbol.
     auto named = detail::lookup(snap, p.spec);
+    if (detail::asks_for_other_side(env, p.spec, named, f)) {
+        return f;
+    }
     std::ranges::transform(named, named.begin(),
                            [&](indexer::Row r) { return indexer::name_owner(snap, r); });
     const bool one = !named.empty() && are_one(env, named);
@@ -406,6 +440,22 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
+    const auto& facts = snap.files()[snap.row_file(*row)]->extracted->surface();
+    if (std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(*row))) {
+        f.status = "refused";
+        f.summary = old_name + " is a test, and its name the title it is written with, which no "
+                               "code uses; nothing was written";
+        f.body = "fix: edit the title where the test stands\n";
+        return f;
+    }
+    if (old_name.ends_with('=') && identifier(old_name.substr(0, old_name.size() - 1))) {
+        f.status = "refused";
+        f.summary = old_name + " is what an assignment calls (`x." +
+                    old_name.substr(0, old_name.size() - 1) +
+                    " = 1`), which never writes that name; nothing was written";
+        f.body = "fix: edit the definition and what `relations` lists as its callers\n";
+        return f;
+    }
     return Renaming(env, p, *row).run();
 }
 
@@ -414,8 +464,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
 ToolSpec rename_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "rename",
-        .description = "Renames a symbol at its definition and at every use proved to be of it. A "
-                       "use that is not proven stops it and is listed: `keep` leaves it, "
+        .description = "Renames a symbol at its definition and at every use proved to be of it, a "
+                       "method with its overrides. A use that is not proven stops it and is "
+                       "listed: `keep` leaves it, "
                        "allow_heuristic renames it. Returns the diff, and writes it only with "
                        "apply:true. Refuses an edit that adds a parse error.",
         .arguments = {detail::handle_argument(), arg::required(arg::text("new_name", {}, max_name)),

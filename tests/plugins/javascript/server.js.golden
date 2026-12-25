@@ -19,6 +19,8 @@ def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRout
   def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
     def route POST /users @15:16-15:36 name@15:18-15:24 sig="router.post(\"/users\", loadUser);"
 def route GET /users/:id @19:8-19:83 name@19:10-19:20 sig="app.get(\"/users/:id\", async (req, res) => res.json(await l..."
+def function finds a user @23:3-23:40 name@23:6-23:20 sig="it(\"finds a user\", () => loadUser(1))"
+def function finds nobody @24:3-24:36 name@24:11-24:25 sig="it.skip(\"finds nobody\", () => {})"
 ref import express @1:7-1:14
 ref read require @1:17-1:24
 ref import query @2:10-2:15
@@ -42,21 +44,21 @@ ref read id @19:78-19:80 in=GET /users/:id recv=req.params
 ref read cache @20:1-20:6
 ref call get @20:7-20:10 recv=cache
 ref call describe @22:1-22:9
-ref call it @23:3-23:5
-ref call loadUser @23:28-23:36
-ref read it @24:3-24:5
-ref call skip @24:6-24:10 recv=it
+ref call it @23:3-23:5 in=finds a user
+ref call loadUser @23:28-23:36 in=finds a user
+ref read it @24:3-24:5 in=finds nobody
+ref call skip @24:6-24:10 in=finds nobody recv=it
 import "express" @1:1-1:36 names=express
 import "./db.js" @2:1-2:33 names=query
 test suite "loadUser" @22:1-25:3
-test test "finds a user" @23:3-23:40
-test test "finds nobody" @24:3-24:36
+test titled "finds a user" @23:3-23:40 def=finds a user
+test titled "finds nobody" @24:3-24:36 def=finds nobody
 literal env_var "PORT" @5:26-5:30
 literal env_var "SESSION_SECRET" @6:29-6:43
 literal sql_table "users" @10:16-10:21
 
 ## edges
-server.js -calls[resolved]-> server.js:loadUser
 server.js -reads[resolved]-> server.js:app
 server.js:GET /users/:id -calls[resolved]-> server.js:loadUser
 server.js:POST /users -calls[resolved]-> server.js:loadUser
+server.js:finds a user -calls[resolved]-> server.js:loadUser

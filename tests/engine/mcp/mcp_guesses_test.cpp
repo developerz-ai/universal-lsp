@@ -121,7 +121,7 @@ TEST_F(EngineMcpGuesses, ExploreListsProvenUsesBeforeGuesses) {
     ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
     const auto open = call("explore", R"({"query":"Alpha.fetch"})");
     const auto sure = open.text.find("- pkg/z_sure.py:5 in `sure`");
-    const auto guess = open.text.find("- pkg/a_guess.py:2 in `guess` (uncertain)");
+    const auto guess = open.text.find("- pkg/a_guess.py:2 in `guess` (uncertain, 1 of 2 fits)");
     ASSERT_NE(sure, std::string::npos) << open.text;
     ASSERT_NE(guess, std::string::npos) << open.text;
     EXPECT_LT(sure, guess) << open.text;

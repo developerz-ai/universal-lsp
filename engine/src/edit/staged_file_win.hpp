@@ -6,6 +6,7 @@
 #include "engine/core/handles.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/move_file.hpp"
+#include "engine/core/owned_file.hpp"
 #include "engine/core/private_dir.hpp"
 #include "staged_swap.hpp"
 
@@ -15,7 +16,6 @@
 #include <windows.h>
 
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -34,12 +34,10 @@ public:
         : target_(target), link_(fs::is_symlink(target)),
           dir_(fs::absolute(target).parent_path(), ".ulsp-tmp-"), held_(dir_.path() / "new"),
           free_(dir_.path() / "old") {
-        std::ofstream out(held_, std::ios::binary);
-        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        core::NewFile out(held_);
+        out.write(text);
+        out.sync(); // before the swap takes the old text away
         out.close();
-        if (!out) {
-            cannot("write", held_, static_cast<int>(::GetLastError()), space_fix);
-        }
         if (original) {
             core::copy_file_access(held_, *original);
         }

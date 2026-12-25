@@ -194,8 +194,11 @@
     (field_identifier) @name
     (shorthand_field_identifier) @name])) @reference.read
 
-; #[test] fn x() and the conventional `mod tests`.
+; #[test] fn x() and the conventional `mod tests`. Other attributes may stand between:
+; #[tokio::test] #[serial] async fn x().
 ((attribute_item (attribute (identifier) @_t (#eq? @_t "test")))
+  .
+  (attribute_item)*
   .
   (function_item name: (identifier) @name) @test)
 ((mod_item name: (identifier) @name) @test.suite (#eq? @name "tests"))
@@ -203,8 +206,12 @@
 ; More test attributes: #[tokio::test], #[async_std::test], #[rstest], #[bench].
 ((attribute_item (attribute (scoped_identifier name: (identifier) @_t (#eq? @_t "test"))))
   .
+  (attribute_item)*
+  .
   (function_item name: (identifier) @name) @test)
 ((attribute_item (attribute (identifier) @_t (#any-of? @_t "rstest" "bench")))
+  .
+  (attribute_item)*
   .
   (function_item name: (identifier) @name) @test)
 

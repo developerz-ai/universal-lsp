@@ -108,7 +108,8 @@ function lockOwners(text: string): Array<ReadonlySet<string>> {
 export function rawReleases(text: string): Array<{ line: number; call: string; code: string }> {
   const lines = stripComments(text);
   const codes = lines.map((raw) => raw.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)'/g, '""'));
-  const owners = lockOwners(codes.join('\n'));
+  // Few files lock by hand, and following the scopes is most of what a file costs here.
+  const owners = codes.some((code) => LOCK.test(code)) ? lockOwners(codes.join('\n')) : [];
   return lines.flatMap((raw, at) => {
     const code = codes[at] as string;
     const lock = LOCK.exec(code);

@@ -120,10 +120,7 @@ Outcome Lookup::cpp_out_of_sight(std::string_view text, RefContext context,
     // Whoever the name alone suggests, and never for certain unless it is this
     // file's own.
     auto o = chain(text, context, enclosing);
-    if (o.certain() &&
-        (o.targets.front().file != file_ || cpp().excluded(o.targets.front(), at_))) {
-        o.demote();
-    }
+    o.demote_if([&](SymRef t) { return t.file != file_ || cpp().excluded(t, at_); });
     return o;
 }
 
@@ -149,17 +146,14 @@ Outcome Lookup::cpp_macro_body(std::uint32_t ref) {
                  ? cpp_or_elsewhere(cpp_in_scope(text, context, around, extract::kNone), text,
                                     context, around)
                  : cpp_find_bare(text, context, around, extract::kNone);
-    if (!o.certain()) {
-        return o;
-    }
     // A local variable where the macro is used comes first, and in C++ every scope there. And
     // a build that has the macro has nothing of another branch of the `#if` around it.
-    const auto kind = rec(o.targets.front().file).surface().defs.kind[o.targets.front().def];
-    const bool anywhere =
-        kind == DefKind::macro || (self_.language == "c" && kind != DefKind::variable);
-    if (!anywhere || cpp().excluded(o.targets.front(), refs.range[ref].bytes.begin)) {
-        o.demote();
-    }
+    o.demote_if([&](SymRef t) {
+        const auto kind = rec(t.file).surface().defs.kind[t.def];
+        const bool anywhere =
+            kind == DefKind::macro || (self_.language == "c" && kind != DefKind::variable);
+        return !anywhere || cpp().excluded(t, refs.range[ref].bytes.begin);
+    });
     return o;
 }
 

@@ -15,6 +15,7 @@ add_library(ulsp_plugin
     src/core/thread_time.cpp
     src/plugin/budget.cpp
     src/plugin/compile_rules.cpp
+    src/plugin/compile_type_rules.cpp
     src/plugin/content_markers.cpp
     src/plugin/lua_state.cpp
     src/plugin/manifest.cpp
@@ -100,9 +101,11 @@ add_library(ulsp_engine
     src/workspace/git_index.cpp
     src/workspace/gitignore.cpp
     src/workspace/left_out.cpp
+    src/workspace/look_again.cpp
     src/workspace/settle.cpp
     src/workspace/toml_lite.cpp
     src/workspace/verdict.cpp
+    src/workspace/stored_names.cpp
     src/workspace/walker.cpp
     src/workspace/workspace.cpp
     src/workspace/workspace_rules.cpp
@@ -241,6 +244,8 @@ add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
     src/install/config_publication.cpp
+    src/install/config_recovery.cpp
+    src/install/config_staging.cpp
     src/install/diff.cpp
     src/install/entry_update.cpp
     src/install/install_steps.cpp
@@ -254,6 +259,7 @@ add_library(ulsp_install
     src/install/plugin_tree.cpp
     src/install/project_entry.cpp
     src/install/text_block.cpp
+    src/install/toml_scan.cpp
     src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install
@@ -292,6 +298,8 @@ add_library(ulsp_index
     src/cache/view_codec.cpp
     src/cache/workspace_root.cpp
     src/cli/cli.cpp
+    src/cli/command_line.cpp
+    src/cli/doctor_entries.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
     src/cli/changed_input.cpp
@@ -307,17 +315,26 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_report.cpp
     src/cli/verbs_sg.cpp
+    src/edit/definition_guard.cpp
     src/edit/structural_rewrite.cpp
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/index/affected.cpp
+    src/index/affected_walk.cpp
+    src/index/outside_tests.cpp
+    src/index/given_tests.cpp
+    src/index/named_programs.cpp
     src/index/architecture.cpp
+    src/index/asked_name.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
+    src/index/container_uses.cpp
     src/index/def_shape.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
+    src/index/explore_terms.cpp
     src/index/twin_files.cpp
+    src/index/unread_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
@@ -325,6 +342,7 @@ add_library(ulsp_index
     src/index/known_words.cpp
     src/index/history.cpp
     src/index/history_parse.cpp
+    src/index/accessor_uses.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/handles.cpp
@@ -333,17 +351,28 @@ add_library(ulsp_index
     src/index/held_files.cpp
     src/index/live_index.cpp
     src/index/meant_symbol.cpp
+    src/index/method_side.cpp
     src/index/name_answers.cpp
+    src/index/name_bodies.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
+    src/index/name_family.cpp
+    src/index/name_handed_on.cpp
+    src/index/name_attributes.cpp
+    src/index/name_bindings.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
+    src/index/name_proven.cpp
     src/index/name_subject.cpp
     src/index/name_syntax.cpp
     src/index/name_tokens.cpp
     src/index/name_types.cpp
+    src/index/name_elixir.cpp
     src/index/name_uses.cpp
+    src/index/scanned_files.cpp
     src/index/name_verdict.cpp
+    src/index/name_imported.cpp
+    src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp
@@ -358,7 +387,9 @@ add_library(ulsp_index
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/program_starts.cpp
+    src/index/reopened.cpp
     src/index/same_name.cpp
+    src/index/scan_misses.cpp
     src/index/scan_progress.cpp
     src/index/scip_import.cpp
     src/index/site_meanings.cpp
@@ -370,11 +401,14 @@ add_library(ulsp_index
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
+    src/index/far_tests.cpp
     src/index/test_evidence.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
     src/index/trace_location.cpp
+    src/index/use_lines.cpp
+    src/index/whole_sets.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/index/workspace_integrate.cpp
@@ -404,6 +438,7 @@ add_library(ulsp_index
     src/lsp/rename_labels.cpp
     src/lsp/rename_macros.cpp
     src/lsp/rename_local.cpp
+    src/lsp/rename_refusals.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
@@ -417,18 +452,26 @@ add_library(ulsp_index
     src/mcp/tools/explore.cpp
     src/mcp/tools/explore_blast.cpp
     src/mcp/tools/explore_sites.cpp
+    src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
+    src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
+    src/mcp/tools/relations_walk.cpp
     src/mcp/tools/rename.cpp
+    src/mcp/tools/rename_accessors.cpp
+    src/mcp/tools/rename_family.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp
+    src/mcp/tools/symbol_edit.cpp
     src/mcp/tools/symbol.cpp
     src/mcp/tools/trace.cpp
     src/mcp/tools/write_plan.cpp
+    src/render/affected.cpp
     src/render/answers.cpp
+    src/render/edge_notes.cpp
     src/render/budget.cpp
     src/render/choices.cpp
     src/render/left_out.cpp
@@ -442,6 +485,7 @@ add_library(ulsp_index
     src/session/cache_writer.cpp
     src/session/change_log.cpp
     src/session/demand.cpp
+    src/session/demand_scan.cpp
     src/session/federation.cpp
     src/session/host_publish.cpp
     src/session/host_requests.cpp
@@ -479,6 +523,8 @@ add_library(ulsp_daemon
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp
+    src/daemon/pump.cpp
+    src/daemon/relay.cpp
     src/daemon/server.cpp
     src/daemon/service.cpp
     src/daemon/sessions.cpp

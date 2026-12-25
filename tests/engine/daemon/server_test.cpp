@@ -17,6 +17,10 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__linux__)
+#include "activation.hpp"
+#endif
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -40,7 +44,8 @@ constexpr auto limit = 30s;
 /// One client's end of a connection, past the handshake. Every wait is bounded.
 class Client {
 public:
-    Client(const fs::path& socket, ClientKind kind) {
+    Client(const fs::path& socket, ClientKind kind, const std::string& version = version_string(),
+           bool resumes = false) {
         auto stream = daemon::connect_local(socket);
         if (!stream) {
             ADD_FAILURE() << "nothing listens at " << socket;
@@ -48,13 +53,19 @@ public:
         }
         stream_ = std::move(*stream);
         daemon::limit_waits(stream_.get(), limit);
-        send(daemon::encode(daemon::Hello{std::string(version_string()), kind, socket}));
+        send(daemon::encode(daemon::Hello{version, kind, socket, resumes}));
         const auto reply = daemon::parse_reply(read_line());
         EXPECT_TRUE(reply && reply.value().ok) << "the daemon did not say hello";
     }
 
     void send(const std::string& bytes) const {
         EXPECT_TRUE(daemon::write_all(stream_.get(), bytes));
+    }
+
+    /// Whether the daemon goes on reading `bytes`.
+    bool takes(const std::string& bytes) const {
+        daemon::limit_waits(stream_.get(), 1s);
+        return daemon::write_all(stream_.get(), bytes);
     }
 
     /// "" when none came in time.
@@ -83,20 +94,36 @@ public:
     /// Whether the daemon closes the connection, after whatever it still sends.
     bool ends() const {
         const auto began = std::chrono::steady_clock::now();
-        std::array<char, 4096> rest{};
-        while (daemon::read_some(stream_.get(), rest) != 0) {
-        }
+        (void)rest();
         return std::chrono::steady_clock::now() - began < limit; // else the read gave up
     }
 
+    /// The exit code the daemon ends the session with; nullopt when it closes without one.
+    std::optional<int> exit_code() const {
+        daemon::SessionEnd end;
+        end.take(rest());
+        return end.exit_code();
+    }
+
 private:
+    /// All that comes until the daemon closes.
+    std::string rest() const {
+        std::string got;
+        std::array<char, 4096> more{};
+        while (const auto size = daemon::read_some(stream_.get(), more)) {
+            got.append(more.data(), size);
+        }
+        return got;
+    }
+
     daemon::OwnedHandle stream_;
 };
 
 class EngineDaemonServer : public testing::Test {
 protected:
     /// `patience`: DaemonConfig::drain_patience, longer than any test unless it says so.
-    explicit EngineDaemonServer(std::chrono::milliseconds patience = 1h) {
+    /// `activated`: a service manager started it, and holds its socket.
+    explicit EngineDaemonServer(std::chrono::milliseconds patience = 1h, bool activated = false) {
         test::make_chain_repo(repo(), "alpha", 3);
         daemon::DaemonConfig config;
         config.paths = daemon::daemon_paths(endpoint_.path().string(), 7, endpoint_.path());
@@ -115,6 +142,13 @@ protected:
             return std::make_unique<watch::NullWatcher>();
         };
         socket_ = config.paths.socket;
+#if defined(__linux__)
+        if (activated) {
+            config.inherited_socket = test::listen_at(socket_);
+        }
+#else
+        EXPECT_FALSE(activated);
+#endif
         auto instance = core::FileLock::try_lock(config.paths.instance_lock);
         served_ =
             std::async(std::launch::async, [this, config = std::move(config),
@@ -287,6 +321,28 @@ TEST_F(EngineDaemonServer, StoppedAgainItLeavesWithoutTheWorkThatDoesNotEnd) {
     EXPECT_EQ(served_.get(), 0);
 }
 
+// Each answer names the method again, so 64 MiB of questions are as much to answer: the
+// daemon stops reading, and the client's own write waits.
+TEST_F(EngineDaemonServer, AClientThatDoesNotReadIsNotReadOnAndHoldsUpNoOther) {
+    constexpr int questions = 1024;
+    const std::string method(std::size_t{64} << 10, 'm');
+    const std::string body = R"({"jsonrpc":"2.0","id":1,"method":")" + method + R"("})";
+    for (const ClientKind kind : {ClientKind::mcp, ClientKind::lsp}) {
+        const Client silent(socket_, kind);
+        const std::string message =
+            kind == ClientKind::mcp
+                ? body + "\n"
+                : "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+        int taken = 0;
+        while (taken < questions && silent.takes(message)) {
+            ++taken;
+        }
+        EXPECT_LT(taken, questions) << "all of it was read, and every answer kept";
+        EXPECT_GT(taken, questions / 8) << "it stopped long before the limit";
+        expect_others_are_served();
+    }
+}
+
 // Its answers fill the socket: they are never written, and closing it waited for that.
 TEST_F(EngineDaemonServer, StoppedAgainItClosesOnAClientThatDoesNotRead) {
     const Client asks(socket_, ClientKind::control);
@@ -309,7 +365,44 @@ TEST_F(EngineDaemonServer, StoppedAgainItClosesOnAClientThatDoesNotRead) {
     EXPECT_EQ(left_, 0) << "nothing hung";
 }
 
+// `ulsp daemon stop`: somebody wants it gone, and its sessions with it.
+TEST_F(EngineDaemonServer, StoppedItEndsItsSessions) {
+    const Client agent(socket_, ClientKind::mcp);
+    const Client editor(socket_, ClientKind::lsp);
+    stop();
+    EXPECT_EQ(agent.exit_code(), 0);
+    EXPECT_EQ(editor.exit_code(), 1) << "it never said `shutdown`";
+    ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
+    EXPECT_EQ(served_.get(), 0);
+}
+
+// After an update the shim is the old binary. A new session of that version is handed off.
+TEST_F(EngineDaemonServer, ASessionThatOutlivedItsDaemonIsTakenFromAnyVersion) {
+    const Client agent(socket_, ClientKind::mcp, "0.0.0-other", true);
+    agent.send(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":)"
+               R"({"protocolVersion":"2025-06-18","capabilities":{}}})"
+               "\n");
+    EXPECT_NE(agent.read_line().find("protocolVersion"), std::string::npos);
+    expect_others_are_served();
+}
+
 #if !defined(_WIN32)
+// What `systemctl restart` sends. An agent's shim takes a stream that closes without an exit
+// code to the next daemon.
+TEST_F(EngineDaemonServer, ASignalLeavesAgentsToTheNextDaemonAndEndsEditors) {
+    const Client agent(socket_, ClientKind::mcp);
+    const Client editor(socket_, ClientKind::lsp);
+    agent.send(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":)"
+               R"({"protocolVersion":"2025-06-18","capabilities":{}}})"
+               "\n");
+    EXPECT_NE(agent.read_line(), "");
+    ASSERT_EQ(std::raise(SIGTERM), 0);
+    EXPECT_EQ(agent.exit_code(), std::nullopt);
+    EXPECT_EQ(editor.exit_code(), 1);
+    ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
+    EXPECT_EQ(served_.get(), 0);
+}
+
 TEST_F(EngineDaemonServer, ASecondSignalIsHeardToo) {
     const Client editor = stuck_editor();
     ASSERT_EQ(std::raise(SIGTERM), 0);
@@ -352,5 +445,41 @@ TEST_F(EngineDaemonServerWithoutPatience, StoppedItLeavesWithoutTheWorkThatDoesN
     ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
     EXPECT_EQ(served_.get(), 0);
 }
+
+#if defined(__linux__)
+class EngineDaemonServerOfAManager : public EngineDaemonServer {
+protected:
+    EngineDaemonServerOfAManager() : EngineDaemonServer(1h, true) {
+        expect_others_are_served(); // the socket listened before it did
+    }
+
+    bool refuses_another_version() const {
+        const auto stream = daemon::connect_local(socket_);
+        if (!stream) {
+            return false;
+        }
+        daemon::limit_waits(stream->get(), limit);
+        EXPECT_TRUE(daemon::write_all(
+            stream->get(), daemon::encode(daemon::Hello{"0.0.1", ClientKind::mcp, repo()})));
+        const auto line = daemon::read_line(stream->get(), daemon::max_handshake_line);
+        return line && !daemon::parse_reply(*line).value().ok;
+    }
+};
+
+// The manager starts the same again as soon as this one is gone. Five times in ten seconds, and
+// systemd gives the service up, and its socket: nothing answers there any more.
+TEST_F(EngineDaemonServerOfAManager, JustStartedItMakesNoWayForAnotherVersion) {
+    clock_.advance(daemon::activated_rest - 1ms);
+    for (int time = 0; time < 3; ++time) {
+        EXPECT_TRUE(refuses_another_version());
+    }
+    expect_others_are_served();
+
+    clock_.advance(1ms); // by now an update may have put that version in its place
+    EXPECT_TRUE(refuses_another_version());
+    ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
+    EXPECT_EQ(served_.get(), 0);
+}
+#endif
 
 } // namespace

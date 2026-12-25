@@ -221,6 +221,10 @@ public:
     /// cache, as `catch_up` does.
     void pump_events(std::chrono::milliseconds max_wait);
 
+    /// One batch of Workspace::look_again, for when nothing else waits; false when no file is
+    /// due. Publishes which files a scan may leave closed once it is through.
+    bool look_again();
+
     /// A client opened / closed `path`: in-flight background work on it is superseded.
     void set_interactive(const std::string& path, bool interactive);
 
@@ -387,6 +391,7 @@ private:
     /// `ws_->left_out()` at that version of it.
     std::shared_ptr<const workspace::LeftOutReport> left_out_;
     std::uint64_t left_out_version_ = 0;
+    std::uint64_t proofs_ = 0; // Workspace::proofs() as published
     HeldFiles held_;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;

@@ -22,7 +22,7 @@ Flag diff_flag() {
 
 Flag depth_flag(std::string_view fallback) {
     return {.name = "--depth",
-            .help = "at most this many hops away",
+            .help = "dependents at most this many hops away; tests have no limit",
             .type = Value::count,
             .value = "<n>",
             .fallback = fallback,
@@ -109,16 +109,21 @@ std::vector<Command> question_commands() {
          .group = group,
          .summary = "the test files to run for a change, one per line (CI test selection)",
          .details =
-             "The list is safe to run as it is. A test that only may depend on the change is on "
-             "it; where\n"
-             "nothing bounds what the change can break (a lockfile, a route, `main`), it is every "
-             "test file,\n"
-             "and one line on stderr says why.",
+             "The list is safe to run as it is, those that proven edges tie to the change first. A "
+             "test that\n"
+             "only may depend on it is on it too; where nothing bounds what the change can break "
+             "(a lockfile,\n"
+             "a route, `main`), it is every test file, and one line on stderr says why. "
+             "`[affected] outside` in\n"
+             "ulsp.toml bounds a route and a `main`.",
          .operands = {{.name = "file", .help = "a changed file", .many = true}},
          .flags = in_workspace(
              {{.name = "--stdin",
                .help = "read changed files, one per line, relative to the repository's root"},
               diff_flag(),
+              {.name = "--sure",
+               .help = "only the tests that proven edges tie to the change, the nearest first; "
+                       "others may break"},
               {.name = "--depth",
                .help = "at most this many hops away (default: all of them)",
                .type = Value::count,
@@ -132,7 +137,8 @@ std::vector<Command> question_commands() {
                     "the last sync, a cut by --limit or --depth, a changed test that is not "
                     "indexed",
          .examples = {"git diff main... | ulsp affected --diff -",
-                      "git diff --name-only main... | ulsp affected --stdin"}},
+                      "git diff --name-only main... | ulsp affected --stdin",
+                      "git diff | ulsp affected --diff - --sure"}},
         {.verb = "path",
          .group = group,
          .summary = "how one symbol reaches another: the shortest dependency path",

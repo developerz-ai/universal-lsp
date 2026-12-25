@@ -36,19 +36,38 @@ return {
       { token = "async", modifiers = { "async" } },
       { token = "staticmethod", modifiers = { "static" } },
       { token = "abstractmethod", modifiers = { "abstract" } },
+      { token = "property", modifiers = { "getter" } },
+      { token = "cached_property", modifiers = { "getter" } },
     },
     wrappers = { "decorated_definition" },
+    -- pytest hands the fixtures of a conftest.py to every test below its directory.
+    provider_files = { "conftest.py" },
     name_visibility = "underscore_is_private",
   },
 
   receivers = {
     constructors = { "__init__", "__new__", "__post_init__" },
-    constructions = { "type_call" }, unseen_names = "module",
+    constructions = { "type_call" }, unseen_names = "module", callable_fields = true,
   },
 
   entrypoints = {
     files = { "__main__.py", "**/__main__.py", "manage.py", "main.py", "app.py", "wsgi.py", "asgi.py" },
     functions = { "main" },
+    -- The standard library's, which leave the function to the code that names it. Any other
+    -- may hand it to a framework: a command line's, a server's, a validator's.
+    private_decorators = {
+      "property", "staticmethod", "classmethod", "setter", "getter", "deleter",
+      "abstractmethod", "abstractproperty", "override", "final", "overload", "wraps",
+      "cache", "lru_cache", "cached_property", "total_ordering", "singledispatch",
+      "singledispatchmethod", "contextmanager", "asynccontextmanager", "dataclass",
+      "unique", "runtime_checkable", "no_type_check", "deprecated", "coroutine",
+    },
+    named = { files = { "**/examples/*.py" }, marks = { "__main__" } },
+  },
+
+  tests = {
+    files = { "test_*.py", "*_test.py", "tests.py", "*_tests.py" },
+    given = { { files = { "conftest.py" }, to = "below" } },
   },
 
   completion = {
@@ -127,6 +146,8 @@ return {
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },
       { node = "binary_operator", role = "annotation", form = "union", operators = { "|" } },
+      -- `a.total() + 1`: what is in it is read; what it gives, any class may say (`__add__`).
+      { node = "binary_operator", role = "operator" },
       { node = "assignment", role = "binding", name = "left", annotation = "type", value = "right", assign = true },
       { node = "named_expression", role = "binding", name = "name", value = "value", assign = true },
       { node = "typed_parameter", role = "parameter", annotation = "type" },

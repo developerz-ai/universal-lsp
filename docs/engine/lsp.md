@@ -23,7 +23,10 @@ Without a backend the server is lifecycle plus text sync (the fuzz target uses t
 `positionEncoding` (utf-8, then utf-32, else utf-16), captures `workspaceFolders`
 (or the deprecated `rootUri`) and answers the capabilities below, before the folders are
 open: opening one reads the disk, so a worker does it. `shutdown` then
-`exit` is exit code 0; `exit` without `shutdown` is 1, through the daemon too. `$/cancelRequest` fires the
+`exit` is exit code 0; `exit` without `shutdown` is 1, through the daemon too. When the shared daemon
+goes, so does the server, with 4, or 1 when the daemon was told to stop: the editor starts another and
+sends its documents, whose unsaved text no other daemon has
+([daemon.md](daemon.md#a-session-outlives-its-daemon)). `$/cancelRequest` fires the
 request's stop token: a running handler stops at its next check and answers
 `RequestCancelled` (-32800); a queued one never starts.
 
@@ -77,6 +80,25 @@ document's version (`null`: the file on disk), else `changes`. When a document c
 while the answer was worked out, so that its edits are not of one text, it answers
 `ContentModified` (-32801) and nothing is to be changed.
 
+### While the index is not complete
+
+A result has no place for "so far": an empty list says that nothing is there, and a list of
+references that these are all. So while files wait to be indexed, a method answers by what its
+result claims. The same table says which that is (`Claims`), for each method, and
+`engine_lsp_unfinished_test` asks every row.
+
+| The result                                                       | Methods                                                                                                                                                       | Meanwhile                                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
+| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
+| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                   | `RequestFailed` (-32803), found or not                                                                         |
+
+The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
+not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
+references and its rename are answered at any time, but for a parameter, which a call may name. So is
+a position with no name at it: nothing is the whole answer there. A few
+changed files (up to 256) are no backlog: they are indexed for the answer.
+
 ## Workspace folders
 
 A change of the folders — those `initialize` names, then each
@@ -84,10 +106,16 @@ A change of the folders — those `initialize` names, then each
 Every message handled on a worker that the client sent after it waits until it is done, in
 the session and on no worker (`rpc::Dispatcher::run_ahead`); `shutdown` and `exit` wait for
 nothing. A malformed folder URI is refused at once, with the whole change; a folder that
-does not open (no such directory, an `ulsp.toml` that is wrong or cannot be read) is that
-folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
+does not open (no such directory, a home directory that is [no project](cli.md#which-repository),
+an `ulsp.toml` that is wrong or cannot be read) is that folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
 not load (an `ulsp.lock` that is wrong). Each request tries again, one load at a time, and
 the first one after the fix starts what the first load would have been.
+
+Such a problem is also shown to the user, who reads no `ulsp/status`: `window/showMessage`, an error
+when the folder answers nothing and a warning when it goes on as before (a settings file broken while
+it was in use, whose earlier settings hold). It comes with the first request after it and once: again
+only for another problem, or for one that had gone. Editing `ulsp.toml` from one mistake to the next
+shows each of them.
 
 Every folder is a workspace leased from the process's registry until it is removed and no
 request uses it any more
@@ -96,7 +124,8 @@ the same `session::WorkspaceHost` an agent's MCP session on that root uses, so a
 editor and an agent share one index per process. Adding a folder starts its load,
 from the engine cache or, when nobody ran `ulsp init`, indexed in the background. A
 request never waits for that first load: until it is complete, a method answers from the
-open documents and what is integrated so far, and `ulsp/status` says `loading`. A
+open documents and what is integrated so far, or says that it
+[cannot know yet](#while-the-index-is-not-complete), and `ulsp/status` says `loading`. A
 workspace unloaded later (unused for an hour, or over the memory budget) reads `evicted`
 there, and the next request waits for its reload
 ([daemon.md](daemon.md#idle-offload)).
@@ -166,24 +195,29 @@ Rename never guesses: a target reached only through a candidate edge, a target
 with several equally proven definitions, a reference the resolver did not prove,
 a site whose text is no longer the old name, or a use of the name no edge explains
 ([mcp.md](mcp.md#what-a-zero-says), open buffers read instead of the disk) makes it
-refuse with the sites listed and nothing changed. The MCP `rename` tool shares both
+refuse with the sites listed and nothing changed; so does a use by an accessor of another language
+(Java's `getSize()` of Kotlin's `size`). The MCP `rename` tool shares both
 (`engine/index/reference_sites`, `engine/index/name_uses`) and adds `allow_heuristic` and
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one
 symbol: those in one scope are renamed together, one that another file may add refuses
-([mcp.md](mcp.md#writes-that-cannot-be-proven)).
+([mcp.md](mcp.md#writes-that-cannot-be-proven)). A method is renamed with what it overrides and
+what overrides it. Here the two differ in one thing: a base that is not indexed stops an editor's
+rename only where the method says that it overrides one (`override`, `@Override`, a Rust `impl` of a
+trait). A base that only may declare it stops the MCP tool alone, which can be told to go on: in an
+editor no method of a class with a framework's base could be renamed.
 
 ### Extensions
 
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch` |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                |
-| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace |
+| Method         | Params                                                                                                                   | Result                                                                                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                                                    | `{settled, folders:[{uri, finished, changed?, epoch?, waitingFor?, pending?, problem?}]}`; a folder that did not finish says what it waited for and, once the disk was read, how many changed files are not in `epoch`              |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `allowHeuristic?` (false), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, testsKnown, possibleTests:[{path, lines, why}], testFilesUnread, testWalkCut, testNamesNotChecked, notIndexed, total, truncated, deeper, uncertain}` |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                                              | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                                             |
+| `ulsp/status`  | `{}`                                                                                                                     | `{positionEncoding, folders:[{uri, root, state, problem?, epoch?, files?, symbols?, pending?}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace              |
 
 A field marked `?` in a result is left out when there is nothing to say: a folder that has no
 index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folders together.
@@ -192,8 +226,9 @@ index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folde
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
 [`--json`](cli-json.md#impact) does.
 
-`ulsp/impact` lines are 0-based and encoding-free (no columns). A request that
-needs an index while none is ready answers `ContentModified` with the fix.
+`ulsp/impact` lines are 0-based and encoding-free (no columns). `ulsp/explore` while no index is
+ready answers `ContentModified` with the fix; `ulsp/impact` needs a
+[complete one](#while-the-index-is-not-complete).
 
 ## Capabilities per language tier
 

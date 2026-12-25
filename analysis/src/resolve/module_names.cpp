@@ -20,14 +20,27 @@ bool Lookup::sees_by_import() const {
            self_.unseen_names == extract::UnseenNames::es_module;
 }
 
-bool Lookup::unimported(const Outcome& o) const {
-    const auto target = o.targets.front();
+bool Lookup::unimported(SymRef target) const {
     if (target.file == file_ || target.def == extract::kNone) {
         return sees_by_import() && target.file != file_;
     }
     if (self_.language == "go" &&
         paths::dirname(ws_.files.path(target.file)) == paths::dirname(ws_.files.path(file_))) {
         return false; // one package: its files see each other
+    }
+    if (self_.unseen_names == extract::UnseenNames::package) {
+        // `Kit.go()`, `Kit.Part.go()`, and `Kit` is one of a package this file does not name.
+        const auto& there = rec(target.file);
+        auto top = target.def;
+        while (there.surface().defs.parent[top] != extract::kNone) {
+            top = there.surface().defs.parent[top];
+        }
+        return there.package != self_.package &&
+               self_.imports_by_name.find(there.def_name[top]).empty() &&
+               std::ranges::none_of(self_.wildcard_imports, [&](std::uint32_t row) {
+                   const auto& files = self_.imports[row].targets;
+                   return std::ranges::find(files, target.file) != files.end();
+               });
     }
     if (self_.language != "lua" && self_.language != "luau") {
         return sees_by_import();
@@ -43,6 +56,15 @@ bool Lookup::unimported(const Outcome& o) const {
 }
 
 bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
+    if (type.starts_with(extract::kModuleType)) {
+        const auto& specs = facts_.imports.spec;
+        for (std::size_t row = 0; row < specs.size(); ++row) {
+            if (facts_.str(specs[row]) == type.substr(extract::kModuleType.size())) {
+                return self_.imports[row].external;
+            }
+        }
+        return false;
+    }
     const auto [outer, held] = extract::wrapped(type);
     if (!held.empty() && self_.type_rules != nullptr) {
         // `Annotated[Repo, Depends()]`: its members are what it holds.
@@ -50,6 +72,9 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
         if (rule != nullptr && rule->through) {
             return false;
         }
+    }
+    if (std::ranges::find(self_.globals, outer) != self_.globals.end()) {
+        return !by_name(outer, extract::RefContext::read, enclosing).found(); // `declare global`
     }
     const auto first = ws_.strings.find(outer.substr(0, outer.find('.')));
     if (!sees_by_import() || !first || !self_.by_name.find(*first).empty()) {

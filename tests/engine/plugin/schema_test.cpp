@@ -51,8 +51,9 @@ TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
 TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
     EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
               expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
-                     "description, languages, grammar, queries, extraction, imports, receivers, "
-                     "entrypoints, completion, types (docs/plugins/schema.md))"));
+                     "description, languages, grammar, queries, extraction, imports, autoload, "
+                     "associations, receivers, reopened, entrypoints, tests, completion, "
+                     "types (docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {

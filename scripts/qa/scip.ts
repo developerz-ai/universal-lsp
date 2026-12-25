@@ -10,6 +10,8 @@
  *   certain edges the graph edges ulsp calls certain that SCIP confirms, raw and
  *                 adjusted (scip-edges.ts has the rules): the >= 0.95 target. C++ is
  *                 held to >= 0.99 of those SCIP has an opinion on
+ *   uses          SCIP's references, by whether a certain edge covers them (scip-uses.ts);
+ *                 printed, not gated
  *   references    ulsp's `textDocument/definition` at each reference's start lands
  *                 on a SCIP definition site of that symbol, or of another one the index
  *                 has at that place (path, line, column)
@@ -63,6 +65,7 @@ import {
   score,
 } from './scip-score.ts';
 import { parseGraph, ScipText } from './scip-text.ts';
+import { scoreUses, type UseScore, useRows } from './scip-uses.ts';
 
 /**
  * The index held against the pinned sources: `omitted` were never indexed, `extra`
@@ -183,6 +186,7 @@ export interface ScipReport {
   askMs: number;
   scores: Scores;
   edges: EdgeScores;
+  uses: UseScore[];
   wrongEdges: Unconfirmed[];
   noAnswerEdges: WrongEdge[];
   gate: string[];
@@ -225,6 +229,7 @@ export async function scipMain(argv: string[]): Promise<number> {
   const scores = score(truth, answers, scip);
   const graph = await exportGraph(tree.root, scratch);
   const edges = scoreEdges(graph, scip);
+  const uses = scoreUses(graph, scip);
 
   const baselines = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<
     string,
@@ -242,6 +247,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     askMs,
     scores,
     edges: edges.scores,
+    uses,
     wrongEdges: edges.wrong,
     noAnswerEdges: edges.noAnswer,
     gate: gate(scores, edges.scores, coverage, base ?? null),
@@ -271,7 +277,9 @@ export async function scipMain(argv: string[]): Promise<number> {
         ['kind', 'defs', 'def recall', 'refs', 'ref recall', 'ref precision'],
         kindRows(scores),
       ) +
-      `\n${edgeLines(edges.scores, edges.noAnswer)}`,
+      `\n${edgeLines(edges.scores, edges.noAnswer)}` +
+      '\n\nUses that SCIP has, by the edge that covers them (not gated):\n\n' +
+      markdownTable(['uses of a', 'uses', 'certain', 'candidate', 'no edge'], useRows(uses)),
   );
   if (p.switches.has('--explain')) console.log(explain(truth, answers, graph, edges));
   console.log(

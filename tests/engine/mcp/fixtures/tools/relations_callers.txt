@@ -5,10 +5,10 @@ index: epoch 1 · pending 0 files
 subject: function open_store (pkg/store.py:6) #698d88
 
 pkg/service.py
-  1 calls  function serve (pkg/service.py:4) #8491ac
+  1 calls  function serve (pkg/service.py:4) #8491ac  at line 5
 
 tests/test_service.py
-  2 calls  function test_serve (tests/test_service.py:4) #3059fb
+  2 calls  function test_serve (tests/test_service.py:4) #3059fb  at line 5
 
 unexplained: not looked for past one hop: depth 1 lists the uses of the name no edge explains
 

@@ -10,9 +10,14 @@
 //   Python, Ruby, PHP, Dart, GDScript,         a class has one method of a name
 //   JavaScript, TypeScript
 //   Java, C#, Kotlin, Swift, C++               the parameters, as each file names the types
+//                                              TypeScript: an object literal's, the type it is
+//                                              written for (Defs::receiver, member_paths.cpp)
 //   Rust                                       the trait the `impl` is of (Defs::receiver)
 //   Go                                         a type has every method of the interface, with
 //                                              its parameters and results (go_interfaces.cpp)
+//   Elixir                                     a `@callback` of a behaviour the module names, or
+//                                              a function of the protocol a `defimpl` is of,
+//                                              with as many arguments (elixir_callbacks.cpp)
 //   any other                                  the word `override`, and one method it can mean
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_OVERRIDES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_OVERRIDES_HPP
@@ -48,6 +53,7 @@ struct OverrideRule {
     /// asks for.
     bool marked = false;
     bool protocols = false;
+    bool objects = false; // a method of an object literal overrides that of its type
 };
 
 class Overrides {
@@ -83,7 +89,11 @@ private:
         std::vector<Match> found;
         bool closed = true; // every base is known
         bool guess = false; // of a part of a class that may be another class
+        bool of = false;    // `own` are the accessors of a property called `name`
     };
+
+    /// Methods of one name in one class whose bases are asked together: a bit each.
+    static constexpr std::size_t kMostOverloads = 64;
 
     const FileRecord& rec(FileId file) const { return ws_.records[file]; }
 
@@ -101,6 +111,7 @@ private:
     Tri virtually(SymRef method);
     void ruby(SymRef cls, std::uint32_t def);
     void rust(std::uint32_t def);
+    void object(std::uint32_t def);
     void edge(std::uint32_t own, SymRef overridden, bool sure);
 
     // override_rules.cpp
@@ -110,6 +121,19 @@ private:
     Tri same_parameters(SymRef own, SymRef base);
     Tri same_type(SymRef own, std::string_view a, SymRef base, std::string_view b);
     Tri same_name(SymRef own, SymRef base, std::string_view type);
+
+    // overrides_across.cpp
+    Tri same_across(SymRef own, SymRef base);
+    Tri same_type_across(SymRef own, std::string_view a, SymRef base, std::string_view b);
+    /// Methods `own` of `cls`, called `name`, over the properties they are the accessors of.
+    void of_properties(SymRef cls, Sid name, const std::vector<std::uint32_t>& own);
+    bool accesses(SymRef property) const;
+    // elixir_callbacks.cpp
+    void elixir(std::uint32_t def);
+    /// The function `own` has the arguments of `asked`, which a behaviour or protocol asks for.
+    Tri takes_as_many(std::uint32_t own, SymRef asked) const;
+    /// The modules that `module` says `use` of, whose macro may say `@behaviour` in it.
+    const std::vector<SymRef>& used(std::uint32_t module);
 
     // go_interfaces.cpp
     struct GoType {
@@ -134,6 +158,7 @@ private:
     OverrideRule rule_;
     std::map<Key, Bases> bases_;
     std::map<Key, Tri> virtual_;
+    std::map<std::uint32_t, std::vector<SymRef>> used_;                    // by module
     std::map<std::tuple<std::string, FileId, std::uint32_t>, Tri> go_has_; // type, interface
 };
 

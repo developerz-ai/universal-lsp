@@ -8,6 +8,7 @@
 #include "lookup.hpp"
 #include "overrides.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -35,7 +36,13 @@ std::uint16_t candidate_count(std::uint32_t count) {
 
 /// What a reference of kind `edge` to `to` is. Where a type is no value, a read of one
 /// (`Item` in `Item.Limit`) references it; a class may be one (Python), and a SQL table.
-EdgeKind edge_to(const Workspace& ws, std::string_view language, EdgeKind edge, SymRef to) {
+EdgeKind edge_to(const Workspace& ws, const FileRecord& from, std::string_view name, EdgeKind edge,
+                 SymRef to) {
+    const std::string_view language = from.language;
+    if (const auto other = through_accessor(from, ws.records[to.file], to.def, name, edge);
+        other != edge) {
+        return other;
+    }
     const bool rust = language == "rust";
     const bool read_of_a_type =
         edge == EdgeKind::reads &&
@@ -93,20 +100,21 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     }
     FlatSet<Sid> consulted;
     ws.bases_proven.clear(); // each file consults what they took itself
-    ws.asking = file;
+    ws.asking = ws.speaker = file;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
-    const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o) {
+    const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
+                          std::string_view name = {}) {
         switch (o.kind) {
         case Outcome::Kind::resolved:
             edges.push_back({from, o.targets.front(),
-                             edge_to(ws, rec.language, edge, o.targets.front()), o.provenance, 0});
+                             edge_to(ws, rec, name, edge, o.targets.front()), o.provenance, 0});
             break;
         case Outcome::Kind::candidates: {
             const auto count = candidate_count(o.count);
             for (const auto t : o.targets) {
-                edges.push_back({from, t, graph::candidate_of(edge_to(ws, rec.language, edge, t)),
-                                 o.provenance, count});
+                edges.push_back({from, t, graph::candidate_of(edge_to(ws, rec, name, edge, t)),
+                                 o.closed ? Provenance::resolved : o.provenance, count});
             }
             break;
         }
@@ -151,7 +159,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
-            take(facts.refs.enclosing[r], *kind, lookup.resolve(r));
+            take(facts.refs.enclosing[r], *kind, lookup.resolve(r), facts.str(facts.refs.name[r]));
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
@@ -159,6 +167,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
         }
         synthesize_tests(ws, file, lookup, edges);
+        synthesize_provided(facts, lookup, edges);
         synthesize_routes(file, facts, lookup, edges);
         Overrides(ws, file, lookup, edges).add();
     } catch (const core::Cancelled&) { // parse::TimeLimit, in a lookup or between two

@@ -1,6 +1,7 @@
 // Rust names: the items of an `impl` or a trait belong to the type and are
 // reached through a path, a `use` is its block's own, and a module sees nothing
 // of the one around it unless a `use` says so.
+#include "closed_sets.hpp"
 #include "lookup.hpp"
 #include "records.hpp"
 
@@ -253,6 +254,9 @@ Outcome Lookup::rust_outcome(RustFound found) {
         o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
     } else if (found.doubt || !rust_handed_on(o)) {
         o.demote();
+    } else {
+        o.closed = o.kind == Outcome::Kind::candidates &&
+                   ClosedSets::one_name(*this, o.targets); // `#[cfg]` twins
     }
     return o;
 }

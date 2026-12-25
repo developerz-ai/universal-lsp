@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,7 +32,9 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// Rows a user-typed spec names, best first:
 ///   `#a1b2c3`              a handle (prefix match)
 ///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
-///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators
+///   `A.b` `A::b` `A#b`     a qualified name anywhere, as stored or with other separators;
+///                          in Ruby `A#b` is an instance's method and the others the class's
+///                          own, where it has both
 ///   `N\A::b` `A:b`         (PHP, Lua); else what ends in it (`app.A.b`); else `b` in the
 ///                          module or package `A` (`store.New`, `app.Repo`)
 ///   `path/to/file.ts:A.b`  any of these in one file, or in the files whose path ends so
@@ -40,17 +43,42 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 /// nothing matches: a lookup never guesses (use `search` for that).
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
 
+/// Whether `spec` is written as what the method `row` is not, in a language whose notation tells
+/// the two apart: Ruby's `Publish.call` is the class's own method, `Publish#call` an instance's.
+/// resolve_symbol then found none that it says, and `row` is the other one: an answer says so,
+/// and a write asks.
+bool other_side(const IndexSnapshot& snap, std::string_view spec, Row row);
+
+/// Method `row` as that notation has it: `Publish#call`.
+std::string method_notation(const IndexSnapshot& snap, Row row);
+
 /// The rows of `resolve_symbol` as the symbols they are, best ranked first, each with
 /// its rows best first. One symbol: the overloads of a name in one file (whatever that
 /// file declares under one qualified name), a C/C++ declaration and its definition, a
-/// type and its constructors. More than one: the spec is ambiguous. A question about one
-/// symbol then names them all and answers for none; a walk may start from every one.
+/// type and its constructors, a container that several files of a package open (a Ruby class,
+/// a C++ namespace: plugin.lua `reopened`). More than one: the spec is ambiguous. A question
+/// about one symbol then names them all and answers for none; a walk may start from every one.
+/// Of a container these are the places the spec names: one for a handle or a path.
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
+
+/// `symbol`, one of named_symbols, and behind it every other place of its container: what uses
+/// a class uses it wherever it is opened, so a question about that is about them all, whichever
+/// place was named. Any other symbol as it is.
+std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol);
+
+/// The places among the rows of `symbol` that open its container, in their order; empty where
+/// that is one, or it is none. An answer is about them all, and lists them.
+std::vector<Row> places_of(const IndexSnapshot& snap, const std::vector<Row>& symbol);
+
+/// Their dense nodes.
+std::vector<std::uint32_t> nodes_of(const IndexSnapshot& snap, std::span<const Row> rows);
 
 /// What a question about one symbol is about.
 struct Meant {
-    /// Its rows, best first; empty when the spec names none, or several that may be meant.
+    /// Its rows, best first; empty when the spec names none, or several that may be meant. All
+    /// of it (whole_symbol): the first `named` are those the spec names, and to be shown.
     std::vector<Row> rows;
+    std::size_t named = 0;
     /// The other symbols of the spec, each as its rows. Beside `rows`, the ones passed over:
     /// every one is in a test, or is a heading or a key of a data file. Without, all there are
     /// to choose from, the program's own first.
@@ -64,6 +92,13 @@ struct Meant {
 ///   - for a call that writes, which asks (named_symbols).
 Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec);
 
+/// For a `spec` that names nothing: what it was probably meant to name, at most `limit`, best
+/// first. The symbols whose name is a slip or two away (`Flsk`, `dispatch_reqest`,
+/// `Stroe.open`), one row for each qualified name; when there are none, what a search for the
+/// words finds. Empty: nothing here is like it.
+std::vector<Row> nearest_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                 std::size_t limit);
+
 /// resolve_symbol for a bare `name`, over a symbol table alone (a scan, no
 /// name index): what `ulsp hook` answers from the cache without decoding facts.
 std::vector<Row> rows_named(const analysis::index::SymbolTable& table, std::string_view name);
@@ -75,6 +110,9 @@ struct SearchHit {
 
 std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query, std::size_t limit);
 
+/// Which files `index.rank_lower` names, as every search of `snap` takes it.
+analysis::search::RankedLower ranked_lower(const IndexSnapshot& snap);
+
 /// Everything that matches among the rows `only` takes, best first: what a list is cut
 /// from, and what its total counts.
 std::vector<SearchHit> every_match(
@@ -85,6 +123,8 @@ std::vector<SearchHit> every_match(
 struct Related {
     std::uint32_t node = 0; // dense, the other end
     QueryEdge edge;
+    /// Where the one uses the other, in the user's file (use_lines.hpp); empty where not asked.
+    std::vector<std::uint32_t> lines{};
 };
 
 struct Relations {
@@ -96,10 +136,21 @@ struct Relations {
     std::size_t uncertain_outgoing = 0;
 };
 
-/// Every non-`contains` edge of `node`, both directions, sorted by kind then
-/// the other end's path and line. Edges that are not `certain` are counted,
+/// Whether `user`, in no test file, would be using what a test file defines. A guess that says so
+/// is the last to list: a name is all it rests on, and code seldom depends on its tests.
+bool app_uses_test(const IndexSnapshot& snap, std::uint32_t user, std::uint32_t used);
+
+/// Every non-`contains` edge of `node`, both directions, sorted by kind, then what is likely
+/// (app_uses_test), then the other end's path and line. Edges that are not `certain` are counted,
 /// not listed, unless `allow_heuristic` (ADR 0010).
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
+
+/// The same of a container and all its places together (places_of): `nodes`, not empty, the
+/// first of them the subject. No edge is listed for each place, nor one between two of them.
+/// `group`: the definitions that the question names together, `nodes` among them; a use that can
+/// mean each of them and nothing else is certain (whole_sets.hpp).
+Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    bool allow_heuristic, std::span<const std::uint32_t> group = {});
 
 struct ImpactItem {
     std::uint32_t node = 0;
@@ -109,6 +160,9 @@ struct ImpactItem {
     /// No route of `certain` edges reaches it within the depth (only with
     /// allow_heuristic: otherwise such a node is not an item).
     bool heuristic = false;
+    /// How many definitions the reference that proves it can mean, every one of them changed
+    /// or a dependent itself (whole_sets.hpp); 0 where the reference means one.
+    std::uint16_t whole_set = 0;
 };
 
 struct Impact {
@@ -119,7 +173,8 @@ struct Impact {
     /// Impacted files that are tests, sorted: by their path, or with a test in them that is an
     /// item (Rust's `mod tests`). None is no proof that there is none (test_evidence.hpp).
     std::vector<std::string> tests;
-    /// Of those, the ones that proven edges alone reach: all, but for allow_heuristic.
+    /// Of those, the ones that proven edges alone reach: all, but for allow_heuristic. The nearest
+    /// first, then by path: who lists a few lists the ones to run first.
     std::vector<std::string> proven_tests;
     /// The dependents that only an uncertain edge reaches: with allow_heuristic the items marked
     /// so, else those that `uncertain` counts, which were not followed.
@@ -164,7 +219,7 @@ struct Risk {
     std::string_view level; // low | medium | high
     std::size_t fan_in = 0; // direct dependents
     bool exported = false;
-    std::size_t tests = 0; // Impact::tests: 0 is "none found"
+    std::size_t tests = 0; // tests_told(): 0 is "none found"
     std::string known;     // TestEvidence::describe()
 
     /// `medium (fan-in 3, public API yes, tests 1 proven)`.
@@ -196,8 +251,9 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            std::vector<std::string>& unknown);
 
 /// A resolved edge, or one proven by the name being unique in the workspace.
-/// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
-/// typed by a lexical hint (heuristic), a convention bridge (synthesized).
+/// Not certain: a candidate (`*_candidate`), a receiver typed by a lexical hint (heuristic), a
+/// convention bridge (synthesized). An edge of a certain kind with `candidates` is one that a
+/// whole set of them proves (whole_sets.hpp).
 /// The one rule impact, relations and path walk by default; the others only
 /// with `allow_heuristic` (ADR 0010).
 bool certain(const QueryEdge& edge) noexcept;

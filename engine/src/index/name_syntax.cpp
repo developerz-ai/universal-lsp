@@ -370,7 +370,8 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
                                            // object's
                                            // own
         }
-        if (one_word(token)) {
+        // HEEx's `{@till.run}` is Elixir, which is not read in a `~H`.
+        if (one_word(token) && type != "expression_value") {
             return {Kind::other_name, {}, false};
         }
     }

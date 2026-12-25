@@ -4,20 +4,23 @@
 // the files pending since the last sync), asks engine/index/queries and
 // prints through engine/render.
 #include "cli/changed_input.hpp"
+#include "cli/command_line.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
-#include "engine/core/shell_word.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "engine/index/use_lines.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/answers.hpp"
 #include "engine/render/choices.hpp"
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <set>
 #include <span>
 
@@ -103,6 +106,9 @@ std::string names_several(const IndexSnapshot& snap, const std::string& spec,
         const auto v = indexer::view(snap, snap.row_node(symbols[i].front()));
         out += (i == 0 ? "" : ", ") + v.kind + " " + v.name + " (" + v.path + ":" +
                std::to_string(v.line) + ") " + indexer::symbol_handle(snap, symbols[i].front());
+        if (const auto places = indexer::places_of(snap, symbols[i]); !places.empty()) {
+            out += " and " + core::counted(places.size() - 1, "more place", "more places");
+        }
     }
     if (symbols.size() > max_listed_symbols) {
         out += ", +" + std::to_string(symbols.size() - max_listed_symbols) + " more";
@@ -110,35 +116,63 @@ std::string names_several(const IndexSnapshot& snap, const std::string& spec,
     return out;
 }
 
-/// This command line with `operand` for operand `at`.
-std::string asked_again(const Parsed& parsed, std::size_t at, const std::string& operand) {
-    std::string out = "ulsp " + parsed.command->name();
-    for (const auto& [flag, values] : parsed.flags) {
-        if (values.empty()) {
-            out += " " + flag;
-        }
-        for (const auto& value : values) {
-            out += " " + flag + "=" + core::shell_word(value);
+/// What a name that names nothing may have been meant to be: a line each for a person, the
+/// same as `data.nearest`, and a command line for each of the first ones.
+struct Nearest {
+    VerbFailure::Details details;
+    std::vector<std::string> next;
+    std::string first; // its name; "" when nothing here is like it
+};
+
+/// `again(handle)`: the command line about that one.
+Nearest nearest(const IndexSnapshot& snap, const std::string& spec,
+                const std::function<std::string(const std::string&)>& again) {
+    constexpr std::size_t offered = 3;
+    const auto rows = indexer::nearest_symbols(snap, spec, max_listed_symbols);
+    Nearest out;
+    Symbols symbols;
+    std::vector<std::pair<indexer::NodeView, std::string>> all; // the snapshot is gone by then
+    for (const auto row : rows) {
+        symbols.push_back({row});
+        const auto handle = indexer::symbol_handle(snap, row);
+        all.emplace_back(indexer::view(snap, snap.row_node(row)), handle);
+        if (out.next.size() < offered) {
+            out.next.push_back(again(handle));
         }
     }
-    out += " --";
-    for (std::size_t i = 0; i < parsed.positional.size(); ++i) {
-        out += " " + core::shell_word(i == at ? operand : parsed.positional[i]);
+    if (!all.empty()) {
+        out.first = all.front().first.name;
+        out.details.text =
+            "Nearest names:\n" + render::candidates(snap, symbols, max_listed_symbols);
     }
+    out.details.fill = [all = std::move(all)](rpc::MutDoc& doc, rpc::MutVal data) {
+        const auto list = doc.array();
+        for (const auto& [view, handle] : all) {
+            doc.push(list, render::node_json(doc, view, handle));
+        }
+        doc.set(data, "nearest", list);
+    };
     return out;
 }
 
 /// A failure prints no notes under it, so it says itself where it did not look.
-VerbFailure no_symbol(const Session& s, const std::string& spec) {
-    const std::string search = "ulsp search -- " + core::shell_word(spec);
+VerbFailure no_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
+    const std::string& spec = s.args().positional[at];
     std::string problem = "no symbol matches \"" + spec + "\"";
     for (const std::string& note : s.unseen()) {
         problem += "; " + note;
     }
-    return {Exit::verdict_false,
-            std::move(problem),
-            "run `" + search + "` and pass a handle (#xxxxxx)",
-            {search}};
+    auto near = nearest(
+        snap, spec, [&](const std::string& handle) { return asked_again(s.args(), at, handle); });
+    if (near.first.empty()) {
+        near.next = {as_command({"map", {}}, s.args())};
+    }
+    const std::string fix = near.first.empty()
+                                ? "nothing here is spelled like it: `" + near.next.front() +
+                                      "` shows the names that matter most"
+                                : "did you mean `" + near.first + "`? " + near.next.front();
+    return {Exit::verdict_false, std::move(problem), fix, std::move(near.next),
+            std::move(near.details)};
 }
 
 /// What the second call needs is in the first one's answer: the handles, how much each is
@@ -149,33 +183,32 @@ VerbFailure several_symbols(const Session& s, const IndexSnapshot& snap, std::si
     for (std::size_t i = 0; i < std::min(symbols.size(), max_listed_symbols); ++i) {
         next.push_back(asked_again(s.args(), at, indexer::symbol_handle(snap, symbols[i].front())));
     }
-    std::vector<std::pair<indexer::NodeView, std::string>> all; // the snapshot is gone by then
-    for (const auto& symbol : symbols) {
-        all.emplace_back(indexer::view(snap, snap.row_node(symbol.front())),
-                         indexer::symbol_handle(snap, symbol.front()));
-    }
     return {Exit::usage,
             "\"" + s.args().positional[at] + "\" names " + std::to_string(symbols.size()) +
                 " symbols, and this is about one",
             "ask again with its handle: " + next.front(),
             std::move(next),
             {render::candidates(snap, symbols, max_listed_symbols),
-             [all = std::move(all)](rpc::MutDoc& doc, rpc::MutVal data) {
-                 const auto list = doc.array();
-                 for (const auto& [view, handle] : all) {
-                     doc.push(list, render::node_json(doc, view, handle));
-                 }
-                 doc.set(data, "candidates", list);
+             // The snapshot is gone by then.
+             [all = render::choices(snap, symbols)](rpc::MutDoc& doc, rpc::MutVal data) {
+                 doc.set(data, "candidates", render::choices_json(doc, all));
              }}};
 }
 
 } // namespace
 
+void set_read_as(Session& s, const IndexSnapshot& snap, std::string_view spec,
+                 const std::vector<indexer::Row>& rows, std::string_view field) {
+    if (!rows.empty() && indexer::other_side(snap, spec, rows.front())) {
+        s.doc().set(s.data(), field, s.doc().string(indexer::method_notation(snap, rows.front())));
+    }
+}
+
 indexer::Meant one_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
     const auto& spec = s.args().positional[at];
     auto meant = indexer::meant_symbol(snap, spec);
     if (meant.rows.empty()) {
-        throw meant.others.empty() ? no_symbol(s, spec)
+        throw meant.others.empty() ? no_symbol(s, snap, at)
                                    : several_symbols(s, snap, at, meant.others);
     }
     return meant;
@@ -186,54 +219,89 @@ Answer verb_search(Session& s) {
     const std::string query = join(s.args().positional);
     // Not the best --limit alone: an answer the limit cuts says out of how many.
     const auto hits = indexer::every_match(*q.snap, query);
-    return from(render::search(*q.snap, query, hits, s.args().number("--limit"), q.out));
+    Answer a = from(render::search(*q.snap, query, hits, s.args().number("--limit"), q.out));
+    if (hits.empty()) {
+        auto near = nearest(*q.snap, query, [&](const std::string& handle) {
+            return as_command({"symbol", {{"handle", render::quote(handle)}}}, s.args());
+        });
+        a.text += near.details.text;
+        near.details.fill(s.doc(), s.data());
+        a.next = std::move(near.next);
+    }
+    return a;
 }
 
 Answer verb_symbol(Session& s) {
     auto q = open(s);
     const std::string spec = s.args().positional.front();
-    const auto [rows, others] = indexer::meant_symbol(*q.snap, spec);
+    const auto [rows, named, others] = indexer::meant_symbol(*q.snap, spec);
     if (rows.empty() && !others.empty()) {
         throw several_symbols(s, *q.snap, 0, others);
     }
-    const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, rows);
+    const std::vector shown(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(named));
+    const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, shown);
     const std::size_t limit = s.args().number("--limit");
-    auto r = render::symbols(*q.snap, s.root(), spec, rows, limit, q.out, &history);
-    std::vector<std::uint32_t> listed;
-    for (std::size_t i = 0; i < std::min(limit, rows.size()); ++i) {
-        listed.push_back(q.snap->row_node(rows[i]));
-    }
+    // Once for a container, whatever files open it; for each overload.
+    const auto places = indexer::places_of(*q.snap, rows);
+    auto r = render::symbols(*q.snap, s.root(), spec, shown, limit, q.out, &history, places);
+    const auto listed = indexer::nodes_of(
+        *q.snap, places.empty() ? std::span(shown).first(std::min(limit, shown.size())) : places);
+    const auto scan = name_scan(s);
     render::add_unexplained(
-        r, *q.snap, indexer::open_uses(*q.snap, listed, true, name_scan(s), indexer::beside_parses),
+        r, *q.snap,
+        places.empty()
+            ? indexer::open_uses(*q.snap, listed, true, scan, indexer::beside_parses)
+            : indexer::open_uses_of_one(*q.snap, listed, true, scan, indexer::beside_parses),
         q.out);
-    r.text = render::passed_over(*q.snap, spec, others) + r.text;
+    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
+             r.text;
+    set_read_as(s, *q.snap, spec, rows, "read_as");
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
-        a.next = no_symbol(s, spec).next();
+        const auto miss = no_symbol(s, *q.snap, 0);
+        a.next = miss.next();
+        a.text += miss.fix() + "\n" + miss.details().text;
+        miss.details().fill(s.doc(), s.data());
     }
     return a;
 }
 
 Answer verb_relations(Session& s) {
     auto q = open(s);
-    const auto [rows, others] = one_symbol(s, *q.snap, 0);
-    const std::uint32_t node = q.snap->row_node(rows.front());
-    auto r = render::relations(*q.snap,
-                               indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
-                               s.args().number("--limit"), q.out);
+    const auto [rows, named_rows, others] = one_symbol(s, *q.snap, 0);
+    const auto places = indexer::places_of(*q.snap, rows);
+    const auto nodes =
+        indexer::nodes_of(*q.snap, places.empty() ? std::span(rows).first(1) : places);
     const auto scan = name_scan(s);
-    render::add_unexplained(
-        r, *q.snap,
-        beside(s, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed)),
-        q.out);
-    // Edges are one definition's: the other overloads of its name are named beside it.
+    const auto limit = s.args().number("--limit");
+    const auto group = indexer::nodes_of(*q.snap, rows);
+    auto rel = indexer::relations(*q.snap, nodes, s.args().has("--allow-heuristic"), group);
+    indexer::tell_lines(*q.snap, rel, limit, scan);
+    auto r = render::relations(*q.snap, rel, limit, q.out, places);
+    auto open = beside(s, indexer::open_uses_of_one(*q.snap, nodes, true, scan, scan.most_parsed));
+    if (std::ranges::any_of(rel.incoming,
+                            [](const auto& e) { return render::by_whole_set(e.edge); })) {
+        // Guesses for one of them alone, and proven for them all: they are among the edges.
+        std::erase_if(open, [](indexer::Unproven& each) {
+            each.guesses.clear();
+            return each.uses.none() && each.uses.complete;
+        });
+        r.text += std::string(render::whole_group_note);
+    }
+    render::add_unexplained(r, *q.snap, open, q.out);
+    // Edges are one definition's, or those of every place of a container: the other overloads of
+    // the name are named beside it.
     const auto& spec = s.args().positional.front();
-    r.text = render::passed_over(*q.snap, spec, others) + r.text +
-             render::other_matches(*q.snap, spec, rows);
+    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
+             r.text + render::other_matches(*q.snap, spec, rows, places);
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
+    set_read_as(s, *q.snap, spec, rows, "read_as");
     const auto overloads = s.doc().array();
-    std::set<std::uint32_t> named{q.snap->graph().canonical(node)};
+    std::set<std::uint32_t> named;
+    for (const auto node : nodes) {
+        named.insert(q.snap->graph().canonical(node));
+    }
     for (const auto row : rows) {
         const auto other = q.snap->row_node(row);
         if (named.insert(q.snap->graph().canonical(other)).second) {
@@ -259,13 +327,15 @@ Answer verb_impact(Session& s) {
     }
     // Every symbol a name may mean: too wide a blast radius is seen, a missed one is not.
     std::string several;
-    for (const auto& spec : args.positional) {
+    for (std::size_t at = 0; at < args.positional.size(); ++at) {
+        const auto& spec = args.positional[at];
         const auto symbols = indexer::named_symbols(*q.snap, spec);
         if (symbols.empty()) {
-            throw no_symbol(s, spec);
+            throw no_symbol(s, *q.snap, at);
         }
-        for (const auto& rows : symbols) {
-            for (const auto row : rows) {
+        for (const auto& symbol : symbols) {
+            several += render::other_side(*q.snap, spec, symbol);
+            for (const auto row : indexer::whole_symbol(*q.snap, symbol)) {
                 seeds.push_back(q.snap->graph().canonical(q.snap->row_node(row)));
             }
         }
@@ -278,7 +348,9 @@ Answer verb_impact(Session& s) {
     const auto scan = name_scan(s);
     auto r = render::impact(*q.snap, im, indexer::test_evidence(*q.snap, im, scan), depth,
                             args.number("--limit"), q.out);
-    const auto zeroes = beside(s, indexer::unproven_zeroes(*q.snap, im.seeds, false, scan));
+    const auto zeroes =
+        beside(s, indexer::unproven_zeroes(*q.snap, indexer::unproven_together(*q.snap, im.seeds),
+                                           false, scan));
     render::add_unexplained(r, *q.snap, zeroes, q.out);
     const std::size_t unchecked = indexer::symbols_among(*q.snap, im.seeds) - zeroes.size();
     r.text += render::not_looked_for(unchecked, !zeroes.empty());

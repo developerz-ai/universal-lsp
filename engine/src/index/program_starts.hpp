@@ -26,10 +26,16 @@ public:
     /// which nothing imports. The code in a README is a sample.
     bool at_file(std::uint32_t file);
 
+    /// Whether what starts it is somebody that runs the program: there is a route or a `main` in
+    /// it, or the plugin of its language says that a program is there (`bin/`). Any other file that
+    /// calls something may be one that a tool loads: `vite.config.ts`, `config/initializers/`.
+    bool is_program(std::uint32_t file);
+
     /// Whether another file imports it.
     bool loaded(std::uint32_t file) const;
 
-    /// Whether a decorator is on it: `@fixture`, `@shared_task`, `@Component`.
+    /// Whether a decorator that may hand it to a framework is on it, or on its class: `@fixture`,
+    /// `@shared_task`, `@Component`; any but the language's own (`entrypoints.private_decorators`).
     bool decorated(Row row);
 
     /// Whether a framework finds the file by its place: `app/controllers/`.

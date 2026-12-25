@@ -73,6 +73,10 @@ INSTANTIATE_TEST_SUITE_P(
         ts("a container of no table",
            "function run(items: Shelf<Item>) { for (const it of items) { it.label(); } }\n",
            "candidate"),
+        ts("no list",
+           "function run(items: Record<string, Item>) { for (const it of items) { it.label(); } "
+           "}\n",
+           "candidate"),
         ts("an outer name after the loop",
            "function run(items: Item[], it: any) {\n  for (const it of items) {}\n"
            "  it.label();\n}\n",

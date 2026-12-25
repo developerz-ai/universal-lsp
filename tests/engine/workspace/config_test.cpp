@@ -317,10 +317,31 @@ TEST(EngineConfig, AKeyOf0xThatDidNothingIsToBeDeleted) {
                   std::string::npos)
             << error;
         EXPECT_NE(error.find("it had no effect: delete the line"), std::string::npos) << error;
+        EXPECT_NE(error.find("index.rank_lower"), std::string::npos)
+            << "what does what its name said\n"
+            << error;
     }
     EXPECT_NE(error_of("[watch]\ndeprioritize = []\n").find("unknown key 'watch.deprioritize'"),
               std::string::npos)
         << "it was a key of [index] alone";
+}
+
+TEST(EngineConfig, RankLowerNamesFilesAndDirectoriesOfTheWorkspace) {
+    const auto config = Config::parse("[index]\nrank_lower = [\"legacy/\", \"*_client.ts\"]\n",
+                                      "ulsp.toml", "services/shop/");
+    EXPECT_TRUE(config.ranks_any_lower());
+    EXPECT_TRUE(config.ranks_lower("legacy/a/b.py"))
+        << "relative to the workspace, not to git's root";
+    EXPECT_TRUE(config.ranks_lower("src/api_client.ts"));
+    EXPECT_FALSE(config.ranks_lower("src/legacy.py"));
+    EXPECT_FALSE(Config("").ranks_any_lower());
+    for (const std::string entry : {"!legacy/", "# legacy", ""}) {
+        EXPECT_NE(error_of("[index]\nrank_lower = [\"" + entry + "\"]\n")
+                      .find("ulsp.toml:2: index.rank_lower entry '" + entry +
+                            "' is not a positive pattern"),
+                  std::string::npos)
+            << entry;
+    }
 }
 
 TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {
@@ -383,6 +404,26 @@ TEST(EngineConfig, AnOversizedConfigIsRefusedBeforeItIsRead) {
     std::filesystem::resize_file(dir.write("ulsp.toml", "[index]\n"),
                                  ulsp::workspace::max_index_bytes + 1);
     EXPECT_THROW(static_cast<void>(Config::load(dir.path(), "")), ulsp::core::IoError);
+}
+
+TEST(EngineConfig, OutsideNamesTheTestsThatStartTheProgram) {
+    EXPECT_FALSE(Config::parse("", "ulsp.toml", "").outside()) << "nobody said";
+    EXPECT_TRUE(Config::parse("[affected]\noutside = []\n", "ulsp.toml", "").outside()->empty());
+    const Config config = Config::parse("[affected]\noutside = [\"tests/e2e/\", \"*_api.py\"]\n",
+                                        "ulsp.toml", "sub/");
+    ASSERT_EQ(config.outside()->size(), 2U);
+    const auto& first = config.outside()->front();
+    EXPECT_TRUE(first.pattern.covers("tests/e2e/test_web.py")) << "relative to the workspace";
+    EXPECT_FALSE(first.pattern.covers("tests/test_web.py"));
+    EXPECT_EQ(first.where, "ulsp.toml:2");
+    for (const std::string_view entry : {"!tests/", "#x", ""}) {
+        EXPECT_NE(error_of("[affected]\noutside = [\"" + std::string(entry) + "\"]\n")
+                      .find("is not a positive pattern"),
+                  std::string::npos)
+            << entry;
+    }
+    EXPECT_NE(error_of("[affected]\noutsid = []\n").find("known keys in [affected]: outside"),
+              std::string::npos);
 }
 
 TEST(EngineConfig, LayersDeclareWhoMayDependOnWhom) {

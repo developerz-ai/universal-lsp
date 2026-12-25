@@ -4,6 +4,7 @@
 // elapses here, so whatever an answer holds, the request itself took in.
 #include "../core/hold.hpp"
 #include "../core/temp_dir.hpp"
+#include "../workspace/saved_files.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/watcher.hpp"
@@ -78,6 +79,24 @@ TEST_F(FreshAnswersTest, ARequestRightAfterABurstOfWritesSeesEveryFile) {
         EXPECT_TRUE(indexer::resolve_symbol(*answer.snapshot, "alphaFn19").empty());
         EXPECT_EQ(answer.snapshot->status().pending, 0U);
     }
+}
+
+// Nobody asks for it: the host does it while it has nothing else to do.
+TEST_F(FreshAnswersTest, FilesSavedAMomentAgoAreProvenInTheBackground) {
+    test::WallClock wall;
+    options_.host.clock = &wall;
+    session::WorkspaceRegistry registry(options_);
+    const session::Lease lease = registry.acquire(root());
+    const auto settled = lease.host().settle({}, deadline);
+    ASSERT_FALSE(settled.timed_out);
+    const auto unproven = [&] {
+        const auto status = lease.host().latest()->status();
+        return status.signatures ? std::ranges::count(*status.signatures, 0U) : -1;
+    };
+    ASSERT_GE(unproven(), 20);
+    wall.pass(1min);
+    EXPECT_TRUE(test::wait_until([&] { return unproven() == 0; })) << unproven();
+    EXPECT_EQ(lease.host().latest()->status().epoch, settled.snapshot->status().epoch);
 }
 
 // More than a request integrates in one go: what it asks for is in, and the

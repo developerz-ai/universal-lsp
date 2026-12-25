@@ -38,6 +38,7 @@ lc	loadConfigFixture	0.517647088	-
 lc	rollback_migration	0.129411772	-
 load	loadConfig	0.668799996	0.60800004
 load	loadConfigFixture	0.610823572	0.555294156
+load	loads	0.809599996	0.736000061
 parcon	parseConfig	0.748052001	-
 parseConf	parseConfig	0.927272797	0.741818249
 pc	StripeClient	0.311111122	-
@@ -69,6 +70,7 @@ s	evict_oldest	0.12727274	-
 s	handleRequest	0.126153857	-
 s	hashPassword	0.12666668	-
 s	host	0.140000015	-
+s	loads	0.136000007	-
 s	parseConfig	0.12727274	-
 s	parseHTTPRequest	0.125	-
 s	refreshToken	0.12666668	-

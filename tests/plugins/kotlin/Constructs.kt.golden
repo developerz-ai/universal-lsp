@@ -304,6 +304,7 @@ import "com.example.store.Repo" @6:1-6:30 names=Repo
 import "com.example.store.Record" @7:1-7:39 names=Row
 import "com.example.kinds.*" @8:1-8:27
 import "kotlin.math.abs" @9:1-9:23 names=abs
+export ShopKt =  @86-92
 
 ## edges
 Constructs.kt:Base -references[resolved]-> Constructs.kt:Shape

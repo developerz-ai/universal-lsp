@@ -3,6 +3,8 @@
 // `@injection.language` (or `#set! injection.language "x"`) names its language,
 // `#set! injection.combined` parses every match of one language as one document. When every
 // pattern has a `#set! injection.text "a|b"`, a file with none of the texts is not searched.
+// `#set! injection.apart`: the text is a string of the host, and what it says is a program of
+// its own (`<<~RUBY` in a test), not a part of the host's as the `<script>` of a page is.
 //
 // An injected tree is parsed over the HOST text restricted to the content
 // ranges (ts_parser_set_included_ranges), so every node it yields already
@@ -25,6 +27,8 @@ struct InjectionRegion {
     std::string language_name;
     /// Host byte/point ranges, sorted and non-overlapping.
     std::vector<TSRange> ranges;
+    /// `injection.apart`: nothing outside means what it defines (FileFacts::quoted_at).
+    bool apart = false;
 };
 
 struct InjectionScan {

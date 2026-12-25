@@ -11,12 +11,19 @@
 //   client: `ulsp/1 hello <version> <lsp|mcp|control> <cwd>`
 //   daemon: `ulsp/1 ok <version> <pid>` or `ulsp/1 mismatch <version> <pid>`
 // On mismatch the daemon stops listening and drains (its sessions finish);
-// the client spawns a daemon of its own version. Exact match only: a daemon
-// never serves a client built from other sources.
+// the client spawns a daemon of its own version. Exact match only: a new session
+// is served by the version that was started for it.
+//
+//   client: `ulsp/1 resume <version> mcp <cwd>`
+// A session that outlived its daemon (relay.hpp): a daemon of any version takes it. After
+// an update the shim is the old binary, and the daemon it finds the new one.
 //
 // The daemon ends a session with its exit code (`encode_ending`), which the shim
-// takes for its own: an editor sees what a server on its own stdio would have said.
-// Both halves are of one version by then, so this part may change between versions.
+// takes for its own: an editor sees what a server on its own stdio would have said. A
+// stream that closes without one is a daemon that is gone, and an MCP session is not.
+//
+// So all of this is between two versions: `resume`, its reply, one JSON-RPC message a line,
+// and the ending. What a released shim says and reads must stay (units_test.cpp).
 #ifndef ULSP_ENGINE_DAEMON_PROTOCOL_HPP
 #define ULSP_ENGINE_DAEMON_PROTOCOL_HPP
 
@@ -53,6 +60,8 @@ struct Hello {
     std::string version;
     ClientKind kind = ClientKind::mcp;
     std::filesystem::path cwd;
+    /// The session began at another daemon, which is gone.
+    bool resumes = false;
 };
 
 struct Reply {
@@ -80,8 +89,8 @@ public:
     /// The part of `bytes`, the next ones the daemon sent, that is the client's.
     std::string_view take(std::string_view bytes);
 
-    /// Nullopt while the ending has not come whole. A daemon that closes without one
-    /// died, or was made to leave before the session was over.
+    /// Nullopt while the ending has not come whole. A daemon that closes without one died, or
+    /// leaves the session to the next.
     std::optional<int> exit_code() const;
 
 private:

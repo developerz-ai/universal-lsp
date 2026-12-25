@@ -256,12 +256,13 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
 
 std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
                                                       std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses) {
+                                                      const NameScan& scan, bool guesses,
+                                                      std::span<const std::uint32_t> together) {
     std::vector<std::vector<ReferenceSite>> out;
     std::vector<InDoubt> doubts;
     std::vector<Asked> asked;
     for (const auto node : nodes) {
-        out.push_back(reference_sites(snap, node));
+        out.push_back(reference_sites(snap, node, together));
         doubts.push_back(in_doubt(snap, node, out.back(), scan, guesses));
     }
     for (std::size_t n = 0; n < nodes.size(); ++n) {

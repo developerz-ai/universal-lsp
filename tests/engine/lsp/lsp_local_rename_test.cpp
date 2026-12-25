@@ -31,6 +31,8 @@ const std::vector<Refusal>& refusals() {
          "no longer parse"},
         {"PythonShadowing", "pkg/r6.py", "python",
          "def f(|a):\n    total = 1\n    return a + total\n", "total", "already means"},
+        {"APytestFixture", "pkg/test_r11.py", "python",
+         "def test_total(|store):\n    return store\n", "shop", "by its name"},
         {"GoShortVariable", "shop/r7.go", "go",
          "package shop\n\nfunc F(|a int) int {\n\tb := 1\n\treturn a + b\n}\n", "b",
          "already means"},

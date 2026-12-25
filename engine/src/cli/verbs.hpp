@@ -11,6 +11,8 @@
 #include "engine/mcp/code_tools.hpp"
 
 #include <chrono>
+#include <span>
+#include <string>
 
 namespace ulsp::cli {
 
@@ -25,10 +27,22 @@ auto named_input(F&& read) {
     }
 }
 
+/// Sets data.`field` to the method answered for, as its language writes it, where `spec` says
+/// the other kind and there is none (indexer::other_side).
+void set_read_as(Session& s, const indexer::IndexSnapshot& snap, std::string_view spec,
+                 const std::vector<indexer::Row>& rows, std::string_view field);
+
 /// The one symbol operand `at` names, and what was passed over for it (indexer::meant_symbol).
 /// None is exit 1. Several are exit 2, each listed and this command line for each in `next`:
 /// an answer about one of them would be about a symbol nobody chose.
 indexer::Meant one_symbol(const Session& s, const indexer::IndexSnapshot& snap, std::size_t at);
+
+/// "no file here is in a programming language ulsp reads (seen: 41 .zig, 3 .nim)": for a
+/// repository whose questions all come back empty, once the disk was walked. "" when `indexed`
+/// holds code.
+std::string no_code_note(const indexer::WorkspaceIndex& index,
+                         std::span<const indexer::RecordPtr> indexed,
+                         const analysis::parse::LanguageRegistry& languages);
 
 Answer verb_init(Session& s);
 Answer verb_sync(Session& s);

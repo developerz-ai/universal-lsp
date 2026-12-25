@@ -124,7 +124,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
-                    intern(parse::node_text(p.name, source_).substr(p.name_at)));
+                    intern(parse::node_text(p.name, source_, p.name_cut)));
                 f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
             }
         }

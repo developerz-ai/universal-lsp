@@ -5,7 +5,6 @@
 // keywords and snippets — or the grammar's keyword tokens when the plugin declares
 // none; either list narrowed to what the grammar accepts at the cursor (syntax.cpp).
 #include "analysis/parse/parent_cache.hpp"
-#include "analysis/resolve/family.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/queries.hpp"
 #include "lsp/features.hpp"
@@ -223,11 +222,12 @@ rpc::MutVal module_items(Service& service, rpc::RequestContext& context, const V
         return items.result(false);
     }
     std::set<std::string> modules;
-    const auto family = analysis::resolve::family(view->language()->id());
+    const auto& languages = ctx.snap->languages();
+    const auto family = languages.family(view->language()->id());
     const bool relative = word.quoted && prefix.starts_with('.');
     for (const auto& record : ctx.snap->files()) {
         if (record->is_config() ||
-            analysis::resolve::family(record->extracted->summary().language) != family) {
+            languages.family(record->extracted->summary().language) != family) {
             continue;
         }
         if (relative) {

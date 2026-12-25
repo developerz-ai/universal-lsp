@@ -30,7 +30,7 @@ std::string_view vendored_directory(std::string_view path) {
     return {};
 }
 
-bool test_path(std::string_view path) {
+bool in_test_directory(std::string_view path) {
     using namespace std::string_view_literals;
     for (auto slash = path.find('/'); slash != std::string_view::npos; slash = path.find('/')) {
         const auto directory = path.substr(0, slash);
@@ -41,7 +41,16 @@ bool test_path(std::string_view path) {
         }
         path.remove_prefix(slash + 1);
     }
-    // What is left is the file's name, and each of the marks ends in a dot.
+    return false;
+}
+
+bool test_path(std::string_view path) {
+    using namespace std::string_view_literals;
+    if (in_test_directory(path)) {
+        return true;
+    }
+    path = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+    // Each of the marks ends in a dot.
     for (auto dot = path.find('.'); dot != std::string_view::npos; dot = path.find('.', dot + 1)) {
         const auto before = path.substr(0, dot);
         for (const auto mark : {".test"sv, ".spec"sv, "_test"sv, "_spec"sv, "Test"sv, "Tests"sv}) {
@@ -129,6 +138,7 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
     const auto base_flags = path_flags(path);
     const auto first = static_cast<Row>(size());
     const auto& d = facts.defs;
+    const auto titles = extract::titled_tests(facts);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         name_sid.push_back(strings.intern(facts.str(d.name[i])));
         qname_sid.push_back(strings.intern(facts.str(d.qualified_name[i])));
@@ -144,8 +154,11 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
                               d.visibility[i] == extract::Visibility::public_ ||
                               d.visibility[i] == extract::Visibility::package;
-        flags.push_back(
-            static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
+        const bool quoted = facts.quoted_at(d.name_range[i].bytes.begin) != extract::kNone;
+        flags.push_back(static_cast<std::uint8_t>(
+            base_flags | (exported ? symbol_flags::exported : 0) |
+            (std::ranges::binary_search(titles, i) ? symbol_flags::test : 0) |
+            (quoted ? symbol_flags::quoted : 0)));
         const auto key =
             extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
         key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));
@@ -214,6 +227,12 @@ RowRange SymbolTable::rows_of(std::string_view path) const {
     const auto it = by_file_.find(path);
     return it == by_file_.end() ? RowRange{}
                                 : RowRange(it->second.first, it->second.first + it->second.count);
+}
+
+bool SymbolTable::has_path_with(std::string_view part) const {
+    return !part.empty() && std::ranges::any_of(by_file_, [&](const auto& entry) {
+        return entry.first.find(part) != std::string_view::npos;
+    });
 }
 
 std::vector<SymbolTable::FileRows> SymbolTable::file_rows() const {

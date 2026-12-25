@@ -33,6 +33,7 @@ TEST_F(LspImpact, PossibleTestsAreToldApart) {
     EXPECT_EQ(lines[0].as_uint32(), 1U);
     EXPECT_EQ(r.result().require("testFilesUnread").as_uint32(), 0U);
     EXPECT_EQ(r.result().require("testNamesNotChecked").as_uint32(), 0U);
+    EXPECT_FALSE(r.result().require("testWalkCut").as_bool());
 }
 
 TEST_F(LspImpact, NoTestFoundIsUnknown) {

@@ -47,6 +47,7 @@ struct NamespaceDirectives {
 /// with the target `0 N::T`, the number of the parameter first.
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
+/// Kotlin: the class `@file:JvmName("Util")` puts the file's functions in, with no target.
 struct NamespaceAliases {
     std::vector<StrRef> name;
     std::vector<StrRef> target;
@@ -117,11 +118,24 @@ struct CppArity {
     std::vector<std::uint8_t> most;
     /// A hash of the parameter types as spelled, and of a member's `const`, `&`
     /// and a template's head (no parameter names) and result: two functions of one name with other
-    /// ones are overloads, or one spelled two ways.
+    /// ones are overloads, or one spelled two ways: cpp_alike() tells.
     std::vector<std::uint32_t> parameters;
     /// cpp_shape bits.
     std::vector<std::uint8_t> shape;
 };
+
+/// The half of a CppArity::parameters that leaves out the path in front of each type's name:
+/// equal for `Row`, `shop::Row` and `bank::Row`.
+constexpr std::uint32_t cpp_bare(std::uint32_t parameters) noexcept {
+    return parameters >> 16U;
+}
+
+/// Whether two CppArity::parameters may be one written two ways: the names are the same, and
+/// one side has no path in front of any. `shop::Row` and `bank::Row` are two types.
+constexpr bool cpp_alike(std::uint32_t a, std::uint32_t b) noexcept {
+    const auto no_path = [](std::uint32_t p) { return cpp_bare(p) == (p & 0xffffU); };
+    return a == b || (cpp_bare(a) == cpp_bare(b) && (no_path(a) || no_path(b)));
+}
 
 /// What a row of CppFacts::macro does to its name.
 enum class MacroForm : std::uint8_t {

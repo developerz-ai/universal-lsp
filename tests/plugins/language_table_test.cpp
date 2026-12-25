@@ -71,6 +71,13 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     number(rc.declarations);
     number(rc.unseen_names);
     frame(out, types);
+    if (!r.singular.empty()) {
+        number(r.singular.size());
+        for (const auto& [many, one] : r.singular) {
+            frame(out, many);
+            frame(out, one);
+        }
+    }
     return out;
 }
 
@@ -220,6 +227,8 @@ TEST(LanguageTable, EveryRowSaysWhatItsPluginSays) {
         EXPECT_EQ(strings(row.interpreters), lang.shebangs);
         EXPECT_EQ(strings(row.aliases), lang.aliases);
         EXPECT_EQ(strings(row.constructors), p.rules.receivers.constructors);
+        EXPECT_EQ(row.family, p.rules.receivers.family);
+        EXPECT_EQ(row.instance_separator, p.rules.receivers.instance_separator);
         EXPECT_EQ(row.types, p.rules.types.has_value());
 
         const auto text = [&](std::string_view path) {

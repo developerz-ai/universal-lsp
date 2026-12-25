@@ -2,6 +2,27 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 (package_header (identifier) @file.package)
+; `@file:JvmName("Util")`: Java calls the file's functions `Util.run()`.
+(file_annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @file.class)))))
+; `@JvmName("other") fun run()`, `@get:JvmName("size") val length`: the name Java calls it by.
+(function_declaration
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (simple_identifier) @name.here)
+(property_declaration
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (variable_declaration (simple_identifier) @name.here))
+(class_parameter
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (simple_identifier) @name.here)
 
 ; import kotlin.test.Test binds Test, `import a.b.C as D` binds D, and
 ; `import a.b.*` binds nothing by name.

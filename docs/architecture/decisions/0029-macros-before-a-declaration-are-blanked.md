@@ -11,6 +11,13 @@
 > grammar has names there; without the text it is a function, as GoogleTest's `TEST(A, B) {` is.
 > Such a text has no highlight.
 
+> **Amended 2026-12-25**: Apple's macros for an enum, in Objective-C as well as in C and C++.
+> `typedef NS_ENUM(NSInteger, State) { StateOn, StateOff };` was a type `StateOn`. The parser
+> is given `enum` in place of the `typedef`, the name, the body, and spaces for the rest
+> (`parse/enum_macros.cpp`): the first word that is another one there, and no byte moves. The
+> list rejected below is right here: the eight names are a platform's, no project's. An editor
+> colours the whole `typedef` as the keyword.
+
 ## Context
 
 - tree-sitter runs no preprocessor. `API void f();` reads as a declaration of type

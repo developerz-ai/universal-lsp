@@ -33,11 +33,28 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
+  receivers = {
+    constructors = { "constructor" },
+    unseen_names = "es_module",
+    family = "javascript",
+    callable_fields = true,
+    globals = {
+      "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
+      "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",
+      "Proxy", "RangeError", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Reflect", "RegExp",
+      "Set", "String", "Symbol", "TypeError", "URL", "URLSearchParams", "WeakMap", "WeakRef",
+      "WeakSet", "console", "crypto", "document", "localStorage", "navigator", "performance",
+      "process", "sessionStorage",
+    },
+  },
+
+  -- What TypeScript merges, where files share a scope: scripts, and `declare global`.
+  reopened = { kinds = { "interface", "module", "enum" }, package_files = { "package.json" } },
 
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
+      { token = "get", modifiers = { "getter" } },
       { token = "static", modifiers = { "static" } },
       { token = "export", modifiers = { "export" } },
       { token = "const", modifiers = { "const" } },
@@ -59,6 +76,26 @@ return {
       "app/**/route.ts", "middleware.ts", "src/main.ts", "pages/api/**/*.ts",
     },
     functions = { "main", "handler", "bootstrap" },
+    named = { files = { "**/examples/*.ts" } },
+  },
+
+  tests = {
+    files = {
+      "*.test.ts", "*.spec.ts", "*.cy.ts", "*-test.ts", "*_test.ts", "**/test/**/test-*.ts",
+      "**/__tests__/**/*.ts", "*.test.mts", "*.spec.mts", "*.cy.mts", "*-test.mts", "*_test.mts",
+      "**/test/**/test-*.mts", "**/__tests__/**/*.mts", "*.test.cts", "*.spec.cts", "*.cy.cts",
+      "*-test.cts", "*_test.cts", "**/test/**/test-*.cts", "**/__tests__/**/*.cts",
+    },
+    given = {
+      {
+        files = {
+          -- Mocha loads each file of `test/` into one process, with the hooks at its top.
+          "**/test/*.ts", "**/test/*.mts", "**/test/*.cts",
+          "**/__mocks__/**", "jest.setup.ts", "vitest.setup.ts", "setupTests.ts",
+        },
+        to = "all",
+      },
+    },
   },
 
   completion = {
@@ -126,7 +163,7 @@ return {
       },
       { types = { "WeakRef" }, gives = { "deref()" } },
       -- The members of its argument, each the same declaration.
-      { types = { "Readonly", "Partial", "Required", "NonNullable" }, through = true },
+      { types = { "Readonly", "Partial", "Required", "NonNullable", "Pick", "Omit" }, through = true },
     },
     closed_classes = true,
     static_receivers = true,
@@ -146,6 +183,7 @@ return {
 
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+      { node = "readonly_type", role = "annotation", form = "wrapper" }, -- `readonly Row[]`
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "type_identifier", role = "annotation", form = "named" },
       { node = "nested_type_identifier", role = "annotation", form = "named" },

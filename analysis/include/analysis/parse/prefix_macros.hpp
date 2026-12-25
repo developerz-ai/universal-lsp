@@ -13,6 +13,8 @@
 #include <tree_sitter/api.h>
 
 #include <cstdint>
+#include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -24,8 +26,11 @@ struct MacroSpan {
         /// In a class, a macro with its arguments and no `;`: `Q_PROPERTY(int size READ size)`.
         call,
         /// Among the parameters of what reads as a function, what names no type:
-        /// `"reads a frame"` of `TEST_CASE("reads a frame") {`. No macro, and no use.
+        /// `"reads a frame"` of `TEST_CASE("reads a frame") {`. No macro, and no use. So is
+        /// what else an enum's macro has around its name (enum_macros.hpp).
         text,
+        /// The `typedef` of `typedef NS_ENUM(long, State) {`: the parser reads `enum` there.
+        enum_,
     };
 
     std::uint32_t begin = 0;
@@ -38,8 +43,13 @@ struct MacroSpan {
 /// Those of `source`, ascending: what a declaration does without.
 std::vector<MacroSpan> prefix_macros(std::string_view source);
 
-/// `language` is the C or the C++ grammar, whose sources have them.
-bool has_prefix_macros(const TSLanguage* language);
+/// What the parser of `language` is not shown of `source`, ascending: in C and C++ those and
+/// an enum's (enum_macros.hpp), in Objective-C an enum's, in any other language nothing.
+std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source);
+
+/// `source` as the parser is given it: `macros` are spaces, but for an `enum_`. Every other
+/// byte is the same, and so is every line's end.
+std::string without_macros(std::string_view source, std::span<const MacroSpan> macros);
 
 } // namespace ulsp::analysis::parse
 

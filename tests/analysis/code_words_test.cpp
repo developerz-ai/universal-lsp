@@ -54,6 +54,21 @@ INSTANTIATE_TEST_SUITE_P(
                     Case{"python", "def f():\n    \"\"\"Shuts the drawer.\"\"\"\n", "drawer",
                          false},
                     Case{"python", "raise E('no drawer here')\n", "drawer", false},
+                    // A word of a list is a name, and no sentence.
+                    Case{"ruby", "%i[open shut].each { |m| send(m) }\n", "shut", true},
+                    Case{"ruby", "%w[open shut].each { |m| send(m) }\n", "shut", true},
+                    Case{"ruby", "puts %q[open shut]\n", "shut", false},
+                    Case{"perl", "my @m = qw(open shut);\n", "shut", true},
+                    Case{"elixir", "x = ~w(open shut)a\n", "shut", true},
+                    Case{"elixir", "x = ~s(open shut)\n", "shut", false},
+                    // What a page binds, and what it calls, from a string of Ruby.
+                    Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "open", true},
+                    Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "shut", true},
+                    Case{"ruby", "x = \"see till#shut there\"\n", "shut", false},
+                    Case{"ruby", "x = { onclick: \"if (1) shut()\" }\n", "shut", true},
+                    // YAML quotes no string that needs none.
+                    Case{"yaml", "a:\n  class: Shop::Till\n", "Till", true},
+                    Case{"yaml", "a:\n  label: Open the Till\n", "Till", false},
                     // A string that is a name, whatever else is around it.
                     Case{"python", "HOOK = 'app.tasks.drawer'\n", "drawer", true},
                     Case{"python", "HOOK = 'app.tasks.drawer'\n", "tasks", true},

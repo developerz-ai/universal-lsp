@@ -152,7 +152,7 @@ Span block_above(std::span<const TSNode> before, std::uint32_t at, std::string_v
     for (; !before.empty(); before = before.first(before.size() - 1)) {
         const TSNode above = before.back();
         const auto doc = context.attribute(above);
-        if ((!doc && !is_any(above, kAttributes)) ||
+        if ((!doc && !is_attribute(above)) ||
             lines_between(source, text_end(above, source), at) > 1) {
             break;
         }
@@ -240,6 +240,10 @@ std::size_t first_text(std::string_view source) {
 
 bool is_comment(TSNode node) {
     return std::string_view(ts_node_type(node)).find("comment") != std::string_view::npos;
+}
+
+bool is_attribute(TSNode node) {
+    return is_any(node, kAttributes);
 }
 
 Span doc_above(TSNode def, std::string_view source, const DocContext& context) {

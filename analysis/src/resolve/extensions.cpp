@@ -338,17 +338,13 @@ Tri Lookup::csharp_sees(SymRef e) {
     return r;
 }
 
-void Lookup::kotlin_unseen_extension(Outcome& o) {
-    if (!o.certain()) {
-        return;
-    }
-    const auto e = o.targets.front();
+bool Lookup::kotlin_unseen_extension(SymRef e) {
     const auto& r = rec(e.file);
     const auto& there = r.surface();
     if (r.language != "kotlin" ||
         (there.defs.modifiers[e.def] & extract::modifier::receiver) == 0 ||
         there.defs.parent[e.def] != extract::kNone) {
-        return; // a member extension: its class's scope, not an import, shows it
+        return false; // a member extension: its class's scope, not an import, shows it
     }
     // Seen: this file's package's, `import p.name` (not `as` another name), `import p.*`.
     // An explicit import binding the name otherwise (`import ext.foo as name`) outranks
@@ -374,9 +370,7 @@ void Lookup::kotlin_unseen_extension(Outcome& o) {
                                         spec.ends_with(name);
         (names_it ? seen : hidden) = true;
     }
-    if (!seen || hidden) {
-        o.demote(); // no import shows it to this call, or one shows another by its name
-    }
+    return !seen || hidden; // no import shows it to this call, or one shows another by its name
 }
 
 } // namespace ulsp::analysis::resolve

@@ -7,9 +7,12 @@
 
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace {
 
+using ulsp::test::slurp;
 using ulsp::test::spit;
 using ulsp::test::ToolCall;
 
@@ -43,7 +46,8 @@ protected:
                                        "func (r *Robot) Rest() {}\n");
         spit(repo() / "jvm/Listener.java",
              "package jvm;\n\nimport org.other.Source;\n\nclass Listener implements Source {\n"
-             "  @Override public void heard() {}\n}\n");
+             "  @Override public void heard() {}\n  public void spare() {}\n"
+             "  private void own() {}\n  static void shared() {}\n}\n");
         start();
     }
 };
@@ -85,14 +89,15 @@ TEST_F(EngineMcpOverrides, AZeroOfAnOverrideNamesTheCallersOfItsBase) {
     EXPECT_FALSE(has(r, "none found")) << r.text;
     EXPECT_TRUE(has(r, "1 user of ")) << r.text;
     EXPECT_TRUE(has(r, "cpp/shape.cpp:2), which it overrides, may call it\n"
-                       "unexplained: no other use found in the indexed files\n"))
+                       "unexplained: no other use found in the indexed files of cpp\n"))
         << r.text;
     for (const auto& tool : {"symbol", "impact"}) {
         const auto one =
             call(tool, std::string(tool) == "symbol" ? R"({"handle":"Square::draw"})"
                                                      : R"({"handles":["Square::draw"]})");
         EXPECT_TRUE(has(one, "uncertain (1, none proven; 1 user of ")) << one.text;
-        EXPECT_TRUE(has(one, "unexplained: no other use found in the indexed files\n")) << one.text;
+        EXPECT_TRUE(has(one, "unexplained: no other use found in the indexed files of cpp\n"))
+            << one.text;
     }
     const auto open = call("explore", R"({"query":"Square::draw"})");
     EXPECT_TRUE(has(open, "1 caller in `cpp/shape.cpp` (1 uncertain; 1 user of ")) << open.text;
@@ -106,24 +111,98 @@ TEST_F(EngineMcpOverrides, AZeroOfAnOverrideNamesTheCallersOfItsBase) {
 // Nobody calls `halt` on either: that zero is one, whatever overrides what.
 TEST_F(EngineMcpOverrides, ABaseNobodyCallsAddsNobody) {
     const auto r = call("relations", R"({"handle":"Fake.halt"})");
-    EXPECT_TRUE(has(r, "summary: 0 callers proven within 1 hop;")) << r.text;
+    EXPECT_TRUE(has(r, "summary: 0 callers proven within 1 hop\n")) << r.text;
     EXPECT_FALSE(has(r, "which it overrides, may call it")) << r.text;
 }
 
-// One of the family renamed or deleted alone does not compile, or runs the wrong one. In Go
-// no word links the two: the edge is what tells.
-TEST_F(EngineMcpOverrides, AWriteToOneOfTheFamilyIsRefused) {
-    for (const std::string handle :
-         {"Port.step", "Fake.step", "Shape::draw", "Square::draw", "Mover.Move", "Robot.Move"}) {
-        const std::string of = R"({"handle":")" + handle + R"(","apply":true,)";
-        const auto renamed = call("rename", of + R"("new_name":"moved"})");
-        EXPECT_TRUE(has(renamed, "status: refused")) << handle << "\n" << renamed.text;
-        const auto deleted = call("edit_symbol", of + R"("op":"delete"})");
-        EXPECT_TRUE(has(deleted, "status: refused")) << handle << "\n" << deleted.text;
+// The edge says what the other one is, whichever is asked about: no use is left to explain.
+TEST_F(EngineMcpOverrides, AProvenOverrideIsNoUnexplainedUse) {
+    for (const std::string handle : {"Port.halt", "Fake.halt", "Mover.Move", "Robot.Move"}) {
+        const auto r = call("relations", R"({"handle":")" + handle + R"("})");
+        EXPECT_TRUE(has(r, "unexplained: none found in the indexed files\n")) << r.text;
     }
-    // Nothing asks for Robot's other method, so that one is free.
-    const auto alone = call("rename", R"({"handle":"Robot.Rest","apply":true,"new_name":"Idle"})");
-    EXPECT_TRUE(has(alone, "status: applied")) << alone.text;
+}
+
+// One of the family renamed alone does not compile, or runs the wrong one. In Go no word links
+// the two: the edge is what tells.
+TEST_F(EngineMcpOverrides, TheFamilyIsRenamedTogether) {
+    struct Case {
+        std::string handle;
+        std::string now;
+        std::vector<std::pair<std::string, std::vector<std::string>>> files; // what each has then
+    };
+
+    const std::vector<Case> cases{
+        {"Port.step",
+         "walk",
+         {{"src/port.ts", {"  walk(): void;"}},
+          {"src/fake.ts", {"  walk() {}", "f.walk();"}},
+          {"src/drive.ts", {"p.walk();"}}}},
+        {"Square::draw",
+         "show",
+         {{"cpp/shape.cpp", {"virtual void show();", "void show() override;", "s.show();"}}}},
+        {"Robot.Move",
+         "Go",
+         {{"move/mover.go", {"\tGo(n int)"}},
+          {"move/robot.go", {"func (r *Robot) Go(by int) {}"}}}},
+    };
+    for (const Case& c : cases) {
+        const std::string of = R"({"handle":")" + c.handle + R"(","new_name":")" + c.now + '"';
+        const auto preview = call("rename", of + "}");
+        EXPECT_TRUE(has(preview, "status: preview")) << preview.text;
+        EXPECT_TRUE(has(preview, "renamed with it, one overrides the other (1):\n- method "))
+            << preview.text;
+        const auto done = call("rename", of + R"(,"apply":true})");
+        EXPECT_TRUE(has(done, "status: applied")) << c.handle << "\n" << done.text;
+        for (const auto& [path, texts] : c.files) {
+            const auto now = slurp(repo() / path);
+            for (const auto& text : texts) {
+                EXPECT_NE(now.find(text), std::string::npos) << path << "\n" << now;
+            }
+        }
+    }
+}
+
+// A body that is gone leaves what overrides it, and what it overrides, without one.
+TEST_F(EngineMcpOverrides, ADeleteOfOneOfTheFamilyIsRefused) {
+    for (const auto& [handle, other] :
+         {std::pair<std::string, std::string>{"Port.step",
+                                              "src/fake.ts:3  step() {}  (overrides it)"},
+          {"Fake.step", "src/port.ts:2  step(): void;  (it overrides this)"},
+          {"Robot.Move", "move/mover.go:4  Move(n int)  (it overrides this)"}}) {
+        const auto r =
+            call("edit_symbol", R"({"handle":")" + handle + R"(","op":"delete","apply":true})");
+        EXPECT_TRUE(has(r, "status: refused")) << r.text;
+        EXPECT_TRUE(has(r, other)) << r.text;
+    }
+}
+
+// What is not here calls the method by the name it has there.
+TEST_F(EngineMcpOverrides, ABaseThatIsNotIndexedStopsTheRename) {
+    const auto said =
+        call("rename", R"({"handle":"Listener.heard","apply":true,"new_name":"told"})");
+    EXPECT_TRUE(has(said, "status: refused")) << said.text;
+    EXPECT_TRUE(has(said,
+                    "`Source`, a base of Listener.heard (jvm/Listener.java:6), is not indexed "
+                    "and declares `heard`; nothing was written"))
+        << said.text;
+    const auto may = call("rename", R"({"handle":"Listener.spare","new_name":"extra"})");
+    EXPECT_TRUE(has(may, "is not indexed and may declare `spare`, so apply is refused"))
+        << may.text;
+    EXPECT_TRUE(has(may, "\nnot indexed, and may declare `spare` (1):\n- `Source`, a base of "
+                         "Listener.spare (jvm/Listener.java:"))
+        << may.text;
+    EXPECT_TRUE(has(may, "Where the base declares no `spare`, allow_heuristic:true renames it\n"))
+        << may.text;
+    ASSERT_EQ(may.next().size(), 1U) << may.text;
+    const auto told = call("rename", may.next().front().arguments);
+    EXPECT_TRUE(has(told, "status: preview")) << told.text;
+    EXPECT_FALSE(has(told, "apply is refused")) << told.text;
+    // What no subclass can answer for is free, and so is what has no base.
+    for (const std::string handle : {"Listener.own", "Listener.shared", "Robot.Rest"}) {
+        const auto r = call("rename", R"({"handle":")" + handle + R"(","new_name":"idle"})");
+        EXPECT_FALSE(has(r, "apply is refused")) << r.text;
+    }
 }
 
 TEST_F(EngineMcpOverrides, ASaveTakesTheOverrideAway) {

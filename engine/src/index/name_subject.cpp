@@ -1,5 +1,6 @@
 #include "index/name_subject.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
@@ -53,12 +54,30 @@ bool holds_anything(std::string_view language) {
 
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
+    if (elixir_key(facts, ref)) {
+        const auto module = struct_written(facts, ref);
+        return {module.empty() ? receiver : module, "key",
+                module.empty() && receiver == "?" ? ref + 1 : 0};
+    }
     const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
     return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
 }
 
 bool crowded_name(const IndexSnapshot& snap, std::string_view name) {
     return snap.exact(name).size() > analysis::resolve::kCandidateCap;
+}
+
+bool in_unnamed_object(const analysis::index::SymbolTable& t, Row row) {
+    if (row == analysis::index::SymbolTable::kNoRow || t.kind[row] != NodeKind::method) {
+        return false;
+    }
+    const Row parent = t.parent[row];
+    if (parent != analysis::index::SymbolTable::kNoRow) { // of the function or the value around it
+        return analysis::graph::callable(t.kind[parent]) || t.kind[parent] == NodeKind::constant ||
+               t.kind[parent] == NodeKind::variable || t.kind[parent] == NodeKind::field;
+    }
+    return speech(t.language(row)) == speech("typescript") &&
+           owner_part(t.qualified_name(row)).empty();
 }
 
 namespace {
@@ -88,7 +107,8 @@ PageName page_name_of(const analysis::index::SymbolTable& t, Row row) {
     return kind == NodeKind::constant ? PageName::other : PageName::none;
 }
 
-/// The simple name of the type `row` is declared in, "" for none.
+} // namespace
+
 std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow) {
         return names_type(t.kind[parent]) ? std::string(t.name(parent)) : std::string{};
@@ -96,6 +116,8 @@ std::string owner_of(const analysis::index::SymbolTable& t, Row row) {
     return t.kind[row] == NodeKind::method ? std::string(owner_part(t.qualified_name(row)))
                                            : std::string{};
 }
+
+namespace {
 
 /// `Box.prototype.run = function () {}`, `api.run = () => {}`: the function is reached through
 /// what is written before its name, and in no definition of another kind is anything read there.
@@ -114,14 +136,20 @@ NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_vie
     List& list = lists_[{std::string(name), std::string(group)}];
     if (!list) {
         const auto& t = snap.symbols();
-        std::vector<Namesake> found;
-        for (const Row row : snap.exact(name)) {
+        const auto rows = snap.exact(name);
+        auto found = std::make_shared<Namesakes>();
+        found->crowded = rows.size() > analysis::resolve::kCandidateCap;
+        for (const Row row : rows) {
             if (t.name(row) == name && speech(t.language(row)) == group) {
-                found.emplace_back(row, owner_of(t, row));
+                found->all.emplace_back(row, owner_of(t, row));
             }
         }
-        std::ranges::sort(found, {}, &Namesake::first);
-        list = std::make_shared<const std::vector<Namesake>>(std::move(found));
+        std::ranges::sort(found->all, {}, &Namesake::first);
+        for (const auto& [row, type] : found->all) {
+            found->by_qualified[t.qname_sid[row]].push_back(row);
+            found->by_type[type].push_back(row);
+        }
+        list = std::move(found);
     }
     return list;
 }
@@ -133,7 +161,8 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     name = std::string(t.name(row));
     qualified = std::string(t.qualified_name(row));
     language = std::string(t.language(row));
-    crowded = crowded_name(snap, name);
+    const auto called = lists.of(snap, name, speech(language));
+    crowded = called->crowded;
     nodes = snap.graph().entity(node);
     for (const auto n : nodes) {
         files.push_back(snap.graph().ref(n).file);
@@ -145,6 +174,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     member = kind == NodeKind::method || kind == NodeKind::field;
     nested = !member && !owner.empty();
     type = names_type(kind);
+    if (member && language == "ruby" && name.size() > 1 && name.ends_with('=') &&
+        analysis::extract::name_byte(name[name.size() - 2])) {
+        attribute = name.substr(0, name.size() - 1);
+    }
     page_name = page_name_of(t, row);
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
@@ -153,6 +186,9 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     }
     if (kind == NodeKind::function && !nested && speech(language) == speech("javascript")) {
         nested = assigned_to_an_object(all_parts.facts(snap.row_file(row)), snap.row_def(row));
+    }
+    if ((t.flags[row] & analysis::index::symbol_flags::quoted) != 0) {
+        quoted = row;
     }
     if (const Row parent = t.parent[row]; parent != analysis::index::SymbolTable::kNoRow &&
                                           (kind == NodeKind::function || names_type(kind)) &&
@@ -164,6 +200,18 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     file_only = visibility == analysis::extract::Visibility::file;
+    titled = std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(row));
+    for (std::uint32_t i = 0; i < facts.tests.size(); ++i) {
+        provider = provider || (facts.tests.def[i] == snap.row_def(row) &&
+                                analysis::extract::provides(facts.tests.kind[i]) &&
+                                facts.str(facts.tests.name[i]) == name);
+    }
+    if (language == "ruby" && quoted != row &&
+        analysis::extract::free_method(facts, snap.row_def(row))) {
+        const analysis::extract::BlockScopes blocks(facts);
+        const auto at = facts.defs.name_range[snap.row_def(row)].bytes.begin;
+        grouped = blocks.confines(blocks.at(at)) ? row : grouped;
+    }
     lexical =
         language == "lua" && (file_only || visibility == analysis::extract::Visibility::private_);
     if (visibility == analysis::extract::Visibility::private_ && enforces_private(language)) {
@@ -172,7 +220,21 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
             confined = names_type(t.kind[up]) ? std::string(t.name(up)) : confined;
         }
     }
-    family_ = all_parts.of(row, lists.of(snap, name, speech(language)));
+    family_ = all_parts.of(row, called);
+}
+
+const Namesake* NameSubject::namesake(Row row) const {
+    const auto found = std::ranges::lower_bound(*family_.others, row, {}, &Namesake::first);
+    return found == family_.others->end() || found->first != row ||
+                   std::ranges::binary_search(rows_, row)
+               ? nullptr
+               : &*found;
+}
+
+bool NameSubject::namesake_in(std::string_view name_of_type) const {
+    const auto declared = family_.called->by_type.find(name_of_type);
+    return declared != family_.called->by_type.end() &&
+           std::ranges::any_of(declared->second, [&](Row row) { return namesake(row) != nullptr; });
 }
 
 bool NameSubject::has_node(std::uint32_t node) const {

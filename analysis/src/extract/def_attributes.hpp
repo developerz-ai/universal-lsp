@@ -19,7 +19,7 @@ Span signature_span(TSNode def, TSNode name, std::string_view source);
 
 struct HeadAttributes {
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    Modifiers modifiers = 0;
 };
 
 /// A section definition's range: from its header to the next header of the
@@ -40,8 +40,9 @@ TSNode ruby_mixed_into(TSNode name, std::string_view source);
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);
 
-/// `skip`: bytes left out at the front, all on its first line.
-Range range_of(TSNode node, std::uint32_t skip = 0);
+Range range_of(TSNode node);
+/// What `cut` leaves of `node`; what it takes off the front is on its first line.
+Range range_of(TSNode node, std::string_view source, parse::Cut cut);
 
 /// `visibility` for every definition inside one of the `@scope.*` regions.
 /// `defs` is in document order; `scopes` is sorted and merged in place, so

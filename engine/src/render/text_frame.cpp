@@ -1,5 +1,6 @@
 #include "engine/render/text_frame.hpp"
 
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 
 #include <algorithm>
@@ -47,7 +48,27 @@ std::string freshness(const indexer::IndexStatus& status) {
     return out;
 }
 
-std::string render(const Frame& frame) {
+void qualify(Frame& frame, const indexer::IndexStatus& index, std::string_view cut) {
+    if ((index.whole() && cut.empty()) || frame.status == "error") {
+        return;
+    }
+    if (!cut.empty()) {
+        frame.summary += " (cut short: " + std::string(cut) + ")";
+    } else {
+        frame.summary += index.reconciled
+                             ? " (" + core::counted(index.pending, "file") + " not indexed yet)"
+                             : " (not reconciled with the disk yet)";
+    }
+    if (frame.status == "ok" || frame.status == "not_found" || frame.status == "partial") {
+        frame.status = "partial";
+        frame.retry_after_s = 1;
+    }
+    const Call settle{"settle", {}};
+    std::erase(frame.next, settle);
+    frame.next.insert(frame.next.begin(), settle);
+}
+
+std::string render(const Frame& frame, const CallWriter& written) {
     std::string out =
         "status: " + frame.status + "\nsummary: " + core::one_line(frame.summary) + "\n";
     if (!frame.freshness.empty()) {
@@ -55,6 +76,9 @@ std::string render(const Frame& frame) {
     }
     if (!frame.root.empty()) {
         out += "root: " + frame.root + "\n";
+    }
+    if (!frame.problem.empty()) {
+        out += "problem: " + core::one_line(frame.problem) + "\n";
     }
     if (frame.retry_after_s) {
         out += "retry_after: " + std::to_string(*frame.retry_after_s) + "s\n";
@@ -69,8 +93,9 @@ std::string render(const Frame& frame) {
     // answer is worth more than its last lines. A call stands whole or not at all.
     std::string next;
     for (const auto& call : frame.next) {
-        const std::string line = "next: " + core::one_line(to_string(call)) + "\n";
-        if (next.size() + line.size() < frame.cap / 2) {
+        const std::string way = written(call);
+        const std::string line = "next: " + core::one_line(way) + "\n";
+        if (!way.empty() && next.size() + line.size() < frame.cap / 2) {
             next += line;
         }
     }

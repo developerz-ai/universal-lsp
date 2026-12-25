@@ -65,7 +65,7 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
             }
         }
     }
-    analysis::resolve::jvm_source_roots(ctx.relative)
+    analysis::resolve::jvm_source_roots(ctx.relative, language, ctx.snap->languages())
         .restrict(
             matches, [](const Match& match) -> std::string_view { return match.path; },
             language == "java");

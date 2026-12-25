@@ -158,6 +158,8 @@ ToolSpec trace_to_symbols_tool(const ToolContext& ctx);
 
 struct CodeToolsOptions {
     std::chrono::milliseconds deadline = default_deadline;
+    /// The session began at another daemon (SessionState).
+    bool resumed = false;
 };
 
 /// The whole ADR 0012 tool set over `workspaces`, plus `status` (the process

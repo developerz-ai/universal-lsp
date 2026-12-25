@@ -97,4 +97,91 @@ INSTANTIATE_TEST_SUITE_P(Languages, EngineMcpQualifiedRename,
                          testing::ValuesIn(qualified_renames()),
                          [](const auto& test) { return test.param.test; });
 
+/// A property that a file of another language uses by its getter: renamed alone, that file
+/// names what is no more.
+class EngineMcpAccessorRename : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "shop/Cart.kt", kCart);
+        spit(repo() / "shop/Use.java", kUse);
+        spit(repo() / "shop/Named.kt",
+             "package shop\n@JvmName(\"other\")\nfun top(): Int { return 1 }\n");
+        spit(repo() / "shop/By.java", "package shop;\nclass By {\n"
+                                      "  int a() { return NamedKt.other(); }\n}\n");
+        start();
+    }
+
+    static constexpr auto kCart = "package shop\nclass Cart(val size: Int) {\n"
+                                  "  fun twice(): Int { return size + size }\n"
+                                  "  val gone: Int = 1\n}\n";
+    static constexpr auto kUse = "package shop;\nclass Use {\n"
+                                 "  int a(Cart c) { return c.getSize(); }\n"
+                                 "  int b(Cart c) { return c.getGone(); }\n}\n";
+};
+
+TEST_F(EngineMcpAccessorRename, IsRefusedUntilTheAccessorsAreKept) {
+    const std::string args = R"("handle":"shop/Cart.kt:Cart.size","new_name":"count")";
+    const auto preview = call("rename", "{" + args + "}");
+    EXPECT_TRUE(preview.text.starts_with("status: preview\n")) << preview.text;
+    EXPECT_NE(preview.text.find("1 use names it by an accessor of another language"),
+              std::string::npos)
+        << preview.text;
+    EXPECT_NE(preview.text.find("shop/Use.java:3"), std::string::npos) << preview.text;
+
+    // Not even allow_heuristic: that says a guess is right, and this is none.
+    for (const std::string more : {"", R"(,"allow_heuristic":true)"}) {
+        const auto r = call("rename", "{" + args + R"(,"apply":true)" + more + "}");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_EQ(slurp(repo() / "shop/Cart.kt"), kCart) << r.text;
+    }
+    const auto r = call("rename", "{" + args + R"(,"apply":true,"keep":["shop/Use.java:3"]})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "shop/Cart.kt"), "package shop\nclass Cart(val count: Int) {\n"
+                                              "  fun twice(): Int { return count + count }\n"
+                                              "  val gone: Int = 1\n}\n");
+    EXPECT_EQ(slurp(repo() / "shop/Use.java"), kUse);
+}
+
+/// What overrides it is renamed with it, so an accessor of that one is named wrongly too.
+TEST_F(EngineMcpAccessorRename, OfOneThatOverridesItStopsItAsWell) {
+    write_file("shop/Basket.kt",
+               "package shop\nopen class Basket {\n"
+               "  open fun getWeight(): Int = 1\n}\n"
+               "class Bag : Basket() {\n  override fun getWeight(): Int = 2\n}\n");
+    write_file("shop/Load.java", "package shop;\nclass Load extends Basket {\n"
+                                 "  @Override int getWeight() { return 3; }\n}\n");
+    write_file("shop/Weigh.kt", "package shop\nfun weigh(l: Load): Int { return l.weight }\n");
+    const auto r =
+        call("rename", R"({"handle":"shop/Basket.kt:Basket.getWeight","new_name":"getMass"})");
+    EXPECT_NE(r.text.find("by an accessor of another language"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("shop/Weigh.kt:2"), std::string::npos) << r.text;
+}
+
+TEST_F(EngineMcpAccessorRename, NorIsThePropertyDeletedUnderThem) {
+    const auto r =
+        call("edit_symbol", R"({"handle":"shop/Cart.kt:Cart.gone","op":"delete","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("- shop/Use.java:4  int b(Cart c) { return c.getGone(); }"),
+              std::string::npos)
+        << r.text;
+    EXPECT_EQ(slurp(repo() / "shop/Cart.kt"), kCart);
+}
+
+/// `@JvmName("other") fun top()`: no edge to it, and no claim that nothing uses it.
+TEST_F(EngineMcpAccessorRename, NorIsAnAnnotatedNameSaidToBeUnused) {
+    const auto told = call("relations", R"({"handle":"shop/Named.kt:top"})");
+    EXPECT_NE(told.text.find("unexplained: 1 use by its name in another language: shop/By.java:3"),
+              std::string::npos)
+        << told.text;
+    const auto kept =
+        call("edit_symbol", R"({"handle":"shop/Named.kt:top","op":"delete","apply":true})");
+    EXPECT_TRUE(kept.text.starts_with("status: refused\n")) << kept.text;
+    // The annotation says what Java calls it, whatever Kotlin does.
+    const auto r =
+        call("rename", R"({"handle":"shop/Named.kt:top","new_name":"first","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "shop/Named.kt"),
+              "package shop\n@JvmName(\"other\")\nfun first(): Int { return 1 }\n");
+}
+
 } // namespace

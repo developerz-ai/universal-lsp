@@ -9,10 +9,9 @@
 // out. Every name a lookup touches is recorded in `consulted`, which is what
 // lets the reverse index re-resolve exactly the files a change can affect.
 //
-// Here: that order, what a receiver is, and what any step asks of one language and
-// forgets. Part of a language's lookup that keeps answers from one reference to the
-// next is a class of its own, made at its first use: cpp_lookup.hpp, ruby_lookup.hpp.
-// What a lookup says, and what it may land on, is outcome.hpp.
+// Here: that order, what a receiver is, and what any step asks of one language and forgets.
+// What keeps answers from one reference to the next is a class of its own, made at its first
+// use: cpp_lookup.hpp, ruby_lookup.hpp. What a lookup says and may land on is outcome.hpp.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
@@ -47,10 +46,9 @@ class PythonSuper;
 
 class Lookup {
 public:
-    /// `consulted` and `stems` collect what the lookups depended on: names
-    /// (ReverseNames) and import-spec stems of re-exports followed. `facts`:
-    /// the file's full facts for resolve(); its surface (FactsSource) is
-    /// enough for type_named and member_of_type, which read no reference.
+    /// `consulted` and `stems` collect what the lookups depended on: names (ReverseNames) and
+    /// import-spec stems of re-exports followed. `facts`: the file's full facts for resolve();
+    /// its surface (FactsSource) is enough where no reference is read.
     Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
            std::vector<std::string>& stems);
     Lookup(const Lookup&) = delete;
@@ -67,8 +65,7 @@ public:
     /// What serves a route: a controller and its method (or itself), from `enclosing`.
     Outcome action(std::string_view controller, std::string_view action, std::uint32_t enclosing);
 
-    /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
-    /// in `imports`, this file's (imports_elixir.cpp).
+    /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
     /// The files each `use` of this Rust file goes through, set in `imports`, this
@@ -192,7 +189,8 @@ private:
     Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
                         std::uint32_t enclosing);
     // imports_elixir.cpp
-    /// `text` is how Elixir spells a module.
+    /// The key `name` of a struct: `of` is its module, or what holds one.
+    Outcome elixir_field(std::string_view of, std::string_view name, std::uint32_t enclosing);
     bool elixir_module_name(std::string_view text) const;
     /// The whole name `text` stands for, through aliases and nesting.
     std::string elixir_module(std::string_view text, std::uint32_t enclosing, int depth = 0);
@@ -202,8 +200,7 @@ private:
     Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
 
     // reexports.cpp
-    /// `name` in the export tables of `files`, following re-exports
-    /// (`export * from`, `export { name } from`) where a file has none.
+    /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
@@ -269,26 +266,26 @@ private:
     Tri csharp_named(std::string_view space, std::uint32_t enclosing);
     /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
     Tri csharp_sees(SymRef e);
-    /// Kotlin: a certain top-level extension no import or package shows to this file
-    /// (found through its receiver's member table) becomes a candidate.
-    void kotlin_unseen_extension(Outcome& o);
+    /// Kotlin: whether `e` is a top-level extension no import or package shows to this file.
+    bool kotlin_unseen_extension(SymRef e);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives: a callee's declared type, a class's instance.
+    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
     std::optional<TypeIn> type_of(SymRef target);
-    /// One hop, and every hop, of a member path (types::FileTypes::foreign_path); what one
-    /// ends at, read where `here` is, its base a function's name where `called`.
+    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
+    Outcome callee_of(std::string_view name, std::uint32_t enclosing);
+    /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
-    /// A C typedef as the struct it names: the one it defines (`typedef
-    /// struct S { ... } T;`), or the one its definition column holds (`typedef
-    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    /// A C typedef as the struct it names: the one it defines, or the one its definition column
+    /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(BaseRow at);
     std::optional<SymRef> named_base(const BaseRef& ref);
@@ -334,8 +331,8 @@ private:
     // module_names.cpp
     /// A file of this language sees of another only what it imports.
     bool sees_by_import() const;
-    /// `o`, found by its qualified name alone, is another file's in such a language.
-    bool unimported(const Outcome& o) const;
+    /// `target`, found by its qualified name alone, is another file's in such a language.
+    bool unimported(SymRef target) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
@@ -441,8 +438,7 @@ private:
     bool rust_handed_on(const Outcome& o); // rust_given.cpp
     void rust_depend(RustTrace trace);
 
-    /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition, unless it is a header this file includes.
+    /// Whether this file may land on it: an internal name of another only in a header it includes.
     bool reachable(const NameEntry& e);
 
     /// In a document each snippet has a language: Go's `abs` is not what Python calls.
@@ -459,6 +455,7 @@ private:
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
+    friend class ClosedSets;
     friend class CppLookup;
     friend class RubyLookup;
     friend class PythonSuper;
@@ -467,6 +464,9 @@ private:
     friend class InheritedTypes;
     friend class PackagePaths;
     friend class Wrappers;
+    friend class Providers;
+    friend class SharedPackages;
+    friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -490,7 +490,7 @@ private:
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
-    static constexpr std::uint8_t kMaxWalks = 4;  // types that lead through others: no cycle
+    static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle
     std::uint8_t walks_ = 0;
 };
 

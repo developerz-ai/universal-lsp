@@ -240,6 +240,8 @@ void Generator::declares(TSNode n, const NodeRule& r, int depth) {
         given = element == kNoId ? TSNode{} : element_name(target);
         if (!ts_node_is_null(given)) {
             declare_typed(given, element);
+        } else if (element != kNoId && script()) { // `for (const { id } of rows)`
+            bind_pattern(target, element, depth + 1);
         }
     }
     for (const auto c : named(n)) {

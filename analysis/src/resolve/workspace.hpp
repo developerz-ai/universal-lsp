@@ -5,6 +5,7 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "autoload.hpp"
 #include "cargo_crates.hpp"
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
@@ -30,7 +31,8 @@ class CppFunctions;
 
 struct Workspace {
     Workspace(const parse::LanguageRegistry& registry, std::string root)
-        : languages(registry), config(std::move(root)), cargo(files), rust(*this) {}
+        : languages(registry), config(std::move(root)), autoload(files), cargo(files), rust(*this) {
+    }
 
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
@@ -43,6 +45,8 @@ struct Workspace {
     StringPool strings;
     FileSet files;
     ProjectConfig config;
+    /// Where Ruby constants are found that nothing requires.
+    Autoload autoload;
     /// C# compilation projects: what a global using's scope is.
     CSharpProjects csharp;
     /// The crates of the workspace, and what each one's code may name.
@@ -66,6 +70,7 @@ struct Workspace {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
+        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
         bool guessed = false;               // through a `default` taken for its name
     };
 
@@ -98,6 +103,9 @@ struct Workspace {
     std::uint64_t base_cycles = 0;
     /// The file whose references are being resolved, whichever file's scope is asked in.
     FileId asking = kNoFile;
+    /// The file whose text spells the member being looked up, in whose language it is meant:
+    /// `asking`, or one whose own text says what a definition of it holds (Lookup::type_of).
+    FileId speaker = kNoFile;
     /// Classes being asked for a member, one inside another (OpenClass).
     int classes_open = 0;
     /// What each base reference was proven to name, in Java by the depth of the member lookup
@@ -130,6 +138,7 @@ struct Workspace {
         cpp_called.clear();
         bases_proven.clear();
         csharp_answers = {};
+        autoload.clear_answers();
     }
 };
 

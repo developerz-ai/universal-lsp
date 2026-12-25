@@ -40,6 +40,7 @@ return {
       { token = "sealed", modifiers = { "final" } },
       { token = "readonly", modifiers = { "readonly" } },
       { token = "const", modifiers = { "const" } },
+      { token = "partial", modifiers = { "partial" } },
     },
   },
 
@@ -47,9 +48,24 @@ return {
   receivers = {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, unseen_names = "namespace",
+    callable_fields = true, -- a delegate: `deps.Load("x")`
   },
 
-  entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
+  -- A namespace is open; a type only where each part says `partial`, in one project.
+  reopened = { kinds = { "module" }, package_files = { "*.csproj" } },
+
+  entrypoints = {
+    files = { "Program.cs" },
+    functions = { "Main" },
+    private_decorators = {
+      "Obsolete", "Serializable", "NonSerialized", "Flags", "Conditional", "MethodImpl",
+      "CLSCompliant", "DebuggerDisplay", "DebuggerStepThrough", "EditorBrowsable",
+      "SuppressMessage", "StructLayout", "AttributeUsage", "ThreadStatic",
+      "ExcludeFromCodeCoverage", "GeneratedCode", "DoesNotReturn",
+    },
+  },
+
+  tests = { files = { "*Test.cs", "*Tests.cs" } },
 
   completion = {
     keywords = {

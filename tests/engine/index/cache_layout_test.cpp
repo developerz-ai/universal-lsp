@@ -47,7 +47,9 @@ FileFacts sample_facts() {
     f.defs.signature = {span, span};
     f.defs.doc = {{1, 9}, {}};
     f.defs.visibility = {Visibility::file, Visibility::unspecified};
-    f.defs.modifiers = {5, 0};
+    // The last bit: one put in front of it changes these bytes, and what every cache says.
+    f.defs.modifiers = {5, modifier::given};
+    static_assert(modifier::given == Modifiers{1} << modifier::last);
     f.defs.parent = {kNone, 0};
     f.defs.ordinal = {2, 0};
     f.defs.type = {label, {}};
@@ -172,7 +174,7 @@ cache::CheckpointState sample_state() {
     cache::CheckpointState state;
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
     state.languages = {{"cpp", 13}};
-    state.files = {{"src/run.cpp", {18, 19, 20}, content, 21, 0, "cpp"}};
+    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, 0, "cpp"}};
     state.resolutions = encoder.finish();
     state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);
@@ -211,7 +213,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {31, 17408821249886682668ULL},
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
-        {34, 5339094031101022874ULL},
+        {34, 2035099590146180217ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

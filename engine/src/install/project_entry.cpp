@@ -2,7 +2,9 @@
 
 #include "config_file.hpp"
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/install/diff.hpp"
 #include "file_edit.hpp"
 #include "json_scan.hpp"
@@ -172,6 +174,18 @@ core::Result<std::monostate> publish(const fs::path& file, const std::optional<C
     }
 }
 
+/// Before anything else: what an edit that was killed left of the file. A `dry_run`
+/// only says where that is.
+core::Result<std::string> recover(const fs::path& file, const fs::path& recoveries, bool dry_run) {
+    if (!dry_run) {
+        return recover_leftovers(file, recoveries);
+    }
+    const auto leftover = leftover_of(file);
+    return leftover ? "an interrupted edit of " + file.string() + " left what it held before at " +
+                          leftover->previous.string() + "; it is recovered first\n"
+                    : std::string();
+}
+
 } // namespace
 
 FlatObject shared_entry() {
@@ -180,7 +194,10 @@ FlatObject shared_entry() {
             {"args", std::vector<std::string>{"-c", std::string(kSharedLaunch)}}};
 }
 
-State what_starts(std::string_view value) {
+namespace {
+
+/// `command` and `args` of the entry `value` (JSON); nullopt when it is not made of those.
+std::optional<std::vector<std::string>> words_of(std::string_view value) {
     const core::YyjsonDoc doc(
         yyjson_read(value.data(), value.size(),
                     YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
@@ -188,17 +205,32 @@ State what_starts(std::string_view value) {
     auto* const command = yyjson_obj_get(entry, "command");
     auto* const args = yyjson_obj_get(entry, "args");
     if (!yyjson_is_str(command) || !yyjson_is_arr(args)) {
-        return State::own;
+        return std::nullopt;
     }
-    std::vector<std::string> given;
+    std::vector<std::string> given{{yyjson_get_str(command), yyjson_get_len(command)}};
     yyjson_arr_iter it = yyjson_arr_iter_with(args);
     while (auto* const arg = yyjson_arr_iter_next(&it)) {
         if (!yyjson_is_str(arg)) {
-            return State::own;
+            return std::nullopt;
         }
         given.emplace_back(yyjson_get_str(arg), yyjson_get_len(arg));
     }
-    return started_by({yyjson_get_str(command), yyjson_get_len(command)}, given);
+    return given;
+}
+
+} // namespace
+
+State what_starts(std::string_view value) {
+    const auto words = words_of(value);
+    return words ? started_by(words->front(), std::span(*words).subspan(1)) : State::own;
+}
+
+std::string command_line_of(std::string_view value) {
+    std::string out;
+    for (const std::string& word : words_of(value).value_or(std::vector<std::string>{})) {
+        out += (out.empty() ? "" : " ") + core::shell_word(word);
+    }
+    return out;
 }
 
 cli::ProjectEntry project_entry(const fs::path& root) {
@@ -208,12 +240,23 @@ cli::ProjectEntry project_entry(const fs::path& root) {
         return {State::unreadable, edit.file, found.error().problem()};
     }
     const auto& [file, entry] = found.value();
-    return {!file ? State::no_file : !entry ? State::absent : what_starts(*entry), edit.file, {}};
+    const auto leftover = leftover_of(edit.file).value_or(Leftover{{}, true});
+    return {!file    ? leftover.finished ? State::no_file : State::interrupted
+            : !entry ? State::absent
+                     : what_starts(*entry),
+            edit.file,
+            {},
+            leftover.previous,
+            entry ? command_line_of(*entry) : ""};
 }
 
 core::Result<std::string> install_project(const fs::path& root, const fs::path& recoveries,
                                           bool dry_run) {
     const FileEdit edit = entry_edit(root);
+    const auto recovered = recover(edit.file, recoveries, dry_run);
+    if (!recovered) {
+        return core::fail(recovered.error());
+    }
     const auto found = read_entry(edit);
     if (!found) {
         return core::fail(found.error());
@@ -221,7 +264,8 @@ core::Result<std::string> install_project(const fs::path& root, const fs::path& 
     const auto& [file, entry] = found.value();
     const State state = entry ? what_starts(*entry) : State::absent;
     if (state == State::shared) {
-        return edit.file.string() + " already starts ulsp for everyone who works here\n";
+        return recovered.value() + edit.file.string() +
+               " already starts ulsp for everyone who works here\n";
     }
     if (state == State::own) {
         return core::fail(wrong(edit.file, "its ulsp entry starts something else",
@@ -233,10 +277,11 @@ core::Result<std::string> install_project(const fs::path& root, const fs::path& 
         return core::fail(wrong(edit.file, after.error().problem(), after.error().fix()));
     }
     if (dry_run) {
-        return unified_diff(edit.file.string(), before, after.value()) +
+        return recovered.value() + unified_diff(edit.file.string(), before, after.value()) +
                "dry run: nothing written\n";
     }
-    std::string report = (entry ? "updated " : "wrote ") + edit.file.string() + "\n";
+    std::string report =
+        recovered.value() + (entry ? "updated " : "wrote ") + edit.file.string() + "\n";
     if (auto ok = publish(edit.file, file, after.value(), recoveries, report); !ok) {
         return core::fail(ok.error());
     }
@@ -247,16 +292,20 @@ core::Result<std::string> install_project(const fs::path& root, const fs::path& 
 core::Result<std::string> uninstall_project(const fs::path& root, const fs::path& recoveries,
                                             bool dry_run) {
     const FileEdit edit = entry_edit(root);
+    const auto recovered = recover(edit.file, recoveries, dry_run);
+    if (!recovered) {
+        return core::fail(recovered.error());
+    }
     const auto found = read_entry(edit);
     if (!found) {
         return core::fail(found.error());
     }
     const auto& [file, entry] = found.value();
     if (!file || !entry) {
-        return edit.file.string() + " has no ulsp entry\n";
+        return recovered.value() + edit.file.string() + " has no ulsp entry\n";
     }
     if (what_starts(*entry) == State::own) {
-        return "left " + edit.file.string() +
+        return recovered.value() + "left " + edit.file.string() +
                " unchanged: its ulsp entry starts something else; if you do not want it, remove "
                "it by hand\n";
     }
@@ -266,11 +315,13 @@ core::Result<std::string> uninstall_project(const fs::path& root, const fs::path
     }
     const bool empty = holds_nothing(stripped.value());
     if (dry_run) {
-        return unified_diff(edit.file.string(), file->bytes, empty ? "" : stripped.value()) +
+        return recovered.value() +
+               unified_diff(edit.file.string(), file->bytes, empty ? "" : stripped.value()) +
                "dry run: nothing written\n";
     }
-    std::string report = empty ? "removed " + edit.file.string() + ": it held nothing else\n"
-                               : "took ulsp out of " + edit.file.string() + "\n";
+    std::string report =
+        recovered.value() + (empty ? "removed " + edit.file.string() + ": it held nothing else\n"
+                                   : "took ulsp out of " + edit.file.string() + "\n");
     if (auto ok = publish(edit.file, file,
                           empty ? std::nullopt : std::optional<std::string_view>(stripped.value()),
                           recoveries, report);

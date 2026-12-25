@@ -8,6 +8,7 @@
 #include "records.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -30,6 +31,7 @@ struct FileSurface {
     std::vector<std::string_view> project_usings;
     std::vector<MemberWrite> member_writes;
     std::vector<ClassBase> class_bases;
+    std::optional<Sid> file_class;
 };
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);

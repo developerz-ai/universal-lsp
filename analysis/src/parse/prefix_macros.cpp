@@ -1,11 +1,13 @@
 #include "analysis/parse/prefix_macros.hpp"
 
 #include "analysis/grammars.hpp"
+#include "analysis/parse/enum_macros.hpp"
 #include "c_tokens.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 
@@ -448,12 +450,43 @@ std::vector<MacroSpan> prefix_macros(std::string_view source) {
     return Scan(source).run();
 }
 
-bool has_prefix_macros(const TSLanguage* language) {
+std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source) {
     const auto is = [&](std::string_view id) {
         const auto* grammar = find_grammar(id);
         return grammar != nullptr && grammar->language == language;
     };
-    return is("c") || is("cpp");
+    const bool c = is("c") || is("cpp");
+    if (!c && !is("objc")) {
+        return {};
+    }
+    auto enums = enum_macros(source);
+    if (!c) {
+        return enums;
+    }
+    if (enums.empty()) {
+        return prefix_macros(source);
+    }
+    // Read with the enums in place: the names in a body that no `enum` opens are statements.
+    const auto prefixes = prefix_macros(without_macros(source, enums));
+    std::vector<MacroSpan> out;
+    out.reserve(enums.size() + prefixes.size());
+    std::ranges::merge(enums, prefixes, std::back_inserter(out), {}, &MacroSpan::begin,
+                       &MacroSpan::begin);
+    return out;
+}
+
+std::string without_macros(std::string_view source, std::span<const MacroSpan> macros) {
+    constexpr Text key = "enum";
+    std::string out(source);
+    for (const auto at : macros) {
+        std::replace_if(
+            out.begin() + at.begin, out.begin() + at.end, [](char c) { return c != '\n'; },
+            ' '); // a call may take several lines
+        if (at.kind == MacroSpan::Kind::enum_) {
+            out.replace(at.begin, key.size(), key); // over a word that is longer
+        }
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::parse

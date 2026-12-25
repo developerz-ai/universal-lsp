@@ -20,6 +20,7 @@
 #include "analysis/support/on_demand.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory_resource>
 #include <optional>
@@ -40,7 +41,7 @@ struct Defs {
     std::vector<Span> signature;
     std::vector<Span> doc;
     std::vector<Visibility> visibility;
-    std::vector<std::uint16_t> modifiers;
+    std::vector<Modifiers> modifiers;
     /// Enclosing definition, or kNone at top level.
     std::vector<std::uint32_t> parent;
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
@@ -55,7 +56,8 @@ struct Defs {
     /// of a Rust macro what it makes of the items it is given (extract/rust_macro_names.hpp).
     /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
     /// most), of a type the same of the one its head declares, of a Java enum's constant how
-    /// many it passes. Empty when that is not plainly said; absent when it is for all.
+    /// many it passes. In Elixir, of a function how many it takes. Empty when that is not
+    /// plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
@@ -64,7 +66,9 @@ struct Defs {
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
-    /// of `impl Load for Store`. Else empty; absent when all are.
+    /// of `impl Load for Store`; the protocol whose `defimpl` has an Elixir function. The type
+    /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
+    /// `TEST_F(Till, Opens)`). Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -175,6 +179,9 @@ struct VisibleBinding {
     bool visible = false;
 };
 
+/// In Imports::exported_names: no export of the module, all of it.
+inline constexpr std::string_view kWholeModule = "*";
+
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
@@ -184,9 +191,10 @@ struct Imports {
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
     /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
-    /// of `import { g }`, `default` of `import { default as h }`). Empty when the name
-    /// is the module itself (`import * as ns`), an unnamed default import (`import d
-    /// from`), or when `spec` says it: Python and ECMAScript only.
+    /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
+    /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
+    /// default import (`import d from`), for `const ns = require()`, or when `spec` says
+    /// it: Python and ECMAScript only.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
@@ -285,6 +293,9 @@ struct TestMarkers {
     std::size_t size() const noexcept { return kind.size(); }
 };
 
+/// The language of files that are read, not run: all the code in one is examples.
+inline constexpr std::string_view kDocument = "markdown";
+
 struct FileFacts {
     std::string language;
     std::string package;
@@ -312,8 +323,10 @@ struct FileFacts {
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
     OnDemand<GivenItems> given;
-    /// A document's code: each fence of Markdown in a language ulsp reads, in document
-    /// order, and that language. A name of one is nothing in another's. Absent for code.
+    /// The code a file shows and does not run, in document order, and its language: each fence
+    /// of Markdown in a language ulsp reads, and each program that code quotes in a string
+    /// (`#set! injection.apart`). A name of one is nothing in another's. Those of one program
+    /// share one string, and no other has it: quoted_at() tells programs apart by its place.
     std::vector<Span> snippets;
     std::vector<StrRef> snippet_languages;
     /// A query hit its match limit, or a bound on what a file may give (its
@@ -331,6 +344,14 @@ struct FileFacts {
 
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
+    }
+
+    /// Imports and exports nothing. In TypeScript and JavaScript such a file is a script, and
+    /// what it declares every file sees; any other is a module.
+    bool is_script() const {
+        return imports.size() == 0 && namespace_aliases->size() == 0 &&
+               std::ranges::none_of(defs.modifiers,
+                                    [](Modifiers m) { return (m & modifier::exported) != 0; });
     }
 
     /// Defs::block of `def`: empty when the whole of its parent sees it.
@@ -352,7 +373,7 @@ struct FileFacts {
         return said.starts_with('(') ? said : std::string_view{};
     }
 
-    /// How many arguments a constructor takes, or an enum's constant passes.
+    /// How many arguments a constructor or an Elixir function takes, or an enum's constant passes.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
         return said.starts_with('(') ? std::string_view{} : said;
@@ -360,6 +381,12 @@ struct FileFacts {
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.
     std::string_view language_at(std::uint32_t at) const;
+
+    /// Which program quoted in a string of this one (`<<~RUBY` in a test) byte `at` is in; kNone
+    /// in the file's own code, and in a document, whose snippets are all the code it has.
+    std::uint32_t quoted_at(std::uint32_t at) const;
+    /// The text of that program around `at`; empty where quoted_at() has none.
+    Span quote_around(std::uint32_t at) const;
 
     /// The parameter `owner` declares named `name`, or kNone.
     std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;
@@ -379,11 +406,15 @@ std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);
+/// The definitions that are tests by their titles (TestKind::titled), sorted.
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts);
 
 /// A method, a field or a type's constant: reached through a receiver or an
 /// implicit one. No Ruby constant, which every scope around it shows, and no
 /// enum's member: a bare name reaches one in C, in a Java `case`, in OCaml.
 bool is_member(const FileFacts& facts, std::uint32_t def);
+
+struct DefExtents; // extract/def_extents.hpp
 
 struct ExtractContext {
     /// Resolves injected languages; injections are skipped when null.
@@ -395,6 +426,9 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
+    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
+    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    DefExtents* extents = nullptr;
 };
 
 /// Parses `bytes` and extracts. Skipped input (skip_policy) yields an

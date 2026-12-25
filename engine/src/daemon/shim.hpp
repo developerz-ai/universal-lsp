@@ -1,11 +1,13 @@
 // Private to the daemon: the client side. `ulsp serve --lsp|--mcp` without
 // --no-daemon is the shim editors and agent harnesses spawn: it connects to
 // the per-user daemon (spawning it under the spawn lock when absent, so 16
-// shims started at once start one daemon), says hello, and forwards bytes
-// both ways. A daemon of another version hands off and the shim spawns its own.
+// shims started at once start one daemon), says hello, and forwards what each
+// side says (pump.hpp). A daemon of another version hands off and the shim spawns
+// its own. When the daemon goes, an MCP session does not: the next one takes it.
 #ifndef ULSP_ENGINE_SRC_DAEMON_SHIM_HPP
 #define ULSP_ENGINE_SRC_DAEMON_SHIM_HPP
 
+#include "daemon/socket.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/rpc/session.hpp"
 
@@ -18,10 +20,16 @@
 
 namespace ulsp::daemon {
 
-/// Serves stdin/stdout through the daemon until it ends the session; the exit code.
+/// Serves stdin/stdout through the daemon until the session is over; the exit code.
 /// `opened`: called once, when the daemon has taken the session.
 int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd,
              const std::function<void()>& opened);
+
+/// A stream to a daemon that goes on with an MCP session begun at another, of whatever
+/// version it is; one is spawned when nothing listens. An IoError when none takes it within
+/// `patience`.
+OwnedHandle resume_session(const DaemonPaths& paths, const std::filesystem::path& cwd,
+                           std::chrono::milliseconds patience);
 
 struct ControlReply {
     std::string text;

@@ -66,9 +66,25 @@ return {
     implicit_self = true,
     members_only = true,
     unseen_names = "linker",
+    family = "c",
+  },
+
+  -- A namespace is open. A CMakeLists.txt below another is a directory of the same build.
+  reopened = {
+    kinds = { "module" },
+    package_files = { "CMakeLists.txt", "meson.build", "conanfile.py", "vcpkg.json" },
+    nested_packages = false,
   },
 
   entrypoints = { functions = { "main", "wmain", "WinMain" } },
+
+  tests = {
+    files = {
+      "*_test.*", "*_tests.*", "*-test.*", "*-tests.*", "*_unittest.*", "test_*.*", "*Test.*",
+      "*Tests.*", "*.test.*",
+      "!*.h", "!*.hh", "!*.hpp", "!*.hxx", "!*.inl", "!*.ipp",
+    },
+  },
 
   completion = {
     keywords = {

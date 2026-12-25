@@ -1,6 +1,7 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
 #include "analysis/parse/parent_cache.hpp"
+#include "associations.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
@@ -47,14 +48,17 @@ std::uint32_t spelled_at(std::string_view text, std::string_view source, std::ui
 /// is identifier bytes, any non-ASCII one included (`Café`: C# and PHP names
 /// are Unicode), joined by `.` or PHP's `\`; anything else (`new() { Id = 1 }`,
 /// `$class::$count`) is an expression's. In Rust a type's whole path: of `Vec::<u8>::new()`
-/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not.
+/// it is a path to go on from, of a field in `a::Config { limit: 1 }` it is not. Each use in a
+/// chain has all before it as its receiver: one that goes on for longer than names do is `?`.
 Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, bool call) {
+    constexpr std::size_t longest = 256;
     const auto text = parse::node_text(qualifier, source);
-    const bool name = !text.empty() && std::ranges::all_of(text, [rust](char c) {
-        const auto byte = static_cast<unsigned char>(c);
-        return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
-               (rust && c == ':');
-    });
+    const bool name =
+        !text.empty() && text.size() <= longest && std::ranges::all_of(text, [rust](char c) {
+            const auto byte = static_cast<unsigned char>(c);
+            return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
+                   (rust && c == ':');
+        });
     if (!name) {
         return {.text = "?"};
     }
@@ -159,59 +163,7 @@ bool implicit_member(TSNode name, std::string_view source) {
     return type(around) != "consume_expression";
 }
 
-bool ecmascript(std::string_view language) {
-    return language == "javascript" || language == "typescript" || language == "tsx";
-}
-
 } // namespace
-
-std::pmr::unordered_set<std::string_view>
-Collector::shadowed_imports(std::string_view language) const {
-    std::pmr::unordered_set<std::string_view> out(scratch_);
-    const bool script = ecmascript(language);
-    if (language != "python" && language != "go" && !script) {
-        return out; // an import binds no name that has members
-    }
-    std::pmr::unordered_set<std::string_view> inner(scratch_);
-    const auto top = [](TSNode statement) {
-        const auto around = parse::parent_of(statement);
-        return !ts_node_is_null(around) && std::string_view(ts_node_type(around)) == "program";
-    };
-    for (const auto& i : imports_) {
-        if (script && !ts_node_is_null(i.name) && !top(i.statement)) {
-            // `const api = require("./api")` in a function is a local there, and an import.
-            inner.insert(parse::node_text(i.name, source_).substr(i.name_at));
-        } else if (!ts_node_is_null(i.name)) {
-            out.insert(parse::node_text(i.name, source_).substr(i.name_at));
-        } else if (language == "go" && !ts_node_is_null(i.source)) {
-            // `import "shop/store"` binds `store`, the last part most likely.
-            const auto spec = unquote(parse::node_text(i.source, source_));
-            out.insert(spec.substr(spec.rfind('/') + 1));
-        }
-    }
-    for (const auto name : inner) {
-        out.erase(name);
-    }
-    return out;
-}
-
-std::optional<std::pmr::unordered_set<std::string_view>>
-Collector::nameable(std::string_view language, const Rows& rows) const {
-    if (language != "python") {
-        return std::nullopt;
-    }
-    std::pmr::unordered_set<std::string_view> out(scratch_);
-    for (const RawDef* d : rows.kept) {
-        out.insert(parse::node_text(d->name, source_).substr(d->name_at));
-    }
-    for (const auto& i : imports_) {
-        if (!ts_node_is_null(i.name) &&
-            std::string_view(ts_node_type(i.statement)) != "import_statement") {
-            out.insert(parse::node_text(i.name, source_).substr(i.name_at));
-        }
-    }
-    return out.contains("*") ? std::nullopt : std::optional(std::move(out));
-}
 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
                          Rows& rows) {
@@ -220,7 +172,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // six calls into the tree per comparison, and the sort was most of finalize.
     struct Slot {
         std::uint64_t span; // span_key: start, then end
-        std::uint32_t rank; // also, context (most specific first), owner, guarded, unnamed
+        // provided, also, context (most specific first), owner, guarded, unnamed
+        std::uint32_t rank;
         std::uint32_t index;
     };
 
@@ -238,7 +191,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                         ? 1
                                         : 0;
         order.push_back({span_key(r.name),
-                         (std::uint32_t{r.also} << 16U) | (less_specific << 4U) | (owner << 2U) |
+                         (r.provided ? 0U : 1U << 17U) | (std::uint32_t{r.also} << 16U) |
+                             (less_specific << 4U) | (owner << 2U) |
                              (std::uint32_t{r.guarded} << 1U) | std::uint32_t{r.unnamed},
                          i});
     }
@@ -257,18 +211,22 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
-                              .global = f.language == "cpp" || f.language == "rust"};
+                              .global = f.language == "cpp" || f.language == "rust"
+                                            ? GlobalPath::after_operator
+                                        : ruby ? GlobalPath::after_space
+                                               : GlobalPath::none};
     // `auto size() const -> Size;`: in C++ a type behind an arrow is what is returned, and no
     // member.
     auto type_syntax = syntax;
     type_syntax.arrow = syntax.arrow && f.language != "cpp";
-    std::ranges::sort(skips_, {}, &Span::begin);
+    std::ranges::sort(skips_, {}, [](const Skip& s) { return s.at.begin; });
     auto skip = skips_.begin();
     std::uint32_t next_def = 0;
     const auto runs = name_runs(rows);
     std::pair previous{~std::uint64_t{0}, false};
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     NestedSpans other_self(other_self_); // asked in the order the references are walked
+    NestedSpans patterns(patterns_);     // and this one
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
@@ -286,10 +244,12 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const RawRef& r = refs_[slot.index];
         const auto key = slot.span;
         // A write of a local stays until the bindings are read (drop_local_writes).
-        const bool local = !r.also && hidden_.contains(key);
+        const bool local = !r.also && !r.provided && hidden_.contains(key);
         const bool local_write = local && r.context == RefContext::write;
-        if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
-            (local && !local_write)) {
+        // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
+        const bool defined =
+            rows.by_name_span.contains(key) && !(r.key && r.context == RefContext::read);
+        if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {
             continue;
         }
         // `side` is the local, `len` a builtin, `fmt` a package; the one of `self.side` is a
@@ -304,10 +264,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         }
         previous = {key, r.also};
         const auto at = ts_node_start_byte(r.name);
-        while (skip != skips_.end() && skip->end <= at) {
+        while (skip != skips_.end() && skip->at.end <= at) {
             ++skip;
         }
-        if (skip != skips_.end() && skip->begin <= at) {
+        if (skip != skips_.end() && skip->at.begin <= at &&
+            !(skip->unowned && !ts_node_is_null(r.owner))) {
             continue;
         }
         const auto selector =
@@ -318,10 +279,19 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool stated = r.context != RefContext::inherit && !ts_node_is_null(r.owner);
         const bool wanted =
             swift && r.context == RefContext::read && implicit_member(r.name, source_);
+        const bool association = r.context == RefContext::association;
+        const auto named =
+            association ? associated_class(r.name, source_, r.many) : AssociatedClass{};
+        if (association && named.name.empty()) {
+            continue;
+        }
         const auto receiver =
-            selector ? *selector
-            : wanted ? Receiver{.text = kCaseLabel, .path = false}
+            selector      ? *selector
+            : association ? Receiver{}
+            : r.key       ? Receiver{.text = kObjectOfKey}
+            : wanted      ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
+            : !r.receiver.empty() ? Receiver{.text = r.receiver}
             : stated ? stated_receiver(r.owner, source_, rust, r.context == RefContext::call)
             : kotlin || java
                 ? jvm_receiver_before(source_, r.name, syntax, kotlin)
@@ -360,9 +330,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
         const auto name = super               ? f.defs.name[owning.first]
-                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
+                          : association       ? intern(named.name)
+                          : made.name.empty() ? intern(parse::node_text(r.name, source_, r.cut))
                                               : intern(made.name);
-        const auto range = place_of(made, r.name);
+        const auto range = place_of(made, r.name, source_, r.cut);
         if (script && receiver.text.empty() && modules.contains(f.str(name))) {
             imported_at.insert(at);
         }
@@ -383,9 +354,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
               (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
         const auto receiver_name =
-            !made.name.empty() ? intern(made.receiver)
-            : unnamed_receiver ? intern("?" + std::string(receiver.text))
-                               : intern(past_class ? std::string_view{"super"} : receiver.text);
+            r.provided           ? intern(kProvided)
+            : association        ? intern(named.path)
+            : !made.name.empty() ? intern(made.receiver)
+            : unnamed_receiver   ? intern("?" + std::string(receiver.text))
+                                 : intern(past_class ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of
         // calls is read once per call (libc++'s rfind scans from the start).
         const auto receiver_at = unnamed_receiver ? at : spelled;
@@ -404,8 +377,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool singleton =
             r.singleton && !stack.empty() && !elsewhere && owns_members(rows.kept[around]->kind);
         // There M is named, and that is all: no definition has it.
-        const auto context =
-            (r.unnamed || r.singleton) && elsewhere ? RefContext::constant : r.context;
+        const bool matched = r.context == RefContext::write &&
+                             patterns.innermost(at, ts_node_end_byte(r.name)).has_value();
+        const auto context = (r.unnamed || r.singleton) && elsewhere ? RefContext::constant
+                             : matched                               ? RefContext::read
+                                                                     : r.context;
         auto owner = owned ? owning.first : kNone;
         if (owner == kNone && r.context == RefContext::inherit && !ts_node_is_null(r.owner)) {
             owner = extended_type(f, r.owner, r.owner_more);
@@ -417,8 +393,15 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
                                        : std::uint8_t{0};
-        const auto mixed_into =
-            ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
+        if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
+            const auto row = rows.by_node_span.find(span_key(on));
+            owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
+        }
+        // The type a pattern says the receiver has, or what Ruby's `C.include(M)` changes.
+        const bool bound = !ts_node_is_null(r.type);
+        const auto of = bound ? r.type : into;
+        const auto receiver_type =
+            ts_node_is_null(of) ? StrRef{} : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =
             f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
@@ -437,9 +420,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
-            f.refs.receiver_is_path.push_back(receiver.path || path_head ? 1 : 0);
-            f.refs.receiver_type.push_back(mixed_into);
-            f.refs.receiver_via.push_back(TypeVia::none);
+            f.refs.receiver_is_path.push_back(
+                receiver.path || path_head || !named.path.empty() ? 1 : 0);
+            f.refs.receiver_type.push_back(receiver_type);
+            f.refs.receiver_via.push_back(bound ? TypeVia::type : TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
             f.refs.guarded.push_back(r.guarded && (!base || owned || singleton) ? 1 : 0);
@@ -455,28 +439,13 @@ void Collector::drop_local_writes(FileFacts& f, const Rows& rows) {
     if (rows.local_writes.empty()) {
         return;
     }
-    auto& refs = f.refs;
-    // Where each row lands; a dropped one lands nowhere.
-    std::vector<std::uint32_t> moved(refs.size(), kNone);
-    std::uint32_t out = 0;
+    // A keyword label is a read and its call a call: neither is dropped.
     auto drop = rows.local_writes.begin();
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (drop != rows.local_writes.end() && *drop == r) {
-            ++drop;
-            continue;
-        }
-        moved[r] = out++;
-    }
-    keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
-    // A keyword label is a read and its call a call: neither is dropped, both move.
-    for (auto& label : refs.keyword_labels) {
-        label = moved[label];
-    }
-    for (auto& call : refs.keyword_calls) {
-        if (call != kNone) {
-            call = moved[call];
-        }
-    }
+    keep_labelled_refs(f.refs, [&](std::uint32_t r) {
+        const bool dropped = drop != rows.local_writes.end() && *drop == r;
+        drop += dropped ? 1 : 0;
+        return !dropped;
+    });
 }
 
 } // namespace ulsp::analysis::extract::detail

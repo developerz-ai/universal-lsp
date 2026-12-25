@@ -99,6 +99,9 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
     const auto& defs = facts.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto whole = facts.str(defs.qualified_name[d]);
+        if (facts.quoted_at(defs.name_range[d].bytes.begin) != extract::kNone) {
+            continue; // of `R"cpp(...)cpp"`
+        }
         if ((extract::names_type(defs.kind[d]) && whole.ends_with('>')) ||
             member_specialization(facts, d)) {
             const auto plain = cpp_untemplated(whole);

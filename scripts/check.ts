@@ -1,4 +1,5 @@
 #!/usr/bin/env bun
+import { existsSync } from 'node:fs';
 import { Glob } from 'bun';
 /**
  * The gate. Three tiers — run the tightest one that answers your question:
@@ -16,7 +17,7 @@ import { Glob } from 'bun';
  * command after the fix — re-running the chain wastes the fast tiers on a
  * known-failing state.
  */
-import { computeAffected } from './lib/affected.ts';
+import { computeAffected, UNKNOWN_BASE } from './lib/affected.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { run, shellWord } from './lib/cmd.ts';
@@ -26,7 +27,7 @@ import { GATE_STEPS, type GateStep, stepCommand, whyNotRun } from './lib/gate.ts
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
-import { narrowToFiles, repoPaths } from './lib/narrow.ts';
+import { narrowToChange, narrowToFiles, repoPaths } from './lib/narrow.ts';
 import { lockTree, type TreeLock } from './lib/tree-lock.ts';
 import { unfetchedGrammars } from './lint/grammar-array-aliasing.ts';
 
@@ -71,18 +72,29 @@ let steps: GateStep[] = deep
   : GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : true));
 let selection = deep ? 'deep run (not the gate)' : 'full gate';
 
-if (narrowed) {
-  selection = `files: ${files.join(' ')}`;
+/** `steps` as `narrow` has them for these files, with what it reads the script tests by. */
+async function narrowedBy(narrow: typeof narrowToFiles, these: string[]): Promise<GateStep[]> {
   const tests = new Map<string, string>();
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
     tests.set(t, await Bun.file(`${REPO_ROOT}/${t}`).text());
   const contract = await Bun.file(`${REPO_ROOT}/${CUTOVER_DOC}`).text();
-  steps = narrowToFiles(steps, files, tests, contract);
+  const gone = new Set(these.filter((file) => !existsSync(`${REPO_ROOT}/${file}`)));
+  return narrow(steps, these, tests, contract, gone);
+}
+
+if (narrowed) {
+  selection = `files: ${files.join(' ')}`;
+  steps = await narrowedBy(narrowToFiles, files);
 } else if (scoped) {
   const changed = await changedFiles();
+  if (changed.length === 0) {
+    ok('nothing here differs from origin/main: nothing to check');
+    process.exit(0);
+  }
   const affected = computeAffected(changed);
   selection = `changed: ${changed.length} file(s) → ${affected.subsystems.join(', ') || 'no build'}`;
   if (!affected.buildNeeded) steps = steps.filter((s) => s.scope === 'always');
+  if (!changed.includes(UNKNOWN_BASE)) steps = await narrowedBy(narrowToChange, changed);
 }
 
 const from = values['--from'];

@@ -267,14 +267,15 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go `go.mod`
   module path → package directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
-  `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
+  `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
+  Kotlin file whose class that is (_Languages that share packages_ below). The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix), else the files declaring that class;
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
-  `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
-  constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
+  `require_relative`, `require` over `lib/`, `app/`, root (a constant that no file requires:
+  _Ruby constants by their place_ below); C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
@@ -294,6 +295,20 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+- <a id="languages-that-share-packages"></a>**Languages that share packages**
+  (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
+  a Kotlin file of one package see each other's types without an import, in the source sets each
+  sees. The rest of what one has the other sees as the class file has it. Kotlin's `fun run()` of
+  `util.kt` is Java's `UtilKt.run()`, or `Tools.run()` under `@file:JvmName("Tools")`; its property
+  `size` is `getSize()` and `setSize(v)` (a `reads` and a `writes` edge to the property), and
+  `isOpen` is `isOpen()` and `setOpen(v)`; a companion's member is `Cart.make()` and
+  `Cart.Companion.make()`, an object's `One.INSTANCE.go()`. Java's `getName()` and `setName(v)` are
+  Kotlin's `user.name` (a `calls` edge to the method) where no field of the name is in sight. By
+  what a value may be alone, each is a candidate. Private members, a bare function of a Kotlin file,
+  an alias and an extension as a method are not seen from Java. A method overrides one of the other
+  language where the parameters are the same types by the names `elsewhere.types` gives, and
+  Java's `getSize()` overrides the property `size`. A workspace with files of one of the languages
+  only asks none of this (`QualifiedNames::mixed`).
 - **Reads of a name** (`@reference.read` with `@reference.local`): a constant, a module's
   variable, an enum's member, a class's attribute or a function used as a value resolves as any
   other name does, by the scopes and imports around it, in every deep language. A parameter or a
@@ -306,7 +321,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
-  attribute as last set above, never `def limit`. A call of a variable that holds a function
+  attribute as last set above, never `def limit`; `user.age` is a key of a struct, never `def
+  age(user)`. A call of a variable that holds a function
   (`isIP(host)` after
   `const isIP = require("net").isIP`) calls the variable, never a function of the name elsewhere.
 - **What an imported module gives** (`resolve/module_names.cpp`): `store.Finder` after Go's
@@ -429,8 +445,22 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
   and the engine merges the two ends' edges (`QueryGraph::entity`), so either
-  lists every caller once. Two definitions, a parameter list the syntax does not
-  settle or a type spelled two ways (`Error`, `core::Error`) join nothing.
+  lists every caller once. `fs::path` is `std::filesystem::path` below the file's own
+  `namespace fs = …;` (`extract/cpp_spelling.hpp`). `Row` may be `shop::Row` (`cpp_alike`): they
+  are one where the definition has no declaration as it is written and one alone is left for it,
+  in the class of a member, or in another file for a function defined in a `.cpp`. Two
+  definitions, two declarations left, two paths (`shop::Row`, `bank::Row`) or a parameter list the
+  syntax does not settle join nothing.
+- **The body of a C++ test** (`resolve/cpp_fixtures.cpp`) is a member function of a class derived
+  from its fixture: after the block scopes a bare name is looked up in the class that `TEST_F`
+  names, resolved where the test stands, and its bases. The plugin says which argument of which
+  macro that is (`@test.fixture`), and `Defs::receiver` of the test holds it.
+- **What a test framework hands by name** (`resolve/providers.cpp`): `def test_total(store)` is a
+  `calls` of the pytest fixture `store`: the one of the class around, else of the file, what that
+  imports too, else of the nearest `conftest.py` above (`extraction.provider_files`). A fixture
+  that takes its own name means the one further out. One for every test (`autouse=True`) is called
+  by each file with a test that sees it. Tier 3 gives the parameter the type of what the fixture
+  returns or yields (`types/provided.cpp`).
 - **Ruby's order of ancestors** (`resolve/ruby_ancestors.cpp`): what a class prepends (the last
   first), the class, what it includes (the last first; of `include A, B`, A first), then its
   superclass's. A module comes with what it prepends and includes; one there already keeps its
@@ -458,7 +488,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
   one that it overrides is; below a base that is not here, that is a guess. A Rust
   method overrides the item of the trait its `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
-  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  too, with the same types by package (`resolve/go_interfaces.cpp`). An Elixir function answers for the
+  `@callback` of a behaviour its module names, and one of a `defimpl` for its protocol's, where both
+  take as many arguments (`resolve/elixir_callbacks.cpp`); with `use Port` alone, whose macro may
+  say `@behaviour Port`, that is a guess. Private, `final` and static
   methods and constructors override nothing where the language says so. Of any other language the
   edge is `heuristic`, but where the word `override` proves it.
 - **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
@@ -478,6 +511,30 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   certain answer. No certain answer has a guarded base either
   (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
+- **Ruby constants by their place** (`resolve/autoload.cpp`, `resolve/ruby_autoload.cpp`): what
+  the top level has of a bare name is the one definition of it in the workspace, or, in a program
+  with an autoloader, the one in the file the name spells below a root (`Foo::BarBaz` in
+  `app/*/foo/bar_baz.rb`). The second is `resolved` whatever `Admin::Bank` there is beside `Bank`:
+  no bare `Bank` outside of `Admin` is that one. The plugin says what a root is (`autoload`), the
+  project's files add to it (`config.autoload_lib`, `autoload_paths <<`), and the program is that
+  of the nearest `config/application.rb`: two applications of a repository see none of each
+  other's, an engine or a pack is a part of the one around it.
+  Of several definitions the one at its place is meant, the others open it again, or are another
+  program's (a script with a `module Bank` of its own). Stays a guess: a constant with two places; one
+  a library is called after, and any found from inside a module a library is called after (`Customer`
+  in `module Stripe`, with `gem "stripe"`, or `gem "stripe-ruby"` where no file here is `Stripe`'s own
+  place), unless the library's source is in the workspace.
+  **`::Bank`** starts at the top level, past the nesting and every ancestor (`RubyLookup::rooted`), in
+  a use, a call, a superclass and an `include`. The `::` starts there unless it stands right behind
+  what it could be of, as Ruby reads it: `raise ::Bank`, not `Admin::Bank`.
+  **Acronyms** are read off the definition: a path and a constant are compared with case and `_`
+  aside, so html_parser.rb is the place of the `HTMLParser` it defines, whatever
+  `inflect.acronym` says, for Zeitwerk refuses a file whose constant is spelled otherwise.
+- **Rails associations** (`resolve/ruby_associations.cpp`, a `type_of` edge from the model): the class
+  of `belongs_to :bar`, `has_many :bars` and `class_name: "Foo::Bar"`, looked for as Active Record
+  does, from the model's whole name outward. Certain in a class built on `ActiveRecord::Base`; in a
+  module, which any class may include, and in any other class a guess. An association `through:`
+  another and a `polymorphic:` one say no class by their name, and have no edge.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the
@@ -559,6 +616,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
   import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
+  `__MODULE__` is the module it is written in, in a `defimpl` too.
+- **Elixir structs**: each key of `defstruct` and `defexception` is a `field` of its module.
+  `%User{age: 1}` names one whole. `user.age` and `%{user | age: 1}` go by what `user` holds
+  where the locals query says it is the one a pattern matched with a struct (`@binding`,
+  `Collector::find_bound_types`), and are candidates where it is another. In a pattern a key is
+  read, elsewhere it is written (`@scope.pattern`).
 - **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
   reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
   C++ templates are its own lookup's.

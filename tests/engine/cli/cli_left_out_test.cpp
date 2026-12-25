@@ -58,14 +58,15 @@ TEST_F(CliLeftOut, AZeroSaysHowMuchSourceItIsNotAbout) {
 
     const auto relations = run({"relations", "helper"});
     EXPECT_NE(relations.out.find("incoming (0)"), std::string::npos) << relations.out;
-    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files; 1 source file git "
-                                 "tracks is not indexed: node_modules/\n"),
+    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files\n"),
               std::string::npos)
         << relations.out;
     EXPECT_TRUE(
         relations.out.ends_with("note: 1 source file git tracks is not indexed: node_modules/ "
                                 "(`ulsp status` says why)\n"))
         << relations.out;
+    EXPECT_EQ(relations.out.find("git tracks"), relations.out.rfind("git tracks"))
+        << "said once: " << relations.out;
     const auto status = run({"status"});
     EXPECT_NE(status.out.find("  node_modules/ (1 tracked file, 1 source): exclude = "),
               std::string::npos)
@@ -124,6 +125,33 @@ TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
                          "(run `ulsp sync`)"),
               std::string::npos)
         << r.err;
+}
+
+// A program reads `summary` and `status`: "0 callers" of an index that lacks files says so there.
+TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
+    repository("src/b.ts", "./a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const std::string note = "1 file changed on disk since the last sync (run `ulsp sync`)";
+    const std::vector<std::vector<std::string_view>> questions{{"search", "helper"},
+                                                               {"symbol", "helper"},
+                                                               {"relations", "helper"},
+                                                               {"impact", "helper"},
+                                                               {"cycles"},
+                                                               {"explore", "helper"},
+                                                               {"map"}};
+    const auto summary = [&](std::vector<std::string_view> question) {
+        question.push_back("--json");
+        return std::string(run(question).json().root().require("summary").as_string());
+    };
+    for (const auto& question : questions) {
+        EXPECT_EQ(summary(question).find("changed on disk"), std::string::npos);
+    }
+    spit(repo() / "src/c.ts", "import { helper } from \"./a\";\nhelper();\n");
+    for (const auto& question : questions) {
+        EXPECT_NE(summary(question).find(note), std::string::npos)
+            << question.front() << ": " << summary(question);
+    }
+    EXPECT_EQ(run({"explore", "helper"}).out.find("status: partial\n"), 0U);
 }
 
 TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {

@@ -3,13 +3,17 @@
 #include "analysis/extract/code_words.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "index/far_tests.hpp"
 #include "index/innermost_rows.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -86,6 +90,12 @@ public:
         }
     }
 
+    void add_files(const std::vector<std::uint32_t>& files, TestClue clue) {
+        for (const auto file : files) {
+            add(file, std::nullopt, clue);
+        }
+    }
+
     bool empty() const noexcept { return files_.empty(); }
 
     std::vector<PossibleTest> take() {
@@ -150,9 +160,25 @@ std::vector<NameUses> uses_in_tests(const IndexSnapshot& snap, const TestFiles& 
     return unexplained_uses(snap, nodes, scan);
 }
 
+/// `proven`, and after them those that are further away.
+void add_far(const IndexSnapshot& snap, const FarTests& far, TestEvidence& out) {
+    const std::set<std::string_view> near(out.proven.begin(), out.proven.end());
+    std::vector<std::string> further;
+    for (const auto file : far.proven) {
+        if (const std::string& path = snap.files()[file]->path; !near.contains(path)) {
+            further.push_back(path);
+        }
+    }
+    std::ranges::move(further, std::back_inserter(out.proven));
+    out.cut = out.cut || far.cut;
+    out.bounded = far.bounded;
+}
+
 void add_uses(const NameUses& uses, Found& found, TestEvidence& out) {
     found.add_places(uses.unexplained, TestClue::unexplained_use);
     found.add_places(uses.aliases, TestClue::unexplained_use);
+    found.add_places(uses.elsewhere, TestClue::unexplained_use);
+    found.add_places(uses.taken, TestClue::unexplained_use);
     out.unread = std::max(out.unread, uses.unread);
     out.more = out.more || uses.more;
 }
@@ -165,6 +191,8 @@ std::string_view to_string(TestClue clue) noexcept {
         return "unexplained_use";
     case TestClue::guessed_edge:
         return "guessed_edge";
+    case TestClue::instance:
+        return "instance";
     case TestClue::string:
         return "string";
     }
@@ -218,6 +246,8 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     if (!out.any_indexed) {
         return out;
     }
+    const auto far = tests_to_the_end(snap, tests, impact.seeds, far_steps, scan.expired);
+    add_far(snap, far, out);
     std::vector<std::uint32_t> named; // one node of each changed symbol
     std::set<std::uint32_t> seen;
     for (const auto seed : impact.seeds) {
@@ -248,6 +278,7 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
             found.add_places(each.quoted, TestClue::string);
         }
     }
+    found.add_files(far.by_instance, TestClue::instance);
     out.possible = found.take();
     return out;
 }
@@ -265,12 +296,18 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
         return out;
     }
     const auto reached = tests_reaching(snap, nodes, depth, scan.expired);
-    const bool zero =
-        std::ranges::any_of(reached, [](const TestsReached& each) { return each.proven.empty(); });
-    const auto uses = uses_in_tests(snap, tests, nodes, scan, zero ? zero_parses : beside_parses);
+    std::vector<FarTests> far;
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         out[i].proven = reached[i].proven;
         out[i].cut = reached[i].cut;
+        far.push_back(tests_to_the_end(snap, tests, nodes.subspan(i, 1), far_steps / nodes.size(),
+                                       scan.expired));
+        add_far(snap, far.back(), out[i]);
+    }
+    const bool zero =
+        std::ranges::any_of(out, [](const TestEvidence& each) { return each.proven.empty(); });
+    const auto uses = uses_in_tests(snap, tests, nodes, scan, zero ? zero_parses : beside_parses);
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
         Found found(snap, tests);
         found.leave_out(out[i].proven);
         if (snap.graph().ref(nodes[i]).row != kNoIndex) {
@@ -285,9 +322,16 @@ std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
         if (out[i].proven.empty() && found.empty()) {
             found.add_places(uses[i].quoted, TestClue::string);
         }
+        found.add_files(far[i].by_instance, TestClue::instance);
         out[i].possible = found.take();
     }
     return out;
+}
+
+std::vector<std::string> tests_told(const Impact& impact, const TestEvidence& tests) {
+    std::set<std::string> all(impact.tests.begin(), impact.tests.end());
+    all.insert(tests.proven.begin(), tests.proven.end());
+    return {all.begin(), all.end()};
 }
 
 } // namespace ulsp::indexer

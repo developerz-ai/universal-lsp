@@ -64,9 +64,9 @@ export function refuseUnsupported(o: {
 }
 
 /**
- * Pure: whether a kill explains a session lost at `atMs`: one at or after `sinceMs`, when
- * the session's last answered call was sent (else when it opened). A session answered
- * after a kill runs on the daemon that came back; that kill is not what ended it.
+ * Pure: whether an answer at `atMs` is a session's first since a kill: one came at or after
+ * `sinceMs`, when its last answered call was sent (else when it opened). A session answered
+ * after a kill runs on the daemon that came back.
  */
 export const killBetween = (killsMs: number[], sinceMs: number, atMs: number): boolean =>
   killsMs.some((k) => k >= sinceMs && k <= atMs);

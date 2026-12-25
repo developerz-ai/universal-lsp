@@ -112,9 +112,17 @@ private:
     std::vector<std::string> resolve_imports(FileId file, std::chrono::milliseconds limit);
     void resolve_file(FileId file, std::vector<std::string> stems, std::chrono::milliseconds limit);
 
+    /// Takes in what `file` sets for the autoloader (null: it is gone), and marks dirty what
+    /// finds another constant by that.
+    void read_autoload_settings(FileId file, const extract::FileFacts* facts);
+    /// `path` is new or gone.
+    void check_autoload_marker(std::string_view path);
+    void mark_autoloading_dirty();
+
     std::unique_ptr<Workspace> ws_;
     std::uint64_t files_resolved_ = 0;
     bool all_dirty_ = false;
+    bool autoload_moved_ = false; // every file of the language that has it resolves again
     std::vector<FileId> dirty_;
     /// The paths of the files that are new or gone since the last resolve().
     std::vector<std::string> came_or_went_;

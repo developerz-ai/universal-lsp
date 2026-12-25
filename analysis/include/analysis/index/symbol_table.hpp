@@ -35,11 +35,13 @@ using Row = std::uint32_t;
 
 namespace symbol_flags {
 inline constexpr std::uint8_t dead = 1U << 0U;
-/// Under a test directory or named like a test file.
+/// Under a test directory, in a file named like one of tests, or a test known by its title.
 inline constexpr std::uint8_t test = 1U << 1U;
 /// Vendored or generated: third_party/, vendor/, node_modules/, *.generated.*, *.pb.*.
 inline constexpr std::uint8_t vendored = 1U << 2U;
 inline constexpr std::uint8_t exported = 1U << 3U;
+/// Of a program that a string of its file quotes (extract::FileFacts::quoted_at).
+inline constexpr std::uint8_t quoted = 1U << 4U;
 } // namespace symbol_flags
 
 /// The rows of one file: contiguous, in definition order.
@@ -87,6 +89,9 @@ public:
 
     /// Rows of one file, in definition order; empty for an unknown path.
     RowRange rows_of(std::string_view path) const;
+
+    /// Whether some file with a definition has `part` in its path; false of "".
+    bool has_path_with(std::string_view part) const;
 
     /// The stable key of a live row (extract::symbol_keys of its file, from
     /// the columns alone: the ordinal counts the file's earlier rows of the
@@ -166,6 +171,9 @@ private:
 
 /// Flags a path earns from its spelling alone (test, vendored).
 std::uint8_t path_flags(std::string_view path);
+
+/// Whether a directory above it is called `test`, `tests`, `spec`, `__tests__` or `testdata`.
+bool in_test_directory(std::string_view path);
 
 /// Whether they have symbol_flags::test. A few dozen steps: asked of every file of a repository.
 bool test_path(std::string_view path);

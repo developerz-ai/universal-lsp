@@ -96,8 +96,8 @@ std::string encode(const Hello& hello) {
                                    "a newline in the cwd or a space in the version",
                                    "the handshake is one line; such a cwd cannot be sent");
     }
-    return std::string(tag) + " hello " + hello.version + " " + std::string(to_string(hello.kind)) +
-           " " + cwd + "\n";
+    return std::string(tag) + (hello.resumes ? " resume " : " hello ") + hello.version + " " +
+           std::string(to_string(hello.kind)) + " " + cwd + "\n";
 }
 
 std::string encode(const Reply& reply) {
@@ -108,10 +108,12 @@ std::string encode(const Reply& reply) {
 core::Result<Hello> parse_hello(std::string_view line) {
     std::vector<std::string_view> words;
     std::string_view rest;
-    if (!split(line, 4, words, rest) || words[0] != tag || words[1] != "hello") {
+    if (!split(line, 4, words, rest) || words[0] != tag ||
+        (words[1] != "hello" && words[1] != "resume")) {
         return core::fail(bad(line, "not a hello"));
     }
     Hello hello;
+    hello.resumes = words[1] == "resume";
     hello.version = std::string(words[2]);
     if (words[3] == "lsp") {
         hello.kind = ClientKind::lsp;

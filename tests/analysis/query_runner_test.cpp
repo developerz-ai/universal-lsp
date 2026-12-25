@@ -151,13 +151,35 @@ TEST_F(QueryRunner, UnknownPredicateIsRejectedAtCompileTime) {
                  ulsp::core::ConfigError);
 }
 
+TEST_F(QueryRunner, StripCutsEitherEndAndNothingBetween) {
+    const CompiledQuery q(lang().ts_language(),
+                          R"(((comment) @a (#strip! @a ":\\s*$"))
+           ((comment) @a (#strip! @a "^:") (#strip! @a "[?!]$"))
+           ((comment) @a (#strip! @a ":")))",
+                          "q");
+    const auto left = [&](std::uint32_t pattern, std::string_view text) {
+        const auto cut = q.cut(pattern, q.capture_id("a"), text);
+        return std::string(text.substr(cut.front, text.size() - cut.front - cut.back));
+    };
+    EXPECT_EQ(left(0, "age: "), "age");
+    EXPECT_EQ(left(0, "age:\n"), "age");
+    EXPECT_EQ(left(0, "a: b: "), "a: b");
+    EXPECT_EQ(left(0, ": age"), ": age") << "neither end";
+    EXPECT_EQ(left(0, ": "), "") << "all of it";
+    EXPECT_EQ(left(1, ":open?"), "open");
+    EXPECT_EQ(left(2, "a:b:c"), "a:b:c") << "a match between the ends";
+    EXPECT_EQ(left(2, "a:b:"), "a:b");
+}
+
 TEST_F(QueryRunner, StripAndSetDirectives) {
     const CompiledQuery q(
         lang().ts_language(),
         R"(((comment) @doc (#strip! @doc "^#\\s*") (#set! kind "note") (#set! flag)))", "q");
     EXPECT_EQ(q.strip(0, q.capture_id("doc"), "#   hello"), "hello");
-    EXPECT_EQ(q.strip_front(0, q.capture_id("doc"), "#   hello"), 4U);
-    EXPECT_EQ(q.strip_front(0, q.capture_id("doc"), "a # b"), 0U);
+    const auto doc = q.capture_id("doc");
+    EXPECT_EQ(q.cut(0, doc, "#   hello").front, 4U);
+    EXPECT_EQ(q.cut(0, doc, "#   hello").back, 0U);
+    EXPECT_EQ(q.cut(0, doc, "a # b").front, 0U);
     EXPECT_EQ(q.property(0, "kind"), "note");
     EXPECT_EQ(q.property(0, "flag"), "");
     EXPECT_FALSE(q.property(0, "absent").has_value());

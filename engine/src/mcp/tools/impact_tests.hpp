@@ -17,8 +17,11 @@ namespace ulsp::mcp {
 
 struct TestsToRun {
     render::Frame frame;
-    /// Where the next page starts; nullopt: this was the last.
+    /// Where the next page starts; nullopt: this was the last, or the list is no whole one.
     std::optional<std::string> next_cursor;
+    /// The deadline passed first: the next answer may have the tests in another order, or fewer,
+    /// so there is no going on from here, only the same question from its start.
+    bool cut = false;
 };
 
 /// `seeds` were changed, and `unknown`, which the index does not have. The tests from `offset` on,

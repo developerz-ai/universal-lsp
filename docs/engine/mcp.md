@@ -664,7 +664,8 @@ The proven ones are listed the nearest first, as many as have room beside the de
 answer says how many more there are. `list: "tests"` has them all, a page at a time: the list
 `ulsp affected` prints ([cli.md](cli.md#test-selection-in-ci)), those that proven edges tie to the
 change first, and why, where it is every test file. A deadline that passes makes it every test file
-too, with `status: partial`.
+too, with `status: partial` and no cursor: the next answer has another list, so the `next:` is the
+same call from its start.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:

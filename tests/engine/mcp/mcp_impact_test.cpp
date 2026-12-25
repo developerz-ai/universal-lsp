@@ -277,6 +277,38 @@ TEST_F(EngineMcpImpactRoom, OfAChangeThatNothingBoundsTheListSaysWhy) {
     EXPECT_TRUE(has(r, "- test/some_longer_test_file_name_number_1000.test.ts\n")) << r.text;
 }
 
+/// 30 functions, each with a test, and no time to look for them.
+class EngineMcpImpactCut : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        for (int i = 0; i < 30; ++i) {
+            const auto n = std::to_string(100 + i);
+            spit(repo() / ("test/base" + n + ".test.ts"),
+                 "import { base } from '../src/base';\nexport function run" + n +
+                     "() {\n  return base();\n}\nit('works', () => {\n  run" + n + "();\n});\n");
+        }
+        clock_.pass(std::chrono::hours{1});
+        start(true, std::chrono::milliseconds{0});
+    }
+};
+
+// A cursor into a list that the deadline cut is a place in another one by the next answer.
+TEST_F(EngineMcpImpactCut, AListTheDeadlineCutHasNoNextPage) {
+    for (const std::string of : {R"("files_ranges":["src/base.ts:2"])", R"("handles":["base"])"}) {
+        const auto r = call("impact", R"({"list":"tests","limit":10,)" + of + "}");
+        EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+        EXPECT_TRUE(has(r, " more (the deadline cut the search: ask again, without a cursor)\n"))
+            << r.text;
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 1U) << r.text;
+        EXPECT_EQ(next.front().tool, "impact");
+        EXPECT_EQ(next.front().arguments.find("cursor"), std::string::npos) << r.text;
+        EXPECT_NE(next.front().arguments.find(of), std::string::npos) << r.text;
+        EXPECT_NE(next.front().arguments.find(R"("list":"tests")"), std::string::npos) << r.text;
+    }
+}
+
 /// 200 functions with names so long that they alone fill an answer, and 60 tests of them.
 class EngineMcpImpactFull : public ulsp::test::McpFixture {
 protected:

@@ -343,9 +343,10 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     // Of a lockfile alone the tests are known, and nothing else.
     if (p.tests && !(seeds.empty() && p.diff.empty() && p.ranges.empty())) {
         auto run = tests_to_run(env, seeds, unknown, p.offset.value_or(0), p.limit);
-        if (run.next_cursor) {
-            if (auto call = tests_asked_again(env, p, seeds, unknown, "cursor",
-                                              render::quote(*run.next_cursor))) {
+        if (run.next_cursor || run.cut) {
+            if (auto call = tests_asked_again(
+                    env, p, seeds, unknown, run.cut ? "list" : "cursor",
+                    render::quote(run.cut ? std::string("tests") : *run.next_cursor))) {
                 run.frame.next.push_back(std::move(*call));
             }
         }
@@ -400,9 +401,13 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     const std::size_t listed = pg.end - pg.begin;
     std::optional<render::Call> rest;
     if (const auto cursor = pg.next_cursor) {
-        rest = asked_again(env, p, im.seeds, "cursor", render::quote(*cursor));
+        if (!im.cut) { // else the list is another one the next time
+            rest = asked_again(env, p, im.seeds, "cursor", render::quote(*cursor));
+        }
         f.body += "  ... " + std::to_string(items.size() - pg.end) + " more" +
-                  (rest ? "" : " (the same call with cursor " + render::quote(*cursor) + ")") +
+                  (rest     ? ""
+                   : im.cut ? " (the deadline cut the walk: ask again, without a cursor)"
+                            : " (the same call with cursor " + render::quote(*cursor) + ")") +
                   "\n";
     }
     f.body += after;

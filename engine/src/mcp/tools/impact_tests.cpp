@@ -21,7 +21,8 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
 
     TestsToRun out;
     render::Frame& f = out.frame;
-    if (env.deadline.passed()) {
+    out.cut = env.deadline.passed();
+    if (out.cut) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
@@ -45,8 +46,12 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     }
     if (page.next_cursor) {
         f.body += "- ... " + std::to_string(tests.files.size() - page.end) +
-                  " more (the same call with cursor " + render::quote(*page.next_cursor) + ")\n";
-        out.next_cursor = std::move(page.next_cursor);
+                  (out.cut ? " more (the deadline cut the search: ask again, without a cursor)\n"
+                           : " more (the same call with cursor " +
+                                 render::quote(*page.next_cursor) + ")\n");
+        if (!out.cut) {
+            out.next_cursor = std::move(page.next_cursor);
+        }
     }
     for (const auto& path : tests.unlisted) {
         const std::string line = "not listed, for no test runner is given it: " + path + "\n";

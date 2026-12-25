@@ -59,6 +59,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"extraction.keywords[].modifiers[]", string, false, "A modifier.", modifier_names},
     {"extraction.wrappers", list, false, "Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.", {}},
     {"extraction.wrappers[]", string, false, "A node type.", {}},
+    {"extraction.provider_files", list, false, "Base names of the files whose `@provider`s every file of their directory and below is handed, e.g. `conftest.py`.", {}},
+    {"extraction.provider_files[]", string, false, "A base name.", {}},
     {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},
 
     {"imports", record, false, "Tier 2: how an import's spec resolves to a file. What is an import, an `@import` capture in `facts` says.", {}},
@@ -107,6 +109,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"tests.given[].functions", list, false, "Names of functions it calls, e.g. Go's `TestMain`.", {}},
     {"tests.given[].functions[]", string, false, "A function name.", {}},
     {"tests.given[].to", string, true, "The tests of this language that get it. `below`: in its directory and below. `suite`: in the nearest `test/`, `tests/` or `spec/` it is in. `all`: wherever they are, for what a setting names or a runner finds by itself.", given_to_names},
+    {"entrypoints.private_decorators", list, false, "The language's own decorators and annotations that hand a definition to nobody (`property`, `Override`). One under any other may be run by whoever has it: it is not reported as unreferenced.", {}},
+    {"entrypoints.private_decorators[]", string, false, "The last name of one.", {}},
 
     {"completion", record, false, "Static completion sources.", {}},
     {"completion.keywords", list, false, "Language keywords.", {}},

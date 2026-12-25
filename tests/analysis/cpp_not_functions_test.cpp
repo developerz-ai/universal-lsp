@@ -107,12 +107,11 @@ TEST(CppNotFunctions, ATestNamedByATextIsATest) {
     const auto f = test::extract("cpp", source);
     EXPECT_FALSE(f.syntax_errors);
     EXPECT_EQ(definitions(source),
-              (std::vector<std::string>{"Fix", "run", "TEST_CASE", "TEST_CASE_FIXTURE"}));
+              (std::vector<std::string>{"Fix", "run", "reads a frame", "fixed"}));
     ASSERT_EQ(f.tests.size(), 2U);
-    EXPECT_EQ(f.str(f.tests.name[0]), "(\"reads a frame\")");
-    EXPECT_EQ(targets_in(source, "main.cpp:TEST_CASE"), Targets{"main.cpp:3"});
-    EXPECT_EQ(targets_in(source, "main.cpp:TEST_CASE_FIXTURE"),
-              (Targets{"main.cpp:1", "main.cpp:3"}));
+    EXPECT_EQ(f.str(f.tests.name[0]), "reads a frame");
+    EXPECT_EQ(targets_in(source, "main.cpp:reads a frame"), Targets{"main.cpp:3"});
+    EXPECT_EQ(targets_in(source, "main.cpp:fixed"), (Targets{"main.cpp:1", "main.cpp:3"}));
 }
 
 } // namespace

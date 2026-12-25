@@ -34,7 +34,8 @@ public:
     /// Whether another file imports it.
     bool loaded(std::uint32_t file) const;
 
-    /// Whether a decorator is on it: `@fixture`, `@shared_task`, `@Component`.
+    /// Whether a decorator that may hand it to a framework is on it, or on its class: `@fixture`,
+    /// `@shared_task`, `@Component`; any but the language's own (`entrypoints.private_decorators`).
     bool decorated(Row row);
 
     /// Whether a framework finds the file by its place: `app/controllers/`.

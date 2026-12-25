@@ -87,6 +87,9 @@ public:
     /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
     /// types name no interface they implement.
     std::span<const SymRef> interface_methods(Sid family, Sid name) const;
+    /// The functions of a family's files whose result a framework hands on under `name`
+    /// (`@provider`); under kEverywhere, those it hands to every test.
+    std::span<const SymRef> providers(Sid family, Sid name) const;
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname) const;
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -99,6 +102,7 @@ private:
     FlatMap<Sid, std::vector<FileId>> packages_;
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_;         // family << 32 | name
     FlatMap<std::uint64_t, std::vector<SymRef>> interface_methods_; // family << 32 | name
+    FlatMap<std::uint64_t, std::vector<SymRef>> providers_;         // family << 32 | name
     FlatMap<Sid, Extensions> extensions_;
     FlatMap<std::uint64_t, std::vector<Inclusion>> included_; // family << 32 | name
     FlatMap<Sid, std::vector<Inclusion>> mixed_into_;

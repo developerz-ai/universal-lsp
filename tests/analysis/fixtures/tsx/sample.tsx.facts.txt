@@ -3,6 +3,7 @@ def interface Props @4:1-6:2 name@4:11-4:16 sig="interface Props"
   def field Props.label @5:3-5:16 name@5:3-5:8 sig="label: string"
 def function Counter @9:8-12:2 name@9:17-9:24 mods=export sig="function Counter({ label }: Props)" doc="/** A counter. */"
 def function Wrapper @14:14-14:73 name@14:14-14:21 mods=const,export sig="Wrapper = (props: Props) =>"
+def function renders @16:1-18:3 name@16:4-16:13 sig="it(\"renders\", () => {"
 def constant LIMIT @20:14-20:33 name@20:14-20:19 mods=const,export sig="LIMIT = 10 as const"
 def constant limits @21:7-21:68 name@21:7-21:13 mods=const sig="limits = { low: 1, clamp: (n: number) => Math.min(n, LIMIT) }"
   def method limits.clamp @21:26-21:66 name@21:26-21:31 sig="clamp: (n: number) =>"
@@ -21,9 +22,9 @@ ref read Button @11:72-11:78 in=Counter
 ref type Props @14:32-14:37 in=Wrapper
 ref call Counter @14:43-14:50 in=Wrapper
 ref read label @14:64-14:69 in=Wrapper recv=props rtype=Props
-ref call it @16:1-16:3
-ref call render @17:3-17:9
-ref call Counter @17:11-17:18
+ref call it @16:1-16:3 in=renders
+ref call render @17:3-17:9 in=renders
+ref call Counter @17:11-17:18 in=renders
 ref read Math @21:48-21:52 in=limits.clamp
 ref call min @21:53-21:56 in=limits.clamp recv=Math
 ref read LIMIT @21:60-21:65 in=limits.clamp
@@ -33,4 +34,4 @@ ref write #count @33:10-33:16 in=Counter.#bump recv=this rtype=Counter
 bind props: Props in=Wrapper
 import "react" @1:1-1:41 names=React,useState
 import "./button" @2:1-2:35 names=Button
-test test "renders" @16:1-18:3
+test titled "renders" @16:1-18:3 def=renders

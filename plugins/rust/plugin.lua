@@ -45,6 +45,12 @@ return {
   entrypoints = {
     files = { "src/main.rs", "src/bin/*.rs", "build.rs", "examples/*.rs", "src/lib.rs" },
     functions = { "main" },
+    -- Not `no_mangle`, `test` or a macro's, which hand the function to a linker or a runner.
+    private_decorators = {
+      "derive", "allow", "warn", "deny", "forbid", "expect", "inline", "cold", "must_use",
+      "deprecated", "doc", "cfg", "cfg_attr", "repr", "non_exhaustive", "track_caller",
+      "target_feature", "automatically_derived", "skip", "path",
+    },
     -- `cargo run --example show`, `cargo bench --bench show`
     named = {
       files = { "**/examples/*.rs", "**/examples/*/main.rs", "**/benches/*.rs", "**/benches/*/main.rs" },

@@ -41,6 +41,9 @@ public:
         const bool named = by_path(file); // of what only its name calls one
         for (std::size_t i = 0; i < tests.size(); ++i) {
             const auto def = tests.def[i];
+            if (analysis::extract::provides(tests.kind[i])) {
+                continue; // it helps the tests, and is none
+            }
             if ((named || tests.kind[i] != analysis::extract::TestKind::named) &&
                 fn(def == analysis::extract::kNone
                        ? kNoIndex

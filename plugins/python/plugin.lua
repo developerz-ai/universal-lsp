@@ -38,6 +38,8 @@ return {
       { token = "abstractmethod", modifiers = { "abstract" } },
     },
     wrappers = { "decorated_definition" },
+    -- pytest hands the fixtures of a conftest.py to every test below its directory.
+    provider_files = { "conftest.py" },
     name_visibility = "underscore_is_private",
   },
 
@@ -49,6 +51,15 @@ return {
   entrypoints = {
     files = { "__main__.py", "**/__main__.py", "manage.py", "main.py", "app.py", "wsgi.py", "asgi.py" },
     functions = { "main" },
+    -- The standard library's, which leave the function to the code that names it. Any other
+    -- may hand it to a framework: a command line's, a server's, a validator's.
+    private_decorators = {
+      "property", "staticmethod", "classmethod", "setter", "getter", "deleter",
+      "abstractmethod", "abstractproperty", "override", "final", "overload", "wraps",
+      "cache", "lru_cache", "cached_property", "total_ordering", "singledispatch",
+      "singledispatchmethod", "contextmanager", "asynccontextmanager", "dataclass",
+      "unique", "runtime_checkable", "no_type_check", "deprecated", "coroutine",
+    },
     named = { files = { "**/examples/*.py" }, marks = { "__main__" } },
   },
 

@@ -3,6 +3,7 @@
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "providers.hpp"
 #include "ruby_lookup.hpp"
 #include "wrappers.hpp"
 
@@ -219,6 +220,13 @@ std::uint32_t Lookup::c_place(SymRef def) const {
     return outside(facts_, at_); // no struct of the function around `at_`
 }
 
+/// The function `name` calls from `enclosing`, or whose result a framework hands under it.
+static Outcome callee_of(Lookup& from, std::string_view name, std::uint32_t enclosing) {
+    return name.starts_with(extract::kProvidedType)
+               ? Providers(from).handed(name.substr(extract::kProvidedType.size()), enclosing)
+               : from.by_name(name, RefContext::call, enclosing);
+}
+
 std::optional<TypeIn> Lookup::type_of(SymRef target) {
     if (target.def == extract::kNone) {
         return std::nullopt;
@@ -253,7 +261,15 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
                   : TypeIn{.type = {}, .file = target.file, .enclosing = target.def});
     const auto first = extract::first_step(type);
     if (first == type.size()) {
-        return in;
+        if (!type.ends_with("()")) {
+            return in;
+        }
+        // What a provider gives is what it called: `return Store()`.
+        Lookup there(ws_, target.file, facts, consulted_, stems_);
+        there.walks_ = walks_ + 1;
+        const auto callee = callee_of(there, type.substr(0, type.size() - 2), target.def);
+        const bool certain = callee.certain() && callee.provenance == Provenance::resolved;
+        return certain && walks_ < kMaxWalks ? there.type_of(callee.targets.front()) : std::nullopt;
     }
     // `Shop::Cache . new()~.`: what another file's members give, walked from
     // where the definition is.
@@ -288,7 +304,7 @@ std::optional<TypeIn> Lookup::follow(std::string_view path, const TypeIn& here, 
         if (base.ends_with("()")) {
             base.remove_suffix(2);
         }
-        const auto callee = by_name(base, RefContext::call, here.enclosing);
+        const auto callee = callee_of(*this, base, here.enclosing);
         if (!callee.certain() || callee.provenance != Provenance::resolved) {
             return std::nullopt;
         }

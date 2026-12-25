@@ -2,6 +2,7 @@
 
 #include "analysis/parse/children.hpp"
 #include "cpp_declarators.hpp"
+#include "cpp_spelling.hpp"
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
@@ -30,17 +31,12 @@ TSNode last_name(TSNode node) {
     }
 }
 
-/// Never kUnknownParameters.
-std::uint32_t types_hash(std::string_view types) {
-    return std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1);
-}
-
-/// What a declarator declares: the next one in, or null at the name.
-TSNode inner_declarator(TSNode node) {
-    const auto inner = field_of(node, Field::declarator);
-    const bool unnamed = ts_node_is_null(inner) && (type_of(node) == "reference_declarator" ||
-                                                    type_of(node) == "parenthesized_declarator");
-    return unnamed ? ts_node_named_child(node, 0) : inner;
+/// CppArity::parameters: never kUnknownParameters.
+std::uint32_t types_hash(std::string_view types, std::string_view bare) {
+    const auto half = [](std::string_view text) {
+        return static_cast<std::uint32_t>(core::hash64(text) & 0xffffU);
+    };
+    return std::max((half(bare) << 16U) | half(types), kUnknownParameters + 1);
 }
 
 /// Where the name of the function `node` declares starts: the innermost
@@ -159,101 +155,6 @@ bool misread(TSNode list) {
     return false;
 }
 
-/// The tokens of a parameter that make its type: no name, no default value, no
-/// comment, and no `const` of the value itself, which changes no function. One of what it
-/// points to comes first: `char const*` is `const char*`.
-void spell_type(TSNode node, bool declarator, std::string_view source, std::string& out,
-                int depth = 0) {
-    constexpr int max_depth = 64; // `A<A<A<...`: from there on as it is written
-    const auto count = depth == max_depth ? 0 : ts_node_child_count(node);
-    if (count == 0) {
-        if (!declarator || type_of(node) != "identifier") {
-            out += parse::node_text(node, source);
-            out += ' ';
-        }
-        return;
-    }
-    const bool parameter = type_of(node).ends_with("parameter_declaration");
-    const auto inner = parameter ? type_of(field_of(node, Field::declarator)) : std::string_view{};
-    const bool by_value = parameter && (inner.empty() || inner == "identifier");
-    for (const TSNode child : parse::children(node)) {
-        if (parameter && !by_value && type_of(child) == "type_qualifier") {
-            spell_type(child, false, source, out, depth + 1);
-        }
-    }
-    auto children = parse::children(node);
-    for (auto it = children.begin(); it != children.end(); ++it) {
-        const TSNode child = *it;
-        const char* const name = it.field();
-        const std::string_view field = name == nullptr ? std::string_view{} : name;
-        if (ts_node_is_extra(child) || field == "default_value" ||
-            (parameter && (type_of(child) == "=" || type_of(child) == "type_qualifier"))) {
-            continue;
-        }
-        spell_type(child, field == "declarator" || (declarator && field.empty()), source, out,
-                   depth + 1);
-    }
-}
-
-/// What tells one template head from another: kinds and types of the parameters
-/// and the constraints; no names, no defaults, `class` for `typename`.
-void spell_head(TSNode list, std::string_view source, std::string& out, int depth = 0) {
-    constexpr int max_depth = 16; // `template <template <template <...`
-    if (depth == max_depth) {
-        out += parse::node_text(list, source);
-        return;
-    }
-    out += '<';
-    for (const TSNode parameter : parse::named_children(list)) {
-        const auto kind = type_of(parameter);
-        if (ts_node_is_extra(parameter)) {
-            continue;
-        }
-        if (kind == "template_template_parameter_declaration") {
-            spell_head(field_of(parameter, Field::parameters), source, out, depth + 1);
-            out += "class";
-        } else if (kind.ends_with("type_parameter_declaration")) {
-            out += kind.starts_with("variadic") ? "class..." : "class";
-        } else {
-            spell_type(parameter, false, source, out);
-        }
-        out += ',';
-    }
-    out += '>';
-}
-
-/// What the function declared by `node` returns: the type and its qualifiers,
-/// and every declarator around the function's own. Templates overload on it.
-void spell_result(TSNode node, std::string_view source, std::string& out) {
-    auto children = parse::children(node);
-    for (auto it = children.begin(); it != children.end(); ++it) {
-        const char* const field = it.field();
-        const TSNode child = *it;
-        if (type_of(child) == "type_qualifier" ||
-            (field != nullptr && std::string_view(field) == "type")) {
-            spell_type(child, false, source, out);
-        }
-    }
-    TSNode function{};
-    for (auto at = field_of(node, Field::declarator); !ts_node_is_null(at);
-         at = inner_declarator(at)) {
-        function = type_of(at) == "function_declarator" ? at : function;
-    }
-    for (auto at = field_of(node, Field::declarator); !ts_node_is_null(at);
-         at = inner_declarator(at)) {
-        const bool own = ts_node_eq(at, function);
-        const auto inner = inner_declarator(at);
-        for (const TSNode child : parse::children(at)) {
-            if (own ? type_of(child) == "trailing_return_type" : !ts_node_eq(child, inner)) {
-                spell_type(child, false, source, out);
-            }
-        }
-        if (own) {
-            return;
-        }
-    }
-}
-
 bool owns_arity(DefKind kind) {
     return callable(kind) || kind == DefKind::variable || kind == DefKind::constant;
 }
@@ -305,7 +206,14 @@ void CppArities::function(TSNode node, std::string_view source) {
     std::uint32_t most = 0;
     bool variadic = false;
     bool maybe_none = false;
-    std::string types;
+    Spelling types(source, aliases_, false);
+    Spelling bare(source, aliases_, true);
+    const auto spell = [&](TSNode part, std::string_view end) {
+        for (auto* const each : {&types, &bare}) {
+            each->type(part);
+            each->add(end);
+        }
+    };
     for (const TSNode parameter : parse::children(list)) {
         const auto kind = type_of(parameter);
         if (ts_node_is_extra(parameter)) {
@@ -315,8 +223,7 @@ void CppArities::function(TSNode node, std::string_view source) {
             continue; // `(void)`: no parameter
         }
         if (ts_node_is_named(parameter) || kind == "...") {
-            spell_type(parameter, false, source, types);
-            types += ',';
+            spell(parameter, ",");
         }
         // C's grammar has its own name for `...`, and reads `int f(a, b) int a, b; { }` as names,
         // which no call is checked against.
@@ -334,8 +241,7 @@ void CppArities::function(TSNode node, std::string_view source) {
     for (const TSNode after : parse::children(node)) {
         if (type_of(after) == "type_qualifier" || type_of(after) == "ref_qualifier" ||
             type_of(after) == "requires_clause") {
-            spell_type(after, false, source, types); // `at() const` overloads `at()`
-            types += ';';
+            spell(after, ";"); // `at() const` overloads `at()`
         }
     }
     if (most == 1 && maybe_none) {
@@ -344,7 +250,7 @@ void CppArities::function(TSNode node, std::string_view source) {
     if (most < kAnyArity) {
         functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
                               variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-                              types_hash(types)});
+                              types_hash(types.text(), bare.text())});
     }
 }
 
@@ -361,7 +267,7 @@ void CppArities::definition(TSNode node) {
 }
 
 void CppArities::variable(TSNode name, bool defined) {
-    static const auto parameters = types_hash("a variable"); // one name, one variable
+    static const auto parameters = types_hash("a variable", ""); // one name, one variable
     const auto at = ts_node_start_byte(name);
     functions_.push_back({at, 0, kAnyArity, parameters});
     if (defined) {
@@ -370,18 +276,20 @@ void CppArities::variable(TSNode name, bool defined) {
 }
 
 void CppArities::templated(TSNode node, std::string_view source) {
-    std::string head;
-    spell_head(field_of(node, Field::parameters), source, head);
-    for (const TSNode child : parse::named_children(node)) {
-        if (type_of(child) == "requires_clause") {
-            spell_type(child, false, source, head);
+    const auto signature = [&](TSNode declared, bool bare) {
+        Spelling out(source, aliases_, bare);
+        out.head(field_of(node, Field::parameters));
+        for (const TSNode child : parse::named_children(node)) {
+            if (type_of(child) == "requires_clause") {
+                out.type(child);
+            }
         }
-    }
+        out.result(declared);
+        return out.text();
+    };
     for (const TSNode declared : parse::named_children(node)) {
         if (const auto name = function_name(declared)) {
-            auto signature = head;
-            spell_result(declared, source, signature);
-            templated_.push_back({*name, std::move(signature)});
+            templated_.push_back({*name, signature(declared, false), signature(declared, true)});
         }
     }
 }
@@ -448,7 +356,8 @@ void CppArities::finish(FileFacts& facts) {
             const auto head = std::ranges::lower_bound(templated_, at->name, {}, &Template::name);
             if (parameters != kUnknownParameters && head != templated_.end() &&
                 head->name == at->name) {
-                parameters = types_hash(head->head + std::to_string(parameters));
+                parameters = types_hash(head->head + std::to_string(parameters),
+                                        head->bare + std::to_string(cpp_bare(parameters)));
             }
             out.parameters.push_back(parameters);
             out.shape.push_back(static_cast<std::uint8_t>(

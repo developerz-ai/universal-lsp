@@ -285,6 +285,13 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
                  "class AdminPolicy (app/admin_policy.rb:1)");
 }
 
+// pytest hands `one` to every test with a parameter called so.
+TEST_F(CliAffectedWhole, AFixtureLeadsToTheTestsThatTakeIt) {
+    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
+    files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/conftest.py\ntests/test_one.py\n");
+}
+
 // A framework may find the class by its place, and no plugin says for which tests.
 TEST_F(CliAffectedWhole, AClassBesideTheTestsThatNothingNamesBoundsNothing) {
     Files files = python("tests/plugins/gate.py",

@@ -220,7 +220,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // six calls into the tree per comparison, and the sort was most of finalize.
     struct Slot {
         std::uint64_t span; // span_key: start, then end
-        std::uint32_t rank; // also, context (most specific first), owner, guarded, unnamed
+        // provided, also, context (most specific first), owner, guarded, unnamed
+        std::uint32_t rank;
         std::uint32_t index;
     };
 
@@ -238,7 +239,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                         ? 1
                                         : 0;
         order.push_back({span_key(r.name),
-                         (std::uint32_t{r.also} << 16U) | (less_specific << 4U) | (owner << 2U) |
+                         (r.provided ? 0U : 1U << 17U) | (std::uint32_t{r.also} << 16U) |
+                             (less_specific << 4U) | (owner << 2U) |
                              (std::uint32_t{r.guarded} << 1U) | std::uint32_t{r.unnamed},
                          i});
     }
@@ -286,7 +288,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const RawRef& r = refs_[slot.index];
         const auto key = slot.span;
         // A write of a local stays until the bindings are read (drop_local_writes).
-        const bool local = !r.also && hidden_.contains(key);
+        const bool local = !r.also && !r.provided && hidden_.contains(key);
         const bool local_write = local && r.context == RefContext::write;
         if (std::pair{key, r.also} == previous || rows.by_name_span.contains(key) ||
             (local && !local_write)) {
@@ -383,9 +385,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
               (hidden_reads_.contains(span) && !tables.contains(receiver.text))));
         const bool unnamed_receiver = hides || type_parameter(receiver.text, r.name);
         const auto receiver_name =
-            !made.name.empty() ? intern(made.receiver)
-            : unnamed_receiver ? intern("?" + std::string(receiver.text))
-                               : intern(past_class ? std::string_view{"super"} : receiver.text);
+            r.provided           ? intern(kProvided)
+            : !made.name.empty() ? intern(made.receiver)
+            : unnamed_receiver   ? intern("?" + std::string(receiver.text))
+                                 : intern(past_class ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of
         // calls is read once per call (libc++'s rfind scans from the start).
         const auto receiver_at = unnamed_receiver ? at : spelled;
@@ -417,6 +420,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
                                        : std::uint8_t{0};
+        if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
+            const auto row = rows.by_node_span.find(span_key(on));
+            owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];
+        }
         const auto mixed_into =
             ts_node_is_null(into) ? StrRef{} : intern(parse::node_text(into, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.

@@ -5,6 +5,7 @@
 #include "engine/index/path_scope.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/entrypoints.hpp"
+#include "index/program_starts.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -117,6 +118,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     const auto& t = snap.symbols();
     const auto& g = snap.graph();
     Entrypoints entrypoints(languages);
+    ProgramStarts starts(snap);
     // Any incoming dependency counts, certain or not (unlike impact and
     // relations, which follow certain edges by default): a heuristic
     // reference means "maybe used", and a dead-code list must not guess.
@@ -161,6 +163,9 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
             continue;
         }
         if (entrypoints.covers(t.language(r), path, t.name(r))) {
+            continue;
+        }
+        if (starts.decorated(r)) {
             continue;
         }
         out.push_back(r);

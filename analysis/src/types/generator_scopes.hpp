@@ -2,7 +2,7 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 
-#include "analysis/types/infer.hpp"
+#include "provided.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -74,6 +74,9 @@ struct Fn {
     bool ignore_returns = false;
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
+    /// A generator whose value a framework hands on (Generator::hands_on): the type of what it
+    /// yields, else kNoId.
+    TermId yielded = kNoId;
 };
 
 /// A name every write agrees on (values.cpp).

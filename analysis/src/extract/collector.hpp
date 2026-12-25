@@ -55,6 +55,7 @@ enum class RoleKind : std::uint8_t {
     ref_local,
     ref_tokens,
     ref_path,
+    ref_not_provided,
     parameter,
     parameter_list,
     package,
@@ -69,6 +70,9 @@ enum class RoleKind : std::uint8_t {
     test,
     test_suite,
     test_named,
+    test_title,
+    test_fixture,
+    provider,
     literal,
     file_scope,
     global_scope,
@@ -137,6 +141,17 @@ private:
     /// Python: of the `self.side = ...` of a class, the one that is the definition of `side`.
     /// None where its body or a base may declare it.
     void keep_attributes();
+    // collector_tests.cpp
+    /// Makes a definition of each test that is one by its title: those of a plugin's
+    /// @test.title in place of what else is at the node, and any test at no definition.
+    void title_tests();
+    static std::string title(TSNode first, TSNode last, std::string_view source);
+    void add_tests(FileFacts& f, Interner& intern, const Rows& rows);
+    /// Leaves out the names that something else hands to a test than what provides them
+    /// (@reference.provided.not).
+    void keep_provided();
+    /// The definition whose decorator `node` stands in, or null.
+    static TSNode decorated_by(TSNode node);
     // collector_defs.cpp
     void keep_defs(Rows& rows, bool c_family);
     // collector_routes.cpp
@@ -232,6 +247,8 @@ private:
         bool until = false;              // @definition.<kind>.until: none after `until_`
         std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
         bool assigned = false;           // keep_attributes(): its name is a write of it too
+        bool titled = false;             // title_tests(): TestKind::titled
+        TSNode title{};                  // the first of its titles, `name` the last; may be null
     };
 
     struct RawRef {
@@ -244,9 +261,10 @@ private:
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
         /// @reference.inherit.singleton: the singleton class of the class around has it
         bool singleton = false;
-        bool also = false;    // @reference.<context>.also: beside another use of the name
-        bool guarded = false; // @reference.inherit.guarded: the body may not run it
-        bool bare = false;    // a read that @reference.local asks about
+        bool also = false;     // @reference.<context>.also: beside another use of the name
+        bool guarded = false;  // @reference.inherit.guarded: the body may not run it
+        bool bare = false;     // a read that @reference.local asks about
+        bool provided = false; // @reference.provided: what a framework hands, no code calls
     };
 
     struct RawImportPiece {
@@ -271,6 +289,17 @@ private:
         TestKind kind;
         TSNode node;
         TSNode name; // may be null
+        const ExtractionRules* rules;
+        TSNode title{};      // @test.title, the first one, and the last in `name`; may be null
+        TSNode fixture{};    // @test.fixture; may be null
+        bool titled = false; // @test.title: it says which definition the test is
+    };
+
+    /// @provider: a function a framework calls, and the string that names what it gives.
+    struct RawProvider {
+        TSNode node;
+        TSNode name; // may be null: its own
+        bool everywhere;
     };
 
     struct RawLiteral {
@@ -320,6 +349,8 @@ private:
     std::pmr::vector<RawPartName> part_names_;
     std::pmr::unordered_set<const void*> no_defs_; // `@definition.skip`, by node id
     std::pmr::vector<RawTest> tests_;
+    std::pmr::vector<RawProvider> providers_;
+    std::pmr::vector<TSNode> not_provided_; // @reference.provided.not
     std::pmr::vector<RawLiteral> literals_;
     Routes routes_;                     // what the matches say
     std::vector<RawRoute> served_;      // the routes that makes

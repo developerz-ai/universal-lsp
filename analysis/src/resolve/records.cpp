@@ -103,6 +103,14 @@ std::vector<Entry> entries(const FileRecord& r) {
                 takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
         }
     }
+    const auto& tests = r.surface().tests;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        if (extract::provides(tests.kind[t]) && tests.def[t] != kNone) {
+            // Whether a framework hands it to anybody, and by which name.
+            takes[tests.def[t]] =
+                std::hash<std::string_view>{}(r.surface().str(tests.name[t])) | 1U;
+        }
+    }
     const bool cpp = r.language == "cpp";
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         // Which block of a C++ namespace is which, nobody asks (entries_seen).
@@ -113,11 +121,17 @@ std::vector<Entry> entries(const FileRecord& r) {
                          (defs.modifiers[d] & extract::modifier::receiver) != 0,
                          r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d));
     };
+    const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        entry(d, r.def_name[d], r.def_qname[d]);
+        if (!std::ranges::binary_search(titles, d)) {
+            entry(d, r.def_name[d], r.def_qname[d]);
+        }
     }
     for (const auto& f : r.folded) { // who asked for it in another case
         entry(f.def, f.name, f.qname);
+    }
+    for (const auto& [def, name] : r.provided_as) {
+        entry(def, name, name);
     }
     std::ranges::sort(out);
     return out;
@@ -199,11 +213,15 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.def_qname.reserve(defs.size());
     r.def_type.reserve(defs.size());
     by_name.reserve(defs.size());
+    const auto titles = extract::titled_tests(r.surface()); // names to nobody
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
+        if (std::ranges::binary_search(titles, d)) {
+            continue;
+        }
         by_name.emplace_back(name, d);
         if (defs.parent[d] == kNone && !rust_associated(r, d)) {
             exports.emplace_back(name, d);
@@ -218,6 +236,20 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             if (folded_name != name) {
                 by_name.emplace_back(folded_name, d);
             }
+        }
+    }
+    const auto& tests = r.surface().tests;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        const auto def = tests.def[t];
+        if (!extract::provides(tests.kind[t]) || def == kNone) {
+            continue;
+        }
+        if (const auto as = ws.strings.intern(r.surface().str(tests.name[t]));
+            as != r.def_name[def]) {
+            r.provided_as.emplace_back(def, as);
+        }
+        if (tests.kind[t] == extract::TestKind::everywhere) {
+            r.provided_as.emplace_back(def, ws.strings.intern(kEverywhere));
         }
     }
     r.by_name = Index(std::move(by_name));

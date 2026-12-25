@@ -202,6 +202,24 @@ static bool asked_for(const FileRecord& record, std::uint32_t def) {
            defs.kind[defs.parent[def]] == extract::DefKind::interface;
 }
 
+/// What a framework hands under which name of `record`'s definitions.
+static std::vector<std::pair<Sid, std::uint32_t>> provided_names(const FileRecord& record) {
+    std::vector<std::pair<Sid, std::uint32_t>> out;
+    const auto& tests = record.surface().tests;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        const auto def = tests.def[t];
+        if (extract::provides(tests.kind[t]) && def != extract::kNone &&
+            record.surface().str(tests.name[t]) ==
+                record.surface().str(record.surface().defs.name[def])) {
+            out.emplace_back(record.def_name[def], def);
+        }
+    }
+    for (const auto& [def, name] : record.provided_as) {
+        out.emplace_back(name, def);
+    }
+    return out;
+}
+
 void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
@@ -217,7 +235,11 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
     };
     const auto& defs = record.surface().defs;
     ExtensionReceivers receivers(record.surface());
+    const auto titles = extract::titled_tests(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        if (std::ranges::binary_search(titles, d)) {
+            continue; // nobody can name it
+        }
         add_entry(names_, record.def_name[d], entry(d));
         add_entry(qnames_, record.def_qname[d], entry(d));
         if (defs.kind[d] == extract::DefKind::enum_member && !nested_in_body(record.surface(), d)) {
@@ -239,6 +261,9 @@ void QualifiedNames::add(StringPool& strings, FileId file, const FileRecord& rec
             add_entry(qnames_, f.qname, entry(f.def));
         }
     }
+    for (const auto& [name, def] : provided_names(record)) {
+        providers_[family_key(record.family, name)].push_back({file, def});
+    }
     for (const auto& [name, ref] : record.mixins) {
         included_[family_key(record.family, name)].push_back({file, ref});
     }
@@ -256,6 +281,10 @@ std::span<const SymRef> QualifiedNames::interface_methods(Sid family, Sid name) 
     const auto it = interface_methods_.find(family_key(family, name));
     return it == interface_methods_.end() ? std::span<const SymRef>{}
                                           : std::span<const SymRef>(it->second);
+}
+
+std::span<const SymRef> QualifiedNames::providers(Sid family, Sid name) const {
+    return refs_of(providers_, family_key(family, name));
 }
 
 std::span<const Inclusion> QualifiedNames::included(Sid family, Sid name) const {
@@ -314,6 +343,9 @@ void QualifiedNames::remove(StringPool& strings, FileId file, const FileRecord& 
     for (const auto& f : record.folded) {
         erase_file(names_, f.name, file);
         erase_file(qnames_, f.qname, file);
+    }
+    for (const auto& [name, def] : provided_names(record)) {
+        erase_refs(providers_, family_key(record.family, name), file);
     }
     const auto forget = [file](auto& all, auto key) {
         if (const auto it = all.find(key); it != all.end()) {

@@ -282,6 +282,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             continue;
         }
         subjects[i].emplace(snap, nodes[i], lists, parts);
+        if (subjects[i]->titled) {
+            continue;
+        }
         first[i] = families.insert(&subjects[i]->parts()).second;
         groups[group_of(*subjects[i])].push_back(i);
     }

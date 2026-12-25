@@ -44,6 +44,9 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
     } else {
         extract();
     }
+    if (facts_) { // else the time was up
+        titles_ = analysis::extract::titled_tests(*facts_);
+    }
 }
 
 NameSyntax& FileNames::syntax() {
@@ -341,6 +344,9 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
     if (const auto verdict = by_head(subject, begin)) {
         return verdict;
     }
+    if (const auto verdict = by_provided(subject, begin)) {
+        return verdict;
+    }
     if (const auto verdict = by_definition(subject, begin)) {
         return verdict;
     }
@@ -425,6 +431,11 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
     const auto place = syntax().at(begin, end);
+    // A parameter that a framework fills by its name, or a use of one: `keep(store=store)`.
+    if (place.kind == Place::Kind::local &&
+        by_provided(subject, place.declared) == NameVerdict::known) {
+        return SiteMeaning::subject;
+    }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {
         return SiteMeaning::other;

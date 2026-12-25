@@ -40,7 +40,11 @@ inline constexpr std::string_view kOwnAttribute = "?own";
 inline constexpr std::string_view kBaseConstructor = "?super";
 inline constexpr std::string_view kOwnConstructor = "?this";
 
-/// Whether `receiver` is one of those two.
+/// The receiver of a name by which a framework hands a function's result: a parameter of a
+/// pytest test (`def test_total(store)`), `usefixtures("store")` (`@reference.provided`).
+inline constexpr std::string_view kProvided = "?provided";
+
+/// Whether `receiver` is one of the two that run a constructor.
 constexpr bool runs_constructor(std::string_view receiver) noexcept {
     return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);
 }
@@ -67,6 +71,10 @@ inline constexpr std::string_view kFileType = "file:";
 /// class is `?` where it has no name to tell, and empty for a member of a module, a table or
 /// an object of no class.
 inline constexpr std::string_view kHeld = "held:";
+
+/// In front of the callee of a TypeVia::call_result or a path that no code calls:
+/// `provided:store` is what the framework hands under that name (kProvided).
+inline constexpr std::string_view kProvidedType = "provided:";
 
 struct Held {
     std::string_view members;

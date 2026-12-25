@@ -52,6 +52,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::parameter_list;
         } else if (name == "reference.skip") {
             r.kind = RoleKind::ref_skip;
+        } else if (name == "reference.provided.not") {
+            r.kind = RoleKind::ref_not_provided;
         } else if (name == "reference.local") {
             r.kind = RoleKind::ref_local;
         } else if (name == "reference.tokens") {
@@ -71,6 +73,7 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                       : name == "reference.inherit.singleton"         ? ".singleton"
                       : name == "reference.inherit.singleton.guarded" ? ".singleton.guarded"
                       : name == "reference.write.also"                ? ".also"
+                      : name == "reference.provided"                  ? ".provided"
                                                                       : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;
@@ -96,6 +99,13 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test_suite;
         } else if (name == "test.named") {
             r.kind = RoleKind::test_named;
+        } else if (name.starts_with("provider")) {
+            r.kind = RoleKind::provider;
+            r.label = name.substr(8); // ".name", ".everywhere" or empty
+        } else if (name == "test.title") {
+            r.kind = RoleKind::test_title;
+        } else if (name == "test.fixture") {
+            r.kind = RoleKind::test_fixture;
         } else if (name == "scope.file") {
             r.kind = RoleKind::file_scope;
         } else if (name == "scope.global") {

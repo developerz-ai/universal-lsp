@@ -32,7 +32,7 @@ TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
 class Generator {
 public:
     Generator(const RuleIndex& index, std::string_view source, Solver& solver,
-              std::vector<Site>& sites, Checks& checks, const std::stop_token& stop);
+              std::vector<Site>& sites, Checks& checks, const InferOptions& options);
 
     /// Walks the tree from `root`; false when cancelled.
     bool run(TSNode root);
@@ -387,6 +387,7 @@ private:
     TermId expand_alias(std::size_t scope, std::string_view name, int depth);
     void return_value(TermId value, TSNode n);
     bool yields(TSNode body);
+    bool hands_on(TSNode n, int depth); // provided.cpp
     void declare(std::string_view name, Binding b);
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params, std::span<const TermId> canonical = {});
@@ -418,6 +419,7 @@ private:
     std::vector<Site>& sites_;
     Checks& checks_;
     const std::stop_token& stop_;
+    Provisions provided_;
     const bool holds_anything_;
     /// The type the next function's first parameter has (a method's
     /// instance, Python `self`), or kNoId.

@@ -6,6 +6,7 @@
 #include "imports.hpp"
 #include "inherited_types.hpp"
 #include "paths.hpp"
+#include "providers.hpp"
 #include "python_scopes.hpp"
 #include "python_super.hpp"
 #include "records.hpp"
@@ -148,6 +149,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (extract::runs_constructor(receiver)) {
         return Constructors(*this).call(receiver, refs.enclosing[ref]);
+    }
+    if (receiver == extract::kProvided) {
+        return Providers(*this).handed(text, refs.enclosing[ref]);
     }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.

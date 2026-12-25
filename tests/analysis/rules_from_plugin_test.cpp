@@ -174,8 +174,9 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, names, receivers, limit] = rules;
+               wrappers, provider_files, names, receivers, limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
+        static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, order, self,
                package, members, unseen, agreeing] = receivers;
         static_cast<void>(constructors); // no extraction reads them

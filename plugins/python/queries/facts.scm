@@ -124,6 +124,60 @@
       (function_definition name: (identifier) @name) @test.named)
   ] (#match? @name "^test")))
 
+; pytest: a function under a decorator called `fixture` is run for whoever takes its name: by a
+; parameter of a test or of another fixture, or in a string.
+(decorated_definition
+  (decorator [
+    (identifier) @_f
+    (attribute attribute: (identifier) @_f)
+    (call function: [(identifier) @_f (attribute attribute: (identifier) @_f)])])
+  definition: (function_definition) @provider
+  (#any-of? @_f "fixture" "yield_fixture"))
+(decorated_definition
+  (decorator (call
+    function: [(identifier) @_f (attribute attribute: (identifier) @_f)]
+      (#any-of? @_f "fixture" "yield_fixture")
+    arguments: (argument_list (keyword_argument
+      name: (identifier) @_k (#eq? @_k "name")
+      value: (string (string_content) @provider.name)))))
+  definition: (function_definition) @provider)
+(decorated_definition
+  (decorator (call
+    function: [(identifier) @_f (attribute attribute: (identifier) @_f)]
+      (#any-of? @_f "fixture" "yield_fixture")
+    arguments: (argument_list (keyword_argument
+      name: (identifier) @_k (#eq? @_k "autouse")
+      value: (true)))))
+  definition: (function_definition) @provider.everywhere)
+; A parameter with a default is not filled.
+(function_definition
+  name: (identifier) @_t (#match? @_t "^test")
+  parameters: (parameters [
+    (identifier) @name @reference.provided
+    (typed_parameter . (identifier) @name @reference.provided)
+  ] (#not-any-of? @name "self" "cls" "request")))
+(decorated_definition
+  (decorator [
+    (identifier) @_f
+    (attribute attribute: (identifier) @_f)
+    (call function: [(identifier) @_f (attribute attribute: (identifier) @_f)])])
+  definition: (function_definition parameters: (parameters [
+    (identifier) @name @reference.provided
+    (typed_parameter . (identifier) @name @reference.provided)
+  ] (#not-any-of? @name "self" "cls" "request")))
+  (#any-of? @_f "fixture" "yield_fixture"))
+(call
+  function: (attribute attribute: (identifier) @_u (#any-of? @_u "usefixtures" "getfixturevalue"))
+  arguments: (argument_list (string (string_content) @name @reference.provided)))
+; `parametrize("till,cash", ...)` hands these itself, but for what it says is `indirect`.
+(decorator (call
+  function: (attribute attribute: (identifier) @_p (#eq? @_p "parametrize"))
+  arguments: (argument_list . [
+    (string (string_content) @reference.provided.not)
+    (list (string (string_content) @reference.provided.not))
+    (tuple (string (string_content) @reference.provided.not))
+  ]) @_a (#not-match? @_a "indirect")))
+
 ; Environment variables: os.getenv("X"), os.environ["X"], os.environ.get("X").
 (call
   function: (attribute

@@ -78,6 +78,8 @@ struct EntrypointRules {
     /// them (`__main__`). One with a `#!` line is one in every language.
     std::vector<std::string> named_files;
     std::vector<std::string> named_marks;
+    /// The decorators that hand what they stand on to nobody.
+    std::vector<std::string> private_decorators;
 };
 
 /// Which tests a framework gives what it loads to: those below its directory, those of the suite
@@ -136,6 +138,7 @@ struct ExtractionTable {
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
+    std::vector<std::string> provider_files;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };
 

@@ -61,6 +61,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
              .modifiers = k.modifiers});
     }
     r.wrappers = table.wrappers;
+    r.provider_files = table.provider_files;
     if (table.name_visibility) {
         r.name_visibility = static_cast<NameVisibility>(*table.name_visibility + 1);
     }
@@ -131,8 +132,10 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // The bindings name every field: one added to the rules stops this compiling until
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
-                 keywords, wrappers, name_visibility, receivers, match_limit] = rules;
-    static_cast<void>(tags); // the queries are hashed as texts (parse::extractor_version)
+                 keywords, wrappers, provider_files, name_visibility, receivers, match_limit] =
+        rules;
+    static_cast<void>(provider_files); // no fact of a file depends on them
+    static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
     static_cast<void>(locals);
     static_cast<void>(injections);

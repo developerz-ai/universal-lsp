@@ -63,10 +63,10 @@ RefContext class_ref_context(TSNode node) {
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
-      tests_(scratch), literals_(scratch), routes_(source), skips_(scratch), other_self_(scratch),
-      maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch),
-      doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
-      global_scopes_(scratch) {}
+      tests_(scratch), providers_(scratch), not_provided_(scratch), literals_(scratch),
+      routes_(source), skips_(scratch), other_self_(scratch), maybe_local_(scratch),
+      hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch), doc_attributes_(scratch),
+      csharp_records_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -93,6 +93,12 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     TSNode receiver{};
     TSNode spec_prefix{};
     TSNode test{};
+    TSNode title{};
+    TSNode last_title{};
+    TSNode fixture{};
+    TSNode provider{};
+    TSNode provided_name{};
+    bool everywhere = false;
     Role def_role;
     Role ref_role;
     Role test_role;
@@ -231,6 +237,20 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             test = c.node;
             test_role = role;
             break;
+        case RoleKind::test_title:
+            title = ts_node_is_null(title) ? c.node : title;
+            last_title = c.node;
+            break;
+        case RoleKind::test_fixture:
+            fixture = c.node;
+            break;
+        case RoleKind::provider:
+            (role.label == ".name" ? provided_name : provider) = c.node;
+            everywhere = everywhere || role.label == ".everywhere";
+            break;
+        case RoleKind::ref_not_provided:
+            not_provided_.push_back(c.node);
+            break;
         case RoleKind::literal:
             literals_.push_back({role.label, c.node});
             break;
@@ -303,13 +323,18 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
                          qualifier_more, ref_role.label == ".unnamed",
                          ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded"), bare_read});
+                         ref_role.label.ends_with(".guarded"), bare_read,
+                         ref_role.label == ".provided"});
+    }
+    if (!ts_node_is_null(provider)) {
+        providers_.push_back({provider, provided_name, everywhere});
     }
     if (!ts_node_is_null(test)) {
         const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite
                           : test_role.kind == RoleKind::test_named ? TestKind::named
                                                                    : TestKind::test;
-        tests_.push_back({kind, test, name});
+        const bool titled = !ts_node_is_null(last_title);
+        tests_.push_back({kind, test, titled ? last_title : name, &rules, title, fixture, titled});
     }
     if (!ts_node_is_null(part) && !ts_node_is_null(statement)) {
         import_parts_.insert_or_assign(part.id, statement);
@@ -376,6 +401,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             return callable(d.kind) && (cpp_macro_use(d.name, source_) || cpp_befriended(d.name));
         });
     }
+    title_tests();
+    keep_provided();
     keep_defs(rows, f.language == "c" || f.language == "cpp");
     add_defs(f, intern, rows);
     if (std::ranges::all_of(f.defs.block, [](Span s) { return s.empty(); })) {
@@ -401,43 +428,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     drop_local_writes(f, rows);
     add_imports(f, intern);
 
-    // ---- tests and literals, document order.
-    const auto marker = [](const RawTest& t) {
-        return std::tuple{span_key(t.node), ts_node_is_null(t.name) ? 0 : span_key(t.name), t.kind};
-    };
-    std::ranges::sort(tests_, {}, marker);
-    // A test matches once per attribute that marks it (`[TestCase(1)] [TestCase(2)]`).
-    const auto repeated = std::ranges::unique(tests_, {}, marker);
-    tests_.erase(repeated.begin(), repeated.end());
-    // What a narrower pattern says is a test by its name alone, a wider one has called a test.
-    std::vector<std::uint64_t> named; // sorted, as they are
-    for (const auto& t : tests_) {
-        if (t.kind == TestKind::named) {
-            named.push_back(span_key(t.node));
-        }
-    }
-    std::erase_if(tests_, [&](const RawTest& t) {
-        return t.kind == TestKind::test && std::ranges::binary_search(named, span_key(t.node));
-    });
-    for (const auto& t : tests_) {
-        auto def = kNone;
-        if (const auto it = rows.by_node_span.find(span_key(t.node));
-            it != rows.by_node_span.end()) {
-            def = rows.emitted[it->second];
-        } else if (!ts_node_is_null(t.name)) {
-            if (const auto n = rows.by_name_span.find(span_key(t.name));
-                n != rows.by_name_span.end()) {
-                def = rows.emitted[n->second];
-            }
-        }
-        f.tests.kind.push_back(t.kind);
-        f.tests.name.push_back(
-            ts_node_is_null(t.name)
-                ? StrRef{}
-                : intern(core::one_line(std::string(unquote(parse::node_text(t.name, source_))))));
-        f.tests.range.push_back(range_of(t.node));
-        f.tests.def.push_back(def);
-    }
+    add_tests(f, intern, rows);
     std::ranges::sort(literals_, {}, [](const RawLiteral& l) { return span_key(l.node); });
     for (const auto& l : literals_) {
         f.literals.label.push_back(intern(l.label));

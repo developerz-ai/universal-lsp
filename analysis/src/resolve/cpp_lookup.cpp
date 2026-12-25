@@ -293,6 +293,9 @@ CppFound CppLookup::unqualified(std::string_view name, RefContext context, Site 
                 }
                 continue;
             }
+            if (done(fixture_level(d, name, context, at))) {
+                return;
+            }
             // `int lib::Store::size() { ... }`: the scopes its name spells.
             const auto parent = defs.parent[d];
             const auto around = parent == extract::kNone

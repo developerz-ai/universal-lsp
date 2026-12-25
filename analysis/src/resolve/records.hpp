@@ -39,6 +39,9 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, std::uint32_t, bool, s
 
 std::vector<Entry> entries(const FileRecord& r);
 
+/// The name by which a file with tests asks for what every test is handed (TestKind::everywhere).
+inline constexpr std::string_view kEverywhere = "?everywhere";
+
 /// Rust: an item of an `impl` or a trait. No bare name and no module path
 /// reaches it, only its type's (`Self::Error`, `Line::new`).
 bool rust_associated(const FileRecord& r, std::uint32_t def);

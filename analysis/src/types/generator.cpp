@@ -9,9 +9,10 @@
 namespace ulsp::analysis::types::detail {
 
 Generator::Generator(const RuleIndex& index, std::string_view source, Solver& solver,
-                     std::vector<Site>& sites, Checks& checks, const std::stop_token& stop)
+                     std::vector<Site>& sites, Checks& checks, const InferOptions& options)
     : index_(index), rules_(index.rules()), source_(source), solver_(solver),
-      store_(solver.store()), sites_(sites), checks_(checks), stop_(stop),
+      store_(solver.store()), sites_(sites), checks_(checks), stop_(options.stop),
+      provided_(options.provided, store_, source),
       holds_anything_(solver.doubts().dynamic && !rules_.closed_classes) {}
 
 bool Generator::run(TSNode root) {
@@ -281,7 +282,9 @@ void Generator::visit(TSNode n, int depth) {
         }
     }
     if (r == nullptr) {
-        children(n, depth);
+        if (!hands_on(n, depth)) {
+            children(n, depth);
+        }
         return;
     }
     switch (r->role) {

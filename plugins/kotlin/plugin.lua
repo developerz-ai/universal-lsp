@@ -44,7 +44,14 @@ return {
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
   },
 
-  entrypoints = { functions = { "main" } },
+  entrypoints = {
+    functions = { "main" },
+    private_decorators = {
+      "Deprecated", "Suppress", "OptIn", "PublishedApi", "Throws", "JvmStatic", "JvmField",
+      "JvmOverloads", "JvmName", "JvmInline", "JvmSynthetic", "Synchronized", "Volatile",
+      "Transient", "Strictfp", "DslMarker",
+    },
+  },
 
   tests = { files = { "*Test.kt", "*Tests.kt", "*Spec.kt" } },
 

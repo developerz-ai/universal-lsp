@@ -109,6 +109,12 @@ std::string_view to_string(TestKind kind) noexcept {
         return "suite";
     case TestKind::named:
         return "named";
+    case TestKind::provider:
+        return "provider";
+    case TestKind::everywhere:
+        return "everywhere";
+    case TestKind::titled:
+        return "titled";
     }
     return "";
 }
@@ -153,7 +159,7 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
         suffix == "inherit.singleton" || suffix == "inherit.singleton.guarded") {
         return RefContext::inherit;
     }
-    if (suffix == "send") {
+    if (suffix == "send" || suffix == "provided") {
         return RefContext::call;
     }
     if (suffix == "parameter_read") {

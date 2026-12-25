@@ -429,8 +429,22 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
   and the engine merges the two ends' edges (`QueryGraph::entity`), so either
-  lists every caller once. Two definitions, a parameter list the syntax does not
-  settle or a type spelled two ways (`Error`, `core::Error`) join nothing.
+  lists every caller once. `fs::path` is `std::filesystem::path` below the file's own
+  `namespace fs = …;` (`extract/cpp_spelling.hpp`). `Row` may be `shop::Row` (`cpp_alike`): they
+  are one where the definition has no declaration as it is written and one alone is left for it,
+  in the class of a member, or in another file for a function defined in a `.cpp`. Two
+  definitions, two declarations left, two paths (`shop::Row`, `bank::Row`) or a parameter list the
+  syntax does not settle join nothing.
+- **The body of a C++ test** (`resolve/cpp_fixtures.cpp`) is a member function of a class derived
+  from its fixture: after the block scopes a bare name is looked up in the class that `TEST_F`
+  names, resolved where the test stands, and its bases. The plugin says which argument of which
+  macro that is (`@test.fixture`), and `Defs::receiver` of the test holds it.
+- **What a test framework hands by name** (`resolve/providers.cpp`): `def test_total(store)` is a
+  `calls` of the pytest fixture `store`: the one of the class around, else of the file, what that
+  imports too, else of the nearest `conftest.py` above (`extraction.provider_files`). A fixture
+  that takes its own name means the one further out. One for every test (`autouse=True`) is called
+  by each file with a test that sees it. Tier 3 gives the parameter the type of what the fixture
+  returns or yields (`types/provided.cpp`).
 - **Ruby's order of ancestors** (`resolve/ruby_ancestors.cpp`): what a class prepends (the last
   first), the class, what it includes (the last first; of `include A, B`, A first), then its
   superclass's. A module comes with what it prepends and includes; one there already keeps its

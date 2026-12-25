@@ -64,7 +64,9 @@ struct Defs {
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
-    /// of `impl Load for Store`. Else empty; absent when all are.
+    /// of `impl Load for Store`. The type whose members a test's body has as its own
+    /// (`@test.fixture`: `Till` of gtest's `TEST_F(Till, Opens)`). Else empty; absent when
+    /// all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -379,6 +381,8 @@ std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);
+/// The definitions that are tests by their titles (TestKind::titled), sorted.
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts);
 
 /// A method, a field or a type's constant: reached through a receiver or an
 /// implicit one. No Ruby constant, which every scope around it shows, and no

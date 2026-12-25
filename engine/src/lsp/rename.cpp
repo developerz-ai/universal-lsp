@@ -241,6 +241,16 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                    std::to_string(symbols.size()) + " definitions; nothing was changed",
                "rename from the definition itself");
     }
+    if (first.snap && first.row != kNoRow) {
+        const auto& file = *first.snap->files()[first.snap->row_file(first.row)];
+        if (std::ranges::binary_search(analysis::extract::titled_tests(file.extracted->surface()),
+                                       first.snap->row_def(first.row))) {
+            refuse("`" + first.name +
+                       "` is a test, and its name the title it is written with, "
+                       "which no code uses",
+                   "edit the title where the test stands");
+        }
+    }
     if (first.local && !first.local->shared) {
         check_local_rename(service, first, context.stop());
         return {*cursor, std::move(first)};

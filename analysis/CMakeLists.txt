@@ -21,6 +21,7 @@ add_library(ulsp_analysis
     src/extract/cpp_access.cpp
     src/extract/cpp_arguments.cpp
     src/extract/cpp_arity.cpp
+    src/extract/cpp_spelling.cpp
     src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_macro_bodies.cpp
@@ -39,6 +40,7 @@ add_library(ulsp_analysis
     src/extract/route_routers.cpp
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
+    src/extract/collector_tests.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
     src/extract/def_attributes.cpp
@@ -112,6 +114,7 @@ add_library(ulsp_analysis
     src/resolve/cpp_given.cpp
     src/resolve/cpp_branches.cpp
     src/resolve/cpp_entities.cpp
+    src/resolve/cpp_fixtures.cpp
     src/resolve/cpp_lookup.cpp
     src/resolve/cpp_macros.cpp
     src/resolve/c_scopes.cpp
@@ -160,6 +163,7 @@ add_library(ulsp_analysis
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
     src/resolve/proven_bases.cpp
+    src/resolve/providers.cpp
     src/resolve/python_super.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
@@ -222,6 +226,7 @@ add_library(ulsp_analysis
     src/types/members.cpp
     src/types/members_gen.cpp
     src/types/parameters.cpp
+    src/types/provided.cpp
     src/types/parts.cpp
     src/types/patterns.cpp
     src/types/rebinds.cpp

@@ -89,6 +89,8 @@ bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
                 const std::vector<TermId> rest(all.begin() + (bound ? 1 : 0), all.end() - 1);
                 gives = store_.function(rest, all.back(), store_.term(f).name);
                 site(name, SiteKind::def_type, result);
+            } else if (provided_.provider(name)) {
+                site(name, SiteKind::def_type, result);
             }
             if (as == Decorated::class_method || as == Decorated::static_method) {
                 equal(slot(solver_, klass, member, true), gives, name, "class.decorated");

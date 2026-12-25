@@ -236,6 +236,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
             aliases.statement.push_back(span_of(node));
             aliases.scope.push_back(scopes_.back().span);
             aliases.scope_kind.push_back(scopes_.back().kind);
+            arities_.space_alias(text(name), text(target));
         }
         break;
     case Act::using_:

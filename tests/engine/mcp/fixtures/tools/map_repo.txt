@@ -1,5 +1,5 @@
 status: ok
-summary: repo map: top 16 of 16 symbols by PageRank
+summary: repo map: top 17 of 17 symbols by PageRank
 index: epoch 1 · pending 0 files
 
 src/log.ts:
@@ -24,6 +24,8 @@ src/main.ts:
   4  function main(): void  #3fd5ab
 README.md:
   1  # polyglot  #62dfac
+test/config.test.ts:
+  4  it("reads the path", () => {  #20f346
 tests/test_service.py:
   4  def test_serve():  #3059fb
 

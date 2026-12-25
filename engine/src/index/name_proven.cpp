@@ -16,7 +16,12 @@ using analysis::index::Row;
 std::vector<std::uint32_t> FileNames::named_at(std::uint32_t offset) {
     if (!names_) {
         const auto& defs = facts_->defs;
-        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
+        names_.emplace(defs.size(), [&](std::uint32_t d) {
+            const auto name = defs.name_range[d].bytes;
+            const bool text =
+                std::ranges::binary_search(titles_, d) && !name_byte(text_[name.begin]);
+            return text ? Span{} : name; // `it("shuts", ...)` spells it
+        });
     }
     return names_->at(offset);
 }

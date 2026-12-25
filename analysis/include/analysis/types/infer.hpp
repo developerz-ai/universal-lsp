@@ -50,9 +50,18 @@ struct Site {
     TermId type = 0;
 };
 
+/// What a framework calls and hands on (extract::kProvided), by where the names begin, sorted.
+struct Provided {
+    /// The parameters without a type that it fills.
+    std::vector<std::uint32_t> parameters;
+    /// The functions whose result it hands on.
+    std::vector<std::uint32_t> providers;
+};
+
 struct InferOptions {
     std::uint64_t budget = kDefaultBudget;
     std::stop_token stop;
+    Provided provided{};
 };
 
 /// One step of a type's explanation.

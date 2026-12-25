@@ -406,6 +406,14 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
+    const auto& facts = snap.files()[snap.row_file(*row)]->extracted->surface();
+    if (std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(*row))) {
+        f.status = "refused";
+        f.summary = old_name + " is a test, and its name the title it is written with, which no "
+                               "code uses; nothing was written";
+        f.body = "fix: edit the title where the test stands\n";
+        return f;
+    }
     return Renaming(env, p, *row).run();
 }
 

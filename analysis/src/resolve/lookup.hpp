@@ -47,10 +47,9 @@ class PythonSuper;
 
 class Lookup {
 public:
-    /// `consulted` and `stems` collect what the lookups depended on: names
-    /// (ReverseNames) and import-spec stems of re-exports followed. `facts`:
-    /// the file's full facts for resolve(); its surface (FactsSource) is
-    /// enough for type_named and member_of_type, which read no reference.
+    /// `consulted` and `stems` collect what the lookups depended on: names (ReverseNames) and
+    /// import-spec stems of re-exports followed. `facts`: the file's full facts for resolve();
+    /// its surface (FactsSource) is enough where no reference is read.
     Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
            std::vector<std::string>& stems);
     Lookup(const Lookup&) = delete;
@@ -467,6 +466,7 @@ private:
     friend class InheritedTypes;
     friend class PackagePaths;
     friend class Wrappers;
+    friend class Providers;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

@@ -94,7 +94,7 @@ std::unique_ptr<FileTypes> infer(const RuleIndex& index, TSNode root, std::strin
                      rules.style == Style::lua;
     doubts.declared_functions = doubts.dynamic && rules.closed_classes;
     doubts.open_members = (doubts.dynamic && !rules.closed_classes) || rules.style == Style::ruby;
-    detail::Generator generator(index, source, out->solver_, out->sites_, checks, options.stop);
+    detail::Generator generator(index, source, out->solver_, out->sites_, checks, options);
     out->cancelled_ = !generator.run(root);
     if (!out->exhausted()) {
         out->solver_.find_doubts(rules.style);

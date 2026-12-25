@@ -35,7 +35,7 @@ using Row = std::uint32_t;
 
 namespace symbol_flags {
 inline constexpr std::uint8_t dead = 1U << 0U;
-/// Under a test directory or named like a test file.
+/// Under a test directory, in a file named like one of tests, or a test known by its title.
 inline constexpr std::uint8_t test = 1U << 1U;
 /// Vendored or generated: third_party/, vendor/, node_modules/, *.generated.*, *.pb.*.
 inline constexpr std::uint8_t vendored = 1U << 2U;

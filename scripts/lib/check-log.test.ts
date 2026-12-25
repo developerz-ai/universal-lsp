@@ -1,12 +1,12 @@
 import { expect, it } from 'bun:test';
-import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { createCheckLog } from './check-log.ts';
+import { scratchDir } from './scratch.ts';
 
 it('writes to the initially opened log even when its name is reused', () => {
-  const root = mkdtempSync(join(tmpdir(), 'ulsp-checklog-'));
+  const root = scratchDir('ulsp-checklog-').dir;
   try {
     using log = createCheckLog(root, 'check.log');
     expect(() => createCheckLog(root, 'check.log')).toThrow();

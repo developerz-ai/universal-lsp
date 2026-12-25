@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
-
+import { scratchDir } from './scratch.ts';
 import {
   ALONE_RUNS,
   BUDGET_SECONDS,
@@ -152,7 +151,7 @@ describe('test budget', () => {
   });
 
   it('kills an overdue child before it can finish', async () => {
-    const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-deadline-'));
+    const scratch = scratchDir('ulsp-test-deadline-').dir;
     try {
       const completed = join(scratch, 'completed');
       const child = [

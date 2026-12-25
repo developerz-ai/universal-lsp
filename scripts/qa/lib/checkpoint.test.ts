@@ -1,14 +1,13 @@
 import { afterEach, beforeEach, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-
+import { scratchDir } from '../../lib/scratch.ts';
 import { checkpointAfter, checkpointAt } from './checkpoint.ts';
 import { QaError } from './stats.ts';
 
 let home = '';
 beforeEach(() => {
-  home = mkdtempSync(join(tmpdir(), 'ulsp-qa-'));
+  home = scratchDir('ulsp-qa-').dir;
   mkdirSync(join(home, 'ulsp', 'abc'), { recursive: true });
 });
 afterEach(() => rmSync(home, { recursive: true, force: true }));

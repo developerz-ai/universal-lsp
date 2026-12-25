@@ -22,21 +22,24 @@ const removeOrKeep = (dir: string) => {
     remove(dir);
   } catch {}
 };
-const removeRest = () => {
+
+/** Removes whatever is still open: on the way out, and when a test run ends (scratch-preload.ts). */
+export function removeRest() {
   for (const dir of live)
     try {
       remove(dir);
     } catch (error) {
       warn(`${dir} is left behind: ${(error as Error).message}`);
     }
-};
+}
 
 export interface Scratch extends Disposable {
   readonly dir: string;
 }
 
 /**
- * A new private directory, gone with its `using` scope.
+ * A new private directory, gone with its `using` scope. Without one, as a test's `beforeEach`
+ * or a helper takes it, it goes when the script or the test run ends.
  * `process.exit` and a signal run no `finally`, and an interrupted run used to leave
  * a copied corpus behind: whatever is still open then is removed on the way out.
  */

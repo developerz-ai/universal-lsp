@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test';
+import { chmodSync } from 'node:fs';
 
+import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /**
  * The release and image workflows run rarely and unattended, with the widest
@@ -130,7 +133,7 @@ describe('release + image workflows', () => {
       'ubuntu-latest',
       'windows-2025',
     ]);
-    expect(runnerLabels('images.yml')).toEqual(['ubuntu-24.04-arm', 'ubuntu-latest']);
+    expect(runnerLabels('images.yml')).toEqual(['ubuntu-latest']);
     expect(Object.keys(parsed['release.yml'].on)).toEqual(['workflow_dispatch']);
   });
 
@@ -143,9 +146,9 @@ describe('release + image workflows', () => {
     // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
-    expect(jobsWith('release.yml', 'packages')).toEqual(['latest']);
+    expect(jobsWith('release.yml', 'packages')).toEqual(['image']);
 
-    expect(jobsWith('images.yml', 'packages')).toEqual(['ci-image', 'build', 'publish', 'promote']);
+    expect(jobsWith('images.yml', 'packages')).toEqual(['ci-image']);
     for (const scope of ['contents', 'id-token', 'attestations']) {
       expect(jobsWith('images.yml', scope)).toEqual([]);
     }
@@ -353,45 +356,81 @@ describe('release + image workflows', () => {
     expect(needsOf(release.homebrew)).toContain('manifests');
   });
 
-  it('moves latest at both ends of a release, under one lock, to the newest published one', async () => {
-    // images.yml once the image is pushed, release.yml once the release is published:
-    // whichever finishes last promotes, and nothing waits for the other.
-    const ends = [
-      [parsed['images.yml'].jobs.promote, 'publish'],
-      [release.latest, 'publish'],
-    ] as const;
-    for (const [job, after] of ends) {
-      expect(needsOf(job)).toEqual([after]);
-      expect(job?.concurrency).toEqual({
-        group: 'promote-ulsp-latest',
-        'cancel-in-progress': false,
+  const imageSteps = (release.image as Job).steps;
+  const placing = imageSteps.at(-1)?.run ?? '';
+
+  it('makes the image of the signed tarballs, and only once the release is published', () => {
+    // vX.Y.Z never moves and `latest` is a channel: neither may name a release that stays a draft.
+    expect(needsOf(release.image)).toEqual(['publish']);
+    expect(release.image?.if).toContain("needs.publish.result == 'success'");
+    // A prerelease takes no name.
+    expect(release.image?.if).toContain("!contains(github.ref_name, '-')");
+    expect(release.image?.concurrency).toEqual({
+      group: 'publish-ulsp-image',
+      'cancel-in-progress': false,
+    });
+    const at = (part: string) => imageSteps.findIndex((step) => step.run?.includes(part));
+    expect(at('sha256sum --check --strict --ignore-missing SHA256SUMS')).toBeGreaterThan(-1);
+    expect(at('scripts/release/image.ts')).toBe(imageSteps.length - 1);
+    // Nobody else pushes it, or compiles for it.
+    for (const file of ['release.yml', 'images.yml', 'release-please.yml'])
+      expect(everyWorkflow[file]).not.toContain('release.Dockerfile');
+    for (const [file, body] of Object.entries(everyWorkflow))
+      expect({ file, promotes: /imagetools create|docker push/.test(body) }).toEqual({
+        file,
+        promotes: false,
       });
-      const runs = job?.steps.map((step) => step.run).filter((run) => run !== undefined);
-      expect(runs).toEqual(['scripts/release/promote-latest.sh']);
-      // A prerelease never takes it.
-      expect(job?.if).toContain("!contains(github.ref_name, '-')");
-    }
   });
 
-  it('gives an image no version before its release is published', () => {
-    // Verification can fail after the image is pushed, and vX.Y.Z never moves. What images.yml
-    // tags itself says what an image is made of; promote-latest.sh says which release it is.
-    const { jobs } = parsed['images.yml'];
-    const tags = Object.values(jobs).flatMap((job) =>
-      job.steps.flatMap((step) => [...(step.run ?? '').matchAll(/ -t "([^"]+)"/g)]),
+  /**
+   * The arguments image.ts gets from release.yml's step at `tag`, with these releases out. A draft
+   * and a release that was pulled (`gh release edit --prerelease`) are there too, newer than all:
+   * the `gh` here leaves them out only when it is asked to, as the real one.
+   */
+  async function placed(tag: string, published: string[], pulled = 'v8.0.0'): Promise<string> {
+    using scratch = scratchDir('ulsp-place-image-');
+    await Bun.write(`${scratch.dir}/published`, published.map((t) => `${t}\n`).join(''));
+    await Bun.write(
+      `${scratch.dir}/gh`,
+      `#!/bin/sh
+case "$1 $2" in
+  'release list')
+    cat "${scratch.dir}/published"
+    case "$*" in *--exclude-drafts*) ;; *) echo v9.0.0 ;; esac
+    case "$*" in *--exclude-pre-releases*) ;; *) echo "${pulled}" ;; esac ;;
+  'release view') [ "$3" = "${pulled}" ] && echo true || echo false ;;
+  *) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac
+`,
     );
-    expect(tags.map(([, tag]) => tag)).toEqual(['$IMAGE:src-$HASH', '$IMAGE:sha-$GITHUB_SHA']);
+    await Bun.write(`${scratch.dir}/bun`, '#!/bin/sh\necho "$*"\n');
+    for (const name of ['gh', 'bun']) chmodSync(`${scratch.dir}/${name}`, 0o755);
+    const { code, stdout, stderr } = await run(['bash', '-c', placing], REPO_ROOT, {
+      ...process.env,
+      PATH: `${scratch.dir}:${process.env.PATH}`,
+      REF_NAME: tag,
+      REPO: 'Some-Owner/universal-lsp',
+    });
+    expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
+    return stdout.trim();
+  }
+
+  it('moves latest to the newest release and never to the one that is run again', async () => {
+    const command =
+      'run scripts/release/image.ts --dist dist --image ghcr.io/some-owner/ulsp --version';
+    const releases = ['graph-lite-v3.0.0', 'v1.10.0', 'v1.9.0', 'v2.0.0-beta.1'];
+    expect(await placed('v1.10.0', releases)).toBe(`${command} 1.10.0 --latest`);
+    expect(await placed('v1.9.0', releases)).toBe(`${command} 1.9.0`);
+    // GitHub's list may be behind the release that was published a moment ago.
+    expect(await placed('v1.11.0', releases)).toBe(`${command} 1.11.0 --latest`);
+    // Pulled because it was bad, and its job is run again: the list does not have it on purpose.
+    expect(await placed('v1.11.0', releases, 'v1.11.0')).toBe(`${command} 1.11.0`);
   });
 
-  it('the promotion waits for nothing: a runner waiting is a runner the org lacks', async () => {
-    // Two of release.yml wait. `verify` for CI's verdict, and nothing is built before it; `npm`
+  it('no job waits: a runner waiting is a runner the org lacks', () => {
+    // Two of release.yml do. `verify` for CI's verdict, and nothing is built before it; `npm`
     // for the registry to serve what it took, of which nothing tells us (#429), 20 minutes at most.
     const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
-    const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
-    const latest = await Bun.file(`${REPO_ROOT}/scripts/release/latest-image.ts`).text();
-    expect(
-      [script, latest].filter((text) => polls.test(text) || text.includes('Bun.sleep')),
-    ).toEqual([]);
     const waiting = (['images.yml', 'release.yml'] as const).flatMap((file) =>
       Object.entries(parsed[file].jobs)
         .filter(([, job]) => job.steps.some((step) => polls.test(step.run ?? '')))
@@ -400,31 +439,24 @@ describe('release + image workflows', () => {
     expect(waiting).toEqual(['release.yml:verify', 'release.yml:npm']);
   });
 
-  it('builds the engine image at a release only, and the toolchain image when its file changes', () => {
+  it('builds the toolchain image when its file changes, on main', () => {
     const { on, jobs } = parsed['images.yml'];
     expect(on).toEqual({
       push: { branches: ['main'], paths: ['docker/ci.Dockerfile'] },
       workflow_dispatch: null,
     } as unknown as Workflow['on']);
-    const plan = jobs.plan?.steps.find((step) => step.id === 'plan')?.run ?? '';
-    const tagged = plan.indexOf('if [ "$GITHUB_REF_TYPE" = tag ]; then');
-    expect(tagged).toBeGreaterThan(plan.indexOf('ulsp_build=false'));
-    expect(plan.indexOf('ulsp_build=$(needs_build')).toBeGreaterThan(tagged);
-  });
-
-  it('every image is smoke-tested before it is pushed', () => {
-    const steps = (parsed['images.yml'].jobs.build as Job).steps.map((step) => step.run ?? '');
-    const smoke = steps.findIndex((run) => run.includes('docker/smoke.sh'));
-    const push = steps.findIndex((run) => run.includes('docker push'));
-    expect(smoke).toBeGreaterThan(-1);
-    expect(push).toBeGreaterThan(smoke);
+    expect(Object.values(jobs).map((job) => job.if)).toEqual(["github.ref == 'refs/heads/main'"]);
   });
 });
 
 describe('Dockerfiles', () => {
-  it('pin every base image by digest', async () => {
+  it('pin every base image by digest, as the workflows do their services', async () => {
     // A tag is rebuilt under you; the digest is the bytes that were tested.
-    for (const file of ['docker/release.Dockerfile', 'docker/ci.Dockerfile']) {
+    for (const file of [
+      'docker/release.Dockerfile',
+      'docker/image.Dockerfile',
+      'docker/ci.Dockerfile',
+    ]) {
       const lines = (await Bun.file(`${REPO_ROOT}/${file}`).text()).split('\n');
       const stages = new Set<string>(['scratch']);
       const from = lines.filter((line) => /^FROM\s/.test(line));
@@ -435,6 +467,11 @@ describe('Dockerfiles', () => {
         if (alias) stages.add(alias);
       }
     }
+    const services = Object.entries(everyWorkflow).flatMap(([file, body]) =>
+      [...body.matchAll(/^ {8}image: (\S+)$/gm)].map(([, image = '']) => ({ file, image })),
+    );
+    expect(services.map(({ file }) => file)).toEqual(['release-build.yml']);
+    for (const { image } of services) expect(image).toMatch(/@sha256:[0-9a-f]{64}$/);
   });
 
   it('the toolchain image installs the bun version the repo pins', async () => {
@@ -451,8 +488,10 @@ describe('Dockerfiles', () => {
   });
 
   it('the release image is scratch and starts the MCP server in runner mode', async () => {
-    const lines = (await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text()).split('\n');
+    const lines = (await Bun.file(`${REPO_ROOT}/docker/image.Dockerfile`).text()).split('\n');
     expect(lines).toContain('ENTRYPOINT ["/ulsp", "serve", "--mcp", "--no-daemon"]');
-    expect(lines.filter((line) => /^FROM\s/.test(line)).at(-1)).toBe('FROM scratch');
+    expect(lines.filter((line) => /^FROM\s/.test(line))).toEqual(['FROM scratch']);
+    // Nothing is made here: what is in it was compiled, questioned and signed elsewhere.
+    expect(lines.filter((line) => /^(?:RUN|ADD)\s/.test(line))).toEqual([]);
   });
 });

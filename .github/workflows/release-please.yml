@@ -172,9 +172,7 @@ jobs:
       ULSP_TAG: ${{ needs.release-please.outputs.ulsp_tag }}
       GRAPH_LITE_TAG: ${{ needs.release-please.outputs.graph_lite_tag }}
     steps:
-      # images.yml publishes the vX.Y.Z image tag; it has no product beyond the
-      # engine, so graph-lite tags start release.yml alone.
-      - name: release.yml (and the engine image) at each new tag
+      - name: release.yml at each new tag
         run: |
           set -euo pipefail
           # First: release.yml waits for its check and builds nothing without it.
@@ -192,13 +190,6 @@ jobs:
             }
             echo "started release.yml at ${tag}"
           done
-          if [ -n "$ULSP_TAG" ]; then
-            gh workflow run images.yml --ref "$ULSP_TAG" || {
-              echo "::error::${ULSP_TAG} has no image run. Start it by hand: gh workflow run images.yml --ref ${ULSP_TAG}"
-              exit 1
-            }
-            echo "started images.yml at ${ULSP_TAG}"
-          fi
       # The benches of the tagged engine: every micro kernel, and the macro numbers the
       # release trend is made of. Reports beside the release, which does not wait for them.
       - name: The benches at each new engine tag

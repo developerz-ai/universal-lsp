@@ -7,7 +7,6 @@
 #include "wrappers.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -304,7 +303,16 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         return *given;
     }
     if (member.starts_with(extract::kSyntaxStep)) {
-        return std::nullopt; // of a type of the workspace: what it does by it is not read
+        // Of a type of the workspace what it does by it is not read, but that JavaScript's
+        // `await` of what has no `then` gives the very thing.
+        Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
+        there.at_ = in.at;
+        auto proven = Provenance::resolved;
+        const bool plain =
+            member == extract::kAwaitStep && family(rec(in.file).language) == "js" &&
+            there.type_named(in.type, in.enclosing, proven) && proven == Provenance::resolved &&
+            !there.member_of_type(in.type, "then", RefContext::read, in.enclosing).found();
+        return plain ? std::optional(in) : std::nullopt;
     }
     // `apply()~`, `store~IStore`: the member, or where the type has none the
     // object itself, or that type; `new()~.` an instance of the class it is
@@ -336,17 +344,10 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const bool path = in.itself && there.self_.language == "rust";
     auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
                   : there.member_of_type(in.type, name, context, in.enclosing);
-    const auto getter = [&](SymRef t) {
-        return t.def != extract::kNone &&
-               (rec(t.file).surface().defs.modifiers[t.def] & extract::modifier::getter) != 0;
-    };
-    // `set size(n)` stands beside `get size()`: what is read is the getter's.
-    if (!called && o.targets.size() > 1) {
-        std::vector<SymRef> read;
-        std::ranges::copy_if(o.targets, std::back_inserter(read), getter);
-        if (auto p = Provenance::resolved;
-            read.size() == 1 && there.type_named(in.type, in.enclosing, p)) {
-            o = Outcome::of(std::move(read), p);
+    if (auto p = Provenance::resolved;
+        !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
+        if (const auto read = getter_of(ws_, o.targets)) {
+            o = Outcome::of({*read}, p);
         }
     }
     // Kotlin: its own, an extension of that name the value may take, or the
@@ -388,7 +389,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.
     const auto& language = rec(target.file).language;
-    const bool callable = (extract::callable(kind) && !getter(target)) ||
+    const bool callable = (extract::callable(kind) && !getter_of(ws_, {&target, 1})) ||
                           (called && extract::names_type(kind) &&
                            (language == "python" || language == "kotlin" || language == "swift"));
     if (callable != called) {
@@ -457,12 +458,17 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         there.rust_value_ = rust_value_;
         return or_extensions(there, held->type, held->enclosing);
     }
-    auto at = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
-    if (at) {
-        at = on(*at);
-    }
-    if (!at) {
+    const auto of = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
+    if (!of) {
         return {};
+    }
+    const auto at = on(*of);
+    if (!at) { // `load().then()`: the library's own, whatever is called so here
+        Lookup there(ws_, of->file, rec(of->file).surface(), consulted_, stems_);
+        there.at_ = of->at;
+        Outcome o;
+        o.kind = there.external_type(of->type, of->enclosing) ? Outcome::Kind::external : o.kind;
+        return o;
     }
     Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
     there.at_ = at->at;

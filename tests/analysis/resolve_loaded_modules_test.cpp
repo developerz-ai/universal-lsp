@@ -63,7 +63,7 @@ INSTANTIATE_TEST_SUITE_P(
               ":run", "boot", "none"),
         loads("a promise is no module",
               "async function run() { const m = import('./boot'); m.boot(1); }\n", ":run", "boot",
-              "candidate")));
+              "none")));
 
 // A package's files name each other by the `imports` of its package.json; the nearest one above
 // the file counts, and a name that is another package stays outside.

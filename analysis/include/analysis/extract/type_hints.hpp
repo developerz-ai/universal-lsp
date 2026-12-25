@@ -150,6 +150,8 @@ constexpr Wrapped wrapped(std::string_view hint) noexcept {
 /// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
 /// pattern's name `'Some`, the parameter `'|map` of a function given to `map`.
 inline constexpr char kSyntaxStep = '\'';
+inline constexpr std::string_view kAwaitStep = "'await";
+inline constexpr std::string_view kIndexStep = "'[]";
 inline constexpr char kPassedTo = '|';
 
 /// The name in a hint, whatever stands in front of it.

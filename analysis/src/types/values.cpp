@@ -238,7 +238,7 @@ TermId Generator::operation(TSNode n, int depth) {
              (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
                  return std::ranges::find(r->operators, op) != r->operators.end();
              })))) {
-            return built_in(store_.prim(r->type), operands, n);
+            return r->type.empty() ? store_.unknown() : built_in(store_.prim(r->type), operands, n);
         }
     }
     return store_.unknown();

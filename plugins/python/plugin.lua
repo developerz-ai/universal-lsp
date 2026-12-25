@@ -106,6 +106,8 @@ return {
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },
       { node = "binary_operator", role = "annotation", form = "union", operators = { "|" } },
+      -- `a.total() + 1`: what is in it is read; what it gives, any class may say (`__add__`).
+      { node = "binary_operator", role = "operator" },
       { node = "assignment", role = "binding", name = "left", annotation = "type", value = "right", assign = true },
       { node = "named_expression", role = "binding", name = "name", value = "value", assign = true },
       { node = "typed_parameter", role = "parameter", annotation = "type" },

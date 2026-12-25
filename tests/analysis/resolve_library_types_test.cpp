@@ -44,6 +44,7 @@ INSTANTIATE_TEST_SUITE_P(
                       ts("a result that is not written", "const r = await open(); r.grade();"),
                       ts("a method's", "const r = await s.next(); r.grade();", "s: Shelf"),
                       ts("a parameter", "const r = await p; r.grade();", "p: Promise<Row>"),
+                      ts("what is no promise", "const r = await p; r.grade();", "p: Row"),
                       ts("then", "load().then((r) => r.grade());"),
                       ts("a list that is awaited", "for (const r of await late()) r.grade();"),
                       ts("one of a list that is awaited", "(await late())[0].grade();"),
@@ -72,7 +73,7 @@ INSTANTIATE_TEST_SUITE_P(
         ts("taken apart", "all().map(({ near }) => near.grade());"),
         ts("a map's value", "s.byId.get('a')?.grade();", "s: Shelf"),
         ts("a map's value for certain", "m.get('a')!.grade();", "m: Map<string, Row>"),
-        ts("the index is no row", "all().map((r, i) => i.grade());", "", "none"),
+        ts("the index is no row", "all().map((r, i) => i.grade());", "", "candidate"),
         ts("a list is no row", "all().grade();", "", "none")));
 
 INSTANTIATE_TEST_SUITE_P(
@@ -90,15 +91,15 @@ INSTANTIATE_TEST_SUITE_P(
 // The library's name does not decide: what the workspace calls so does.
 INSTANTIATE_TEST_SUITE_P(
     OfTheWorkspace, LibraryTypes,
-    ::testing::Values(
-        ts("its own Partial", "r.grade();", "r: Partial<Row>", "none",
-           "interface Partial<T> { of: T }\n"),
-        EdgeCase{"javascript, by its doc comment",
-                 {{"rows.js", "export class Row { grade() {} }\n"},
-                  {"use.js", "import { Row } from './rows';\n/** @param {Row[]} rows */\n"
-                             "export function run(rows) { rows.forEach((r) => r.grade()); }\n"}},
-                 "use.js:run",
-                 "rows.js:Row.grade",
-                 "certain"}));
+    ::testing::Values(ts("its own Partial", "r.grade();", "r: Partial<Row>", "candidate",
+                         "interface Partial<T> { of: T }\n"),
+                      EdgeCase{"javascript, by its doc comment",
+                               {{"rows.js", "export class Row { grade() {} }\n"},
+                                {"use.js",
+                                 "import { Row } from './rows';\n/** @param {Promise<Row>} row */\n"
+                                 "export function run(row) { row.then((r) => r.grade()); }\n"}},
+                               "use.js:run",
+                               "rows.js:Row.grade",
+                               "certain"}));
 
 } // namespace

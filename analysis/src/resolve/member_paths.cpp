@@ -68,7 +68,7 @@ std::optional<TypeIn> Lookup::taken(SymRef target, std::uint32_t parameter) {
             }
             const auto in =
                 Wrappers::read(type, {.type = {}, .file = target.file, .enclosing = target.def});
-            return rest ? step(in, "'[]") : std::optional(in);
+            return rest ? step(in, extract::kIndexStep) : std::optional(in);
         }
         if (end == list.size()) {
             return std::nullopt;

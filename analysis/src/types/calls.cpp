@@ -299,13 +299,19 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
     const bool module = shape.kind == TermKind::nominal &&
                         store_.name(shape.name).starts_with(extract::kModuleType);
     if (builtins_.then != kNoId && !module) {
+        const bool own = shape.kind == TermKind::nominal &&
+                         member_owner(shape.name, builtins_.then, false) != kNoId;
         const bool maybe_thenable =
-            shape.kind == TermKind::nominal &&
-            (member_owner(shape.name, builtins_.then, false) != kNoId ||
-             std::ranges::any_of(searched_, [&](const auto& entry) {
-                 const auto* type = find_class(entry.first);
-                 return type == nullptr || (entry.second >= kMaxBaseDepth && !type->bases.empty());
-             }));
+            own || (shape.kind == TermKind::nominal &&
+                    std::ranges::any_of(searched_, [&](const auto& entry) {
+                        const auto* type = find_class(entry.first);
+                        return type == nullptr ||
+                               (entry.second >= kMaxBaseDepth && !type->bases.empty());
+                    }));
+        if (maybe_thenable && !own && builtins_.wrappers) {
+            // Another file says whether it has a `then` (Lookup::step).
+            return foreign(resolved, store_.intern(extract::kAwaitStep));
+        }
         const auto labels =
             shape.kind == TermKind::record ? store_.labels(resolved) : std::span<const Sym>{};
         const bool structural = std::ranges::find(labels, builtins_.then) != labels.end();

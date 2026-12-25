@@ -215,9 +215,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     const auto name_sid = consult(name);
     const bool rust = self_.language == "rust";
     rust_value_ = rust && !path;
-    if (receiver == extract::kObjectOfKey) { // `{ save }` may fill a method, which no write means
-        context = RefContext::read;
-    }
+    // `{ save }` may fill a method, which no write means.
+    context = receiver == extract::kObjectOfKey ? RefContext::read : context;
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
         o.demote();
@@ -235,7 +234,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
-        } else if (o.found() && (self_.language == "kotlin" || self_.language == "csharp")) {
+        } else if (o.kind == Outcome::Kind::external ||
+                   (o.found() && (self_.language == "kotlin" || self_.language == "csharp"))) {
             return o; // the type's member, and the extensions the value may take
         }
     }

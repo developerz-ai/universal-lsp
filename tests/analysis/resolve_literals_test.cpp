@@ -49,7 +49,7 @@ TEST(LiteralOverrides, WhereTheTypeIsWrittenBesideIt) {
             "make.tick>Clock.tick"),
         use("a variable", "export const c: Clock = { tick: (n) => n };\n", "c.tick>Clock.tick"),
         use("one that may be null", "let c: Clock | null = { tick: (n) => n };\n",
-            "tick>Clock.tick"),
+            "c.tick>Clock.tick"),
         use("satisfies", "export const c = { tick: (n: number) => n } satisfies Clock;\n",
             "c.tick>Clock.tick"),
         use("as", "export const c = { tick: (n: number) => n } as Clock;\n", "c.tick>Clock.tick"),

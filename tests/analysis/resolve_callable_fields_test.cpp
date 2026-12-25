@@ -31,26 +31,35 @@ EdgeCase ts(const char* what, const std::string& text, const std::string& to = "
 
 INSTANTIATE_TEST_SUITE_P(
     TypeScript, CallableFields,
-    ::testing::Values(
-        ts("a parameter's", "export function run(d: Deps) { return d.load('x'); }\n"),
-        ts("one that may not be there", "export function run(d: Deps) { d.done?.(); }\n",
-           "deps.ts:Deps.done"),
-        ts("a member's", "export function run(p: { deps: Deps }) { return p.deps.load('x'); }\n"),
-        ts("a method beside it", "export function run(d: Deps) { d.save('x'); }\n",
-           "deps.ts:Deps.save"),
-        ts("no field of another type", "export function run(d: Other) { return d.load('x'); }\n",
-           "deps.ts:Deps.load", "none"),
-        EdgeCase{"of the class itself",
-                 {{"a.ts", "export class Box {\n  handle = (n: number) => n;\n"
-                           "  constructor(private readonly done: () => void) {}\n"
-                           "  run() { this.done(); return this.handle(1); }\n}\n"}},
-                 "a.ts:Box.run",
-                 "a.ts:Box.done",
-                 "certain"}));
+    ::testing::Values(ts("a parameter's", "export function run(d: Deps) { return d.load('x'); }\n"),
+                      ts("one that may not be there",
+                         "export function run(d: Deps) { d.done?.(); }\n", "deps.ts:Deps.done"),
+                      ts("a member's",
+                         "interface Held { deps: Deps }\n"
+                         "export function run(p: Held) { return p.deps.load('x'); }\n"),
+                      ts("a method beside it", "export function run(d: Deps) { d.save('x'); }\n",
+                         "deps.ts:Deps.save"),
+                      ts("no field of another type",
+                         "export function run(d: Other) { return d.load('x'); }\n",
+                         "deps.ts:Deps.load", "none"),
+                      EdgeCase{"of the class itself",
+                               {{"a.ts", "export class Box {\n  handle = (n: number) => n;\n"
+                                         "  constructor(private readonly done: () => void) {}\n"
+                                         "  run() { this.done(); return this.handle(1); }\n}\n"}},
+                               "a.ts:Box.run",
+                               "a.ts:Box.done",
+                               "certain"}));
 
 INSTANTIATE_TEST_SUITE_P(
     Languages, CallableFields,
     ::testing::Values(
+        EdgeCase{"tsx",
+                 {{"deps.ts", kDeps},
+                  {"use.tsx", "import type { Deps } from './deps';\n"
+                              "export function run(d: Deps) { return <p>{d.load('x')}</p>; }\n"}},
+                 "use.tsx:run",
+                 "deps.ts:Deps.load",
+                 "certain"},
         EdgeCase{"javascript",
                  {{"a.js",
                    "export class Deps {\n  load = () => 1;\n  run() { return this.load(); }\n}\n"}},
@@ -112,16 +121,39 @@ TEST(CallableFields, TheLiteralThatFillsOneIsLinkedToIt) {
           "real.load>Deps.load real.save>Deps.save"}});
 }
 
-// A name of the language's own is no type of the workspace, so its members are nobody's here.
-TEST(LibraryObjects, AreNoReceiversOfTheWorkspace) {
+// `JSON` is the language's own, in every file that may hold a script: a member read of it is
+// nobody's here. A name that the workspace declares for every file is the workspace's.
+class LibraryObjects : public ::testing::TestWithParam<std::pair<std::string, std::string>> {};
+
+TEST_P(LibraryObjects, AreNoReceiversOfTheWorkspace) {
     const std::string tree = "export class Tree { parse(x: string) {} keys() {} push(x: string) {} "
-                             "get(k: string) {} min(n: number) {} }\n";
+                             "min(n: number) {} }\n";
+    const auto& [path, text] = GetParam();
+    const auto found = test::edges_of({{"tree.ts", tree}, {path, text}});
+    EXPECT_EQ(found.find("tree.ts:Tree."), std::string::npos) << found;
+}
+
+const std::string kLibraryUses = "export function run() {\n  JSON.parse('1'); Object.keys({}); "
+                                 "Math.min(1, 2); Array.push('x');\n}\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    Scripts, LibraryObjects,
+    ::testing::Values(std::pair{"use.ts", kLibraryUses}, std::pair{"use.tsx", kLibraryUses},
+                      std::pair{"use.js", kLibraryUses},
+                      std::pair{"use.vue", "<script lang=\"ts\">\n" + kLibraryUses + "</script>\n"},
+                      std::pair{"use.svelte",
+                                "<script lang=\"ts\">\n" + kLibraryUses + "</script>\n"},
+                      std::pair{"use.astro", "---\n" + kLibraryUses + "---\n<p/>\n"}));
+
+TEST(LibraryValues, OfAReceiverAreNobodysHere) {
     const auto found =
-        test::edges_of({{"tree.ts", tree},
+        test::edges_of({{"tree.ts", "export class Tree { push(x: string) {} get(k: string) {} }\n"},
                         {"use.ts", "export function run(xs: string[], m: Map<string, string>) {\n"
-                                   "  JSON.parse('1'); Object.keys({}); Math.min(1, 2);\n"
                                    "  xs.push('a'); m.get('k');\n}\n"}});
-    EXPECT_EQ(found.find("use.ts:run -"), std::string::npos) << found;
+    EXPECT_EQ(found.find("tree.ts:Tree."), std::string::npos) << found;
+}
+
+TEST(LibraryValues, AreTheWorkspacesWhereItDeclaresThem) {
     const auto own = test::edges_of(
         {{"env.d.ts", "declare global { interface Reader { parse(x: string): void }\n"
                       "  var JSON: Reader }\nexport {};\n"},

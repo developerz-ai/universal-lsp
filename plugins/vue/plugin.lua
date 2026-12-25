@@ -29,7 +29,6 @@ return {
   receivers = {
     constructors = { "constructor" },
     unseen_names = "candidates",
-    callable_fields = true,
     globals = {
       "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
       "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",

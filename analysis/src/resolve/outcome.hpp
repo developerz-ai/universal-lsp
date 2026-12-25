@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,6 +91,9 @@ bool constructor_unmeant(const FileRecord& r, std::uint32_t def, extract::RefCon
 /// The same for a name C or C++ looks up in a scope. A function pointer or an
 /// object is called through; a macro is in no scope (CppLookup::macro).
 bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
+
+/// The `get size()` among `found`, or beside it (`set size(n)`) in the same type.
+std::optional<SymRef> getter_of(const Workspace& ws, std::span<const SymRef> found);
 
 /// A variable, a constant or a field, which may hold a function; an enum's member does not.
 [[nodiscard]] bool may_hold_function(extract::DefKind kind) noexcept;

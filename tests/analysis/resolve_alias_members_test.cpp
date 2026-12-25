@@ -1,6 +1,6 @@
 // `type Both = Named & { at: Date }`, `type Fake = Partial<Deps>`: an alias has the members of
 // what it is made of, in its own file and in any other. One worked out in another way has none
-// that are told, and a type that only stands in it lends it nothing.
+// that are told, and a type that only stands in it lends it nothing: its member stays a guess.
 #include "edge_cases.hpp"
 
 namespace {
@@ -60,11 +60,11 @@ INSTANTIATE_TEST_SUITE_P(
         across("an interface that extends some", "interface Both extends Omit<Named, 'size'> {}"),
         across("an interface that extends one", "interface Both extends Named {}"),
         across("not of a list of it", "type Both = Named[];", "b.name()", "named.ts:Named.name",
-               "none"),
+               "candidate"),
         across("not of a record of it", "type Both = Record<string, Named>;", "b.name()",
-               "named.ts:Named.name", "none"),
+               "named.ts:Named.name", "candidate"),
         across("not of a type about it", "type Both = Box<Named>;", "b.name()",
-               "named.ts:Named.name", "none")));
+               "named.ts:Named.name", "candidate")));
 
 INSTANTIATE_TEST_SUITE_P(
     ThisFile, AliasMembers,
@@ -78,6 +78,6 @@ INSTANTIATE_TEST_SUITE_P(
                       here("read only", "type Both = Named;\ntype All = readonly Both[];",
                            "(b as any as All)[0].name()"),
                       here("not of a type about it", "type Both = Box<Named>;", "b.name()",
-                           "named.ts:Named.name", "none")));
+                           "named.ts:Named.name", "candidate")));
 
 } // namespace

@@ -185,7 +185,7 @@ INSTANTIATE_TEST_SUITE_P(
                "t.go"),
         handed("the wrong parameter",
                "export const t: Tool = { run(deps) { deps.store.find('x'); } };\n", "t.run",
-               "none"),
+               "candidate"),
         handed("of no type", "export const t = { stop(deps) { deps.store.find('x'); } };\n",
                "t.stop", "candidate")));
 

@@ -1,7 +1,9 @@
 #include "engine/install/command.hpp"
 
+#include "engine/cache/workspace_root.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/install/installer.hpp"
+#include "engine/install/project_entry.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/state.hpp"
 #include "file_edit.hpp"
@@ -46,6 +48,61 @@ core::Result<Environment> environment() {
     env.appdata = env_path("APPDATA").value_or(env.home / "AppData" / "Roaming");
     env.codex_home = env_path("CODEX_HOME").value_or(env.home / ".codex");
     return env;
+}
+
+/// Whom the command is for: `--client`s, or everyone who works on the repository.
+bool for_project(const cli::Parsed& parsed) {
+    const bool project = parsed.has("--project");
+    const std::string verb = "`" + parsed.command->name() + "`";
+    if (project == parsed.has("--client")) {
+        throw cli::UsageError(
+            project ? "--client and --project exclude each other" : verb + " needs --client",
+            project ? "run it once for each"
+                    : "one of claude, codex, cursor, opencode, zed, vscode; or pass --project, "
+                      "which is for all who work on this repository",
+            parsed.command);
+    }
+    if (project && parsed.has("--hooks")) {
+        throw cli::UsageError("--hooks is for --client claude",
+                              "drop it: a repository's hooks are in its .claude/settings.json",
+                              parsed.command);
+    }
+    if (!project && parsed.has("--root")) {
+        throw cli::UsageError("--root is for --project",
+                              "drop it: a client's configuration is yours, in every repository",
+                              parsed.command);
+    }
+    return project;
+}
+
+cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cli::Output& out) {
+    const bool uninstall = parsed.command->verb == "uninstall";
+    const bool dry_run = parsed.has("--dry-run");
+    std::error_code ec;
+    fs::path root;
+    if (const auto named = parsed.value("--root")) {
+        root = fs::absolute(*named, ec).lexically_normal();
+    } else {
+        root = cache::workspace_root_of(fs::current_path(ec)).root;
+    }
+    if (!fs::is_directory(root, ec)) {
+        throw cli::UsageError("the repository '" + root.string() + "' is not a directory",
+                              "pass an existing one as --root", parsed.command);
+    }
+    const fs::path recoveries = state / "recoveries";
+    cli::Answer answer;
+    answer.text = uninstall ? uninstall_project(root, recoveries, dry_run).value()
+                            : install_project(root, recoveries, dry_run).value();
+    answer.summary = std::string(dry_run ? "dry run: " : "") +
+                     (uninstall ? "uninstalled from " : "installed for ") + root.string();
+    auto& doc = out.doc;
+    const auto project = doc.object();
+    doc.set(project, "file", doc.path(root / ".mcp.json"));
+    doc.set(project, "report", doc.string(answer.text));
+    doc.set(out.data, "dry_run", doc.boolean(dry_run));
+    doc.set(out.data, "clients", doc.array());
+    doc.set(out.data, "project", project);
+    return answer;
 }
 
 /// What the client's file says about ulsp; `recorded`: `ulsp install` wrote it.
@@ -151,6 +208,9 @@ std::vector<cli::ClientSetup> client_setups() {
 }
 
 cli::Answer run_install(const cli::Parsed& parsed, cli::Output& out) {
+    if (for_project(parsed)) {
+        return run_for_project(parsed, update::state_dir().value(), out);
+    }
     const bool uninstall = parsed.command->verb == "uninstall";
     const bool dry_run = parsed.has("--dry-run");
     const auto known = environment();

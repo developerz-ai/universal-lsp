@@ -135,6 +135,52 @@ void client_rows(const Session& s, std::vector<Row>& rows) {
     }
 }
 
+/// The `.mcp.json` a repository shares, when it has one: who the entry in it works for.
+void project_row(const Session& s, std::vector<Row>& rows) {
+    if (!s.env().outside.project) {
+        return;
+    }
+    using State = ProjectEntry::State;
+    const ProjectEntry found = s.env().outside.project(s.root());
+    const std::string fix = "ulsp install --project --root=" + core::shell_word(s.root().string());
+    Row row{".mcp.json", Status::ok, found.file.string(), {}};
+    const auto worth_changing = [&](const char* detail) {
+        row.status = Status::warn;
+        row.detail += detail;
+        row.fix = fix;
+    };
+    switch (found.state) {
+    case State::no_file:
+        return;
+    case State::absent:
+        row.detail +=
+            " has no ulsp entry (`ulsp install --project` adds one for all who work here)";
+        break;
+    case State::shared:
+        row.detail += " starts ulsp, and fetches it for who has none";
+        break;
+    case State::own:
+        row.detail += " has a ulsp entry of its own";
+        break;
+    case State::needs_ulsp:
+        worth_changing(" starts an installed ulsp: it fails for everyone who has none, with no "
+                       "word on how to get it");
+        break;
+    case State::fetches:
+        worth_changing(" asks the network for ulsp at each start, also where it is installed");
+        break;
+    case State::reworded:
+        worth_changing(" has an earlier version's ulsp entry");
+        break;
+    case State::unreadable:
+        row.status = Status::warn;
+        row.detail += ": " + found.problem;
+        row.fix = "repair the file, then " + fix;
+        break;
+    }
+    rows.push_back(std::move(row));
+}
+
 std::uint64_t dir_bytes(const fs::path& dir) {
     std::uint64_t total = 0;
     std::error_code ec;
@@ -375,6 +421,7 @@ Answer verb_doctor(Session& s) {
     update_row(s, rows);
     rows.push_back(daemon_row(s));
     client_rows(s, rows);
+    project_row(s, rows);
     rows.push_back(cache_row(s));
     rows.push_back(environment_row());
     rows.push_back(config_row(s));

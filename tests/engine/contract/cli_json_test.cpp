@@ -3,6 +3,7 @@
 // has a row, every row a field. A renamed field therefore fails until the page says so,
 // where a reviewer sees a row go.
 #include "../cli/cli_fixture.hpp"
+#include "../update/environment.hpp"
 #include "daemon/status.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/crash/files.hpp"
@@ -15,6 +16,7 @@
 #include "engine/watch/null_watcher.hpp"
 #include "json_page.hpp"
 
+#include <array>
 #include <set>
 
 namespace ulsp::test {
@@ -222,6 +224,22 @@ void CliJson::setup_commands() {
     plugin("plugin remove", {"plugin", "remove", "zig"}); // none left, for the next command
     plugin("plugin check", {"plugin", "check", ULSP_PLUGIN_FIXTURES "/toy-lang"});
     // One with a key a minor release may change.
+    // The user's own files, here in a home of their own; a dry run writes none.
+    const std::string home = (scratch_.path() / "home").string();
+    const std::string project = repo().string();
+    const std::array<Variable, 4> mine{Variable{"HOME", home}, Variable{"USERPROFILE", home},
+                                       Variable{"XDG_STATE_HOME", home},
+                                       Variable{"LOCALAPPDATA", home}};
+    for (const std::string verb : {"install", "uninstall"}) {
+        for (const Args& target :
+             {Args{"--client", "cursor"}, Args{"--project", "--root", project}}) {
+            Args args{verb, "--dry-run"};
+            args.insert(args.end(), target.begin(), target.end());
+            const auto parsed = cli::parse(args);
+            fills(verb, [&](auto& out) { return install::run_install(parsed, out); });
+        }
+    }
+
     const fs::path provisional = scratch_.path() / "provisional";
     fs::create_directories(provisional);
     spit(provisional / "plugin.lua",
@@ -280,11 +298,10 @@ TEST_F(CliJson, EveryAnswerIsTheTableOfItsCommand) {
     setup_commands();
     daemon_commands();
 
-    // What this process cannot show: the network's, the user's own files, a live daemon.
-    // Their suites hold the same page: plugin_command_test, installer_test,
-    // daemon_process_test.
-    const std::set<std::string> shown_elsewhere{"plugin install", "plugin update", "install",
-                                                "uninstall",      "daemon stats",  "daemon stop"};
+    // What this process cannot show: the network's, a live daemon. Their suites hold the
+    // same page: plugin_command_test, daemon_process_test.
+    const std::set<std::string> shown_elsewhere{"plugin install", "plugin update", "daemon stats",
+                                                "daemon stop"};
     for (const cli::Command& c : cli::commands()) {
         const std::string name = c.name();
         if (!c.takes("--json")) {

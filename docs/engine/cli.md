@@ -1040,29 +1040,34 @@ examples:
 #### `install`
 
 ```text
-usage: ulsp install --client <name> [--hooks] [--dry-run] [--json]
+usage: ulsp install --client <name> [--hooks] | --project [--root <dir>] [options]
 
 register the MCP server with an agent or an editor
 
-Edits the client's own user configuration, and adds a short block to the
-instructions file of a client that has one. Again: updates an entry another
-version of ulsp wrote.
+--client edits that client's own user configuration, and adds a short block to
+the instructions file of one that has it. --project adds an entry to the
+repository's .mcp.json, to commit: it starts the ulsp a person has, and
+fetches it with bunx or npx for one who has none. Again: updates an entry
+another version of ulsp wrote.
 
   --client <name>  the client to set up; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
   --hooks          claude: also the Grep/Glob hook in ~/.claude/settings.json
   --dry-run        print the diff, write nothing
+  --project        the repository instead: .mcp.json, for all who work on it
+  --root <dir>     with --project: the repository (default: the one this directory is in)
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp install --client claude --hooks
   ulsp install --client codex --client zed --dry-run
 ```
+  ulsp install --project
 
 #### `uninstall`
 
 ```text
-usage: ulsp uninstall --client <name> [--dry-run] [--json]
+usage: ulsp uninstall --client <name> | --project [--root <dir>] [options]
 
 take the MCP server out of a client again
 
@@ -1072,11 +1077,14 @@ ulsp's own entry otherwise.
   --client <name>  the client to clean; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
   --dry-run        print the diff, write nothing
+  --project        the repository instead: its .mcp.json
+  --root <dir>     with --project: the repository (default: the one this directory is in)
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp uninstall --client claude
 ```
+  ulsp uninstall --project
 
 #### `plugin install`
 

@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdlib>
 #include <map>
+#include <tuple>
 
 namespace ulsp::test {
 namespace {
@@ -183,6 +184,39 @@ TEST_F(CliDoctor, EveryClientThatIsSetUpHasARowAndTheOthersShareOne) {
     EXPECT_EQ(d.checks.at("client cursor").status, "ok");
     EXPECT_EQ(d.checks.at("client zed").status, "fail");
     EXPECT_NE(d.checks.at("clients").detail.find("opencode, vscode"), std::string::npos);
+}
+
+// Who the entry a repository shares works for. The bare one is what a person's own
+// configuration may say, and what fails for the next person who clones it.
+TEST_F(CliDoctor, TheEntryARepositorySharesIsHeldToWorkForEveryone) {
+    using State = cli::ProjectEntry::State;
+    State state = State::no_file;
+    fs::path asked;
+    outside_.project = [&](const fs::path& root) {
+        asked = root;
+        return cli::ProjectEntry{state, root / ".mcp.json", "line 1: no value"};
+    };
+    EXPECT_FALSE(diagnose().checks.contains(".mcp.json")) << "no file, nothing to say";
+    EXPECT_EQ(asked, fs::canonical(repo()));
+    for (const auto& [now, status, says] : {std::tuple{State::absent, "ok", "--project"},
+                                            {State::shared, "ok", "fetches it"},
+                                            {State::own, "ok", "its own"},
+                                            {State::needs_ulsp, "warn", "fails for everyone"},
+                                            {State::fetches, "warn", "network"},
+                                            {State::reworded, "warn", "earlier"},
+                                            {State::unreadable, "warn", "line 1"}}) {
+        state = now;
+        const auto d = diagnose();
+        const auto& row = d.checks.at(".mcp.json");
+        EXPECT_EQ(row.status, status) << row.detail;
+        EXPECT_NE(row.detail.find(says), std::string::npos) << row.detail;
+        EXPECT_EQ(d.exit, Exit::ok) << "it is somebody else's machine that fails";
+        const bool command = row.fix.starts_with("ulsp install --project --root=");
+        EXPECT_EQ(command,
+                  now == State::needs_ulsp || now == State::fetches || now == State::reworded)
+            << row.fix;
+        EXPECT_EQ(std::ranges::find(d.next, row.fix) != d.next.end(), command);
+    }
 }
 
 // The same line as `ulsp daemon status` has; what is in the way of it is a warning.

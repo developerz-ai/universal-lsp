@@ -572,14 +572,17 @@ Exit 1: one that should go was left.
 
 ## `install`, `uninstall`
 
-| Field               | Type    | Meaning                     |
-| ------------------- | ------- | --------------------------- |
-| `dry_run`           | boolean | nothing was written         |
-| `clients`           | array   | in the order given          |
-| `clients[].client`  | string  | its name                    |
-| `clients[].files`   | array   | the files its setup is in   |
-| `clients[].files[]` | string  | a path                      |
-| `clients[].report`  | string  | what was done, for a person |
+| Field               | Type    | Meaning                                   |
+| ------------------- | ------- | ----------------------------------------- |
+| `dry_run`           | boolean | nothing was written                       |
+| `clients`           | array   | in the order given                        |
+| `clients[].client`  | string  | its name                                  |
+| `clients[].files`   | array   | the files its setup is in                 |
+| `clients[].files[]` | string  | a path                                    |
+| `clients[].report`  | string  | what was done, for a person               |
+| `project`           | object? | with `--project`; `clients` is empty then |
+| `project.file`      | string  | the repository's `.mcp.json`              |
+| `project.report`    | string  | what was done, for a person               |
 
 ## `plugin install`, `plugin update`, `plugin remove`, `plugin list`
 

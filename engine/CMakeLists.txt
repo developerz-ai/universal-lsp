@@ -251,6 +251,7 @@ add_library(ulsp_install
     src/install/plugin_source.cpp
     src/install/plugin_stage.cpp
     src/install/plugin_tree.cpp
+    src/install/project_entry.cpp
     src/install/text_block.cpp
     src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)

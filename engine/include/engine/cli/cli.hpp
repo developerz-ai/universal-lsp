@@ -43,6 +43,26 @@ struct ClientSetup {
     std::string problem;
 };
 
+/// The ulsp entry in the `.mcp.json` a repository shares, for `ulsp doctor`
+/// (engine/install/project_entry.hpp).
+struct ProjectEntry {
+    enum class State : std::uint8_t {
+        no_file,
+        absent,     // the file has no ulsp entry
+        shared,     // what `ulsp install --project` writes: it starts with and without ulsp
+        needs_ulsp, // `ulsp` or a path to it: it fails for whoever has none
+        fetches,    // npx or bunx alone: it asks the network where ulsp is installed too
+        reworded,   // an earlier wording of `shared`
+        own,        // it starts something else
+        unreadable,
+    };
+
+    State state = State::no_file;
+    std::filesystem::path file;
+    /// Why it is unreadable.
+    std::string problem;
+};
+
 /// Whether this ulsp keeps itself up to date, for `ulsp doctor` and `ulsp daemon status`.
 struct UpdateStanding {
     bool automatic = false;
@@ -62,6 +82,8 @@ struct Outside {
     AskDaemon ask_daemon = {};
     /// For `doctor`.
     std::function<std::vector<ClientSetup>()> clients = {};
+    /// For `doctor`: the entry of the repository at `root`.
+    std::function<ProjectEntry(const std::filesystem::path& root)> project = {};
     /// For `doctor` and `daemon status`.
     std::function<UpdateStanding()> updates = {};
     /// For `serve` through the daemon, once its session is open: whether to start

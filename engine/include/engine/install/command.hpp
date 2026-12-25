@@ -1,6 +1,6 @@
 // `ulsp install --client <x>` and `ulsp uninstall --client <x>` on the command
 // line: register ulsp's MCP server with an agent or editor, and take it out
-// again byte for byte.
+// again byte for byte. With `--project`: with a repository (project_entry.hpp).
 #ifndef ULSP_ENGINE_INSTALL_COMMAND_HPP
 #define ULSP_ENGINE_INSTALL_COMMAND_HPP
 

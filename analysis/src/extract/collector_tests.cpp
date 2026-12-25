@@ -42,6 +42,15 @@ std::string_view first_string(std::string_view list) {
     return list.substr(open, end + 1 - open);
 }
 
+/// `it` of `it.skip("opens", ...)`.
+std::string_view first_word(std::string_view text) {
+    const auto end = std::ranges::find_if_not(text, [](char c) {
+        return c == '_' || c == '$' || (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+               (c >= 'a' && c <= 'z');
+    });
+    return text.substr(0, static_cast<std::size_t>(end - text.begin()));
+}
+
 } // namespace
 
 std::string Collector::title(TSNode first, TSNode last, std::string_view source) {
@@ -74,9 +83,16 @@ void Collector::title_tests() {
             defined.insert(span_key(d.name));
         }
     }
+    std::pmr::unordered_set<std::string_view> own(scratch_);
+    for (const auto& d : defs_) {
+        own.insert(parse::node_text(d.name, source_));
+    }
     for (const auto& t : tests_) {
         const bool named = !ts_node_is_null(t.name) && !zero_width(t.name);
-        if (t.kind == TestKind::suite || !named || defined.contains(span_key(t.name)) ||
+        // `test("dev", regex)`, where the file has a function `test`, is a call like any other.
+        const bool called =
+            !t.titled && own.contains(first_word(parse::node_text(t.node, source_)));
+        if (t.kind == TestKind::suite || !named || called || defined.contains(span_key(t.name)) ||
             title(t.title, t.name, source_).empty() || !defined.insert(span_key(t.node)).second) {
             continue;
         }

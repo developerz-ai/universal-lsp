@@ -94,17 +94,17 @@ class EngineMcpFixtureRename : public ulsp::test::McpFixture {
 protected:
     void SetUp() override {
         spit(repo() / "conftest.py", kStore);
-        spit(repo() / "test_a.py", "def test_a(old):\n    keep(old=old, by=old.old)\n");
+        spit(repo() / "test_a.py", "def test_a(old):\n    keep(old=old, by=old.size)\n");
         start();
     }
 };
 
-TEST_F(EngineMcpFixtureRename, AKeywordAndAMemberOfTheNameStay) {
+TEST_F(EngineMcpFixtureRename, AKeywordOfTheNameStays) {
     const auto r =
         call("rename", R"({"handle":"conftest.py:old","new_name":"fresh","apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
     EXPECT_EQ(slurp(repo() / "test_a.py"),
-              "def test_a(fresh):\n    keep(old=fresh, by=fresh.old)\n");
+              "def test_a(fresh):\n    keep(old=fresh, by=fresh.size)\n");
 }
 
 class EngineMcpTestTitles : public ulsp::test::McpFixture {

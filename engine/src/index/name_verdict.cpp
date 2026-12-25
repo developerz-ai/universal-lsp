@@ -454,6 +454,11 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
     }
     const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
     const auto place = syntax().at(begin, end);
+    // A parameter that a framework fills by its name, or a use of one: `keep(store=store)`.
+    if (place.kind == Place::Kind::local &&
+        by_provided(subject, place.declared) == NameVerdict::known) {
+        return SiteMeaning::subject;
+    }
     const auto verdict = by_place(subject, place, begin, end);
     if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {
         return SiteMeaning::other;

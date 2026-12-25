@@ -32,9 +32,11 @@ the behaviour changes, so that change updates it and this page.
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
-- **C++: a declaration and its definition stay two where each writes another path** (`shop::Row`,
-  `app::shop::Row`; an alias of a namespace that a header makes), and where a macro that is no
-  attribute stands in one alone. Every use is a candidate of both then.
+- **C++: a declaration and its definition stay two where both write a path, and not the same**
+  (`shop::Row`, `app::shop::Row`; an alias of a namespace that a header makes), where one writes an
+  alias of the type (`using Text = std::string_view;`), and where a macro stands in one alone.
+  Every use is a candidate of both then: 89 of 3 300 pairs of this repository, 23 of them in one
+  third-party header.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
   it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:

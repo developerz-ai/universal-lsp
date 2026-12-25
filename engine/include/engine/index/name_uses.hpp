@@ -153,6 +153,8 @@ struct NameScan {
     /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp), but
     /// for a scan with `most_parsed`, `settled` or `only`. Null: nobody asks again.
     ScanProgress* progress = nullptr;
+    /// Told of each file the scan comes to: which one of how many. Null: nobody watches.
+    std::function<void(std::size_t file, std::size_t files)> reading{};
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's

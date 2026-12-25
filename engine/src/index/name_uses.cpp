@@ -337,6 +337,9 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 misses.late(file);
                 continue; // the last round
             }
+            if (scan.reading) {
+                scan.reading(at + 1U, files.size());
+            }
             if (!may_have_one(file)) {
                 continue;
             }

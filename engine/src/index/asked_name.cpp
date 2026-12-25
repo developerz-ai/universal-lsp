@@ -57,16 +57,17 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
     Symbols out;
     for (const Row row : place.rows) {
         const auto node = snap_.row_node(row);
-        if (t.qualified_name(row).ends_with('>')) {
-            return std::nullopt; // the cases of a template are renamed together
+        const Row type = types_ ? member_of(snap_, row) : SymbolTable::kNoRow;
+        // The cases of a template are renamed together, and with each its constructors.
+        if (t.qualified_name(row).ends_with('>') ||
+            (type != SymbolTable::kNoRow && t.qualified_name(type).ends_with('>'))) {
+            return std::nullopt;
         }
         add_found(by_node_, node, out);
         add_found(by_qualified_, t.qname_sid[row], out);
-        if (types_) { // the name of a constructor is its type's
-            if (const Row type = member_of(snap_, row); type != SymbolTable::kNoRow) {
-                add_found(by_node_, snap_.row_node(type), out);
-                add_found(by_qualified_, t.qname_sid[type], out);
-            }
+        if (type != SymbolTable::kNoRow) { // the name of a constructor is its type's
+            add_found(by_node_, snap_.row_node(type), out);
+            add_found(by_qualified_, t.qname_sid[type], out);
         }
         if (!place.definition) {
             continue;
@@ -78,8 +79,8 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
                 add_found(by_node_, e.node, out);
             }
         }
-        if (const auto type = owner_of(t, row); !type.empty() && !by_type_.empty()) {
-            const auto& found = relatives(type);
+        if (const auto owner = owner_of(t, row); !owner.empty() && !by_type_.empty()) {
+            const auto& found = relatives(owner);
             if (!found) {
                 return std::nullopt;
             }

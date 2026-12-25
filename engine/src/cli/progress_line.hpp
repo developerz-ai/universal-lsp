@@ -30,14 +30,12 @@ public:
 
     /// `done` of `known` files are read. Thread-safe.
     void files(std::size_t done, std::size_t known) {
-        const std::scoped_lock lock(mutex_);
-        const auto now = clock_.now();
-        if (now < next_) {
-            return;
-        }
-        next_ = now + interval;
-        write("indexing: " + std::to_string(done) + " of " + std::to_string(known) + " files" +
-              (done == known ? ", now what they refer to" : ""));
+        show("indexing: ", done, known, done == known ? ", now what they refer to" : "");
+    }
+
+    /// A search for names is at file `done` of `known`. Thread-safe.
+    void names(std::size_t done, std::size_t known) {
+        show("looking for names: ", done, known, "");
     }
 
     void clear() {
@@ -49,6 +47,17 @@ public:
     }
 
 private:
+    void show(std::string_view what, std::size_t done, std::size_t known, std::string_view then) {
+        const std::scoped_lock lock(mutex_);
+        const auto now = clock_.now();
+        if (now < next_) {
+            return;
+        }
+        next_ = now + interval;
+        write(std::string(what) + std::to_string(done) + " of " + std::to_string(known) + " files" +
+              std::string(then));
+    }
+
     /// Spaces, not an escape sequence: an older Windows console prints those.
     void write(const std::string& text) {
         const std::size_t rest = width_ > text.size() ? width_ - text.size() : 0;

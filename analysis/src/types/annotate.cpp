@@ -401,7 +401,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         };
         const auto type = it->second->type;
         if (!types.nominal_name(type).empty()) {
-            say(locals.seen_from(at, types.hint(type)), extract::TypeVia::type);
+            const auto hint = types.hint(type); // `run(0)`, what `run` takes: a path of one step
+            say(locals.seen_from(at, hint), extract::taken(hint).callee.empty()
+                                                ? extract::TypeVia::type
+                                                : extract::TypeVia::member_path);
         } else if (const auto local = locals.hint(types, type); !local.empty()) {
             say(local, extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {

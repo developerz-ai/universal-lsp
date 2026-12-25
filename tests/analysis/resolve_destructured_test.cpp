@@ -35,9 +35,7 @@ const std::string kFind = "store.ts:Store.find";
 INSTANTIATE_TEST_SUITE_P(
     Languages, Destructured,
     ::testing::Values(
-        ts("outside every function",
-           "import { deps } from './deps';\nexport const { load: run } = deps;\n",
-           "deps.ts:Deps.load"),
+        ts("outside every function", "export const { load: run } = makeDeps();\n"),
         ts("a parameter", "export function run({ load }: Deps) { return load('x'); }\n"),
         ts("an arrow's", "export const run = ({ load }: Deps) => load('x');\n"),
         ts("a component's", "export function run({ load }: Deps) { return <a href={load}/>; }\n",

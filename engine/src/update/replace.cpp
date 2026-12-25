@@ -1,5 +1,7 @@
 #include "engine/update/replace.hpp"
 
+#include "engine/core/move_file.hpp"
+
 #include <fstream>
 #include <string>
 #include <string_view>
@@ -10,7 +12,6 @@
 #include <process.h>
 #else
 #include "engine/core/handles.hpp"
-#include "engine/core/move_file.hpp"
 
 #include <fcntl.h>
 #include <sys/stat.h>

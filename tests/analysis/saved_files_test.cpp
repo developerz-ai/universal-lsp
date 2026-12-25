@@ -1,5 +1,6 @@
 // What a change reads of a workspace a cache saved (resolve::Saved): the files it touches, not
 // the files there are. That the answers are right all the same, random_saves_test.cpp holds.
+#include "fresh_graph.hpp"
 #include "restored.hpp"
 
 #include <gtest/gtest.h>
@@ -227,6 +228,31 @@ TEST(SavedFiles, ATestReadsTheFilesThatProvideAndNoOtherTest) {
     EXPECT_EQ(opened.read_by("py/test_7.py", "def test_7(till):\n    till.shut()\n"),
               (std::set<std::string>{"config/application.rb", "py/conftest.py", "py/far.py",
                                      "py/test_7.py"}));
+}
+
+// What a module calls on itself, and where a `super` leads, the classes say that have it for a
+// base: no name in the file that changes leads to them.
+TEST(SavedFiles, WhoInheritsAClassIsFoundByTheWordsOfAFile) {
+    const Files before{
+        {"walk.rb", "module Walk\n  def go\n  end\nend\n"},
+        {"dog.rb", "class Dog\n  include Walk\n  def step\n  end\nend\n"},
+        {"car.rb", "class Car\n  def step\n  end\nend\n"},
+        {"lid.py", "class Lid:\n    def shut(self): ...\n"},
+        {"box.py", "from top import Top\nfrom lid import Lid\n\nclass Box(Top, Lid): ...\n"},
+        {"top.py", "class Top:\n    def shut(self): ...\n"}};
+    for (const auto& [path, text] :
+         Files{{"walk.rb", "module Walk\n  def go\n    step\n  end\nend\n"},
+               {"top.py", "class Top:\n    def shut(self):\n        super().shut()\n"}}) {
+        Opened opened(before);
+        opened.read_by(path, text);
+        auto files = before;
+        files[path] = text;
+        std::set<std::string> unlabelled;
+        for (const auto& [other, unused] : before) {
+            unlabelled.insert(other);
+        }
+        EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "") << path;
+    }
 }
 
 /// Says of no file that it has a part in what no name of it leads to.

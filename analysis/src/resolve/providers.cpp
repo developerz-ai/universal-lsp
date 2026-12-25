@@ -4,6 +4,7 @@
 // file below them (`extraction.provider_files`).
 #include "providers.hpp"
 
+#include "closed_sets.hpp"
 #include "paths.hpp"
 #include "records.hpp"
 #include "synthesize.hpp"
@@ -70,11 +71,16 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
     const auto names = own_names(all); // `@fixture(name="store") def make_store()`
-    const SymRef self{at_.file_, enclosing};
+    // `def store(store)` takes the one further out: not itself, nor one above it in its file,
+    // whose name it took.
+    const auto itself = [&](SymRef p) {
+        return enclosing != extract::kNone && p.file == at_.file_ &&
+               at_.self_.def_qname[p.def] == at_.self_.def_qname[enclosing];
+    };
     std::vector<SymRef> found;
     const auto add = [&](const std::vector<SymRef>& some) {
         for (const auto each : some) {
-            if (each != self && std::ranges::find(all, each) != all.end()) {
+            if (!itself(each) && std::ranges::find(all, each) != all.end()) {
                 found.push_back(each);
             }
         }
@@ -88,9 +94,12 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
     auto files = shared_files();
     files.insert(files.begin(), at_.file_);
     for (const auto file : files) {
-        for (const auto p : all) {
+        if (!found.empty()) {
+            break;
+        }
+        for (const auto p : all) { // of several the file has, an `if` says which
             at_.ws_.candidates_examined.step();
-            if (found.empty() && p.file == file && p != self && of_module(p)) {
+            if (p.file == file && !itself(p) && of_module(p)) {
                 found.push_back(p);
             }
         }
@@ -99,7 +108,9 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
         }
     }
     if (!found.empty()) {
-        return Outcome::of(std::move(found), Provenance::resolved);
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        ClosedSets(at_).of_module(o);
+        return o;
     }
     // One no import here shows: a plugin's, which a setting or a package's metadata loads. What
     // stands beside tests, or in another directory's file for its own, is handed to nobody here.

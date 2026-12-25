@@ -79,6 +79,33 @@ TEST(PytestFixtures, AFixtureTakesOthersAndTheOneItReplaces) {
               Found{"tests/conftest.py:ready"});
 }
 
+// Which of the two is there, a condition says that nobody reads.
+TEST(PytestFixtures, TwoOfOneNameInAFileAreBothCandidates) {
+    const Files files{{"shop.py", kShop},
+                      {"conftest.py", "import sys\nimport pytest\nfrom shop import Other, Store\n\n"
+                                      "if sys.platform == \"win32\":\n    @pytest.fixture\n"
+                                      "    def store() -> Store: ...\nelse:\n    @pytest.fixture\n"
+                                      "    def store() -> Other: ...\n"},
+                      {"test_a.py", kTest}};
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    const auto edges = test::reference_edges(g);
+    const std::string one = "test_a.py:test_total -calls_candidate[heuristic of 2]-> "
+                            "conftest.py:store\n";
+    const auto first = edges.find(one);
+    ASSERT_NE(first, std::string::npos) << edges;
+    EXPECT_NE(edges.find(one, first + 1), std::string::npos) << edges;
+    EXPECT_EQ(users(g, "shop.py:Store.save"), Found{"test_a.py:test_total?"});
+}
+
+TEST(PytestFixtures, OneThatTakesItsOwnNameMeansNoneOfItsFile) {
+    const Files files{{"tests/conftest.py", kFixture},
+                      {"tests/unit/conftest.py",
+                       kFixture + "\n\n@pytest.fixture\ndef store(store):\n    return store\n"}};
+    EXPECT_EQ(users(files, "tests/conftest.py:store"), Found{"tests/unit/conftest.py:store"});
+    EXPECT_EQ(users(files, "tests/unit/conftest.py:store"), Found{});
+}
+
 TEST(PytestFixtures, AnImportedOneIsTheModules) {
     EXPECT_EQ(users({{"shop/fixtures.py", kFixture},
                      {"tests/conftest.py", "from shop.fixtures import store\n"},

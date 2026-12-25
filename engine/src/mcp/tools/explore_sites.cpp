@@ -7,6 +7,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
+#include "mcp/tools/explore_source.hpp"
 
 #include <algorithm>
 #include <map>
@@ -155,14 +156,17 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     const IndexSnapshot& snap = *env.snap;
     std::string out;
     std::set<std::uint32_t> canonical; // a C/C++ function once
-    std::vector<Row> shown;
-    std::vector<std::uint32_t> nodes;
-    for (const Row row : rows) {
-        const auto node = snap.row_node(row);
-        if (canonical.insert(snap.graph().canonical(node)).second) {
-            shown.push_back(row);
-            nodes.push_back(node);
-        }
+    auto shown = symbols_of(snap, rows);
+    std::erase_if(shown, [&](const RankedOne& symbol) {
+        return !canonical.insert(snap.graph().canonical(symbol.nodes.front())).second;
+    });
+    std::vector<std::uint32_t> fronts; // of each: a scan knows the other places
+    std::vector<std::uint32_t> nodes;  // of all of them, and for each its symbol's
+    std::vector<indexer::SymbolNodes> together;
+    for (const auto& symbol : shown) {
+        fronts.push_back(symbol.nodes.front());
+        nodes.insert(nodes.end(), symbol.nodes.begin(), symbol.nodes.end());
+        together.resize(nodes.size(), symbol.nodes);
     }
     // Whole and short beats cut: past this the lines are without their code.
     const std::size_t frames = frame * shown.size();
@@ -171,37 +175,42 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     auto scan = name_scan(env, 0);
     scan.limit = unexplained_wanted;
     scan.most_parsed = indexer::named_parses;
-    auto settled = indexer::settled_sites(snap, nodes, scan, false);
-    const auto unexplained = indexer::unexplained_uses(snap, nodes, scan);
+    auto settled = indexer::settled_sites(snap, nodes, scan, false, together);
+    const auto unexplained = indexer::unexplained_uses(snap, fronts, scan);
+    std::size_t at = 0; // in `nodes`
     for (std::size_t n = 0; n < shown.size(); ++n) {
-        const Row row = shown[n];
-        const auto node = nodes[n];
+        const Row row = shown[n].row;
         if (env.deadline.passed()) {
             cut = true;
             return out + "The deadline stopped the uses of the symbols that follow.\n\n";
         }
         const std::string shown_as(snap.symbols().qualified_name(row));
-        const bool alone =
-            std::ranges::count_if(rows, [&](Row other) {
-                return snap.symbols().qualified_name(other) == shown_as &&
-                       snap.graph().canonical(snap.row_node(other)) != snap.graph().canonical(node);
-            }) == 0;
-        std::map<std::uint32_t, std::uint32_t> fits; // by who guesses
-        for (const auto& e : snap.graph().entity_in(node)) {
-            fits.try_emplace(e.node, e.candidates);
-        }
+        const bool alone = std::ranges::count_if(shown, [&](const RankedOne& other) {
+                               return snap.symbols().qualified_name(other.row) == shown_as;
+                           }) == 1;
+        std::map<std::uint32_t, std::uint32_t> fits;            // by who guesses
         std::set<std::pair<std::uint32_t, std::uint32_t>> seen; // (file, line)
         std::map<std::uint32_t, bool> is_test;
         std::vector<Site> sites;
         std::vector<Site> tests;
-        auto uses = std::move(settled[n]);
-        const auto types = indexer::types_made_by(snap, node);
-        if (std::ranges::none_of(rows, [&](Row other) { // else they are the type's own uses
-                return !types.empty() && snap.row_node(other) == types.front();
-            })) {
-            std::ranges::move(indexer::construction_sites(snap, node), std::back_inserter(uses));
+        std::vector<indexer::ReferenceSite> uses;
+        for (const auto node : shown[n].nodes) {
+            for (const auto& e : snap.graph().entity_in(node)) {
+                fits.try_emplace(e.node, e.candidates);
+            }
+            std::ranges::move(settled[at++], std::back_inserter(uses));
+            const auto types = indexer::types_made_by(snap, node);
+            if (std::ranges::none_of(rows, [&](Row other) { // else they are the type's own uses
+                    return !types.empty() && snap.row_node(other) == types.front();
+                })) {
+                std::ranges::move(indexer::construction_sites(snap, node),
+                                  std::back_inserter(uses));
+            }
+            std::ranges::move(indexer::alias_sites(snap, node), std::back_inserter(uses));
         }
-        std::ranges::move(indexer::alias_sites(snap, node), std::back_inserter(uses));
+        if (shown[n].nodes.size() > 1) { // what is certain of one place is of them all
+            std::ranges::stable_partition(uses, &indexer::ReferenceSite::certain);
+        }
         for (const auto& s : uses) {
             if (s.import || !seen.insert({s.file, s.line}).second) {
                 continue;
@@ -228,7 +237,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         const auto guessed = counted([](const Site& s) { return !s.certain && !s.unread; });
         // Two symbols of one qualified name are told apart by where they are.
         out += "**Uses of `" + shown_as + "`**" +
-               (alone ? "" : " at " + indexer::view(snap, node).path) + " (" +
+               (alone ? "" : " at " + indexer::view(snap, fronts[n]).path) + " (" +
                std::to_string(sites.size() + tests.size()) +
                (tests.empty() ? "" : "; " + std::to_string(tests.size()) + " in tests") +
                (guessed == 0 ? "" : "; " + std::to_string(guessed) + " uncertain") +

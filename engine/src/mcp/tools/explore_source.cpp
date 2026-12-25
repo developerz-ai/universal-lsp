@@ -75,6 +75,21 @@ bool container(const analysis::index::SymbolTable& t, Row row) {
     return t.kind[row] == analysis::graph::NodeKind::module;
 }
 
+std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
+                                  const std::vector<Row>& rows) {
+    std::vector<RankedOne> out;
+    std::set<Row> placed;
+    for (const Row row : rows) {
+        if (placed.contains(row)) {
+            continue;
+        }
+        const auto places = indexer::whole_symbol(snap, {row});
+        placed.insert(places.begin(), places.end());
+        out.push_back({row, indexer::nodes_of(snap, places)});
+    }
+    return out;
+}
+
 std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::uint32_t last) {
     std::size_t n = 0;
     for (std::uint32_t l = first; l <= last && l <= src.line_count(); ++l) {

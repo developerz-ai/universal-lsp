@@ -1,6 +1,9 @@
 // A use that can mean several definitions, all of them asked about (engine/index/whole_sets.hpp):
 // whichever it means is one of them, so it is proven of them all and of none alone.
 #include "engine/index/affected.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
 #include "index_fixture.hpp"
 
@@ -78,6 +81,34 @@ TEST_F(WholeSets, WhatOnlyHasTheNameStaysAGuessOfThemAll) {
     EXPECT_EQ(proven(both), Names{});
     EXPECT_EQ(both.uncertain, 1U);
     EXPECT_EQ(indexer::unproven_together(*snap_, places).size(), 2U);
+}
+
+// `new Till()` can mean either file's part of the class: it means the class, and every question
+// about it says so, not the walk alone.
+TEST_F(WholeSets, AClassInTwoFilesIsUsedAsOne) {
+    spit(repo() / "shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+    spit(repo() / "shop/Till.cs",
+         "namespace Shop;\npublic partial class Till { public void Open() {} }\n");
+    spit(repo() / "shop/Cash.cs",
+         "namespace Shop;\npublic partial class Till { public void Count() {} }\n");
+    spit(repo() / "shop/Desk.cs", "namespace Shop;\npublic class Desk {\n"
+                                  "  public object Make() { return new Till(); }\n}\n");
+    settle();
+    const auto places = nodes("Till");
+    ASSERT_EQ(places.size(), 2U);
+    EXPECT_EQ(impact(places).items.size(), 1U);
+    const auto sure = [](const std::vector<indexer::QueryEdge>& uses) {
+        return std::ranges::count_if(uses, [](const auto& e) {
+            return indexer::is_dependency(e.kind) && indexer::certain(e);
+        });
+    };
+    EXPECT_EQ(sure(indexer::uses_of(*snap_, places.front())), 0) << "one of them alone";
+    EXPECT_EQ(sure(indexer::uses_of(*snap_, places)), 1);
+    EXPECT_FALSE(indexer::proven_uses(*snap_, places).none());
+    EXPECT_TRUE(indexer::guessed_uses(*snap_, places).empty());
+    const auto told = indexer::relations(*snap_, places, false);
+    EXPECT_EQ(told.incoming.size(), 1U);
+    EXPECT_EQ(told.uncertain_incoming, 0U);
 }
 
 TEST_F(WholeSets, ASetFillsUpAlongTheWalk) {

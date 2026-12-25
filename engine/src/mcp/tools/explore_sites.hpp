@@ -17,7 +17,8 @@ namespace ulsp::mcp::detail {
 /// "**Uses of `name`** (N; M in tests)" and every place, up to files_shown files of a hub:
 /// `- path:line in \`caller\`: \`code\`` where they are few, else `- path:3,17,40`, a file's
 /// lines together; test sites always so. The last line says whether that is all, and what else
-/// spells the name. One section per symbol of `rows` (a C/C++ function's declarations are one),
+/// spells the name. One section per symbol of `rows` (a C/C++ function's declarations are one, and
+/// so are the places of a container that several files open),
 /// never per simple name: `Store.pool` and `tests.pool` are two. "" when nothing references
 /// them. `room`: the characters the answer has for it, past which no code is shown (fit_uses
 /// cuts what is longer still). `cut` is set when the deadline left some of `rows` out.

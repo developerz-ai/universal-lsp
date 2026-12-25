@@ -24,7 +24,6 @@ using indexer::RankedSymbol;
 using indexer::Row;
 
 constexpr std::size_t ranked_limit = 40;
-constexpr std::size_t max_blast_lines = 8;
 constexpr std::size_t relation_lines_per_kind = 10;
 /// Source shown per name a query names exactly (a name defined in many
 /// places: the best ranked; the rest are listed).
@@ -127,7 +126,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const bool code_named = std::ranges::any_of(files, &detail::FileGroup::code);
     for (const auto& r : ranking.symbols) {
         // Nothing calls a heading: it has a line only where no code is meant.
-        if (r.named && (!r.beside || !code_named) && blast.size() < max_blast_lines) {
+        if (r.named && (!r.beside || !code_named)) {
             blast.push_back(r.row);
         }
     }

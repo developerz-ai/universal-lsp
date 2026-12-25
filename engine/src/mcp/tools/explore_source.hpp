@@ -20,6 +20,17 @@ namespace ulsp::mcp::detail {
 /// Containers (a namespace, a module) span whole files: never their source.
 bool container(const analysis::index::SymbolTable& t, indexer::Row row);
 
+/// A symbol that some of the rows of a ranking are.
+struct RankedOne {
+    indexer::Row row = 0;             // the best of them
+    std::vector<std::uint32_t> nodes; // of every place of a container, else its own
+};
+
+/// The symbols of `rows`, in their order: the places of a container that several files open
+/// (indexer::whole_symbol) are one, wherever the others were ranked.
+std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
+                                  const std::vector<indexer::Row>& rows);
+
 /// Characters a run of lines costs when rendered `<n>\t<text>\n`.
 std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::uint32_t last);
 

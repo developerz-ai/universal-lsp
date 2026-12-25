@@ -255,7 +255,8 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
 std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFamily& family,
                                         const NameScan& scan) {
     std::map<std::pair<std::uint32_t, std::uint32_t>, ReferenceSite> found;
-    for (auto& sites : settled_sites(snap, family.nodes, scan, true, family.together)) {
+    const std::vector<SymbolNodes> together(family.nodes.size(), family.together);
+    for (auto& sites : settled_sites(snap, family.nodes, scan, true, together)) {
         for (auto& site : sites) {
             const std::pair place{site.file, site.begin};
             const auto it = found.find(place);

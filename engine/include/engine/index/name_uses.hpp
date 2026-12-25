@@ -217,11 +217,10 @@ std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_
                                          const NameScan& scan, bool guesses = true);
 /// The same of each of `nodes`: a file with places of several is read once, and
 /// NameScan::most_parsed is for all of them. A place in a file past it is `unread`.
-/// `together` as reference_sites has it.
-std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
-                                                      std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses = true,
-                                                      std::span<const std::uint32_t> together = {});
+/// `together`: what reference_sites has for each of them. None given: it alone.
+std::vector<std::vector<ReferenceSite>>
+settled_sites(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, const NameScan& scan,
+              bool guesses = true, std::span<const std::span<const std::uint32_t>> together = {});
 
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's

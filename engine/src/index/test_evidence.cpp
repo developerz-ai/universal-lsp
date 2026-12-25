@@ -248,20 +248,22 @@ TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, cons
     }
     const auto far = tests_to_the_end(snap, tests, impact.seeds, far_steps, scan.expired);
     add_far(snap, far, out);
-    std::vector<std::uint32_t> named; // one node of each changed symbol
+    auto changed = by_symbol(snap, impact.seeds);
     std::set<std::uint32_t> seen;
-    for (const auto seed : impact.seeds) {
-        if (snap.graph().ref(seed).row != kNoIndex &&
-            seen.insert(snap.graph().canonical(seed)).second) {
-            named.push_back(seed);
-        }
-    }
-    out.names_left = named.size() - std::min(named.size(), most_names);
-    named.resize(named.size() - out.names_left);
+    std::erase_if(changed, [&](const std::vector<std::uint32_t>& symbol) {
+        return snap.graph().ref(symbol.front()).row == kNoIndex ||
+               !seen.insert(snap.graph().canonical(symbol.front())).second;
+    });
+    out.names_left = changed.size() - std::min(changed.size(), most_names);
+    changed.resize(changed.size() - out.names_left);
     Found found(snap, tests);
     found.leave_out(out.proven);
-    for (const auto node : named) {
-        found.add_guesses_of(node);
+    std::vector<std::uint32_t> named; // one node of each: a scan knows the other places of it
+    for (const auto& symbol : changed) {
+        named.push_back(symbol.front());
+        for (const auto node : symbol) {
+            found.add_guesses_of(node);
+        }
     }
     for (const auto user : impact.guesses) { // and of what depends on them
         if (const auto file = snap.graph().ref(user).file; tests.runs_by_path(file)) {

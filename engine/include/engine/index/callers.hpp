@@ -68,7 +68,8 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The same of one symbol that is several definitions (places_of, queries.hpp): one edge a user
-/// and relation, the surest, and none from one of `nodes` to another.
+/// and relation, the surest, and none from one of `nodes` to another. What they prove together
+/// is certain (settle_together, whole_sets.hpp).
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// What `nodes` use, those of one symbol, told the same way.

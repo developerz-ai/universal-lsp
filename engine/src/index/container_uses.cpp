@@ -1,7 +1,9 @@
 // callers.hpp for a symbol that is several definitions, a container that several files open:
-// who uses one of them uses it, and what one place says of another is no use.
+// who uses one of them uses it, and what one place says of another is no use. A use that can mean
+// any of them, and nothing else, is proven of it (whole_sets.hpp).
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/whole_sets.hpp"
 
 #include <algorithm>
 #include <map>
@@ -46,7 +48,12 @@ std::vector<QueryEdge> told_once(std::span<const std::uint32_t> nodes, const Edg
 } // namespace
 
 std::vector<QueryEdge> uses_of(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes) {
-    return told_once(nodes, [&](std::uint32_t node) { return uses_of(snap, node); });
+    auto out = told_once(nodes, [&](std::uint32_t node) { return uses_of(snap, node); });
+    // `new Till()` can mean each place of a class in two files: it means the class.
+    if (nodes.size() > 1) {
+        settle_together(snap, nodes, out);
+    }
+    return out;
 }
 
 std::vector<QueryEdge> used_by(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes) {

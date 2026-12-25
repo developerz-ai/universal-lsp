@@ -722,6 +722,9 @@ certain edge, from a scope that writes the name in more than one way, and stands
 past the 1 MiB: nothing speaks against it, and `explore` did not look. The heading counts
 both.
 
+A container that several files open (a C# partial class, a Ruby class) is one symbol in both
+sections, at the place that was ranked first, and used wherever any of its places is.
+
 **Uses of** is one section per symbol, never per name: two methods `drain` are two, and
 two symbols of one qualified name have their file beside them. A use by the name an import gives
 (`from till import open_till as unlock`, then `unlock()`) is one of them. Every use is listed. Those

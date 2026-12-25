@@ -5,7 +5,9 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "engine/render/tests.hpp"
+#include "mcp/tools/explore_source.hpp"
 
+#include <algorithm>
 #include <map>
 #include <set>
 #include <string_view>
@@ -17,6 +19,7 @@ using analysis::graph::EdgeKind;
 using indexer::IndexSnapshot;
 using indexer::Row;
 
+constexpr std::size_t symbols_shown = 8;
 constexpr std::size_t user_files_shown = 3;
 constexpr std::size_t tests_shown = 3;
 /// Of the one symbol an answer is about.
@@ -62,9 +65,9 @@ struct UsersOfOne {
     bool proven() const { return !callers.nodes.empty() || (type && !others.nodes.empty()); }
 };
 
-UsersOfOne users_of(const IndexSnapshot& snap, std::uint32_t node) {
+UsersOfOne users_of(const IndexSnapshot& snap, const RankedOne& symbol) {
     UsersOfOne out;
-    out.type = analysis::graph::names_type(snap.symbols().kind[snap.graph().ref(node).row]);
+    out.type = analysis::graph::names_type(snap.symbols().kind[symbol.row]);
     std::map<std::uint32_t, bool> tests; // the files met, by index: what each path says
     const auto add = [&](Users& users, const indexer::QueryEdge& e) {
         const auto file = snap.graph().ref(e.node).file;
@@ -81,12 +84,13 @@ UsersOfOne users_of(const IndexSnapshot& snap, std::uint32_t node) {
         return users.nodes.insert(e.node).second;
     };
     std::vector<indexer::QueryEdge> others;
-    for (const auto& e : indexer::uses_of(snap, node)) {
-        if (e.node == node) {
-            continue;
+    for (const auto& e : indexer::uses_of(snap, symbol.nodes)) {
+        if (symbol.nodes.size() == 1 && e.node == symbol.nodes.front()) {
+            continue; // of several, uses_of() has left them out
         }
         if (analysis::graph::is_call(e.kind)) {
-            out.uncertain += add(out.callers, e) && !render::provenance(e).empty() ? 1U : 0U;
+            const bool doubt = !render::provenance(e).empty() && !render::by_whole_set(e);
+            out.uncertain += add(out.callers, e) && doubt ? 1U : 0U;
         } else if (indexer::guesses_other_use(e)) {
             ++out.guessed_others;
         } else if (indexer::is_dependency(e.kind) && e.kind != EdgeKind::imports &&
@@ -173,29 +177,56 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& use
            indexer::symbol_handle(snap, row) + "\n";
 }
 
+/// The tests of each: of those that are one definition with one walk, and of a container's places
+/// together what `impact` says of them.
+std::vector<indexer::TestEvidence> tests_of(const IndexSnapshot& snap,
+                                            const std::vector<RankedOne>& symbols,
+                                            const indexer::NameScan& scan) {
+    std::vector<std::uint32_t> alone;
+    for (const auto& symbol : symbols) {
+        if (symbol.nodes.size() == 1) {
+            alone.push_back(symbol.nodes.front());
+        }
+    }
+    auto each = indexer::test_evidence(snap, alone, test_hops, scan);
+    std::vector<indexer::TestEvidence> out;
+    std::size_t next = 0;
+    for (const auto& symbol : symbols) {
+        out.push_back(symbol.nodes.size() == 1
+                          ? std::move(each[next++])
+                          : indexer::test_evidence(
+                                snap,
+                                indexer::impact(snap, symbol.nodes, test_hops, true, scan.expired),
+                                scan));
+    }
+    return out;
+}
+
 } // namespace
 
 std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool& cut) {
     const IndexSnapshot& snap = *env.snap;
+    auto symbols = symbols_of(snap, rows);
+    symbols.resize(std::min(symbols.size(), symbols_shown));
     std::vector<UsersOfOne> users;
-    std::vector<std::uint32_t> nodes;
-    for (const Row r : rows) {
-        nodes.push_back(snap.row_node(r));
-        users.push_back(users_of(snap, snap.row_node(r)));
+    std::vector<std::uint32_t> nodes; // the first of each: a scan knows the other places
+    for (const auto& symbol : symbols) {
+        nodes.push_back(symbol.nodes.front());
+        users.push_back(users_of(snap, symbol));
     }
     auto scan = name_scan(env, unexplained_wanted);
     scan.most_parsed = indexer::named_parses;
     // One pass, and one budget, for all of them.
     auto uses = indexer::unexplained_uses(snap, nodes, scan);
-    const auto tests = indexer::test_evidence(snap, nodes, test_hops, scan);
+    const auto tests = tests_of(snap, symbols, scan);
     std::string out = "**Blast radius — what depends on these (update/verify before editing)**\n\n";
-    for (std::size_t i = 0; i < rows.size(); ++i) {
-        indexer::drop_guessed(snap, nodes[i], uses[i]);
+    for (std::size_t i = 0; i < symbols.size(); ++i) {
+        indexer::drop_guessed(snap, symbols[i].nodes, uses[i]);
         if (users[i].proven()) {
-            indexer::drop_explained(snap, nodes[i], uses[i].aliases);
+            indexer::drop_explained(snap, symbols[i].nodes, uses[i].aliases);
         }
-        out += blast_line(snap, rows[i], users[i], uses[i], tests[i],
-                          rows.size() == 1 ? tests_shown_alone : tests_shown);
+        out += blast_line(snap, symbols[i].row, users[i], uses[i], tests[i],
+                          symbols.size() == 1 ? tests_shown_alone : tests_shown);
         cut = cut || tests[i].cut;
     }
     return out;

@@ -104,25 +104,21 @@ TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
 // `Legacy::Invoice` is another class, and no use of `Invoice` is one of it: who names the model, by
 // its constant or in an association, is proven, and so are the tests that they lead to.
 TEST_F(CliAffectedRails, WhoNamesAModelIsProvenWhateverElseIsCalledSo) {
-    spit(repo() / "app/services/legacy/invoice.rb",
-         "module Legacy\n  class Invoice\n  end\nend\n");
+    spit(repo() / "app/services/legacy/invoice.rb", "module Legacy\n  class Invoice\n  end\nend\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto impact = run({"impact", "app/models/invoice.rb:Invoice", "--depth", "1", "--json"});
+    const auto impact =
+        run({"impact", "app/models/invoice.rb:Invoice", "--depth", "1", "--json"}).json();
     std::string named;
-    for (const auto& each :
-         impact.json().root().require("data").require("dependents").elements()) {
+    for (const auto& each : impact.root().require("data").require("dependents").elements()) {
         named += std::string(each.require("name").as_string()) + " " +
                  std::string(each.require("via").as_string()) + "\n";
     }
-    EXPECT_EQ(named, "Customer type_of\nBilling::run references\n");
-    EXPECT_EQ(impact.out.find("uncertain"), std::string::npos) << impact.out;
+    EXPECT_EQ(named, "Customer type_of\nBilling::run references\nInvoiceTest instantiates\n");
+    const auto summary = impact.root().require("summary").as_string();
+    EXPECT_EQ(summary.find("uncertain"), std::string_view::npos) << summary;
+    const auto affected = run({"affected", "app/models/invoice.rb", "--json"}).json();
     std::string sure;
-    for (const auto& each : run({"affected", "app/models/invoice.rb", "--json"})
-                                .json()
-                                .root()
-                                .require("data")
-                                .require("sure")
-                                .elements()) {
+    for (const auto& each : affected.root().require("data").require("sure").elements()) {
         sure += std::string(each.as_string()) + "\n";
     }
     EXPECT_EQ(sure, "test/models/invoice_test.rb\ntest/models/customer_test.rb\n"

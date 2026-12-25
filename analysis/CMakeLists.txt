@@ -21,6 +21,7 @@ add_library(ulsp_analysis
     src/extract/cpp_access.cpp
     src/extract/cpp_arguments.cpp
     src/extract/cpp_arity.cpp
+    src/extract/cpp_spelling.cpp
     src/extract/cpp_given.cpp
     src/extract/cpp_locals.cpp
     src/extract/cpp_macro_bodies.cpp

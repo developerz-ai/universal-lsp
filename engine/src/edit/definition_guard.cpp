@@ -190,7 +190,7 @@ private:
             const auto at = moved_.to(head.at.begin);
             return moved_.over(head.at.begin) == nullptr && is.at.begin <= at && at < is.at.end;
         };
-        // A route is an attribute of the function that serves it, and may go.
+        // A route is an attribute of the function that serves it, and may go or change.
         const auto aimed_at = [&](const DefHead& head) {
             const Span whole = before_.extents.target.whole;
             return aim_.row != kNone && !aim_.beside && whole.begin <= head.at.begin &&
@@ -204,8 +204,8 @@ private:
         }
         for (const DefHead& head : has) {
             const auto is_kept = [&](const DefHead& h) { return kept(h, head); };
-            const bool asked =
-                aim_.beside && row == aim_.row && inside(head.at.begin, moved_.written());
+            const bool asked = inside(head.at.begin, moved_.written()) &&
+                               (aim_.beside ? row == aim_.row : std::ranges::any_of(had, aimed_at));
             if (asked || std::ranges::any_of(had, is_kept)) {
                 continue;
             }

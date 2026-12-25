@@ -95,6 +95,16 @@ TEST(EngineDefinitionGuard, ADefinitionThatEndsUpInAnotherIsNamed) {
     EXPECT_EQ(py.harm("\nde", "\n    de"), Harms{"b: would be in `a`"});
 }
 
+// `@app.get("/a")` is the route, and an attribute of the function that serves it.
+TEST(EngineDefinitionGuard, ARouteMayChangeTheAttributeThatSaysIt) {
+    const std::string text = "from flask import Flask\napp = Flask(__name__)\n\n"
+                             "@app.get('/a')\ndef serve():\n    return 1\n";
+    const Told py{"python", text, "GET /a"};
+    EXPECT_EQ(py.harm("@app.get('/a')", "@app.get('/b')"), Harms{});
+    EXPECT_EQ(py.harm("@app.get('/a')\n", ""), Harms{});
+    EXPECT_EQ(py.harm("def serve():\n    return 1\n", ""), Harms{"serve: "});
+}
+
 // A rename has no definition of its own to spend: every one has to be there afterwards.
 TEST(EngineDefinitionGuard, ARenameKeepsEveryDefinition) {
     const Told py{"python", "LIMIT = 3\ndef a(): return LIMIT\n", ""};

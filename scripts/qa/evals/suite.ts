@@ -97,6 +97,10 @@ export interface RunRecord {
   wallMs: number;
   turns: number | null;
   isError: boolean;
+  /** How the session ended: `success`, `error_max_turns`, …; null when it was killed. */
+  ended: string | null;
+  /** Every tool the session had, as it said at its start. */
+  tools: string[];
 }
 
 /** Parses `claude -p --output-format stream-json --verbose` lines into one record. */
@@ -116,6 +120,8 @@ export function parseTranscript(
     wallMs,
     turns: null,
     isError: true,
+    ended: null,
+    tools: [],
   };
   for (const line of stdout.split('\n')) {
     if (!line.trim().startsWith('{')) continue;
@@ -125,7 +131,9 @@ export function parseTranscript(
     } catch {
       continue;
     }
-    if (ev.type === 'assistant') {
+    if (ev.type === 'system' && ev.subtype === 'init') {
+      rec.tools = (ev.tools as string[]) ?? [];
+    } else if (ev.type === 'assistant') {
       const content = (ev.message as { content?: unknown[] })?.content ?? [];
       for (const block of content as Array<{ type?: string; name?: string }>) {
         if (block.type === 'tool_use' && block.name) {
@@ -135,6 +143,7 @@ export function parseTranscript(
     } else if (ev.type === 'result') {
       rec.answer = String(ev.result ?? '');
       rec.isError = ev.is_error === true || ev.subtype !== 'success';
+      rec.ended = typeof ev.subtype === 'string' ? ev.subtype : null;
       rec.turns = typeof ev.num_turns === 'number' ? ev.num_turns : null;
       rec.costUsd = typeof ev.total_cost_usd === 'number' ? ev.total_cost_usd : null;
       const u = (ev.usage ?? {}) as Record<string, number>;

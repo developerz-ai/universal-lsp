@@ -5,7 +5,8 @@ import { join } from 'node:path';
 
 import type { CorpusRepo } from '../corpus-manifest.ts';
 import { latestEvals } from './judge.ts';
-import { armSetup, loadSuites, snapshotGrading } from './run.ts';
+import { loadSuites, snapshotGrading } from './run.ts';
+import { armSetup } from './session.ts';
 import {
   exactFailures,
   gradingInputs,
@@ -116,7 +117,10 @@ describe('arms', () => {
     const u = armSetup('ulsp', '/b/ulsp', '/c');
     expect(Object.keys(u.config.mcpServers)).toEqual(['ulsp']);
     expect(u.config.mcpServers.ulsp?.args).toEqual(['serve', '--mcp', '--no-daemon']);
-    expect(u.config.mcpServers.ulsp?.env).toEqual({ XDG_CACHE_HOME: '/c' });
+    expect(u.config.mcpServers.ulsp?.env).toEqual({
+      XDG_CACHE_HOME: '/c',
+      ULSP_NO_UPDATE_CHECK: '1',
+    });
     expect(armSetup('codegraph', '', '/c').mcpPrefix).toBe('mcp__codegraph__');
   });
 });

@@ -17,6 +17,7 @@
 #include <atomic>
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -134,23 +135,34 @@ TEST_F(SessionSurvival, ASessionNobodyUsesStartsNoDaemon) {
 TEST_F(SessionSurvival, AnEpochOfTheDaemonBeforeIsNotCompared) {
     const auto session = mcp(repo("a"));
     ASSERT_TRUE(test::settled(session.client->settle()));
-    const auto epoch = [&] {
-        const std::string index = field(session.client->settle(), "index"); // "epoch 2 · ..."
-        return index.substr(6, index.find(' ', 6) - 6);
+    const auto epoch = [](const Session& asks) {
+        const std::string index = field(asks.client->settle(), "index"); // "epoch 2 · ..."
+        return std::stoull(index.substr(index.find(' ')));
     };
-    const auto changes = [&](const std::string& since) {
-        return session.client->tool("changes_since", R"({"epoch":)" + since + "}");
+    const auto changes = [&](std::uint64_t since) {
+        return session.client->tool("changes_since", R"({"epoch":)" + std::to_string(since) + "}");
     };
-    test::write_file(repo("a") / "src/one.ts", "export function oneMore(): void {}\n");
-    const std::string old = epoch();
+    const auto edit = [&](const std::string& name) {
+        test::write_file(repo("a") / "src" / (name + ".ts"),
+                         "export function " + name + "(): void {}\n");
+    };
+    edit("beforeIt");
+    const std::uint64_t old = epoch(session);
     kill_daemon();
-    test::write_file(repo("a") / "src/two.ts", "export function andAnother(): void {}\n");
-    ASSERT_TRUE(test::settled(session.client->settle()));
+    const auto other = mcp(repo("a")); // whose agent works on while this one is quiet
+    std::uint64_t reached = 0;
+    for (int i = 0; reached <= old && i < 10; ++i) {
+        edit("sinceThen" + std::to_string(i));
+        reached = epoch(other);
+    }
+    ASSERT_GT(reached, old);
     const std::string answer = changes(old);
-    EXPECT_TRUE(answer.starts_with("status: not_found\n")) << answer;
+    EXPECT_TRUE(answer.starts_with("status: not_found\n"))
+        << "and without the first change since:\n"
+        << answer;
 
-    const std::string now = epoch();
-    test::write_file(repo("a") / "src/three.ts", "export function theLast(): void {}\n");
+    const std::uint64_t now = epoch(session);
+    edit("theLast");
     ASSERT_TRUE(test::settled(session.client->settle()));
     EXPECT_NE(changes(now).find("theLast"), std::string::npos) << "its own it does compare";
 }

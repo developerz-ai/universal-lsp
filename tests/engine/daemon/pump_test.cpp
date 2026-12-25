@@ -10,15 +10,19 @@
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
 #include <array>
-#include <cerrno>
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <csignal>
 #include <cstddef>
 #include <functional>
 #include <future>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -48,7 +52,7 @@ std::string answer(int id, const std::string& text = "a") {
            R"("}})";
 }
 
-/// One end of a stream, whose every wait ends: a test that would hang fails.
+/// One end of a stream.
 class End {
 public:
     explicit End(int fd = -1) : fd_(fd) {}
@@ -59,9 +63,28 @@ public:
         EXPECT_TRUE(daemon::write_all(fd_.get(), bytes)) << bytes.substr(0, 80);
     }
 
-    /// "" at the end of the stream.
-    std::string hear() const {
-        return daemon::read_line(fd_.get(), std::size_t{64} << 20U).value_or("");
+    /// The next line; "" at the end of the stream, or with a failure when nothing comes.
+    std::string hear() {
+        for (std::size_t looked = 0;;) {
+            if (const auto eol = heard_.find('\n', looked); eol != std::string::npos) {
+                std::string line = heard_.substr(0, eol);
+                heard_.erase(0, eol + 1);
+                return line;
+            }
+            looked = heard_.size();
+            pollfd waiting{fd_.get(), POLLIN, 0};
+            if (::poll(&waiting, 1, static_cast<int>(std::chrono::milliseconds(limit).count())) !=
+                1) {
+                ADD_FAILURE() << "nothing comes";
+                return "";
+            }
+            std::array<char, 65536> more{};
+            const std::size_t got = daemon::read_some(fd_.get(), more);
+            if (got == 0) {
+                return "";
+            }
+            heard_.append(more.data(), got);
+        }
     }
 
     int fd() const { return fd_.get(); }
@@ -70,6 +93,7 @@ public:
 
 private:
     UniqueFd fd_;
+    std::string heard_;
 };
 
 class Pump : public testing::Test {
@@ -86,6 +110,11 @@ protected:
     }
 
     ~Pump() override {
+        {
+            const std::scoped_lock lock(mutex_);
+            over_ = true;
+            came_.reset();
+        }
         asks_.close();
         daemon_.close();
         hears_.close();
@@ -100,16 +129,34 @@ protected:
     Pump(Pump&&) = delete;
     Pump& operator=(Pump&&) = delete;
 
-    /// Another daemon: `daemon_` is its end from now on. The shim's end of the stream.
+    /// Another daemon, for `next_daemon`. The shim's end of the stream to it. None comes after
+    /// the test: a shim that is still owed an answer would wait for it.
     daemon::OwnedHandle connect() {
+        const std::scoped_lock lock(mutex_);
+        if (over_) {
+            throw core::IoError("pump test", "no daemon after the test", "none");
+        }
         std::array<int, 2> ends{};
         EXPECT_EQ(::socketpair(AF_UNIX, SOCK_STREAM, 0, ends.data()), 0);
-        daemon_ = End(ends[1]);
+        came_.emplace(ends[1]);
+        changed_.notify_all();
         return daemon::OwnedHandle(ends[0]);
+    }
+
+    /// `daemon_` is the end of the next one that the shim connects to; false when none comes.
+    bool next_daemon(std::chrono::milliseconds patience = limit) {
+        std::unique_lock lock(mutex_);
+        if (!changed_.wait_for(lock, patience, [this] { return came_.has_value(); })) {
+            return false;
+        }
+        daemon_ = std::move(*came_);
+        came_.reset();
+        return true;
     }
 
     void start(rpc::Protocol protocol = rpc::Protocol::mcp) {
         auto stream = connect();
+        EXPECT_TRUE(next_daemon());
         first_stream_ = stream.get();
         result_ =
             std::async(std::launch::async, [this, protocol, stream = std::move(stream)]() mutable {
@@ -120,19 +167,15 @@ protected:
                     if (on_reconnect_) {
                         on_reconnect_();
                     }
-                    auto next = connect();
-                    came_.set_value();
-                    return next;
+                    return connect();
                 });
             });
     }
 
     /// Closes the daemon's end; returns once the shim has another daemon.
     void replace_daemon() {
-        came_ = {};
-        const auto came = came_.get_future();
         daemon_.close();
-        ASSERT_EQ(came.wait_for(limit), std::future_status::ready) << "nobody reconnects";
+        ASSERT_TRUE(next_daemon()) << "nobody reconnects";
     }
 
     /// Past the handshake, both sides.
@@ -147,7 +190,7 @@ protected:
     }
 
     /// The next daemon is told how the session began, and answers.
-    void welcome_again() const {
+    void welcome_again() {
         const std::string line = daemon_.hear();
         const auto doc = rpc::JsonDoc::parse(line);
         EXPECT_EQ(doc.root().require("method").as_string(), "initialize") << line;
@@ -172,9 +215,12 @@ protected:
     End hears_;
     End daemon_; // the last daemon's
     int first_stream_ = -1;
-    int reconnects_ = 0;
-    std::function<void()> on_reconnect_;
-    std::promise<void> came_;
+    std::atomic<int> reconnects_{0};
+    std::function<void()> on_reconnect_; // set before `start`
+    std::mutex mutex_;
+    std::condition_variable changed_;
+    std::optional<End> came_;
+    bool over_ = false;
     std::future<std::optional<int>> result_;
 };
 
@@ -196,13 +242,11 @@ TEST_F(Pump, ACallInFlightIsAnsweredByTheNextDaemon) {
 // started again for ever.
 TEST_F(Pump, NoDaemonIsLookedForUntilTheClientWantsOne) {
     begin();
-    came_ = {};
-    const auto came = came_.get_future();
     daemon_.close();
     asks_.say(R"({"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":9}})");
-    EXPECT_EQ(came.wait_for(50ms), std::future_status::timeout);
+    EXPECT_FALSE(next_daemon(50ms));
     asks_.say(ask(1));
-    ASSERT_EQ(came.wait_for(limit), std::future_status::ready);
+    ASSERT_TRUE(next_daemon());
     welcome_again();
     EXPECT_EQ(daemon_.hear(), ask(1));
     EXPECT_EQ(reconnects_, 1);
@@ -215,14 +259,12 @@ TEST_F(Pump, ARequestThatEndsEveryDaemonEndsTwo) {
     replace_daemon();
     welcome_again();
     EXPECT_EQ(daemon_.hear(), ask(1));
-    came_ = {};
-    const auto came = came_.get_future();
     daemon_.close();
     const std::string told = hears_.hear();
     EXPECT_NE(told.find(R"("isError":true)"), std::string::npos) << told;
     EXPECT_NE(told.find(R"("id":1,)"), std::string::npos) << told;
     asks_.say(ask(2));
-    ASSERT_EQ(came.wait_for(limit), std::future_status::ready);
+    ASSERT_TRUE(next_daemon());
     welcome_again();
     EXPECT_EQ(daemon_.hear(), ask(2)) << "and not the first";
     EXPECT_EQ(reconnects_, 2);
@@ -305,8 +347,8 @@ TEST_F(Pump, WithNothingOwedAnEndedInputEndsTheSession) {
 }
 
 TEST_F(Pump, WhenNoDaemonTakesTheSessionEverybodyIsTold) {
-    begin();
     on_reconnect_ = [] { throw core::IoError("daemon shim", "no daemon", "restart the client"); };
+    begin();
     asks_.say(ask(1));
     EXPECT_EQ(daemon_.hear(), ask(1));
     daemon_.close();

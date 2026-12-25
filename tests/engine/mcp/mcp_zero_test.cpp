@@ -333,7 +333,7 @@ TEST_F(EngineMcpZero, MapGoesOnWhereTheDeadlineStoppedIt) {
         for (int k = 0; k < 20; ++k) { // each a look at the clock, unless the file is known
             text += "# _idle" + n + "\n";
         }
-        spit(repo() / ("idle/m" + n + ".py"), text);
+        write_file("idle/m" + n + ".py", text);
     }
     ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
     auto& host = session_->workspace("");

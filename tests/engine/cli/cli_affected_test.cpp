@@ -302,10 +302,12 @@ TEST_F(CliAffected, AQuestionTheDeadlineStopsSaysHowManyFilesItDidNotRead) {
         EXPECT_NE(json.out.find(R"("complete":false,"unread_files":3)"), std::string::npos)
             << json.out;
     }
-    // `map` looks to the end: a second process would begin its search again.
+    // `map` decides nothing before it has read the last file, and the next process would begin
+    // again: this one reads to the end, and shows a person how far it is (CliProgress).
     const auto map = run({"map", "--mode", "unreferenced"});
-    EXPECT_EQ(map.out.find("deadline"), std::string::npos) << map.out;
-    EXPECT_NE(map.out.find("3 definitions with no use found"), std::string::npos) << map.out;
+    EXPECT_NE(map.out.find("status: ok\nsummary: 3 definitions with no use found "),
+              std::string::npos)
+        << map.out;
 }
 
 // A test left out is a red build nobody saw: this one looks to the end, however long.

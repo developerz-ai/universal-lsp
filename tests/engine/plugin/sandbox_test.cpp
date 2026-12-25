@@ -1,5 +1,6 @@
 // What a plugin's Lua can and cannot reach (engine/plugin/sandbox.hpp). Each
 // probe runs as a real callback through the registry, as a plugin would.
+#include "engine/plugin/lua_state.hpp"
 #include "plugin_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -56,6 +57,26 @@ TEST(EnginePluginSandbox, SafeLibrariesWork) {
     EXPECT_TRUE(truthy("math.max(1, 3) == 3 and table.concat({'a', 'b'}, '-') == 'a-b'"));
     EXPECT_TRUE(truthy("utf8.len('h\\u{e9}') == 2 and select('#', 1, 2) == 2"));
     EXPECT_TRUE(truthy("pcall(error, 'x') == false"));
+}
+
+// Two states that live at once, so that nothing in them has one address. With Lua's own seed,
+// which is made of addresses and the time, a plugin that walks its tables gives another result in
+// each.
+TEST(EnginePluginSandbox, EveryStateWalksATableInOneOrder) {
+    const auto source = with_callback("t", "local t, out = {}, {} "
+                                           "for i = 1, 200 do t['key' .. i] = i end "
+                                           "for k in pairs(t) do out[#out + 1] = k end "
+                                           "return out");
+    const auto walked = [&](LuaState& state) {
+        const Chunk chunk = state.load(source, "mem/plugin.lua");
+        const auto refs = state.pin(source, "mem/plugin.lua", chunk.callbacks);
+        return state.call(refs.at(0), {}, "walk").value();
+    };
+    LuaState one;
+    LuaState other;
+    const Value keys = walked(one);
+    EXPECT_EQ(std::get<std::vector<std::string>>(keys).size(), 200U);
+    EXPECT_EQ(keys, walked(other));
 }
 
 TEST(EnginePluginSandbox, EscapeAttemptsAreRefused) {

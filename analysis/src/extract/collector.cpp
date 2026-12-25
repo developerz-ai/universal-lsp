@@ -71,7 +71,9 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
+    TSNode tail_node{};
     std::uint32_t name_at = 0;
+    std::uint32_t name_end = 0;
     std::uint32_t qualifier_at = 0;
     TSNode name_path{};
     TSNode name_arguments{};
@@ -114,6 +116,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::name:
             name = c.node;
             name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
+            break;
+        case RoleKind::name_tail:
+            tail_node = c.node;
             break;
         case RoleKind::name_declarator:
             name = declared_name(c.node);
@@ -248,6 +253,13 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         }
     }
+    if (!ts_node_is_null(tail_node) && !ts_node_is_null(name)) {
+        const auto text = parse::node_text(tail_node, source_);
+        const auto colon = text.find(':');
+        if (colon != std::string_view::npos && colon >= name_at) {
+            name_end = static_cast<std::uint32_t>(colon - name_at);
+        }
+    }
     if (!ts_node_is_null(attribute)) {
         Span& known = doc_attributes_[span_key(attribute)];
         known = known.empty() ? doc : known; // `@doc` matches as one and as any attribute
@@ -280,6 +292,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                              from_rules, absolute, prefix, targets, def_role.label == ".section",
                              def_role.label == ".member", false, name_at,
                              def_role.label == ".setter", name_arguments, qualifier_at});
+            defs_.back().name_end = name_end;
             defs_.back().handed = parameter == RecordParameter::handed;
             defs_.back().positional = parameter != RecordParameter::none;
             defs_.back().until = def_role.label == ".until";
@@ -304,6 +317,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                          qualifier_more, ref_role.label == ".unnamed",
                          ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
                          ref_role.label.ends_with(".guarded"), bare_read});
+        // A keyword key is a `keyword` node (`age: `): its name and range end at the colon.
+        refs_.back().name_at = name_at;
+        refs_.back().name_end = name_end;
     }
     if (!ts_node_is_null(test)) {
         const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite

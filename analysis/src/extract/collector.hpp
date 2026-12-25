@@ -38,6 +38,7 @@ inline std::uint64_t span_key(TSNode node) {
 enum class RoleKind : std::uint8_t {
     none,
     name,
+    name_tail,
     name_path,
     name_arguments,
     name_declarator,
@@ -227,6 +228,7 @@ private:
         bool until = false;              // @definition.<kind>.until: none after `until_`
         std::uint32_t qualifier_end = 0; // past its node: `a::B` of `int a::B::run() {}`
         bool assigned = false;           // keep_attributes(): its name is a write of it too
+        std::uint32_t name_end = 0; // past the name in its node (`@name.tail`: `age: ` -> `age`)
     };
 
     struct RawRef {
@@ -239,9 +241,11 @@ private:
         bool unnamed = false; // @reference.inherit.unnamed: no definition here has the base
         /// @reference.inherit.singleton: the singleton class of the class around has it
         bool singleton = false;
-        bool also = false;    // @reference.<context>.also: beside another use of the name
-        bool guarded = false; // @reference.inherit.guarded: the body may not run it
-        bool bare = false;    // a read that @reference.local asks about
+        bool also = false;          // @reference.<context>.also: beside another use of the name
+        bool guarded = false;       // @reference.inherit.guarded: the body may not run it
+        bool bare = false;          // a read that @reference.local asks about
+        std::uint32_t name_at = 0;  // where the name starts in its node (`#strip! @name "^:"`)
+        std::uint32_t name_end = 0; // past the name in its node (`@name.tail`: `age: ` -> `age`)
     };
 
     struct RawImportPiece {

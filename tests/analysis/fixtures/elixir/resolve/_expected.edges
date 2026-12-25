@@ -3,6 +3,7 @@ lib/shapes.ex:Shapes.describe -calls[resolved]-> lib/shapes/circle.ex:Shapes.Cir
 lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
 lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.new
 lib/shapes/circle.ex:Shapes.Circle.area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.scale
+lib/shapes/circle.ex:Shapes.Circle.area -reads_candidate[heuristic of 1]-> lib/shapes/circle.ex:Shapes.Circle.radius
 lib/shop/orders.ex -imports[resolved]-> lib/shop/repo.ex
 lib/shop/orders.ex:Shop.Orders.get -calls[resolved]-> lib/shop/repo.ex:Shop.Repo.get
 lib/shop/orders.ex:Shop.Orders.get -references[resolved]-> lib/shop/repo.ex:Shop.Item

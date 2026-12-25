@@ -147,6 +147,46 @@
           (binary_operator left: (call target: (identifier) @name) operator: "when")
         ])) @definition.function))
 
+; defstruct / defexception keys are fields of the enclosing module. A keyword
+; list (`side: 0.0`) captures a `keyword` node whose text ends in `: `, so
+; @name.tail cuts the name and its range at the colon; an atom list (`:message`)
+; is trimmed at the front with #strip!, as elsewhere. A mixed list (`[:id,
+; name: ""]`) puts its keyword pairs under a `(keywords)` inside the `(list)`.
+(call
+  target: (identifier) @_k (#eq? @_k "defstruct")
+  (arguments (keywords (pair key: (keyword) @name @name.tail))))
+@definition.field
+(call
+  target: (identifier) @_k (#eq? @_k "defstruct")
+  (arguments (list (keywords (pair key: (keyword) @name @name.tail)))))
+@definition.field
+((call
+  target: (identifier) @_k (#eq? @_k "defstruct")
+  (arguments (list (atom) @name)))
+ @definition.field
+ (#strip! @name "^:"))
+(call
+  target: (identifier) @_k (#eq? @_k "defexception")
+  (arguments (keywords (pair key: (keyword) @name @name.tail))))
+@definition.field
+(call
+  target: (identifier) @_k (#eq? @_k "defexception")
+  (arguments (list (keywords (pair key: (keyword) @name @name.tail)))))
+@definition.field
+((call
+  target: (identifier) @_k (#eq? @_k "defexception")
+  (arguments (list (atom) @name)))
+ @definition.field
+ (#strip! @name "^:"))
+
+; Field uses: `u.age` reads a field of the value's type (the C# member model:
+; @reference.read + @qualifier), and a struct literal or map update names
+; fields of the struct's module. A keyword key uses @name.tail too.
+(dot left: (_) @qualifier right: (identifier) @name) @reference.read
+((keywords (pair key: (keyword) @name @name.tail))
+ @reference.read
+ (#has-ancestor? @name map))
+
 ; SQL table names: Ecto `schema "users" do`.
 (call
   target: (identifier) @_s (#eq? @_s "schema")

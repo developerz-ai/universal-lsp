@@ -55,7 +55,11 @@ Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, b
         return c == '.' || c == '\\' || c == '_' || byte >= 0x80 || std::isalnum(byte) != 0 ||
                (rust && c == ':');
     });
-    if (!name) {
+    // A qualifier is a name, never a chain: each use of a long dot chain would
+    // carry every prefix of it, which is quadratic in a file's width. The
+    // lexical reader applies the same bound (`8 * kReach`), so keep an explicit
+    // @qualifier to it too. A shortened qualifier is an expression's (`?`).
+    if (!name || text.size() > 8U * kReach) {
         return {.text = "?"};
     }
     return {.text = text,
@@ -359,10 +363,21 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto made =
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
+        auto name_text = parse::node_text(r.name, source_).substr(r.name_at);
+        if (r.name_end != 0 && r.name_end <= name_text.size()) {
+            name_text = name_text.substr(0, r.name_end);
+        }
         const auto name = super               ? f.defs.name[owning.first]
-                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
+                          : made.name.empty() ? intern(name_text)
                                               : intern(made.name);
-        const auto range = place_of(made, r.name);
+        auto range = place_of(made, r.name);
+        if (!super && r.name_at != 0) {
+            range.bytes.begin += r.name_at;
+            range.start_col += r.name_at;
+        }
+        if (r.name_end != 0 && !super) {
+            range = range_of(r.name, r.name_at, r.name_end, source_);
+        }
         if (script && receiver.text.empty() && modules.contains(f.str(name))) {
             imported_at.insert(at);
         }

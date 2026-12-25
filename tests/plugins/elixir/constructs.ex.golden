@@ -46,12 +46,16 @@ def module Shop.Shape @2:1-12:4 name@2:11-2:21 sig="defmodule Shop.Shape do" doc
   def type Shop.Shape.t @7:3-7:58 name@7:9-7:10 sig="@type t :: %__MODULE__{side: float(), name: String.t()}"
   def type Shop.Shape.internal @8:3-8:32 name@8:10-8:18 sig="@typep internal :: {:ok, t()}"
   def type Shop.Shape.token @9:3-9:31 name@9:11-9:16 sig="@opaque token :: reference()"
+  def field Shop.Shape.side @11:3-11:37 name@11:13-11:17 sig="defstruct side: 0.0, name: \"shape\""
+  def field Shop.Shape.name @11:3-11:37 name@11:24-11:28 sig="defstruct side: 0.0, name: \"shape\""
 def interface Shop.Area @14:1-19:4 name@14:13-14:22 sig="defprotocol Shop.Area do"
   def function Shop.Area.area @17:3-17:18 name@17:7-17:11 sig="def area(shape)" doc="\"The area of a shape.\""
   def function Shop.Area.scale @18:3-18:27 name@18:7-18:12 sig="def scale(shape, factor)"
 def function Shop.Area.Shop.Shape.area @22:3-22:43 name@22:7-22:11 sig="def area(%{side: side}), do: side * side"
 def function Shop.Area.Shop.Shape.scale @23:3-23:69 name@23:7-23:12 sig="def scale(shape, factor), do: %{shape | side: shape.side * f..."
 def module Shop.Error @26:1-31:4 name@26:11-26:21 sig="defmodule Shop.Error do"
+  def field Shop.Error.message @27:3-27:37 name@27:18-27:25 sig="defexception [:message, code: 500]"
+  def field Shop.Error.code @27:3-27:37 name@27:27-27:31 sig="defexception [:message, code: 500]"
   def function Shop.Error.exception @30:3-30:77 name@30:7-30:16 sig="def exception(opts), do: %__MODULE__{message: Keyword.get(op..."
 def module Shop.Macros @33:1-52:4 name@33:11-33:22 sig="defmodule Shop.Macros do"
   def macro Shop.Macros.unless_nil @34:3-38:6 name@34:12-34:22 sig="defmacro unless_nil(value, do: block) do"
@@ -64,6 +68,9 @@ def module Shop.Store @54:1-133:4 name@54:11-54:21 sig="defmodule Shop.Store do"
   def constant Shop.Store.limit @65:3-65:11 name@65:4-65:9 sig="@limit 8"
   def constant Shop.Store.names @66:3-66:28 name@66:4-66:9 sig="@names ~w(square circle)a"
   def module Shop.Store.Entry @69:3-72:6 name@69:13-69:18 sig="defmodule Entry do"
+    def field Shop.Store.Entry.id @71:5-71:38 name@71:17-71:19 sig="defstruct [:id, :shape, tags: []]"
+    def field Shop.Store.Entry.shape @71:5-71:38 name@71:22-71:27 sig="defstruct [:id, :shape, tags: []]"
+    def field Shop.Store.Entry.tags @71:5-71:38 name@71:29-71:33 sig="defstruct [:id, :shape, tags: []]"
   def function Shop.Store.size @74:3-74:35 name@74:15-74:19 sig="defdelegate size(store), to: Map"
   def function Shop.Store.fetch! @75:3-75:54 name@75:15-75:21 sig="defdelegate fetch!(store, id), to: Map, as: :fetch!"
   def function Shop.Store.start_link @77:3-77:91 name@77:7-77:17 sig="def start_link(opts \\\\ []), do: GenServer.start_link(__MOD..."
@@ -81,6 +88,10 @@ def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Looku
   def function Shop.Lookup.fetch @136:3-136:47 name@136:13-136:18 sig="@callback fetch(key) :: key when key: term()"
   def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref inherit Shop.Area @21:9-21:18
+ref read side @22:14-22:18 in=Shop.Area.Shop.Shape.area
+ref read side @23:43-23:47 in=Shop.Area.Shop.Shape.scale
+ref read side @23:55-23:59 in=Shop.Area.Shop.Shape.scale recv=shape
+ref read message @30:40-30:47 in=Shop.Error.exception
 ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword
 ref call is_number @42:32-42:41 in=Shop.Macros.is_side
 ref type Shop.Shape @48:18-48:28 in=Shop.Macros.__using__
@@ -103,6 +114,7 @@ ref call map @102:13-102:16 in=Shop.Store.total recv=Enum
 ref call reduce @103:13-103:19 in=Shop.Store.total recv=Enum
 ref call fetch @107:26-107:31 in=Shop.Store.load
 ref type Entry @108:11-108:16 in=Shop.Store.load
+ref read shape @108:17-108:22 in=Shop.Store.load
 ref call unless_nil @109:7-109:17 in=Shop.Store.load
 ref call info @110:16-110:20 in=Shop.Store.load recv=Logger
 ref type Err @113:23-113:26 in=Shop.Store.load
@@ -120,6 +132,7 @@ import "Shop.Error" @60:3-60:28 names=Err in @1463-3206
 import "Logger" @62:3-62:17 in @1516-3206
 
 ## edges
+constructs.ex:Shop.Area.Shop.Shape.scale -reads_candidate[heuristic of 1]-> constructs.ex:Shop.Shape.side
 constructs.ex:Shop.Macros.__using__ -references[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Store -extends[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Store.fetch -references[resolved]-> constructs.ex:Shop.Store.Entry

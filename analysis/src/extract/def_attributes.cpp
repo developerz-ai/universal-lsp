@@ -259,10 +259,19 @@ void mark_scopes(std::pmr::vector<Span>& scopes, Visibility visibility, Defs& de
     }
 }
 
-Range range_of(TSNode node, std::uint32_t skip) {
+Range range_of(TSNode node, std::uint32_t skip, std::uint32_t keep, std::string_view source) {
     const auto start = ts_node_start_point(node);
-    const auto end = ts_node_end_point(node);
-    return {.bytes = {ts_node_start_byte(node) + skip, ts_node_end_byte(node)},
+    auto end = ts_node_end_point(node);
+    auto end_byte = ts_node_end_byte(node);
+    if (keep != 0 && !source.empty()) {
+        end_byte = std::min(end_byte, ts_node_start_byte(node) + skip + keep);
+        // A trimmed name is one token (a keyword key): recompute its end point
+        // from the source, never from the untrimmed node's end.
+        const auto line_start = source.rfind('\n', end_byte - 1);
+        end.column = static_cast<std::uint32_t>(
+            end_byte - (line_start == std::string_view::npos ? 0 : line_start + 1));
+    }
+    return {.bytes = {ts_node_start_byte(node) + skip, end_byte},
             .start_line = start.row,
             .start_col = start.column + skip,
             .end_line = end.row,

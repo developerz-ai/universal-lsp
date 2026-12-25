@@ -301,7 +301,11 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         while (d.member && parent != kNone && !owns_members(defs.kind[parent])) {
             parent = defs.parent[parent];
         }
-        std::string name_text(parse::node_text(d.name, source_).substr(d.name_at));
+        auto name_text_view = parse::node_text(d.name, source_).substr(d.name_at);
+        if (d.name_end != 0 && d.name_end <= name_text_view.size()) {
+            name_text_view = name_text_view.substr(0, d.name_end);
+        }
+        std::string name_text(name_text_view);
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
             rows.emitted_count.push_back(1);
@@ -404,7 +408,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
             defs.range.push_back(rows.ranges[i]);
-            defs.name_range.push_back(range_of(d.name, d.name_at));
+            defs.name_range.push_back(range_of(d.name, d.name_at, d.name_end, source_));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
             defs.doc.push_back(doc);
             defs.visibility.push_back(d.positional ? Visibility::public_ : head.visibility);

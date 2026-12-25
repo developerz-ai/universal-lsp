@@ -12,6 +12,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         Role& r = roles[i];
         if (name == "name") {
             r.kind = RoleKind::name;
+        } else if (name == "name.tail") {
+            r.kind = RoleKind::name_tail;
         } else if (name == "name.path") {
             r.kind = RoleKind::name_path;
         } else if (name == "name.arguments") {

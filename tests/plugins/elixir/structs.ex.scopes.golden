@@ -1,0 +1,12 @@
+source 1:1-20:1
+  do_block 1:16-7:4
+    call 4:3-4:52
+      bind u @4:23 <- 4:33 4:42
+    call 6:3-6:33
+      bind n @6:11 <- 6:31
+  do_block 9:19-13:4
+    call 12:3-12:64
+      bind code @12:14 <- 12:59
+  do_block 15:19-19:4
+    call 18:3-18:65
+      bind field @18:15 <- 18:59

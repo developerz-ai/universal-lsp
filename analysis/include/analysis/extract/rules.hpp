@@ -99,6 +99,13 @@
 //                                         before the brace; with no brace the
 //                                         source follows it (PHP `__DIR__ .`)
 //   @reference.parameter_read             a bare return of a local Python parameter
+//   @name + @name.tail                   a name whose captured node ends in a delimiter
+//                                         that is not part of the name (an Elixir keyword
+//                                         key, `age: ` in `defstruct age: 0`): the name
+//                                         emitted is the text before the first `:`, and
+//                                         its range covers only that identifier. Use on
+//                                         a @definition or @reference capture; ordinary
+//                                         names need no such mark.
 //   @parameter + @parameter.list          a declared parameter's name and its
 //                                         list (FileFacts::params, not a
 //                                         definition); @parameter.collector: a

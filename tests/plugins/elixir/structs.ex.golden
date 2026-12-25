@@ -1,0 +1,49 @@
+## outline
+L1 defmodule User
+L4 def older
+L6 def new
+L9 defmodule Failure
+L12 def raises
+L15 defmodule Invalid
+L18 def invalid
+L21 defmodule Mixed
+
+## facts
+language elixir
+def module User @1:1-7:4 name@1:11-1:15 sig="defmodule User do"
+  def field User.name @2:3-2:29 name@2:13-2:17 sig="defstruct name: \"\", age: 0"
+  def field User.age @2:3-2:29 name@2:23-2:26 sig="defstruct name: \"\", age: 0"
+  def function User.older @4:3-4:52 name@4:7-4:12 sig="def older(%User{} = u), do: %{u | age: u.age + 1}"
+  def function User.new @6:3-6:33 name@6:7-6:10 sig="def new(n), do: %User{name: n}"
+def module Failure @9:1-13:4 name@9:11-9:18 sig="defmodule Failure do"
+  def field Failure.message @10:3-10:33 name@10:18-10:25 sig="defexception [:message, :code]"
+  def field Failure.code @10:3-10:33 name@10:28-10:32 sig="defexception [:message, :code]"
+  def function Failure.raises @12:3-12:64 name@12:7-12:13 sig="def raises(code), do: %Failure{message: \"failed\", code: co..."
+def module Invalid @15:1-19:4 name@15:11-15:18 sig="defmodule Invalid do"
+  def field Invalid.message @16:3-16:46 name@16:16-16:23 sig="defexception message: \"invalid\", field: nil"
+  def field Invalid.field @16:3-16:46 name@16:36-16:41 sig="defexception message: \"invalid\", field: nil"
+  def function Invalid.invalid @18:3-18:65 name@18:7-18:14 sig="def invalid(field), do: %Invalid{message: \"bad\", field: fi..."
+def module Mixed @21:1-24:4 name@21:11-21:16 sig="defmodule Mixed do"
+  def field Mixed.id @22:3-22:36 name@22:15-22:17 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.name @22:3-22:36 name@22:19-22:23 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.age @22:3-22:36 name@22:29-22:32 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.message @23:3-23:35 name@23:18-23:25 sig="defexception [:message, code: 1]"
+  def field Mixed.code @23:3-23:35 name@23:27-23:31 sig="defexception [:message, code: 1]"
+ref type User @4:14-4:18 in=User.older
+ref read age @4:37-4:40 in=User.older
+ref read age @4:44-4:47 in=User.older recv=u
+ref type User @6:20-6:24 in=User.new
+ref read name @6:25-6:29 in=User.new
+ref type Failure @12:26-12:33 in=Failure.raises
+ref read message @12:34-12:41 in=Failure.raises
+ref read code @12:53-12:57 in=Failure.raises
+ref type Invalid @18:28-18:35 in=Invalid.invalid
+ref read message @18:36-18:43 in=Invalid.invalid
+ref read field @18:52-18:57 in=Invalid.invalid
+
+## edges
+structs.ex:Failure.raises -references[resolved]-> structs.ex:Failure
+structs.ex:Invalid.invalid -references[resolved]-> structs.ex:Invalid
+structs.ex:User.new -references[resolved]-> structs.ex:User
+structs.ex:User.older -reads[resolved]-> structs.ex:User.age
+structs.ex:User.older -references[resolved]-> structs.ex:User

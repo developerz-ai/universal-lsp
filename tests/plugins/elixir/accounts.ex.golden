@@ -14,6 +14,8 @@ L42 defmodule Shop.AccountsTest
 ## facts
 language elixir
 def module Shop.Accounts @1:1-32:4 name@1:11-1:24 sig="defmodule Shop.Accounts do" doc="\"Looks up and greets accounts.\""
+  def field Shop.Accounts.id @7:3-7:25 name@7:15-7:17 sig="defstruct [:id, :name]"
+  def field Shop.Accounts.name @7:3-7:25 name@7:20-7:24 sig="defstruct [:id, :name]"
   def constant Shop.Accounts.default_region @9:3-9:23 name@9:4-9:18 sig="@default_region \"eu\""
   def function Shop.Accounts.region @11:3-13:6 name@11:7-11:13 sig="def region do"
   def function Shop.Accounts.get @15:3-17:6 name@15:7-15:10 sig="def get(id) when is_integer(id) do"
@@ -31,10 +33,12 @@ ref call is_integer @15:20-15:30 in=Shop.Accounts.get
 ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo
 ref call display_name @21:8-21:20 in=Shop.Accounts.greet
 ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String
+ref read name @25:23-25:27 in=Shop.Accounts.display_name
 ref inherit Shop.Describable @38:9-38:25
 ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts
 ref call assert @47:7-47:13 in=Shop.AccountsTest
 ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Shop.Accounts
+ref read name @47:36-47:40 in=Shop.AccountsTest
 import "Shop.Repo" @4:3-4:18 names=Repo in @75-545
 import "Ecto.Query" @5:3-5:37 in @93-545
 import "ExUnit.Case" @43:3-43:18 in @750-897

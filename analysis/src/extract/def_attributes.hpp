@@ -40,8 +40,11 @@ TSNode ruby_mixed_into(TSNode name, std::string_view source);
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);
 
-/// `skip`: bytes left out at the front, all on its first line.
-Range range_of(TSNode node, std::uint32_t skip = 0);
+/// `skip`: bytes left out at the front, all on its first line. `keep`: bytes
+/// of the node to keep after `skip` (a keyword key's identifier before `:`);
+/// zero keeps to the node's end.
+Range range_of(TSNode node, std::uint32_t skip = 0, std::uint32_t keep = 0,
+               std::string_view source = {});
 
 /// `visibility` for every definition inside one of the `@scope.*` regions.
 /// `defs` is in document order; `scopes` is sorted and merged in place, so

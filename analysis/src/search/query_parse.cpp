@@ -85,10 +85,13 @@ bool kind_asked_for(std::string_view before, std::string_view word) {
     return (before == "which" || before == "what") && std::ranges::find(kinds, word) != kinds.end();
 }
 
+/// `POST`, and as a route's name has it: `PUT|PATCH`, `ANY`.
 bool http_method(std::string_view token) {
-    constexpr std::array<std::string_view, 7> methods{"GET",    "POST", "PUT",    "PATCH",
-                                                      "DELETE", "HEAD", "OPTIONS"};
-    return std::ranges::find(methods, token) != methods.end();
+    constexpr std::array<std::string_view, 10> methods{
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT", "ANY"};
+    const auto end = std::min(token.find('|'), token.size());
+    return std::ranges::find(methods, token.substr(0, end)) != methods.end() &&
+           (end == token.size() || http_method(token.substr(end + 1)));
 }
 
 /// `(Node` and `Workers)` of a remark in brackets, without them; `run()` and Go's
@@ -258,9 +261,9 @@ ParsedQuery parse_query(std::string_view query) {
     }
     // `find`, `has then`: too short for a question, so they are what is looked for.
     const bool names_only =
-        tokens.size() < 3 && std::ranges::all_of(tokens, [](std::string_view token) {
-            return stopword(normalize(token));
-        });
+        tokens.size() < 3 &&
+        std::ranges::all_of(
+            tokens, [](std::string_view token) { return stopword(normalize(token)); });
     // `empty?`, `save!`: one word is a name, and the mark is part of it. After others it ends
     // the sentence.
     const bool one_word = tokens.size() == 1;

@@ -143,8 +143,8 @@ return {
           "forEach", "map", "filter", "filterNot", "flatMap", "mapNotNull", "any", "all", "none", "count",
           "first", "firstOrNull", "last", "lastOrNull", "single", "singleOrNull", "find", "findLast",
           "sortedBy", "sortedByDescending", "sumOf", "maxOf", "minOf", "maxByOrNull", "minByOrNull",
-          "groupBy", "associateBy", "associateWith", "partition", "takeWhile", "dropWhile", "distinctBy",
-          "indexOfFirst", "indexOfLast", "onEach", "removeAll", "associate",
+          "groupBy", "groupBy:2", "associateBy", "associateBy:2", "associateWith", "partition", "takeWhile",
+          "dropWhile", "distinctBy", "indexOfFirst", "indexOfLast", "onEach", "removeAll", "associate",
         },
       },
       {

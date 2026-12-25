@@ -44,7 +44,7 @@ ref call #bump @46:10-46:15 in=Counter.add recv=this rtype=Counter
 ref write #count @50:10-50:16 in=Counter.#bump recv=this rtype=Counter
 import "fs" @1:1-1:21 names=fs
 import "path" @2:1-2:45 names=join,res=resolve
-import "./util.js" @3:1-3:35 names=util
+import "./util.js" @3:1-3:35 names=util=*
 import "lodash" @4:1-4:34 names=lodash
 test suite "Dog" @31:1-35:3
 test titled "barks" @32:3-34:5 def=barks

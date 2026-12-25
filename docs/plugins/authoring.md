@@ -955,7 +955,8 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 **Library types that hand on what they hold** are rows of `types.wrappers`: `Option`, `Vec`,
 `Promise`, `Task`, `Optional`. A row says which type argument it is about (`argument`, the first
 unless said), and by what a value of the type gives it (`gives`), stays what it is (`keeps`),
-becomes another type of the table (`makes`), or passes it to a function (`passes`):
+becomes another type of the table (`makes`), or passes it to a function (`passes`), which is the
+first argument unless the entry says another (`map_or:2`):
 
 ```lua
 {
@@ -963,7 +964,7 @@ becomes another type of the table (`makes`), or passes it to a function (`passes
   gives = { "unwrap()", "?", "for", "Some" },   -- a method, syntax, a loop, a pattern
   keeps = { "as_ref()" },
   makes = { { type = "Result", by = { "ok_or()" } } },
-  passes = { "map" },                           -- `|row| ..` gets a `Row`
+  passes = { "map", "map_or:2" },               -- `|row| ..` gets a `Row`, `map_or(0, |row| ..)` too
 },
 { types = { "Arc" }, through = true, wraps = { "new" } },  -- `arc.grade()`, `Arc::new(row)`
 ```
@@ -974,6 +975,8 @@ becomes another type of the table (`makes`), or passes it to a function (`passes
   where the value is written, and follows an alias to the library's (`type Result<T> =
   std::result::Result<T, Error>;`). A method that the workspace adds to the library type answers
   for itself.
+- **An entry of `passes` is one argument.** `load().then(show, fail)` hands the row to `show`
+  alone. A method that calls two functions with it has two entries: `groupBy`, `groupBy:2`.
 - **`argument` is the value, not what gives it.** Rust's `Enumerate<I>` is about an iterator. A
   stage that no code spells the type of is a row of its own behind a `#`: `enumerate()` makes
   `#pairs`, a loop over those `#pair`, and that gives `.1`.
@@ -988,7 +991,8 @@ becomes another type of the table (`makes`), or passes it to a function (`passes
 
 `self_type` names a class's own type in its body: `Self`. Where a class may be extended (Swift),
 `operators` on the `class` row lists the tokens of those that cannot (`struct`, `enum`): `Self` is
-that type there, and unknown elsewhere.
+that type there, and unknown elsewhere. In a `mixin`, Rust's `trait`, it is no type of its own:
+what a method gives of it is of the type it is called on, so `circle.scaled()` is a `Circle`.
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
 that takes a field also takes a path of steps joined by `/`. A step is a field,

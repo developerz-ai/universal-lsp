@@ -80,6 +80,15 @@ TEST(ClosedSets, TypesOfTwoNamespacesAreNoPlacesOfOne) {
     EXPECT_EQ(sets(files, "u.cs:Use.Run", "Till"), (Sets{.closed = 0, .open = 2}));
 }
 
+// Of a module the file does not import, `Shape` is most likely another's: one candidate, which
+// the reference may not mean.
+TEST(ClosedSets, ATypeThatIsDoubtedIsNotTheOnlyOne) {
+    const Files swift{
+        {"Sources/Geometry/Shape.swift", "public struct Shape { public struct Kind {} }\n"},
+        {"Sources/App/main.swift", "func use() { Shape.Kind() }\n"}};
+    EXPECT_EQ(sets(swift, "Sources/App/main.swift:use", "Kind"), (Sets{.closed = 0, .open = 1}));
+}
+
 TEST(ClosedSets, PlacesOfAContainerNamedInsideItAre) {
     const Files files{{"lib/a.rb", "module Banks\n  class Client\n    def go; end\n  end\nend\n"},
                       {"lib/b.rb", "module Banks\n  class Client\n    def stop; end\n  end\nend\n"},
@@ -123,6 +132,17 @@ TEST(ClosedSets, OverloadSignaturesOfTypeScriptAre) {
                                "export function use(b: Bus) { b.on(\"a\"); return pick(1) }\n"}};
     EXPECT_EQ(sets(files, "b.ts:use", "pick"), (Sets{.closed = 3, .open = 0}));
     EXPECT_EQ(sets(files, "b.ts:use", "on"), (Sets{.closed = 3, .open = 0}));
+}
+
+// What becomes of the code a macro is given, the macro says; this one nobody here has.
+TEST(ClosedSets, WhatAnUnknownMacroIsGivenMayMeanAnother) {
+    const Files rust{{"Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"},
+                     {"src/lib.rs", "pub struct Store<T>(T);\nimpl Store<u8> { pub fn make() {} }\n"
+                                    "impl Store<u16> { pub fn make() {} }\n"
+                                    "fn plain() { Store::make() }\n"
+                                    "other! {\n fn given() { Store::make() }\n}\n"}};
+    EXPECT_EQ(sets(rust, "src/lib.rs:plain", "make"), (Sets{.closed = 2, .open = 0}));
+    EXPECT_EQ(sets(rust, "src/lib.rs:given", "make"), (Sets{.closed = 0, .open = 2}));
 }
 
 TEST(ClosedSets, ABaseThatIsNotHereLeavesThemOpen) {

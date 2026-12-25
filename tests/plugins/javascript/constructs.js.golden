@@ -51,7 +51,7 @@ def class Square @57:16-61:2 name@57:22-57:28 mods=export sig="class Square exte
 def function total @63:8-69:2 name@63:17-63:22 mods=export sig="function total(...shapes)"
   def function total.add @64:3-66:4 name@64:12-64:15 sig="function add(x, y)"
   def function total.double @67:9-67:30 name@67:9-67:15 mods=const sig="double = (v) =>"
-def function load @71:14-74:2 name@71:14-71:18 mods=const,export type=Promise sig="load = async function named(id)"
+def function load @71:14-74:2 name@71:14-71:18 mods=const,export type=Promise<JSON,.,parse(),'await> sig="load = async function named(id)"
   def function load.named @71:21-74:2 name@71:36-71:41 mods=async sig="async function named(id)"
 def function ids @76:8-78:2 name@76:18-76:21 mods=export sig="function* ids()"
 def function Legacy @80:1-82:2 name@80:10-80:16 sig="function Legacy(name)"

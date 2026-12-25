@@ -79,6 +79,33 @@ TEST(PytestFixtures, AFixtureTakesOthersAndTheOneItReplaces) {
               Found{"tests/conftest.py:ready"});
 }
 
+// Which of the two is there, a condition says that nobody reads.
+TEST(PytestFixtures, TwoOfOneNameInAFileAreBothCandidates) {
+    const Files files{{"shop.py", kShop},
+                      {"conftest.py", "import sys\nimport pytest\nfrom shop import Other, Store\n\n"
+                                      "if sys.platform == \"win32\":\n    @pytest.fixture\n"
+                                      "    def store() -> Store: ...\nelse:\n    @pytest.fixture\n"
+                                      "    def store() -> Other: ...\n"},
+                      {"test_a.py", kTest}};
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    const auto edges = test::reference_edges(g);
+    const std::string one = "test_a.py:test_total -calls_candidate[heuristic of 2]-> "
+                            "conftest.py:store\n";
+    const auto first = edges.find(one);
+    ASSERT_NE(first, std::string::npos) << edges;
+    EXPECT_NE(edges.find(one, first + 1), std::string::npos) << edges;
+    EXPECT_EQ(users(g, "shop.py:Store.save"), Found{"test_a.py:test_total?"});
+}
+
+TEST(PytestFixtures, OneThatTakesItsOwnNameMeansNoneOfItsFile) {
+    const Files files{{"tests/conftest.py", kFixture},
+                      {"tests/unit/conftest.py",
+                       kFixture + "\n\n@pytest.fixture\ndef store(store):\n    return store\n"}};
+    EXPECT_EQ(users(files, "tests/conftest.py:store"), Found{"tests/unit/conftest.py:store"});
+    EXPECT_EQ(users(files, "tests/unit/conftest.py:store"), Found{});
+}
+
 TEST(PytestFixtures, AnImportedOneIsTheModules) {
     EXPECT_EQ(users({{"shop/fixtures.py", kFixture},
                      {"tests/conftest.py", "from shop.fixtures import store\n"},
@@ -170,6 +197,42 @@ TEST(PytestFixtures, OneForEveryTestIsRunByEachFileOfThem) {
                      {"apart/test_c.py", "def test_three(): ...\n"}},
                     "shop/fixtures.py:clean"),
               (Found{"tests/test_a.py", "apart/test_b.py"}));
+}
+
+// How a directory, a file or a class switches one off: by another of its name, which need not say
+// that it is for every test.
+TEST(PytestFixtures, TheNearestOfThoseForEveryTestIsRun) {
+    const std::string all = "import pytest\n\n\n@pytest.fixture(autouse=True)\n"
+                            "def clean(): ...\n";
+    const std::string plain = "import pytest\n\n\n@pytest.fixture\ndef clean(): ...\n";
+    const std::string test = "\n\ndef test_one(): ...\n";
+    for (const auto& nearer : {all, plain}) {
+        const Files files{{"tests/conftest.py", all},
+                          {"tests/unit/conftest.py", nearer},
+                          {"tests/unit/test_a.py", test},
+                          {"tests/test_b.py", test},
+                          {"tests/test_c.py", nearer + test}};
+        EXPECT_EQ(users(files, "tests/conftest.py:clean"), Found{"tests/test_b.py"}) << nearer;
+        EXPECT_EQ(users(files, "tests/unit/conftest.py:clean"), Found{"tests/unit/test_a.py"});
+        EXPECT_EQ(users(files, "tests/test_c.py:clean"), Found{"tests/test_c.py"});
+    }
+    const Files files{{"tests/conftest.py", all},
+                      {"tests/test_a.py", "import pytest\n\n\nclass TestOne:\n    @pytest.fixture\n"
+                                          "    def clean(self): ...\n\n"
+                                          "    def test_one(self): ...\n" +
+                                              test}};
+    EXPECT_EQ(users(files, "tests/conftest.py:clean"), Found{"tests/test_a.py"});
+    EXPECT_EQ(users(files, "tests/test_a.py:TestOne.clean"), Found{"tests/test_a.py:TestOne"});
+}
+
+TEST(PytestFixtures, TwoForEveryTestInOneFileAreBothCandidates) {
+    const std::string one = "    @pytest.fixture(autouse=True)\n    def clean(): ...\n";
+    EXPECT_EQ(
+        users({{"conftest.py", "import sys\nimport pytest\n\nif sys.platform == \"win32\":\n" +
+                                   one + "else:\n" + one},
+               {"test_a.py", "def test_one(): ...\n"}},
+              "conftest.py:clean"),
+        Found{"test_a.py?"});
 }
 
 TEST(PytestFixtures, AParameterHasTheTypeOfWhatItsFixtureGives) {

@@ -185,7 +185,7 @@ protected:
 };
 
 TEST_F(EngineMcpSetter, IsNotRenamedByTheNameItIsDefinedBy) {
-    const auto r = call("rename", R"({"handle":"Note.body=","new_name":"text","apply":true})");
+    const auto r = call("rename", R"({"handle":"Note#body=","new_name":"text","apply":true})");
     EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
     EXPECT_NE(r.text.find("body= is what an assignment calls (`x.body = 1`)"), std::string::npos)
         << r.text;

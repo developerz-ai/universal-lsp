@@ -27,7 +27,7 @@ using analysis::graph::EdgeKind;
 /// no file's.
 std::string without_route(std::string_view query, const analysis::search::ParsedQuery& asked) {
     std::string out(query);
-    const auto path = out.find(asked.path);
+    const auto path = out.rfind(asked.path); // the last one named
     if (path == std::string::npos) {
         return out;
     }

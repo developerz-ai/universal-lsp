@@ -259,6 +259,7 @@ TEST_F(EngineMcpExploreOrder, ARouteIsFoundByItsPath) {
     spit(repo() / "web/routes.js", "const express = require('express');\nconst app = express();\n\n"
                                    "function pauseQueue(req, res) { res.end(); }\n"
                                    "function listQueues(req, res) { res.end(); }\n\n"
+                                   "app.get('/', listQueues);\n"
                                    "app.get('/api/queues', listQueues);\n"
                                    "app.post('/api/queues/:name/pause', pauseQueue);\n");
     spit(repo() / "web/client.js",
@@ -285,6 +286,7 @@ TEST_F(EngineMcpExploreOrder, ARouteIsFoundByItsPath) {
     // The method tells two routes of one path apart, and no file is taken for a route.
     EXPECT_EQ(first(each(explore("GET /api/queues").text, R"(\n- `([^`]+)` \()")),
               "GET /api/queues");
+    EXPECT_EQ(first(each(explore("GET /").text, R"(\n- `([^`]+)` \()")), "GET /");
     EXPECT_FALSE(has(explore("web/client.js"), "- `GET /api/queues` (web/routes.js"));
 }
 

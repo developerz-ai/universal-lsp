@@ -27,9 +27,15 @@ TEST_F(EngineMcpElixirModules, WhoAnswersForACallback) {
         EXPECT_NE(r.text.find(answers), std::string::npos) << r.text;
         const auto rename = call("rename", R"({"handle":")" + std::string(asked) +
                                                R"(","new_name":"other","apply":true})");
-        EXPECT_TRUE(rename.text.starts_with("status: refused\n")) << rename.text;
-        EXPECT_NE(rename.text.find("fake.ex:"), std::string::npos) << rename.text;
+        EXPECT_TRUE(rename.text.starts_with("status: applied\n")) << rename.text;
     }
+    // A callback and who answers for it are renamed as one.
+    EXPECT_EQ(slurp(repo() / "port.ex"),
+              "defmodule Port do\n  @callback other(x :: integer) :: integer\nend\n"
+              "defprotocol Size do\n  def other(x)\nend\n");
+    EXPECT_EQ(slurp(repo() / "fake.ex"),
+              "defmodule Fake do\n  @behaviour Port\n  @impl true\n  def other(x), do: x\nend\n"
+              "defimpl Size, for: List do\n  def other(x), do: length(x)\nend\n");
 }
 
 TEST_F(EngineMcpElixirModules, ARenameFollowsAFunctionNamedByItsModule) {

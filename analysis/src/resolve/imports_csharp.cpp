@@ -201,7 +201,7 @@ Outcome Lookup::csharp_alias_member(Sid receiver_sid, std::string_view receiver,
         result.kind = Outcome::Kind::parked;
     } else if (alias.kind == Outcome::Kind::candidates && result.certain()) {
         // One surviving member cannot disambiguate the alias's owner.
-        result.kind = Outcome::Kind::candidates;
+        result.demote();
     }
     return result;
 }

@@ -31,10 +31,6 @@ std::optional<std::string> subject_base(std::string_view test_base);
 void synthesize_routes(FileId file, const extract::FileFacts& facts, Lookup& lookup,
                        std::vector<ResolvedEdge>& out);
 
-/// What a framework hands to every test of the file, asked for by none (kEverywhere).
-void synthesize_provided(const extract::FileFacts& facts, Lookup& lookup,
-                         std::vector<ResolvedEdge>& out);
-
 void synthesize_tests(Workspace& ws, FileId file, Lookup& lookup, std::vector<ResolvedEdge>& out);
 
 } // namespace ulsp::analysis::resolve

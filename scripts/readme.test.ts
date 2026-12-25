@@ -176,7 +176,34 @@ function accuracyPart(
 `;
 }
 
+const BIG = 'tests/corpus/big.json';
+
+type BigRow = { name: string; language: string; url: string; commit: string; symbols: string[] };
+
+const bigProjects = async (): Promise<BigRow[]> =>
+  (await Bun.file(`${REPO_ROOT}/${BIG}`).json()).projects;
+
+/** One row a project that `bin/qa big` runs on. */
+function projectsPart(projects: BigRow[]): string {
+  const rows = projects.map((p) => [
+    `[${p.name}](${p.url})`,
+    p.language,
+    `\`${p.commit.slice(0, 12)}\``,
+    p.symbols.map((symbol) => `\`${symbol}\``).join(', '),
+  ]);
+  return `${projects.length} projects:
+
+${table([['Project', 'Written in', 'Commit', 'Asked about'], ...rows])}
+`;
+}
+
 describe('the page on real projects', () => {
+  it('has the projects of the list, and the README their number', async () => {
+    const projects = await bigProjects();
+    await expectPart('projects', projectsPart(projects), REAL_PROJECTS);
+    expect(readme).toContain(`run on ${projects.length} large public repositories`);
+  });
+
   it('has the accuracy that bin/qa scip is held to', async () => {
     const { comment: _, ...baseline } = await Bun.file(`${REPO_ROOT}/${SCIP}`).json();
     const { repos } = await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json();

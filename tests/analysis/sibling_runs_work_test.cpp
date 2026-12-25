@@ -183,6 +183,8 @@ const std::vector<Repeated>& repeated() {
         {"rust", "comments in an implementation", "impl C {\n", "// c\n", "fn m() {}\n}\n"},
         {"rust", "documented functions", "", "/// d\nfn f_%() {}\n", ""},
         {"rust", "attributes on functions", "", "#[inline]\nfn f_%() {}\n", ""},
+        {"rust", "attributes with a text", "", "#[a(\"x\")]\n", "fn f() {}\n"},
+        {"rust", "attributes with a path", "", "#[a::b]\n", "fn f() {}\n"},
         {"rust", "modules", "", "mod m_%;\n", ""},
         {"rust", "imports", "", "use a::b_%;\n", ""},
         {"rust", "items given to a macro", "m! {\n", "#[a]\nfn f_%() {}\n", "}\n"},

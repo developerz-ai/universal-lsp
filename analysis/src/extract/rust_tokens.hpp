@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <string_view>
+#include <unordered_set>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -32,6 +33,10 @@ struct RustTokenRef {
 /// expressions, and what a rule spells from `$crate`.
 void rust_token_refs(TSNode tree, std::string_view source,
                      const std::function<void(const RustTokenRef&)>& use);
+
+/// The names the tokens of `tree` bind, wherever in it: `|x|`, `let x`, `for x in`,
+/// `Some(x) =>`.
+std::unordered_set<std::string_view> rust_token_bindings(TSNode tree, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

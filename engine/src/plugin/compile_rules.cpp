@@ -61,6 +61,14 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
     }
     out.wrappers = strings_at(*table, "wrappers");
     out.provider_files = strings_at(*table, "provider_files");
+    for (std::size_t i = 0; i < out.provider_files.size(); ++i) {
+        const std::string& name = out.provider_files[i];
+        if (name.empty() || name.find_first_of("/*") != std::string::npos) {
+            fail_at(source, item_key("extraction.provider_files", i),
+                    "is \"" + name + "\", not the name of a file",
+                    R"(write the name alone, e.g. "conftest.py": one in any directory is meant)");
+        }
+    }
     if (const std::string* nv = string_at(*table, "name_visibility")) {
         out.name_visibility = index_of(name_visibility_names, *nv);
     }
@@ -225,10 +233,41 @@ ImportRules imports(const Table& root, std::string_view source) {
     return out;
 }
 
-AutoloadRules autoload(const Table& root) {
+/// `app/*`, compared name by name with a path of the index: `app/`, `./app`, `/app` and `app/**`
+/// would be none.
+bool path_below(std::string_view path) {
+    for (;;) {
+        const auto end = std::min(path.find('/'), path.size());
+        const auto name = path.substr(0, end);
+        if (name.empty() || name == "." || name == ".." || name == "**") {
+            return false;
+        }
+        if (end == path.size()) {
+            return true;
+        }
+        path.remove_prefix(end + 1);
+    }
+}
+
+AutoloadRules autoload(const Table& root, std::string_view source) {
     const Table* table = table_at(root, "autoload");
     if (table == nullptr) {
         return {};
+    }
+    const auto check = [&](const std::string& path, const std::string& key) {
+        if (!path_below(path)) {
+            fail_at(source, key, "is \"" + path + "\", not a path below another",
+                    R"(write its names with one `/` between them, e.g. "app/*")");
+        }
+    };
+    check(*string_at(*table, "application"), "autoload.application");
+    for (const std::string key : {"parts", "roots", "load_path"}) {
+        const auto paths = strings_at(*table, key);
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            if (key != "load_path" || !paths[i].empty()) { // `""`: the workspace
+                check(paths[i], item_key("autoload." + key, i));
+            }
+        }
     }
     return {.suffix = *string_at(*table, "suffix"),
             .application = *string_at(*table, "application"),
@@ -313,7 +352,7 @@ Rules compile_rules(const Table& root, std::string_view source) {
     Rules rules;
     rules.extraction = extraction(root, source);
     rules.imports = imports(root, source);
-    rules.autoload = autoload(root);
+    rules.autoload = autoload(root, source);
     rules.associations = associations(root, source);
     rules.receivers = receivers(root, source);
     rules.reopened = reopened(root, source);

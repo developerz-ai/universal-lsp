@@ -14,6 +14,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -93,8 +94,12 @@ public:
     /// Some row is a `pattern`: a loop's, a match's names take what they match apart.
     bool patterns() const noexcept { return patterns_; }
 
-    /// Some library type hands its argument to the function given to `method`.
-    bool passes(std::string_view method) const { return passes_.contains(method); }
+    /// Some library type hands its argument to the function that `method` is given as its
+    /// argument `place`, from 1.
+    bool passes(std::string_view method, std::size_t place) const {
+        const auto places = passes_.find(method);
+        return places != passes_.end() && place < 10 && ((places->second >> place) & 1U) != 0;
+    }
 
     /// How many indexes this process has built: one per loaded plugin, never
     /// one per file (rule_index_test holds it).
@@ -115,7 +120,7 @@ private:
     bool declarator_rows_ = false;
     bool wrapping_declarators_ = false;
     bool patterns_ = false;
-    StringMap<bool> passes_;
+    StringMap<std::uint32_t> passes_; // bit i: argument i
 };
 
 /// The indexed rules for `language_id`, or null: the language has no Tier 3.

@@ -17,10 +17,11 @@ EdgeCase ts(const char* what, const std::string& member, const std::string& use,
             const std::string& expected = "certain") {
     return {what,
             {{"request.ts", "export class Request { header(name: string) { return name; } }\n"},
-             {"context.ts",
-              "import { Request } from './request';\nexport class Context<E = any> {\n  " + member +
-                  "\n}\n"},
-             {"use.ts", "import type { Context } from './context';\n"
+             {"context.ts", "import { Request } from './request';\n"
+                            "export class Other { header(name: number) { return name; } }\n"
+                            "export class Context<E = any> {\n  " +
+                                member + "\n}\n"},
+             {"use.ts", "import { Context } from './context';\n"
                         "export function run(c: Context) { return " +
                             use + "; }\n"}},
             "use.ts:run",
@@ -37,6 +38,14 @@ INSTANTIATE_TEST_SUITE_P(
         ts("a setter beside it",
            "get req(): Request { return new Request(); }\n  set req(r: Request) {}",
            "c.req.header('a')"),
+        ts("one of the class before it",
+           "static get req(): Other { return new Other(); }\n"
+           "  get req(): Request { return new Request(); }",
+           "c.req.header('a')"),
+        ts("one of the class after it",
+           "get req(): Other { return new Other(); }\n"
+           "  static get req(): Request { return new Request(); }",
+           "Context.req.header('a')"),
         ts("a method", "req(): Request { return new Request(); }", "c.req.header('a')",
            "candidate"),
         ts("a method that is called", "req(): Request { return new Request(); }",

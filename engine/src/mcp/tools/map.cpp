@@ -378,8 +378,8 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
 ToolSpec map_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "map",
-        .description = "The repository at a glance. repo_map: signatures of its most central "
-                       "symbols, around `focus` if given. architecture: file communities, hubs, "
+        .description = "repo_map: signatures of the most central symbols, around `focus` if given. "
+                       "architecture: file communities, hubs, "
                        "import cycles, layer violations. file_tree: files with language and symbol "
                        "count. unreferenced: definitions no use was found of, and how many others "
                        "are not proven unused.",

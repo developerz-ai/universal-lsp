@@ -155,6 +155,10 @@ INSTANTIATE_TEST_SUITE_P(
                     "describe \"x\" do\n  def pay\n  end\n\n  class Clerk\n    def go\n"
                     "      pay\n    end\n  end\nend\n",
                     "pay", ""},
+        ExampleCase{"nor does it have what a class without a name has",
+                    "describe \"x\" do\n  before do\n    stub(Class.new do\n      def pay\n"
+                    "      end\n    end)\n  end\n\n  it { pay }\nend\n",
+                    "pay", ""},
         ExampleCase{"a class without a name has its own",
                     "describe \"x\" do\n  let(:k) do\n    Class.new do\n      def pay\n"
                     "      end\n    end\n  end\n\n  it { pay }\nend\n",

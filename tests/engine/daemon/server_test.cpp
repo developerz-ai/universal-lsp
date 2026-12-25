@@ -58,6 +58,12 @@ public:
         EXPECT_TRUE(daemon::write_all(stream_.get(), bytes));
     }
 
+    /// Whether the daemon goes on reading `bytes`.
+    bool takes(const std::string& bytes) const {
+        daemon::limit_waits(stream_.get(), 1s);
+        return daemon::write_all(stream_.get(), bytes);
+    }
+
     /// "" when none came in time.
     std::string read_line() const {
         return daemon::read_line(stream_.get(), daemon::max_handshake_line).value_or("");
@@ -301,6 +307,28 @@ TEST_F(EngineDaemonServer, StoppedAgainItLeavesWithoutTheWorkThatDoesNotEnd) {
     host_clock_.release();
     ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
     EXPECT_EQ(served_.get(), 0);
+}
+
+// Each answer names the method again, so 64 MiB of questions are as much to answer: the
+// daemon stops reading, and the client's own write waits.
+TEST_F(EngineDaemonServer, AClientThatDoesNotReadIsNotReadOnAndHoldsUpNoOther) {
+    constexpr int questions = 1024;
+    const std::string method(std::size_t{64} << 10, 'm');
+    const std::string body = R"({"jsonrpc":"2.0","id":1,"method":")" + method + R"("})";
+    for (const ClientKind kind : {ClientKind::mcp, ClientKind::lsp}) {
+        const Client silent(socket_, kind);
+        const std::string message =
+            kind == ClientKind::mcp
+                ? body + "\n"
+                : "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+        int taken = 0;
+        while (taken < questions && silent.takes(message)) {
+            ++taken;
+        }
+        EXPECT_LT(taken, questions) << "all of it was read, and every answer kept";
+        EXPECT_GT(taken, questions / 8) << "it stopped long before the limit";
+        expect_others_are_served();
+    }
 }
 
 // Its answers fill the socket: they are never written, and closing it waited for that.

@@ -128,8 +128,11 @@ TEST_F(LspFixture, AWorkspaceThatCouldNotLoadIsLoadedOnceItCan) {
 
     fs::remove(lockfile);
     const std::string search = R"({"query":"parseConfig"})";
-    EXPECT_TRUE(request("workspace/symbol", search).result().elements().empty())
-        << "a first load is not waited for";
+    // A first load is not waited for, and nobody knows yet that nothing is there.
+    const Reply meanwhile = request("workspace/symbol", search);
+    EXPECT_EQ(meanwhile.error(), -32801) << meanwhile.message(); // ContentModified
+    EXPECT_NE(meanwhile.message().find("is not complete"), std::string::npos)
+        << meanwhile.message();
     EXPECT_TRUE(wait_until([&] { return loads->load() == 1; })) << "nothing tried again";
     settle_index();
     EXPECT_FALSE(request("workspace/symbol", search).result().elements().empty());

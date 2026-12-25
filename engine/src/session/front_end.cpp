@@ -1,5 +1,6 @@
 #include "engine/session/front_end.hpp"
 
+#include "engine/cache/overlay.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/lsp/index_backend.hpp"
 #include "engine/lsp/server.hpp"
@@ -49,9 +50,11 @@ public:
             dispatcher.set_queue_key([this](std::string_view method, const rpc::JsonValue& params) {
                 return queue_of(session_.named_root(project_path_of(method, params)));
             });
-            mcp_.emplace(dispatcher, mcp::code_tools(session_, clock,
-                                                     mcp::CodeToolsOptions{context_.answer_deadline,
-                                                                           context_.resumed}));
+            mcp_.emplace(
+                dispatcher,
+                mcp::code_tools(session_, clock,
+                                mcp::CodeToolsOptions{context_.answer_deadline, context_.resumed}),
+                [this] { index_after_an_update(); });
             return;
         case rpc::Protocol::lsp: {
             // One queue for the session, taken when it is first needed, once
@@ -84,6 +87,16 @@ public:
     SessionFrontEnd& operator=(SessionFrontEnd&&) = delete;
 
 private:
+    /// A repository is loaded when it is asked about (ADR 0015). One that was, before an update
+    /// left it without an index, will be again: the background starts on it now, so that the
+    /// first question after each release does not wait for the whole index.
+    void index_after_an_update() {
+        if (cache::index_before_update(session_.own_root().root,
+                                       context_.registry->options().host.cache_env)) {
+            session_.workspace({}).load();
+        }
+    }
+
     rpc::Dispatcher& dispatcher_;
     FrontEndContext context_;
     Session session_;

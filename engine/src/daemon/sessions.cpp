@@ -64,6 +64,8 @@ void Sessions::open(transport::NativeStream stream, ClientKind client,
         protocol, *pool_, [&conn](std::string body) { conn.stream->send(std::move(body)); }, log_);
     conn.front_end = session::make_front_end(*conn.dispatcher, context);
     conn.dispatcher->on_exit([&conn] { conn.stream->close(conn.ending()); });
+    conn.stream->hold_while([&conn] { return conn.dispatcher->full(); });
+    conn.dispatcher->on_room([&conn] { conn.stream->resume(); });
     const std::uint64_t id = next_id_++;
     connections_.emplace(id, std::move(made));
     conn.stream->start([&conn](std::string_view body) { conn.dispatcher->receive(body); },

@@ -306,6 +306,27 @@ TEST_F(Pump, ClosesTheStreamOfADeadDaemonOnce) {
 }
 
 // Each side is in the middle of more than the kernel holds for it, and reads only then.
+// A daemon whose answers wait reads no further (transport::max_unsent). A shim that waited for it
+// to read, and not for what it says, would wait for ever.
+class PumpTakesAnswers : public Pump, public testing::WithParamInterface<rpc::Protocol> {};
+
+TEST_P(PumpTakesAnswers, WhileTheDaemonTakesNoQuestions) {
+    const std::string big(std::size_t{4} << 20U, 'x'); // over every buffer on the way
+    start(GetParam());
+    daemon::limit_waits(daemon_.fd(), limit); // a failure ends, too
+    const std::jthread asking([&] { asks_.say(ask(1, big)); });
+    std::string heard;
+    std::jthread hearing([&] { heard = hears_.hear(); });
+    daemon_.say(answer(2, big));
+    hearing.join();
+    EXPECT_TRUE(heard == answer(2, big)) << heard.size();
+    EXPECT_TRUE(daemon_.hear() == ask(1, big));
+}
+
+INSTANTIATE_TEST_SUITE_P(Of, PumpTakesAnswers,
+                         testing::Values(rpc::Protocol::mcp, rpc::Protocol::lsp),
+                         [](const auto& of) { return std::string(rpc::to_string(of.param)); });
+
 TEST_F(Pump, BothSidesMayTalkAtOnce) {
     begin();
     const std::string big(std::size_t{1} << 20U, 'x');

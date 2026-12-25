@@ -29,11 +29,12 @@ using AskDaemon = std::function<std::string(std::string_view command)>;
 /// Whether one agent or editor is set up to start ulsp, for `ulsp doctor`.
 struct ClientSetup {
     enum class State : std::uint8_t {
-        absent,     // no ulsp entry
-        current,    // the entry this version writes
-        outdated,   // an earlier version's: `ulsp install --client <name>` updates it
-        by_hand,    // an entry `ulsp install` did not write
-        unreadable, // the file is there and cannot be read
+        absent,      // no ulsp entry
+        current,     // the entry this version writes
+        outdated,    // an earlier version's: `ulsp install --client <name>` updates it
+        by_hand,     // an entry `ulsp install` did not write
+        unreadable,  // the file is there and cannot be read
+        interrupted, // the file is gone: an edit that was killed left it at `leftover`
     };
 
     std::string client;
@@ -41,6 +42,9 @@ struct ClientSetup {
     std::filesystem::path file;
     /// Why it is unreadable.
     std::string problem;
+    /// Where an edit that was killed left what the file, or another of the client's,
+    /// held before; else empty.
+    std::filesystem::path leftover = {};
 };
 
 /// The ulsp entry in the `.mcp.json` a repository shares, for `ulsp doctor`
@@ -55,12 +59,15 @@ struct ProjectEntry {
         reworded,   // an earlier wording of `shared`
         own,        // it starts something else
         unreadable,
+        interrupted, // gone: an edit that was killed left it at `leftover`
     };
 
     State state = State::no_file;
     std::filesystem::path file;
     /// Why it is unreadable.
     std::string problem;
+    /// Where an edit that was killed left what the file held before; else empty.
+    std::filesystem::path leftover = {};
 };
 
 /// Whether this ulsp keeps itself up to date, for `ulsp doctor` and `ulsp daemon status`.

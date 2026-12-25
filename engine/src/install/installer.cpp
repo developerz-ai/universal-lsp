@@ -1,6 +1,7 @@
 #include "engine/install/installer.hpp"
 
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/update/verify.hpp"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::install {
 namespace fs = std::filesystem;
@@ -82,8 +84,17 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
     std::vector<RecordEntry> entries;
     std::vector<std::optional<ConfigFile>> originals;
     std::vector<std::string> results;
+    std::string recovered;
     std::string report;
     for (const FileEdit& edit : plan.edits) {
+        if (!dry_run) {
+            // An install whose record is gone may have been killed with the config taken.
+            auto put_back = recover_leftovers(edit.file, records.parent_path() / "recoveries");
+            if (!put_back) {
+                return core::fail(put_back.error());
+            }
+            recovered += put_back.value();
+        }
         core::Result<std::optional<ConfigFile>> read = open_config(edit.file, at);
         if (!read) {
             return core::fail(read.error());
@@ -141,7 +152,7 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         }
     }
     notify(at, InstallStep::saved, dir);
-    std::string done;
+    std::string done = std::move(recovered);
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const auto retry =
             "run `ulsp uninstall --client " + plan.client + "` to undo the files already written";

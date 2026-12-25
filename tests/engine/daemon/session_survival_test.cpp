@@ -21,6 +21,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <optional>
 #include <string>
 #include <thread>
@@ -180,6 +181,37 @@ TEST_F(SessionSurvival, ACallInFlightIsAnsweredByTheNextDaemon) {
     ASSERT_TRUE(terminate(old));
     ASSERT_EQ(answer.wait_for(60s), std::future_status::ready);
     EXPECT_NE(answer.get().find("src/d0/alpha_3.ts"), std::string::npos);
+    expect_a_clean_end(session);
+}
+
+// The daemon reads nothing more from it, and then is gone: with 16 MB of answers that wait, some of
+// them half written, and questions it never took.
+TEST_F(SessionSurvival, AClientThatReadsNothingLosesNoAnswerToAKill) {
+    constexpr int questions = 512;
+    const std::string method(std::size_t{64} << 10U, 'm'); // which its answer names again
+    const auto session = mcp(repo("a"));
+    std::atomic<int> asked{0};
+    std::jthread asking([&] {
+        for (; asked < questions; ++asked) {
+            session.process->write(R"({"jsonrpc":"2.0","id":)" + std::to_string(1000 + asked) +
+                                   R"(,"method":")" + method + "\"}\n");
+        }
+    });
+    ASSERT_TRUE(test::wait_until([&] {
+        const int before = asked;
+        return before > questions / 2 && !test::wait_until([&] { return asked != before; }, 500ms);
+    })) << "the daemon reads on";
+    EXPECT_LT(asked, questions);
+    kill_daemon();
+    std::map<std::string, int> answered;
+    for (int i = 0; i < questions; ++i) {
+        const auto line = session.process->read_line();
+        ASSERT_TRUE(line) << "after " << i << " answers";
+        ++answered[id_of(*line)];
+    }
+    asking.join();
+    EXPECT_EQ(answered.size(), questions) << "each once";
+    EXPECT_NE(pid(session), "") << "and it goes on";
     expect_a_clean_end(session);
 }
 

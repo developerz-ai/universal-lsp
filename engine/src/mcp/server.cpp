@@ -97,7 +97,8 @@ const ToolRegistry::Entry* ToolRegistry::find(std::string_view name) const noexc
     return found == entries_.end() ? nullptr : &*found;
 }
 
-McpServer::McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools)
+McpServer::McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools,
+                     std::function<void()> initialized)
     : dispatcher_(dispatcher), tools_(std::move(tools)) {
     if (dispatcher_.protocol() != rpc::Protocol::mcp) {
         throw core::InvariantError("mcp::McpServer", "dispatcher speaks LSP",
@@ -108,7 +109,13 @@ McpServer::McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools)
         "initialize", [this](rpc::RequestContext& context) { return initialize(context); }, io);
     dispatcher_.add_notification(
         "notifications/initialized",
-        [this](const rpc::JsonValue& /*params*/) { dispatcher_.lifecycle().initialized(); }, io);
+        [this, then = std::move(initialized)](const rpc::JsonValue& /*params*/) {
+            dispatcher_.lifecycle().initialized();
+            if (then) {
+                dispatcher_.run_ahead("notifications/initialized", then);
+            }
+        },
+        io);
     dispatcher_.add_request(
         "ping", [](rpc::RequestContext& context) { return context.out().object(); }, io);
     dispatcher_.add_request("tools/list",

@@ -60,6 +60,8 @@ int serve(asio::io_context& io, rpc::Protocol protocol, NativeStream input, Nati
         connection.close();
     };
     dispatcher.on_exit(close);
+    connection.hold_while([&dispatcher] { return dispatcher.full(); });
+    dispatcher.on_room([&connection] { connection.resume(); });
     if (watchers != nullptr) {
         watchers->arm([&dispatcher, close] {
             dispatcher.cancel_all();

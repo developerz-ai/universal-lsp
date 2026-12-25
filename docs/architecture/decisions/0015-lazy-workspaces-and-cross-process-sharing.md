@@ -42,8 +42,9 @@ writing one cache twice.
 ## Consequences
 
 - No `init` is required to ask a question over MCP; `init` remains the way to build the
-  full index ahead of time and to write the dz marker. A shell command indexes nothing:
-  before `init`, or an MCP server's first answer there, it exits 3 and names `ulsp init`.
+  full index ahead of time and to write the dz marker. A shell command indexes nothing nobody
+  asked for: before `init`, or an MCP server's first answer there, it exits 3 and names
+  `ulsp init`. (Amended 2026-12-25: where another version's index is, it builds its own.)
 - The first answer on a cold repo is partial by design and says so; agents that need
   a complete view call `settle`.
 - Answers in a reader process can lag the writer's checkpoint, never the disk: a
@@ -149,3 +150,26 @@ before ends with its daemon a last time.
   read: an agent that is told of a failure may as well give the tool up.
 - **Replay `didOpen` for editors.** It takes the text as it is now, so a document store in the shim, for
   clients that start their server again by themselves.
+
+## Amendment (2026-12-25): after an update, and what an unfinished index may say
+
+**Context.** Since 1.1.0 ulsp updates itself, daily, and each version has a cache of its own
+([0014](0014-engine-cache-location-and-index-marker.md)). So "a workspace exists because a request
+named it" met every user after every release: the command line sent them to `ulsp init`, and the first
+question of a session paid for the whole index. And the first answers of a cold workspace were marked
+`ok` or `not_found` while thousands of files were pending; on django `impact` said "0 dependents" of a
+function with six.
+
+**Decision.**
+
+| Seam                 | Rule                                                                                                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consent              | An index of another version, of the tree that is there now, says that the owner wants this repository indexed. This version then builds its own unasked: the command line before it answers, a session from `initialized` on. |
+| Any other repository | Stays lazy: nothing is read before the first question.                                                                                                                                                                        |
+| Unfinished index     | While files are pending no front-end says that something is not there, or gives a list as whole: MCP `partial`, LSP an error, the command line a note.                                                                        |
+
+**Consequences.** Clients start their servers in every directory they are opened in. Indexing each at
+`initialized` was measured and rejected: 18 s of CPU and 220 MiB kept for an hour, for django (3,500
+files), in sessions that mostly ask nothing; a first question gets its first answer in about a second
+either way. A client that reads `partial` as "ask again" now does so until a cold index is whole, not until
+the call's own files are in.

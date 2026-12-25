@@ -80,6 +80,24 @@ document's version (`null`: the file on disk), else `changes`. When a document c
 while the answer was worked out, so that its edits are not of one text, it answers
 `ContentModified` (-32801) and nothing is to be changed.
 
+### While the index is not complete
+
+A result has no place for "so far": an empty list says that nothing is there, and a list of
+references that these are all. So while files wait to be indexed, a method answers by what its
+result claims. The same table says which that is (`Claims`), for each method, and
+`engine_lsp_unfinished_test` asks every row.
+
+| The result                                                       | Methods                                                                                                                                                       | Meanwhile                                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| is about the document alone, or says itself how far the index is | symbols, folding, tokens, highlights, `codeLens` (no count at all), `documentLink`, `prepareRename`, `ulsp/status`, `ulsp/settle`, `ulsp/explore` (`partial`) | as ever                                                                                                        |
+| finds something, or nothing                                      | `definition`, `declaration`, `typeDefinition`, `hover`, `signatureHelp`, `prepare*Hierarchy`, `workspace/symbol`, `completion`                                | what is found; for nothing `ContentModified` (-32801), which editors do not show; completion is `isIncomplete` |
+| is read as all there is                                          | `references`, `implementation`, `rename`, the calls and types of a hierarchy, `ulsp/impact`                                                                   | `RequestFailed` (-32803), found or not                                                                         |
+
+The message has the reason and the way out: `the index of file:///srv/repo is not complete: 3544 files
+not indexed yet`, `ask again shortly, or wait with ulsp/settle`. A local is its document's alone: its
+references and its rename are answered at any time, but for a parameter, which a call may name. A few
+changed files (up to 256) are no backlog: they are indexed for the answer.
+
 ## Workspace folders
 
 A change of the folders — those `initialize` names, then each
@@ -87,8 +105,8 @@ A change of the folders — those `initialize` names, then each
 Every message handled on a worker that the client sent after it waits until it is done, in
 the session and on no worker (`rpc::Dispatcher::run_ahead`); `shutdown` and `exit` wait for
 nothing. A malformed folder URI is refused at once, with the whole change; a folder that
-does not open (no such directory, an `ulsp.toml` that is wrong or cannot be read) is that
-folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
+does not open (no such directory, a home directory that is [no project](cli.md#which-repository),
+an `ulsp.toml` that is wrong or cannot be read) is that folder's `problem` in `ulsp/status`, and the others open. So is one whose workspace does
 not load (an `ulsp.lock` that is wrong). Each request tries again, one load at a time, and
 the first one after the fix starts what the first load would have been.
 
@@ -99,7 +117,8 @@ the same `session::WorkspaceHost` an agent's MCP session on that root uses, so a
 editor and an agent share one index per process. Adding a folder starts its load,
 from the engine cache or, when nobody ran `ulsp init`, indexed in the background. A
 request never waits for that first load: until it is complete, a method answers from the
-open documents and what is integrated so far, and `ulsp/status` says `loading`. A
+open documents and what is integrated so far, or says that it
+[cannot know yet](#while-the-index-is-not-complete), and `ulsp/status` says `loading`. A
 workspace unloaded later (unused for an hour, or over the memory budget) reads `evicted`
 there, and the next request waits for its reload
 ([daemon.md](daemon.md#idle-offload)).
@@ -195,8 +214,9 @@ index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folde
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
 [`--json`](cli-json.md#impact) does.
 
-`ulsp/impact` lines are 0-based and encoding-free (no columns). A request that
-needs an index while none is ready answers `ContentModified` with the fix.
+`ulsp/impact` lines are 0-based and encoding-free (no columns). `ulsp/explore` while no index is
+ready answers `ContentModified` with the fix; `ulsp/impact` needs a
+[complete one](#while-the-index-is-not-complete).
 
 ## Capabilities per language tier
 

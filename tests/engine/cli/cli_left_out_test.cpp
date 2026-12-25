@@ -126,6 +126,33 @@ TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
         << r.err;
 }
 
+// A program reads `summary` and `status`: "0 callers" of an index that lacks files says so there.
+TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
+    repository("src/b.ts", "./a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const std::string note = "1 file changed on disk since the last sync (run `ulsp sync`)";
+    const std::vector<std::vector<std::string_view>> questions{{"search", "helper"},
+                                                               {"symbol", "helper"},
+                                                               {"relations", "helper"},
+                                                               {"impact", "helper"},
+                                                               {"cycles"},
+                                                               {"explore", "helper"},
+                                                               {"map"}};
+    const auto summary = [&](std::vector<std::string_view> question) {
+        question.push_back("--json");
+        return std::string(run(question).json().root().require("summary").as_string());
+    };
+    for (const auto& question : questions) {
+        EXPECT_EQ(summary(question).find("changed on disk"), std::string::npos);
+    }
+    spit(repo() / "src/c.ts", "import { helper } from \"./a\";\nhelper();\n");
+    for (const auto& question : questions) {
+        EXPECT_NE(summary(question).find(note), std::string::npos)
+            << question.front() << ": " << summary(question);
+    }
+    EXPECT_EQ(run({"explore", "helper"}).out.find("status: partial\n"), 0U);
+}
+
 TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {
     repository("node_modules/b.ts", "../src/a");
     ASSERT_EQ(run({"init"}).exit, Exit::ok);

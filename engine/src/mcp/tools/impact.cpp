@@ -165,7 +165,8 @@ std::string some_of(const Items& items, std::size_t room, const std::string& res
     for (const auto& item : items) {
         const std::string next = "- " + line(item) + "\n";
         if (out.size() + next.size() > room) {
-            return out + "- ... " + std::to_string(items.size() - listed) + " more" + rest + "\n";
+            out.append("- ... ").append(std::to_string(items.size() - listed));
+            return out.append(" more").append(rest).append("\n");
         }
         out += next;
         ++listed;

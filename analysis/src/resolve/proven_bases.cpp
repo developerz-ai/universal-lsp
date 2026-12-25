@@ -141,10 +141,7 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return std::nullopt;
     }
     const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
-    if (!base.certain() || base.provenance != graph::Provenance::resolved) {
-        return std::nullopt;
-    }
-    return base.targets.front();
+    return base.provenance == graph::Provenance::resolved ? base.definition() : std::nullopt;
 }
 
 } // namespace ulsp::analysis::resolve

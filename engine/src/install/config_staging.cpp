@@ -91,7 +91,10 @@ std::string Stage::text() const {
 
 std::optional<Stage> read_stage(const fs::path& staging, std::string_view marker) {
     const auto text = read_regular(staging / marker);
-    const auto line = text ? text->find('\n') : std::string::npos;
+    if (!text) {
+        return std::nullopt;
+    }
+    const auto line = text->find('\n');
     if (line == std::string::npos) {
         return std::nullopt;
     }

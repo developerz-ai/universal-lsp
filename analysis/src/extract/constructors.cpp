@@ -142,15 +142,16 @@ std::string elixir_function_takes(TSNode node) {
         return "0-0";
     }
     const TSNode list = child_of_type(head, "arguments");
-    const auto most = type_of(head) == "call" ? passed(list) : std::nullopt;
-    if (!most) {
+    const auto taken = type_of(head) == "call" ? passed(list) : std::nullopt;
+    if (!taken) {
         return {};
     }
-    auto least = *most;
+    const auto most = *taken;
+    auto least = most;
     for (const TSNode argument : parse::named_children(list)) {
         least -= type_of(argument) == "binary_operator" && has_token(argument, "\\\\") ? 1U : 0U;
     }
-    return std::to_string(least) + "-" + std::to_string(*most);
+    return std::to_string(least) + "-" + std::to_string(most);
 }
 
 } // namespace

@@ -29,14 +29,16 @@ const StoredNames::Names* StoredNames::list(const std::filesystem::path& root,
             if (!entry) {
                 return nullptr; // half a listing denies nothing
             }
-            if (!entry.value()) {
+            auto& found = entry.value();
+            if (!found) {
                 break;
             }
-            names.insert(std::move(entry.value()->name));
+            names.insert(std::move(found->name));
         }
         at->second = std::move(names);
     }
-    return at->second ? &*at->second : nullptr;
+    const auto& names = at->second;
+    return names ? &*names : nullptr;
 }
 
 core::Result<std::optional<PathInfo>> StoredNames::stat(const std::filesystem::path& root,

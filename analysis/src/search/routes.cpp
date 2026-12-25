@@ -149,6 +149,7 @@ std::vector<SymbolSearch::Joined> SymbolSearch::routes(const ParsedQuery& query,
     }
     best_first(query, rows, lower);
     std::vector<Joined> out;
+    out.reserve(rows.size());
     for (const auto r : rows) {
         out.push_back({r, best.fit == Fit::whole || query.names.empty()});
     }

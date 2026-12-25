@@ -163,7 +163,8 @@ ulsp_add_test(analysis_resolve_test
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
-            resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_own_initializer_test.cpp
+            resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
+            resolve_own_initializer_test.cpp
             resolve_ruby_mixins_test.cpp locals_test.cpp
             resolve_implicit_self_test.cpp resolve_elixir_structs_test.cpp
             resolve_elixir_modules_test.cpp

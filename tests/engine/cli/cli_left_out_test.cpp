@@ -136,7 +136,7 @@ TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
 TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
     repository("src/b.ts", "./a");
     ASSERT_EQ(run({"init"}).exit, Exit::ok);
-    const std::string note = "1 file changed on disk since the last sync (run `ulsp sync`)";
+    const std::string note = "300 files changed on disk since the last sync (run `ulsp sync`)";
     const std::vector<std::vector<std::string_view>> questions{{"search", "helper"},
                                                                {"symbol", "helper"},
                                                                {"relations", "helper"},
@@ -151,7 +151,10 @@ TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
     for (const auto& question : questions) {
         EXPECT_EQ(summary(question).find("changed on disk"), std::string::npos);
     }
-    spit(repo() / "src/c.ts", "import { helper } from \"./a\";\nhelper();\n");
+    for (int i = 0; i < 300; ++i) { // more than a question reads itself
+        spit(repo() / ("src/more" + std::to_string(i) + ".ts"),
+             "import { helper } from \"./a\";\nhelper();\n");
+    }
     for (const auto& question : questions) {
         EXPECT_NE(summary(question).find(note), std::string::npos)
             << question.front() << ": " << summary(question);

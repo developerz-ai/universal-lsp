@@ -63,13 +63,15 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     number(r.name_visibility);
     number(r.match_limit);
     const auto& rc = r.receivers;
-    for (const bool set :
-         {rc.arrow, rc.colon, rc.type_call, rc.literal, rc.any_case_literal, rc.new_method,
-          rc.implicit_self, rc.directory_package, rc.members_only, rc.agreeing_writes}) {
+    for (const bool set : {rc.arrow, rc.colon, rc.type_call, rc.literal, rc.any_case_literal,
+                           rc.new_method, rc.implicit_self, rc.directory_package, rc.members_only,
+                           rc.callable_fields, rc.agreeing_writes}) {
         frame(out, set ? "1" : "0");
     }
     number(rc.declarations);
     number(rc.unseen_names);
+    number(rc.globals.size());
+    frame_all(out, rc.globals);
     frame(out, types);
     if (!r.singular.empty()) {
         number(r.singular.size());

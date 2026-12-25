@@ -150,8 +150,10 @@ private:
         std::set<std::string_view> held; // by whom a written place has it: `api.open()`
         for (const auto& [begin, place] : places) {
             const bool given = place.given && !place.another && gives(file, place);
-            // `exports.open = () => {}` is where the name comes from, and written as it is.
-            const bool itself = place.defines || (place.given && writes(file, {begin, begin + 1}));
+            // `exports.open = () => {}` is where the name comes from, and written as it is. A
+            // shorthand is written for its value, which says nothing of who has the key.
+            const bool itself = place.defines || (place.given && !shorthand(begin, place) &&
+                                                  writes(file, {begin, begin + 1}));
             ours = ours || itself || (place.module && given);
             another = another || (place.module && place.given && !given && !itself);
             if (given && !place.module && through(file, place.holder)) {
@@ -171,13 +173,17 @@ private:
             const bool by_module = place.module && (ours || guess);
             const bool follows = (by_module && taken) || held.contains(place.holder) ||
                                  (guess && place.given && gives(file, place));
-            const bool shorthand = place.given && place.value.first == begin;
             if (follows) {
                 out_.follows.push_back(place_at(file, text.view(), begin, subject_.name.size()));
-            } else if (by_module && !shorthand) {
+            } else if (by_module && !shorthand(begin, place)) {
                 out_.stays.push_back(place_at(file, text.view(), begin, subject_.name.size()));
             }
         }
+    }
+
+    /// `{ open }`: the key and its value in one.
+    static bool shorthand(std::uint32_t begin, const HandOut& place) {
+        return place.given && place.value.first == begin;
     }
 
     /// Whether what is given at `place` has the subject in it: a place that is written.

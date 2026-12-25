@@ -137,15 +137,13 @@ std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclo
             return std::nullopt;
         }
         const auto o = by_name(path, RefContext::type, enclosing);
-        return o.certain() && o.provenance == Provenance::resolved
-                   ? std::optional(o.targets.front())
-                   : std::nullopt;
+        return o.provenance == Provenance::resolved ? o.definition() : std::nullopt;
     }
     const auto last = path.substr(dot + 1);
     const auto head = path.substr(0, dot);
     if (const auto o = module_member(head, last, RefContext::type, enclosing);
         o.kind != Outcome::Kind::none) {
-        return o.certain() ? std::optional(o.targets.front()) : std::nullopt;
+        return o.definition();
     }
     const auto owner =
         depth == max_depth ? std::optional<SymRef>{} : type_at(head, enclosing, depth + 1);

@@ -190,6 +190,7 @@ std::vector<indexer::TestEvidence> tests_of(const IndexSnapshot& snap,
     }
     auto each = indexer::test_evidence(snap, alone, test_hops, scan);
     std::vector<indexer::TestEvidence> out;
+    out.reserve(symbols.size());
     std::size_t next = 0;
     for (const auto& symbol : symbols) {
         out.push_back(symbol.nodes.size() == 1

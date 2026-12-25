@@ -59,6 +59,7 @@ public:
             leave_others(edge.used, name, sites);
         }
         std::vector<std::uint32_t> out;
+        out.reserve(sites.size());
         for (const ReferenceSite& site : sites) {
             out.push_back(site.line + 1);
         }
@@ -102,6 +103,7 @@ private:
             return;
         }
         std::vector<SitePlace> places;
+        places.reserve(sites.size());
         for (const ReferenceSite& s : sites) {
             places.push_back({s.file, identifier_in(text.view(), {s.begin, s.end}, name).begin});
         }

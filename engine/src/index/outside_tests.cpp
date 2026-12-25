@@ -8,17 +8,17 @@ namespace ulsp::indexer {
 
 std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& snap,
                                                         const workspace::Config& config) {
-    if (!config.outside()) {
+    const auto& outside = config.outside();
+    if (!outside) {
         return std::nullopt;
     }
     const TestFiles tests(snap);
-    std::vector<bool> matched(config.outside()->size(), false);
+    std::vector<bool> matched(outside->size(), false);
     std::vector<std::uint32_t> out;
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         bool named = false;
         for (std::size_t i = 0; i < matched.size(); ++i) {
-            if ((*config.outside())[i].pattern.covers(snap.files()[file]->path) &&
-                tests.runs(file)) {
+            if ((*outside)[i].pattern.covers(snap.files()[file]->path) && tests.runs(file)) {
                 matched[i] = named = true;
             }
         }
@@ -30,7 +30,7 @@ std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& sna
         if (!snap.status().whole()) {
             return std::nullopt; // its test may be a file that is not read yet
         }
-        const auto& entry = (*config.outside())[static_cast<std::size_t>(none - matched.begin())];
+        const auto& entry = (*outside)[static_cast<std::size_t>(none - matched.begin())];
         throw core::ConfigError(
             "workspace::Config",
             entry.where + ": affected.outside entry '" + entry.text + "' matches no test file",

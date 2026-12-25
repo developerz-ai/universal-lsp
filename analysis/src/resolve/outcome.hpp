@@ -75,6 +75,13 @@ struct Outcome {
 
     bool certain() const noexcept { return kind == Kind::resolved; }
 
+    /// The one definition it is certain of. Nothing where that is a file or a crate, which a
+    /// name can mean too: neither has a row, a type or members.
+    std::optional<SymRef> definition() const {
+        return certain() && targets.front().def != extract::kNone ? std::optional(targets.front())
+                                                                  : std::nullopt;
+    }
+
     /// A certain target becomes the one candidate, and of several it may be none: the evidence
     /// is incomplete.
     void demote();

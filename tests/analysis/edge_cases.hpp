@@ -20,7 +20,7 @@ struct EdgeCase {
     /// (`contains`) and what it writes are no claims here.
     std::string from;
     std::string to;
-    /// "certain", "candidate" or "none".
+    /// "certain", "candidate" (one of several, or a guess) or "none".
     std::string expected;
 };
 
@@ -35,7 +35,8 @@ inline std::string edge(const EdgeCase& c) {
     for (const auto& e : g.dump_edges()) {
         if (e.starts_with(c.from + " -") && e.ends_with("-> " + c.to) &&
             e.find(" -contains[") == std::string::npos) {
-            if (e.find("_candidate[") == std::string::npos) {
+            if (e.find("_candidate[") == std::string::npos &&
+                e.find("[heuristic]") == std::string::npos) {
                 return "certain";
             }
             found = "candidate";

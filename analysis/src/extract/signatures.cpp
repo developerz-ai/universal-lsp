@@ -190,9 +190,8 @@ TSNode typescript_function(TSNode definition) {
                           : kind == "property_signature"    ? "type"
                                                             : "value";
         auto inner = field(definition, next);
-        if (kind.ends_with("_declaration") && ts_node_is_null(inner)) { // `const`, `let`
-            inner = ts_node_named_child(definition, 0);
-        } else if (kind == "type_annotation" || kind == "parenthesized_type") {
+        if (kind == "type_annotation" || kind == "parenthesized_type" ||
+            (kind.ends_with("_declaration") && ts_node_is_null(inner))) { // `const`, `let`
             inner = ts_node_named_child(definition, 0);
         }
         definition = inner;

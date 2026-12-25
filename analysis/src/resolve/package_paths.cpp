@@ -194,13 +194,14 @@ std::optional<SymRef> PackagePaths::base(std::string_view path, std::string_view
                                          std::uint32_t enclosing) {
     const auto o = member(path, name, RefContext::inherit, enclosing);
     if (o.kind != Outcome::Kind::none) {
-        return o.certain() ? std::optional(o.targets.front()) : std::nullopt;
+        return o.definition();
     }
     const auto outer = in_.by_name(first_of(path), RefContext::type, enclosing);
-    if (!outer.certain() || outer.provenance != Provenance::resolved) {
+    const auto first = outer.definition();
+    if (!first || outer.provenance != Provenance::resolved) {
         return std::nullopt;
     }
-    auto at = outer.targets.front();
+    auto at = *first;
     const auto step = [&](std::string_view next) {
         in_.consult(next);
         const auto found = in_.member_of(at, next, RefContext::type, 0);

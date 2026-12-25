@@ -116,7 +116,9 @@ stat is the one it was read with: size, mtime, inode and change time (`workspace
   it holds the same bytes that is no change to anyone, and from then on its stat proves it. If
   not, and no event told of it, it is taken in as if one had: `settle` and `changes_since` report it.
 - **A process that ends before the second look** has saved a table that says so: the next one
-  reads those files, as it reads each whose stat is another.
+  reads those files, as it reads each whose stat is another. When that was more than 256 files and
+  a quarter of the workspace (`chmod -R`, a branch and back), it saves the index though nothing
+  changed, and the one after it reads none.
 - **A wall clock that is set back** can give a write the very time a file has already. The files
   touched after the time it was set to are read again; a process that finds a table from later than
   now reads all of them.

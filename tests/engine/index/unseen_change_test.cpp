@@ -51,9 +51,19 @@ protected:
     std::size_t unproven() const {
         std::size_t out = 0;
         for (const auto& row : cache::CheckpointReader(cache()).files()) {
-            out += workspace::proves(row.stat, row.verified_ns) ? 0U : 1U;
+            const auto now = workspace::detail::stat_path(repo() / row.path).value().value().stat;
+            out += row.stat == now && workspace::proves(row.stat, row.verified_ns) ? 0U : 1U;
         }
         return out;
+    }
+
+    /// `chmod -R`, `chown -R`, a branch and back: every file has another stat and its old bytes.
+    void touch_all() const {
+        for (const auto& entry : fs::recursive_directory_iterator(repo())) {
+            if (entry.is_regular_file()) {
+                save_unseen(entry.path(), slurp(entry.path()));
+            }
+        }
     }
 
     WallClock wall_;
@@ -103,6 +113,28 @@ TEST_F(UnseenChange, InTheMomentsAfterAProcessEndedIsFoundByTheNext) {
 TEST_F(UnseenChange, AnIndexThatTakesLongLeavesEveryFileProven) {
     const auto report = sync([&](std::size_t, std::size_t) { wall_.pass(10s); });
     EXPECT_EQ(report.changed, 2U);
+    EXPECT_EQ(unproven(), 0U);
+}
+
+// Read again and found as they were: by one process, and not by every one from then on. For a
+// few files the index is not written again, that costs more than to read them.
+TEST_F(UnseenChange, NoneInAWorkspaceThatWasTouchedIsReadAgainOnlyOnce) {
+    wall_.pass(1h);
+    sync();
+    touch_all();
+    wall_.pass(1h);
+    EXPECT_EQ(sync().changed, 0U);
+    EXPECT_EQ(unproven(), 2U) << "two files";
+
+    for (int i = 0; i < 300; ++i) {
+        spit(repo() / ("many/m" + std::to_string(i) + ".py"), "x = " + std::to_string(i) + "\n");
+    }
+    wall_.pass(1h);
+    EXPECT_EQ(sync().changed, 300U);
+    ASSERT_EQ(unproven(), 0U);
+    touch_all();
+    wall_.pass(1h);
+    EXPECT_EQ(sync().changed, 0U);
     EXPECT_EQ(unproven(), 0U);
 }
 

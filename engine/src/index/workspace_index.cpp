@@ -301,6 +301,11 @@ void WorkspaceIndex::reconcile() {
     }
     auto watcher =
         options_.watcher ? options_.watcher(root_) : std::make_unique<watch::NullWatcher>();
+    std::vector<std::int64_t> verified; // by row: the table keeps them as it is taken over
+    verified.reserve(seed_.rows());
+    for (std::uint32_t row = 0; row < seed_.rows(); ++row) {
+        verified.push_back(seed_.verified_ns(core::FileId(row)));
+    }
     try {
         ws_ = std::make_unique<workspace::Workspace>(root_, *options_.pool, *options_.clock,
                                                      std::move(watcher), options_.git_env,
@@ -309,6 +314,19 @@ void WorkspaceIndex::reconcile() {
         dirty_ = false; // the file table went with it: nothing left worth a checkpoint
         throw;
     }
+    // Read again, for their stat was another or proved nothing, and proven now. Many of them
+    // are worth a checkpoint though no file changed: every process after this one would read
+    // them too. Few are read in less time than it takes to write one.
+    std::size_t learned = 0;
+    for (std::uint32_t row = 0; row < verified.size(); ++row) {
+        const core::FileId file(row);
+        const auto& table = ws_->files();
+        learned +=
+            table.verified_ns(file) != verified[row] && table.unchanged(file, table.stat(file))
+                ? 1U
+                : 0U;
+    }
+    dirty_ = dirty_ || (learned > bulk_batch && learned > verified.size() / 4);
     publish(false);
 }
 

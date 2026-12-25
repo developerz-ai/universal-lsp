@@ -61,11 +61,11 @@ the behaviour changes, so that change updates it and this page.
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`, `PackagePaths`.
 
-- **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
-  stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
-  `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
-  `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
-  `DeclarationOrder`, `known()`.
+- **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
+  the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that
+  returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
+  `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
+  another class's. Pinned: `DeclarationOrder`, `known()`.
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
   prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's

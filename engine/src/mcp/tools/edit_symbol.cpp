@@ -8,6 +8,8 @@
 // some are left that `keep` does not list, as `rename` does.
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/index/symbol_parts.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
@@ -116,6 +118,17 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
             add(other.file, snap.symbols().start_byte[other.row], v.line, "  (declares it too)");
         }
     }
+    const auto definition = [&](std::uint32_t other, std::string_view what) {
+        const auto& ref = snap.graph().ref(other);
+        add(ref.file, snap.symbols().start_byte[ref.row], indexer::view(snap, other).line, what);
+    };
+    for (const auto& e : snap.graph().entity_out(node, analysis::graph::EdgeKind::overrides)) {
+        definition(e.node,
+                   indexer::certain(e) ? "  (it overrides this)" : "  (it may override this)");
+    }
+    for (const auto& e : indexer::overriders_of(snap, node)) {
+        definition(e.node, indexer::certain(e) ? "  (overrides it)" : "  (may override it)");
+    }
     for (const auto& s : indexer::settled_sites(snap, node, detail::name_scan(env, scan_limit))) {
         add(s.file, s.begin, s.line + 1, s.certain ? "" : "  (uncertain)");
     }
@@ -123,6 +136,9 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
         indexer::unexplained_uses(snap, node, detail::name_scan_to_write(env, scan_limit));
     for (const auto& use : uses.along) {
         add(use.file, use.begin, use.line + 1, "  (has its name)");
+    }
+    for (const auto& use : uses.taken) {
+        add(use.file, use.begin, use.line + 1, "  (imports it)");
     }
     for (const auto& use : uses.unexplained) {
         add(use.file, use.begin, use.line + 1, "  (unexplained)");

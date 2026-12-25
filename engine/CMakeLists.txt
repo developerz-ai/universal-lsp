@@ -426,6 +426,7 @@ add_library(ulsp_index
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
     src/mcp/tools/rename.cpp
+    src/mcp/tools/rename_family.cpp
     src/mcp/tools/search.cpp
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp

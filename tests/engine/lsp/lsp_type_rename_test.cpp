@@ -3,8 +3,10 @@
 // from the class and from any of them alike.
 #include "lsp_navigation_fixture.hpp"
 
+#include <algorithm>
 #include <map>
 #include <ostream>
+#include <utility>
 
 namespace ulsp::test {
 namespace {
@@ -147,6 +149,87 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
     EXPECT_NE(std::string(reply.message()).find("may be this symbol's (till/b.cs:2)"),
               std::string::npos)
         << reply.message();
+}
+
+/// A method and what overrides it have one name, and so has what a file hands on.
+class LspFamilyRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "gate/port.ts", port_);
+        spit(repo() / "gate/fake.ts", fake_);
+        spit(repo() / "gate/index.ts", index_);
+        spit(repo() / "gate/pick.ts", pick_);
+        spit(repo() / "gate/Heard.java", heard_);
+        LspNavigation::SetUp();
+    }
+
+    Reply rename(const std::string& path, const std::string& text, std::string_view language,
+                 std::string_view name) {
+        const auto file = uri(path);
+        open(file, text, std::string(language));
+        const auto at = text.find(name);
+        const auto line = static_cast<std::uint32_t>(
+            std::count(text.begin(), text.begin() + static_cast<std::ptrdiff_t>(at), '\n'));
+        const auto start = at == 0 ? 0 : text.rfind('\n', at - 1) + 1; // npos + 1 is 0
+        return request("textDocument/rename",
+                       R"({"textDocument":{"uri":")" + file + R"("},"position":)" +
+                           position(line, static_cast<std::uint32_t>(at - start)) +
+                           R"(,"newName":"Fresh"})");
+    }
+
+    std::string port_ = "export interface Port {\n  step(): void;\n}\n"
+                        "export function drive(p: Port) {\n  p.step();\n}\n";
+    std::string fake_ = "import { Port } from './port';\nexport class Fake implements Port {\n"
+                        "  step() {}\n}\nexport function solo(f: Fake) {\n  f.step();\n}\n";
+    std::string index_ = "export { Fake } from './fake';\n";
+    std::string pick_ = "export function pick(a: string): string;\n"
+                        "export function pick(a: number): number;\n"
+                        "export function pick(a: any): any {\n  return a;\n}\n"
+                        "export function picks() {\n  return pick(1);\n}\n";
+    std::string heard_ = "package gate;\n\nimport org.other.Source;\n\n"
+                         "class Heard implements Source {\n  @Override public void told() {}\n"
+                         "  public void spare() {}\n}\n";
+};
+
+std::string with(std::string text, std::string_view name, std::string_view now) {
+    for (auto at = text.find(name); at != std::string::npos;
+         at = text.find(name, at + now.size())) {
+        text.replace(at, name.size(), now);
+    }
+    return text;
+}
+
+TEST_F(LspFamilyRename, AnOverrideAndItsBaseAreRenamedFromEither) {
+    for (const auto& [path, text] : {std::pair{"gate/port.ts", port_}, {"gate/fake.ts", fake_}}) {
+        const auto reply = rename(path, text, "typescript", "step");
+        ASSERT_EQ(reply.error(), 0) << reply.message();
+        EXPECT_EQ(edited(reply, uri("gate/port.ts"), port_), with(port_, "step", "Fresh"));
+        EXPECT_EQ(edited(reply, uri("gate/fake.ts"), fake_), with(fake_, "step", "Fresh"));
+    }
+}
+
+TEST_F(LspFamilyRename, WhatHandsTheNameOnIsWritten) {
+    const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/index.ts"), index_), "export { Fresh } from './fake';\n");
+}
+
+TEST_F(LspFamilyRename, ACallOfAnyOverloadIsProven) {
+    const auto reply = rename("gate/pick.ts", pick_, "typescript", "pick(");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    EXPECT_EQ(edited(reply, uri("gate/pick.ts"), pick_), with(pick_, "pick(", "Fresh("));
+}
+
+// A base that only may declare the method stops the MCP tool, which can be told to go on.
+TEST_F(LspFamilyRename, ABaseThatIsNotIndexedStopsWhatSaysItOverrides) {
+    const auto said = rename("gate/Heard.java", heard_, "java", "told");
+    EXPECT_NE(said.error(), 0);
+    EXPECT_NE(std::string(said.message())
+                  .find("Heard.told (gate/Heard.java:6) overrides a method of `Source` that is not "
+                        "indexed; nothing was changed"),
+              std::string::npos)
+        << said.message();
+    EXPECT_EQ(rename("gate/Heard.java", heard_, "java", "spare").error(), 0);
 }
 
 } // namespace

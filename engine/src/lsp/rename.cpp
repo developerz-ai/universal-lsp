@@ -5,9 +5,12 @@
 // covers) makes the rename refuse with the sites listed: an
 // editor rename has no `allow_heuristic`, and a wrong rename is silent
 // damage (the MCP `rename` tool shares the same reference sites). A type takes its
-// constructors and the like along, and a symbol its other definitions in the same scope
-// (indexer::NameUses::along).
+// constructors and the like along, a symbol its other definitions in the same scope
+// (indexer::NameUses::along), and a method what it overrides and what overrides it
+// (indexer::NameFamily).
+#include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_family.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/render/uses.hpp"
 #include "lsp/features.hpp"
@@ -17,6 +20,8 @@
 #include <algorithm>
 #include <cctype>
 #include <map>
+#include <set>
+#include <tuple>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -133,17 +138,87 @@ std::vector<std::string> new_texts(Service& service, const Symbol& symbol,
 
 constexpr std::size_t uses_named = 10;
 
+/// The methods that are renamed with `symbol`, itself first; it alone where the index has none.
+indexer::NameFamily family_of(Service& service, const Symbol& symbol, const std::stop_token& stop) {
+    if (!symbol.snap || symbol.row == kNoRow) {
+        return {};
+    }
+    auto family = indexer::name_family(*symbol.snap, symbol.snap->row_node(symbol.row),
+                                       name_scan(service, symbol, 0, stop));
+    // A base that only may declare the method does not stop an editor: it would rename no
+    // method of a class with a framework's base. The MCP tool, which can be told to go on, says so.
+    const auto outside =
+        std::ranges::find(family.outside, true, &indexer::NameFamily::Outside::said);
+    if (outside != family.outside.end()) {
+        const auto v = indexer::view(*symbol.snap, outside->node);
+        refuse("rename of `" + symbol.name + "` refused: " + v.name + " (" + v.path + ":" +
+                   std::to_string(v.line) + ") overrides a method of " +
+                   (outside->base.empty() ? "a base" : "`" + outside->base + "`") +
+                   " that is not indexed; nothing was changed",
+               "keep the name, or use the MCP rename tool with allow_heuristic if no library "
+               "declares it");
+    }
+    return family;
+}
+
+/// Where the family is used: a place that one of them proves is proven.
+std::vector<Site> family_references(Service& service, Places& places, const Symbol& symbol,
+                                    const std::optional<Local>& own,
+                                    const indexer::NameFamily& family,
+                                    const std::stop_token& stop) {
+    std::vector<Site> sites = references(service, places, symbol, true, stop);
+    settle_sites(service, symbol, own, sites, stop);
+    for (std::size_t i = 1; i < family.nodes.size(); ++i) {
+        const Symbol other =
+            symbol_for_row(service, symbol.folder, symbol.snap,
+                           symbol.snap->graph().ref(family.nodes[i]).row, true, stop);
+        auto theirs = references(service, places, other, true, stop);
+        settle_sites(service, other, std::nullopt, theirs, stop);
+        sites.insert(sites.end(), theirs.begin(), theirs.end());
+    }
+    std::ranges::stable_sort(sites, {}, [](const Site& s) {
+        return std::tuple(std::string_view(s.text.uri), s.span.begin, !s.declaration, !s.certain);
+    });
+    const auto repeats = std::ranges::unique(sites, {}, [](const Site& s) {
+        return std::tuple(std::string_view(s.text.uri), s.span.begin);
+    });
+    sites.erase(repeats.begin(), repeats.end());
+    if (family.together.size() < 2 || std::ranges::all_of(sites, &Site::certain)) {
+        return sites;
+    }
+    // One reference that can mean several of them, whichever: the index tells, of the text it has.
+    std::set<std::pair<std::uint32_t, std::uint32_t>> sure;
+    for (const auto& site :
+         indexer::family_sites(*symbol.snap, family, name_scan(service, symbol, 0, stop))) {
+        if (site.certain) {
+            sure.emplace(site.file, site.begin);
+        }
+    }
+    const auto [at, index] = indexed_places(service, symbol, sites);
+    std::map<std::uint32_t, bool> unchanged;
+    for (std::size_t k = 0; k < at.size(); ++k) {
+        Site& site = sites[index[k]];
+        const auto [known, fresh] = unchanged.try_emplace(at[k].file, false);
+        if (fresh) {
+            known->second = core::hash128(site.text.locator->text()) ==
+                            symbol.snap->files()[at[k].file]->content;
+        }
+        site.certain = site.certain || (known->second && sure.contains({at[k].file, at[k].begin}));
+    }
+    return sites;
+}
+
 /// What the text says of the name beside the index (index/name_uses.hpp). The scopes have
 /// placed the uses of `own`.
 indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::optional<Local>& own,
-                            const std::stop_token& stop) {
+                            const indexer::NameFamily& family, const std::stop_token& stop) {
     if (!symbol.snap || symbol.row == kNoRow) {
         return {};
     }
     const std::size_t placed = own ? own->uses().size() : 0;
     auto scan = name_scan(service, symbol, uses_named + placed, stop);
     scan.again = true;
-    auto uses = indexer::unexplained_uses(*symbol.snap, symbol.snap->row_node(symbol.row), scan);
+    auto uses = indexer::family_uses(*symbol.snap, family, scan);
     std::erase_if(uses.unexplained, [&](const indexer::NameUse& use) {
         const auto uri = service.uri_for(*symbol.folder, symbol.snap->files()[use.file]->path);
         return own_use(own, uri, use.begin) != nullptr;
@@ -151,13 +226,16 @@ indexer::NameUses text_uses(Service& service, const Symbol& symbol, const std::o
     return uses;
 }
 
-/// A type's constructors and the like, and a symbol's other definitions in its scope, which
-/// are renamed with it.
+/// A type's constructors and the like, a symbol's other definitions in its scope, and the import
+/// statements that take it, which are renamed with it.
 void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& uses,
                std::vector<Site>& sites) {
-    for (const auto& use : uses.along) {
-        if (const auto text = places.file(*symbol.folder, symbol.snap->files()[use.file]->path)) {
-            sites.push_back({*text, {use.begin, use.end}, true, false, true});
+    for (const auto* proven : {&uses.along, &uses.taken}) {
+        for (const auto& use : *proven) {
+            if (const auto text =
+                    places.file(*symbol.folder, symbol.snap->files()[use.file]->path)) {
+                sites.push_back({*text, {use.begin, use.end}, true, false, true});
+            }
         }
     }
     unique_sites(sites);
@@ -334,9 +412,10 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
                               rename_local(service, places, t.symbol, new_name, context.stop()));
     }
     const auto own = own_local(service, t.symbol, context.stop());
-    std::vector<Site> sites = references(service, places, t.symbol, true, context.stop());
-    settle_sites(service, t.symbol, own, sites, context.stop());
-    const auto uses = text_uses(service, t.symbol, own, context.stop());
+    const auto family = family_of(service, t.symbol, context.stop());
+    std::vector<Site> sites =
+        family_references(service, places, t.symbol, own, family, context.stop());
+    const auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);
     std::vector<const Site*> unproven;
     for (const Site& site : sites) {

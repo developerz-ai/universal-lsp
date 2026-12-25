@@ -171,7 +171,11 @@ refuse with the sites listed and nothing changed. The MCP `rename` tool shares b
 `keep`; the LSP has no such switch. What is renamed with a type, from the type or from one
 of its constructors, is the same in both, and so is what makes several definitions one
 symbol: those in one scope are renamed together, one that another file may add refuses
-([mcp.md](mcp.md#writes-that-cannot-be-proven)).
+([mcp.md](mcp.md#writes-that-cannot-be-proven)). A method is renamed with what it overrides and
+what overrides it. Here the two differ in one thing: a base that is not indexed stops an editor's
+rename only where the method says that it overrides one (`override`, `@Override`, a Rust `impl` of a
+trait). A base that only may declare it stops the MCP tool alone, which can be told to go on: in an
+editor no method of a class with a framework's base could be renamed.
 
 ### Extensions
 

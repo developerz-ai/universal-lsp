@@ -102,6 +102,7 @@ struct AffectedTests {
 
 /// The test files that `[affected] outside` names, ascending; nullopt without that key. Throws
 /// `ConfigError` for an entry that covers none: a typo there would drop a test from every list.
+/// While the index is not whole that is no typo yet: nullopt, so nothing bounds the list.
 std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& snap,
                                                         const workspace::Config& config);
 

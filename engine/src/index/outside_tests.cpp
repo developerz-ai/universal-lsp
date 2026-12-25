@@ -27,6 +27,9 @@ std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& sna
         }
     }
     if (const auto none = std::ranges::find(matched, false); none != matched.end()) {
+        if (!snap.status().whole()) {
+            return std::nullopt; // its test may be a file that is not read yet
+        }
         const auto& entry = (*config.outside())[static_cast<std::size_t>(none - matched.begin())];
         throw core::ConfigError(
             "workspace::Config",

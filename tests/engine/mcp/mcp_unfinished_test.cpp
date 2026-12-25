@@ -153,6 +153,19 @@ TEST_F(EngineMcpUnfinished, NoRenameIsWrittenWhileAFileMayUseTheName) {
     EXPECT_EQ(line(call("rename", args).text, "status"), "status: applied");
 }
 
+// `[affected] outside` names a test file that is not read yet: that is no typo in the settings.
+TEST_F(EngineMcpUnfinished, ATestThatTheSettingsNameMayStillBePending) {
+    ulsp::test::spit(repo() / "ulsp.toml", "[affected]\noutside = [\"late/test_late.py\"]\n");
+    ulsp::test::spit(repo() / "late/test_late.py", "def test_late():\n    assert True\n");
+    start_cold();
+    const std::string args = R"({"handles":["src/config.ts:defaults"],"list":"tests"})";
+    const auto r = call("impact", args);
+    EXPECT_EQ(line(r.text, "status"), "status: partial") << r.text;
+    EXPECT_EQ(r.text.find("matches no test file"), std::string::npos) << r.text;
+    finish();
+    EXPECT_EQ(line(call("impact", args).text, "status"), "status: ok");
+}
+
 // A handle that names its file (`path:name`) names what has to be indexed: its directories
 // are no words, which half of the repository would match.
 TEST_F(EngineMcpUnfinished, TheFileASymbolIsNamedInIsIndexedFirst) {

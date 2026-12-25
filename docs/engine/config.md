@@ -91,7 +91,8 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `layers.<name>.may_use` | array of strings | `[]`     | names of declared layers; empty: it depends on nothing     |
 
 `affected.outside` names the tests that start the program, by a request or as a process:
-[which tests start the program](cli.md#which-tests-start-the-program).
+[which tests start the program](cli.md#which-tests-start-the-program). An entry that covers no test
+file is an error once every file is indexed; until then it bounds no list.
 
 The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 they decide when a change nobody asked about is indexed in the background. A request

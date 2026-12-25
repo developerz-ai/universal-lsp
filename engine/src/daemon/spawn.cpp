@@ -1,6 +1,6 @@
-// The shim starting the shared daemon (ADR 0013), pinned by path in
-// scripts/lint/no-subprocess-allowlist.ts: the one process a serving ulsp starts.
-// It runs this same binary (`<self> daemon run`), never another tool.
+// The shim starting the shared daemon (ADR 0013) and, once a day, the update it is due
+// (ADR 0033): pinned by path in scripts/lint/no-subprocess-allowlist.ts, the one place a
+// serving ulsp starts a process. It runs this same binary, never another tool.
 #include "daemon/spawn.hpp"
 
 #include "engine/core/error.hpp"
@@ -44,7 +44,7 @@ namespace fs = std::filesystem;
 namespace {
 
 [[noreturn]] void spawn_failure(std::string_view operation, DWORD code) {
-    throw core::IoError("daemon::spawn_daemon",
+    throw core::IoError("daemon::spawn_detached",
                         std::string(operation) + ": " +
                             std::system_category().message(static_cast<int>(code)),
                         "run with --no-daemon, or report the Windows version");
@@ -102,7 +102,7 @@ fs::path self_executable() {
 #endif
 }
 
-void spawn_daemon(const fs::path& executable) {
+void spawn_detached(const fs::path& executable, const Errand& errand) {
 #if defined(_WIN32)
     // The child validates all three stdio streams before entering daemon
     // mode. Give it NUL without inheriting the shim's client pipe handles.
@@ -136,7 +136,13 @@ void spawn_daemon(const fs::path& executable) {
     startup.StartupInfo.hStdError = null;
     startup.lpAttributeList = attributes;
 
-    std::wstring command = L"\"" + executable.native() + L"\" daemon run";
+    std::wstring command = L"\"" + executable.native() + L"\"";
+    for (const char* word : errand) {
+        if (word != nullptr) {
+            command += L' ';
+            command.append(word, word + std::char_traits<char>::length(word)); // ASCII
+        }
+    }
     // The detached server outlives the shim and must not hold its disposable
     // workspace as the process working directory.
     std::array<wchar_t, MAX_PATH> system_dir{};
@@ -161,15 +167,15 @@ void spawn_daemon(const fs::path& executable) {
     const std::string exe = executable.string();
     const pid_t child = ::fork();
     if (child < 0) {
-        throw core::IoError("daemon::spawn_daemon",
+        throw core::IoError("daemon::spawn_detached",
                             "fork failed: " + std::system_category().message(errno),
                             "raise the process limit, or run with --no-daemon");
     }
     if (child == 0) {
-        ::setsid(); // no controlling terminal: the shim's session ending must not end the daemon
-        const pid_t daemon = ::fork();
-        if (daemon != 0) {
-            ::_exit(daemon < 0 ? 1 : 0); // the daemon is re-parented; nobody waits on it
+        ::setsid(); // no controlling terminal: the shim's session ending must not end it
+        const pid_t detached = ::fork();
+        if (detached != 0) {
+            ::_exit(detached < 0 ? 1 : 0); // it is re-parented; nobody waits on it
         }
         const int null = ::open("/dev/null", O_RDWR);
         if (null >= 0) {
@@ -180,15 +186,14 @@ void spawn_daemon(const fs::path& executable) {
 #if defined(__linux__)
         ::syscall(SYS_close_range, 3U, ~0U, 0U); // nothing of the shim's leaks in
 #endif
-        ::execl(exe.c_str(), exe.c_str(), "daemon", "run", static_cast<char*>(nullptr));
+        ::execl(exe.c_str(), exe.c_str(), errand[0], errand[1], static_cast<char*>(nullptr));
         ::_exit(127);
     }
     int status = 0;
     while (::waitpid(child, &status, 0) < 0 && errno == EINTR) {
     }
     if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-        throw core::IoError("daemon::spawn_daemon",
-                            "could not detach the daemon from '" + exe + "'",
+        throw core::IoError("daemon::spawn_detached", "could not detach another '" + exe + "'",
                             "run with --no-daemon, and report the platform");
     }
 #endif

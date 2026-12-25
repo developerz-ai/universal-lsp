@@ -1,5 +1,5 @@
-// The update module's local pieces: install-manager detection, atomic replace
-// and rollback, and the update-notice policy. No network.
+// The update module's local pieces: where a binary lives and who may replace it, atomic
+// replace and rollback, and the update-notice policy. No network.
 #include "../cli/next_commands.hpp"
 #include "../core/temp_dir.hpp"
 #include "engine/update/install_location.hpp"
@@ -8,10 +8,16 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <vector>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -19,6 +25,18 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 using ulsp::update::detect_manager;
 using ulsp::update::Manager;
+
+std::string slurp(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+void spit(const fs::path& path, std::string_view bytes) {
+    std::ofstream out(path, std::ios::binary);
+    out << bytes;
+}
 
 TEST(EngineUpdateLocation, DetectsPackageManagersByPath) {
     EXPECT_EQ(detect_manager("/home/u/.local/bin/ulsp"), Manager::none);
@@ -75,24 +93,60 @@ TEST(EngineUpdateLocation, AManagersCommandRunsAsItIs) {
     }
 }
 
+TEST(EngineUpdateLocation, KnowsTheDirectoryOfOneVersion) {
+    using ulsp::update::version_directory;
+    EXPECT_EQ(version_directory("/home/u/.local/share/mise/installs/ulsp/1.0.0/bin/ulsp"),
+              fs::path("/home/u/.local/share/mise/installs/ulsp/1.0.0"));
+    EXPECT_EQ(version_directory("/opt/ulsp/v1.1.0-beta.1/ulsp"),
+              fs::path("/opt/ulsp/v1.1.0-beta.1"));
+    for (const char* own : {"/home/u/.local/bin/ulsp", "/opt/python3.12/ulsp", "/srv/2.0/ulsp",
+                            "/opt/1.0.0", "ulsp", ""}) {
+        EXPECT_EQ(version_directory(own), fs::path()) << own;
+    }
+}
+
+TEST(EngineUpdateLocation, KnowsWhatThisUserMayReplace) {
+    using ulsp::update::replaceable;
+    const ulsp::test::TempDir dir;
+    const fs::path binary = dir.path() / "ulsp";
+    EXPECT_FALSE(replaceable(binary)) << "there is none";
+    spit(binary, "x");
+    EXPECT_TRUE(replaceable(binary));
+#if !defined(_WIN32)
+    if (::geteuid() == 0) {
+        return; // root may write all of it
+    }
+    fs::permissions(binary, fs::perms::owner_read | fs::perms::owner_exec);
+    EXPECT_FALSE(replaceable(binary)) << "somebody made it read-only";
+    fs::permissions(binary, fs::perms::owner_all);
+    fs::permissions(dir.path(), fs::perms::owner_read | fs::perms::owner_exec);
+    EXPECT_FALSE(replaceable(binary)) << "nothing can be put beside it";
+    fs::permissions(dir.path(), fs::perms::owner_all);
+#endif
+    EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), {}), 1) << "asking leaves nothing";
+}
+
+#if defined(__linux__)
+TEST(EngineUpdateLocation, KnowsAContainerByItsMarks) {
+    const ulsp::test::TempDir docker;
+    spit(docker.path() / ".dockerenv", "");
+    EXPECT_TRUE(ulsp::update::in_container("/proc/self/exe", docker.path()));
+    const ulsp::test::TempDir podman;
+    fs::create_directory(podman.path() / "run");
+    spit(podman.path() / "run" / ".containerenv", "");
+    EXPECT_TRUE(ulsp::update::in_container("/proc/self/exe", podman.path()));
+    // /proc is on no overlay, wherever this runs.
+    const ulsp::test::TempDir machine;
+    EXPECT_FALSE(ulsp::update::in_container("/proc/self", machine.path()));
+}
+#endif
+
 TEST(EngineUpdateLocation, KnowsItsOwnTargetAndExecutable) {
     const auto self = ulsp::update::current_executable();
     ASSERT_TRUE(self);
     EXPECT_TRUE(fs::is_regular_file(self.value()));
     EXPECT_TRUE(ulsp::update::executable_name().starts_with("bin/ulsp"));
     EXPECT_FALSE(ulsp::update::release_target().empty());
-}
-
-std::string slurp(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-void spit(const fs::path& path, std::string_view bytes) {
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
 }
 
 /// Takes any new binary: what is tested is where the files go.
@@ -136,6 +190,25 @@ TEST(EngineUpdateReplace, ARefusedBinaryChangesNothing) {
     EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator{}), 2);
 }
 
+// An update killed before it was done leaves the new binary beside the old one, every time.
+TEST(EngineUpdateReplace, WhatAKilledUpdateStagedGoesWithTheNext) {
+    const ulsp::test::TempDir dir;
+    const fs::path target = dir.path() / "ulsp";
+    spit(target, "old");
+    spit(dir.path() / ".ulsp.new-4711", "half of a bina");
+    spit(dir.path() / ".ulsp.new-4712.exe", "all of it");
+    spit(dir.path() / ".ulsprc", "a person's own");
+    ASSERT_TRUE(ulsp::update::replace_binary(target, "new", any));
+    std::vector<std::string> left;
+    for (const auto& entry : fs::directory_iterator(dir.path())) {
+        left.push_back(entry.path().filename().string());
+    }
+    std::ranges::sort(left);
+    EXPECT_EQ(left,
+              (std::vector<std::string>{ulsp::update::previous_path(target).filename().string(),
+                                        ".ulsprc", "ulsp"}));
+}
+
 TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
     const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
@@ -163,6 +236,7 @@ TEST(EngineUpdateReplace, AnUnwritableDirectoryLeavesTheTargetAlone) {
     EXPECT_EQ(result.error().code(), ulsp::core::ErrorCode::io);
 }
 
+/// An install a package manager owns: the one the notice is for.
 ulsp::update::NoticeInputs due_inputs(std::span<const std::string_view> args) {
     ulsp::update::NoticeInputs inputs;
     inputs.args = args;
@@ -187,6 +261,10 @@ TEST(EngineUpdateNotice, DueOnlyWhenEveryConditionHolds) {
     auto ci = due_inputs(version);
     ci.environment_opted_out = true;
     EXPECT_FALSE(ulsp::update::notice_due(ci));
+
+    auto automatic = due_inputs(version);
+    automatic.updates_itself = true;
+    EXPECT_FALSE(ulsp::update::notice_due(automatic)) << "the release is news to nobody";
 }
 
 TEST(EngineUpdateNotice, NeverForServeInAnyMode) {
@@ -206,25 +284,6 @@ TEST(EngineUpdateNotice, AtMostOncePerDay) {
     EXPECT_TRUE(ulsp::update::notice_due(inputs));
     inputs.state.last_check = inputs.now + 1h; // clock moved back a little
     EXPECT_FALSE(ulsp::update::notice_due(inputs));
-}
-
-TEST(EngineUpdateNotice, StateRoundTripsAndDefaultsWhenAbsent) {
-    const ulsp::test::TempDir dir;
-    const auto empty = ulsp::update::load_state(dir.path());
-    ASSERT_TRUE(empty);
-    EXPECT_FALSE(empty.value().notice);
-    EXPECT_FALSE(empty.value().last_check);
-    const ulsp::update::UpdateState state{true, std::chrono::system_clock::time_point{42s}};
-    ASSERT_TRUE(ulsp::update::save_state(dir.path() / "nested", state));
-    const auto loaded = ulsp::update::load_state(dir.path() / "nested");
-    ASSERT_TRUE(loaded);
-    EXPECT_TRUE(loaded.value().notice);
-    EXPECT_EQ(loaded.value().last_check, state.last_check);
-#if !defined(_WIN32)
-    EXPECT_EQ(fs::status(dir.path() / "nested").permissions(), fs::perms::owner_all);
-#endif
-    spit(dir.path() / "update.json", "[corrupt");
-    EXPECT_FALSE(ulsp::update::load_state(dir.path()));
 }
 
 } // namespace

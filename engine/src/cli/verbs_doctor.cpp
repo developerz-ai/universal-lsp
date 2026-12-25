@@ -81,6 +81,20 @@ Row daemon_row(const Session& s) {
     return row;
 }
 
+/// Whether this ulsp keeps itself up to date.
+void update_row(const Session& s, std::vector<Row>& rows) {
+    if (!s.env().outside.updates) {
+        return;
+    }
+    try {
+        const UpdateStanding standing = s.env().outside.updates();
+        rows.push_back(
+            {"updates", standing.wrong ? Status::warn : Status::ok, standing.line, standing.fix});
+    } catch (const core::Error& e) {
+        rows.push_back({"updates", Status::warn, e.problem(), e.fix()});
+    }
+}
+
 /// A row for each client that is set up, and one for the others.
 void client_rows(const Session& s, std::vector<Row>& rows) {
     if (!s.env().outside.clients) {
@@ -358,6 +372,7 @@ void crash_row(const Session& s, std::vector<Row>& rows) {
 Answer verb_doctor(Session& s) {
     std::vector<Row> rows;
     rows.push_back({"engine", Status::ok, "ulsp " + std::string(version_string()), {}});
+    update_row(s, rows);
     rows.push_back(daemon_row(s));
     client_rows(s, rows);
     rows.push_back(cache_row(s));

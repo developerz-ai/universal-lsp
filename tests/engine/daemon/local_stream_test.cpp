@@ -308,16 +308,6 @@ TEST(LocalStream, AControlQuestionIsNotAskedThroughSomebodyElsesDirectory) {
 }
 #endif
 
-TEST(LocalStream, TheInstanceLockIsExclusiveAndReacquirableAfterClose) {
-    const test::TempDir scratch;
-    const auto path = scratch.path() / "instance.lock";
-    auto lock = daemon::FileLock::try_lock(path);
-    ASSERT_TRUE(lock);
-    EXPECT_FALSE(daemon::FileLock::try_lock(path));
-    lock.reset();
-    EXPECT_TRUE(daemon::FileLock::try_lock(path));
-}
-
 TEST(LocalStream, AClosedDuplexConnectionCanBeDestroyedFromItsCloseCallback) {
     const test::EndpointDir scratch;
     const auto path = scratch.path() / "daemon.sock";

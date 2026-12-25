@@ -68,6 +68,16 @@ core::Result<std::string> download(const Release& release, const std::string& na
     return get_ok(url.value(), asset_options(http));
 }
 
+/// What `GET <url>` lists.
+core::Result<std::vector<Release>> fetch_releases(const std::string& url,
+                                                  core::Result<HttpResponse> response) {
+    core::Result<std::string> body = body_if_ok(url, std::move(response));
+    if (!body) {
+        return core::fail(body.error());
+    }
+    return parse_releases(body.value());
+}
+
 core::Result<Release> fetch_release(const UpdateRequest& request) {
     const std::string url = request.pinned
                                 ? request.api + "/releases/tags/v" + request.pinned->to_string()
@@ -76,11 +86,7 @@ core::Result<Release> fetch_release(const UpdateRequest& request) {
     if (response && response.value().status == 404 && request.pinned) {
         return select_release({}, request.channel, request.pinned); // "no release tagged vX"
     }
-    core::Result<std::string> body = body_if_ok(url, std::move(response));
-    if (!body) {
-        return core::fail(body.error());
-    }
-    core::Result<std::vector<Release>> releases = parse_releases(body.value());
+    core::Result<std::vector<Release>> releases = fetch_releases(url, std::move(response));
     if (!releases) {
         return core::fail(releases.error());
     }
@@ -144,13 +150,33 @@ core::Result<std::string> verified_binary(const UpdateRequest& request, const Re
 
 } // namespace
 
-core::Result<Release> latest_release(const std::string& api, Channel channel,
-                                     const HttpOptions& http) {
-    UpdateRequest request;
-    request.api = api;
-    request.channel = channel;
-    request.http = http;
-    return fetch_release(request);
+core::Result<std::vector<Release>> recent_releases(const std::string& api,
+                                                   const HttpOptions& http) {
+    const std::string url = api + "/releases?per_page=20";
+    return fetch_releases(url, http_get(url, api_options(http)));
+}
+
+core::Result<std::monostate> install_release(const UpdateRequest& request, const Release& release,
+                                             std::ostream& log) {
+    log << "ulsp " << request.current.to_string() << " -> " << release.tag << '\n';
+    core::Result<std::string> binary = verified_binary(request, release, log);
+    if (!binary) {
+        return core::fail(binary.error());
+    }
+    if (request.dry_run) {
+        return std::monostate{};
+    }
+    const Accept ready = [&](const std::filesystem::path& staged) {
+        core::Result<std::monostate> starts =
+            starts_as(staged, release.version, request.start_limit);
+        if (starts && request.still_wanted && !request.still_wanted()) {
+            return core::Result<std::monostate>(core::fail(
+                core::Cancelled("update::install_release", release.tag + " is not wanted any more",
+                                "nothing was replaced")));
+        }
+        return starts;
+    };
+    return replace_binary(request.target, binary.value(), ready);
 }
 
 core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostream& log) {
@@ -170,22 +196,10 @@ core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostre
         outcome.kind = UpdateOutcome::Kind::available;
         return outcome;
     }
-    log << "ulsp " << request.current.to_string() << " -> " << release.value().tag << '\n';
-    core::Result<std::string> binary = verified_binary(request, release.value(), log);
-    if (!binary) {
-        return core::fail(binary.error());
+    if (auto installed = install_release(request, release.value(), log); !installed) {
+        return core::fail(installed.error());
     }
-    if (request.dry_run) {
-        outcome.kind = UpdateOutcome::Kind::verified;
-        return outcome;
-    }
-    const Accept starts = [&](const std::filesystem::path& staged) {
-        return starts_as(staged, release.value().version, request.start_limit);
-    };
-    if (auto replaced = replace_binary(request.target, binary.value(), starts); !replaced) {
-        return core::fail(replaced.error());
-    }
-    outcome.kind = UpdateOutcome::Kind::updated;
+    outcome.kind = request.dry_run ? UpdateOutcome::Kind::verified : UpdateOutcome::Kind::updated;
     return outcome;
 }
 

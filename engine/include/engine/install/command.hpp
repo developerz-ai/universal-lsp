@@ -14,7 +14,7 @@
 
 namespace ulsp::install {
 
-/// How a client should start this binary: `npx -y @developerz.ai/ulsp …` when
+/// How a client should start this binary: `npx -y @developerz.ai/ulsp@latest …` when
 /// npm manages it (its path changes on every npm update), else its absolute path.
 LaunchCommand launch_command(const std::filesystem::path& executable);
 

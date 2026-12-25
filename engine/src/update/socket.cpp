@@ -30,6 +30,7 @@ namespace {
 #if defined(_WIN32)
 using Native = SOCKET;
 constexpr std::intptr_t invalid = -1;
+constexpr int timed_out = WSAETIMEDOUT;
 
 Native native(std::intptr_t handle) {
     return static_cast<Native>(handle);
@@ -80,6 +81,7 @@ void start_winsock() {
 #else
 using Native = int;
 constexpr std::intptr_t invalid = -1;
+constexpr int timed_out = ETIMEDOUT;
 
 Native native(std::intptr_t handle) {
     return static_cast<Native>(handle);
@@ -137,23 +139,29 @@ struct AddrInfoFree {
     void operator()(addrinfo* list) const noexcept { ::freeaddrinfo(list); }
 };
 
-/// One non-blocking connect bounded by `timeout_ms`; the socket ends blocking.
-bool connect_one(Native s, const addrinfo& ai, int timeout_ms) {
+/// One non-blocking connect bounded by `timeout_ms`; the socket ends blocking. 0, or the error
+/// that stopped it: for one that came later the last error of the thread is still "in progress".
+int connect_one(Native s, const addrinfo& ai, int timeout_ms) {
     if (!set_nonblocking(s, true)) {
-        return false;
+        return last_error();
     }
     if (::connect(s, ai.ai_addr, address_length(ai)) != 0) {
-        if (!in_progress(last_error()) || poll_one(s, POLLOUT, timeout_ms) <= 0) {
-            return false;
+        if (const int error = last_error(); !in_progress(error)) {
+            return error;
+        }
+        if (const int ready = poll_one(s, POLLOUT, timeout_ms); ready <= 0) {
+            return ready == 0 ? timed_out : last_error();
         }
         int error = 0;
         socklen_t length = sizeof(error);
-        if (::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) != 0 ||
-            error != 0) {
-            return false;
+        if (::getsockopt(s, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&error), &length) != 0) {
+            return last_error();
+        }
+        if (error != 0) {
+            return error;
         }
     }
-    return set_nonblocking(s, false);
+    return set_nonblocking(s, false) ? 0 : last_error();
 }
 
 } // namespace
@@ -187,10 +195,11 @@ core::Result<TcpSocket> TcpSocket::connect(const std::string& host, std::uint16_
         const int on = 1;
         ::setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof(on));
 #endif
-        if (connect_one(s, *ai, millis(timeout))) {
+        const int error = connect_one(s, *ai, millis(timeout));
+        if (error == 0) {
             return socket;
         }
-        last = describe(last_error());
+        last = describe(error);
     }
     return core::fail(connect_error(host, port, last));
 }

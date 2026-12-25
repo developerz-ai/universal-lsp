@@ -44,7 +44,7 @@ ulsp install --client claude --hooks     # --dry-run shows the diff; restart the
 | Guessed edges        | marked, and `relations`, `impact` and `path` follow them only with `allow_heuristic` (`--allow-heuristic`)                   |
 | A zero               | says which uses of the name no edge explains ([mcp.md](mcp.md#what-a-zero-says))                                             |
 | A name of several    | `symbol`, `relations`, `path` refuse and list the `#handle`s (CLI: exit 2)                                                   |
-| Telemetry            | none. The server never touches the network ([SECURITY.md](../../SECURITY.md#the-network))                                    |
+| Telemetry            | none, and the server never connects. What asks for a new release: [SECURITY.md](../../SECURITY.md#the-network)               |
 | In the repository    | `.ulsp/index.json`, ignoring itself. The index is in `~/.cache/ulsp`. A leftover `.codegraph/` is never indexed              |
 | `vendor/`            | indexed when git tracks 1 to 200 files in it; CodeGraph skips it by default ([what is left out](config.md#what-is-left-out)) |
 | Large files          | symbols up to 1 MiB, a file entry up to 4 MiB; CodeGraph's limit is 4 MB                                                     |
@@ -87,7 +87,7 @@ all of its tools. An argument it does not know is refused: `maxFiles` is now `ma
 | `serve --mcp`          | `serve --mcp`                                                 |
 | `daemon`               | `daemon status`, `daemon stop`                                |
 | `install`, `uninstall` | `install --client <name>`, `uninstall --client <name>`        |
-| `upgrade`, `version`   | `update`, `--version`                                         |
+| `upgrade`, `version`   | by itself, or `update`; `--version`                           |
 | `unlock`               | no verb; `doctor` names what is wrong and the fix             |
 | `telemetry`            | none                                                          |
 | `-p, --path <dir>`     | `--root <dir>`                                                |

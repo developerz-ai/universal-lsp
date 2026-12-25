@@ -6,7 +6,7 @@
  * SCANNED: C/C++ sources under engine/, analysis/, daemon/, cli/.
  * Comments are stripped first — prose saying "never fork()" is not a spawn.
  *
- * Fix: do the work in-process. The two calls that start ulsp itself are pinned by exact
+ * Fix: do the work in-process. The two files that start ulsp itself are pinned by exact
  * path in no-subprocess-allowlist.ts.
  */
 import { Glob } from 'bun';
@@ -54,7 +54,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
           line: index + 1,
           message:
             `\`${match[1]}\` starts a process (${family}); the engine never does (ADR 0003). ` +
-            'Do the work in-process. Only what starts ulsp itself (ADR 0013, 0016) may be ' +
+            'Do the work in-process. Only what starts ulsp itself (ADR 0013, 0016, 0033) may be ' +
             'path-pinned in scripts/lint/no-subprocess-allowlist.ts. Guard: scripts/lint/no-subprocess.ts',
         });
       }

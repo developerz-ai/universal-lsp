@@ -1,7 +1,7 @@
 // The transport seam on Windows (socket.hpp): a message-mode named pipe whose
-// DACL grants the current user alone, LockFileEx locks. Compiled only on
-// _WIN32 (engine/CMakeLists.txt); the guard leaves an empty unit for CI's
-// clang-tidy, which lists every tracked source on Linux.
+// DACL grants the current user alone. Compiled only on _WIN32
+// (engine/CMakeLists.txt); the guard leaves an empty unit for CI's clang-tidy,
+// which lists every tracked source on Linux.
 //
 // Every handle here is opened for overlapped I/O — a synchronous pipe handle
 // serializes a read and a write on it, and the shim reads and writes at once.
@@ -223,54 +223,6 @@ bool server_is_ours(NativeHandle pipe, std::string_view expected_sid) {
 
 OwnedHandle::~OwnedHandle() {
     close_native(handle_);
-}
-
-namespace {
-
-OwnedHandle open_lock_file(const fs::path& file) {
-    const auto dacl = owner_dacl(process_user_sid(::GetCurrentProcess()));
-    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), dacl.get(), FALSE};
-    const HANDLE handle = ::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                        &attributes, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
-        throw core::IoError("daemon::FileLock",
-                            "cannot open '" + file.string() + "': " + os_error(::GetLastError()),
-                            "check the runtime directory's permissions");
-    }
-    return OwnedHandle(handle);
-}
-
-bool lock_file(const OwnedHandle& file, DWORD flags) {
-    OVERLAPPED whole{};
-    return ::LockFileEx(file.get(), LOCKFILE_EXCLUSIVE_LOCK | flags, 0, MAXDWORD, MAXDWORD,
-                        &whole) != 0;
-}
-
-} // namespace
-
-std::optional<FileLock> FileLock::try_lock(const fs::path& file) {
-    OwnedHandle handle = open_lock_file(file);
-    if (!lock_file(handle, LOCKFILE_FAIL_IMMEDIATELY)) {
-        const DWORD code = ::GetLastError();
-        if (code == ERROR_LOCK_VIOLATION) {
-            return std::nullopt;
-        }
-        throw core::IoError("daemon::FileLock",
-                            "cannot lock '" + file.string() + "': " + os_error(code),
-                            "check the runtime directory");
-    }
-    return FileLock(std::move(handle));
-}
-
-FileLock FileLock::lock(const fs::path& file) {
-    OwnedHandle handle = open_lock_file(file);
-    if (!lock_file(handle, 0)) {
-        throw core::IoError("daemon::FileLock",
-                            "cannot lock '" + file.string() + "': " + os_error(::GetLastError()),
-                            "check the runtime directory");
-    }
-    return FileLock(std::move(handle));
 }
 
 struct Listener::Impl : std::enable_shared_from_this<Impl> {

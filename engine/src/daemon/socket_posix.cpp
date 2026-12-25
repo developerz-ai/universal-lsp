@@ -1,4 +1,4 @@
-// The transport seam on POSIX (socket.hpp): a Unix stream socket, flock(2).
+// The transport seam on POSIX (socket.hpp): a Unix stream socket.
 // Compiled only off _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
 // unit for a tool that lists every tracked source.
 #if !defined(_WIN32)
@@ -10,7 +10,6 @@
 #include <asio/steady_timer.hpp>
 #include <fcntl.h>
 #include <poll.h>
-#include <sys/file.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -35,16 +34,6 @@ std::string os_error() {
     return std::system_category().message(errno);
 }
 
-OwnedHandle open_lock_file(const fs::path& file) {
-    const int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    if (fd < 0) {
-        throw core::IoError("daemon::FileLock",
-                            "cannot open '" + file.string() + "': " + os_error(),
-                            "check the runtime directory's permissions");
-    }
-    return OwnedHandle(fd);
-}
-
 sockaddr_un address_of(const fs::path& path) {
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -64,26 +53,6 @@ OwnedHandle::~OwnedHandle() {
     if (handle_ >= 0) {
         ::close(handle_);
     }
-}
-
-std::optional<FileLock> FileLock::try_lock(const fs::path& file) {
-    OwnedHandle fd = open_lock_file(file);
-    if (::flock(fd.get(), LOCK_EX | LOCK_NB) != 0) {
-        return std::nullopt;
-    }
-    return FileLock(std::move(fd));
-}
-
-FileLock FileLock::lock(const fs::path& file) {
-    OwnedHandle fd = open_lock_file(file);
-    while (::flock(fd.get(), LOCK_EX) != 0) {
-        if (errno != EINTR) {
-            throw core::IoError("daemon::FileLock",
-                                "cannot lock '" + file.string() + "': " + os_error(),
-                                "check the runtime directory");
-        }
-    }
-    return FileLock(std::move(fd));
 }
 
 struct Listener::Impl : std::enable_shared_from_this<Impl> {

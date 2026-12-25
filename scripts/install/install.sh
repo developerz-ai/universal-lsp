@@ -190,6 +190,10 @@ case ":${PATH:-}:" in
     ;;
   *) echo "install.sh: $bindir is not on PATH; add it: export PATH=\"$bindir:\$PATH\"" ;;
 esac
+# Asked, not assumed: an older release does not, nor does one in a container or held at a version.
+if "$bindir/ulsp" daemon status 2>/dev/null | grep -q '^updates: automatic'; then
+  echo "install.sh: it keeps itself up to date; to stay on $installed instead: $ulsp update --auto off"
+fi
 echo "install.sh: next, tell your agent about it: $ulsp install --client claude ($ulsp install --help lists the others)"
 echo "install.sh: then, in a repository: $ulsp init"
 }

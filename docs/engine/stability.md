@@ -67,6 +67,8 @@ the [migration table](#from-0x-to-10) of that major name the replacement.
 
 ## Support
 
+- An install by script moves to the newest 1.x by itself, a day after its release
+  ([automatic updates](distribution.md#automatic-updates)), and never to 2.0.
 - The latest minor release gets fixes, security fixes included. There are no backports:
   the fix for 1.2 is 1.3 or a 1.2 patch, never a new 1.1.
 - 0.x is not supported once 1.0.0 is out.
@@ -166,7 +168,8 @@ tested. Raising a minimum is a minor release, named in its notes.
 ## Going back
 
 `ulsp update --rollback` puts back the binary the last update replaced, and again to undo that;
-`ulsp update --version X.Y.Z` installs exactly one. With a package manager: its own downgrade
+`ulsp update --version X.Y.Z` installs exactly one. An automatic update undoes neither
+([what you choose stands](distribution.md#automatic-updates)). With a package manager: its own downgrade
 (`npm i -g @developerz.ai/ulsp@X.Y.Z`). The older version finds the index it left, if it was used
 within the last day, else builds one. Then run its `ulsp install --client <name>` again.
 
@@ -200,12 +203,12 @@ install script and `ulsp update`, else `npm rm -g @developerz.ai/ulsp`, `scoop u
 `winget uninstall DeveloperzAI.ulsp`, `sudo apt remove ulsp`, `sudo dnf remove ulsp`. Then what
 it wrote:
 
-| Where                                                                       | What                                                                     |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| `$XDG_CACHE_HOME/ulsp`, else `~/.cache/ulsp`; Windows `%LOCALAPPDATA%\ulsp` | indexes, installed plugins, the daemon's log, crash files                |
-| `$XDG_STATE_HOME/ulsp`, else `~/.local/state/ulsp`; Windows as above        | what `ulsp uninstall` restores from (so uninstall first), notice setting |
-| `$XDG_RUNTIME_DIR/ulsp`, else `ulsp-<uid>` in the temporary directory       | the daemon's socket and locks; gone at logout                            |
-| `<repository>/.ulsp/`                                                       | the index marker, and your `config.toml` if you wrote one                |
+| Where                                                                       | What                                                                      |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `$XDG_CACHE_HOME/ulsp`, else `~/.cache/ulsp`; Windows `%LOCALAPPDATA%\ulsp` | indexes, installed plugins, the daemon's log, crash files                 |
+| `$XDG_STATE_HOME/ulsp`, else `~/.local/state/ulsp`; Windows as above        | what `ulsp uninstall` restores from (so uninstall first), update settings |
+| `$XDG_RUNTIME_DIR/ulsp`, else `ulsp-<uid>` in the temporary directory       | the daemon's socket and locks; gone at logout                             |
+| `<repository>/.ulsp/`                                                       | the index marker, and your `config.toml` if you wrote one                 |
 
 `ulsp.toml` and `ulsp.lock` in a repository are yours. So are the copies of a client's
 configuration that `install` and `uninstall` keep beside the file they replaced, and name when

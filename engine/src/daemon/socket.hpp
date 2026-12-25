@@ -4,17 +4,17 @@
 // shim, their tests) is one code path on every platform; below it:
 //
 //   POSIX    (socket_posix.cpp)  a Unix stream socket at the rendezvous path,
-//            0600 in a 0700 dir; flock(2) locks; shutdown(SHUT_WR) half-closes.
+//            0600 in a 0700 dir; shutdown(SHUT_WR) half-closes.
 //   Windows  (socket_win.cpp)    a message-mode named pipe `\\.\pipe\<pipe_name>`
-//            with a DACL granting the current user alone; LockFileEx locks. A
-//            named pipe has no half-close: `close_write` sends a zero-length
-//            message, which the daemon's read completes with 0 bytes — the
-//            end of input (transport::StreamConnection treats it as such).
+//            with a DACL granting the current user alone. A named pipe has no
+//            half-close: `close_write` sends a zero-length message, which the
+//            daemon's read completes with 0 bytes — the end of input
+//            (transport::StreamConnection treats it as such).
 //
 // The contract both sides keep (tests/engine/daemon/local_stream_test.cpp runs
 // it on both): connect to nothing is nullopt, not an error; after
 // `close_write` the peer reads end-of-input and can still answer; a closed
-// listener is no longer reachable; a lock dies with its holder.
+// listener is no longer reachable.
 #ifndef ULSP_ENGINE_SRC_DAEMON_SOCKET_HPP
 #define ULSP_ENGINE_SRC_DAEMON_SOCKET_HPP
 
@@ -43,7 +43,7 @@ using NativeHandle = int;
 inline constexpr NativeHandle no_handle = -1;
 #endif
 
-/// Owns a handle (a connected stream, or a lock file); closes it once.
+/// Owns a connected stream's handle; closes it once.
 class OwnedHandle {
 public:
     OwnedHandle() noexcept = default;
@@ -62,21 +62,6 @@ public:
 
 private:
     NativeHandle handle_ = no_handle;
-};
-
-/// An exclusive advisory lock on a file (created owner-only), released on
-/// destruction or when the process dies — however it dies.
-class FileLock {
-public:
-    /// Nullopt when another holder has it.
-    static std::optional<FileLock> try_lock(const std::filesystem::path& file);
-    /// Waits for it.
-    static FileLock lock(const std::filesystem::path& file);
-
-private:
-    explicit FileLock(OwnedHandle file) noexcept : file_(std::move(file)) {}
-
-    OwnedHandle file_;
 };
 
 /// The local stream listening at the rendezvous `path`.

@@ -1,11 +1,12 @@
 // `ulsp update …` on the command line, and the update notice that may
-// follow an interactive command. cli/main.cpp calls these and nothing else from
-// the update module; `serve` never reaches them (ADR 0016).
+// follow an interactive command. cli/main.cpp calls these and, for a session, what
+// auto_update.hpp answers without the network; `serve` never reaches these (ADR 0016).
 #ifndef ULSP_ENGINE_UPDATE_COMMAND_HPP
 #define ULSP_ENGINE_UPDATE_COMMAND_HPP
 
 #include "engine/cli/answer.hpp"
 #include "engine/core/error.hpp"
+#include "engine/update/auto_update.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/release.hpp"
 #include "engine/update/self_update.hpp"
@@ -21,7 +22,15 @@
 namespace ulsp::update {
 
 struct UpdateCommand {
-    enum class Action : std::uint8_t { update, rollback, notice_on, notice_off };
+    enum class Action : std::uint8_t {
+        update,
+        rollback,
+        notice_on,
+        notice_off,
+        auto_on,
+        auto_off,
+        auto_run
+    };
 
     Action action = Action::update;
     Channel channel = Channel::stable;
@@ -44,10 +53,12 @@ using LastLine = std::function<std::string(bool replaced)>;
 /// error stops the rollback.
 using BeforeRollback = std::function<core::Result<std::string>()>;
 
-/// What `ulsp update` asks of the install module, which depends on this one.
-struct InstallHooks {
+/// What `ulsp update` asks of the libraries that depend on this one.
+struct UpdateHooks {
     LastLine last_line;
     BeforeRollback before_rollback;
+    /// Where `--auto run`, which nobody watches, says how it went.
+    DaemonLog daemon_log;
 };
 
 /// What `self_update` did, said and as `data`.
@@ -59,9 +70,11 @@ cli::Answer update_answer(const UpdateOutcome& done, const std::filesystem::path
 cli::Answer update_binary(const UpdateCommand& command, UpdateRequest request, Manager manager,
                           cli::Output& out, const LastLine& last_line = {});
 
-/// Runs `ulsp update …` for this binary.
-cli::Answer run_update(const cli::Parsed& parsed, cli::Output& out,
-                       const InstallHooks& install = {});
+/// Runs `ulsp update …` for `here`, and keeps what the person chose with it: after
+/// `--version` no automatic update comes over that version, after `--rollback` none brings
+/// back the one rolled back from.
+cli::Answer run_update(const cli::Parsed& parsed, cli::Output& out, const UpdateHooks& hooks = {},
+                       const Installed& here = this_ulsp());
 
 /// After an interactive command: the once-a-day notice, if the user turned it
 /// on and no opt-out applies. Never throws; a failed check prints one line.

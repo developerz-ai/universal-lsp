@@ -12,7 +12,7 @@ Any MCP client, nothing installed first:
 ```json
 {
   "mcpServers": {
-    "ulsp": { "command": "npx", "args": ["-y", "@developerz.ai/ulsp", "serve", "--mcp"] }
+    "ulsp": { "command": "npx", "args": ["-y", "@developerz.ai/ulsp@latest", "serve", "--mcp"] }
   }
 }
 ```
@@ -21,7 +21,7 @@ Or let it write the client's configuration (`claude`, `codex`, `cursor`, `openco
 `vscode`; `--dry-run` shows the diff, `uninstall` takes it out again):
 
 ```bash
-npx -y @developerz.ai/ulsp install --client claude
+npx -y @developerz.ai/ulsp@latest install --client claude
 ```
 
 The tool to start with is `explore`: a question or symbol names in; definitions, callers, tests and
@@ -44,7 +44,8 @@ Every question takes `--json`, for scripts.
 A small launcher (Node 18 or later) and, as an optional dependency, the signed release binary of
 your platform: Linux x64 and arm64, macOS 15 or later on arm64 and x64, Windows x64. npm installs
 the one that matches; `--omit=optional` leaves you without a binary, and the launcher says so. No
-install script runs. Published from the release workflow with npm provenance. Update with
+install script runs. Published from the release workflow with npm provenance. `@latest` has `npx` ask
+for the newest; without it npx may go on with the copy it has. A global install is npm's to update:
 `npm i -g @developerz.ai/ulsp@latest`.
 
 [Documentation](https://github.com/developerz-ai/universal-lsp#readme) ·

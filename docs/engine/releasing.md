@@ -142,6 +142,21 @@ yet:** `version-check.ts` requires `X.Y.Z` exactly, and CMake's
 the suffix in `ULSP_VERSION_STRING` only; that is its own change, with its own
 tests.
 
+### A bad release
+
+An install that [updates itself](distribution.md#automatic-updates) takes a release 24 hours after it is
+published. Until then a bad one can be pulled, and nobody gets it unasked:
+
+```bash
+gh release edit vX.Y.Z --prerelease                    # no `ulsp update` takes it any more
+gh release view --json tagName                         # `latest` is the one before: install.sh and .ps1
+npm dist-tag add @developerz.ai/ulsp@A.B.C latest      # the one before, for npx and npm i
+```
+
+Then fix it and cut the next patch. Do not move the tag: the signature names it, and somebody has it.
+After the 24 hours the next patch is all there is, and it waits its own day too: whoever cannot wait
+runs `ulsp update`, or `ulsp update --rollback`, after which the bad one does not come back.
+
 ## Cutting 1.0.0
 
 Once. What 1.0 promises is [stability.md](stability.md) and
@@ -201,6 +216,9 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
    docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp --version
    ulsp update --check                               # from a 0.7 binary: offers 1.0.0
    ```
+
+   A day later, from 1.1.0 on: `ulsp doctor` on a machine with an install by script says that it
+   updated itself.
 
 8. **Delete the pin** in another `chore:` PR, at once: until it is gone `release-please.yml` fails
    on every push to `main`.

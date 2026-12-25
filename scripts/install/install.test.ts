@@ -151,6 +151,21 @@ describe('install.sh', () => {
     expect(script.match(/^MINISIGN_PUBKEY='([^']+)'$/m)?.[1]).toBe(pub[0] as string);
   });
 
+  it('says that it updates itself where the installed one says so, and how to stop it', async () => {
+    for (const [name, updates] of [
+      ['updates-itself', 'automatic; no check yet'],
+      ['updates-held', 'not automatic: CI is set'],
+      ['updates-unknown', ''], // 1.0.0 and older
+    ] as const) {
+      const says = `case "$1" in daemon) echo 'updates: ${updates}'; exit 1 ;; *) echo 0.0.1 ;; esac`;
+      const res = await install(await release(name, (real) => real, says), [], fakeMinisign(0));
+      expect(res.code).toBe(0);
+      const line = `it keeps itself up to date; to stay on 0.0.1 instead: ${res.bin} update --auto off`;
+      expect(res.stdout.includes(line)).toBe(name === 'updates-itself');
+      expect(res.stdout.includes('--auto')).toBe(name === 'updates-itself');
+    }
+  });
+
   it.skipIf(hostHasMinisign)('installs the latest release into --prefix/bin', async () => {
     const dir = await release('latest', (real) => real);
     const res = await install(dir, []);
@@ -441,6 +456,18 @@ describe.skipIf(!hasPwsh)('install.ps1', () => {
     expect(res.stdout).toContain(`tell your agent about it: ${res.exe} install --client claude`);
     expect(res.stdout).toEndWith(`then, in a repository: ${res.exe} init\n`);
     expect(res).toMatchObject({ code: 0, kept: '#!/bin/sh\necho 0.0.1\n', files: ['ulsp.exe'] });
+  });
+
+  it('says that it updates itself where the installed one says so', async () => {
+    const res = await installPs(
+      'ps-updates',
+      `case "$1" in daemon) echo 'updates: automatic; no check yet'; exit 1 ;; *) echo 0.0.1 ;; esac`,
+    );
+    expect(res.stderr).toBe('');
+    expect(res.stdout).toContain(
+      `it keeps itself up to date; to stay on 0.0.1 instead: ${res.exe} update --auto off\n`,
+    );
+    expect(res.code).toBe(0);
   });
 
   it('warns that another ulsp is found first, naming both', async () => {

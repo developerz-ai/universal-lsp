@@ -93,6 +93,18 @@ void NewFile::write(std::string_view text) {
     }
 }
 
+void NewFile::sync() {
+#if defined(_WIN32)
+    const bool ok = file_ && ::FlushFileBuffers(file_.get()) != 0;
+#else
+    const bool ok = file_.valid() && ::fsync(file_.get()) == 0;
+#endif
+    if (!ok) {
+        throw IoError("core::NewFile", "cannot bring '" + text_of(path_) + "' to the disk",
+                      "free space on its disk, or pass a file elsewhere");
+    }
+}
+
 void NewFile::close() {
 #if defined(_WIN32)
     const bool ok = !file_ || ::FlushFileBuffers(file_.get()) != 0;

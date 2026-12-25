@@ -6,7 +6,11 @@
  * `impact` with the very text the suite's goldens hold, and serve MCP over stdio until its input
  * ends.
  *
- *   bun run scripts/binary-smoke.ts [<binary>]      default: build/release/ulsp
+ *   bun run scripts/binary-smoke.ts [--release] [<binary>]      default: build/release/ulsp
+ *
+ * --release: it is to be one that people install, so it must know that it is a release. One built
+ * without its commit takes itself for a development build and never updates itself (ADR 0033):
+ * nobody would notice, and no later release could reach it.
  *
  * release.yml runs it on every target it ships, on that target's own system, before anything
  * is packaged; ci.yml and `bin/check` on the release preset.
@@ -49,10 +53,14 @@ interface Reply {
   result?: { serverInfo?: { name?: string; version?: string }; content?: { text?: string }[] };
 }
 
+interface Status {
+  data?: { updates?: { automatic?: boolean; held_by?: string } };
+}
+
 class SmokeError extends Error {}
 
 /** Throws a SmokeError naming the first thing `binary` does not do. */
-async function smoke(binary: string): Promise<string> {
+async function smoke(binary: string, release: boolean): Promise<string> {
   using scratch = scratchDir('ulsp-binary-smoke-');
   const repo = join(scratch.dir, 'repo');
   cpSync(join(REPO_ROOT, FIXTURE), repo, { recursive: true });
@@ -92,12 +100,24 @@ async function smoke(binary: string): Promise<string> {
     throw new SmokeError(`MCP initialize did not answer as ulsp ${version}:\n${output}`);
   if (!reply(2)?.content?.[0]?.text?.startsWith('status: ok'))
     throw new SmokeError(`the MCP status tool did not answer ok:\n${output}`);
+  if (release) {
+    // Exit 1: no daemon runs. It says what holds updates all the same.
+    const alone = { ...env, XDG_RUNTIME_DIR: scratch.dir };
+    const { stdout } = await run([binary, 'daemon', 'status', '--json'], repo, alone);
+    const updates = (JSON.parse(stdout || '{}') as Status).data?.updates;
+    if (typeof updates?.automatic !== 'boolean' || updates.held_by === 'development_build')
+      throw new SmokeError(
+        `it takes itself for a development build, which never updates itself: ${stdout}` +
+          'build it with -DULSP_COMMIT=<commit>',
+      );
+  }
   return version;
 }
 
-const { args } = cli({
-  usage: 'bun run scripts/binary-smoke.ts [<binary>]',
+const { args, switches } = cli({
+  usage: 'bun run scripts/binary-smoke.ts [--release] [<binary>]',
   about: 'Index a small project with a built binary, question it, and speak MCP to it.',
+  switches: ['--release'],
   args: [0, 1],
 });
 const binary = args[0] ?? 'build/release/ulsp';
@@ -108,7 +128,9 @@ if (!(await Bun.file(executable).exists())) {
   process.exit(2);
 }
 try {
-  ok(`${binary}: ulsp ${await smoke(executable)} indexes, answers and serves MCP`);
+  ok(
+    `${binary}: ulsp ${await smoke(executable, switches.has('--release'))} indexes, answers and serves MCP`,
+  );
 } catch (error) {
   if (!(error instanceof SmokeError)) throw error;
   fail(`${binary}: ${error.message}`);

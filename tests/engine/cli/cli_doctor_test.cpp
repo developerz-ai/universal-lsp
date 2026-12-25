@@ -185,5 +185,25 @@ TEST_F(CliDoctor, EveryClientThatIsSetUpHasARowAndTheOthersShareOne) {
     EXPECT_NE(d.checks.at("clients").detail.find("opencode, vscode"), std::string::npos);
 }
 
+// The same line as `ulsp daemon status` has; what is in the way of it is a warning.
+TEST_F(CliDoctor, UpdatesAreARowOfTheirOwn) {
+    EXPECT_FALSE(diagnose().checks.contains("updates")) << "a program that has none";
+    outside_.updates = [] {
+        return cli::UpdateStanding{true, false, "automatic; no check yet", {}, {}};
+    };
+    EXPECT_EQ(diagnose().checks.at("updates").detail, "automatic; no check yet");
+    outside_.updates = [] {
+        return cli::UpdateStanding{true, true, "automatic; 2.0.0 is out", "ulsp update", {}};
+    };
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::ok) << "a warning fails nothing";
+    EXPECT_EQ(d.checks.at("updates").status, "warn");
+    EXPECT_NE(std::ranges::find(d.next, "ulsp update"), d.next.end());
+    outside_.updates = []() -> cli::UpdateStanding {
+        throw core::IoError("test", "no such binary", "run it from a disk");
+    };
+    EXPECT_EQ(diagnose().checks.at("updates").detail, "no such binary");
+}
+
 } // namespace
 } // namespace ulsp::test

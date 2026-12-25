@@ -36,6 +36,7 @@ the reasoning survives the reversal.
 | [0029](0029-macros-before-a-declaration-are-blanked.md)       | The parser reads spaces for the macros in front of a C or C++ declaration; offsets stay the file's     | Accepted |
 | [0031](0031-what-git-tracks-outranks-a-name.md)               | What git tracks is indexed whatever its directory is called; what a name leaves out is reported        | Accepted |
 | [0032](0032-whole-index-work-behind-answers.md)               | Work on the whole index runs before a request asks or after its answer, never in front of one          | Accepted |
+| [0033](0033-ulsp-keeps-itself-up-to-date.md)                  | An install that owns its binary updates itself once a day, in a process of its own; amends 0016        | Accepted |
 
 ## When to write one
 

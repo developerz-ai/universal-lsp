@@ -4,6 +4,7 @@
 #ifndef ULSP_TESTS_ENGINE_UPDATE_RELEASE_BUILDER_HPP
 #define ULSP_TESTS_ENGINE_UPDATE_RELEASE_BUILDER_HPP
 
+#include "engine/update/install_location.hpp"
 #include "engine/update/verify.hpp"
 
 #include <mbedtls/base64.h>
@@ -89,6 +90,17 @@ inline std::string base64(const std::uint8_t* bytes, std::size_t size) {
                           size);
     out.resize(written);
     return out;
+}
+
+/// `ulsp-<this target>.tar.gz`, and what is in it: `binary` as the release's one program.
+inline std::string archive_name() {
+    return "ulsp-" + std::string(update::release_target()) + ".tar.gz";
+}
+
+inline std::string archive_of(const std::string& binary) {
+    return gzip_stored(tar_of({{"ulsp-" + std::string(update::release_target()) + "/" +
+                                    std::string(update::executable_name()),
+                                binary}}));
 }
 
 /// A minisign key pair from a fixed seed.

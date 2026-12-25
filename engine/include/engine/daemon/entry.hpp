@@ -14,6 +14,7 @@
 #define ULSP_ENGINE_DAEMON_ENTRY_HPP
 
 #include "engine/cli/cli.hpp"
+#include "engine/core/log.hpp"
 
 #include <span>
 #include <string_view>
@@ -23,6 +24,9 @@ namespace ulsp::daemon {
 /// From here on a crash of this process leaves a file in the user's state
 /// directory (engine/crash/crash.hpp).
 void record_crashes() noexcept;
+
+/// One line in the daemon's log from a process that is not it: an append, never a rotation.
+void log_beside_daemon(core::LogLevel level, std::string_view message) noexcept;
 
 /// `args` excludes argv[0]; returns the process exit code. `outside`: what the program
 /// adds to this library's commands.

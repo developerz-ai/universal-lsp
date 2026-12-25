@@ -1,8 +1,9 @@
 # Distribution and updates
 
 How people and agents get `ulsp`, how it stays current, and what proves a
-download is ours. The decision and its rejected alternatives are
-[ADR 0016](../architecture/decisions/0016-distribution-and-explicit-self-update.md);
+download is ours. The decisions and their rejected alternatives are
+[ADR 0016](../architecture/decisions/0016-distribution-and-explicit-self-update.md) and, for the
+updates nobody asks for, [ADR 0033](../architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md);
 how a release is cut is [releasing.md](releasing.md).
 
 ## The rule
@@ -14,7 +15,8 @@ executable's command dispatch, never into `ulsp_engine`. The
 [`no-network`](../../scripts/lint/no-network.ts) guard fails the gate on a socket,
 resolver, TLS or HTTP call anywhere else under `engine/`, `analysis/`, `daemon/`
 or `cli/` (the daemon's local socket files, `engine/src/daemon/socket*`, are the
-one other allowed place). Updating is a command a person runs.
+one other allowed place). A session that is due an update starts it as a process of its
+own, [once a day](#automatic-updates), and goes on.
 
 ## Channels
 
@@ -23,13 +25,13 @@ manage software; the channel decides how you update.
 
 | Channel         | Install                                                                                               | Update                                                                     |
 | --------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp update`                                                              |
-| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp update`                                                              |
-| npm / npx       | `npx -y @developerz.ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`                | `npm i -g @developerz.ai/ulsp@latest`                                      |
+| install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | [by itself](#automatic-updates), or `ulsp update`                          |
+| PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | by itself, or `ulsp update`                                                |
+| npm / npx       | `npx -y @developerz.ai/ulsp@latest serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`         | npx: at each start; else `npm i -g @developerz.ai/ulsp@latest`             |
 | Scoop           | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`     | `scoop update ulsp`                                                        |
 | winget          | `winget install --manifest <dir with the three DeveloperzAI.ulsp*.yaml release assets>`               | `winget upgrade --manifest <dir>` with the new release's three             |
 | deb / rpm       | download `ulsp_<ver>_<arch>.deb` / `ulsp-<ver>-1.<arch>.rpm` from the release, install with apt/dnf   | the same again with the new release's: no apt or dnf repository carries it |
-| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | `ulsp update`                                                              |
+| tarball by hand | [releasing.md § Install and verify](releasing.md#install-and-verify)                                  | by itself, or `ulsp update`                                                |
 | container       | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp`            | `docker pull`, or pin `:vX.Y.Z`                                            |
 
 - **install.sh** (POSIX sh) detects `linux-x64`, `linux-arm64`, `darwin-arm64`,
@@ -37,14 +39,16 @@ manage software; the channel decides how you update.
   mismatch, also checks the minisign signature when `minisign` is installed (and
   says so when it could not), and installs `~/.local/bin/ulsp` (or `--prefix DIR`) once the new
   binary has printed its version there: one this machine cannot run replaces nothing. No sudo.
-  Pin with `--version vX.Y.Z`. **install.ps1** does the same for `windows-x64` into
+  `--version vX.Y.Z` picks a release; to stay on it, run `ulsp update --auto off` too, which the
+  script says. **install.ps1** does the same for `windows-x64` into
   `%LOCALAPPDATA%\Programs\ulsp\bin`, without the signature: it checks the sha256
   only.
 - **npm**: `@developerz.ai/ulsp` is a ~1 KB launcher plus one optional dependency
   per platform (`@developerz.ai/ulsp-linux-x64`, `-linux-arm64`, `-darwin-arm64`,
   `-darwin-x64`, `-win32-x64`), each holding the binary; npm installs only the one
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
-  MCP client configs.
+  MCP client configs. Write `@latest`: by the bare name npx may run the copy it fetched long ago
+  ([which npm does](../architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md#decision)).
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
@@ -63,11 +67,11 @@ ulsp uninstall --client claude
 
 `install` adds ulsp's MCP server (`ulsp serve --mcp`, the shared daemon) to the client's
 **user** configuration and, where the client reads one, a short instructions
-block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp`
+block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp@latest`
 when npm manages the binary (its path changes with every npm update).
 
 An entry from another version (another binary path, older instructions, `--no-daemon` up
-to 0.3.0) is **updated in place** by the same command: `ulsp install --client <name>`,
+to 0.3.0, npm's without `@latest` up to 1.0.0) is **updated in place** by the same command: `ulsp install --client <name>`,
 with `--dry-run` for the diff first. It asks for the proof `uninstall` asks for, so an
 entry you edited is left and named; a hook installed with `--hooks` stays and is updated
 too. `uninstall` afterwards still restores the file from before the _first_ install.
@@ -134,6 +138,7 @@ ulsp update --channel beta     # include prereleases
 ulsp update --version X.Y.Z    # exactly that one (downgrades allowed)
 ulsp update --dry-run          # download and verify, replace nothing
 ulsp update --rollback         # swap back; run again to undo the rollback
+ulsp update --auto off         # only when you ask; `on` is the default
 ```
 
 This verb was `ulsp self-update` in 0.2.1 and earlier, and the "Update with"
@@ -174,13 +179,55 @@ names its files: the `.deb` and the `.rpm` for this CPU, or the page with the th
 A running daemon is not signalled: the next client to connect runs the new
 binary, and the version handshake (ADR 0013) drains the old daemon and respawns.
 
+While one ulsp updates, another that is asked to refuses: the lock on it goes with its holder,
+however that ends.
+
+### Automatic updates
+
+A ulsp that owns its binary runs `ulsp update` by itself. When an agent or an editor connects
+through the shared daemon and the last look is a day old, the session starts `ulsp update --auto=run`
+as a process of its own and goes on. That one asks GitHub for the list of releases and takes the
+newest that is
+
+- stable, of the same major version and newer than this one (a new major version is only
+  reported: `ulsp doctor`);
+- public for 24 hours: one that turns out bad is [pulled](releasing.md#a-bad-release) before it spreads.
+
+It is verified, run once and put in place as [above](#ulsp-update), and is what the next session
+starts. The daemon that runs serves its sessions to their end.
+
+It never happens
+
+- for a binary that npm, Homebrew, Scoop, winget or a distro package owns, one in a directory that is
+  called by a version (`…/ulsp/1.0.0/bin/ulsp`, as mise and asdf keep them), one in a container
+  (Docker, Podman, or a file on an overlay), one this user may not write, or a development build;
+- from `ulsp serve --no-daemon`, nor from any other command;
+- when `CI`, `DO_NOT_TRACK` or `ULSP_NO_UPDATE_CHECK` is set;
+- after `ulsp update --auto off`, until `ulsp update --auto on`.
+
+What you choose stands:
+
+| After                         | Automatic updates                                                                                                                      |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp update --rollback`      | skip the version you came back from, until there is a newer one. 1.0.0 and older have none: put back, they wait for your `ulsp update` |
+| `ulsp update --version X.Y.Z` | stay off until `ulsp update` without `--version`, or `ulsp update --auto on`                                                           |
+
+`ulsp doctor` and `ulsp daemon status` say whether it is on and why not, when it last looked and what
+came of it, and what it last installed. The daemon's log has a line for each look. An agent or
+an editor is told nothing: an update that fails (no network, a full disk) costs no session
+anything, and is tried again a day later.
+
+What you chose and when it last looked is in `<state>/ulsp/update.json`. 1.0.0 reads the file too, and
+forgets what it does not know when it writes it: after `ulsp update --notice` there, `--auto off` has to be
+said again. A file that is damaged stops automatic updates, as it may say `off`; `ulsp doctor` names it.
+
 ### The update notice
 
-Off by default. `ulsp update --notice on` turns on a one-line stderr notice
-("vX.Y.Z is available") after interactive commands (`--version`, `help`,
-`install`, `uninstall`). It never runs from `serve`, never when stderr is not a
+For an install that something else updates; one that updates itself prints none. Off by default.
+`ulsp update --notice on` turns on a one-line stderr notice ("vX.Y.Z is available") after
+interactive commands (`--version`, `help`, `install`, `uninstall`). It never runs from `serve`, never when stderr is not a
 terminal, never when `CI`, `DO_NOT_TRACK` or `ULSP_NO_UPDATE_CHECK` is set, and at
-most once per 24 hours. The setting lives in `<state>/ulsp/update.json`.
+most once per 24 hours, automatic updates counted. The setting lives in `<state>/ulsp/update.json`.
 
 ## Verifying by hand
 

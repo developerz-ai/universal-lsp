@@ -44,6 +44,7 @@ add_library(ulsp_engine
     src/core/cancel.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
+    src/core/file_lock.cpp
     src/core/hash.cpp
     src/core/heap.cpp
     src/core/interactive_pool.cpp
@@ -195,6 +196,8 @@ configure_file("${_plugin_gen}/source_files.inc.new" "${_plugin_gen}/source_file
 # keeps socket and TLS calls inside src/update/.
 add_library(ulsp_update
     src/update/archive.cpp
+    src/update/auto_policy.cpp
+    src/update/auto_update.cpp
     src/update/command.cpp
     src/update/http.cpp
     src/update/http_wire.cpp
@@ -205,6 +208,7 @@ add_library(ulsp_update
     src/update/self_update.cpp
     src/update/socket.cpp
     src/update/start_check.cpp
+    src/update/state.cpp
     src/update/stream.cpp
     src/update/trust_store.cpp
     src/update/verify.cpp)

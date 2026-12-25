@@ -44,6 +44,16 @@ describe('npm scope', () => {
   });
 });
 
+describe('npx', () => {
+  it('is given a tag or a version everywhere: by the bare name it may run an old copy', async () => {
+    // Plans and changelogs are what was; `engine/` is what `ulsp install` writes (installer_test).
+    const files = ['*.md', '*.tmpl', '*.json', ':!docs/plans', ':!*CHANGELOG*', ':!**/decisions/*'];
+    const bare = `npx[^\`]*${META}([^@/a-z-]|$)`;
+    const found = await run(['git', 'grep', '-n', '-E', bare, '--', ...files], REPO_ROOT);
+    expect(found.stdout.trim()).toBe('');
+  });
+});
+
 describe('npm packages', () => {
   it('writes one platform package per target and stamps the meta package', async () => {
     const out = join(work, 'out');

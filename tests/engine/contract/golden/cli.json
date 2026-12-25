@@ -2390,7 +2390,7 @@
     {
       "name": "update",
       "summary": "replace this binary with a newer release, verified",
-      "usage": "ulsp update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback | --notice <on|off> [options]",
+      "usage": "ulsp update [--check | --dry-run] [--channel <name> | --version <X.Y.Z>] | --rollback | --auto <on|off|run> | --notice <on|off> [options]",
       "operands": [],
       "flags": [
         {
@@ -2452,8 +2452,23 @@
           "repeatable": false
         },
         {
+          "name": "--auto",
+          "help": "updates by itself (on until you turn it off); run: what a session starts",
+          "value": "<on|off|run>",
+          "default": "",
+          "choices": [
+            "on",
+            "off",
+            "run"
+          ],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
+        },
+        {
           "name": "--notice",
-          "help": "a line about a newer release after a command you typed, once a day (off until you turn it on)",
+          "help": "a line about a newer release after a command you typed, once a day (off until you turn it on; for an install something else updates)",
           "value": "<on|off>",
           "default": "",
           "choices": [
@@ -2481,7 +2496,8 @@
       "mcp_tool": "",
       "examples": [
         "ulsp update --check",
-        "ulsp update"
+        "ulsp update",
+        "ulsp update --auto off"
       ]
     },
     {

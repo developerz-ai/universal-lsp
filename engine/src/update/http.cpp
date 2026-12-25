@@ -111,6 +111,11 @@ core::Result<Fetched> fetch_once(const Url& url, const HttpOptions& options) {
     Framing framing;
     std::array<std::uint8_t, 16384> buffer{};
     while (true) {
+        if (options.until && std::chrono::steady_clock::now() >= *options.until) {
+            return core::fail(core::IoError("update::http_get",
+                                            url.to_string() + ": still not all there in time",
+                                            "retry on a faster connection"));
+        }
         core::Result<std::size_t> got = stream.read(buffer);
         if (!got) {
             return core::fail(got.error());

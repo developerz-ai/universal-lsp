@@ -1,11 +1,12 @@
 /**
- * The product connects only on an explicit request — `ulsp update` (ADR 0016),
- * `ulsp plugin install|update` (ADR 0018), and the opt-in update notice:
- * a serving process — daemon, shim, runner — never reaches the network, and
- * the zero-egress promise to CI and sandboxes rests on that.
+ * A serving process — daemon, shim, runner — never reaches the network, and
+ * the zero-egress promise to CI and sandboxes rests on that. What connects is a
+ * command: `ulsp update` (ADR 0016), `ulsp plugin install|update` (ADR 0018), the
+ * opt-in update notice, and `ulsp update --auto=run`, which a session starts once
+ * a day as a process of its own (ADR 0033) and never under CI or with --no-daemon.
  *
  * SCANNED: C/C++ sources under engine/, analysis/, daemon/, cli/, comments
- * stripped. ALLOWED: engine/src/update/** (the one networked command) and
+ * stripped. ALLOWED: engine/src/update/** (the networked commands) and
  * engine/src/daemon/socket* (the daemon's local Unix socket / named pipe, ADR
  * 0013). Pinned here, not in an allowlist file, because widening either is an
  * ADR change.

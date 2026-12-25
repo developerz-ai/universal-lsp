@@ -1,6 +1,7 @@
 # 0016 — Distribution channels and explicit self-update
 
-**Status:** Accepted
+**Status:** Accepted, amended by [0033](0033-ulsp-keeps-itself-up-to-date.md): an install that owns
+its binary updates itself
 **Date:** 2026-12-07
 
 > **Amended 2026-12-15: the verb is `ulsp update`.** Same command, same flags,
@@ -39,7 +40,9 @@ TLS and HTTP APIs anywhere else under `engine/`, `analysis/`, `daemon/`, `cli/`,
 except the daemon's local-socket files (`engine/src/daemon/socket*`). This amends
 0013's "no networking code in the binary" to "none outside the update command".
 
-**Updating is an explicit user command.**
+**Updating is an explicit user command.** — amended by [0033](0033-ulsp-keeps-itself-up-to-date.md):
+it is one, and an install that no package manager owns also runs it by itself, once a day, as a
+process of its own.
 
 ```
 ulsp self-update [--version X.Y.Z] [--channel stable|beta] [--check] [--dry-run]
@@ -68,7 +71,8 @@ ulsp self-update --notice on|off
 - **A running daemon is not signalled.** The next shim to connect is the new
   binary; the version handshake (0013) drains the old daemon and respawns.
 
-**The update notice is opt-in and narrow.** Off by default. When turned on with
+**The update notice is opt-in and narrow** (since 0033: for installs that do not update
+themselves). Off by default. When turned on with
 `ulsp self-update --notice on`, a one-line "vX.Y.Z is available" goes to stderr
 from interactive CLI commands only: never from `serve` in any mode, never when
 stderr is not a terminal, never when `CI`, `DO_NOT_TRACK` or
@@ -122,7 +126,9 @@ runs only on bytes whose checksum is already verified.
 
 ## Alternatives rejected
 
-- **Automatic background updates, or a check from `serve`.** Network egress from a
+- **Automatic background updates, or a check from `serve`.** The first half is overruled by
+  [0033](0033-ulsp-keeps-itself-up-to-date.md), which keeps the two reasons given here: the serving
+  process makes no connection, and CI and sandboxes ask nobody. Network egress from a
   serving process breaks 0013's sandbox contract and makes a CI lane depend on
   GitHub's availability. Updates are a decision, so they are a command.
 - **Shelling out to `curl`/`tar`/`cosign`.** A subprocess, banned by 0003, and the
@@ -140,7 +146,8 @@ runs only on bytes whose checksum is already verified.
 - **Trusting TLS alone.** Any CA mis-issuance or compromised mirror would install
   arbitrary code.
 - **An update notice on by default.** That is a phone-home with extra steps; 0013
-  says no telemetry, and an unasked-for request is one.
+  says no telemetry, and an unasked-for request is one. (0033 makes that request, for more than a
+  line of text, and says exactly what is in it.)
 
 ## Amendment 2026-12-22 — the new binary is run before it replaces the old
 

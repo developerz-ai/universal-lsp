@@ -26,8 +26,9 @@ with `LockFileEx` before launching the same executable detached.
 
 The daemon holds the instance lock until it stops listening, so a second one exits at once; 16
 shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
-`spawn.cpp` starts the only process a serving ulsp ever starts, itself; it is pinned in
-`scripts/lint/no-subprocess-allowlist.ts`.
+`spawn.cpp` starts the only processes a serving ulsp ever starts, both itself: the daemon and, once a
+day when the session is open, `ulsp update --auto=run` ([automatic
+updates](distribution.md#automatic-updates)). It is pinned in `scripts/lint/no-subprocess-allowlist.ts`.
 
 On POSIX the runtime directory holds three entries per UID — `<uid>.sock`, `<uid>.lock`,
 `<uid>.spawn` — at fixed names, so nothing accumulates there: a dead daemon's socket
@@ -55,19 +56,19 @@ ends without it is a daemon that died, or [left](#how-it-stops), under the sessi
 so on stderr and exits 4. Only equal versions get past the first line, so this part of the
 protocol may change with any release.
 
-| Lifecycle        | Behaviour                                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| SIGTERM, `stop`  | Stop listening, answer what is in flight, close every session, checkpoint, exit 0: [within 18 s](#how-it-stops), whatever hangs.                                                                 |
-| idle             | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT` (default 30 min, `0` never): exit 0.                                                                                          |
-| kill -9          | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                                                                                                       |
-| cache sweep      | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).                                                                                     |
-| logs             | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`), and [never in the way](#a-full-disk). No file outside cache and runtime dir.                                                |
-| a failed request | Is that request's: it is logged, the client is told or its connection closed, the other sessions go on (`engine/src/daemon/event_loop.hpp`). `daemon status` answers `could not answer`, exit 4. |
-| crash            | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)).                                                                                   |
+| Lifecycle        | Behaviour                                                                                                                                                                                                                 |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SIGTERM, `stop`  | Stop listening, answer what is in flight, close every session, checkpoint, exit 0: [within 18 s](#how-it-stops), whatever hangs.                                                                                          |
+| idle             | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT` (default 30 min, `0` never): exit 0.                                                                                                                   |
+| kill -9          | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                                                                                                                                |
+| cache sweep      | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)).                                                                                                              |
+| logs             | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`), and [never in the way](#a-full-disk). An automatic update, another process, adds a line and never rotates it. No file outside cache and runtime dir. |
+| a failed request | Is that request's: it is logged, the client is told or its connection closed, the other sessions go on (`engine/src/daemon/event_loop.hpp`). `daemon status` answers `could not answer`, exit 4.                          |
+| crash            | `<cache base>/crashes/crash-<time>-<pid>.txt`, then dies of its signal ([crash-reports.md](crash-reports.md)).                                                                                                            |
 
-`ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
-anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
-drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
+`ulsp daemon status` prints every workspace, and whether this `ulsp` keeps itself up to date;
+`ulsp daemon stats` the footprint (threads, anon/mapped RSS, context switches, loaded
+workspaces, `at_rest`); `ulsp daemon stop` drains. Both pages give sizes and times with their unit; `--json` has bytes, seconds and
 milliseconds.
 
 ### How it stops

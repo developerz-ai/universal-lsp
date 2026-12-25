@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,8 @@ struct HttpOptions {
     std::size_t max_body = std::size_t{256} << 20U;
     int max_redirects = 5;
     std::vector<Header> headers;
+    /// When to give up on it all, however steadily it still comes; empty: never.
+    std::optional<std::chrono::steady_clock::time_point> until = {};
 };
 
 struct HttpResponse {

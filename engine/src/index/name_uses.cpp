@@ -364,7 +364,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                         misses.left(i, file);
                         return;
                     }
-                    std::vector<NameUse> NameUses::* list = nullptr;
+                    std::vector<NameUse> NameUses::*list = nullptr;
                     if (*told == NameVerdict::open) {
                         list = &NameUses::unexplained;
                     } else if (*told == NameVerdict::quoted && out[i].quoted.size() < scan.limit) {

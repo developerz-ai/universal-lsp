@@ -170,9 +170,8 @@ TEST(TypeParameters, WhatATypeIsMadeOf) {
 
 // Every type has the trait: the struct that is called as the parameter no more than another.
 TEST(TypeParameters, ATraitForEveryType) {
-    const auto found =
-        edges({{"src/lib.rs", "pub trait Shop {}\npub struct T;\npub struct Till;\n"
-                              "impl<T> Shop for T {}\nimpl Shop for Till {}\n"}});
+    const auto found = edges({{"src/lib.rs", "pub trait Shop {}\npub struct T;\npub struct Till;\n"
+                                             "impl<T> Shop for T {}\nimpl Shop for Till {}\n"}});
     EXPECT_EQ(found.find("src/lib.rs:T -"), std::string::npos) << found;
     expect(found, "src/lib.rs:Till -extends[resolved]-> src/lib.rs:Shop");
 }

@@ -126,7 +126,9 @@ void name_described(FileFacts& facts, const std::vector<Described>& groups) {
         }
         const auto cut = type.rfind("::");
         refs.name[r] = keep(facts, cut == std::string::npos ? type : type.substr(cut + 2));
-        refs.receiver[r] = keep(facts, cut == std::string::npos ? "" : type.substr(0, cut));
+        // Of `::Till` it is the `::`, as where the constant is written itself.
+        refs.receiver[r] =
+            keep(facts, cut == std::string::npos ? "" : type.substr(0, cut + (cut == 0 ? 2 : 0)));
         refs.receiver_is_path[r] = cut == std::string::npos ? 0 : 1;
         refs.context[r] = RefContext::constant;
     }
@@ -163,10 +165,8 @@ std::vector<Described> Collector::described() const {
             !(is(t.name, "constant") || is(t.name, "scope_resolution"))) {
             continue;
         }
-        auto type = parse::node_text(t.name, source_);
-        type.remove_prefix(type.starts_with("::") ? 2 : 0);
         out.push_back({.group = {ts_node_start_byte(t.node), ts_node_end_byte(t.node)},
-                       .type = std::string(type)});
+                       .type = std::string(parse::node_text(t.name, source_))});
     }
     std::ranges::sort(out, {}, order_of);
     return out;

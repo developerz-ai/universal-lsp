@@ -152,6 +152,40 @@ TEST(PytestFixtures, WhatParametrizeHandsIsNoFixture) {
               Found{"test_a.py:test_three"});
 }
 
+// A mark on a class, or in the `pytestmark` of a class or a file, is on each test in it.
+TEST(PytestFixtures, WhatIsHandedToAClassOrAFileIsNoFixture) {
+    const auto users_in = [](const std::string& tests) {
+        return users({{"conftest.py", kFixture}, {"test_a.py", "import pytest\n\n\n" + tests}},
+                     "conftest.py:store");
+    };
+    const std::string beside = "\n\nclass TestTwo:\n    def test_two(self, store): ...\n";
+    const Found other{"test_a.py:TestTwo.test_two"};
+    EXPECT_EQ(users_in("@pytest.mark.parametrize(\"store\", [1])\nclass TestOne:\n"
+                       "    @pytest.mark.slow\n    def test_one(self, store): ...\n" +
+                       beside),
+              other);
+    EXPECT_EQ(
+        users_in("class TestOne:\n    pytestmark = pytest.mark.parametrize(\"store\", [1])\n\n"
+                 "    def test_one(self, store): ...\n" +
+                 beside),
+        other);
+    EXPECT_EQ(users_in("@pytest.mark.parametrize(argvalues=[1], argnames=\"store\")\n"
+                       "def test_one(store): ...\n" +
+                       beside),
+              other);
+    for (const std::string mark :
+         {"pytest.mark.parametrize(\"store\", [1])",
+          "[pytest.mark.slow, pytest.mark.parametrize(argnames=[\"store\"], argvalues=[(1,)])]"}) {
+        EXPECT_EQ(users_in("pytestmark = " + mark + "\n" + beside), Found{}) << mark;
+    }
+    // Another name, another mark, and one that is a fixture's parameter.
+    for (const std::string mark :
+         {"pytest.mark.parametrize(\"cash\", [1])", "pytest.mark.usefixtures(\"cash\")",
+          "pytest.mark.parametrize(\"store\", [1], indirect=True)"}) {
+        EXPECT_EQ(users_in("pytestmark = " + mark + "\n" + beside), other) << mark;
+    }
+}
+
 TEST(PytestFixtures, OneForEveryTestIsRunByEachFileOfThem) {
     const std::string all = "import pytest\n\n\n@pytest.fixture(autouse=True)\n"
                             "def clean(): ...\n";

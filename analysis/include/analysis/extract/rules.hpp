@@ -187,9 +187,11 @@
 //                                         parameter of a test, `usefixtures("till")`. One in
 //                                         a decorator is the decorated definition's.
 //                                         kProvided
-//   @reference.provided.not               a string on a definition with the names, comma
-//                                         separated, that something else hands to it
-//                                         (`parametrize("till,cash", ...)`)
+//   @reference.provided.not               a string with the names, comma separated, that
+//                                         something else hands to the definition it decorates
+//                                         (`parametrize("till,cash", ...)`) and to all in that;
+//                                         where it decorates none, to all in the class or the
+//                                         file around it (`pytestmark`)
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
 //                                         namespace, `static` function):

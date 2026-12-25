@@ -169,14 +169,63 @@
 (call
   function: (attribute attribute: (identifier) @_u (#any-of? @_u "usefixtures" "getfixturevalue"))
   arguments: (argument_list (string (string_content) @name @reference.provided)))
-; `parametrize("till,cash", ...)` hands these itself, but for what it says is `indirect`.
+; `parametrize("till,cash", ...)` hands these itself, but for what it says is `indirect`: to the
+; test under it, to each of the class under it, and as the `pytestmark` of a class or a file to
+; each in that.
 (decorator (call
   function: (attribute attribute: (identifier) @_p (#eq? @_p "parametrize"))
-  arguments: (argument_list . [
-    (string (string_content) @reference.provided.not)
-    (list (string (string_content) @reference.provided.not))
-    (tuple (string (string_content) @reference.provided.not))
-  ]) @_a (#not-match? @_a "indirect")))
+  arguments: [
+    (argument_list . [
+      (string (string_content) @reference.provided.not)
+      (list (string (string_content) @reference.provided.not))
+      (tuple (string (string_content) @reference.provided.not))
+    ])
+    (argument_list (keyword_argument
+      name: (identifier) @_n (#eq? @_n "argnames")
+      value: [
+        (string (string_content) @reference.provided.not)
+        (list (string (string_content) @reference.provided.not))
+        (tuple (string (string_content) @reference.provided.not))
+      ]))
+  ] @_a (#not-match? @_a "indirect")))
+(assignment
+  left: (identifier) @_m (#eq? @_m "pytestmark")
+  right: [
+    (call
+      function: (attribute attribute: (identifier) @_p)
+      arguments: [
+        (argument_list . [
+          (string (string_content) @reference.provided.not)
+          (list (string (string_content) @reference.provided.not))
+          (tuple (string (string_content) @reference.provided.not))
+        ])
+        (argument_list (keyword_argument
+          name: (identifier) @_n (#eq? @_n "argnames")
+          value: [
+            (string (string_content) @reference.provided.not)
+            (list (string (string_content) @reference.provided.not))
+            (tuple (string (string_content) @reference.provided.not))
+          ]))
+      ] @_a)
+    (list (call
+      function: (attribute attribute: (identifier) @_p)
+      arguments: [
+        (argument_list . [
+          (string (string_content) @reference.provided.not)
+          (list (string (string_content) @reference.provided.not))
+          (tuple (string (string_content) @reference.provided.not))
+        ])
+        (argument_list (keyword_argument
+          name: (identifier) @_n (#eq? @_n "argnames")
+          value: [
+            (string (string_content) @reference.provided.not)
+            (list (string (string_content) @reference.provided.not))
+            (tuple (string (string_content) @reference.provided.not))
+          ]))
+      ] @_a))
+  ]
+  (#eq? @_p "parametrize")
+  (#not-match? @_a "indirect"))
 
 ; Environment variables: os.getenv("X"), os.environ["X"], os.environ.get("X").
 (call

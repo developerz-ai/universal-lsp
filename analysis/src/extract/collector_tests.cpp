@@ -2,6 +2,7 @@
 // (docs/plugins/authoring.md: `@test`, `@test.title`, `@test.fixture`).
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "def_attributes.hpp"
@@ -19,14 +20,15 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-/// The function whose parameter `name` is: the node with `parameters` around it.
-const void* function_around(TSNode name) {
-    for (auto up = parse::parent_of(name); !ts_node_is_null(up); up = parse::parent_of(up)) {
-        if (!ts_node_is_null(ts_node_child_by_field_name(up, "parameters", 10))) {
-            return up.id;
+/// The class whose body `node` stands in, or the file: what Python's `pytestmark` is said of.
+TSNode body_around(TSNode node) {
+    for (auto up = parse::parent_of(node); !ts_node_is_null(up); up = parse::parent_of(up)) {
+        node = up;
+        if (!ts_node_is_null(ts_node_child_by_field_name(up, "body", 4))) {
+            break;
         }
     }
-    return nullptr;
+    return node;
 }
 
 /// The first text of `("reads a frame", "[net]")`; what is no list of them is itself.
@@ -126,9 +128,10 @@ void Collector::keep_provided() {
     }
     std::pmr::unordered_map<const void*, std::vector<std::string_view>> others(scratch_);
     for (const auto names : not_provided_) {
-        const auto on = decorated_by(names);
+        const auto decorated = decorated_by(names);
+        const auto on = ts_node_is_null(decorated) ? body_around(names) : decorated;
         auto text = unquote(parse::node_text(names, source_));
-        while (!ts_node_is_null(on) && !text.empty()) {
+        while (!text.empty()) {
             const auto end = text.find(',');
             auto name = text.substr(0, end);
             name.remove_prefix(std::min(name.find_first_not_of(" \t"), name.size()));
@@ -137,12 +140,16 @@ void Collector::keep_provided() {
         }
     }
     std::erase_if(refs_, [&](const RawRef& r) {
-        if (!r.provided || others.empty()) {
-            return false;
+        parse::TimeLimit::check();
+        const auto name = parse::node_text(r.name, source_);
+        // Handed to a class or a file, it is to each test in that.
+        for (auto up = r.name; r.provided && !ts_node_is_null(up); up = parse::parent_of(up)) {
+            const auto on = others.find(up.id);
+            if (on != others.end() && std::ranges::find(on->second, name) != on->second.end()) {
+                return true;
+            }
         }
-        const auto on = others.find(function_around(r.name));
-        return on != others.end() &&
-               std::ranges::find(on->second, parse::node_text(r.name, source_)) != on->second.end();
+        return false;
     });
 }
 

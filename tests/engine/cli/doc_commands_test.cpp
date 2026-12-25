@@ -51,7 +51,7 @@ std::string without(std::string text, std::string_view characters) {
 /// The commands in one code span or one line of a shell block.
 void commands_in(const std::string& code, const std::string& where, std::vector<Command>& out) {
     static const std::regex start(
-        R"((^|[|;&(]\s*|\$ )(?:[A-Z_]+=\S+ +)*(?:npx -y @developerz\.ai/ulsp(?:@\S+)?|(?:[~.\w/-]*/)?ulsp) +)");
+        R"((^|[|;&(]\s*|\$ )(?:[A-Z_]+=\S+ +)*(?:(?:npx -y|bunx) @developerz\.ai/ulsp(?:@\S+)?|(?:[~.\w/-]*/)?ulsp) +)");
     static const std::regex word("^[a-z][a-z-]*$");
     static const std::regex flag("--[a-z][a-z-]*");
     if (code.find("# exit 2") != std::string::npos) {
@@ -125,6 +125,7 @@ std::vector<fs::path> pages() {
     const fs::path root = ULSP_REPO_ROOT;
     std::vector<fs::path> out{
         root / "README.md",
+        root / "llms.txt",
         root / "SECURITY.md",
         root / "CONTRIBUTING.md",
         root / ".github/release-notes/ulsp.md",

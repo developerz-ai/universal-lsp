@@ -46,6 +46,7 @@ describe('the entry a repository shares', () => {
       '.mcp.json',
       'README.md',
       'docs/engine/distribution.md',
+      'llms.txt',
       'packages/npm/ulsp/README.md',
       'packaging/agents/claude-code/mcp.json',
     ]);

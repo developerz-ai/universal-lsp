@@ -16,6 +16,9 @@ itself: no language server to install, and your code stays on your machine.
 
 **`ulsp` is the program. Universal LSP (`universal-lsp`) is this repository, where it is made.**
 
+Point your AI at this repository: it finds everything in
+[llms.txt](https://raw.githubusercontent.com/developerz-ai/universal-lsp/main/llms.txt).
+
 ## For everyone who works on your repository
 
 Put this into `.mcp.json` at the root of your repository and commit it. `ulsp install --project`

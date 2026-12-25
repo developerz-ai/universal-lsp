@@ -107,6 +107,24 @@ TEST_F(NameMembers, PythonNamesAFileExports) {
     EXPECT_EQ(at(uses.quoted[0].file, uses.quoted[0].line), "till.py:8");
 }
 
+// `Self` names no type of the index: a value of it was one of another type, and `grade` of it
+// no use at all.
+TEST_F(NameMembers, AMemberOfAValueOfTypeSelf) {
+    load({{"src/row.rs", "pub struct Row { n: u32 }\nimpl Row {\n"
+                         "    pub fn grade(&self) -> u32 { self.n }\n"
+                         "    pub fn read() -> Self {\n        let r = Self { n: 1 };\n"
+                         "        r.grade();\n        r\n    }\n"
+                         "    pub fn with(o: Self) {\n        o.grade();\n    }\n}\n"}});
+    EXPECT_EQ(told("Row::grade"), (Lines{"src/row.rs:6", "src/row.rs:10"}));
+    load({{"row.py", "class Row:\n    def grade(self):\n        return 1\n\n"
+                     "    def a(self, o: Self):\n        o.grade()\n"}});
+    EXPECT_EQ(told("Row.grade"), (Lines{"row.py:6"}));
+    load({{"Row.swift", "class Row {\n  func grade() -> Int { return 1 }\n"
+                        "  func c(o: Self) {\n    o.grade()\n  }\n"
+                        "  static func d() {\n    let r = Self()\n    r.grade()\n  }\n}\n"}});
+    EXPECT_EQ(told("Row.grade"), (Lines{"Row.swift:4", "Row.swift:8"}));
+}
+
 TEST_F(NameMembers, RustFormatStrings) {
     load({{"Cargo.toml", "[package]\nname = \"shop\"\n"},
           {"src/lib.rs", "pub const LIMIT: usize = 3;\n"

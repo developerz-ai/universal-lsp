@@ -85,6 +85,11 @@ ulsp_add_test(analysis_symbol_key_test
     SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
     LINK    ulsp::analysis)
 
+# The items a Rust macro is given: as facts, and resolved.
+ulsp_add_test(analysis_rust_given_items_test
+    SOURCES rust_given_items_test.cpp resolve_rust_given_items_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_resolve_golden_test
     LISTED_CASES
     SOURCES resolve_golden_test.cpp
@@ -185,7 +190,7 @@ ulsp_add_test(analysis_resolve_imports_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_doc_comments_test
-    SOURCES doc_comments_test.cpp
+    SOURCES doc_comments_test.cpp xml_doc_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
@@ -251,10 +256,12 @@ ulsp_add_test(analysis_types_receiver_test
     LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
             types/static_receivers_test.cpp types/doubts_test.cpp
-            types/open_members_test.cpp
+            types/open_members_test.cpp types/returned_values_test.cpp
+            types/wrappers_test.cpp types/wrapper_tables_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
+    ULSP_WRAPPER_TABLES="${CMAKE_CURRENT_SOURCE_DIR}/types/wrappers"
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 # Tier 3's resolution gain on a checkout outside the repo (read-only). Not a
@@ -344,11 +351,13 @@ ulsp_add_test(analysis_cancellation_test
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
         SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
+                xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
-        src/extract/file_facts.cpp src/parse/local_captures.cpp src/parse/locals.cpp
-        src/parse/parser_pool.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+        src/extract/doc_text.cpp src/extract/file_facts.cpp src/extract/xml_doc.cpp
+        src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
+        src/parse/query_runner.cpp src/parse/route_patterns.cpp)
     get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 

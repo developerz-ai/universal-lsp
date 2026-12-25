@@ -129,6 +129,16 @@ struct FactsChecker {
             range(f.literals.range[l], "literal range");
             str(f.literals.value[l], "literal value");
         }
+        for (std::uint32_t g = 0; g < f.given->size(); ++g) {
+            const auto text_of = f.given->text[g];
+            const auto outer = f.given->outer[g];
+            span(text_of, "macro call");
+            str(f.given->macro[g], "macro call's macro");
+            EXPECT_TRUE(g == 0 || f.given->text[g - 1].begin < text_of.begin) << "macro calls";
+            EXPECT_TRUE(outer == extract::kNone ||
+                        (outer < g && f.given->text[outer].end >= text_of.end))
+                << "macro call around";
+        }
         // What a file says about itself is no bigger than a multiple of the
         // file: a name or a receiver that grows with the nesting it is in
         // makes 400 MB of facts out of a 280 KB file.

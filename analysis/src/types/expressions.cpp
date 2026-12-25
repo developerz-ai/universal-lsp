@@ -107,13 +107,16 @@ TermId Generator::expr(TSNode n, int depth) {
             }
         }
         if (r->role == Role::index) {
-            return element_of(subject, n);
+            const bool part = std::ranges::any_of(inner, [&](TSNode c) {
+                return std::ranges::find(r->alternatives, ts_node_type(c)) != r->alternatives.end();
+            });
+            return part ? subject : element_of(subject, n, kIndexStep); // `rows[1..]`: rows
         }
         const auto out = store_.fresh_var(solver_.level());
         solver_.add({.kind = ConstraintKind::await_,
                      .a = subject,
                      .b = out,
-                     .member = 0,
+                     .member = store_.intern(kAwaitStep),
                      .first = 0,
                      .count = 0,
                      .why = why(n, "await")});
@@ -153,6 +156,12 @@ TermId Generator::expr(TSNode n, int depth) {
         return store_.unknown();
     case Role::switch_:
         return switch_(n, *r, depth);
+    case Role::unwrap: {
+        const auto inner = named(n);
+        return inner.empty() ? store_.unknown()
+                             : unwrap(expr(inner.front(), depth + 1), r->type, n);
+    }
+    case Role::pattern:
     case Role::annotation:
     case Role::parameter:
     case Role::field:
@@ -242,6 +251,11 @@ TermId Generator::read_through(TSNode n, const NodeRule& r, TermId object, TermI
 
 TermId Generator::receiver(TSNode n, int depth) {
     const auto* r = rules_.static_receivers ? rule(n) : nullptr;
+    if (r != nullptr && r->role == Role::member && r->constant) {
+        if (const auto path = path_receiver(n, *r); path != kNoId) {
+            return path;
+        }
+    }
     if (r == nullptr || r->role != Role::identifier) {
         return expr(n, depth);
     }
@@ -313,10 +327,16 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::string_view called; // read where a lambda may follow the arguments
     bool lambda = false;
+    TermId lambda_of = kNoId; // the object it is given to a method of, read after it
+    const bool member_callee = cr != nullptr && cr->role == Role::member;
     if (r.arguments.find('/') != std::string::npos) {
-        const bool member_callee = cr != nullptr && cr->role == Role::member;
         called = text(member_callee ? field(callee, cr->property) : callee);
+        if (index_.passes(called) && (member_callee || one_node)) { // `rows.map { r -> .. }`
+            lambda_of = store_.fresh_var(solver_.level());
+            passed_ = unwrap(lambda_of, extract::kPassedTo + std::string(called), n);
+        }
         lambda = trailing(n, r, called, depth);
+        passed_ = kNoId;
     }
     if (bare) {
         for (const auto& m : rules_.metatables) {
@@ -345,6 +365,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     std::vector<TermId> args;
     TermId callee_type = kNoId;
     TermId on = kNoId;      // whose method a name beside its receiver is
+    TermId object = kNoId;  // the same, however it is written
     TermId through = kNoId; // what may have been null: the receiver, or the member called
     const bool counted = rules_.strict_arity && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
@@ -354,6 +375,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         on = this->receiver(receiver, depth + 1);
         callee_type = read_member(on, callee, n);
         through = on;
+        object = on;
         if (counted) {
             checks_.method_calls.push_back(
                 {.receiver = on,
@@ -363,11 +385,13 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         }
     } else if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
-        const bool gives_object = // Kotlin `repo.apply { ... }`
-            lambda && arg_nodes.empty() &&
-            std::ranges::find(rules_.returns_receiver, called) != rules_.returns_receiver.end();
+        const bool gives_object = // Kotlin `repo.apply { ... }`, Rust `row.clone()`
+            (lambda || rules_.style != Style::kotlin) && arg_nodes.empty() &&
+            std::ranges::find(rules_.returns_receiver, text(field(callee, cr->property))) !=
+                rules_.returns_receiver.end();
         callee_type = member(callee, *cr, depth + 1, &obj, gives_object);
         through = callee_type;
+        object = obj;
         if (cr->method) {
             args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
         } else if (counted) {
@@ -408,8 +432,24 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     if (callee_type == kNoId) {
         callee_type = expr(callee, depth + 1);
     }
+    if (lambda_of != kNoId) {
+        equal(lambda_of, object == kNoId ? store_.unknown() : object, n, "passed");
+    }
+    const auto method = one_node        ? text(callee)
+                        : member_callee ? text(field(callee, cr->property))
+                                        : std::string_view{};
+    const auto first = args.size();
     for (const auto a : arg_nodes) {
+        passed_ = passed_by(object, method, a);
         args.push_back(expr(a, depth + 1));
+        passed_ = kNoId;
+    }
+    if (const auto held = wrapped_in(one_node        ? receiver
+                                     : member_callee ? field(callee, cr->object)
+                                                     : TSNode{},
+                                     method, std::span(args).subspan(first));
+        held != kNoId) {
+        return held;
     }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));
@@ -442,54 +482,6 @@ bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, i
         walk();
     }
     return any;
-}
-
-TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
-    const auto callee = field(n, r.callee);
-    if (const auto arguments = field(n, r.arguments); rule(arguments) != nullptr) {
-        (void)expr(arguments, depth + 1); // a literal body with a row of its own (Go, Rust)
-    } else {
-        for (const auto a : named(arguments)) {
-            (void)expr(a, depth + 1);
-        }
-    }
-    for (const auto c : named(n)) { // `new Repo(x) { Name = y }`
-        if (const auto* ir = rule(c);
-            ir != nullptr && ir->role == Role::record && !ts_node_eq(c, field(n, r.arguments))) {
-            (void)expr(c, depth + 1);
-        }
-    }
-    const auto* cr = rule(callee);
-    if (cr != nullptr && cr->role == Role::member) {
-        // `new api.Store()`: a class of what `api` is, which this file does not say.
-        auto head = callee;
-        for (const auto* hr = cr; hr != nullptr && hr->role == Role::member; hr = rule(head)) {
-            head = field(head, hr->object);
-        }
-        const auto* hr = rule(head);
-        if (hr != nullptr && hr->role == Role::identifier && lookup(text(head)) == nullptr &&
-            text(callee).find_first_of(" \t\r\n?") == std::string_view::npos) {
-            return store_.nominal(store_.intern(text(callee)));
-        }
-    }
-    if (cr == nullptr || cr->role != Role::identifier) {
-        (void)expr(callee, depth + 1);
-        return store_.unknown();
-    }
-    // `new Box<Store>()`: the explicit type arguments.
-    std::vector<TermId> type_args;
-    for (const auto a : named(field(n, r.type_parameters))) {
-        type_args.push_back(annotation(a, depth + 1));
-    }
-    const auto* b = lookup(text(callee));
-    if (b == nullptr) {
-        // `new Store()`, Store imported
-        return store_.nominal(store_.intern(text(callee)), type_args);
-    }
-    site(callee, SiteKind::name, b->type);
-    const auto out = store_.fresh_var(solver_.level());
-    solver_.add_call(b->type, type_args, out, why(n, "new"), ConstraintKind::construct);
-    return out;
 }
 
 } // namespace ulsp::analysis::types::detail

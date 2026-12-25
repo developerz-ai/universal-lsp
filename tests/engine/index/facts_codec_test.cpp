@@ -301,6 +301,12 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                        f.imports.restriction[0].offset =
                            static_cast<std::uint32_t>(f.strings.size());
                    }));
+    const auto given = facts("rust", "a! { fn f() {} b! { fn g() {} } }\n");
+    ASSERT_EQ(given.given->size(), 2U);
+    EXPECT_EQ(RoundTrip(given).eager->facts().given->outer, given.given->outer);
+    EXPECT_EQ(RoundTrip(given).eager->facts().given->text, given.given->text);
+    expect_refused("a macro call in itself",
+                   broken(given, [](FileFacts& f) { f.given.edit().outer[1] = 1; }));
     const auto route = facts("python", "from fastapi import FastAPI\napp = FastAPI()\n"
                                        "@app.get(\"/x\")\ndef x():\n    pass\n");
     ASSERT_EQ(route.routes->size(), 1U);
@@ -324,7 +330,7 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
         return analysis::extract::extract_file_facts(*found, source, {}).value();
     };
     const auto rust = facts("rust", "mod m { pub(super) use crate::a::b; }\n"
-                                    "fn f() { println!(\"x\"); }\n");
+                                    "fn f() { println!(\"x\"); }\nm! { fn g() {} }\n");
     const auto js = facts("javascript", "import { f as run } from \"m\";\n");
     const auto cpp = facts("cpp", "using Count = int;\n"); // an alias alone has a hidden type
     const auto markdown = analysis::extract::extract_file_facts(
@@ -347,6 +353,7 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
     };
     check("imports.restriction", rust, [](FileFacts& f) -> auto& { return f.imports.restriction; });
     check("macro_names", rust, [](FileFacts& f) -> auto& { return f.macro_names; });
+    check("given.macro", rust, [](FileFacts& f) -> auto& { return f.given.edit().macro; });
     check("snippet_languages", markdown, [](FileFacts& f) -> auto& { return f.snippet_languages; });
     check("imports.exported_names", js,
           [](FileFacts& f) -> auto& { return f.imports.exported_names; });

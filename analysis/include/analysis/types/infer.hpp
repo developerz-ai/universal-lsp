@@ -110,6 +110,11 @@ public:
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
+    /// The path of a type that another file says, `makeRepo()` too, as an argument has it.
+    std::string argument_path(TermId type) const;
+    /// That name with what a library type hands on (extract::wrapped): `Option<Row>`, and
+    /// `[]<Row>` for an array, which has no name of its own.
+    std::string hint(TermId type, int depth = 0) const;
     /// Where the name of a type stands that nominal_name() has no answer for, being
     /// declared in a function or a block; kNoId for any other type.
     std::uint32_t declared_at(TermId type) const;

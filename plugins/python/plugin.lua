@@ -73,10 +73,33 @@ return {
   types = {
     style = "python",
     nullish = { "None" },
-    opaque = { "Any", "object" },
+    -- `Self` may be a class that extends the one it stands in.
+    opaque = { "Any", "object", "Self" },
     primitives = { "int", "float", "complex", "str", "bytes", "bool" },
     array_type = "list",
     promise_type = "Coroutine",
+    wrappers = {
+      { types = { "list", "List", "Sequence", "MutableSequence", "deque", "Deque" }, gives = { "[]", "for", "pop()", "popleft()" }, keeps = { "copy()" } },
+      {
+        types = {
+          "Iterable", "Iterator", "Collection", "Generator", "AsyncIterable", "AsyncIterator", "AsyncGenerator",
+          "set", "Set", "frozenset", "FrozenSet", "AbstractSet", "MutableSet",
+        },
+        gives = { "for", "pop()" },
+      },
+      {
+        types = { "dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict" },
+        argument = 2,
+        gives = { "[]", "get()", "pop()", "setdefault()" },
+        keeps = { "copy()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+      },
+      { types = { "Coroutine" }, argument = 3, gives = { "await" } },
+      { types = { "Awaitable" }, gives = { "await" } },
+      { types = { "Task", "Future" }, gives = { "await", "result()" } },
+      -- `Annotated[Repo, Depends(repo)]`: a Repo.
+      { types = { "Annotated", "Final", "ClassVar" }, through = true },
+    },
     optional_type = "Optional",
     union_type = "Union",
     strict_arity = true,
@@ -123,7 +146,7 @@ return {
       { node = "class_definition", role = "class", name = "name", body = "body", extends = "argument_list" },
       { node = "attribute", role = "member", object = "object", property = "attribute" },
       { node = "call", role = "call", callee = "function", arguments = "arguments" },
-      { node = "subscript", role = "index", object = "value" },
+      { node = "subscript", role = "index", object = "value", alternatives = { "slice" } },
       { node = "list", role = "array" },
       -- `==` and `<` call methods a class may overload (NumPy returns an
       -- array): only identity and membership are always bool.

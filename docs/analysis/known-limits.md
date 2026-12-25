@@ -154,8 +154,6 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
-- **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to
-  write a feature, `f` has no row: no question and no name finds it.
 - **The definition one edge away is named, not shown.** When the best answer calls the one
   asked for, or is the interface it implements, `explore` prints the call or the name, not
   the signature.
@@ -211,11 +209,16 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `export default new Store()`: the facts hold no name for the default. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
-- **A loop gives its name a type over arrays only.** `for _, it := range items` with
-  `items []Item`, `for (const it of items)`, Python's `for it in items`, Swift's: certain.
-  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
-  of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
-  no type written. Pinned: `LoopElements`.
+- **A value taken out of a library type has a type where the plugin lists how it is taken**
+  (`types.wrappers`): `rows.first().unwrap()`, `for (var row : rows)`, `(await load()).grade()`.
+  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`); a struct's fields in
+  a pattern (`Row { near, .. }`), an or-pattern, `Err(e)`; what a method returns whose own result
+  decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
+  `find()` and `filter()`, which a type guard may make a list of another type.
+  Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
+  there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
+  a slice has too.
 - **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
   `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
   are no uses. The name in `age:` ends before the node that holds it does, which no capture can
@@ -338,10 +341,17 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `lazy_static!`'s static,
-  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
-  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
-  to take expressions are listed in `extract/rust_macro_names.cpp`.
+- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
+  definition, so a use of it has no answer. In a macro the engine does not know, every use is a
+  candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
+  are listed in `extract/rust_macro_names.cpp`.
+- **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
+  call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
+  `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It
+  and what it uses are candidates where the macro is another crate's (but for `thread_local!`,
+  `lazy_static!` and pin-project-lite's `pin_project!`), hands the items to another macro, or has a
+  rule that does anything but write them back in place. A macro that drops them, or makes others of
+  them, still leaves the definitions as written: `ulsp` expands nothing.
 - **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
   `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.
   `rename` and `edit_symbol` stop at it.

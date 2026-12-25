@@ -247,11 +247,11 @@ RustFound Lookup::rust_macro(std::string_view text, std::uint32_t enclosing) {
     return found;
 }
 
-Outcome Lookup::rust_outcome(RustFound found) const {
+Outcome Lookup::rust_outcome(RustFound found) {
     auto o = Outcome::of(std::move(found.refs), graph::Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
-    } else if (found.doubt) {
+    } else if (found.doubt || !rust_handed_on(o)) {
         o.demote();
     }
     return o;
@@ -316,7 +316,7 @@ SymRef Lookup::rust_unaliased(SymRef type) {
     // `type A = B; type B = C;`, and cycles in broken source (`type A = A::B;`).
     for (auto walks = walks_; walks < kMaxWalks && type.def != kNone; ++walks) {
         const auto& facts = rec(type.file).surface();
-        const auto target = facts.str(facts.defs.type[type.def]);
+        const auto target = extract::wrapped(facts.str(facts.defs.type[type.def])).type;
         const auto parent = facts.defs.parent[type.def];
         // `type Output = Item;` in an `impl`: another one of the trait may say another.
         if (facts.defs.kind[type.def] != DefKind::type || target.empty() ||

@@ -53,7 +53,7 @@ private:
     /// The one name of a loop's `target` that is given an element; null for a pattern.
     TSNode element_name(TSNode target);
     /// What the array `subject` holds, read by `n`, an `index` or a loop.
-    TermId element_of(TermId subject, TSNode n);
+    TermId element_of(TermId subject, TSNode n, std::string_view step);
     /// The value of `n`, read for one of its elements: a list with a name stays its own.
     TermId read_list(TSNode n, int depth);
     /// A `declares` row with `present` (conditions.cpp): each name of `name`
@@ -62,12 +62,6 @@ private:
     /// A `declares` row with `alternatives` (C `#ifdef X`): an include guard read, else its
     /// declarations unknown.
     bool preprocessed(TSNode n, const NodeRule& r, int depth);
-
-    /// assigned_names() of a block, read when a name of it is first asked for.
-    struct Assigned {
-        TSNode block{};
-        std::optional<StringMap<std::uint32_t>> names = std::nullopt;
-    };
 
     void hoist(TSNode block, int depth, Assigned* assigned = nullptr);
     /// The types that stand among a class's `members`: names of its whole body, wherever in it
@@ -82,7 +76,11 @@ private:
     bool required_module(TSNode n, const NodeRule& r);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
+    /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a> Guard<'a, Store>`.
+    TSNode class_name(TSNode n, const NodeRule& r) const;
     Sym declare_class(TSNode n, const NodeRule& r);
+    /// Rust's `impl<A, B> Pair<B, A>`: which parameter of `Pair` each of its own is.
+    std::vector<TermId> impl_parameters(TSNode n, const NodeRule& r, Sym sym);
     /// `at`: where it is declared. `generic`: it has type parameters, so it may be
     /// spelled like the type the language's own arrays or promises have, and is not
     /// that one.
@@ -122,14 +120,6 @@ private:
     /// The children of `n` of type `names` that a `binding` row reads: the
     /// declarators of a declaration, or none.
     std::vector<TSNode> declarators(TSNode n, const NodeRule& r);
-
-    /// One name of a declaration that holds several side by side.
-    struct Declarator {
-        TSNode whole{}; // the child in the `name` field
-        TSNode name{};  // what the rest of the `name` path selects in it
-        TSNode note{};
-        TSNode value{};
-    };
 
     /// `let a = x, b: T = y` (Swift): `name` is a path through a field `n`
     /// holds more than once; each starts a declarator, the annotation and
@@ -179,6 +169,8 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// Rust: the type of the alias itself, for whoever reads a value of it.
+    void alias_type(TSNode n, const NodeRule& r, int depth);
     /// `class App(val repo: Repo)`: the members its header declares.
     void header_members(TSNode n, const NodeRule& r, Sym sym, TermId self, int depth);
     /// Runs `body` where the header's parameters that are no members are names:
@@ -190,6 +182,19 @@ private:
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
     void find_metatable_classes(TSNode root);
+
+    // patterns.cpp
+    /// What `value` hands on by `step`, a syntax or a pattern's name (extract::kSyntaxStep).
+    TermId unwrap(TermId value, std::string_view step, TSNode at);
+    /// The names of a pattern that a value of `type` matches, each with what it takes of it.
+    void bind_pattern(TSNode pattern, TermId type, int depth);
+    void declare_typed(TSNode name, TermId type);
+    /// What the function `argument`, given to `method` of `object`, is called with, or kNoId.
+    TermId passed_by(TermId object, std::string_view method, TSNode argument);
+    /// `Arc::new(row)`: a library type made around `args`, or kNoId.
+    TermId wrapped_in(TSNode maker, std::string_view method, std::span<const TermId> args);
+    /// `db::repo` of `db::repo::load()`: a module or a type of another file, or kNoId.
+    TermId path_receiver(TSNode n, const NodeRule& r);
 
     // values.cpp
     TermId nil();
@@ -267,14 +272,6 @@ private:
     void unowned_method(TSNode n, const NodeRule& r, int depth);
     void attribute_member(TSNode symbol, const AttributeRule& r, Sym klass, bool is_static);
 
-    /// When code may run, as bytes of the file: a statement outside any
-    /// function as it is read; a function's body at any point from its
-    /// definition on, maybe while the file still loads.
-    struct Runs {
-        std::uint32_t from = 0;
-        std::uint32_t to = 0;
-    };
-
     Runs runs_at(TSNode n) const;
     /// What `name` names to code that runs `when`: unknown where that
     /// depends on which point it runs at, kNoId where nothing of this file.
@@ -290,6 +287,8 @@ private:
     // expressions.cpp
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
+    /// Among types, and none (AnnotationForm::none).
+    bool no_type(TSNode n) const;
     /// doc_types.cpp: what the comment above `n` says in `@tag {T}` (of `name`, with one),
     /// or kNoId (TypeRules::doc_types).
     TermId documented(TSNode n, std::string_view tag, int depth, std::string_view name = {});
@@ -342,18 +341,6 @@ private:
     /// The name `d` declares, through every declarator row around it.
     TSNode named_by(TSNode d) const;
 
-    struct Declared {
-        TSNode name{};
-        /// What the name has: the declaration's type, made what `d` says.
-        TermId type = kNoId;
-        TSNode value{};
-        /// The innermost function declarator's parameters (`f` in `int
-        /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
-        TSNode parameters{};
-        TermId result = kNoId;
-        bool function = false; // not a variable holding one, `(*cb)(void)`
-    };
-
     /// `d` read down to its name, `type` made into what that name has.
     Declared declared(TSNode d, TermId type);
     /// Every name a C declaration declares, each with its own type and value;
@@ -364,12 +351,6 @@ private:
     /// `d` makes no array or function of the type: `*p`, `(p)`.
     bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);
-
-    /// A child, with the field it is in (nullptr: none).
-    struct Child {
-        TSNode node{};
-        const char* field = nullptr;
-    };
 
     /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
     /// first one each time: a loop over it reads a wide node once per pair.
@@ -490,6 +471,10 @@ private:
     std::vector<Fn> fns_;
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;
+    /// What the switches around take apart, innermost last.
+    std::vector<TermId> matched_;
+    /// What the function read next is called with (passed_by), or kNoId.
+    TermId passed_ = kNoId;
 };
 
 } // namespace ulsp::analysis::types::detail

@@ -56,6 +56,7 @@ add_library(ulsp_analysis
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/rust_attributes.cpp
+    src/extract/rust_given_items.cpp
     src/extract/rust_macro_items.cpp
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
@@ -65,6 +66,7 @@ add_library(ulsp_analysis
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
     src/extract/vocabulary.cpp
+    src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
     src/grammars/registry.cpp
     src/graph/code_graph.cpp
@@ -129,6 +131,7 @@ add_library(ulsp_analysis
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/variable_receivers.cpp
+    src/resolve/wrappers.cpp
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
@@ -170,6 +173,7 @@ add_library(ulsp_analysis
     src/resolve/ruby_constants.cpp
     src/resolve/routes.cpp
     src/resolve/ruby_methods.cpp
+    src/resolve/rust_given.cpp
     src/resolve/rust_kinds.cpp
     src/resolve/rust_names.cpp
     src/resolve/rust_macro_blocks.cpp
@@ -194,12 +198,14 @@ add_library(ulsp_analysis
     src/search/symbol_search.cpp
     src/search/trigram.cpp
     src/support/strings.cpp
+    src/types/aliases.cpp
     src/types/annotate.cpp
     src/types/annotations.cpp
     src/types/bindings.cpp
     src/types/calls.cpp
     src/types/conditions.cpp
     src/types/conflicts.cpp
+    src/types/constructions.cpp
     src/types/declarations.cpp
     src/types/decorators.cpp
     src/types/declarators.cpp
@@ -217,6 +223,7 @@ add_library(ulsp_analysis
     src/types/members_gen.cpp
     src/types/parameters.cpp
     src/types/parts.cpp
+    src/types/patterns.cpp
     src/types/rebinds.cpp
     src/types/receiver_methods.cpp
     src/types/render.cpp

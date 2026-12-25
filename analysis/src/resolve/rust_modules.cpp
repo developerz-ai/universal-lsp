@@ -125,6 +125,7 @@ void RustPaths::clear() {
     elsewhere_.reset();
     uses_.clear();
     answers_.clear();
+    hands_.clear();
 }
 
 const RustUses& RustPaths::uses(FileId file) {

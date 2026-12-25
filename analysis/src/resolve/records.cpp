@@ -25,7 +25,7 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
     constexpr std::uint32_t read =
         m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
-    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
+    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
     constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
@@ -94,6 +94,15 @@ std::vector<Entry> entries(const FileRecord& r) {
                 std::hash<std::string_view>{}(r.surface().parameters_of(d));
         }
     }
+    const auto& given = *r.surface().given;
+    for (std::uint32_t d = 0; given.size() != 0 && d < defs.size(); ++d) {
+        // Which macros say whether it is there.
+        for (auto call = given.around(defs.name_range[d].bytes.begin); call != kNone;
+             call = given.outer[call]) {
+            takes[d] =
+                takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        }
+    }
     const bool cpp = r.language == "cpp";
     const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
         // Which block of a C++ namespace is which, nobody asks (entries_seen).
@@ -141,6 +150,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.language = program_of(facts->surface().language);
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(ws, r.language);
+    const auto* language = ws.languages.find(r.language);
+    const auto* typed = language == nullptr ? nullptr : language->type_rules();
+    r.type_rules = typed == nullptr ? nullptr : &typed->rules();
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;

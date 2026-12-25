@@ -1,0 +1,278 @@
+// Rust: a value taken out of a library type (plugins/rust/plugin.lua `types.wrappers`) keeps
+// its type, by `?`, `.await`, a method, a loop, a pattern or the parameter of a closure. And
+// what no table may claim: a type of the workspace called `Option` is that type.
+#include "../project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+const std::string kManifest = "[package]\nname = \"shop\"\nedition = \"2021\"\n";
+const std::string kLib = "pub struct Row { pub total: u32, pub near: Box<Row> }\n"
+                         "impl Row {\n"
+                         "    pub fn grade(&self) -> u32 { self.total }\n"
+                         "    pub fn iter(&self) -> u32 { 1 }\n"
+                         "}\n"
+                         "pub struct Other;\n"
+                         "impl Other { pub fn grade(&self) -> u8 { 1 } }\n"
+                         "pub async fn load() -> Row { todo!() }\n"
+                         "pub fn sync_load() -> Row { todo!() }\n"
+                         "pub async fn try_load() -> Result<Row, String> { todo!() }\n"
+                         "pub fn maybe() -> Option<Row> { None }\n"
+                         "pub fn all() -> Vec<Row> { vec![] }\n"
+                         "pub mod db { pub async fn open() -> crate::Row { todo!() } }\n"
+                         "pub struct Hold { pub row: Row }\n"
+                         "impl Hold { pub fn open() -> Hold { todo!() } }\n"
+                         "pub struct Copied;\n"
+                         "impl Clone for Copied { fn clone(&self) -> Self { Copied } }\n"
+                         "pub trait Port { fn grade(&self); }\n";
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+/// The edges of `caller`, one a line, each without the caller.
+std::string calls(const std::string& body, const std::string& before = {}) {
+    const auto found = edges({{"Cargo.toml", kManifest},
+                              {"src/lib.rs", kLib},
+                              {"src/main.rs", "use shop::*;\n" + before + body}});
+    std::istringstream lines(found);
+    std::string out;
+    const std::string caller = "src/main.rs:caller ";
+    for (std::string line; std::getline(lines, line);) {
+        if (line.starts_with(caller) && line.find("grade") != std::string::npos) {
+            out += line.substr(caller.size()) + "\n";
+        }
+    }
+    return out;
+}
+
+const std::string kCertain = "-calls[resolved]-> src/lib.rs:Row::grade\n";
+
+struct Shape {
+    std::string name;
+    std::string text;
+    std::string before = {};
+};
+
+void PrintTo(const Shape& s, std::ostream* out) {
+    *out << s.name;
+}
+
+std::string shape_name(const ::testing::TestParamInfo<Shape>& info) {
+    return info.param.name;
+}
+
+class HandedOn : public ::testing::TestWithParam<Shape> {};
+
+TEST_P(HandedOn, IsWhatTheTypeHolds) {
+    EXPECT_EQ(calls(GetParam().text, GetParam().before), kCertain) << GetParam().text;
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rust, HandedOn,
+    ::testing::Values(
+        Shape{"Await", "async fn caller() { let r = load().await; r.grade(); }\n"},
+        Shape{"AwaitInAChain", "async fn caller() { load().await.grade(); }\n"},
+        Shape{"AwaitThroughAModule", "async fn caller() { let r = db::open().await; r.grade(); }\n",
+              "use shop::db;\n"},
+        Shape{"AwaitOfOwn", "async fn own() -> Row { todo!() }\n"
+                            "async fn caller() { let r = own().await; r.grade(); }\n"},
+        Shape{"AwaitQuestion", "async fn caller() -> Result<(), String> {\n"
+                               "    let r = try_load().await?; r.grade(); Ok(())\n}\n"},
+        Shape{"AwaitExpect",
+              "async fn caller() { let r = try_load().await.expect(\"row\"); r.grade(); }\n"},
+        Shape{"Unwrap", "fn caller() { let r = maybe().unwrap(); r.grade(); }\n"},
+        Shape{"UnwrapOrDefault",
+              "fn caller() { let r = maybe().unwrap_or_default(); r.grade(); }\n"},
+        Shape{"AsRef", "fn caller() { let r = maybe().as_ref().unwrap(); r.grade(); }\n"},
+        Shape{"OkOr", "fn caller() -> Result<(), u8> {\n"
+                      "    let r = maybe().ok_or(1)?; r.grade(); Ok(())\n}\n"},
+        Shape{"LetElse", "fn caller() { let Some(r) = maybe() else { return }; r.grade(); }\n"},
+        Shape{"LetOkElse", "async fn caller() {\n"
+                           "    let Ok(r) = try_load().await else { return }; r.grade();\n}\n"},
+        Shape{"IfLet", "fn caller() { if let Some(r) = maybe() { r.grade(); } }\n"},
+        Shape{"IfLetRef", "fn caller() { if let Some(ref r) = maybe() { r.grade(); } }\n"},
+        Shape{"IfLetPath", "fn caller() { if let Option::Some(r) = maybe() { r.grade(); } }\n"},
+        Shape{"WhileLet", "fn caller() { while let Some(mut r) = maybe() { r.grade(); } }\n"},
+        Shape{"Match", "fn caller() { match maybe() { Some(r) => { r.grade(); } None => {} } }\n"},
+        Shape{"MatchGuard",
+              "fn caller() { match maybe() { Some(r) if r.grade() > 1 => {} _ => {} } }\n"},
+        Shape{"For", "fn caller() { for r in all() { r.grade(); } }\n"},
+        Shape{"ForRef", "fn caller() { for r in &all() { r.grade(); } }\n"},
+        Shape{"ForIter", "fn caller() { for r in all().iter().rev() { r.grade(); } }\n"},
+        Shape{"ForEnumerate",
+              "fn caller() { for (_, r) in all().iter().enumerate() { r.grade(); } }\n"},
+        Shape{"Index", "fn caller() { let v = all(); v[0].grade(); }\n"},
+        Shape{"First", "fn caller() { let r = all().first().unwrap(); r.grade(); }\n"},
+        Shape{"SliceParameter", "fn caller(v: &[Row]) { for r in v { r.grade(); } }\n"},
+        Shape{"ArrayParameter", "fn caller(v: [Row; 2]) { v[0].grade(); }\n"},
+        Shape{"MapValue", "fn caller(m: HashMap<String, Row>) { m.get(\"a\").unwrap().grade(); }\n",
+              "use std::collections::HashMap;\n"},
+        Shape{"MapLoop", "fn caller(m: HashMap<String, Row>) { for (_, r) in &m { r.grade(); } }\n",
+              "use std::collections::HashMap;\n"},
+        Shape{"Closure", "fn caller() { all().iter().map(|r| r.grade()).count(); }\n"},
+        Shape{"OptionMap", "fn caller() { maybe().map(|r| r.grade()); }\n"},
+        Shape{"Arc", "fn caller(r: std::sync::Arc<Row>) { r.grade(); }\n"},
+        Shape{"ArcNew", "fn caller() { let r = Arc::new(sync_load()); r.grade(); }\n",
+              "use std::sync::Arc;\n"},
+        Shape{"ArcNewOfAPath", "fn caller() { let r = Arc::new(Hold::open().row); r.grade(); }\n",
+              "use std::sync::Arc;\n"},
+        Shape{"ArcNewOfAwait",
+              "async fn caller() { let r = Arc::new(load().await).clone(); r.grade(); }\n",
+              "use std::sync::Arc;\n"},
+        Shape{"ArcClone", "fn caller(a: Arc<Row>) { let r = Arc::clone(&a); r.grade(); }\n",
+              "use std::sync::Arc;\n"},
+        Shape{"BoxInAField", "fn caller(r: &Row) { r.near.grade(); }\n"},
+        Shape{"Mutable", "fn caller(r: &mut Row) { r.grade(); }\n"},
+        Shape{"Lock", "fn caller(m: Arc<Mutex<Row>>) { let r = m.lock().unwrap(); r.grade(); }\n",
+              "use std::sync::{Arc, Mutex};\n"},
+        Shape{"AsyncLock", "async fn caller(m: Arc<Mutex<Row>>) { m.lock().await.grade(); }\n",
+              "use std::sync::Arc;\nuse tokio::sync::Mutex;\n"},
+        Shape{"Clone", "fn caller() { let r = sync_load(); let s = r.clone(); s.grade(); }\n"},
+        Shape{"Extractor", "async fn caller(State(r): State<Row>) { r.grade(); }\n",
+              "use axum::extract::State;\n"},
+        Shape{"AliasOfResult",
+              "fn read() -> Outcome<Row> { todo!() }\n"
+              "fn caller() { let r = read().unwrap(); r.grade(); }\n",
+              "type Outcome<T> = std::result::Result<T, String>;\n"},
+        Shape{"AliasCalledResult",
+              "fn read() -> Result<Row> { todo!() }\n"
+              "fn caller() -> Result<()> { let r = read()?; r.grade(); Ok(()) }\n",
+              "type Result<T> = std::result::Result<T, String>;\n"},
+        Shape{"BoxedFuture", "async fn caller(f: BoxFuture<'static, Row>) { f.await.grade(); }\n",
+              "use futures::future::BoxFuture;\n"}),
+    shape_name);
+
+class NotHandedOn : public ::testing::TestWithParam<Shape> {};
+
+TEST_P(NotHandedOn, IsNeverCertain) {
+    EXPECT_EQ(calls(GetParam().text, GetParam().before).find(kCertain), std::string::npos)
+        << calls(GetParam().text, GetParam().before);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Rust, NotHandedOn,
+    ::testing::Values(
+        // The workspace's own type of the name, declared here or in the library beside it.
+        Shape{"AnOwnOption", "fn caller(o: Option<Row>) { let r = o.unwrap(); r.grade(); }\n",
+              "pub struct Option<T> { held: T }\n"
+              "impl<T> Option<T> { fn unwrap(self) -> Other { Other } }\n"},
+        Shape{"AnOwnArcMethod", "fn caller(a: Arc<Row>) { a.grade(); }\n",
+              "use std::sync::Arc;\nimpl Port for Arc<Row> { fn grade(&self) {} }\n"},
+        // What the wrapper does itself is not what it holds: `Row::iter`, a slice's.
+        Shape{"TheOther", "fn caller(e: Result<Other, Row>) { if let Ok(r) = e { r.grade(); } }\n"},
+        Shape{"TheError",
+              "fn caller(e: Result<Other, Row>) { if let Err(r) = e { r.grade(); } }\n"},
+        Shape{"AShadow", "fn caller(o: Option<Row>, r: Other) {\n"
+                         "    if let Some(r) = o {} r.grade();\n}\n"},
+        Shape{"NotAwaited", "fn caller() { let r = load(); r.grade(); }\n"},
+        Shape{"NotUnwrapped", "fn caller() { let r = maybe(); r.grade(); }\n"},
+        Shape{"ASwappedAlias", "fn caller(s: Swapped<Row, Other>) { s.unwrap().grade(); }\n",
+              "type Swapped<E, T> = std::result::Result<T, E>;\n"},
+        Shape{"AParameterOfTheItem", "fn caller<Row>(o: Option<Row>) { o.unwrap().grade(); }\n"},
+        Shape{"TheTuplesOtherPart",
+              "fn caller() { for (r, _) in all().iter().enumerate() { r.grade(); } }\n"}),
+    shape_name);
+
+TEST(Wrappers, APartOfAListIsAList) {
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib},
+               {"src/main.rs", "use shop::*;\n"
+                               "fn caller(v: Vec<Row>) { v[1..].iter(); v[0].iter(); }\n"
+                               "fn part(v: Vec<Row>) { v[1..].iter(); }\n"}});
+    EXPECT_NE(found.find("src/main.rs:caller -calls[resolved]-> src/lib.rs:Row::iter\n"),
+              std::string::npos)
+        << found;
+    EXPECT_EQ(found.find("src/main.rs:part -calls[resolved]-> src/lib.rs:Row::iter\n"),
+              std::string::npos)
+        << found;
+}
+
+// A type of the workspace is never the library's of that name, whichever file declares it: what
+// its own `unwrap` and `grade` say counts, and where they say nothing, nothing is certain.
+TEST(Wrappers, ATypeOfTheWorkspaceIsItself) {
+    const std::string own = "use crate::{Other, Row};\n"
+                            "pub struct Option<T> { pub held: T }\n"
+                            "impl<T> Option<T> { pub fn unwrap(self) -> Other { Other } }\n"
+                            "pub struct State<T> { pub held: T }\n"
+                            "impl<T> State<T> { pub fn grade(&self) -> u8 { 1 } }\n"
+                            "pub struct Json<T> { pub held: T }\n"
+                            "pub fn found() -> Option<Row> { todo!() }\n";
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib + "pub mod own;\n"},
+               {"src/own.rs", own},
+               {"src/main.rs", "use shop::Row;\nuse shop::own::{found, Json, Option, State};\n"
+                               "fn called(o: Option<Row>) { o.unwrap().grade(); }\n"
+                               "fn given() { found().unwrap().grade(); }\n"
+                               "fn through(s: State<Row>) { s.grade(); }\n"
+                               "fn without(j: Json<Row>) { j.grade(); }\n"}});
+    for (const auto* line : {"src/main.rs:called -calls[resolved]-> src/lib.rs:Other::grade\n",
+                             "src/main.rs:given -calls[resolved]-> src/lib.rs:Other::grade\n",
+                             "src/main.rs:through -calls[resolved]-> src/own.rs:State::grade\n"}) {
+        EXPECT_NE(found.find(line), std::string::npos) << line << found;
+    }
+    EXPECT_EQ(found.find(" -calls[resolved]-> src/lib.rs:Row::grade\n"), std::string::npos)
+        << found;
+}
+
+// The same in a language that sees by package, and in one that sees by import.
+TEST(Wrappers, AClassOfTheWorkspaceIsItself) {
+    const std::string row = "class Row { int grade() { return 1; } }\n";
+    const std::string other = "class Other { int grade() { return 2; } }\n";
+    const auto java =
+        edges({{"Row.java", row},
+               {"Other.java", other},
+               {"Optional.java", "class Optional<T> { Other get() { return new Other(); } }\n"},
+               {"Use.java", "class Use { void a(Optional<Row> x) { x.get().grade(); } }\n"}});
+    EXPECT_NE(java.find("Use.java:Use.a -calls[resolved]-> Other.java:Other.grade\n"),
+              std::string::npos)
+        << java;
+    EXPECT_EQ(java.find("-calls[resolved]-> Row.java:Row.grade"), std::string::npos) << java;
+    const auto python = edges(
+        {{"row.py",
+          "class Row:\n    def grade(self): pass\n\nclass Other:\n    def grade(self): pass\n"},
+         {"own.py", "from row import Other\n\nclass Task:\n"
+                    "    def result(self) -> Other: pass\n"},
+         {"use.py", "from row import Row\nfrom own import Task\n\n"
+                    "def a(x: Task[Row]):\n    x.result().grade()\n"}});
+    EXPECT_NE(python.find("use.py:a -calls[resolved]-> row.py:Other.grade\n"), std::string::npos)
+        << python;
+    EXPECT_EQ(python.find("-calls[resolved]-> row.py:Row.grade"), std::string::npos) << python;
+}
+
+// `Arc`'s own, whatever the type in it has.
+TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib},
+               {"src/main.rs", "use shop::*;\nuse std::sync::Arc;\n"
+                               "fn caller(c: Copied) { let a = Arc::new(c); a.clone(); }\n"
+                               "fn itself(c: Copied) { c.clone(); }\n"}});
+    EXPECT_EQ(found.find("src/main.rs:caller -calls[resolved]-> src/lib.rs:Copied::clone\n"),
+              std::string::npos)
+        << found;
+    EXPECT_NE(found.find("src/main.rs:itself -calls[resolved]-> src/lib.rs:Copied::clone\n"),
+              std::string::npos)
+        << found;
+}
+
+TEST(Wrappers, ACycleOfAliasesEnds) {
+    EXPECT_EQ(calls("fn caller(a: A<Row>) { a.unwrap().grade(); }\n",
+                    "type A<T> = B<T>;\ntype B<T> = A<T>;\n")
+                  .find("resolved"),
+              std::string::npos);
+}
+
+} // namespace

@@ -99,7 +99,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             o.demote();
         }
     }
-    if (self_.language == "rust" && facts_.refs.guarded[ref] != 0) {
+    if (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o))) {
         o.demote(); // a macro decides what becomes of the name
     }
     if (!facts_.snippets.empty() && o.certain() && o.targets.front().file != file_) {

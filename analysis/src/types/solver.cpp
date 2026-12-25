@@ -322,6 +322,7 @@ bool Solver::try_waiting(std::uint32_t index) {
     case ConstraintKind::construct:
     case ConstraintKind::await_:
     case ConstraintKind::element:
+    case ConstraintKind::unwrap:
         return decide_call(c, index);
     case ConstraintKind::agree:
         return decide_agree(c, index);

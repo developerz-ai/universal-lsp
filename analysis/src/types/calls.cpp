@@ -319,6 +319,23 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
                : store_.unknown();
 }
 
+bool Solver::elsewhere(TermId value) const {
+    const Term& t = store_.term(value);
+    return builtins_.wrappers &&
+           (t.kind == TermKind::external ||
+            (t.kind == TermKind::foreign && store_.name(t.name) != kClassItself) ||
+            (t.kind == TermKind::nominal && !is_class(real(t.name))));
+}
+
+bool Solver::hands_on(TermId value, const Constraint& c, std::uint32_t index) {
+    // The plugin says what `Option` and its `?` are, and the resolver whether that `Option` is
+    // the library's: a path, as a member of a type from another file is.
+    if (elsewhere(value)) {
+        unify(c.b, foreign(value, c.member), index);
+    }
+    return true;
+}
+
 bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     const auto callee = subject(c.a);
     const Term term = store_.term(callee);
@@ -416,6 +433,10 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         return true;
     case ConstraintKind::await_: {
         if (builtins_.javascript_await) {
+            if (elsewhere(callee) &&
+                !(term.kind == TermKind::nominal && term.name == builtins_.promise)) {
+                return hands_on(callee, c, index);
+            }
             const auto value = javascript_awaited(store_.shallow(c.a), 0);
             if (value == kNoId) {
                 return false;
@@ -426,14 +447,19 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         } else if (term.kind == TermKind::nominal && term.name == builtins_.promise &&
                    term.count == 1) {
             unify(c.b, store_.args(callee)[0], index);
+        } else {
+            return hands_on(callee, c, index);
         }
         return true;
     }
     case ConstraintKind::element:
         if (term.kind == TermKind::nominal && term.name == builtins_.array && term.count == 1) {
             unify(c.b, store_.args(callee)[0], index);
+            return true;
         }
-        return true;
+        return hands_on(callee, c, index);
+    case ConstraintKind::unwrap:
+        return hands_on(callee, c, index);
     case ConstraintKind::equal:
     case ConstraintKind::flows:
     case ConstraintKind::member_read:

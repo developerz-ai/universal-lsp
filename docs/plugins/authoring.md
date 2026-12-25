@@ -185,8 +185,8 @@ comes after a list the pattern goes through: written as `source: (_)` behind the
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
 `injections`
 are analysed, not only highlighted: inject a region only when it really is that
-language (Rust macro token trees are not Rust items, so plugins/rust injects
-nothing). `facts` speaks the capture vocabulary in
+language (what a Rust macro is given is mostly not Rust, so plugins/rust injects
+nothing; the engine finds the calls that are given plain items). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
 `sql_table`, `topic`, `event` or `css_class`, anything else is
 refused when the language is first used. `@scope.file` marks a region whose
@@ -764,13 +764,51 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `a.b(x)` as one node (Java `method_invocation`) | A `call` row with `object` and `property` instead of `callee`. Without a receiver it is a bare call.                                                                                                                          |
 | `func (s *Store) Get()` (Go)                    | A `function` row with `object` = the receiver's field: a member of the receiver's type when this file declares that type; the receiver name is the instance.                                                                  |
 | `struct { ... }` under a `type` (Go)            | A `class` row with `field` = the member list's node type. Such a row is never an alias: `type Celsius float64` is a type of its own.                                                                                          |
-| `&self` (Rust)                                  | A `parameter` row with `method = true`: the instance, bound by no argument. In such a language a class function without one is static (`Store::new`), and `Self` names the class.                                             |
+| `&self` (Rust)                                  | A `parameter` row with `method = true`: the instance, bound by no argument. In such a language a class function without one is static (`Store::new`).                                                                         |
 | `static` inside a `modifiers` node (Java)       | `modifier = "static"` as usual: the token is also looked for one level down, in a child no row describes.                                                                                                                     |
 | `(Store) s`, `&mut T`: parts not in child order | A `cast` row with `annotation` and `value` fields; a `wrapper` annotation row with `annotation` = the field holding the type.                                                                                                 |
 | `Store{name: n}`, `Store { name }` (Go, Rust)   | The `construct` row's `arguments` names the literal body; give that body a `record` row and its keys are never read as variables.                                                                                             |
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `case RED:` over an enum (Java)                 | A `switch` row: `value` = the selector field, `names` = the label node. A bare name in a label is a member of the selector's type where the type engine proves it; elsewhere the resolver keeps its own reading.              |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
+
+**Library types that hand on what they hold** are rows of `types.wrappers`: `Option`, `Vec`,
+`Promise`, `Task`, `Optional`. A row says which type argument it is about (`argument`, the first
+unless said), and by what a value of the type gives it (`gives`), stays what it is (`keeps`),
+becomes another type of the table (`makes`), or passes it to a function (`passes`):
+
+```lua
+{
+  types = { "Option" },
+  gives = { "unwrap()", "?", "for", "Some" },   -- a method, syntax, a loop, a pattern
+  keeps = { "as_ref()" },
+  makes = { { type = "Result", by = { "ok_or()" } } },
+  passes = { "map" },                           -- `|row| ..` gets a `Row`
+},
+{ types = { "Arc" }, through = true, wraps = { "new" } },  -- `arc.grade()`, `Arc::new(row)`
+```
+
+- **List what is always so.** A member a row does not list gives nothing, which is only a guess
+  less. TypeScript's `find()` is left out for that: a type guard given to it gives another type.
+- **A type of the workspace is never one of these**, whatever its name: the resolver looks it up
+  where the value is written, and follows an alias to the library's (`type Result<T> =
+  std::result::Result<T, Error>;`). A method that the workspace adds to the library type answers
+  for itself.
+- **`argument` is the value, not what gives it.** Rust's `Enumerate<I>` is about an iterator. A
+  stage that no code spells the type of is a row of its own behind a `#`: `enumerate()` makes
+  `#pairs`, a loop over those `#pair`, and that gives `.1`.
+- **Every entry stands in code that uses it**, `tests/analysis/types/wrappers/<language>`, behind
+  `row: <first type>`; `WrapperTables` fails for a row, a type or an entry that none does, and for
+  a use that is not certain. Compile that code where you can: it is what says the row is true.
+- `promise_type` and `array_type` need no row: `await` gives the first's argument, `[]` and a loop
+  the second's.
+- A pattern names what it takes apart by a `pattern` row (`callee` = `Some`; without one, a tuple).
+  A `switch` row and a `declares` row with `object` or `value` say of what; the closure's
+  parameter needs nothing more than its `function` row.
+
+`self_type` names a class's own type in its body: `Self`. Where a class may be extended (Swift),
+`operators` on the `class` row lists the tokens of those that cannot (`struct`, `enum`): `Self` is
+that type there, and unknown elsewhere.
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
 that takes a field also takes a path of steps joined by `/`. A step is a field,
@@ -851,8 +889,8 @@ with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes o
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant, any Swift literal), a
 member a class of the file does not declare (a base, a trait or an `impl` in
-another file may), anything read through a container the rules do not model
-(maps, channels, `Option`, `Result`). Two deliberate approximations, both
+another file may), anything read through a library type that has no row in
+`types.wrappers`. Two deliberate approximations, both
 pinned by tests: a pointer or reference reads as what it points to (`*Store`
 and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
 first value (`s, err := New()` types `s`; the hover of `New` shows that one

@@ -14,6 +14,7 @@ types java
 9:35-9:40 name Store: Class<Store>
 11:15-11:21 name create: () -> Repo
 11:15-11:21 def create: Repo  <- result@11:10
+11:37-11:41 name Repo: Class<Repo>
 13:9-13:13 name find: (String) -> Store
 13:9-13:13 def find: Store  <- call@19:17 result@13:3
 13:21-13:24 name key: String  <- parameter@13:14

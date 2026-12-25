@@ -90,6 +90,44 @@ return {
     opaque = { "any", "unknown", "never", "object" },
     array_type = "Array",
     promise_type = "Promise",
+    -- What the standard library's types hand on. Not `find()` and `filter()`: a function
+    -- `(r): r is Sub` given to one makes it a list of another type.
+    wrappers = {
+      { types = { "Promise", "PromiseLike" }, gives = { "await" }, keeps = { "catch()", "finally()" }, passes = { "then" } },
+      {
+        types = { "Array", "ReadonlyArray" },
+        gives = { "[]", "for", "at()", "pop()", "shift()" },
+        keeps = { "slice()", "concat()", "reverse()", "sort()", "toSorted()", "toReversed()", "splice()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = {
+          "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every",
+          "flatMap", "sort", "toSorted",
+        },
+      },
+      {
+        types = { "Set", "ReadonlySet" },
+        gives = { "for" },
+        makes = { { type = "Iterable", by = { "values()", "keys()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = { "Map", "ReadonlyMap", "WeakMap" },
+        argument = 2,
+        gives = { "get()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = {
+          "Iterable", "Iterator", "IterableIterator", "MapIterator", "SetIterator", "ArrayIterator",
+          "Generator", "AsyncIterable", "AsyncGenerator", "AsyncIterableIterator",
+        },
+        gives = { "for" },
+      },
+      { types = { "WeakRef" }, gives = { "deref()" } },
+      -- The members of its argument, each the same declaration.
+      { types = { "Readonly", "Partial", "Required", "NonNullable" }, through = true },
+    },
     closed_classes = true,
     static_receivers = true,
     strict_arity = true,

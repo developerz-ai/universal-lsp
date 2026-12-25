@@ -279,10 +279,11 @@ private:
     std::uint32_t c_place(SymRef def) const;
     /// What `target` gives: a callee's declared type, a class's instance.
     std::optional<TypeIn> type_of(SymRef target);
-    /// One hop of a member path (types::FileTypes::foreign_path).
+    /// One hop, and every hop, of a member path (types::FileTypes::foreign_path); what one
+    /// ends at, read where `here` is, its base a function's name where `called`.
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
-    /// Every hop of `path` from `at` (its type up to the first space).
-    std::optional<TypeIn> walk(TypeIn at, std::string_view path);
+    std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
+    std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     /// A C typedef as the struct it names: the one it defines (`typedef
@@ -405,10 +406,8 @@ private:
     // rust_names.cpp
     /// The definition the use at at_ is written in, when that is not `enclosing`.
     std::uint32_t rust_around(std::uint32_t enclosing) const;
-    /// The innermost definition around byte `at`, or kNone.
-    std::uint32_t rust_def_at(std::uint32_t at) const;
-    /// The module `def` is in, itself when it is one.
-    RustSpace rust_space(std::uint32_t def) const;
+    std::uint32_t rust_def_at(std::uint32_t at) const; // the innermost around it, or kNone
+    RustSpace rust_space(std::uint32_t def) const;     // the module it is in, itself when one
     /// What `text!(..)` at at_ is: by the text above it first, then as any other name.
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
@@ -416,14 +415,13 @@ private:
     /// Where the innermost block of the module around `at` begins that calls a macro
     /// which may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
-    /// Standard macro `name` may be another one in this file.
-    bool rust_macro_renamed(Sid name);
+    bool rust_macro_renamed(Sid name); // a standard one may be another in this file
     /// Macro `name`, called at `at`, is one of the workspace, all of which write no item.
     bool rust_macro_inert(Sid name, std::uint32_t at);
     /// `path::name`.
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    Outcome rust_outcome(RustFound found) const;
+    Outcome rust_outcome(RustFound found);
     /// What `type K = Kind;` stands for; `type` itself when it is no alias of the workspace's.
     SymRef rust_unaliased(SymRef type);
     /// The members `name` of every type a candidate `types` may be: candidates.
@@ -439,6 +437,8 @@ private:
     /// What `value.name` may be, whatever the value's type: a method where it is called,
     /// else a field this module sees.
     bool rust_reaches(const NameEntry& e, extract::RefContext context);
+    /// No macro whose rules are not known is given the use at at_, nor what `o` says it means.
+    bool rust_handed_on(const Outcome& o); // rust_given.cpp
     void rust_depend(RustTrace trace);
 
     /// A workspace-table entry this file may land on: not another file's
@@ -466,6 +466,7 @@ private:
     friend class Constructors;
     friend class InheritedTypes;
     friend class PackagePaths;
+    friend class Wrappers;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -488,9 +489,8 @@ private:
     /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
     bool rust_value_ = false;
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type leads through others, one inside another (type_of,
-    /// held_member): a few deep, then unknown, never a cycle.
-    static constexpr std::uint8_t kMaxWalks = 4;
+    std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
+    static constexpr std::uint8_t kMaxWalks = 4;  // types that lead through others: no cycle
     std::uint8_t walks_ = 0;
 };
 

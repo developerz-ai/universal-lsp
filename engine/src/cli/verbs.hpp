@@ -25,12 +25,10 @@ auto named_input(F&& read) {
     }
 }
 
-/// The one symbol operand `at` names, as the rows it has, best first
-/// (indexer::named_symbols). None is exit 1. Several are exit 2, each in the message and
-/// this command line for each in `next`: an answer about one of them would be about a
-/// symbol nobody chose.
-std::vector<indexer::Row> one_symbol(const Session& s, const indexer::IndexSnapshot& snap,
-                                     std::size_t at);
+/// The one symbol operand `at` names, and what was passed over for it (indexer::meant_symbol).
+/// None is exit 1. Several are exit 2, each listed and this command line for each in `next`:
+/// an answer about one of them would be about a symbol nobody chose.
+indexer::Meant one_symbol(const Session& s, const indexer::IndexSnapshot& snap, std::size_t at);
 
 Answer verb_init(Session& s);
 Answer verb_sync(Session& s);

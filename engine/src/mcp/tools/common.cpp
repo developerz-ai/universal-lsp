@@ -1,6 +1,7 @@
 #include "mcp/tools/common.hpp"
 
 #include "analysis/index/symbol_table.hpp"
+#include "engine/render/choices.hpp"
 
 namespace ulsp::mcp::detail {
 
@@ -100,6 +101,33 @@ std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
                         : indexer::named_symbols(snap, spec);
 }
 
+indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec) {
+    spec = bare(spec);
+    return spec.empty() ? indexer::Meant{} : indexer::meant_symbol(snap, spec);
+}
+
+namespace {
+
+/// The answer to a spec that names all of `choices` where the question is about one: each
+/// with its handle and its uses, and the same call for the first of them.
+render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::Symbols& choices,
+                       std::string_view argument) {
+    constexpr std::size_t listed = 12;
+    constexpr std::size_t offered = 3;
+    render::Frame f;
+    f.status = "refused";
+    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) +
+                " symbols, and this is about one: ask again with its handle";
+    f.body = "Candidates:\n" + render::candidates(*env.snap, choices, listed);
+    for (std::size_t i = 0; i < std::min(choices.size(), offered); ++i) {
+        f.next.push_back(env.call.without("apply").with(
+            argument, render::quote(indexer::symbol_handle(*env.snap, choices[i].front()))));
+    }
+    return f;
+}
+
+} // namespace
+
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
                         const render::Call& again, std::string_view argument) {
     render::Frame f;
@@ -126,57 +154,35 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
 
 std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
                                       render::Frame& frame, std::string_view argument) {
+    auto [rows, others] = meant(*env.snap, spec);
+    if (rows.empty()) {
+        frame = others.empty() ? not_found(*env.snap, spec, env.call, argument)
+                               : which_of(env, spec, others, argument);
+        return {};
+    }
+    frame.body += render::passed_over(*env.snap, spec, others);
+    return std::move(rows);
+}
+
+std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
+                                         render::Frame& frame) {
     auto symbols = named(*env.snap, spec);
     if (symbols.empty()) {
-        frame = not_found(*env.snap, spec, env.call, argument);
-        return {};
+        frame = not_found(*env.snap, spec, env.call);
+        return std::nullopt;
+    }
+    if (symbols.size() == 1) {
+        render::Symbols each;
+        for (const auto row : symbols.front()) {
+            each.push_back({row});
+        }
+        symbols = std::move(each);
     }
     if (symbols.size() > 1) {
-        std::vector<indexer::Row> choices;
-        choices.reserve(symbols.size());
-        for (const auto& rows : symbols) {
-            choices.push_back(rows.front());
-        }
-        frame = which_of(env, spec, choices, argument);
-        return {};
-    }
-    return std::move(symbols.front());
-}
-
-std::optional<indexer::Row> one_symbol(const ToolEnv& env, std::string_view spec,
-                                       render::Frame& frame, bool unique) {
-    const auto rows = rows_of_one(env, spec, frame, "handle");
-    if (rows.empty()) {
+        frame = which_of(env, spec, symbols, "handle");
         return std::nullopt;
     }
-    if (unique && rows.size() > 1) {
-        frame = which_of(env, spec, rows, "handle");
-        return std::nullopt;
-    }
-    return rows.front();
-}
-
-render::Frame which_of(const ToolEnv& env, std::string_view spec,
-                       const std::vector<indexer::Row>& choices, std::string_view argument) {
-    constexpr std::size_t listed = 50;
-    constexpr std::size_t offered = 3;
-    const auto& snap = *env.snap;
-    render::Frame f;
-    f.status = "refused";
-    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) +
-                " symbols, and this is about one: ask again with its handle";
-    f.body = "Candidates:\n";
-    for (std::size_t i = 0; i < choices.size() && i < listed; ++i) {
-        f.body += "- " + node_line(snap, snap.row_node(choices[i])) + "\n";
-        if (i < offered) {
-            f.next.push_back(env.call.without("apply").with(
-                argument, render::quote(indexer::symbol_handle(snap, choices[i]))));
-        }
-    }
-    if (choices.size() > listed) {
-        f.body += "- +" + std::to_string(choices.size() - listed) + " more\n";
-    }
-    return f;
+    return symbols.front().front();
 }
 
 render::Call impact_of(const std::vector<std::string>& handles) {

@@ -64,22 +64,21 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
 std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
                                              std::string_view spec);
 
-/// The rows (its overloads, best first) of the one symbol a spec names, or none after
-/// filling `frame`: with not_found, or with the symbols to choose from when it names
-/// several, for an answer about one of them would read as the answer about the one that
-/// was meant. `spec` is the call's `argument`.
+/// indexer::meant_symbol of a spec as an agent copies it out of prose or code.
+indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec);
+
+/// The rows (its overloads, best first) of the symbol a question's spec means, or none after
+/// filling `frame`: with not_found, or with the symbols to choose from when several may be
+/// meant, for an answer about one of them would read as the answer about the one that was.
+/// `spec` is the call's `argument`. Symbols passed over open the frame's body, which the
+/// answer goes on from.
 std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
                                       render::Frame& frame, std::string_view argument);
 
-/// The best of those rows, for the call's `handle`. `unique`: a second row (an overload)
-/// is as many as a second symbol.
-std::optional<indexer::Row> one_symbol(const ToolEnv& env, std::string_view spec,
-                                       render::Frame& frame, bool unique = false);
-
-/// The answer to a spec that names all of `choices`, best first, where the question is
-/// about one: each with its handle.
-render::Frame which_of(const ToolEnv& env, std::string_view spec,
-                       const std::vector<indexer::Row>& choices, std::string_view argument);
+/// The one definition a call that writes is about, its `handle`. It takes nothing for
+/// granted: a second symbol of the name, a test's too, or an overload has it ask.
+std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
+                                         render::Frame& frame);
 
 /// `impact` of these handles.
 render::Call impact_of(const std::vector<std::string>& handles);

@@ -6,6 +6,7 @@
 // answer: a count of it beside a zero reads as a zero.
 #include "engine/index/callers.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/choices.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -207,6 +208,34 @@ std::string unexplained_line(const ToolEnv& env, std::uint32_t start, std::strin
            "\n";
 }
 
+/// The lines of the list, each the places in `reached` it tells of. Outward, the definitions
+/// one guess of a hop may mean are one line, after those of the edges that lead somewhere;
+/// inward, each is a user of its own.
+std::vector<std::vector<std::size_t>> lines_of(const indexer::IndexSnapshot& snap,
+                                               const std::vector<Reached>& reached,
+                                               std::string_view direction) {
+    std::vector<std::vector<std::size_t>> lines;
+    for (std::size_t begin = 0; begin < reached.size();) {
+        std::vector<indexer::Related> hop;
+        for (std::size_t i = begin; i < reached.size() && reached[i].depth == reached[begin].depth;
+             ++i) {
+            hop.push_back({reached[i].node, reached[i].edge});
+            if (incoming(direction)) {
+                hop.back().edge.candidates = 0; // no guess to share
+            }
+        }
+        for (auto& line : render::by_guess(snap, hop)) {
+            for (auto& at : line) {
+                at += begin;
+            }
+            lines.push_back(std::move(line));
+        }
+        begin += hop.size();
+    }
+    std::ranges::stable_partition(lines, [](const auto& line) { return line.size() == 1; });
+    return lines;
+}
+
 struct RelationsParams {
     std::string spec;
     std::string direction = "callers";
@@ -219,13 +248,14 @@ struct RelationsParams {
 render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto row = detail::one_symbol(env, p.spec, f);
-    if (!row) {
+    const auto rows = detail::rows_of_one(env, p.spec, f, "handle");
+    if (rows.empty()) {
         return f;
     }
-    std::uint32_t start = snap.row_node(*row);
+    const auto row = rows.front();
+    std::uint32_t start = snap.row_node(row);
     if (p.direction == "imports" || p.direction == "importers") {
-        start = snap.file_node(snap.row_file(*row));
+        start = snap.file_node(snap.row_file(row));
     }
     // Certain first: a node a certain route reaches keeps that route's depth
     // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
@@ -286,8 +316,9 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         ordered.push_back(reached[k.at]);
     }
     reached = std::move(ordered);
-    auto pg = detail::page(reached.size(), p.offset, p.limit);
-    f.body = "subject: " + detail::node_line(snap, start) + "\n";
+    const auto lines = lines_of(snap, reached, p.direction);
+    auto pg = detail::page(lines.size(), p.offset, p.limit);
+    f.body += "subject: " + detail::node_line(snap, start) + "\n";
     // A zero is what the index proved, never that nothing uses the symbol, and one proven user
     // says nothing of the others. After the list, on its first page, which leaves room for it.
     const bool zero = reached.empty() || guessing;
@@ -306,17 +337,24 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         uncertain += r.uncertain ? 1U : 0U;
     }
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
-        const auto& r = reached[i];
-        const auto v = indexer::view(snap, r.node);
+        const auto& r = reached[lines[i].front()];
+        const bool alone = lines[i].size() == 1;
+        const std::string path =
+            alone ? indexer::view(snap, r.node).path : "guesses, a line for each name";
+        std::vector<std::uint32_t> nodes;
+        for (const auto at : lines[i]) {
+            nodes.push_back(reached[at].node);
+        }
         const std::string line =
-            (v.path == current ? "" : "\n" + v.path + "\n") + "  " + std::to_string(r.depth) + " " +
-            relation(p.direction, r) + "  " + detail::node_line(snap, r.node) +
+            (path == current ? "" : "\n" + path + "\n") + "  " + std::to_string(r.depth) + " " +
+            relation(p.direction, r) + "  " +
+            (alone ? detail::node_line(snap, r.node) : render::guess_line(snap, nodes)) +
             render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
         if (!pg.takes(i, f, line)) {
             break;
         }
-        current = v.path;
+        current = path;
         f.body += line;
     }
     f.body += (unexplained.empty() || reached.empty() ? "" : "\n") + unexplained;
@@ -339,7 +377,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                     (heuristic == 0 ? "" : "; " + not_followed) + ")";
         f.summary += also;
     }
-    f.body += render::other_matches(snap, p.spec, detail::lookup(snap, p.spec));
+    f.body += render::other_matches(snap, p.spec, rows);
     if (!others.empty()) { // a class has no callers: what does use it is one step away
         f.next.push_back(env.call.without("cursor").with("direction", render::quote("references")));
     }
@@ -349,7 +387,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (const auto& cursor = pg.next_cursor) {
         f.next.push_back(env.call.with("cursor", render::quote(*cursor)));
     }
-    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, *row)}));
+    f.next.push_back(detail::impact_of({indexer::symbol_handle(snap, row)}));
     return f;
 }
 

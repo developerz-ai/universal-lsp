@@ -52,9 +52,10 @@ What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
 [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
 name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
 (`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1 with a
-`ulsp search` to run. A name of several symbols is exit 2 for `symbol`, `relations` and `path`,
-with the handle of each and, in `next`, the same question about each. `impact` starts from them
-all and says so. The overloads of a name in one file, a declaration and its definition, and a type
+`ulsp search` to run. Of a name that several symbols have, `symbol`, `relations` and `path` take the
+only one that is outside tests and data files, and name the others first
+([when they do not](mcp.md#naming-a-symbol)). Else it is exit 2, with the handle of each, how often it
+is used and, in `next`, the same question about each. `impact` starts from them all and says so. The overloads of a name in one file, a declaration and its definition, and a type
 and its constructor are one symbol: `path` takes a route between any of them, `relations` is about
 the first and names the others.
 
@@ -1053,16 +1054,16 @@ another version of ulsp wrote.
   --client <name>  the client to set up; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
   --hooks          claude: also the Grep/Glob hook in ~/.claude/settings.json
-  --dry-run        print the diff, write nothing
   --project        the repository instead: .mcp.json, for all who work on it
   --root <dir>     with --project: the repository (default: the one this directory is in)
+  --dry-run        print the diff, write nothing
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp install --client claude --hooks
   ulsp install --client codex --client zed --dry-run
-```
   ulsp install --project
+```
 
 #### `uninstall`
 
@@ -1076,15 +1077,15 @@ ulsp's own entry otherwise.
 
   --client <name>  the client to clean; may be given again: claude, codex, cursor, opencode,
                    zed, vscode
-  --dry-run        print the diff, write nothing
   --project        the repository instead: its .mcp.json
   --root <dir>     with --project: the repository (default: the one this directory is in)
+  --dry-run        print the diff, write nothing
   --json           print the {status, summary, data, next} envelope
 
 examples:
   ulsp uninstall --client claude
-```
   ulsp uninstall --project
+```
 
 #### `plugin install`
 

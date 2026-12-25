@@ -82,6 +82,37 @@ TEST_F(EngineMcpNaming, AQuestionAboutOneSymbolIsAnsweredForNoneOfSeveral) {
     }
 }
 
+// A question about `flush` means the program's, and the answer opens with what it is not about.
+// What writes asks all the same.
+TEST_F(EngineMcpNaming, ATestsHelperOfTheNameIsPassedOverAndNamedAndNeverForAWrite) {
+    write_file("pkg/flushing.py", "from pkg.pools import one\n\n\n"
+                                  "def flush():\n    return one()\n\n\n"
+                                  "def calls_flush():\n    return flush()\n");
+    write_file("tests/fakes.py", "def flush():\n    return None\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"symbol", R"({"handle":"flush"})"},
+             {"relations", R"({"handle":"flush"})"},
+             {"path", R"({"from":"flush","to":"one"})"},
+             {"path", R"({"from":"calls_flush","to":"flush"})"}}) {
+        const auto answer = call(tool, arguments);
+        EXPECT_FALSE(has(answer, "status: refused")) << answer.text;
+        EXPECT_TRUE(has(answer, "\n\"flush\" names 2 symbols; this is about the only one outside "
+                                "tests, and not about:\n- function flush (tests/fakes.py:1) #"))
+            << answer.text;
+        EXPECT_TRUE(has(answer, "function flush (pkg/flushing.py:4")) << answer.text;
+    }
+    const std::string before = slurp(repo() / "pkg/flushing.py");
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"rename", R"({"handle":"flush","new_name":"empty","apply":true})"},
+             {"edit_symbol", R"({"handle":"flush","op":"delete","apply":true})"}}) {
+        const auto refused = call(tool, arguments);
+        EXPECT_TRUE(has(refused, "status: refused\nsummary: \"flush\" names 2 symbols"))
+            << refused.text;
+    }
+    EXPECT_EQ(slurp(repo() / "pkg/flushing.py"), before);
+}
+
 TEST_F(EngineMcpNaming, NothingIsWrittenForANameTwoSymbolsHave) {
     const std::string pools = slurp(repo() / "pkg/pools.py");
     for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
@@ -135,8 +166,8 @@ TEST_F(EngineMcpNaming, AHandleOnALineIsOfThatSymbolAndOfNoOther) {
     // Six digits, from before the other one was written: it says it names both now.
     const auto old = call("relations", R"({"handle":"#808dea"})");
     EXPECT_TRUE(has(old, "status: refused\nsummary: \"#808dea\" names 2 symbols")) << old.text;
-    EXPECT_TRUE(has(old, first + "\n")) << old.text;
-    EXPECT_TRUE(has(old, second + "\n")) << old.text;
+    EXPECT_TRUE(has(old, first + ", used 1 time\n")) << old.text;
+    EXPECT_TRUE(has(old, second + ", used 1 time\n")) << old.text;
 
     // An edit by the longer one lands in its symbol.
     const auto edited =

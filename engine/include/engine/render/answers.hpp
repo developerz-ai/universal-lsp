@@ -46,6 +46,8 @@ std::string other_matches(const indexer::IndexSnapshot& snap, std::string_view s
 
 /// A node as JSON: {path, kind, name, line, end_line, handle}.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node);
+/// The same of a node seen before, `handle` being its symbol's.
+rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::NodeView& view, std::string_view handle);
 
 /// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}.
 rpc::MutVal edge_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node,

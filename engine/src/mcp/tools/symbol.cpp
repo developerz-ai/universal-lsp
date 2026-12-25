@@ -5,10 +5,12 @@
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/session/federation.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <set>
 
 namespace ulsp::mcp {
@@ -66,19 +68,10 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.body = outline(env, *file, sources);
         return f;
     }
-    const auto symbols = detail::named(snap, p.named());
-    if (symbols.empty()) {
-        return detail::not_found(snap, p.spec, env.call);
+    auto rows = detail::rows_of_one(env, p.named(), f, "handle");
+    if (rows.empty()) {
+        return f;
     }
-    if (symbols.size() > 1) {
-        std::vector<indexer::Row> choices;
-        choices.reserve(symbols.size());
-        for (const auto& one : symbols) {
-            choices.push_back(one.front());
-        }
-        return detail::which_of(env, p.spec, choices, "handle");
-    }
-    auto rows = symbols.front();
     const std::size_t total = rows.size();
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
@@ -159,13 +152,29 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         }
         if (p.callee_signatures) {
             std::set<std::uint32_t> seen;
-            std::string callees;
+            std::vector<indexer::Related> called;
             for (const auto& r : rel.outgoing) {
-                const auto& ref = snap.graph().ref(r.node);
-                if (ref.row == indexer::kNoIndex || !analysis::graph::is_call(r.edge.kind) ||
-                    !seen.insert(r.node).second || seen.size() > max_callees) {
+                if (snap.graph().ref(r.node).row != indexer::kNoIndex &&
+                    analysis::graph::is_call(r.edge.kind) && seen.insert(r.node).second) {
+                    called.push_back(r);
+                }
+            }
+            std::string callees;
+            // The 17 `message`s one guess may mean are one line: they would be all there is room
+            // for.
+            for (const auto& line :
+                 render::by_guess(snap, called) | std::views::take(max_callees)) {
+                const auto& r = called[line.front()];
+                if (line.size() > 1) {
+                    std::vector<std::uint32_t> named;
+                    for (const auto at : line) {
+                        named.push_back(called[at].node);
+                    }
+                    callees +=
+                        "- " + render::guess_line(snap, named) + render::provenance(r.edge) + "\n";
                     continue;
                 }
+                const auto& ref = snap.graph().ref(r.node);
                 const auto cv = indexer::view(snap, r.node);
                 callees += "- " + cv.name + " (" + cv.path + ":" + std::to_string(cv.line) + ") " +
                            indexer::symbol_handle(snap, ref.row) + render::provenance(r.edge) +
@@ -221,12 +230,11 @@ ToolSpec symbol_tool(const ToolContext& ctx) {
                     p.dedup = args.flag("dedup");
                     render::Frame f = symbol(env, p);
                     if (args.flag("federated") && !p.spec.empty()) {
-                        const auto symbols = detail::named(*env.snap, p.named());
-                        if (symbols.size() == 1) {
+                        const auto rows = detail::meant(*env.snap, p.named()).rows;
+                        if (!rows.empty()) {
                             const auto uses = session::federated_uses(
                                 ctx.workspaces->registry(), *env.host,
-                                std::string(
-                                    env.snap->symbols().qualified_name(symbols.front().front())),
+                                std::string(env.snap->symbols().qualified_name(rows.front())),
                                 request.stop(), [&env] { return env.deadline.left(); });
                             f.body += "\n" + uses.text;
                             if (!uses.complete) {

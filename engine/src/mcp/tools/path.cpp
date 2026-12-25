@@ -93,7 +93,7 @@ render::Frame path(const ToolEnv& env, const PathParams& p) {
     }
     detail::SourceCache sources(snap, env.root);
     if (p.k == 1) {
-        f.body = chain(snap, sources, shown[0]);
+        f.body += chain(snap, sources, shown[0]);
         f.summary = std::to_string(shown[0].edges.size()) + " hops from " + p.from + " to " + p.to +
                     uncertain_note(shown[0]);
         return f;

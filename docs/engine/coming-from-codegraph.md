@@ -43,7 +43,7 @@ ulsp install --client claude --hooks     # --dry-run shows the diff; restart the
 | Unfinished answers   | `status: partial` with `retry_after`, never `ok` or `not_found` ([mcp.md](mcp.md#the-index-behind-the-tools))                |
 | Guessed edges        | marked, and `relations`, `impact` and `path` follow them only with `allow_heuristic` (`--allow-heuristic`)                   |
 | A zero               | says which uses of the name no edge explains ([mcp.md](mcp.md#what-a-zero-says))                                             |
-| A name of several    | `symbol`, `relations`, `path` refuse and list the `#handle`s (CLI: exit 2)                                                   |
+| A name of several    | `symbol`, `relations`, `path` take the only one outside tests, else refuse and list the `#handle`s (CLI: exit 2)             |
 | Telemetry            | none, and the server never connects. What asks for a new release: [SECURITY.md](../../SECURITY.md#the-network)               |
 | In the repository    | `.ulsp/index.json`, ignoring itself. The index is in `~/.cache/ulsp`. A leftover `.codegraph/` is never indexed              |
 | `vendor/`            | indexed when git tracks 1 to 200 files in it; CodeGraph skips it by default ([what is left out](config.md#what-is-left-out)) |

@@ -331,6 +331,7 @@ add_library(ulsp_index
     src/index/index_stats.cpp
     src/index/held_files.cpp
     src/index/live_index.cpp
+    src/index/meant_symbol.cpp
     src/index/name_answers.cpp
     src/index/name_exports.cpp
     src/index/name_pages.cpp
@@ -427,6 +428,7 @@ add_library(ulsp_index
     src/mcp/tools/write_plan.cpp
     src/render/answers.cpp
     src/render/budget.cpp
+    src/render/choices.cpp
     src/render/left_out.cpp
     src/render/source_block.cpp
     src/render/stats.cpp

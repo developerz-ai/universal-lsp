@@ -2,6 +2,7 @@
 
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/uses.hpp"
 
@@ -69,6 +70,15 @@ std::string shown_of(std::size_t total, std::size_t limit) {
                          : std::to_string(total);
 }
 
+/// Each of `total` things on a line of its own.
+std::vector<std::vector<std::size_t>> singly(std::size_t total) {
+    std::vector<std::vector<std::size_t>> out(total);
+    for (std::size_t i = 0; i < total; ++i) {
+        out[i] = {i};
+    }
+    return out;
+}
+
 void set_total(JsonOut out, std::size_t total, std::size_t limit) {
     out.doc.set(out.data, "total", out.doc.integer(static_cast<std::int64_t>(total)));
     out.doc.set(out.data, "truncated", out.doc.boolean(total > limit));
@@ -115,6 +125,10 @@ std::string other_matches(const IndexSnapshot& snap, std::string_view spec,
 
 rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t node) {
     const NodeView v = view(snap, node);
+    return node_json(doc, v, v.row ? indexer::symbol_handle(snap, *v.row) : std::string());
+}
+
+rpc::MutVal node_json(rpc::MutDoc& doc, const NodeView& v, std::string_view handle) {
     const auto obj = doc.object();
     doc.set(obj, "path", doc.string(v.path));
     doc.set(obj, "kind", doc.string(v.kind));
@@ -122,7 +136,7 @@ rpc::MutVal node_json(rpc::MutDoc& doc, const IndexSnapshot& snap, std::uint32_t
         doc.set(obj, "name", doc.string(v.name));
         doc.set(obj, "line", doc.integer(v.line));
         doc.set(obj, "end_line", doc.integer(v.end_line));
-        doc.set(obj, "handle", doc.string(indexer::symbol_handle(snap, *v.row)));
+        doc.set(obj, "handle", doc.string(handle));
     }
     return obj;
 }
@@ -243,12 +257,22 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, std
     for (const auto& [title, list, uncertain] :
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
           std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
-        r.text += std::string(title) + " (" + shown_of(list->size(), limit) +
-                  more(uncertain, *list) + ")\n";
-        for (const auto& related : *list | std::views::take(as_count(limit))) {
-            r.text += "  " + pad(edge_label(related.edge), 22) + " " +
-                      node_line(snap, related.node) + "\n";
+        // Each edge in is a user of its own; one guess out is an edge to all it may mean.
+        const auto lines = list == &rel.outgoing ? by_guess(snap, *list) : singly(list->size());
+        std::string body;
+        std::size_t told = 0;
+        for (const auto& line : lines | std::views::take(as_count(limit))) {
+            std::vector<std::uint32_t> nodes;
+            for (const auto at : line) {
+                nodes.push_back((*list)[at].node);
+            }
+            told += nodes.size();
+            body += "  " + pad(edge_label((*list)[line.front()].edge), 22) + " " +
+                    (nodes.size() == 1 ? node_line(snap, nodes.front()) : guess_line(snap, nodes)) +
+                    "\n";
         }
+        r.text += std::string(title) + " (" + shown_of(list->size(), told) +
+                  more(uncertain, *list) + ")\n" + body;
     }
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
     out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming, limit));

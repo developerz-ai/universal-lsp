@@ -47,6 +47,23 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
 /// symbol then names them all and answers for none; a walk may start from every one.
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec);
 
+/// What a question about one symbol is about.
+struct Meant {
+    /// Its rows, best first; empty when the spec names none, or several that may be meant.
+    std::vector<Row> rows;
+    /// The other symbols of the spec, each as its rows. Beside `rows`, the ones passed over:
+    /// every one is in a test, or is a heading or a key of a data file. Without, all there are
+    /// to choose from, the program's own first.
+    std::vector<std::vector<Row>> others;
+};
+
+/// The one symbol `spec` names; of several, the only one of the program itself. An answer has
+/// to name the others, for a test's own helper may have been meant. It is none:
+///   - for a handle that two symbols share: whoever gives one has chosen;
+///   - when the one left is vendored or generated, for then the helper is this repository's;
+///   - for a call that writes, which asks (named_symbols).
+Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec);
+
 /// resolve_symbol for a bare `name`, over a symbol table alone (a scan, no
 /// name index): what `ulsp hook` answers from the cache without decoding facts.
 std::vector<Row> rows_named(const analysis::index::SymbolTable& table, std::string_view name);

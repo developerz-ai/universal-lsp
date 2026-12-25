@@ -127,6 +127,40 @@ TEST_F(EngineMcpGuesses, ExploreListsProvenUsesBeforeGuesses) {
     EXPECT_LT(sure, guess) << open.text;
 }
 
+// `error.message` may be any `message` there is: that is one guess, and one line, after what is
+// known. Paged, each line comes once.
+TEST_F(EngineMcpGuesses, WhatOneGuessMayMeanIsOneLine) {
+    std::string code;
+    for (const char* name : {"A", "B", "C", "D", "E"}) {
+        code += "class " + std::string(name) + ":\n    def message(self):\n        return 1\n\n\n";
+    }
+    write_file("pkg/errors.py", code + "def sure():\n    return 1\n\n\n"
+                                       "def told(error):\n    return error.message() + sure()\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const std::string line = "method message: 5 definitions, pkg/errors.py:2 #";
+    const auto callees =
+        call("relations", R"({"handle":"told","direction":"callees","allow_heuristic":true})");
+    const auto symbol = call("symbol", R"({"handle":"told"})");
+    for (const auto& answer : {callees.text, symbol.text}) {
+        const auto guess = answer.find(line);
+        ASSERT_NE(guess, std::string::npos) << answer;
+        EXPECT_LT(answer.find("sure (pkg/errors.py"), guess) << answer;
+        EXPECT_NE(answer.find(", +2", guess), std::string::npos) << answer;
+        EXPECT_EQ(answer.find("method E.message"), std::string::npos) << answer;
+    }
+    const auto first = call("relations", R"({"handle":"told","direction":"callees",)"
+                                         R"("allow_heuristic":true,"limit":1})");
+    EXPECT_EQ(first.text.find(line), std::string::npos) << first.text;
+    std::string more;
+    for (const auto& next : first.next()) {
+        more = next.arguments.find("cursor") == std::string::npos ? more : next.arguments;
+    }
+    ASSERT_NE(more, "") << first.text;
+    const auto rest = call("relations", more);
+    EXPECT_NE(rest.text.find(line), std::string::npos) << rest.text;
+    EXPECT_EQ(rest.text.find("function sure (pkg"), std::string::npos) << rest.text;
+}
+
 // One proven caller is an answer: the guesses beside it stay a count.
 TEST_F(EngineMcpGuesses, GuessesBesideAProvenCallerAreCounted) {
     write_file("pkg/guesses.py", "class Alpha:\n    def fetch(self):\n        return 1\n\n\n"

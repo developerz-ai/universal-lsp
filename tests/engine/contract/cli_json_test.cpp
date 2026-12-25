@@ -141,6 +141,24 @@ void CliJson::question_commands() {
     answers("path", {"path", "src/main.ts:main", "defaults"});
     answers("path", {"path", "src/main.ts:main", "defaults", "--k", "3"});
     answers("path", {"path", "defaults", "src/main.ts:main"}, Exit::verdict_false);
+    // A name that a test's helper has as well, and one that two of the program have.
+    spit(repo() / "tests/fakes.py", "def open_store():\n    return None\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string command : {"symbol", "relations", "path"}) {
+        Args args{command, "open_store"};
+        Args several{command, "main"};
+        if (command == "path") {
+            args.insert(args.begin() + 1, "serve");
+            several.push_back("serve");
+        }
+        answers(command, args);
+        several.push_back("--json");
+        const auto refused = run(several);
+        ASSERT_EQ(refused.exit, Exit::usage) << refused.out;
+        hold(command, refused.json().root().require("data"), false);
+    }
+    fs::remove(repo() / "tests/fakes.py");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("explore", {"explore", "parseConfig"});
     answers("map", {"map"});
     answers("trace", {"trace"}, Exit::ok, "  File \"pkg/store.py\", line 7, in open_store\n");
@@ -206,6 +224,22 @@ void CliJson::setup_commands() {
     fills("service uninstall",
           [&](auto& out) { return daemon::uninstall_service(units, false, out); });
 
+    // The user's own files, here in a home of their own; a dry run writes none.
+    const std::string home = (scratch_.path() / "home").string();
+    const std::string project = repo().string();
+    const std::array<Variable, 4> mine{Variable{"HOME", home}, Variable{"USERPROFILE", home},
+                                       Variable{"XDG_STATE_HOME", home},
+                                       Variable{"LOCALAPPDATA", home}};
+    for (const std::string verb : {"install", "uninstall"}) {
+        for (const Args& target :
+             {Args{"--client", "cursor"}, Args{"--project", "--root", project}}) {
+            Args args{verb, "--dry-run"};
+            args.insert(args.end(), target.begin(), target.end());
+            const auto parsed = cli::parse(args);
+            fills(verb, [&](auto& out) { return install::run_install(parsed, out); });
+        }
+    }
+
     install::PluginEnv env{repo(), scratch_.path() / "store", {}, {}};
     env.options.official_grammars.emplace_back("lua"); // what toy-lang borrows
     std::string lock = "version = 2\n";
@@ -224,22 +258,6 @@ void CliJson::setup_commands() {
     plugin("plugin remove", {"plugin", "remove", "zig"}); // none left, for the next command
     plugin("plugin check", {"plugin", "check", ULSP_PLUGIN_FIXTURES "/toy-lang"});
     // One with a key a minor release may change.
-    // The user's own files, here in a home of their own; a dry run writes none.
-    const std::string home = (scratch_.path() / "home").string();
-    const std::string project = repo().string();
-    const std::array<Variable, 4> mine{Variable{"HOME", home}, Variable{"USERPROFILE", home},
-                                       Variable{"XDG_STATE_HOME", home},
-                                       Variable{"LOCALAPPDATA", home}};
-    for (const std::string verb : {"install", "uninstall"}) {
-        for (const Args& target :
-             {Args{"--client", "cursor"}, Args{"--project", "--root", project}}) {
-            Args args{verb, "--dry-run"};
-            args.insert(args.end(), target.begin(), target.end());
-            const auto parsed = cli::parse(args);
-            fills(verb, [&](auto& out) { return install::run_install(parsed, out); });
-        }
-    }
-
     const fs::path provisional = scratch_.path() / "provisional";
     fs::create_directories(provisional);
     spit(provisional / "plugin.lua",

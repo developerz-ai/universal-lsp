@@ -154,7 +154,7 @@ std::string with_newline(std::string text) {
 render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
-    const auto row = detail::one_symbol(env, p.spec, f, true);
+    const auto row = detail::one_to_write(env, p.spec, f);
     if (!row) {
         return f;
     }

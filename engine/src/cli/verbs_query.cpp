@@ -13,6 +13,7 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/render/choices.hpp"
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
@@ -139,28 +140,44 @@ VerbFailure no_symbol(const Session& s, const std::string& spec) {
             {search}};
 }
 
+/// What the second call needs is in the first one's answer: the handles, how much each is
+/// used, and the command line.
 VerbFailure several_symbols(const Session& s, const IndexSnapshot& snap, std::size_t at,
                             const Symbols& symbols) {
     std::vector<std::string> next;
     for (std::size_t i = 0; i < std::min(symbols.size(), max_listed_symbols); ++i) {
         next.push_back(asked_again(s.args(), at, indexer::symbol_handle(snap, symbols[i].front())));
     }
-    return {Exit::usage, names_several(snap, s.args().positional[at], symbols),
-            "pass the handle of one, or path:name", std::move(next)};
+    std::vector<std::pair<indexer::NodeView, std::string>> all; // the snapshot is gone by then
+    for (const auto& symbol : symbols) {
+        all.emplace_back(indexer::view(snap, snap.row_node(symbol.front())),
+                         indexer::symbol_handle(snap, symbol.front()));
+    }
+    return {Exit::usage,
+            "\"" + s.args().positional[at] + "\" names " + std::to_string(symbols.size()) +
+                " symbols, and this is about one",
+            "ask again with its handle: " + next.front(),
+            std::move(next),
+            {render::candidates(snap, symbols, max_listed_symbols),
+             [all = std::move(all)](rpc::MutDoc& doc, rpc::MutVal data) {
+                 const auto list = doc.array();
+                 for (const auto& [view, handle] : all) {
+                     doc.push(list, render::node_json(doc, view, handle));
+                 }
+                 doc.set(data, "candidates", list);
+             }}};
 }
 
 } // namespace
 
-std::vector<indexer::Row> one_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
+indexer::Meant one_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
     const auto& spec = s.args().positional[at];
-    auto symbols = indexer::named_symbols(snap, spec);
-    if (symbols.empty()) {
-        throw no_symbol(s, spec);
+    auto meant = indexer::meant_symbol(snap, spec);
+    if (meant.rows.empty()) {
+        throw meant.others.empty() ? no_symbol(s, spec)
+                                   : several_symbols(s, snap, at, meant.others);
     }
-    if (symbols.size() > 1) {
-        throw several_symbols(s, snap, at, symbols);
-    }
-    return std::move(symbols.front());
+    return meant;
 }
 
 Answer verb_search(Session& s) {
@@ -174,11 +191,10 @@ Answer verb_search(Session& s) {
 Answer verb_symbol(Session& s) {
     auto q = open(s);
     const std::string spec = s.args().positional.front();
-    const auto symbols = indexer::named_symbols(*q.snap, spec);
-    if (symbols.size() > 1) {
-        throw several_symbols(s, *q.snap, 0, symbols);
+    const auto [rows, others] = indexer::meant_symbol(*q.snap, spec);
+    if (rows.empty() && !others.empty()) {
+        throw several_symbols(s, *q.snap, 0, others);
     }
-    const auto rows = symbols.empty() ? std::vector<indexer::Row>{} : symbols.front();
     const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, rows);
     const std::size_t limit = s.args().number("--limit");
     auto r = render::symbols(*q.snap, s.root(), spec, rows, limit, q.out, &history);
@@ -189,6 +205,8 @@ Answer verb_symbol(Session& s) {
     render::add_unexplained(
         r, *q.snap, indexer::open_uses(*q.snap, listed, true, name_scan(s), indexer::beside_parses),
         q.out);
+    r.text = render::passed_over(*q.snap, spec, others) + r.text;
+    s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
         a.next = no_symbol(s, spec).next();
@@ -198,7 +216,7 @@ Answer verb_symbol(Session& s) {
 
 Answer verb_relations(Session& s) {
     auto q = open(s);
-    const auto rows = one_symbol(s, *q.snap, 0);
+    const auto [rows, others] = one_symbol(s, *q.snap, 0);
     const std::uint32_t node = q.snap->row_node(rows.front());
     auto r = render::relations(*q.snap,
                                indexer::relations(*q.snap, node, s.args().has("--allow-heuristic")),
@@ -209,7 +227,10 @@ Answer verb_relations(Session& s) {
         beside(s, indexer::open_uses(*q.snap, std::span(&node, 1), true, scan, scan.most_parsed)),
         q.out);
     // Edges are one definition's: the other overloads of its name are named beside it.
-    r.text += render::other_matches(*q.snap, s.args().positional.front(), rows);
+    const auto& spec = s.args().positional.front();
+    r.text = render::passed_over(*q.snap, spec, others) + r.text +
+             render::other_matches(*q.snap, spec, rows);
+    s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     const auto overloads = s.doc().array();
     std::set<std::uint32_t> named{q.snap->graph().canonical(node)};
     for (const auto row : rows) {

@@ -63,8 +63,8 @@ bool wants_json(std::span<const std::string_view> args) {
 }
 
 Exit fail(const CliEnv& env, bool json, Exit exit, const std::string& message,
-          std::vector<std::string> next = {}) {
-    env.err << "ulsp: " << message << '\n';
+          std::vector<std::string> next = {}, const VerbFailure::Details& details = {}) {
+    env.err << "ulsp: " << message << '\n' << details.text;
     Answer answer;
     answer.exit = exit;
     answer.summary = message;
@@ -76,7 +76,11 @@ Exit fail(const CliEnv& env, bool json, Exit exit, const std::string& message,
     }
     if (json) {
         rpc::MutDoc doc;
-        env.out << envelope(doc, answer, doc.object());
+        const auto data = doc.object();
+        if (details.fill) {
+            details.fill(doc, data);
+        }
+        env.out << envelope(doc, answer, data);
     }
     return exit;
 }
@@ -212,7 +216,7 @@ Exit answer(std::span<const std::string_view> args, const CliEnv& env) {
     } catch (const VerbFailure& e) {
         return introduced(
             env, command,
-            fail(env, json, e.exit(), e.problem() + " (" + e.fix() + ")", e.next()));
+            fail(env, json, e.exit(), e.problem() + " (" + e.fix() + ")", e.next(), e.details()));
     } catch (const core::Error& e) { // by code: a Result rethrows its error as the base
         return introduced(env, command,
                           e.code() == core::ErrorCode::config

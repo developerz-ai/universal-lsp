@@ -241,13 +241,22 @@ Wherever a tool takes a `handle` it also takes a name, best fit first
 | `store.New`, `app.Repo`, `crate::store::New` | the one in that module, or in a file of that package or directory       |
 | `app/repo.py:Repo`, `repo.py:Repo`           | any of these, in the file or files whose path ends so                   |
 
-Several symbols that fit alike: a tool whose question is about one (`symbol`, `relations`,
-`path`, `edit_symbol`, `rename`) answers for none. It is `status: refused` with
-`"find" names 3 symbols, and this is about one: ask again with its handle`, a line for each
-with its handle, and the same call for the first three as `next:`. The answer about the
-best ranked one would read as the answer about the one that was meant. `impact` is about a
-set of changes: it starts from every one and says `every one is taken as changed`. The same
-goes for a handle that a later symbol came to share.
+Several symbols that fit alike, and a tool whose question is about one:
+
+- **One is the program's, the others are not** (`indexer::meant_symbol`): `symbol`, `relations`
+  and `path` answer about that one. The answer opens with `"find" names 3 symbols; this is about
+  the only one outside tests, and not about:` and the others with their handles. Passed over is
+  what is in a test's file or in a module that has a test (Rust's `mod tests`), a heading, and a key
+  of a data file. Where the one left is vendored or generated it is not taken: the helper is then
+  what this repository wrote.
+- **Otherwise it answers for none.** It is `status: refused` with `"find" names 3 symbols, and this
+  is about one: ask again with its handle`, a line for each with its handle and how often it is
+  used, the program's first, and the same call for the first three as `next:`. The answer about the
+  best ranked one would read as the answer about the one that was meant.
+- `edit_symbol` and `rename` write: they always ask, for a test's helper too.
+- `impact` is about a set of changes: it starts from every one and says `every one is taken as
+  changed`. One too many is seen in the answer, a missed one is not.
+- A handle that a later symbol came to share is refused: whoever gave it had chosen.
 
 One symbol can have several definitions (`indexer::named_symbols`): the overloads of a name
 in one file, a C or C++ declaration and its definition, a type and its constructor. `symbol`

@@ -324,7 +324,18 @@ TEST_F(EngineMcpTools, NotFoundSymbolOffersNearestMatches) {
     const auto r = call("symbol", R"({"handle":"parseConfg"})");
     EXPECT_FALSE(r.is_error);
     EXPECT_NE(r.text.find("status: not_found"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("parseConfig"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("Nearest names:\n- function parseConfig ("), std::string::npos) << r.text;
+    // Several at once: each that names nothing has its own list, and the call offered is
+    // about what was meant.
+    const auto several = call("impact", R"({"handles":["open_store","parseConfg"]})");
+    EXPECT_NE(several.text.find("\"parseConfg\" names nothing; nearest names:\n- function "
+                                "parseConfig ("),
+              std::string::npos)
+        << several.text;
+    ASSERT_EQ(several.next().size(), 1U) << several.text;
+    EXPECT_EQ(several.next().front().arguments.find("parseConfg"), std::string::npos);
+    const auto focus = call("map", R"({"focus":["parseConfg"]})");
+    EXPECT_NE(focus.text.find("nearest: function parseConfig ("), std::string::npos) << focus.text;
 }
 
 // Off unless asked: a subagent shares the session and never saw what another was sent.

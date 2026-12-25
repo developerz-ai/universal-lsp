@@ -10,13 +10,15 @@
 //   <blank>
 //   <body>
 //   <blank>
-//   next: <a tool and the JSON of its arguments: a call to make as it stands>
+//   next: <a call to make as it stands: over MCP a tool and the JSON of its arguments, in a
+//         shell a command>
 #ifndef ULSP_ENGINE_RENDER_TEXT_FRAME_HPP
 #define ULSP_ENGINE_RENDER_TEXT_FRAME_HPP
 
 #include "engine/index/index_snapshot.hpp"
 #include "engine/render/budget.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,8 +42,12 @@ struct Call {
     friend bool operator==(const Call&, const Call&) = default;
 };
 
-/// `tool {"name":value,...}`.
+/// `tool {"name":value,...}`: the call as an MCP client makes it.
 std::string to_string(const Call& call);
+
+/// How the front end an answer is for writes a call, so that its reader can make it as it
+/// stands. "": it has no such call, and none is offered.
+using CallWriter = std::function<std::string(const Call&)>;
 
 /// A definition's source as an answer shows it. Whether all of it was shown is known only
 /// once the answer is rendered: a budget, a gap or the cap may have cut it.
@@ -73,7 +79,8 @@ struct Frame {
 /// Counts only: a pending path listed here would read as a citation.
 std::string freshness(const indexer::IndexStatus& status);
 
-std::string render(const Frame& frame);
+/// `written`: MCP's form, or a shell's (cli/command_line.hpp).
+std::string render(const Frame& frame, const CallWriter& written = to_string);
 
 /// A JSON string literal of `text` (quotes, backslashes, control bytes
 /// escaped): the arguments in a `next:` call.

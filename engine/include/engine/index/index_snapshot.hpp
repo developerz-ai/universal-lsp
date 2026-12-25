@@ -133,6 +133,11 @@ public:
     /// for loading all of the one a cache saved.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
 
+    /// Calls `found(row, edits)` for each live row whose normalized name is normalize(name)
+    /// but for at most `edits` slips (PrefixIndex::near), over the same name index.
+    void near(std::string_view name, std::size_t edits,
+              const std::function<void(analysis::index::Row row, std::size_t edits)>& found) const;
+
     /// Live Java and Kotlin type rows with this exact package and nested name.
     std::vector<analysis::index::Row> exact_jvm_type(std::string_view qualified) const;
 

@@ -64,6 +64,13 @@ struct Meant {
 ///   - for a call that writes, which asks (named_symbols).
 Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec);
 
+/// For a `spec` that names nothing: what it was probably meant to name, at most `limit`, best
+/// first. The symbols whose name is a slip or two away (`Flsk`, `dispatch_reqest`,
+/// `Stroe.open`), one row for each qualified name; when there are none, what a search for the
+/// words finds. Empty: nothing here is like it.
+std::vector<Row> nearest_symbols(const IndexSnapshot& snap, std::string_view spec,
+                                 std::size_t limit);
+
 /// resolve_symbol for a bare `name`, over a symbol table alone (a scan, no
 /// name index): what `ulsp hook` answers from the cache without decoding facts.
 std::vector<Row> rows_named(const analysis::index::SymbolTable& table, std::string_view name);

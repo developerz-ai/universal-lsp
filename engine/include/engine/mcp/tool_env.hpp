@@ -97,6 +97,8 @@ struct ToolEnv {
     /// The call being answered: a `next:` that asks the same again changes only what
     /// it must, so no filter is lost on the way. Empty outside MCP.
     render::Call call = {};
+    /// How whoever reads the answer makes a call that its text names.
+    render::CallWriter written = render::to_string;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

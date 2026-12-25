@@ -292,6 +292,7 @@ add_library(ulsp_index
     src/cache/view_codec.cpp
     src/cache/workspace_root.cpp
     src/cli/cli.cpp
+    src/cli/command_line.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
     src/cli/changed_input.cpp
@@ -345,6 +346,7 @@ add_library(ulsp_index
     src/index/name_types.cpp
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
+    src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp

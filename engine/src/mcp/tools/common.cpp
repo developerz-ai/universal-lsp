@@ -1,6 +1,7 @@
 #include "mcp/tools/common.hpp"
 
 #include "analysis/index/symbol_table.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
 
 namespace ulsp::mcp::detail {
@@ -128,27 +129,38 @@ render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::
 
 } // namespace
 
+std::string nearest_lines(const indexer::IndexSnapshot& snap,
+                          const std::vector<indexer::Row>& nearest) {
+    std::string out;
+    for (const auto row : nearest) {
+        out += "- " + node_line(snap, snap.row_node(row)) + "\n";
+    }
+    return out;
+}
+
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
                         const render::Call& again, std::string_view argument) {
     render::Frame f;
     f.status = "not_found";
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
-    const auto hits = indexer::search(snap, spec, 8);
-    if (hits.empty()) {
-        f.body = "Nothing similar is indexed either. The name may be outside the indexed "
-                 "languages, or new since the last settle.\n";
-        f.next.push_back({"settle", {}});
-        f.next.push_back({"explore", {{"query", render::quote(spec)}}});
+    const auto nearest = indexer::nearest_symbols(snap, spec, nearest_shown);
+    if (!indexer::holds_code(snap.files(), snap.languages())) {
+        f.body = "No file here is in a programming language ulsp reads";
+        const auto seen = snap.status().workspace_files;
+        f.body +=
+            seen == 0 ? ": there is none.\n" : " (" + std::to_string(seen) + " files seen).\n";
+    }
+    if (nearest.empty()) {
+        f.body += "Nothing here is spelled like it. It may be in a language or a directory that is "
+                  "not indexed.\n";
+        f.next.push_back({"map", {}});
         return f;
     }
-    f.body = "Nearest matches:\n";
-    for (const auto& hit : hits) {
-        f.body += "- " + node_line(snap, snap.row_node(hit.row)) + "\n";
-    }
+    f.body += "Nearest names:\n" + nearest_lines(snap, nearest);
     f.next.push_back(
         again
             .without("apply") // a write is offered for what was named, never for a near miss
-            .with(argument, render::quote(indexer::symbol_handle(snap, hits.front().row))));
+            .with(argument, render::quote(indexer::symbol_handle(snap, nearest.front()))));
     return f;
 }
 

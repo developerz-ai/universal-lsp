@@ -112,6 +112,17 @@ TEST_F(EngineMcpEditExtent, AnInsertionOnASharedLineSplitsIt) {
             "export function bb() { return 2 }\n");
 }
 
+// `:side` is the definition; what stands before it on its line is no statement of its own.
+TEST_F(EngineMcpEditExtent, AnInsertionNeverSplitsAStatement) {
+    serve("lib/shape.rb", "class Shape\n  attr_reader :side, :label\nend\n");
+    becomes(edit("side", "insert_before", "  attr_reader :area"),
+            "class Shape\n  attr_reader :area\n  attr_reader :side, :label\nend\n");
+    settled();
+    becomes(edit("side", "insert_after", "  attr_reader :name"),
+            "class Shape\n  attr_reader :area\n  attr_reader :side, :label\n"
+            "  attr_reader :name\nend\n");
+}
+
 TEST_F(EngineMcpEditExtent, AReplacementKeepsTheHeadItDoesNotBring) {
     serve("web/kept.ts", "/** Says it. */\nexport function say() {\n  return 1;\n}\n");
     becomes(edit("say", "replace_body", "export function say() {\n  return 2;\n}"),

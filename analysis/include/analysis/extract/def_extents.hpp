@@ -39,8 +39,10 @@ struct DefExtent {
     /// Empty when that is not certain; `uncertain` then says why.
     std::vector<Span> cut;
     std::string uncertain;
-    /// Where a text put after it goes: past its separator and the comment on its line, at the
-    /// start of the next line, or in the middle of its own when that goes on with something.
+    /// Where a text put before it goes, and one put after it: at the start of its line and of
+    /// the next, past its separator and the comment on its line. Or in the middle of a line, that
+    /// other statements or elements share with it.
+    std::uint32_t previous = 0;
     std::uint32_t next = 0;
 };
 

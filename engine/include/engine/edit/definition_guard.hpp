@@ -9,6 +9,7 @@
 #ifndef ULSP_ENGINE_EDIT_DEFINITION_GUARD_HPP
 #define ULSP_ENGINE_EDIT_DEFINITION_GUARD_HPP
 
+#include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/edit/text_edit.hpp"

@@ -2,6 +2,7 @@
 // that does: decorators, attributes, annotations, template heads, `export`, doc comments,
 // Elixir's `@doc` and `@spec`, Go's directives. And what is left of a file once one definition
 // is cut out of it: the others, each as it was.
+#include "analysis/extract/def_extents.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -120,6 +121,7 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"typescript", "«export const { a, ...b } = f();»\n", "a", "?"},
         Case{"typescript", "«export const [a, b] = f();»\n", "a", "export const [, b] = f();\n"},
         Case{"typescript", "«export const [a, b] = f();»\n", "b", "export const [a] = f();\n"},
+        Case{"javascript", "if (x)\n  «function a() {}»\nrun();\n", "a", "?"},
         Case{"javascript", "run(1, «function a() {}»);\n", "a", "?"},
         Case{"javascript", "function f() { return «function a() {}»; }\n", "a", "?"}));
 
@@ -162,6 +164,12 @@ INSTANTIATE_TEST_SUITE_P(
              "int b() { return 2; }\n"},
         Case{"cpp", "«template <class T> struct A { T x; };»\nstruct B {};\n", "A",
              "struct B {};\n"},
+        Case{"cpp", "class A {\n  «virtual int a() const = 0;»\n  int b();\n};\n", "a",
+             "class A {\n  int b();\n};\n"},
+        Case{"c", "«void (*a(int))(int);»\nint b(void);\n", "a", "int b(void);\n"},
+        Case{"c", "void f(void) {\n  «struct a { int x; }» b;\n}\n", "a", "?"},
+        Case{"c", "#ifdef X\n#else\n«#define A 1\n»#define B 2\n#endif\n", "A",
+             "#ifdef X\n#else\n#define B 2\n#endif\n"},
         Case{"c", "«int a, *b;»\n", "a", "int *b;\n"}, Case{"c", "«int a, *b;»\n", "b", "int a;\n"},
         Case{"c", "enum e { «A = 1», B };\n", "A", "enum e { B };\n"},
         Case{"csharp",
@@ -196,6 +204,12 @@ INSTANTIATE_TEST_SUITE_P(
              "one", "defmodule M do\n  @doc \"one\"\n  def one(n), do: n\nend\n"},
         Case{"dart", "«/// Doc.\n@override\nint a() => 1;»\nint b() => 2;\n", "a",
              "int b() => 2;\n"},
+        Case{"ruby", "class A\n  «attr_reader :a»\n  attr_reader :b\nend\n", "a",
+             "class A\n  attr_reader :b\nend\n"},
+        Case{"ruby", "class A\n  attr_reader «:a», :b\nend\n", "a", "?"},
+        Case{"ruby", "class A\n  «private def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
+             "class A\n\n  def b; end\nend\n"},
+        Case{"toml", "[tool]\n«a = 1»\nb = 2\n", "a", "[tool]\nb = 2\n"},
         Case{"ruby", "class A\n  «# Doc.\n  def a\n    1\n  end»\n\n  def b; end\nend\n", "a",
              "class A\n\n  def b; end\nend\n"}));
 

@@ -167,7 +167,7 @@ PlannedEdit plan_symbol_edit(const analysis::parse::LanguageRegistry& languages,
     } else {
         out.aim.beside = true;
         out.edits.push_back(asked.op == "insert_before"
-                                ? insertion_before(before.text, target.whole.begin, asked.text)
+                                ? insertion_before(before.text, target.previous, asked.text)
                                 : insertion_after(before.text, target.next, asked.text));
     }
     for (auto& e : out.edits) {

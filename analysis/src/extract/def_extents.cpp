@@ -34,7 +34,8 @@ public:
         for (int depth = 0; depth < kDeepest; ++depth) {
             heads_before(node, above);
             const TSNode around = parse::parent_of(node);
-            if (is_top(around) || (!same_span(around, node) && !declares(around))) {
+            if (is_top(around) ||
+                (!same_span(around, node) && !declares(around) && !one_declarator(around, node))) {
                 break;
             }
             node = around;
@@ -94,7 +95,9 @@ public:
                           : cut_of(source, row, node, {cut_from, out.whole.end});
         out.cut = std::move(cut.spans);
         out.uncertain = std::move(cut.uncertain);
-        out.next = next_after(source, node, out.whole);
+        const Beside at = beside(source, node, out.whole);
+        out.previous = at.previous;
+        out.next = at.next;
         return out;
     }
 
@@ -186,8 +189,26 @@ private:
         return first != defs_.range.end() && first->bytes.begin < ts_node_end_byte(node);
     }
 
+    /// `virtual double area() const = 0;`, `void (*pick(int))(int);`: C and C++ write a name's
+    /// type around it, on both sides. Not where `around` declares another beside it.
+    bool one_declarator(TSNode around, TSNode node) const {
+        const auto is_declarator = [](TSNode n) {
+            return std::string_view(ts_node_type(n)).find("declarator") != std::string_view::npos;
+        };
+        if (!is_declarator(node) || (!is_declarator(around) && !declares(around))) {
+            return false;
+        }
+        return std::ranges::none_of(parse::children(around), [&](TSNode child) {
+            return std::string_view(ts_node_type(child)) == "," ||
+                   (ts_node_is_named(child) && !ts_node_eq(child, node) && defines(child));
+        });
+    }
+
     /// Whether `around` is there for `node` alone, with no more after it than its end.
     bool wraps(TSNode around, TSNode node) const {
+        if (one_declarator(around, node)) {
+            return true;
+        }
         const auto end = ts_node_end_byte(node);
         const auto tail = from_.source.substr(end, ts_node_end_byte(around) - end);
         if (tail.find_first_not_of(" \t\r\n;,.") != std::string_view::npos) {

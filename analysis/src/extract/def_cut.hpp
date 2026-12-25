@@ -31,8 +31,13 @@ struct Cut {
 /// with what stands before it that belongs to it.
 Cut cut_of(const CutSource& from, std::uint32_t row, TSNode outer, Span whole);
 
-/// DefExtent::next of the same.
-std::uint32_t next_after(const CutSource& from, TSNode outer, Span whole);
+/// DefExtent::previous and `next` of the same.
+struct Beside {
+    std::uint32_t previous = 0;
+    std::uint32_t next = 0;
+};
+
+Beside beside(const CutSource& from, TSNode outer, Span whole);
 
 } // namespace ulsp::analysis::extract::detail
 

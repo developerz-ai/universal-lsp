@@ -12,7 +12,6 @@
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
 #include "analysis/extract/cpp_facts.hpp"
-#include "analysis/extract/def_extents.hpp"
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/text_ref.hpp"
 #include "analysis/extract/type_hints.hpp"
@@ -361,6 +360,8 @@ bool in_class(const FileFacts& facts, std::uint32_t def);
 /// implicit one. No Ruby constant, which every scope around it shows, and no
 /// enum's member: a bare name reaches one in C, in a Java `case`, in OCaml.
 bool is_member(const FileFacts& facts, std::uint32_t def);
+
+struct DefExtents; // extract/def_extents.hpp
 
 struct ExtractContext {
     /// Resolves injected languages; injections are skipped when null.

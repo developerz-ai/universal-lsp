@@ -34,33 +34,69 @@ bool by_position(TSNode list) {
            contains(type, "array") || contains(type, "tuple") || contains(type, "pattern_list");
 }
 
-/// The neighbours of [begin, end) among the children of `list`, comments left out; `note`: the
-/// comment that follows it.
+struct Child {
+    TSNode node{};
+    std::string_view field; // of its parent; empty: none
+};
+
+/// What stands in a list at [begin, end), and the neighbours of it, comments left out; `note`:
+/// the comment that follows it.
 struct Neighbours {
-    TSNode before{};
-    TSNode after{};
+    Child self;
+    Child before;
+    Child after;
     TSNode note{};
 };
 
 Neighbours neighbours(TSNode list, Span at) {
     Neighbours out;
-    for (const TSNode child : parse::children(list)) {
-        const auto begin = ts_node_start_byte(child);
-        const auto end = ts_node_end_byte(child);
+    auto children = parse::children(list);
+    for (auto it = children.begin(); it != children.end(); ++it) {
+        const TSNode node = *it;
+        const auto begin = ts_node_start_byte(node);
+        const auto end = ts_node_end_byte(node);
         if (begin == end) {
             continue; // `;` that a line's end stands for
         }
+        const char* field = it.field();
+        const Child child{node, field == nullptr ? std::string_view() : field};
         if (end <= at.begin) {
-            out.before = is_comment(child) ? out.before : child;
-        } else if (begin >= at.end) {
-            if (!is_comment(child)) {
-                out.after = child;
-                break;
-            }
-            out.note = ts_node_is_null(out.note) ? child : out.note;
+            out.before = is_comment(node) ? out.before : child;
+        } else if (begin < at.end) {
+            out.self = child; // the last of them: heads stand before it
+        } else if (!is_comment(node)) {
+            out.after = child;
+            break;
+        } else {
+            out.note = ts_node_is_null(out.note) ? node : out.note;
         }
     }
     return out;
+}
+
+/// Whether `self` is one of several alike and not a part of one thing: a statement of a block,
+/// a member of a class, an element between commas; not the `struct a {}` of `struct a {} b;`,
+/// what `return` returns, or the body of an `if`.
+bool is_element(const Neighbours& at) {
+    if (is_token(at.after.node, ",")) {
+        return true;
+    }
+    const auto other_part = [&](const Child& beside) {
+        return !ts_node_is_null(beside.node) && ts_node_is_named(beside.node) &&
+               !at.self.field.empty() && !beside.field.empty() && beside.field != at.self.field;
+    };
+    if (other_part(at.before) || other_part(at.after)) {
+        return false;
+    }
+    if (ts_node_is_null(at.before.node) || ts_node_is_named(at.before.node) ||
+        is_separator(at.before.node)) {
+        return true;
+    }
+    constexpr std::array<std::string_view, 12> openers{
+        "{", "(", "[", ":", "do", "begin", "then", "is", "where", "of", "struct", "sig"};
+    const std::string_view type = ts_node_type(at.before.node);
+    return std::ranges::find(openers, type) != openers.end() || type.starts_with('#') ||
+           (at.self.field.empty() && (type == ")" || type == "]")); // `#else`, TOML's `[table]`
 }
 
 class Cutter {
@@ -78,8 +114,7 @@ public:
         if (by_position(list)) {
             return uncertain("it is one of several values that go by their position");
         }
-        const auto beside = neighbours(list, whole);
-        if (!is_token(beside.after, ",") && !opens(beside.before)) { // `return function f() {};`
+        if (!is_element(neighbours(list, whole))) {
             return uncertain("it is a part of the `" + text_of(list) + "` around it");
         }
         if (gives_the_next_its_value(outer)) {
@@ -88,15 +123,23 @@ public:
         return {without(whole, list), {}};
     }
 
-    std::uint32_t next(TSNode outer, Span whole) const {
+    Beside beside(TSNode outer, Span whole) const {
         const TSNode list = parse::parent_of(outer);
+        const auto start = line_of(whole.begin);
+        // In the middle of a line a text may stand between two statements, not in one.
+        bool splits = true;
+        auto end = whole.end;
         if (!ts_node_is_null(list)) {
-            if (const auto beside = neighbours(list, whole); is_separator(beside.after)) {
-                whole.end = ts_node_end_byte(beside.after);
+            const auto at = neighbours(list, whole);
+            splits = !by_position(list) && is_element(at);
+            if (is_separator(at.after.node)) {
+                end = ts_node_end_byte(at.after.node);
             }
-            whole.end = with_note(whole, neighbours(list, whole).note);
+            end = with_note({whole.begin, end}, neighbours(list, {whole.begin, end}).note);
         }
-        return rest_of_line(whole.end).empty() ? line_after(whole.end) : whole.end;
+        const bool first = blank(source_.substr(start, whole.begin - start));
+        return {first || !splits ? start : whole.begin,
+                rest_of_line(end).empty() || !splits ? line_after(end) : end};
     }
 
 private:
@@ -149,7 +192,7 @@ private:
         const auto beside = neighbours(list, at);
         const std::string_view type = ts_node_type(list);
         if (type == "array_pattern") { // `const [a, b]`: `[, b]` keeps its place
-            return {is_token(beside.after, ",") ? std::vector{at} : without(at, list), {}};
+            return {is_token(beside.after.node, ",") ? std::vector{at} : without(at, list), {}};
         }
         if (type == "object_pattern") { // by name, but for what `...rest` then gets too
             for (const TSNode child : parse::named_children(list)) {
@@ -164,8 +207,8 @@ private:
         const bool valued = rest.find_first_not_of(" \t\r\n;") != std::string_view::npos;
         // Go's `x, y int`: the type after the last name is that of all.
         const TSNode of_all = ts_node_child_by_field_name(list, "type", 4);
-        const bool ends = is_separator(beside.after) || ts_node_is_null(beside.after) ||
-                          ts_node_eq(beside.after, of_all);
+        const bool ends = is_separator(beside.after.node) || ts_node_is_null(beside.after.node) ||
+                          ts_node_eq(beside.after.node, of_all);
         if (by_position(list) || valued || has_token(list, "=") || !ends) {
             return uncertain(several);
         }
@@ -178,15 +221,6 @@ private:
     }
 
     static bool has_commas(TSNode node) { return has_token(node, ","); }
-
-    /// Whether a list may begin, or go on, after `before`: nothing, another of its elements, a
-    /// bracket or the word that opens a block. `return`, `=` and `=>` want what follows them.
-    static bool opens(TSNode before) {
-        constexpr std::array<std::string_view, 11> openers{
-            "{", "(", "[", ":", "do", "begin", "then", "is", "where", "of", "struct"};
-        return ts_node_is_null(before) || ts_node_is_named(before) || is_separator(before) ||
-               std::ranges::find(openers, std::string_view(ts_node_type(before))) != openers.end();
-    }
 
     /// Go's `const ( A = iota; B )`: B has the expression of A.
     static bool gives_the_next_its_value(TSNode node) {
@@ -210,30 +244,44 @@ private:
     /// before. Every variant of `| A | B` has its `|` before it.
     std::vector<Span> without(Span at, TSNode list) const {
         const auto beside = neighbours(list, at);
-        // The `;` after the last of `int a, b;` ends them all.
-        const bool last = is_token(beside.before, ",") && !is_token(beside.after, ",");
-        if (is_separator(beside.after) && !last && !is_token(beside.before, "|")) {
-            at.end = ts_node_end_byte(beside.after);
+        const TSNode before = beside.before.node;
+        const TSNode after = beside.after.node;
+        // The `;` after the last of `int a, b;` ends them all; Zig's `a: u8, fn b() {}` has the
+        // `,` of a field before a function.
+        const bool last = is_token(before, ",") && !is_token(after, ",") &&
+                          (ts_node_is_null(after) || !ts_node_is_named(after) ||
+                           ends_like_the_one_before(at, list));
+        if (is_separator(after) && !last && !is_token(before, "|")) {
+            at.end = ts_node_end_byte(after);
             return {lines(at, neighbours(list, at).note)};
         }
-        if (!is_separator(beside.before)) {
+        if (!last && !is_token(before, "|")) {
             return {lines(at, beside.note)};
         }
-        const Span mark{ts_node_start_byte(beside.before), ts_node_end_byte(beside.before)};
+        const Span mark{ts_node_start_byte(before), ts_node_end_byte(before)};
         if (blank(source_.substr(mark.end, at.begin - mark.end))) {
             return {lines({mark.begin, at.end}, beside.note)};
         }
-        if (is_token(beside.before, ";")) { // which ends the one before it
-            return {lines(at, beside.note)};
-        }
         return {mark, lines(at, beside.note)};
+    }
+
+    /// Whether what stands at `at` is of the type of the element before it.
+    static bool ends_like_the_one_before(Span at, TSNode list) {
+        TSNode before{};
+        for (const TSNode child : parse::named_children(list)) {
+            if (ts_node_end_byte(child) > at.begin) {
+                return !ts_node_is_null(before) && ts_node_symbol(before) == ts_node_symbol(child);
+            }
+            before = is_comment(child) ? before : child;
+        }
+        return false;
     }
 
     /// `at`, with its lines when they hold nothing else but a comment on it, else with the
     /// space it leaves beside what does.
     Span lines(Span at, TSNode note) const {
-        const auto start = static_cast<std::uint32_t>(source_.substr(0, at.begin).rfind('\n') + 1);
-        const bool first = blank(source_.substr(start, at.begin - start)); // npos + 1 is 0
+        const auto start = line_of(at.begin);
+        const bool first = blank(source_.substr(start, at.begin - start));
         if (first) {
             at.end = with_note(at, note);
         }
@@ -270,6 +318,10 @@ private:
         return at < source_.size() && (source_[at] == ' ' || source_[at] == '\t');
     }
 
+    std::uint32_t line_of(std::uint32_t at) const { // npos + 1 is 0
+        return static_cast<std::uint32_t>(source_.substr(0, at).rfind('\n') + 1);
+    }
+
     /// The start of the line after the one that `at` ends, or the end of the text.
     std::uint32_t line_after(std::uint32_t at) const {
         if (at != 0 && source_[at - 1] == '\n') { // some nodes hold their line's end
@@ -302,8 +354,8 @@ Cut cut_of(const CutSource& from, std::uint32_t row, TSNode outer, Span whole) {
     return Cutter(from).own_part(row, outer, whole);
 }
 
-std::uint32_t next_after(const CutSource& from, TSNode outer, Span whole) {
-    return Cutter(from).next(outer, whole);
+Beside beside(const CutSource& from, TSNode outer, Span whole) {
+    return Cutter(from).beside(outer, whole);
 }
 
 } // namespace ulsp::analysis::extract::detail

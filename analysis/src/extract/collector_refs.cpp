@@ -448,7 +448,7 @@ void Collector::drop_local_writes(FileFacts& f, const Rows& rows) {
     }
     // A keyword label is a read and its call a call: neither is dropped.
     auto drop = rows.local_writes.begin();
-    keep_labelled_refs(f.refs, [&](std::uint32_t r) {
+    keep_named_refs(f, [&](std::uint32_t r) {
         const bool dropped = drop != rows.local_writes.end() && *drop == r;
         drop += dropped ? 1 : 0;
         return !dropped;

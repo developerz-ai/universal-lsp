@@ -39,10 +39,11 @@ void keep_refs(Refs& refs, Kept&& kept) {
     });
 }
 
-/// The same where keyword labels are told already: they and their calls, which must be kept,
-/// move with the rows.
+/// The same of a file whose other facts name rows already. Those move along: keyword labels, the
+/// calls they are of, and what C++ knows of a call or of a macro's argument. `kept` must keep each.
 template <class Kept>
-void keep_labelled_refs(Refs& refs, Kept&& kept) {
+void keep_named_refs(FileFacts& facts, Kept&& kept) {
+    auto& refs = facts.refs;
     std::vector<std::uint32_t> moved(refs.size(), kNone);
     std::uint32_t out = 0;
     for (std::uint32_t r = 0; r < moved.size(); ++r) {
@@ -54,13 +55,19 @@ void keep_labelled_refs(Refs& refs, Kept&& kept) {
         return;
     }
     keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
-    for (auto& label : refs.keyword_labels) {
-        label = moved[label];
-    }
-    for (auto& call : refs.keyword_calls) {
-        if (call != kNone) {
-            call = moved[call];
+    const auto move = [&moved](std::vector<std::uint32_t>& rows) {
+        for (auto& row : rows) {
+            row = row == kNone ? kNone : moved[row];
         }
+    };
+    move(refs.keyword_labels);
+    move(refs.keyword_calls);
+    if (const auto& cpp = *facts.cpp;
+        !cpp.argument_call.empty() || !cpp.arity.call.empty() || !cpp.given.ref.empty()) {
+        auto& own = facts.cpp.edit();
+        move(own.argument_call);
+        move(own.arity.call);
+        move(own.given.ref);
     }
 }
 

@@ -25,7 +25,7 @@ target_compile_definitions(engine_live_index_test PRIVATE
 
 ulsp_add_test(engine_cache_test
     SOURCES cache_test.cpp cache_layout_test.cpp digest_codec_test.cpp facts_codec_test.cpp
-            facts_using_scope_test.cpp
+            facts_guests_test.cpp facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

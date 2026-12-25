@@ -426,8 +426,10 @@ TEST(RubyConstants, AConstantFarUpAnUnprovenBaseLeavesTheTopLevelsInDoubt) {
          {"t1.rb", "class T1 < TestCase\n  def f\n    Held.new\n    Free.new\n  end\nend\n"},
          {"t2.rb", "class T2 < TestCase\n  def f\n    Held.new\n    Free.new\n  end\nend\n"}});
     for (const std::string test : {"t1.rb:T1", "t2.rb:T2"}) {
-        expect(found, test + "::f -instantiates[resolved]-> top.rb:Free");
-        expect_none(found, test + "::f -instantiates[resolved]-> top.rb:Held");
+        expect(found, test + "::f -instantiates[name_unique]-> top.rb:Free");
+        for (const std::string held : {"bases.rb:Far::Held", "top.rb:Held"}) {
+            expect(found, test + "::f -instantiates_candidate[heuristic of 2]-> " + held);
+        }
     }
 }
 

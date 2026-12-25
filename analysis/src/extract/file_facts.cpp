@@ -243,7 +243,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     detail::type_subject(facts, described);
     // A key of an object that nothing says the type of is no reference.
-    detail::keep_labelled_refs(facts.refs, [&facts](std::uint32_t r) {
+    detail::keep_named_refs(facts, [&facts](std::uint32_t r) {
         return facts.refs.receiver_type[r].length != 0 ||
                facts.str(facts.refs.receiver[r]) != kObjectOfKey;
     });

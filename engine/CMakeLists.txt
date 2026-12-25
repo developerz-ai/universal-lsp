@@ -465,6 +465,7 @@ add_library(ulsp_index
     src/mcp/tools/write_plan.cpp
     src/render/affected.cpp
     src/render/answers.cpp
+    src/render/edge_notes.cpp
     src/render/budget.cpp
     src/render/choices.cpp
     src/render/left_out.cpp

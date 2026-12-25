@@ -44,9 +44,8 @@ std::string method_of(const indexer::IndexSnapshot& snap, const indexer::NameFam
 std::string renamed_with_it(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family) {
     return family.nodes.size() < 2
                ? std::string()
-               : list(
-                     "renamed with it, one overrides the other", family.nodes.size() - 1,
-                     [&](std::size_t i) { return node_line(snap, family.nodes[i + 1]); });
+               : list("renamed with it, one overrides the other", family.nodes.size() - 1,
+                      [&](std::size_t i) { return node_line(snap, family.nodes[i + 1]); });
 }
 
 std::string outside_lines(const indexer::IndexSnapshot& snap, const indexer::NameFamily& family,

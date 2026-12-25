@@ -261,9 +261,9 @@ ParsedQuery parse_query(std::string_view query) {
     }
     // `find`, `has then`: too short for a question, so they are what is looked for.
     const bool names_only =
-        tokens.size() < 3 &&
-        std::ranges::all_of(
-            tokens, [](std::string_view token) { return stopword(normalize(token)); });
+        tokens.size() < 3 && std::ranges::all_of(tokens, [](std::string_view token) {
+            return stopword(normalize(token));
+        });
     // `empty?`, `save!`: one word is a name, and the mark is part of it. After others it ends
     // the sentence.
     const bool one_word = tokens.size() == 1;

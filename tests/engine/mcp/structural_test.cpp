@@ -395,7 +395,7 @@ TEST(EngineStructuralRules, OneParseAnswersWhatAParsePerRuleDid) {
     }
 
     struct Slot {
-        std::string StructuralRuleSpec::* field;
+        std::string StructuralRuleSpec::*field;
         bool within;
         bool negated;
     };

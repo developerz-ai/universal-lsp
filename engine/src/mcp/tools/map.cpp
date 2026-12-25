@@ -226,7 +226,9 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
 
 /// Definitions no edge reaches and whose name the code does not use either. One
 /// whose name has a use nothing explains, that a string spells or that is imported
-/// under another name is not shown unused: it is counted, never listed.
+/// under another name is not shown unused: it is counted, never listed. That a name has no use
+/// is known when the last file was read. Until then the answer tells of the others, and the same
+/// call goes on where this one stopped (NameScan::progress).
 std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, std::size_t budget,
                          std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
@@ -236,7 +238,9 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
     for (const auto r : rows) {
         nodes.push_back(snap.row_node(r));
     }
-    const auto uses = indexer::unexplained_uses(snap, nodes, detail::name_scan(env, 1));
+    auto scan = detail::name_scan(env, 1);
+    scan.strings_count = true; // a name in a string is as little proven unused
+    const auto uses = indexer::unexplained_uses(snap, nodes, scan);
     std::string out;
     std::size_t unused = 0;
     std::size_t listed = 0;
@@ -255,8 +259,11 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
             continue;
         }
         ++unused;
+        if (full) {
+            continue;
+        }
         const std::string line = "- " + detail::node_line(snap, nodes[i]) + "\n";
-        full = full || out.size() + line.size() > budget;
+        full = out.size() + line.size() > budget;
         if (!full) {
             out += line;
             ++listed;
@@ -270,18 +277,22 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
                " more no edge reaches, but the code uses their name, or imports them under "
                "another, where no edge explains it (relations on one lists where)\n";
     }
-    if (unread != 0) {
-        partial = true;
-        out +=
-            "not decided: " + std::to_string(unread) + " more, " + render::cut_short(*cut) + "\n";
+    const std::string beside = std::to_string(named) +
+                               " left out as not proven unused; callers outside the "
+                               "workspace and names built at run time are invisible";
+    if (unread == 0) {
+        summary = std::to_string(unused) +
+                  " definitions with no use found in the indexed files (not exported, not "
+                  "entrypoints, not tests); " +
+                  beside;
+        return out;
     }
-    summary =
-        std::to_string(unused) +
-        " definitions with no use found in the indexed files (not exported, not entrypoints, not "
-        "tests); " +
-        std::to_string(named) +
-        " left out as not proven unused; callers outside the "
-        "workspace and names built at run time are invisible";
+    partial = true;
+    out += "not decided: " + std::to_string(unread) + " more, " + render::cut_short(*cut) +
+           (env.session == nullptr ? "" : "; the same call goes on from there") + "\n";
+    summary = "unfinished: " + std::to_string(unread) + " of " + std::to_string(rows.size()) +
+              " definitions no edge reaches are not decided yet; " +
+              (unused == 0 ? "" : std::to_string(unused) + " with no use found; ") + beside;
     return out;
 }
 
@@ -351,6 +362,9 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     if (partial) {
         f.status = "partial";
         f.retry_after_s = 1;
+        if (params.mode == "unreferenced" && env.session != nullptr) {
+            f.next.push_back(env.call);
+        }
     }
     return f;
 }

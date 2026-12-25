@@ -24,11 +24,21 @@ namespace ulsp::indexer {
 /// A definition, and the simple name of the type it is declared in: "" for none.
 using Namesake = std::pair<analysis::index::Row, std::string>;
 
-/// Every definition of a name in languages that share names, by row, listed once: a scan may look
-/// for thousands of symbols of one name (`affected` asks for all of a file).
+/// Every definition of a name in languages that share names.
+struct Namesakes {
+    std::vector<Namesake> all; // by row
+    /// The rows of `all` by SymbolTable::qname_sid, and by the type they are declared in: views
+    /// into `all`.
+    analysis::FlatMap<std::uint32_t, std::vector<analysis::index::Row>> by_qualified;
+    analysis::FlatMap<std::string_view, std::vector<analysis::index::Row>> by_type;
+    bool crowded = false; // crowded_name()
+};
+
+/// Those of each name, listed once: a scan may look for thousands of symbols of one name
+/// (`affected` asks for all of a file, `map` for all that nothing uses).
 class NamesakeLists {
 public:
-    using List = std::shared_ptr<const std::vector<Namesake>>;
+    using List = std::shared_ptr<const Namesakes>;
 
     List of(const IndexSnapshot& snap, std::string_view name, std::string_view speech);
 
@@ -53,7 +63,8 @@ public:
     /// What defines one symbol, itself too, and what else has its name; each by row.
     struct Family {
         List parts;
-        NamesakeLists::List others;
+        std::shared_ptr<const std::vector<Namesake>> others;
+        NamesakeLists::List called; // both
     };
 
     /// That of `row`; `called` are the definitions of its name. The definitions of one symbol
@@ -123,6 +134,11 @@ struct NameSubject {
         });
     }
 
+    /// The one of them that definition `row` is; null when it is none.
+    const Namesake* namesake(analysis::index::Row row) const;
+    /// Whether one of them is declared in a type of that name.
+    bool namesake_in(std::string_view name_of_type) const;
+
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
     /// Whether a certain edge says that `file` uses it.
@@ -167,6 +183,8 @@ private:
     mutable std::optional<std::vector<std::uint32_t>> used_in_;
 };
 
+/// The simple name of the type `row` is declared in, "" for none.
+std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
 std::string_view last_part(std::string_view chain);
 /// `a::run<T*>` -> `a::run`: a specialization is a case of its template.

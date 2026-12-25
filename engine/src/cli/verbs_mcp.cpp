@@ -35,11 +35,12 @@ render::Frame as_given(F&& fn) {
     }
 }
 
+/// `time`: how long the answer may take.
 template <class F>
-Answer answer(Session& s, F&& fn) {
+Answer answer(Session& s, F&& fn, std::chrono::milliseconds time = mcp::default_deadline) {
     auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
+    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, time),
                            nullptr, nullptr,  s.cache_dir()};
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
@@ -101,12 +102,15 @@ Answer verb_map(Session& s) {
     mcp::MapParams p;
     p.mode = s.args().text("--mode");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, [&](const mcp::ToolEnv& env) {
+    const auto map = [&](const mcp::ToolEnv& env) {
         for (const auto& given : s.args().positional) {
             p.focus.push_back(focus(s, *env.snap, given, p.mode == "repo_map"));
         }
         return mcp::map(env, p);
-    });
+    };
+    // A session's second call goes on where the deadline stopped the first. A second process
+    // would begin again, so this one gets a day, as `path` does.
+    return answer(s, map, std::chrono::hours{24});
 }
 
 Answer verb_sg(Session& s) {

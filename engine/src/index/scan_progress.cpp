@@ -1,32 +1,31 @@
 #include "engine/index/scan_progress.hpp"
 
-#include <algorithm>
-#include <iterator>
 #include <utility>
 
 namespace ulsp::indexer {
 
-std::optional<NameUses> ScanProgress::of(const Question& question, std::uint32_t file,
-                                         std::string_view text) const {
+std::optional<std::vector<FoundUse>> ScanProgress::of(const Question& question, std::uint32_t file,
+                                                      std::string_view text,
+                                                      std::uint64_t done) const {
     const std::scoped_lock lock(mutex_);
     if (!(question == last_)) {
         return std::nullopt;
     }
     const auto it = files_.find(file);
-    return it != files_.end() && it->second.text == core::hash128(text)
+    return it != files_.end() && it->second.done == done && it->second.text == core::hash128(text)
                ? std::optional(it->second.found)
                : std::nullopt;
 }
 
 void ScanProgress::add(const Question& question, std::uint32_t file, std::string_view text,
-                       NameUses found) {
+                       std::uint64_t done, std::vector<FoundUse> found) {
     const auto hash = core::hash128(text);
     const std::scoped_lock lock(mutex_);
     if (!(question == last_)) {
         last_ = question;
         files_.clear();
     }
-    files_.insert_or_assign(file, Judged{hash, std::move(found)});
+    files_.insert_or_assign(file, Judged{hash, done, std::move(found)});
 }
 
 std::size_t ScanProgress::files() const {
@@ -36,50 +35,51 @@ std::size_t ScanProgress::files() const {
 
 namespace {
 
-/// The lists a file adds to.
-constexpr std::array kLists{&NameUses::unexplained, &NameUses::along, &NameUses::again,
-                            &NameUses::quoted};
+template <class T>
+std::string_view bytes_of(std::span<const T> values) {
+    return {reinterpret_cast<const char*>(values.data()), values.size_bytes()};
+}
 
 } // namespace
 
 ResumedScan::ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                          const NameScan& scan)
-    : progress_(nodes.size() == 1 && !scan.settled && !scan.only &&
-                        scan.most_parsed == NameScan{}.most_parsed
+    : progress_(!scan.settled && !scan.only && scan.most_parsed == NameScan{}.most_parsed
                     ? scan.progress
                     : nullptr) {
-    static_assert(kLists.size() == std::tuple_size_v<decltype(had_)>);
     if (progress_ != nullptr) {
-        question_ = {scan.root,  snap.status().epoch, nodes.front(),
-                     scan.limit, scan.again,          scan.imports_told};
+        question_ = {
+            .root = scan.root,
+            .epoch = snap.status().epoch,
+            .nodes = core::hash128(bytes_of(nodes)),
+            .limit = scan.limit,
+            .again = scan.again,
+            .imports_told = scan.imports_told,
+            .strings_count = scan.strings_count,
+        };
     }
 }
 
-bool ResumedScan::knows(std::uint32_t file, std::string_view text, NameUses& out) const {
-    auto known = progress_ == nullptr ? std::nullopt : progress_->of(question_, file, text);
-    if (!known) {
-        return false;
-    }
-    for (const auto list : kLists) {
-        std::ranges::move((*known).*list, std::back_inserter(out.*list));
-    }
-    return true;
+std::optional<std::vector<FoundUse>> ResumedScan::enter(std::uint32_t file, std::string_view text) {
+    entered_ = done_;
+    found_.clear();
+    return progress_ == nullptr ? std::nullopt : progress_->of(question_, file, text, done_);
 }
 
-void ResumedScan::enter(const NameUses& out) {
-    std::ranges::transform(kLists, had_.begin(), [&](auto list) { return (out.*list).size(); });
+void ResumedScan::found(FoundUse use) {
+    if (progress_ != nullptr) {
+        found_.push_back(std::move(use));
+    }
 }
 
-void ResumedScan::leave(std::uint32_t file, std::string_view text, const NameUses& out) const {
-    if (progress_ == nullptr) {
-        return;
+void ResumedScan::done_with(std::size_t symbol) {
+    done_ ^= core::hash64(bytes_of(std::span<const std::size_t>(&symbol, 1)));
+}
+
+void ResumedScan::leave(std::uint32_t file, std::string_view text) {
+    if (progress_ != nullptr) {
+        progress_->add(question_, file, text, entered_, std::move(found_));
     }
-    NameUses found;
-    for (std::size_t i = 0; i < kLists.size(); ++i) {
-        const auto& all = out.*kLists[i];
-        (found.*kLists[i]).assign(all.begin() + static_cast<std::ptrdiff_t>(had_[i]), all.end());
-    }
-    progress_->add(question_, file, text, std::move(found));
 }
 
 } // namespace ulsp::indexer

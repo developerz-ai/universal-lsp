@@ -1,11 +1,17 @@
 // A zero is a claim about the index, so every answer that reports one says what
 // of the code it does not account for: the uses of the name no edge explains, or
 // that there are none. One wording (engine/render/uses.hpp) in every tool.
+#include "engine/core/clock.hpp"
+#include "engine/mcp/tool_env.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <tuple>
+#include <vector>
 
 namespace {
 
@@ -303,6 +309,68 @@ TEST_F(EngineMcpZero, AnImportUnderAnotherNameIsNoZeroInAnyAnswer) {
     EXPECT_TRUE(has(renamed, "imported under another name, which stays (1):\n"
                              "- web/boot.js:1  import make from './store';\n"))
         << renamed.text;
+}
+
+/// A clock on which every look takes a millisecond: a deadline is so many looks at it.
+class LookedAtClock final : public ulsp::core::Clock {
+public:
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        return std::chrono::steady_clock::time_point{
+            std::chrono::milliseconds{looks_.fetch_add(1)}};
+    }
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override { return {}; }
+
+private:
+    mutable std::atomic<std::int64_t> looks_{0};
+};
+
+// A repository of 16,000 files took 212 s and said "0 definitions", however often it was asked.
+TEST_F(EngineMcpZero, MapGoesOnWhereTheDeadlineStoppedIt) {
+    for (int i = 0; i < 30; ++i) {
+        const auto n = std::to_string(i);
+        std::string text = "def _idle" + n + "():\n    return 1\n";
+        for (int k = 0; k < 20; ++k) { // each a look at the clock, unless the file is known
+            text += "# _idle" + n + "\n";
+        }
+        spit(repo() / ("idle/m" + n + ".py"), text);
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    auto& host = session_->workspace("");
+    const LookedAtClock clock;
+    ulsp::mcp::SessionState session;
+    const ulsp::render::Call again{"map", {{"mode", R"("unreferenced")"}}};
+    const auto ask = [&] {
+        const ulsp::mcp::ToolEnv env{.snap = host.latest(),
+                                     .root = repo(),
+                                     .deadline =
+                                         ulsp::mcp::Deadline(clock, std::chrono::milliseconds{300}),
+                                     .session = &session,
+                                     .host = &host,
+                                     .cache_dir = {},
+                                     .before = nullptr,
+                                     .cut_short = false,
+                                     .call = again};
+        ulsp::mcp::MapParams p;
+        p.mode = "unreferenced";
+        p.focus = {"idle/"};
+        return ulsp::mcp::map(env, p);
+    };
+    auto frame = ask();
+    int calls = 1;
+    for (; frame.status == "partial" && calls < 50; ++calls) {
+        EXPECT_TRUE(frame.summary.starts_with("unfinished: 30 of 30 definitions "))
+            << frame.summary;
+        EXPECT_NE(frame.body.find("the same call goes on from there"), std::string::npos)
+            << frame.body;
+        EXPECT_EQ(frame.next, std::vector{again});
+        EXPECT_EQ(frame.retry_after_s, 1);
+        frame = ask();
+    }
+    EXPECT_GT(calls, 1);
+    EXPECT_EQ(frame.status, "ok") << frame.body;
+    EXPECT_TRUE(frame.summary.starts_with("30 definitions with no use found ")) << frame.summary;
+    EXPECT_NE(frame.body.find("function _idle29 (idle/m29.py:1)"), std::string::npos) << frame.body;
 }
 
 } // namespace

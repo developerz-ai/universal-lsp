@@ -165,7 +165,8 @@ That reads the files of the language for 8 s at most; past them the line says ho
 read. `affected` reads them all, however long it takes: a test left out is a red build nobody saw.
 `map --mode unreferenced` lists definitions nothing in the indexed files uses, by edge or by name,
 and never says "dead": exported definitions, plugin entry points,
-tests, overrides and dunders are left out, and reflection is invisible.
+tests, overrides and dunders are left out, and reflection is invisible. `map` has no deadline: a
+second process would begin its search again, not go on with it as an agent's session does.
 
 ## `sg`: search, rewrite, gate
 

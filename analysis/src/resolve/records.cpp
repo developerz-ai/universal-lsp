@@ -99,8 +99,8 @@ std::vector<Entry> entries(const FileRecord& r) {
         // Which macros say whether it is there.
         for (auto call = given.around(defs.name_range[d].bytes.begin); call != kNone;
              call = given.outer[call]) {
-            takes[d] = takes[d] * 31U +
-                       std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+            takes[d] =
+                takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
         }
     }
     const bool cpp = r.language == "cpp";

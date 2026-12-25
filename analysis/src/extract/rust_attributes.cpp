@@ -79,7 +79,6 @@ Attribute standalone(TSNode attribute_item, Text source) {
 /// list: each path as the tokens spell it (`a`, `::` and on), then its list. `segment`: 1
 /// for the brackets of `#[a(..)]`, which have no predicate.
 std::vector<Attribute> applied(TSNode list, Text source, int segment = 0) {
-    const int first = segment == 0 ? 1 : segment;
     std::vector<Attribute> out;
     bool path_ends = false; // past the path of this segment's attribute
     const auto count = ts_node_child_count(list);
@@ -98,7 +97,7 @@ std::vector<Attribute> applied(TSNode list, Text source, int segment = 0) {
         if (segment == 0 || path_ends || at == 0 || at + 1 == count) {
             continue; // the predicate, what follows a path, the brackets
         }
-        if (out.size() < static_cast<std::size_t>(segment - first + 1)) {
+        if (out.size() < static_cast<std::size_t>(segment)) {
             out.emplace_back();
         }
         auto& attribute = out.back();
@@ -200,8 +199,8 @@ std::string_view rust_aliased(TSNode item, std::string_view source) {
 }
 
 bool rust_conditional(TSNode item, std::string_view source) {
-    if (any_attribute(item,
-                      [&](TSNode attribute_item) { return rust_removes(attribute_item, source); })) {
+    if (any_attribute(
+            item, [&](TSNode attribute_item) { return rust_removes(attribute_item, source); })) {
         return true;
     }
     // `mod a { #![cfg(windows)] ... }`: an inner attribute at the head of its body.

@@ -156,8 +156,8 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
                 const auto one = used(in, use, need);
                 missed = missed || one.refs.empty();
                 // Whatever it leads to, a crate not indexed too, the build may leave it out.
-                conditional = conditional || seen == RustSees::maybe ||
-                              this->conditional(in.file, use);
+                conditional =
+                    conditional || seen == RustSees::maybe || this->conditional(in.file, use);
                 out.add(one);
             }
             return true;
@@ -178,8 +178,8 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     for (const auto& [use, unseen] : globs) {
         auto one = through(in.file, *use, name, need);
         one.external = false; // a crate's glob says nothing about this name
-        conditional = conditional ||
-                      (!one.refs.empty() && (unseen || this->conditional(in.file, *use)));
+        conditional =
+            conditional || (!one.refs.empty() && (unseen || this->conditional(in.file, *use)));
         out.add(one);
     }
     out.doubt = out.doubt || conditional;
@@ -381,10 +381,16 @@ RustFound RustPaths::Query::walk(std::vector<SymRef> at, std::span<const std::st
 RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
     const RustSpace from{file, use.space};
     RustFound out;
-    for (std::size_t length = use.path.size(); length > 0 && out.refs.empty(); --length) {
+    for (std::size_t length = use.path.size(); length > 0; --length) {
         const bool whole = length == use.path.size() && !use.glob;
-        out = whole ? used(from, use, std::nullopt)
-                    : path(from, std::span(use.path).first(length), std::nullopt, {});
+        auto found = whole ? used(from, use, std::nullopt)
+                           : path(from, std::span(use.path).first(length), std::nullopt, {});
+        if (!found.refs.empty() && (out.refs.empty() || !found.doubt)) {
+            out = std::move(found);
+        }
+        if (!out.refs.empty() && !out.doubt) {
+            break; // of `net::TcpStream`, under an `#[cfg]`, `net` is certain
+        }
     }
     for (auto& ref : out.refs) {
         ref.def = kNone;

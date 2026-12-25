@@ -40,8 +40,7 @@ TEST(RustGivenItems, WhatACallHoldsIsDefinedWhereTheCallStands) {
               "?function connect\n?struct Socket\nfield Socket::fd\nmethod Socket::close\n"
               "function dial\n");
     // Any brackets, and a path to the macro.
-    EXPECT_EQ(defined("a::b!(fn f() {});\nc![const N: u8 = 1;];\n"),
-              "?function f\n?constant N\n");
+    EXPECT_EQ(defined("a::b!(fn f() {});\nc![const N: u8 = 1;];\n"), "?function f\n?constant N\n");
     // The grammar knows lazy_static!'s own word.
     EXPECT_EQ(defined("lazy_static! { static ref A: u8 = 1; }\n"), "?constant A\n");
     // In a module, an `impl`, a trait, an `extern` block: of what stands around the call.

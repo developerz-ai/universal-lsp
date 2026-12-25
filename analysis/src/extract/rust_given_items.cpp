@@ -10,6 +10,7 @@
 #include <array>
 #include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -98,29 +99,39 @@ std::optional<Place> holds(TSNode node) {
                                                               : std::nullopt;
 }
 
-/// The first and the last token of `list` can be those of a list of items: most of what a
-/// macro is given is told apart here, and never parsed.
-bool may_be_items(TSNode list) {
+/// The text between the brackets of `list`, where its first and its last token can be those of
+/// a list of items: most of what a macro is given is told apart here, and never parsed.
+std::optional<TSRange> may_be_items(TSNode list) {
     static constexpr std::array starts{
-        Text{"#"},      Text{"async"},  Text{"const"}, Text{"enum"},       Text{"extern"},
-        Text{"fn"},     Text{"impl"},   Text{"mod"},   Text{"pub"},        Text{"static"},
-        Text{"struct"}, Text{"trait"},  Text{"type"},  Text{"identifier"}, Text{"union"},
-        Text{"unsafe"}, Text{"use"},    Text{"crate"}};
+        Text{"#"},      Text{"async"}, Text{"const"}, Text{"enum"},       Text{"extern"},
+        Text{"fn"},     Text{"impl"},  Text{"mod"},   Text{"pub"},        Text{"static"},
+        Text{"struct"}, Text{"trait"}, Text{"type"},  Text{"identifier"}, Text{"union"},
+        Text{"unsafe"}, Text{"use"},   Text{"crate"}};
+    TSNode opens{};
     TSNode first{};
-    TSNode last{};
-    std::uint32_t at = 0;
-    const parse::Children tokens(list, false);
+    TSNode last{}; // before `closes`
+    TSNode closes{};
     for (const TSNode token : parse::children(list)) {
-        const auto type = type_of(token);
-        if (at++ == 0 || at == tokens.size() || type == "line_comment" ||
-            type == "block_comment") {
-            continue; // the brackets
+        if (ts_node_is_null(opens)) {
+            opens = token;
+            continue;
         }
-        first = ts_node_is_null(first) ? token : first;
-        last = token;
+        if (!ts_node_is_null(closes)) {
+            first = ts_node_is_null(first) ? closes : first;
+            last = closes;
+        }
+        if (!ts_node_is_extra(token)) {
+            closes = token;
+        }
     }
-    return one_of(type_of(first), starts) &&
-           (type_of(last) == ";" || type_of(last) == "token_tree");
+    if (!one_of(type_of(first), starts) ||
+        (type_of(last) != ";" && type_of(last) != "token_tree")) {
+        return std::nullopt;
+    }
+    return TSRange{.start_point = ts_node_end_point(opens),
+                   .end_point = ts_node_start_point(closes),
+                   .start_byte = ts_node_end_byte(opens),
+                   .end_byte = ts_node_start_byte(closes)};
 }
 
 } // namespace
@@ -165,20 +176,17 @@ private:
     bool add(TSNode call, const std::vector<TSNode>& attributes, Place place, std::uint32_t outer,
              int depth) {
         const auto list = parse::last_named_child(call);
-        if (depth == kMaxNesting || type_of(list) != "token_tree" || ts_node_has_error(list) ||
-            !may_be_items(list)) {
+        if (depth == kMaxNesting || type_of(list) != "token_tree" || ts_node_has_error(list)) {
             return true;
         }
-        const auto opens = ts_node_child(list, 0);
-        const auto closes = ts_node_child(list, ts_node_child_count(list) - 1);
-        const std::array range{TSRange{.start_point = ts_node_end_point(opens),
-                                       .end_point = ts_node_start_point(closes),
-                                       .start_byte = ts_node_end_byte(opens),
-                                       .end_byte = ts_node_start_byte(closes)}};
+        const auto range = may_be_items(list);
+        if (!range) {
+            return true;
+        }
         auto parsed = parse::parse({.language = language_,
                                     .bytes = source_,
                                     .old_tree = nullptr,
-                                    .included_ranges = range},
+                                    .included_ranges = std::span(&*range, 1)},
                                    stop_);
         if (!parsed) {
             return false;
@@ -202,7 +210,7 @@ private:
         const auto conditional = std::ranges::any_of(
             attributes, [&](TSNode attribute) { return rust_removes(attribute, source_); });
         out_.calls_.push_back({.macro = ts_node_child_by_field_name(call, "macro", 5),
-                               .text = {range[0].start_byte, range[0].end_byte},
+                               .text = {range->start_byte, range->end_byte},
                                .outer = outer,
                                .conditional = conditional});
         if (!read(text, place, id, depth + 1)) {
@@ -215,8 +223,8 @@ private:
         for (const TSNode attribute : attributes) {
             out_.blanks_.push_back({ts_node_start_byte(attribute), ts_node_end_byte(attribute)});
         }
-        out_.blanks_.push_back({ts_node_start_byte(call), range[0].start_byte});
-        out_.blanks_.push_back({range[0].end_byte, ts_node_end_byte(call)});
+        out_.blanks_.push_back({ts_node_start_byte(call), range->start_byte});
+        out_.blanks_.push_back({range->end_byte, ts_node_end_byte(call)});
         out_.texts_.push_back(std::move(tree));
         return true;
     }
@@ -231,7 +239,8 @@ core::Result<RustGivenItems> RustGivenItems::read(const TSLanguage* language, TS
                                                   std::string_view source,
                                                   const std::stop_token& stop) {
     const auto stopped = [] {
-        return core::fail(core::Cancelled("extract::RustGivenItems", "stop requested during a parse",
+        return core::fail(core::Cancelled("extract::RustGivenItems",
+                                          "stop requested during a parse",
                                           "none: the job was superseded or cancelled"));
     };
     RustGivenItems out;
@@ -294,8 +303,7 @@ void RustGivenItems::into(FileFacts& facts, std::string_view source,
         given.text.push_back(call.text);
         given.macro.push_back(intern(parse::node_text(call.macro, source)));
         given.outer.push_back(call.outer);
-        conditional.push_back(call.conditional ||
-                              (call.outer != kNone && conditional[call.outer]));
+        conditional.push_back(call.conditional || (call.outer != kNone && conditional[call.outer]));
     }
     const auto item_at = [&](std::uint32_t begin) -> const Item* {
         const auto found = std::ranges::lower_bound(items_, begin, {}, &Item::begin);
@@ -311,9 +319,9 @@ void RustGivenItems::into(FileFacts& facts, std::string_view source,
     auto& imports = facts.imports;
     for (std::uint32_t row = 0; row < imports.size(); ++row) {
         if (const auto* item = item_at(imports.range[row].bytes.begin)) {
-            imports.conditional[row] = static_cast<std::uint8_t>(
-                imports.conditional[row] | Imports::kGiven |
-                (conditional[item->call] ? Imports::kConditional : 0U));
+            imports.conditional[row] =
+                static_cast<std::uint8_t>(imports.conditional[row] | Imports::kGiven |
+                                          (conditional[item->call] ? Imports::kConditional : 0U));
         }
     }
 }

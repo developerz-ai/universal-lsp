@@ -1,7 +1,7 @@
 // The items a macro is given (FileFacts::given): whether they are where they are written, as
 // the rules of the macro say. One of the workspace is read (extract/rust_macro_items.hpp),
-// thread_local!, lazy_static! and pin_project! are known by name. What any other does with its tokens
-// nobody here knows: its items are found, and nothing about them is certain.
+// thread_local!, lazy_static! and pin_project! are known by name. What any other does with its
+// tokens nobody here knows: its items are found, and nothing about them is certain.
 #include "analysis/extract/rust_macro_names.hpp"
 #include "lookup.hpp"
 #include "records.hpp"
@@ -70,8 +70,10 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
             const auto& use = uses.all[entry.row];
             ++ws_.candidates_examined;
             if (use.space == here.inner) {
-                const bool plain = use.path.size() == (use.of_crate ? 1U : 2U);
-                crate = plain && use.path.back() == name ? use.path.front() : "?";
+                const bool plain =
+                    use.path.size() == (use.of_crate ? 1U : 2U) && use.path.back() == name;
+                const std::string_view from = plain ? use.path.front() : "?";
+                crate = crate.empty() || crate == from ? from : "?"; // two, by an `#[cfg]`
             }
             return true;
         });
@@ -80,7 +82,7 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
     }
     if (found.refs.empty()) {
         return path.size() <= 2 && extract::rust_hands_on_macro(crate, name) ? RustHands::on
-                                                                              : RustHands::unknown;
+                                                                             : RustHands::unknown;
     }
     const auto ref = found.refs.front();
     return found.doubt || found.external || found.refs.size() != 1 || ref.def == kNone
@@ -141,9 +143,9 @@ bool RustPaths::Query::conditional(FileId file, std::uint32_t row) {
 bool RustPaths::Query::conditional(FileId file, const RustUse& use) {
     const auto& facts = rec(file).surface();
     return use.conditional &&
-           (!use.given || hands(file, facts.given->around(
-                                          facts.imports.range[use.row].bytes.begin)) !=
-                              RustHands::on);
+           (!use.given ||
+            hands(file, facts.given->around(facts.imports.range[use.row].bytes.begin)) !=
+                RustHands::on);
 }
 
 bool Lookup::rust_handed_on(const Outcome& o) {

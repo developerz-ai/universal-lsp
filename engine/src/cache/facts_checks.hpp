@@ -148,8 +148,9 @@ inline void drop_unused_strings(analysis::extract::FileFacts& f) {
     const auto held = [&]<class T>(analysis::OnDemand<T>& table) -> T& {
         return table.allocated() ? table.edit() : std::get<T>(none);
     };
-    const auto columns = string_columns(f, held(f.namespace_directives), held(f.namespace_aliases),
-                                        held(f.cpp), held(f.routes), held(f.code_spans), held(f.given));
+    const auto columns =
+        string_columns(f, held(f.namespace_directives), held(f.namespace_aliases), held(f.cpp),
+                       held(f.routes), held(f.code_spans), held(f.given));
     std::vector<std::uint32_t> at(f.strings.size() + 1); // of a byte: how many name it
     for (const auto* column : columns) {
         for (const auto s : *column) {

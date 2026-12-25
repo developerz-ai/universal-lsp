@@ -59,9 +59,9 @@ private:
         std::uint32_t call = 0;
     };
 
-    std::vector<Call> calls_;  // in document order
-    std::vector<Item> items_;  // the same
-    std::vector<Span> blanks_; // what the parser is not shown, the same
+    std::vector<Call> calls_;              // in document order
+    std::vector<Item> items_;              // the same
+    std::vector<Span> blanks_;             // what the parser is not shown, the same
     std::vector<parse::TreeHandle> texts_; // of each call's text: names of calls in it
     parse::TreeHandle tree_;
 };

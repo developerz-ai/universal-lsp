@@ -123,13 +123,11 @@ Text items_taken(TSNode pattern, Text source) {
     if (ts_node_is_null(taken) || Text(ts_node_type(taken)) != "token_binding_pattern") {
         return {};
     }
-    const auto kind =
-        parse::node_text(ts_node_child_by_field_name(taken, "type", 4), source);
-    const bool attributes =
-        std::ranges::all_of(parts.begin(), parts.end() - 1, [](TSNode part) {
-            const Text type = ts_node_type(part);
-            return type == "#" || type == "!" || type == "token_tree_pattern";
-        });
+    const auto kind = parse::node_text(ts_node_child_by_field_name(taken, "type", 4), source);
+    const bool attributes = std::ranges::all_of(parts.begin(), parts.end() - 1, [](TSNode part) {
+        const Text type = ts_node_type(part);
+        return type == "#" || type == "!" || type == "token_tree_pattern";
+    });
     return (kind == "item" && attributes) || (kind == "tt" && parts.size() == 1)
                ? parse::node_text(ts_node_child_by_field_name(taken, "name", 4), source)
                : Text{};

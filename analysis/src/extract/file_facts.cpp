@@ -148,8 +148,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     Status status;
     run_language(language, root, bytes, context, collector, status);
     if (given) {
-        std::ranges::for_each(given->names(),
-                              [&](TSNode name) { collector.add_macro_call(name); });
+        std::ranges::for_each(given->names(), [&](TSNode name) { collector.add_macro_call(name); });
     }
 
     // Injected trees are parsed over the host text, so their nodes carry host
@@ -418,8 +417,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans->text) + v(code_spans->line) +
            v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(given->text) +
-           v(given->macro) + v(given->outer) + v(snippets) +
-           v(snippet_languages) + (cpp.allocated() ? sizeof(CppFacts) : 0) +
+           v(given->macro) + v(given->outer) + v(snippets) + v(snippet_languages) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0) +
            (namespace_directives.allocated() ? sizeof(NamespaceDirectives) : 0) +
            (namespace_aliases.allocated() ? sizeof(NamespaceAliases) : 0) +
            (routes.allocated() ? sizeof(Routes) : 0) +

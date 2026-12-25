@@ -420,7 +420,7 @@ private:
     /// `path::name`.
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    Outcome rust_outcome(RustFound found) const;
+    Outcome rust_outcome(RustFound found);
     /// What `type K = Kind;` stands for; `type` itself when it is no alias of the workspace's.
     SymRef rust_unaliased(SymRef type);
     /// The members `name` of every type a candidate `types` may be: candidates.

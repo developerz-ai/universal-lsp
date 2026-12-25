@@ -3,6 +3,7 @@
 
 #include "cli/command_rows.hpp"
 #include "engine/core/nearest.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/core/units.hpp"
 
 #include <algorithm>
@@ -55,9 +56,55 @@ std::string meant(std::string_view word, std::span<const std::string_view> known
     return near ? "did you mean " + ticked(*near) + "?" : otherwise;
 }
 
-UsageError unknown_command(std::string_view word) {
+/// What another tool calls it, or a person does: the word and what asks that here.
+struct Synonym {
+    std::string_view word;
+    std::string_view command;
+};
+
+constexpr std::array<Synonym, 23> synonyms{{
+    {"callers", "relations <symbol>"},
+    {"callees", "relations <symbol>"},
+    {"references", "relations <symbol>"},
+    {"refs", "relations <symbol>"},
+    {"usages", "relations <symbol>"},
+    {"uses", "relations <symbol>"},
+    {"find", "search <name>"},
+    {"grep", "search <name>"},
+    {"lookup", "search <name>"},
+    {"query", "explore <question or names>"},
+    {"ask", "explore <question or names>"},
+    {"context", "explore <question or names>"},
+    {"definition", "symbol <name>"},
+    {"def", "symbol <name>"},
+    {"show", "symbol <name>"},
+    {"dependents", "impact <symbol>"},
+    {"tests", "affected <file>"},
+    {"reindex", "index --rebuild"},
+    {"rebuild", "index --rebuild"},
+    {"mcp", "serve --mcp"},
+    {"lsp", "serve --lsp"},
+    {"upgrade", "update"},
+    {"version", "--version"},
+}};
+
+/// `args` starts with no command.
+UsageError unknown_command(std::span<const std::string_view> args) {
+    const std::string_view word = args.front();
     if (word == "self-update") { // its name until 0.5, refused rather than run
         return {"`self-update` is now `ulsp update`", "run `ulsp update`"};
+    }
+    if (const auto known = std::ranges::find(synonyms, word, &Synonym::word);
+        known != synonyms.end()) {
+        std::string command(known->command);
+        if (const auto operand = command.find(" <");
+            operand != std::string::npos && args.size() > 1) {
+            command.resize(operand);
+            for (const auto given : args.subspan(1)) {
+                command += " " + core::shell_word(given);
+            }
+        }
+        return {"'" + std::string(word) + "' is not a command", "that is `ulsp " + command + "`"};
     }
     if (word.starts_with('-')) {
         return {"'" + std::string(word) + "' comes before the command",
@@ -92,7 +139,7 @@ const Command& resolve(std::span<const std::string_view> args, std::size_t& next
         return *bare;
     }
     if (subs.empty()) {
-        throw unknown_command(verb);
+        throw unknown_command(args);
     }
     const std::string problem =
         args.size() == 1 || args[1].starts_with('-')
@@ -347,7 +394,10 @@ std::size_t Parsed::number(std::string_view flag) const {
 
 Parsed parse(std::span<const std::string_view> args) {
     if (args.empty()) {
-        throw UsageError("no command given", "`ulsp --help` lists them");
+        throw UsageError("no command given",
+                         "start with `ulsp init`, then ask: `ulsp explore <question or names>`; "
+                         "`ulsp install --client claude` gives it to an agent, and `ulsp --help` "
+                         "lists every command");
     }
     Parsed parsed;
     if (args.front() == "--help" || args.front() == "-h") {

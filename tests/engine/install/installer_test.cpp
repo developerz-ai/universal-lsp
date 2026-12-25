@@ -121,6 +121,21 @@ TEST_P(InstallTest, ARunnerEntryMovesToTheDaemon) {
     EXPECT_EQ(snapshot(env_.home), before);
 }
 
+// "restored" of a file that is gone afterwards reads as if it were still there.
+TEST_P(InstallTest, UninstallSaysWhatItDidWithEachFile) {
+    const auto config = env_.home / ".claude.json";
+    const auto words = env_.home / ".claude" / "CLAUDE.md";
+    spit(config, "{\"mine\": 1}\n");
+    install("claude");
+    const auto report = uninstall("claude");
+    EXPECT_NE(report.find("\nrestored " + config.string() + "\n"), std::string::npos) << report;
+    EXPECT_NE(report.find("\nremoved " + words.string() + ": install had made it\n"),
+              std::string::npos)
+        << report;
+    EXPECT_EQ(report.find("restored " + words.string()), std::string::npos) << report;
+    EXPECT_FALSE(fs::exists(words));
+}
+
 TEST_P(InstallTest, UninstallWithoutAnInstallIsANoOp) {
     spit(env_.home / ".cursor" / "mcp.json", "{\"mcpServers\": {}}");
     const auto before = snapshot(env_.home);

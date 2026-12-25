@@ -295,6 +295,8 @@ add_library(ulsp_index
     src/cache/view_codec.cpp
     src/cache/workspace_root.cpp
     src/cli/cli.cpp
+    src/cli/command_line.cpp
+    src/cli/doctor_entries.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
     src/cli/changed_input.cpp
@@ -323,6 +325,7 @@ add_library(ulsp_index
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
     src/index/twin_files.cpp
+    src/index/unread_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
@@ -350,6 +353,7 @@ add_library(ulsp_index
     src/index/name_types.cpp
     src/index/name_uses.cpp
     src/index/name_verdict.cpp
+    src/index/nearest_symbols.cpp
     src/index/open_uses.cpp
     src/index/override_uses.cpp
     src/index/path_scope.cpp

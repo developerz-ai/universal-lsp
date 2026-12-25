@@ -196,6 +196,22 @@ describe('release-build.yml', () => {
     expect(install.indexOf('sha256sum --check --strict')).toBeLessThan(install.indexOf('tar -xzf'));
   });
 
+  it('packages the shell completions, which the packaging step makes', async () => {
+    const { contents } = Bun.YAML.parse(await read('packaging/nfpm/nfpm.yaml')) as {
+      contents: Array<{ src: string; dst: string; packager?: string }>;
+    };
+    const step = runsOf(jobs['linux-packages']).find((run) => run.includes('nfpm" package')) ?? '';
+    const shells = /for shell in ([^;]+); do/.exec(step)?.[1]?.split(' ') ?? [];
+    expect(step).toContain('completions "$shell" > "$stage/completions/ulsp.$shell"');
+    const made = shells.map((shell) => `./completions/ulsp.${shell}`);
+    const shipped = contents.map(({ src }) => src).filter((src) => src !== './ulsp');
+    expect([...new Set(shipped)].sort()).toEqual(made.sort());
+    for (const packager of ['deb', 'rpm'])
+      expect(
+        contents.filter((one) => one.packager === undefined || one.packager === packager),
+      ).toHaveLength(1 + shells.length);
+  });
+
   it('names the deb and rpm as `ulsp` and the installed-package check do', async () => {
     // `ulsp update` tells their users which file to install; local_test.cpp pins what it prints.
     const told = await read('tests/engine/update/local_test.cpp');

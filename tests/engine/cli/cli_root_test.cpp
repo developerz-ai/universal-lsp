@@ -245,7 +245,7 @@ TEST(CliRootPlaces, OnlyWhatHoldsAMachineOrAPersonIsNoProject) {
     }
     // Where containers and servers keep the code.
     for (const char* code : {"/app", "/src", "/work", "/workspace", "/code", "/usr/src/app",
-                             "/opt/app", "/srv", "/var/www/html", "/home/node/app", "/tmp/x"}) {
+                             "/opt/app", "/srv", "/var/www/html", "/home/app/src", "/tmp/x"}) {
         EXPECT_FALSE(refused(code)) << code;
     }
 #endif

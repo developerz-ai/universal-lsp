@@ -54,6 +54,13 @@ indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
 std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);
 
+/// How many near misses an answer lists.
+inline constexpr std::size_t nearest_shown = 8;
+
+/// Each of indexer::nearest_symbols on a line.
+std::string nearest_lines(const indexer::IndexSnapshot& snap,
+                          const std::vector<indexer::Row>& nearest);
+
 /// The answer for a spec that names nothing: the nearest matches, and next `again` with
 /// the first of them as its `argument`. A normal result, not an error (ADR 0012).
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,

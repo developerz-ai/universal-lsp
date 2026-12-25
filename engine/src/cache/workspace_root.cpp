@@ -42,7 +42,7 @@ bool is_home(const fs::path& dir, const CacheEnv& env) {
 }
 
 /// What every system has at the same place. What is below one is no concern of this list:
-/// `/usr/src/app`, `/opt/app` and `/home/node/app` hold projects.
+/// `/usr/src/app`, `/opt/app` and `/home/app/src` hold projects.
 bool is_system_directory(const fs::path& dir) {
 #if defined(_WIN32)
     constexpr std::array<std::string_view, 5> names{"program files", "program files (x86)",

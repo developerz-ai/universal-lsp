@@ -59,9 +59,15 @@ std::vector<std::uint32_t> focus_nodes(const ToolEnv& env, const std::vector<std
             }
         }
         if (asked && out.size() == before) {
+            const bool path = f.find('/') != std::string::npos && f.find(':') == std::string::npos;
+            const auto nearest =
+                path ? std::vector<indexer::Row>{} : indexer::nearest_symbols(snap, f, 1);
             throw indexer::PathScopeError(
                 "'" + f + "' is no indexed file or directory, and no symbol",
-                "check the path (mode file_tree lists the indexed files), or pass a #handle");
+                (nearest.empty()
+                     ? ""
+                     : "nearest: " + detail::node_line(snap, snap.row_node(nearest[0])) + "; ") +
+                    "check the path (mode file_tree lists the indexed files), or pass a #handle");
         }
     }
     return out;

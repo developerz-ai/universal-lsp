@@ -116,6 +116,8 @@ struct ToolEnv {
     render::Call call = {};
     /// Who watches a long search for names (indexer::NameScan::reading): a person at a terminal.
     std::function<void(std::size_t, std::size_t)> reading = nullptr;
+    /// How whoever reads the answer makes a call that its text names.
+    render::CallWriter written = render::to_string;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

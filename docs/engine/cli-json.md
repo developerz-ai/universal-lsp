@@ -18,8 +18,8 @@ and meaning until the next major version; new ones appear in any release, so ign
 do not know. Plain text output is for people and may change.
 
 With `usage`, `unusable` or `error` the command stopped early: `data` may lack any field. So it
-does with `false` when `relations`, `impact` or `path` was given a name no symbol has, and when
-`plugin check` was given an invalid plugin.
+does with `false` when `relations`, `impact` or `path` was given a name no symbol has (`nearest` is
+there), and when `plugin check` was given an invalid plugin.
 
 Paths in the graph (`path`, `files`) are relative to the repository, with `/` on every platform.
 Lines start at 1. Sizes are bytes. A type ending in `?` marks a field that may be left out, and
@@ -163,15 +163,17 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `search`
 
-| Field          | Type              | Meaning                                |
-| -------------- | ----------------- | -------------------------------------- |
-| `query`        | string            | the words asked for                    |
-| `hits`         | array             | best first, at most `--limit`          |
-| `hits[]`       | [symbol](#symbol) | -                                      |
-| `hits[].score` | number            | larger is better; its scale may change |
-| `total`        | integer           | how many match                         |
-| `truncated`    | boolean           | `--limit` cut the list                 |
-| `index`        | [index](#index)   | the index the answer is from           |
+| Field          | Type              | Meaning                                                                      |
+| -------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `query`        | string            | the words asked for                                                          |
+| `hits`         | array             | best first, at most `--limit`                                                |
+| `hits[]`       | [symbol](#symbol) | -                                                                            |
+| `hits[].score` | number            | larger is better; its scale may change                                       |
+| `total`        | integer           | how many match                                                               |
+| `truncated`    | boolean           | `--limit` cut the list                                                       |
+| `nearest`      | array?            | when the name is none here: what it may have been meant to be, nearest first |
+| `nearest[]`    | [symbol](#symbol) | -                                                                            |
+| `index`        | [index](#index)   | the index the answer is from                                                 |
 
 ## `symbol`
 
@@ -194,6 +196,8 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `truncated`                                | boolean                     | `--limit` cut the list                                                                  |
 | `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                           |
 | `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                       |
+| `nearest`                                  | array?                      | when the name is none here: what it may have been meant to be, nearest first            |
+| `nearest[]`                                | [symbol](#symbol)           | -                                                                                       |
 | `index`                                    | [index](#index)             | the index the answer is from                                                            |
 
 ## `relations`
@@ -220,6 +224,8 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 | `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`                       |
 | `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                           |
 | `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                       |
+| `nearest`                                  | array?                      | when the name is none here: what it may have been meant to be, nearest first            |
+| `nearest[]`                                | [symbol](#symbol)           | -                                                                                       |
 | `index`                                    | [index](#index)             | the index the answer is from                                                            |
 
 ## `impact`
@@ -262,6 +268,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
+| `nearest`                  | array?                      | when the name is none here: what it may have been meant to be, nearest first                                           |
+| `nearest[]`                | [symbol](#symbol)           | -                                                                                                                      |
 | `index`                    | [index](#index)             | the index the answer is from                                                                                           |
 
 ## `affected`
@@ -313,6 +321,8 @@ or `all` is true and `total` 0.
 | `paths[].nodes[].edge`, `paths[].nodes[].provenance` | string?           | the edge that led here, as in [related](#related); not on the first                        |
 | `paths[].nodes[].candidates`                         | integer?          | as in [related](#related)                                                                  |
 | `paths[].nodes[].certain`                            | boolean?          | that edge is proven                                                                        |
+| `nearest`                                            | array?            | when the name is none here: what it may have been meant to be, nearest first               |
+| `nearest[]`                                          | [symbol](#symbol) | -                                                                                          |
 | `index`                                              | [index](#index)   | the index the answer is from                                                               |
 
 ## `cycles`
@@ -348,10 +358,10 @@ or `all` is true and `total` 0.
 
 These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 
-| Field   | Type            | Meaning                              |
-| ------- | --------------- | ------------------------------------ |
-| `text`  | string          | the answer, as the MCP tool gives it |
-| `index` | [index](#index) | the index the answer is from         |
+| Field   | Type            | Meaning                                                                        |
+| ------- | --------------- | ------------------------------------------------------------------------------ |
+| `text`  | string          | the answer, as the MCP tool gives it, but for its `next:` lines: commands here |
+| `index` | [index](#index) | the index the answer is from                                                   |
 
 ## `sg`
 

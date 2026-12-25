@@ -218,6 +218,17 @@ std::vector<index::Row> SymbolSearch::exact(std::string_view name) const {
     return out;
 }
 
+void SymbolSearch::near(std::string_view name, std::size_t edits,
+                        const std::function<void(index::Row row, std::size_t edits)>& found) const {
+    each_part([&](const Part& part) {
+        part.prefix.near(name, edits, [&](std::uint32_t r, std::size_t d) {
+            if (table_.live(part.first + r)) {
+                found(part.first + r, d);
+            }
+        });
+    });
+}
+
 void SymbolSearch::name_candidates(std::string_view token, bool whole, bool asked,
                                    FlatMap<index::Row, Named>& out) const {
     const FuzzyPattern pattern(token);

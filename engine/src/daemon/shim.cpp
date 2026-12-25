@@ -37,6 +37,11 @@ Time now() {
     return std::chrono::steady_clock::now();
 }
 
+/// Where the daemon this process spawns keeps its indexes and its log.
+fs::path cache_base() {
+    return cache::cache_base(cache::cache_env_from_environment());
+}
+
 /// The daemon's stream, spawning the daemon first when nothing listens. Nullopt when none
 /// listens by `until`, or `spawn_wait` after it was spawned.
 std::optional<OwnedHandle> connect_or_spawn(const DaemonPaths& paths, Time until) {
@@ -48,6 +53,7 @@ std::optional<OwnedHandle> connect_or_spawn(const DaemonPaths& paths, Time until
             if (auto stream = connect_local(paths.socket)) {
                 return stream; // another shim spawned it since we looked
             }
+            cache::require_writable(cache_base()); // the daemon would fail on it where nobody sees
             spawn_detached(self_executable(), run_daemon_errand);
             until = std::min(until, now() + spawn_wait);
             while (now() < until) {
@@ -75,8 +81,8 @@ OwnedHandle open_session(const DaemonPaths& paths, ClientKind kind, const fs::pa
             throw core::IoError("daemon shim",
                                 "the daemon did not listen at " + paths.socket.string() +
                                     " within " + std::to_string(spawn_wait.count()) + "s",
-                                "see the daemon log in the cache directory; or run with "
-                                "--no-daemon");
+                                "its log says why: " + (cache_base() / "daemon.log").string() +
+                                    "; or run with --no-daemon");
         }
         if (!write_all(stream->get(), encode(Hello{std::string(version_string()), kind, cwd}))) {
             continue; // it died between accept and hello: respawn

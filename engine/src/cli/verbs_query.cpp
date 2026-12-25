@@ -4,9 +4,9 @@
 // the files pending since the last sync), asks engine/index/queries and
 // prints through engine/render.
 #include "cli/changed_input.hpp"
+#include "cli/command_line.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
-#include "engine/core/shell_word.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -18,6 +18,7 @@
 #include "engine/render/uses.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <set>
 #include <span>
 
@@ -110,35 +111,63 @@ std::string names_several(const IndexSnapshot& snap, const std::string& spec,
     return out;
 }
 
-/// This command line with `operand` for operand `at`.
-std::string asked_again(const Parsed& parsed, std::size_t at, const std::string& operand) {
-    std::string out = "ulsp " + parsed.command->name();
-    for (const auto& [flag, values] : parsed.flags) {
-        if (values.empty()) {
-            out += " " + flag;
-        }
-        for (const auto& value : values) {
-            out += " " + flag + "=" + core::shell_word(value);
+/// What a name that names nothing may have been meant to be: a line each for a person, the
+/// same as `data.nearest`, and a command line for each of the first ones.
+struct Nearest {
+    VerbFailure::Details details;
+    std::vector<std::string> next;
+    std::string first; // its name; "" when nothing here is like it
+};
+
+/// `again(handle)`: the command line about that one.
+Nearest nearest(const IndexSnapshot& snap, const std::string& spec,
+                const std::function<std::string(const std::string&)>& again) {
+    constexpr std::size_t offered = 3;
+    const auto rows = indexer::nearest_symbols(snap, spec, max_listed_symbols);
+    Nearest out;
+    Symbols symbols;
+    std::vector<std::pair<indexer::NodeView, std::string>> all; // the snapshot is gone by then
+    for (const auto row : rows) {
+        symbols.push_back({row});
+        const auto handle = indexer::symbol_handle(snap, row);
+        all.emplace_back(indexer::view(snap, snap.row_node(row)), handle);
+        if (out.next.size() < offered) {
+            out.next.push_back(again(handle));
         }
     }
-    out += " --";
-    for (std::size_t i = 0; i < parsed.positional.size(); ++i) {
-        out += " " + core::shell_word(i == at ? operand : parsed.positional[i]);
+    if (!all.empty()) {
+        out.first = all.front().first.name;
+        out.details.text =
+            "Nearest names:\n" + render::candidates(snap, symbols, max_listed_symbols);
     }
+    out.details.fill = [all = std::move(all)](rpc::MutDoc& doc, rpc::MutVal data) {
+        const auto list = doc.array();
+        for (const auto& [view, handle] : all) {
+            doc.push(list, render::node_json(doc, view, handle));
+        }
+        doc.set(data, "nearest", list);
+    };
     return out;
 }
 
 /// A failure prints no notes under it, so it says itself where it did not look.
-VerbFailure no_symbol(const Session& s, const std::string& spec) {
-    const std::string search = "ulsp search -- " + core::shell_word(spec);
+VerbFailure no_symbol(const Session& s, const IndexSnapshot& snap, std::size_t at) {
+    const std::string& spec = s.args().positional[at];
     std::string problem = "no symbol matches \"" + spec + "\"";
     for (const std::string& note : s.unseen()) {
         problem += "; " + note;
     }
-    return {Exit::verdict_false,
-            std::move(problem),
-            "run `" + search + "` and pass a handle (#xxxxxx)",
-            {search}};
+    auto near = nearest(
+        snap, spec, [&](const std::string& handle) { return asked_again(s.args(), at, handle); });
+    if (near.first.empty()) {
+        near.next = {as_command({"map", {}}, s.args())};
+    }
+    const std::string fix = near.first.empty()
+                                ? "nothing here is spelled like it: `" + near.next.front() +
+                                      "` shows the names that matter most"
+                                : "did you mean `" + near.first + "`? " + near.next.front();
+    return {Exit::verdict_false, std::move(problem), fix, std::move(near.next),
+            std::move(near.details)};
 }
 
 /// What the second call needs is in the first one's answer: the handles, how much each is
@@ -175,7 +204,7 @@ indexer::Meant one_symbol(const Session& s, const IndexSnapshot& snap, std::size
     const auto& spec = s.args().positional[at];
     auto meant = indexer::meant_symbol(snap, spec);
     if (meant.rows.empty()) {
-        throw meant.others.empty() ? no_symbol(s, spec)
+        throw meant.others.empty() ? no_symbol(s, snap, at)
                                    : several_symbols(s, snap, at, meant.others);
     }
     return meant;
@@ -186,7 +215,16 @@ Answer verb_search(Session& s) {
     const std::string query = join(s.args().positional);
     // Not the best --limit alone: an answer the limit cuts says out of how many.
     const auto hits = indexer::every_match(*q.snap, query);
-    return from(render::search(*q.snap, query, hits, s.args().number("--limit"), q.out));
+    Answer a = from(render::search(*q.snap, query, hits, s.args().number("--limit"), q.out));
+    if (hits.empty()) {
+        auto near = nearest(*q.snap, query, [&](const std::string& handle) {
+            return as_command({"symbol", {{"handle", render::quote(handle)}}}, s.args());
+        });
+        a.text += near.details.text;
+        near.details.fill(s.doc(), s.data());
+        a.next = std::move(near.next);
+    }
+    return a;
 }
 
 Answer verb_symbol(Session& s) {
@@ -210,7 +248,10 @@ Answer verb_symbol(Session& s) {
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
-        a.next = no_symbol(s, spec).next();
+        const auto miss = no_symbol(s, *q.snap, 0);
+        a.next = miss.next();
+        a.text += miss.fix() + "\n" + miss.details().text;
+        miss.details().fill(s.doc(), s.data());
     }
     return a;
 }
@@ -259,10 +300,11 @@ Answer verb_impact(Session& s) {
     }
     // Every symbol a name may mean: too wide a blast radius is seen, a missed one is not.
     std::string several;
-    for (const auto& spec : args.positional) {
+    for (std::size_t at = 0; at < args.positional.size(); ++at) {
+        const auto& spec = args.positional[at];
         const auto symbols = indexer::named_symbols(*q.snap, spec);
         if (symbols.empty()) {
-            throw no_symbol(s, spec);
+            throw no_symbol(s, *q.snap, at);
         }
         for (const auto& rows : symbols) {
             for (const auto row : rows) {

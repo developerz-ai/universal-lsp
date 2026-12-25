@@ -50,6 +50,19 @@ manage software; the channel decides how you update.
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs. Write `@latest`: by the bare name npx may run the copy it fetched long ago
   ([which npm does](../architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md#decision)).
+- **deb and rpm** also put the bash, zsh and fish completions where each shell looks by itself.
+- **The container** serves MCP when it is given no arguments; what stands after the image is a
+  command line of ulsp's. The batch commands read an index, so keep the cache between two runs:
+
+  ```bash
+  ulsp_batch() {
+    docker run --rm --network none -v "$PWD:/work:ro" -w /work \
+      -v ulsp-cache:/cache -e XDG_CACHE_HOME=/cache ghcr.io/developerz-ai/ulsp "$@"
+  }
+  ulsp_batch init
+  ulsp_batch explore parseConfig
+  ```
+
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
@@ -108,6 +121,11 @@ What it starts, and the time until the server answers `initialize`, measured on 
   file's history.
 - Claude Code asks each person whether to start the servers of a `.mcp.json`. An entry there goes
   before one of the same name in the person's user configuration.
+- Whoever also ran `ulsp install --client claude` has two entries here with different commands, and
+  `claude mcp list` warns of "Conflicting scopes". Both start ulsp, and nothing is wrong. `install`
+  and `doctor` say so, and which to keep: the one in `.mcp.json`, which everyone has. Your own is
+  for repositories without one. The two are not made the same: your own names the binary by its
+  path, so it also starts from a program that does not have your shell's `PATH`.
 - Cursor reads the same entry from `mcp.json` in `.cursor/`; VS Code from `mcp.json` in `.vscode/`,
   under `servers`. `install --project` writes neither.
 
@@ -141,7 +159,7 @@ An entry from another version (another binary path, older instructions, `--no-da
 to 0.3.0, npm's without `@latest` up to 1.0.0) is **updated in place** by the same command: `ulsp install --client <name>`,
 with `--dry-run` for the diff first. It asks for the proof `uninstall` asks for, so an
 entry you edited is left and named; a hook installed with `--hooks` stays and is updated
-too. `uninstall` afterwards still restores the file from before the _first_ install.
+too, and `--hooks` given later adds it. `uninstall` afterwards still restores the file from before the _first_ install.
 Interrupted at any moment, each file holds the old entry or the new one, and the next
 `install` or `uninstall` carries on from there. That holds for `--project` too: the new file is
 written to the disk beside the old one, and the two swap names in one step. Up to 1.2.0 the old

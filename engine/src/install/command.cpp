@@ -76,36 +76,6 @@ bool for_project(const cli::Parsed& parsed) {
     return project;
 }
 
-cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cli::Output& out) {
-    const bool uninstall = parsed.command->verb == "uninstall";
-    const bool dry_run = parsed.has("--dry-run");
-    std::error_code ec;
-    fs::path root;
-    if (const auto named = parsed.value("--root")) {
-        root = fs::absolute(*named, ec).lexically_normal();
-    } else {
-        root = cache::workspace_root_of(fs::current_path(ec)).root;
-    }
-    if (!fs::is_directory(root, ec)) {
-        throw cli::UsageError("the repository '" + root.string() + "' is not a directory",
-                              "pass an existing one as --root", parsed.command);
-    }
-    const fs::path recoveries = state / "recoveries";
-    cli::Answer answer;
-    answer.text = uninstall ? uninstall_project(root, recoveries, dry_run).value()
-                            : install_project(root, recoveries, dry_run).value();
-    answer.summary = std::string(dry_run ? "dry run: " : "") +
-                     (uninstall ? "uninstalled from " : "installed for ") + root.string();
-    auto& doc = out.doc;
-    const auto project = doc.object();
-    doc.set(project, "file", doc.path(root / ".mcp.json"));
-    doc.set(project, "report", doc.string(answer.text));
-    doc.set(out.data, "dry_run", doc.boolean(dry_run));
-    doc.set(out.data, "clients", doc.array());
-    doc.set(out.data, "project", project);
-    return answer;
-}
-
 /// What the client's file says about ulsp; `recorded`: `ulsp install` wrote it.
 cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
     using State = cli::ClientSetup::State;
@@ -153,10 +123,58 @@ cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
             return setup;
         }
     }
-    if (entry.value()) {
+    if (const std::optional<std::string>& own = entry.value()) {
         setup.state = recorded ? State::current : State::by_hand;
+        if (plan.client == "claude") { // the one that reads .mcp.json too
+            setup.starts = command_line_of(*own);
+        }
     }
     return setup;
+}
+
+/// What to say under an install that leaves Claude Code with two ulsp entries in `root`.
+std::string note_two_entries(const fs::path& root) {
+    const auto env = environment();
+    const auto self = update::current_executable();
+    if (!env || !self) {
+        return {};
+    }
+    const auto plan = plan_client("claude", env.value(), launch_command(self.value()));
+    const auto two = cli::two_entries(setup_of(plan.value(), true), project_entry(root));
+    return two ? "note: " + two->problem + "; " + two->advice + "\n" : "";
+}
+
+cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cli::Output& out) {
+    const bool uninstall = parsed.command->verb == "uninstall";
+    const bool dry_run = parsed.has("--dry-run");
+    std::error_code ec;
+    fs::path root;
+    if (const auto named = parsed.value("--root")) {
+        root = fs::absolute(*named, ec).lexically_normal();
+    } else {
+        root = cache::workspace_root_of(fs::current_path(ec)).root;
+    }
+    if (!fs::is_directory(root, ec)) {
+        throw cli::UsageError("the repository '" + root.string() + "' is not a directory",
+                              "pass an existing one as --root", parsed.command);
+    }
+    const fs::path recoveries = state / "recoveries";
+    cli::Answer answer;
+    answer.text = uninstall ? uninstall_project(root, recoveries, dry_run).value()
+                            : install_project(root, recoveries, dry_run).value();
+    if (!uninstall && !dry_run) {
+        answer.text += note_two_entries(root);
+    }
+    answer.summary = std::string(dry_run ? "dry run: " : "") +
+                     (uninstall ? "uninstalled from " : "installed for ") + root.string();
+    auto& doc = out.doc;
+    const auto project = doc.object();
+    doc.set(project, "file", doc.path(root / ".mcp.json"));
+    doc.set(project, "report", doc.string(answer.text));
+    doc.set(out.data, "dry_run", doc.boolean(dry_run));
+    doc.set(out.data, "clients", doc.array());
+    doc.set(out.data, "project", project);
+    return answer;
 }
 
 } // namespace
@@ -249,8 +267,12 @@ cli::Answer run_install(const cli::Parsed& parsed, cli::Output& out) {
         const ClientPlan plan =
             uninstall ? plan_client(client, env, launch, client == "claude").value()
                       : plan_install(client, env, launch, parsed.has("--hooks")).value();
-        const std::string report = uninstall ? uninstall_client(plan, records, dry_run).value()
-                                             : install_client(plan, records, dry_run).value();
+        std::string report = uninstall ? uninstall_client(plan, records, dry_run).value()
+                                       : install_client(plan, records, dry_run).value();
+        if (client == "claude" && !uninstall && !dry_run) {
+            std::error_code ec;
+            report += note_two_entries(cache::workspace_root_of(fs::current_path(ec)).root);
+        }
         const auto item = doc.object();
         const auto files = doc.array();
         for (const FileEdit& edit : plan.edits) {

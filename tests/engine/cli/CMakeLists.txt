@@ -65,6 +65,15 @@ target_compile_definitions(engine_cli_exit_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
+# What somebody new meets: a slip in a name, commands to paste, a language or a directory
+# ulsp can do nothing with.
+ulsp_add_test(engine_cli_first_minutes_test
+    SOURCES cli_first_minutes_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_first_minutes_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
 # Which repository a command is about when nobody names one.
 ulsp_add_test(engine_cli_root_test
     SOURCES cli_root_test.cpp

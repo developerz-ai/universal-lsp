@@ -148,10 +148,18 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     std::vector<std::uint32_t> seeds;
     std::vector<std::string> unknown;
     std::string several;
+    std::vector<std::string> meant; // the handles, the nearest for one that names nothing
     for (const auto& h : p.handles) {
         const auto symbols = detail::named(snap, h);
+        meant.push_back(h);
         if (symbols.empty()) {
             unknown.push_back(h);
+            if (const auto nearest = indexer::nearest_symbols(snap, h, detail::nearest_shown);
+                !nearest.empty()) {
+                several += "\"" + h + "\" names nothing; nearest names:\n" +
+                           detail::nearest_lines(snap, nearest);
+                meant.back() = indexer::symbol_handle(snap, nearest.front());
+            }
         }
         std::set<std::uint32_t> declared; // a C++ declaration and its definition are one
         for (const auto& rows : symbols) {
@@ -185,7 +193,10 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         for (const auto& u : unknown) {
             f.body += "- not indexed: " + u + "\n";
         }
-        if (!unknown.empty()) {
+        f.body += several;
+        if (meant != p.handles) {
+            f.next.push_back(env.call.with("handles", render::quote(meant)));
+        } else if (!unknown.empty()) {
             f.next.push_back({"search", {{"query", render::quote(unknown.front())}}});
         }
         return f;
@@ -252,6 +263,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         (unknown.empty() ? ""
                          : "; " + std::to_string(unknown.size()) + " not indexed: " +
                                unknown.front() + (unknown.size() > 1 ? ", …" : ""));
+    if (meant != p.handles && !p.offset) {
+        f.next.push_back(env.call.with("handles", render::quote(meant)));
+    }
     if (im.uncertain != 0) {
         if (auto call = asked_again(env, p, im.seeds, "allow_heuristic", "true")) {
             f.next.push_back(std::move(*call));

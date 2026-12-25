@@ -254,6 +254,35 @@ TEST(ServeSmoke, AWarmMcpHandshakeIsWithinASecond) {
     EXPECT_LE(ms, 1000 * handshake_scale);
 }
 
+// The daemon's own error went to /dev/null, and its client waited ten seconds for a socket.
+TEST(ServeSmoke, ACacheThatCannotBeWrittenEndsServeAtOnceWithTheFix) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes everywhere";
+    }
+    const ulsp::test::TempDir dir;
+    const fs::path closed = dir.path() / "closed";
+    const fs::path run = dir.path() / "run";
+    fs::create_directory(dir.path() / "repo");
+    fs::create_directory(closed);
+    fs::create_directory(run);
+    fs::permissions(run, fs::perms::owner_all);
+    fs::permissions(closed, fs::perms::owner_read | fs::perms::owner_exec);
+    const Outcome r =
+        spawn({ULSP_BINARY, "serve", "--mcp"}, dir.path() / "repo",
+              {"XDG_CACHE_HOME=" + closed.string(), "XDG_RUNTIME_DIR=" + run.string()}, "",
+              std::chrono::seconds(30));
+    fs::permissions(closed, fs::perms::owner_all);
+    ASSERT_FALSE(r.timed_out) << r.err;
+    EXPECT_EQ(r.exit_code, 2) << r.err;
+    EXPECT_NE(r.err.find("cannot create cache directory '" + (closed / "ulsp").string() + "'"),
+              std::string::npos)
+        << r.err;
+    EXPECT_NE(r.err.find("make '" + closed.string() + "' writable, or set XDG_CACHE_HOME"),
+              std::string::npos)
+        << r.err;
+    EXPECT_EQ(r.err.find("did not listen"), std::string::npos) << r.err;
+}
+
 TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {
     const Outcome r = serve(
         "lsp",

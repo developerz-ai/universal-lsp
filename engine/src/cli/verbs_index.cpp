@@ -5,10 +5,12 @@
 #include "engine/cache/snapshot_export.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/crash/files.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/left_out.hpp"
 #include "engine/version.h"
 
 #include <chrono>
+#include <ranges>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -46,11 +48,17 @@ Answer update(Session& s, Mode mode) {
     const auto report = index.settle();
     const auto written = index.checkpoint();
     const bool complete = index.complete();
-    const bool marker = (mode == Mode::init || mode == Mode::sync || mode == Mode::rebuild) &&
-                        !s.args().has("--no-marker");
-    if (marker) {
-        cache::write_marker(s.root(), {cache::marker_format, std::string(version_string()),
-                                       s.cache_dir().string(), index.epoch(), complete});
+    bool marker = false;
+    if (mode != Mode::settle && !s.args().has("--no-marker")) {
+        try {
+            cache::write_marker(s.root(), {cache::marker_format, std::string(version_string()),
+                                           s.cache_dir().string(), index.epoch(), complete});
+            marker = true;
+        } catch (const cache::MarkerRefused& e) { // the index is whole all the same, and answers
+            s.env().err << "note: no marker was written, which only `ulsp status --strict` and "
+                           "tools that look for one need: "
+                        << e.problem() << "; --no-marker asks for none\n";
+        }
     }
     // init and rebuild report what the index holds, which needs its body; a
     // no-op sync must stay cheap and never decodes it.
@@ -90,6 +98,10 @@ Answer update(Session& s, Mode mode) {
         a.summary = "indexed " + std::to_string(snap.files().size()) + " files, " +
                     std::to_string(snap.symbol_count()) + " symbols in " + std::to_string(ms) +
                     " ms (" + changed + ")";
+        if (const std::string none = no_code_note(index, snap.files(), snap.languages());
+            !none.empty()) {
+            a.summary += "; " + none;
+        }
         break;
     }
     if (!complete) {
@@ -104,6 +116,28 @@ Answer update(Session& s, Mode mode) {
 }
 
 } // namespace
+
+std::string no_code_note(const indexer::WorkspaceIndex& index,
+                         std::span<const indexer::RecordPtr> indexed,
+                         const analysis::parse::LanguageRegistry& languages) {
+    constexpr std::size_t shown = 3;
+    if (index.workspace() == nullptr || !index.pending().empty() || // one of those may be code
+        indexer::holds_code(indexed, languages)) {
+        return {};
+    }
+    const auto kinds = indexer::unread_kinds(index.workspace()->files(), indexed);
+    std::string seen;
+    for (const auto& kind : kinds | std::views::take(shown)) {
+        seen += (seen.empty() ? "" : ", ") + std::to_string(kind.files) + " " + kind.name;
+    }
+    return "no file here is in a programming language ulsp reads" +
+           (seen.empty() ? std::string()
+                         : " (seen: " + seen +
+                               (kinds.size() > shown
+                                    ? ", +" + std::to_string(kinds.size() - shown) + " more kinds"
+                                    : "") +
+                               ")");
+}
 
 Answer verb_snapshot(Session& s) {
     fs::path to = s.args().positional.front();

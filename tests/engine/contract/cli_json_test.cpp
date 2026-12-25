@@ -161,6 +161,14 @@ void CliJson::question_commands() {
     }
     fs::remove(repo() / "tests/fakes.py");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (Args slip : {Args{"search", "sevre"}, // `nearest`
+                      {"symbol", "open_stroe"},
+                      {"relations", "open_stroe"},
+                      {"impact", "open_stroe"},
+                      {"path", "serve", "open_stroe"}}) {
+        slip.push_back("--json");
+        hold(std::string(slip.front()), run(slip).json().root().require("data"), false);
+    }
     answers("explore", {"explore", "parseConfig"});
     answers("map", {"map"});
     answers("trace", {"trace"}, Exit::ok, "  File \"pkg/store.py\", line 7, in open_store\n");

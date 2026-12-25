@@ -68,7 +68,7 @@ void qualify(Frame& frame, const indexer::IndexStatus& index, std::string_view c
     frame.next.insert(frame.next.begin(), settle);
 }
 
-std::string render(const Frame& frame) {
+std::string render(const Frame& frame, const CallWriter& written) {
     std::string out =
         "status: " + frame.status + "\nsummary: " + core::one_line(frame.summary) + "\n";
     if (!frame.freshness.empty()) {
@@ -93,8 +93,9 @@ std::string render(const Frame& frame) {
     // answer is worth more than its last lines. A call stands whole or not at all.
     std::string next;
     for (const auto& call : frame.next) {
-        const std::string line = "next: " + core::one_line(to_string(call)) + "\n";
-        if (next.size() + line.size() < frame.cap / 2) {
+        const std::string way = written(call);
+        const std::string line = "next: " + core::one_line(way) + "\n";
+        if (!way.empty() && next.size() + line.size() < frame.cap / 2) {
             next += line;
         }
     }

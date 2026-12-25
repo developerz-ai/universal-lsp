@@ -1,6 +1,7 @@
 // The verbs that print an MCP tool's own answer: `ulsp explore`, `ulsp map`, `ulsp sg`,
 // `ulsp trace` and `ulsp changes`. Same answer functions as the tools (ADR 0012: a
 // subagent may not inherit MCP), over the session's snapshot, without session memory.
+#include "cli/command_line.hpp"
 #include "cli/verbs.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -41,11 +42,13 @@ Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
-    const mcp::ToolEnv env{.snap = snap,
-                           .root = s.root(),
-                           .deadline = mcp::Deadline(s.env().clock, time),
-                           .cache_dir = s.cache_dir(),
-                           .reading = to_the_end ? s.show_reading() : nullptr};
+    const mcp::ToolEnv env{
+        .snap = snap,
+        .root = s.root(),
+        .deadline = mcp::Deadline(s.env().clock, time),
+        .cache_dir = s.cache_dir(),
+        .reading = to_the_end ? s.show_reading() : nullptr,
+        .written = [&s](const render::Call& call) { return as_command(call, s.args()); }};
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
     Answer a;
@@ -53,7 +56,12 @@ Answer answer(Session& s, F&& fn, bool to_the_end = false) {
     a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
     render::qualify(frame, snap->status());
     frame.retry_after_s.reset(); // nothing indexes meanwhile: `ulsp sync` does
-    a.text = render::render(frame);
+    a.text = render::render(frame, env.written);
+    for (const auto& call : frame.next) {
+        if (auto command = env.written(call); !command.empty()) {
+            a.next.push_back(std::move(command));
+        }
+    }
     s.doc().set(s.data(), "text", s.doc().string(a.text));
     return a;
 }

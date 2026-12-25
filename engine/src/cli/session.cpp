@@ -162,6 +162,7 @@ indexer::IndexOptions Session::options(bool load_cache) {
 }
 
 indexer::IndexOptions Session::options_to_build(bool load_cache) {
+    cache::require_writable(cache_dir_); // before every file is read for nothing
     auto o = options(load_cache);
     if (env_.err_is_terminal && !json()) {
         progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);

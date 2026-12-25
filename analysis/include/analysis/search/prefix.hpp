@@ -1,4 +1,4 @@
-// Exact and prefix name lookup: rows sorted by normalized name (lowercase
+// Exact, prefix and misspelt name lookup: rows sorted by normalized name (lowercase
 // alphanumerics, so `parse_config`, `parseConfig` and `ParseConfig` meet),
 // binary-searched. The names live in one buffer, not one string per row, and
 // rows that share a name share its bytes.
@@ -10,7 +10,9 @@
 
 #include "analysis/support/bytes.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -27,6 +29,12 @@ public:
     std::vector<std::uint32_t> exact(std::string_view name) const;
     /// Rows whose normalized name starts with normalize(prefix), shortest names first.
     std::vector<std::uint32_t> prefix(std::string_view prefix, std::size_t limit) const;
+    /// Calls `found(row, edits)` for each row whose normalized name is normalize(name) but
+    /// for at most `edits` characters inserted, dropped, changed or swapped with their
+    /// neighbour, in name order. It walks the sorted names as the tree they are and leaves a
+    /// branch where every name in it is further off. Nothing for a name over 128 characters.
+    void near(std::string_view name, std::size_t edits,
+              const std::function<void(std::uint32_t row, std::size_t edits)>& found) const;
 
     /// A finished index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;

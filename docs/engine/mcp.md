@@ -148,7 +148,9 @@ answer short), or an `isError` error frame with
 client retries both; neither is an answer.
 
 A `next:` line is a call to make as it stands, never advice in prose
-(`render::Call`, `engine/include/engine/render/text_frame.hpp`). One that asks the same
+(`render::Call`, `engine/include/engine/render/text_frame.hpp`). On the command line the same
+answer ends in `ulsp ...` commands: the renderer is given the front end's way to write a call
+(`render::CallWriter`). One that asks the same
 again, for the next page or with `allow_heuristic`, repeats every argument of the call it
 answers. When that call had a `projectPath`, so has each `next:`: the same definition has
 the same handle in two checkouts, and without it a write would go to the session's own.
@@ -158,7 +160,9 @@ A near miss of a write is only ever offered as a preview
 Errors are the same frame with `status: error`, `cause:`, `fix:` and `retry:` lines, and
 `isError: true` (`error_text`, `engine/src/mcp/server.cpp`): a missing index, a bad
 argument, a cursor this server did not issue. "Symbol not found" is **not** an
-error: it is `not_found` with the nearest matches. Only an unknown tool name is a
+error: it is `not_found` with the nearest names (`indexer::nearest_symbols`: at most one slip in
+a name of three to five letters, two in a longer one; what a search finds, when there are none),
+and `next:` the same call about the first. When nothing is like it, `next:` is `map`. Only an unknown tool name is a
 JSON-RPC error (`InvalidParams`, -32602).
 
 A tool declares its arguments once (`mcp::Argument`, `engine/include/engine/mcp/tool_args.hpp`).
@@ -616,7 +620,7 @@ code has the first files and the first of the source budget (`authentication`: t
 classes, then the heading).
 
 When no word of the query is known here, nor close to a name of six letters or more, the
-answer is `not_found` with the nearest matches, never a page of guesses. Of a question some words
+answer is `not_found` with the nearest names, never a page of guesses. Of a question some words
 of which are known, the summary names the others: `nothing here says "flurb"`.
 
 Two shapes. **Focused** — a query term names a symbol exactly, or the query is a question

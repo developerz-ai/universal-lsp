@@ -66,11 +66,12 @@ void StreamConnection::take_messages(std::string_view read) {
     try {
         decoder_.feed(read);
         for (int taken = 0;; ++taken) {
-            if (held() || taken == per_turn) {
+            if (held()) {
                 paused_ = true;
-                if (taken == per_turn) {
-                    resume();
-                }
+                return;
+            }
+            if (taken == per_turn) {
+                next_turn();
                 return;
             }
             const auto body = decoder_.next();
@@ -96,6 +97,20 @@ void StreamConnection::take_messages(std::string_view read) {
         log_.log(core::LogLevel::warn, "input ended inside a message; the fragment is dropped");
     }
     end_input();
+}
+
+/// Takes the rest after what waits on this thread. Until then it counts as a read under
+/// way: the connection does not finish, and with that perhaps go, before it.
+void StreamConnection::next_turn() {
+    reading_ = true;
+    asio::post(io_, [this] {
+        reading_ = false;
+        if (!input_ended_) {
+            take_messages({});
+        } else if (closing_ && !writing_) {
+            finish();
+        }
+    });
 }
 
 void StreamConnection::take_on() {

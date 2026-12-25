@@ -216,10 +216,11 @@ What a session may leave in the daemon's memory is limited, and nothing it is ow
   read once one of them is done.
 - **Batches** (MCP) hold at most 256 messages, as their answers leave together.
 
-A client that writes all it has to ask before it reads anything can therefore stop at more than
-16 MiB of answers, as with any program behind a pipe: read while you write. 40,000 `tools/list` calls
-and no reader used to take the daemon to 648 MB. Between the messages of a client that sends many
-at once, the I/O thread turns to the others (every 64). `runner` mode has the same limits.
+As with any program behind a pipe, a client that asks a lot reads while it writes. The shim does
+too: it never waits for the daemon to take a question before it takes an answer, or both would
+wait for ever. 40,000 `tools/list` calls and no reader used to take the daemon to 648 MB. Between
+the messages of a client that sends many at once, the I/O thread turns to the others (every 64).
+Runner mode has the same limits.
 
 A request that waits for its workspace (a load, demand indexing, a reload, `settle`)
 still waits on its worker, up to the 8 s answer deadline; the cap is what keeps those

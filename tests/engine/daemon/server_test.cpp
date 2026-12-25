@@ -57,9 +57,9 @@ public:
         EXPECT_TRUE(daemon::write_all(stream_.get(), bytes));
     }
 
-    /// Whether the daemon reads `bytes` in the next seconds.
+    /// Whether the daemon goes on reading `bytes`.
     bool takes(const std::string& bytes) const {
-        daemon::limit_waits(stream_.get(), 3s);
+        daemon::limit_waits(stream_.get(), 1s);
         return daemon::write_all(stream_.get(), bytes);
     }
 

@@ -109,6 +109,7 @@ private:
     void on_read(const std::error_code& error, std::size_t bytes);
     bool held() const;
     void take_messages(std::string_view read);
+    void next_turn();
     void take_on();
     void end_input();
     void write_next();

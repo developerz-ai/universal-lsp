@@ -321,17 +321,11 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
-const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
-                                                            {"autoloads", &kAutoloads},
-                                                            {"crates", &kRustCrates},
-                                                            {"given_items", &kGivenRust},
-                                                            {"headers", &kHeaders},
-                                                            {"macros", &kMacros},
-                                                            {"open_imports", &kOpenImports},
-                                                            {"overrides", &kOverrides},
-                                                            {"php_scopes", &kScopedPhp},
-                                                            {"python_scopes", &kScopedPython},
-                                                            {"routes", &kRoutes}};
+const std::map<std::string, const test::Project*> kProjects{
+    {"a_crate_of_scopes", &kScopedRust}, {"autoloads", &kAutoloads}, {"crates", &kRustCrates},
+    {"given_items", &kGivenRust},        {"headers", &kHeaders},     {"macros", &kMacros},
+    {"open_imports", &kOpenImports},     {"overrides", &kOverrides}, {"php_scopes", &kScopedPhp},
+    {"python_scopes", &kScopedPython},   {"routes", &kRoutes}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.

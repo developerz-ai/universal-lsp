@@ -62,8 +62,12 @@ TermId Generator::wrapped_in(TSNode maker, std::string_view method, std::span<co
         lookup(text(maker)) != nullptr) {
         return kNoId;
     }
-    std::vector<TermId> held(w->argument, store_.unknown());
-    held.back() = args.front();
+    std::vector<TermId> held;
+    held.reserve(w->argument);
+    while (held.size() + 1 < w->argument) {
+        held.push_back(store_.unknown());
+    }
+    held.push_back(args.front());
     return store_.nominal(store_.intern(text(maker)), held);
 }
 

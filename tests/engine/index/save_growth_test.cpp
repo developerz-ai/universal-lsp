@@ -45,13 +45,14 @@ constexpr std::uint64_t bytes_per_file = 215;
 
 /// The same for a command that takes in a change, beside what one that only answers takes: a
 /// file's place in the resolver's tables, its path in four of them, and its part of what the
-/// checkpoint writes anew. Measured 2164, and 2671 while those parts grew as they were written.
+/// checkpoint writes anew. Measured 2253, and 2638 under AddressSanitizer. A file that is read
+/// back is 4 KB and more.
 /// MSVC's debug library gives every string, vector and map a block of its own for its iterators
 /// (_Container_proxy, 16 bytes), and grows a buffer by half where others double it: 4142 then.
 #if defined(_MSVC_STL_VERSION)
 constexpr std::uint64_t started_bytes_per_file = 3840;
 #else
-constexpr std::uint64_t started_bytes_per_file = 2560;
+constexpr std::uint64_t started_bytes_per_file = 2816;
 #endif
 
 std::string package(int i) {

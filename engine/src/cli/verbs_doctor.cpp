@@ -214,7 +214,7 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
         return out;
     }
     try {
-        const auto loaded = cache::load_checkpoint(s.cache_dir(), {});
+        auto loaded = cache::load_checkpoint(s.cache_dir(), {});
         const auto& state = loaded.state;
         for (const auto& [id, version] : state.languages) {
             out.extractors[id] = version;
@@ -224,11 +224,11 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
             directories.insert(record->path.substr(0, record->path.rfind('/') + 1));
         }
         out.directories = directories.size();
-        records.assign(state.records.begin(), state.records.end());
+        records = std::move(loaded.state.records);
         rows.push_back({"index",
                         Status::ok,
                         "epoch " + std::to_string(state.meta.epoch) + ", " +
-                            std::to_string(state.records.size()) + " files, written by ulsp " +
+                            std::to_string(records.size()) + " files, written by ulsp " +
                             state.meta.engine_version,
                         {}});
     } catch (const core::Error& e) {

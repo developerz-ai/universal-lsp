@@ -5,7 +5,7 @@
  * memory this box may use (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, loadavg } from 'node:os';
 import { Glob } from 'bun';
 
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
@@ -13,7 +13,7 @@ import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
 import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
-import { fail, ok, step } from './lib/log.ts';
+import { fail, ok, step, warn } from './lib/log.ts';
 import { planEnv, planWorkers } from './lib/mem-budget.ts';
 import { runPool } from './lib/pool.ts';
 import { presetNames } from './lib/presets.ts';
@@ -66,19 +66,26 @@ async function ensureConfigured(preset: string, held: TreeLock) {
 }
 
 /**
- * Ninja starts no further job while the machine is busier than its cores (`-l`), and keeps
- * one running. Builds in other worktrees know nothing of each other: without this, five of
- * them on 8 cores ran 40 compilers at once and swapped.
+ * A core-count load limit counts other processes' work: a busy terminal or another worktree
+ * starved the build while the box was idle for us. Workers are sized from memory instead.
  */
-const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) =>
-  runOrThrow(
-    [
-      ...['cmake', '--build', '--preset', preset, ...targets],
-      ...['--', ...ninja, '-l', String(availableParallelism())],
-    ],
+export function loadNotice(load1: number, cores: number): string | undefined {
+  if (load1 < cores) return undefined;
+  return (
+    `host load ${load1.toFixed(2)} on ${cores} cores: no ninja load limit is applied, ` +
+    'build jobs are capped by the memory budget and CMAKE_BUILD_PARALLEL_LEVEL'
+  );
+}
+
+const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) => {
+  const notice = loadNotice(loadavg()[0] ?? 0, availableParallelism());
+  if (notice !== undefined) warn(notice);
+  return runOrThrow(
+    [...['cmake', '--build', '--preset', preset, ...targets], ...['--', ...ninja]],
     REPO_ROOT,
     held.fds,
   );
+};
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns

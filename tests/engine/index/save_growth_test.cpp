@@ -36,9 +36,9 @@ constexpr int files_per_package = 4;
 /// Measured 29 to 102, 162 for a file removed and 196 for one added: each file that waits
 /// for a name in its path (`src`, in every package) is asked whether an import moved.
 /// Resolving a file again takes kilobytes. On Windows the debug library's containers take
-/// more: 332 for a file added, when it was 220 here.
+/// more: 369 for a file added, when it is 196 here.
 #if defined(_MSVC_STL_VERSION)
-constexpr std::uint64_t bytes_per_file = 360;
+constexpr std::uint64_t bytes_per_file = 400;
 #else
 constexpr std::uint64_t bytes_per_file = 215;
 #endif

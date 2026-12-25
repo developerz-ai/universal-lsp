@@ -5,6 +5,7 @@
 #include "update/start_check.hpp"
 
 #include "engine/core/handles.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <array>
 #include <cerrno>
@@ -56,6 +57,9 @@ struct Run {
 
 /// A version is a few bytes. One that fills a pipe with more blocks, and runs into the limit.
 constexpr std::size_t max_output = 4096;
+
+/// Said for a program that is none, or none for this system.
+constexpr std::string_view not_started = "the system cannot start it";
 
 core::IoError cannot_run(const std::string& problem) {
     return core::IoError("update::start_check", "cannot run the new binary: " + problem,
@@ -150,9 +154,15 @@ core::Result<Run> run_version(const fs::path& binary, std::chrono::milliseconds 
                                           nullptr, &startup.StartupInfo, &child);
     const DWORD start_error = ::GetLastError();
     ::SetErrorMode(mode);
-    if (started == 0) {
-        return core::fail(
-            cannot_run(std::system_category().message(static_cast<int>(start_error))));
+    if (started == 0) { // as a child that could not become the program says it elsewhere
+        std::string why = std::system_category().message(static_cast<int>(start_error));
+        if (const auto name = why.find("%1"); name != std::string::npos) { // its own blank
+            why.replace(name, 2, core::path_to_utf8(binary.filename()));
+        }
+        return Run{.ended = true,
+                   .code = start_error,
+                   .out = {},
+                   .err = std::string(not_started) + ": " + why};
     }
     const core::WinHandle thread = core::own_handle(child.hThread);
     const core::WinHandle process = core::own_handle(child.hProcess);
@@ -223,8 +233,7 @@ std::string written(int fd) {
     ::syscall(SYS_close_range, 3U, ~0U, 0U); // nothing else of this process's
 #endif
     ::execl(binary, binary, "--version", static_cast<char*>(nullptr));
-    constexpr std::string_view refused = "the system cannot start it";
-    (void)!::write(2, refused.data(), refused.size());
+    (void)!::write(2, not_started.data(), not_started.size());
     ::_exit(127);
 }
 

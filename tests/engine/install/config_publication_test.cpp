@@ -182,6 +182,10 @@ TEST_P(ConfigPublicationTest, KeepsAdministratorsOwnershipOnWindows) {
                   FALSE);
         const ulsp::core::Handle<wchar_t, ::LocalFree> spelling(text);
         sddl = spelling.get();
+        // AI marks a file made where rules are inherited. A protected list (P) inherits none.
+        if (const auto at = sddl.find(L"D:PAI"); at != std::wstring::npos) {
+            sddl.erase(at + 3, 2);
+        }
     };
     std::wstring before;
     ASSERT_NO_FATAL_FAILURE(acl(before));

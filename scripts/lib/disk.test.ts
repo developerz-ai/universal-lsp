@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { chmodSync, mkdirSync, realpathSync, rmSync, utimesSync } from 'node:fs';
-import { dirname, } from 'node:path';
+import { dirname } from 'node:path';
 
 import { runOrThrow } from './cmd.ts';
 import {

@@ -64,8 +64,7 @@ struct AffectedAsk {
     std::uint32_t depth = kAnyDepth;
     /// A changed path is in no index: the list is every test file, whatever the others reach.
     bool unknown = false;
-    /// AffectedTests::sure and every doubt are wanted. Without it the walk stops at the first
-    /// round that finds a start of the program, for the list is every test file by then.
+    /// AffectedTests::sure is wanted, and doubts where `unknown` alone decides the list.
     bool reasons = false;
 };
 
@@ -78,7 +77,8 @@ struct AffectedTests {
     std::vector<std::string> sure;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;
-    /// Why the change is not bounded. By path, then line.
+    /// Why the change is not bounded, as far as the walk went: it stops at the first round that
+    /// finds a start of the program, for the list is every test file by then. By path, then line.
     std::vector<Doubt> doubts;
 };
 

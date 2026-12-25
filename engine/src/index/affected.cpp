@@ -75,12 +75,12 @@ private:
             if (whole && !out.all) {
                 return; // nothing can be missing from that
             }
-            if (!out.all) {
-                // Whatever is found from here on, somebody starts it: every test file it is.
-                out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
-                out.all = !out.doubts.empty();
-            }
-            if (out.all && !ask_.reasons) {
+            // Whatever is found from here on, somebody starts it: every test file it is. The names
+            // are not looked for then, which reads the whole repository for reasons more.
+            out.doubts = among_reached(from, [&](std::uint32_t node) { return starts(node); });
+            out.all = out.all || !out.doubts.empty();
+            if (out.all) {
+                out.deeper = deeper_;
                 return;
             }
         } while (!whole && read_names());

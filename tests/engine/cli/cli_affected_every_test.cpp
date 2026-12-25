@@ -253,6 +253,22 @@ TEST_F(CliAffectedEvery, AFileThatIsGuessedAtIsNamedByItsPath) {
     EXPECT_EQ(guessed, "lib/kinds.rb");
 }
 
+// An edited index keeps the numbers of the definitions that are gone until they are a share of all
+// of them, and they are in no file: `sure` went through all numbers, and wrote outside its list.
+TEST_F(CliAffectedEvery, ADefinitionThatIsGoneIsInNoFile) {
+    Files files = leaf();
+    std::string many;
+    for (int i = 0; i < 200; ++i) {
+        many += "def m" + std::to_string(i) + "():\n    return 1\n\n\n";
+    }
+    files.emplace_back("pkg/many.py", many);
+    files.emplace_back("pkg/old.py", "def one():\n    return 1\n\n\ndef two():\n    return 2\n");
+    index(files);
+    spit(repo() / "pkg/old.py", "def one():\n    return 1\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(field("sure", {"pkg/leaf.py"}), "tests/test_leaf.py\n");
+}
+
 // Proven edges alone, the nearest first: the test beside it, the one two calls away, and none
 // that only spells the name, or that has an instance of the class.
 TEST_F(CliAffectedEvery, SureIsProvenAndTheNearestFirst) {

@@ -243,6 +243,27 @@ TEST_F(CliAffectedWhole, ARouteBoundsNothing) {
     EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
 }
 
+// Once every test file is the answer, another reason changes nothing: `--json` read each name of a
+// repository for hundreds of them, ten seconds where the plain list took a tenth of one.
+TEST_F(CliAffectedWhole, TheReasonsOfTheJsonAreThoseThePlainListStopsAt) {
+    Files files = python("pkg/web.py", "from flask import Flask\n\n"
+                                       "app = Flask(__name__)\n\n\n"
+                                       "@app.route(\"/size\")\ndef size():\n"
+                                       "    return leaf()\n");
+    // Its name alone, in a string, leads from `spare` to a second start.
+    files.emplace_back("pkg/spare.py",
+                       "from pkg.leaf import leaf\n\n\ndef spare():\n    return leaf()\n");
+    files.emplace_back("pkg/late.py", "def main(kit):\n    return kit.run(\"spare\")\n\n\n"
+                                      "if __name__ == \"__main__\":\n    main(None)\n");
+    const auto r = affected(files, "pkg/leaf.py");
+    expect_every(r, "tests/test_other.py\n", "the change reaches route GET /size (pkg/web.py:");
+    EXPECT_EQ(r.err.find("more reason"), std::string::npos) << r.err;
+    const auto json = run({"affected", "pkg/leaf.py", "--json"}).json();
+    const auto doubts = json.root().require("data").require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("path").as_string(), "pkg/web.py");
+}
+
 // A test may start the program, though another calls its `main` too.
 TEST_F(CliAffectedWhole, WhereTheProgramStartsBoundsNothing) {
     Files files = python("pkg/cli.py", "def main():\n    return leaf()\n\n\n"

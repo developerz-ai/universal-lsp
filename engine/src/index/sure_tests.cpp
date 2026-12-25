@@ -79,8 +79,10 @@ std::vector<std::string> sure_tests(const IndexSnapshot& snap,
     const auto& g = snap.graph();
     std::vector<std::uint32_t> near(snap.files().size(), kNoIndex); // by file: of its nearest
     for (std::uint32_t node = 0; node < hops.size(); ++node) {
-        auto& nearest = near[g.ref(node).file];
-        nearest = std::min(nearest, hops[node]);
+        if (hops[node] != kNoIndex) { // a tombstone is in no file, and never reached
+            auto& nearest = near[g.ref(node).file];
+            nearest = std::min(nearest, hops[node]);
+        }
     }
     const TestFiles tests(snap);
     std::vector<std::pair<std::uint32_t, std::uint32_t>> found; // how near, and the file

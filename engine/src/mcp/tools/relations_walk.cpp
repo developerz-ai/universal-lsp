@@ -1,5 +1,6 @@
 #include "mcp/tools/relations_walk.hpp"
 
+#include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
 
 #include <deque>

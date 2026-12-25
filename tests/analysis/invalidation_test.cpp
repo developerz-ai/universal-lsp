@@ -165,6 +165,17 @@ const std::vector<Save> kSaves{
       {"src/m.rs", "macro_rules! def { () => { 1 } }\n"},
       {"src/a.rs", "fn step() {}\nfn go() {\n    def!();\n    step();\n}\n"}},
      {{"src/m.rs", "macro_rules! def { () => { fn step() {} } }\n"}}},
+    // Whose macros are in scope in a file is the business of the `mod`s above it.
+    {"RustAMacroUseGoes",
+     {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},
+      {"src/m.rs", "macro_rules! twice { ($e:expr) => { $e + $e } }\n"},
+      {"src/a.rs", "fn run() { twice!(1); }\n"}},
+     {{"src/lib.rs", "mod m;\nmod a;\n"}}},
+    {"RustAMacroUseMoves",
+     {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},
+      {"src/m.rs", "macro_rules! twice { ($e:expr) => { $e + $e } }\n"},
+      {"src/a.rs", "fn run() { twice!(1); }\n"}},
+     {{"src/lib.rs", "mod a;\n#[macro_use]\nmod m;\n"}}},
     // Two package clauses in one directory: the import's name is no matter of which came first.
     {"GoAFileOfAnotherPackageComes",
      {{"go.mod", "module example.com/shapes\n"},

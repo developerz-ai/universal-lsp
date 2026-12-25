@@ -73,7 +73,7 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
             if (use.space == here.inner) {
                 const bool plain =
                     use.path.size() == (use.of_crate ? 1U : 2U) && use.path.back() == name;
-                const std::string_view from = plain ? use.path.front() : "?";
+                const std::string from = plain ? use.path.front() : "?";
                 crate = crate.empty() || crate == from ? from : "?"; // two, by an `#[cfg]`
             }
             return true;

@@ -358,6 +358,7 @@ void WorkspaceIndex::publish(bool rebuilt) {
 
 void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
     IndexStatus status = next->status();
+    proofs_ = ws_ ? ws_->proofs() : 0;
     status.signatures =
         status.reconciled && status.pending == 0 ? signatures(next->files()) : nullptr;
     published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
@@ -383,6 +384,18 @@ bool WorkspaceIndex::complete() const noexcept {
 SettleReport WorkspaceIndex::settle() {
     reconcile();
     SettleReport report = integrate();
+    if (look_again()) {
+        // It took longer than the files it began with needed to be provable: now, once, and
+        // not by every process that starts from the cache this one leaves.
+        while (look_again()) {
+        }
+        const SettleReport late = integrate(); // what was written meanwhile
+        report.snapshot = late.snapshot;
+        report.changed += late.changed;
+        report.parsed += late.parsed;
+        report.reused += late.reused;
+        report.failed += late.failed;
+    }
     // No file to index is an answer too: without a checkpoint of it the next process would
     // say there is no index, right after `init` said it made one.
     dirty_ = dirty_ || (!own_checkpoint_ && !checkpointing());
@@ -433,8 +446,19 @@ void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
     publish_since(before);
 }
 
+bool WorkspaceIndex::look_again() {
+    reconcile();
+    const auto looked = ws_->look_again();
+    if (ws_->proofs() != proofs_) {
+        // Not `publish`, which commits what the debouncer still holds.
+        publish_signed(published_.acquire());
+    }
+    return looked != 0;
+}
+
 void WorkspaceIndex::publish_since(workspace::Epoch before) {
-    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_) {
+    if (ws_->epoch() != before || ws_->left_out_version() != left_out_version_ ||
+        ws_->proofs() != proofs_) {
         publish(false);
     }
 }

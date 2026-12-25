@@ -7,8 +7,10 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace ulsp::workspace::detail {
@@ -21,13 +23,22 @@ core::IoError io_error(const std::string& what, const std::string& path, int err
                          "check permissions; the entry is skipped and reported, never fatal");
 }
 
-std::int64_t mtime_ns(const struct stat& st) {
+std::int64_t in_ns(const timespec& ts) {
+    // `touch -d 3000-01-01`: past 2262 an int64 has no such number of nanoseconds.
+    constexpr std::int64_t last = (std::numeric_limits<std::int64_t>::max() / 1'000'000'000) - 1;
+    return (std::clamp<std::int64_t>(ts.tv_sec, -last, last) * 1'000'000'000) + ts.tv_nsec;
+}
+
+FileStat file_stat(const struct stat& st) {
 #if defined(__APPLE__)
-    const timespec& ts = st.st_mtimespec;
+    const timespec& modified = st.st_mtimespec;
+    const timespec& changed = st.st_ctimespec;
 #else
-    const timespec& ts = st.st_mtim;
+    const timespec& modified = st.st_mtim;
+    const timespec& changed = st.st_ctim;
 #endif
-    return (static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000) + ts.tv_nsec;
+    return {static_cast<std::uint64_t>(st.st_size), in_ns(modified),
+            static_cast<std::uint64_t>(st.st_ino), in_ns(changed)};
 }
 
 EntryKind kind_of_mode(mode_t mode) {
@@ -49,9 +60,7 @@ core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
         }
         return core::fail(io_error("cannot stat", path, errno));
     }
-    return std::optional<PathInfo>(PathInfo{
-        kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
-                                           static_cast<std::uint64_t>(st.st_ino)}});
+    return std::optional<PathInfo>(PathInfo{kind_of_mode(st.st_mode), file_stat(st)});
 }
 
 } // namespace
@@ -191,8 +200,7 @@ core::Result<std::optional<FileStat>> DirReader::stat(const DirEntry& entry) {
         }
         return core::fail(io_error("cannot stat", state_->rel + entry.name, errno));
     }
-    return std::optional<FileStat>(FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
-                                            static_cast<std::uint64_t>(st.st_ino)});
+    return std::optional<FileStat>(file_stat(st));
 }
 
 } // namespace ulsp::workspace::detail

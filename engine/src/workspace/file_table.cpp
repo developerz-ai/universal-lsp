@@ -36,6 +36,18 @@ bool hash_less(core::Hash128 a, core::Hash128 b) {
     return a.high != b.high ? a.high < b.high : a.low < b.low;
 }
 
+constexpr std::int64_t racy_window_ns = 2'000'000'000;
+
+std::int64_t touched_ns(const FileStat& stat) {
+    return std::max(stat.mtime_ns, stat.change_ns);
+}
+
+/// Whether a write after `now_ns` gets another time than `touched_ns`.
+bool over(std::int64_t touched_ns, std::int64_t now_ns) {
+    return touched_ns <= std::numeric_limits<std::int64_t>::max() - racy_window_ns &&
+           touched_ns + racy_window_ns < now_ns;
+}
+
 } // namespace
 
 std::vector<ContentRead> read_contents(const std::filesystem::path& root,
@@ -114,6 +126,10 @@ std::vector<StoredFile> FileTable::stored() const {
     return out;
 }
 
+bool proves(const FileStat& stat, std::int64_t verified_ns) {
+    return over(touched_ns(stat), verified_ns);
+}
+
 std::uint64_t signature_of(const FileStat& stat) {
     static_assert(std::has_unique_object_representations_v<FileStat>);
     const auto hash = core::hash64({reinterpret_cast<const char*>(&stat), sizeof(stat)});
@@ -127,8 +143,7 @@ std::optional<core::FileId> FileTable::find(std::string_view path) const {
 
 bool FileTable::unchanged(core::FileId file, const FileStat& stat) const {
     const std::size_t row = file.value();
-    return live(file) && stats_.at(row) == stat &&
-           stats_[row].mtime_ns + racy_window_ns < verified_ns_[row];
+    return live(file) && stats_.at(row) == stat && proves(stat, verified_ns_[row]);
 }
 
 std::uint64_t FileTable::signature(core::FileId file) const {
@@ -138,7 +153,52 @@ std::uint64_t FileTable::signature(core::FileId file) const {
 
 void FileTable::read_as(core::FileId file, core::Hash128 content) {
     hashes_.at(file.value()) = content;
-    verified_ns_.at(file.value()) = 0;
+    set_verified(file, never_verified);
+}
+
+std::vector<core::FileId> FileTable::take_due(std::int64_t now_ns, std::size_t files,
+                                              std::uint64_t bytes) {
+    std::vector<core::FileId> out;
+    std::uint64_t held = 0;
+    while (!waiting_.empty() && out.size() < files && held < bytes &&
+           over(waiting_.begin()->first, now_ns)) {
+        const core::FileId file = waiting_.begin()->second;
+        waiting_.erase(waiting_.begin());
+        held += stats_[file.value()].size;
+        out.push_back(file);
+    }
+    return out;
+}
+
+void FileTable::confirm(core::FileId file, std::int64_t now_ns) {
+    set_verified(file, now_ns);
+}
+
+bool FileTable::doubt(std::int64_t to_ns) {
+    bool any = false;
+    for (std::uint32_t row = 0; row < rows(); ++row) {
+        const core::FileId file(row);
+        if (unchanged(file, stats_[row]) && !proves(stats_[row], to_ns)) {
+            set_verified(file, never_verified);
+            any = true;
+        }
+    }
+    return any;
+}
+
+std::int64_t FileTable::last_verified() const {
+    const auto last = std::ranges::max_element(verified_ns_);
+    return last == verified_ns_.end() ? never_verified : *last;
+}
+
+void FileTable::set_verified(core::FileId f, std::int64_t verified_ns) {
+    const FileStat& stat = stats_.at(f.value());
+    verified_ns_[f.value()] = verified_ns;
+    if (proves(stat, verified_ns)) {
+        waiting_.erase({touched_ns(stat), f});
+    } else {
+        waiting_.emplace(touched_ns(stat), f);
+    }
 }
 
 std::uint16_t FileTable::language_index(std::string_view language) {
@@ -156,9 +216,10 @@ std::uint16_t FileTable::language_index(std::string_view language) {
 
 void FileTable::store(core::FileId f, ObservedFile&& file, std::int64_t verified_ns) {
     const std::size_t row = f.value();
+    waiting_.erase({touched_ns(stats_[row]), f});
     stats_[row] = file.stat;
     hashes_[row] = file.content.hash;
-    verified_ns_[row] = verified_ns;
+    set_verified(f, verified_ns);
     language_[row] = language_index(file.language);
     flags_[row] = file.flags;
     paths_[row] = std::move(file.path);
@@ -235,6 +296,7 @@ TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const s
     for (const auto& [hash, id] : by_hash) {
         index_.erase(paths_[id.value()]);
         flags_[id.value()] = file_deleted;
+        waiting_.erase({touched_ns(stats_[id.value()]), id});
         delta.removed.push_back(id);
     }
     std::sort(delta.removed.begin(), delta.removed.end());

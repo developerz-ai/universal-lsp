@@ -52,8 +52,8 @@ enum class SkipKind : std::uint8_t {
 struct SkippedFile {
     FileStat stat; // as last seen: an unchanged binary is not read again
     SkipKind kind = SkipKind::too_large;
-    /// Wall time taken before the stat above, as FileTable keeps it: a record
-    /// made within the racy window of the file's mtime proves nothing.
+    /// Wall time taken before the stat above, as FileTable keeps it: what that
+    /// stat `proves` rests on it.
     std::int64_t verified_ns = 0;
 };
 
@@ -126,6 +126,15 @@ public:
     /// next event or walk that meets the file compares it with those.
     void read_as(const std::string& path, core::Hash128 content);
 
+    /// Reads some of the files again that were saved too shortly before they were read for a
+    /// stat to prove anything of them (FileTable::take_due), a bounded batch; how many. What
+    /// it finds unchanged is no change to anyone: no epoch. What it finds changed, and no
+    /// event told of, is taken in as if one had.
+    std::size_t look_again();
+
+    /// Counts up when the table's signatures say something else with no epoch to show it.
+    std::uint64_t proofs() const noexcept { return proofs_; }
+
     const std::filesystem::path& root() const noexcept { return root_; }
 
     const std::optional<GitLayout>& git() const noexcept { return git_; }
@@ -187,6 +196,13 @@ private:
     void degrade(std::string reason);
     void report(std::vector<WalkProblem> problems);
     std::int64_t wall_ns() const;
+    /// Notices that the wall clock was set back, and what that leaves unproven.
+    void follow_clock();
+
+    struct Clocks {
+        std::int64_t steady_ns;
+        std::int64_t lead_ns; // of the wall clock
+    };
 
     std::filesystem::path root_;
     core::BackgroundPool& pool_;
@@ -218,7 +234,10 @@ private:
     /// Directories, with their '/', the watch limit left without a watch.
     std::set<std::string, std::less<>> unwatched_;
     WorkspaceStatus status_;
-    std::string lost_events_; // the last loss of events, "" for none
+    std::string lost_events_;      // the last loss of events, "" for none
+    std::optional<Clocks> clocks_; // as last looked at
+    std::uint64_t proofs_ = 0;
+    bool proven_ = false; // since `proofs_` counted up
     std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
     std::vector<watch::WatchEvent> events_; // reused poll buffer
 };

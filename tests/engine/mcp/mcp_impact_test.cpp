@@ -89,7 +89,7 @@ protected:
         for (const auto& [path, text] : users) {
             spit(repo() / path, text);
         }
-        ulsp::test::age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 

@@ -32,6 +32,14 @@ target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_p
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}" ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
+# A change that shows in neither size nor mtime, from one process to the next.
+ulsp_add_test(engine_unseen_change_test
+    SOURCES unseen_change_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_unseen_change_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_unseen_change_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 # A cache that passes its checksums and does not decode (docs/engine/cache.md).
 ulsp_add_test(engine_damaged_cache_test
     SOURCES damaged_cache_test.cpp
@@ -167,7 +175,7 @@ ulsp_add_test(engine_name_uses_test
         name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
         open_uses_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
-        name_pages_test.cpp qualified_uses_test.cpp
+        name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

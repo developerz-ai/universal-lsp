@@ -19,16 +19,16 @@ const readme = await Bun.file(README).text();
 const languagesPage = await Bun.file(`${REPO_ROOT}/docs/plugins/languages.md`).text();
 const BASELINE = 'bench/baselines/django.json';
 
-/** The README's part between `<!-- name: ... -->` and `<!-- /name -->` is `rendered`. */
-async function expectPart(name: string, rendered: string): Promise<void> {
-  const readme = await Bun.file(README).text();
-  const open = readme.match(new RegExp(`<!-- ${name}: [^\\n]*-->\\n\\n`));
-  const to = readme.indexOf(`\n<!-- /${name} -->`);
-  if (!open || to === -1) throw new Error(`README.md lost its <!-- ${name}: --> markers`);
+/** The part of `page` between `<!-- name: ... -->` and `<!-- /name -->` is `rendered`. */
+async function expectPart(name: string, rendered: string, page = README): Promise<void> {
+  const text = await Bun.file(page).text();
+  const open = text.match(new RegExp(`<!-- ${name}: [^\\n]*-->\\n\\n`));
+  const to = text.indexOf(`\n<!-- /${name} -->`);
+  if (!open || to === -1) throw new Error(`${page} lost its <!-- ${name}: --> markers`);
   const from = (open.index as number) + open[0].length;
-  const made = readme.slice(0, from) + rendered + readme.slice(to);
-  if (process.env.ULSP_REGENERATE === '1') await Bun.write(README, made);
-  expect(await Bun.file(README).text()).toBe(made);
+  const made = text.slice(0, from) + rendered + text.slice(to);
+  if (process.env.ULSP_REGENERATE === '1') await Bun.write(page, made);
+  expect(await Bun.file(page).text()).toBe(made);
 }
 
 interface Language {
@@ -150,6 +150,42 @@ function answersPart(suite: string, goldens: Array<[file: string, text: string]>
 ${shown.join('')}\`\`\`
 `;
 }
+
+const REAL_PROJECTS = `${REPO_ROOT}/docs/engine/real-projects.md`;
+const SCIP = 'tests/corpus/scip/baseline.json';
+
+type Accuracy = Record<'recall' | 'precision', number>;
+
+/** One row a project that a compiler's own index judges (bin/qa scip). */
+function accuracyPart(
+  baseline: Record<string, { references: Accuracy; certain: { adjusted: number } }>,
+  languages: Map<string, string[]>,
+): string {
+  const percent = (v: number) => `${(v * 100).toFixed(1)} %`;
+  const rows = Object.entries(baseline).map(([name, row]) => [
+    name,
+    (languages.get(name) ?? []).join(', '),
+    percent(row.certain.adjusted),
+    percent(row.references.precision),
+    percent(row.references.recall),
+  ]);
+  return `${table([
+    ['Project', 'Language', 'Certain edges right', 'References right', 'References found'],
+    ...rows,
+  ])}
+`;
+}
+
+describe('the page on real projects', () => {
+  it('has the accuracy that bin/qa scip is held to', async () => {
+    const { comment: _, ...baseline } = await Bun.file(`${REPO_ROOT}/${SCIP}`).json();
+    const { repos } = await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json();
+    const languages = new Map<string, string[]>(
+      repos.map((r: { name: string; languages: string[] }) => [r.name, r.languages]),
+    );
+    await expectPart('accuracy', accuracyPart(baseline, languages), REAL_PROJECTS);
+  });
+});
 
 describe('README', () => {
   it('states the number of languages the binary actually ships', async () => {

@@ -178,6 +178,17 @@ Source: [`bench/baselines/django.json`](bench/baselines/django.json), the pins e
 measured against. Method, larger repositories and the gaps:
 [docs/engine/performance.md](docs/engine/performance.md).
 
+## Tested on real projects
+
+Before a release ulsp is run on twelve large public repositories, each at one commit: Rails, Django,
+Laravel, Elixir, ktor, Spring Boot, ASP.NET Core, Kubernetes, rust-analyzer, Godot, VS Code and Bun.
+It indexes each from nothing and is asked what an agent asks; the answers are held against the
+projects' own source, and beside the last release's. What came out, right and wrong, and how to
+repeat it on any version: [docs/engine/real-projects.md](docs/engine/real-projects.md).
+
+In seven more a compiler's own index says what every edge has to be:
+[how many ulsp gets right](docs/engine/real-projects.md#held-to-a-compiler).
+
 ## How it compares
 
 - **With language servers:** each serves its own language. ulsp is one process for all of them,
@@ -223,8 +234,8 @@ less, and never dependent on what is installed on the box.
 | **4. `relationships`** | call graphs, import graphs, impact radius, call paths        | what the tiers above found, materialised into graph-lite     |
 
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
-breaks if I change this_ — answered from a pre-computed graph instead of a hundred
-file reads.
+breaks if I change this_ — answered from a graph that is already there, not by opening
+one file after another.
 
 ## Build from source
 

@@ -6,13 +6,13 @@ against their source. The newest results are [at the end](#results).
 
 ## Which layer finds what
 
-| Layer                                                       | Projects                                                     | What it holds ulsp to                                                                 |
-| ----------------------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| [`bin/qa big`](#run-it-yourself)                            | twelve large ones, below                                     | no crash, no answer that hangs, each "used at line 9" true, times beside the last one |
-| [`bin/qa scip`](qa.md)                                      | ten, a language each, where its own compiler or indexer runs | the edges a compiler sees: how many are found, how many that are called certain wrong |
-| [`bin/qa smoke`](qa.md)                                     | the pinned corpus, or any directory                          | time, memory and size of the index against [the budgets](performance.md)              |
-| [`bin/qa tasks`](evals.md#real-tasks-with-and-without-ulsp) | rack and hono, with truths taken from their own test suites  | whether an agent gets the right answer more often, and for less                       |
-| [`bin/qa daemon-soak`](qa.md#the-daemon-soak)               | any clones, for an hour                                      | branch switches, kills, an upgrade with sessions open                                 |
+| Layer                                                       | Projects                                                    | What it holds ulsp to                                                                 |
+| ----------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| [`bin/qa big`](#run-it-yourself)                            | twelve large ones, below                                    | no crash, no answer that hangs, each "used at line 9" true, times beside the last one |
+| [`bin/qa scip`](qa.md)                                      | seven, below, each with its compiler's own index            | the edges a compiler sees: how many are found, how many that are called certain wrong |
+| [`bin/qa smoke`](qa.md)                                     | the pinned corpus, or any directory                         | time, memory and size of the index against [the budgets](performance.md)              |
+| [`bin/qa tasks`](evals.md#real-tasks-with-and-without-ulsp) | rack and hono, with truths taken from their own test suites | whether an agent gets the right answer more often, and for less                       |
+| [`bin/qa daemon-soak`](qa.md#the-daemon-soak)               | any clones, for an hour                                     | branch switches, kills, an upgrade with sessions open                                 |
 
 ## The twelve
 
@@ -37,6 +37,31 @@ file each run asks about, is [`tests/corpus/big.json`](../../tests/corpus/big.js
 They are chosen for what is hard in them: Rails defines methods while it runs, Django and Laravel
 reach theirs through strings and containers, Kubernetes has one name in hundreds of packages, Godot
 builds classes with macros, ktor has one package in several source sets, Bun has 105,000 files.
+
+## Held to a compiler
+
+For seven smaller projects the language's own compiler, or an indexer built on it, writes down what
+every name means ([SCIP](https://github.com/sourcegraph/scip)). 2,000 names drawn from each are asked
+of ulsp, and every edge that it calls certain is looked up. A release may not fall more than one point
+below these ([how they are counted](qa.md)):
+
+<!-- accuracy: made of tests/corpus/scip/baseline.json by scripts/readme.test.ts -->
+
+| Project  | Language        | Certain edges right | References right | References found |
+| -------- | --------------- | ------------------- | ---------------- | ---------------- |
+| fastapi  | python          | 99.7 %              | 99.5 %           | 87.4 %           |
+| ripgrep  | rust            | 99.7 %              | 97.7 %           | 94.1 %           |
+| hono     | typescript, tsx | 99.8 %              | 81.4 %           | 71.5 %           |
+| rack     | ruby            | 97.9 %              | 98.7 %           | 92.5 %           |
+| chi      | go              | 100.0 %             | 99.2 %           | 95.4 %           |
+| javapoet | java            | 99.4 %              | 96.6 %           | 95.2 %           |
+| fmt      | cpp, c          | 93.1 %              | 77.5 %           | 75.5 %           |
+
+<!-- /accuracy -->
+
+"Certain edges right" is the number to look at first: it is what an answer states without a mark. The
+others count every guess that is shown as one. fmt is macros and templates, the hardest there is
+for a program that does not compile the code.
 
 ## Run it yourself
 

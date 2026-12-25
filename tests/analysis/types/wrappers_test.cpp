@@ -149,6 +149,18 @@ INSTANTIATE_TEST_SUITE_P(
               "fn read() -> Result<Row> { todo!() }\n"
               "fn caller() -> Result<()> { let r = read()?; r.grade(); Ok(()) }\n",
               "type Result<T> = std::result::Result<T, String>;\n"},
+        // What another `impl` says of an `Arc` is not what an `Arc` is.
+        Shape{"AnArcBesideAForwardingImpl", "fn caller(a: Arc<Row>) { a.grade(); }\n",
+              "use std::sync::Arc;\ntrait Show { fn show(&self); }\n"
+              "impl<T: Show> Show for Arc<T> { fn show(&self) {} }\n"},
+        Shape{"AnArcMadeBesideAnImpl",
+              "fn caller() { let r = Arc::new(sync_load()); r.grade(); }\n",
+              "use std::sync::Arc;\ntrait Show { fn show(&self); }\n"
+              "impl Show for Arc<Other> { fn show(&self) {} }\n"},
+        // The file's own, whichever of the two stands first.
+        Shape{"AnOwnStateBelowItsImpl", "fn caller(s: State<Other>) { s.take().grade(); }\n",
+              "impl<T> State<T> { fn take(&self) -> Row { todo!() } }\n"
+              "struct State<T> { held: T }\n"},
         Shape{"BoxedFuture", "async fn caller(f: BoxFuture<'static, Row>) { f.await.grade(); }\n",
               "use futures::future::BoxFuture;\n"}),
     shape_name);
@@ -169,6 +181,15 @@ INSTANTIATE_TEST_SUITE_P(
               "impl<T> Option<T> { fn unwrap(self) -> Other { Other } }\n"},
         Shape{"AnOwnArcMethod", "fn caller(a: Arc<Row>) { a.grade(); }\n",
               "use std::sync::Arc;\nimpl Port for Arc<Row> { fn grade(&self) {} }\n"},
+        // An `impl` for one `Arc`, or one `Codec`, is not another's: `pick` is `Mine`'s here, and
+        // that of `Codec<Other>` is in another file.
+        Shape{"AnotherArcsMethod", "fn caller(a: Arc<Mine>) { let r = a.pick(); r.grade(); }\n",
+              "use std::sync::Arc;\ntrait Pick { fn pick(&self) -> Row; }\n"
+              "impl Pick for Arc<Row> { fn pick(&self) -> Row { todo!() } }\n"
+              "struct Mine;\nimpl Mine { fn pick(&self) -> Other { Other } }\n"},
+        Shape{"AnotherCodecsMethod", "fn caller(c: Codec<Other>) { c.pick().grade(); }\n",
+              "struct Codec<T> { held: T }\n"
+              "impl Codec<Row> { fn pick(&self) -> Row { todo!() } }\n"},
         // What the wrapper does itself is not what it holds: `Row::iter`, a slice's.
         Shape{"TheOther", "fn caller(e: Result<Other, Row>) { if let Ok(r) = e { r.grade(); } }\n"},
         Shape{"TheError",

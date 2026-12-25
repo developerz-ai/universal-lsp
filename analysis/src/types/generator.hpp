@@ -82,7 +82,7 @@ private:
     TermId loaded_module(TSNode n);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
-    /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a> Guard<'a, Store>`.
+    /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a, T> Guard<'a, T>`.
     TSNode class_name(TSNode n, const NodeRule& r) const;
     Sym declare_class(TSNode n, const NodeRule& r);
     /// Rust's `impl<A, B> Pair<B, A>`: which parameter of `Pair` each of its own is.

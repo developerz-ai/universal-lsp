@@ -1,6 +1,7 @@
 // The names a block declares, known before any of it is read: its functions
 // and types, and whether each is still that where it is read.
 #include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
@@ -17,7 +18,32 @@ TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
     const auto name = field(n, r.name);
     const auto* a =
         rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name) : nullptr;
-    return a != nullptr && a->form == AnnotationForm::generic ? field(name, a->name) : name;
+    if (a == nullptr || a->form != AnnotationForm::generic) {
+        return name;
+    }
+    // `impl<T> Shelf<T>` adds to every `Shelf`. `impl Port for Shelf<Row>` adds to that one alone,
+    // and one for `Arc<T>` leaves `Arc` the library's: each a type of its own, as it is written.
+    const auto type = field(name, a->name);
+    const auto parameters = field(n, r.type_parameters);
+    const auto own = [&](TSNode argument) {
+        for (const TSNode p : parse::named_children(parameters)) {
+            const auto inner = field(p, "name");
+            if (text(ts_node_is_null(inner) ? p : inner) == text(argument)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const TSNode argument : parse::named_children(field(name, a->arguments))) {
+        if (!ts_node_is_extra(argument) && !no_type(argument) && !own(argument)) {
+            return name;
+        }
+    }
+    const bool library = rules_.wrapper(text(type)) != nullptr &&
+                         std::ranges::none_of(scopes_, [&](const Scope& scope) {
+                             return scope.names.contains(text(type)); // declared in this file
+                         });
+    return library ? name : type;
 }
 
 Sym Generator::declare_class(TSNode n, const NodeRule& r) {
@@ -188,7 +214,14 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
     const auto seen = [&](TSNode name, TermId type) {
         return bound(name) ? store_.unknown() : type;
     };
-    for (const auto c : named(block)) {
+    auto parts = named(block);
+    if (rules_.style == Style::rust) { // an `impl` after the type it is of (class_name)
+        std::ranges::stable_partition(parts, [this](TSNode c) {
+            const auto* r = rule(c);
+            return r == nullptr || r->role != Role::class_ || !r->assign;
+        });
+    }
+    for (const auto c : parts) {
         const auto* r = rule(c);
         if (r == nullptr || (python && r->role == Role::declares)) {
             hoist(c, depth + 1, &around); // through wrappers: `export function f`

@@ -92,6 +92,37 @@ TEST_P(ConfigLeftoverTest, AnotherConfigTakenMeanwhileStaysAndTheOldOneIsNamed) 
     EXPECT_EQ(litter(repo()), std::vector<std::string>{});
 }
 
+// Killed after its work, before it had put away what the config held.
+TEST_P(ConfigLeftoverTest, WhatAFinishedEditLeftIsNamedAndTakenAwayButNeverPutBack) {
+    spit(shared(), kOthers);
+    const auto previous = killed_by_1_2(shared(), "0123");
+    fs::rename(previous.parent_path() / "destination", previous.parent_path() / "finished");
+    const auto found = ulsp::install::project_entry(repo());
+    EXPECT_EQ(found.state, ProjectState::no_file);
+    EXPECT_EQ(found.leftover, previous);
+
+    const auto report = install_project();
+    EXPECT_EQ(report.find("recovered"), std::string::npos) << report;
+    EXPECT_NE(report.find("kept a previous configuration"), std::string::npos) << report;
+    EXPECT_EQ(slurp(shared()).find("docs"), std::string::npos);
+    EXPECT_EQ(litter(repo()), std::vector<std::string>{});
+}
+
+// The records may be on another filesystem than the repository: the old config stays
+// beside the new one, and is named once.
+TEST_P(ConfigLeftoverTest, WhatCannotBePutAwayIsNamedOnce) {
+    spit(recoveries(), "in the way");
+    spit(shared(), kOthers);
+    const auto previous = killed_by_1_2(shared(), "0123");
+    spit(shared(), kOthers);
+    const auto report = install_project();
+    EXPECT_NE(report.find(previous.string()), std::string::npos) << report;
+    EXPECT_NE(report.find("kept the previous"), std::string::npos) << report;
+    EXPECT_EQ(slurp(previous), kOthers);
+    EXPECT_EQ(ulsp::install::project_entry(repo()).leftover, fs::path());
+    EXPECT_EQ(install_project().find("kept"), std::string::npos);
+}
+
 TEST_P(ConfigLeftoverTest, AProjectEditStillRunningIsNotTakenApart) {
     spit(shared(), kOthers);
     ulsp::install::ConfigPublication running(shared(), std::nullopt, {}, "0123");
@@ -132,6 +163,17 @@ TEST_P(ConfigLeftoverTest, AFirstInstallPutsBackWhatAnEarlierOneTook) {
     EXPECT_NE(slurp(file).find("starts"), std::string::npos);
     uninstall("claude");
     EXPECT_EQ(slurp(file), "{\n  \"starts\": 1\n}\n");
+}
+
+TEST_P(ConfigLeftoverTest, AFirstInstallClearsWhatDoctorNames) {
+    const auto file = env_.home / ".claude.json";
+    spit(file, "{}\n");
+    const auto previous = killed_by_1_2(file, "0123");
+    spit(file, "{}\n");
+    ASSERT_EQ(claude().leftover, previous);
+    install("claude");
+    EXPECT_EQ(claude().leftover, fs::path());
+    EXPECT_EQ(litter(env_.home), std::vector<std::string>{});
 }
 
 } // namespace

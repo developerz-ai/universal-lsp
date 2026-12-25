@@ -19,8 +19,9 @@ namespace ulsp::install {
 bool was_published(const std::filesystem::path& staging, std::string_view identity);
 
 /// Removes the staging directories `operation` left in `dir`. A configuration
-/// captured in one moves to `retention`, or stays when a conflict was already
-/// reported at its path. Returns the paths kept, one line each.
+/// captured in one moves to `retention`, or stays when that cannot take it or a conflict
+/// was already reported at its path. Returns the paths kept, one line each; what stays is
+/// the user's from then on, and no command names it again.
 std::string clear_staging(const std::filesystem::path& dir, std::string_view operation,
                           const std::filesystem::path& retention);
 
@@ -31,8 +32,14 @@ core::Result<std::monostate> recover_config(const std::filesystem::path& file,
                                             const std::filesystem::path& original,
                                             std::string_view operation);
 
-/// Where an edit of `file` that was killed left what the config held before.
-std::optional<std::filesystem::path> leftover_of(const std::filesystem::path& file);
+/// What an edit that was killed left of a config.
+struct Leftover {
+    std::filesystem::path previous; ///< what the config held before
+    bool finished = false;          ///< the config is as the edit wanted it, also when gone
+};
+
+/// The one of `file`; an edit that was not finished comes first.
+std::optional<Leftover> leftover_of(const std::filesystem::path& file);
 
 /// Settles every edit of `file` that was killed, whichever operation it was of, where
 /// no record names one: puts a config that is gone back, else retains what they took,

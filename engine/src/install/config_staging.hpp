@@ -3,6 +3,8 @@
 //
 //   lease            locked while the edit runs
 //   destination      the config's name and the operation, until the edit is done
+//   finished         `destination` from then on, until `previous` is where it is kept:
+//                    nothing is put back any more, only cleared away
 //   stage            where the new contents wait (a `.ulsp-tmp-*` directory of
 //                    engine/src/edit) and the identity of the file they are in
 //   expected.sha256  what a removal took away, or 1.2.0 replaced
@@ -33,6 +35,7 @@ namespace ulsp::install::staging {
 
 inline constexpr std::string_view directory_prefix = ".ulsp-edit-";
 inline constexpr std::string_view destination = "destination";
+inline constexpr std::string_view finished = "finished";
 inline constexpr std::string_view stage_mark = "stage";
 inline constexpr std::string_view expected = "expected.sha256";
 inline constexpr std::string_view previous = "previous";

@@ -113,12 +113,13 @@ cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
     cli::ClientSetup setup{plan.client, State::absent, server.file, {}};
     for (const FileEdit& edit : plan.edits) {
         if (const auto left = leftover_of(edit.file); left && setup.leftover.empty()) {
-            setup.leftover = *left;
+            setup.leftover = left->previous;
         }
     }
     std::error_code error;
     if (!fs::exists(setup.file, error)) {
-        setup.state = leftover_of(setup.file) ? State::interrupted : State::absent;
+        const auto left = leftover_of(setup.file);
+        setup.state = left && !left->finished ? State::interrupted : State::absent;
         return setup;
     }
     const auto unreadable = [&setup](std::string problem) {

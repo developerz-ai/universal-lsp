@@ -32,15 +32,35 @@ core::IoError busy(const fs::path& file, const fs::path& staging) {
     return failed(file, "another operation holds recovery directory " + staging.string());
 }
 
-/// The operation of the edit of `file` that `staging` is from; nullopt when it is of
-/// another config, or done.
-std::optional<std::string> operation_on(const fs::path& file, const fs::path& staging) {
-    const auto text = read_regular(staging / staging::destination);
+struct Edit {
+    std::string operation;
+    bool finished;
+};
+
+/// The edit of `file` that `staging` is from; nullopt when it is of another config, or
+/// all of it is settled.
+std::optional<Edit> edit_of(const fs::path& file, const fs::path& staging) {
     const auto own = staging::destination_text(file, {});
-    if (!text || !text->starts_with(own)) {
-        return std::nullopt;
+    for (const auto mark : {staging::destination, staging::finished}) {
+        if (const auto text = read_regular(staging / mark); text && text->starts_with(own)) {
+            return Edit{text->substr(own.size()), mark == staging::finished};
+        }
     }
-    return text->substr(own.size());
+    return std::nullopt;
+}
+
+/// What the edit of `staging` took from its config's name.
+std::optional<fs::path> previous_in(const fs::path& staging) {
+    const auto stage = staging::read_stage(staging);
+    if (stage) {
+        if (auto taken = staging::taken_out(*stage)) {
+            return taken;
+        }
+    }
+    if (there(staging / staging::previous) && !(stage && staging::still_staged(*stage))) {
+        return staging / staging::previous;
+    }
+    return std::nullopt;
 }
 
 } // namespace
@@ -168,6 +188,8 @@ std::string clear_staging(const fs::path& dir, std::string_view operation,
             }
         }
         if (stays) {
+            fs::remove(path / staging::destination, error);
+            fs::remove(path / staging::finished, error);
             continue;
         }
         if (stage && staging::is_private(stage->dir)) {
@@ -178,35 +200,34 @@ std::string clear_staging(const fs::path& dir, std::string_view operation,
     return notes;
 }
 
-std::optional<fs::path> leftover_of(const fs::path& file) {
+std::optional<Leftover> leftover_of(const fs::path& file) {
+    std::optional<Leftover> found;
     for (const fs::path& dir :
          staging::directories(file.parent_path(), staging::directory_prefix)) {
-        if (!operation_on(file, dir)) {
+        const auto edit = edit_of(file, dir);
+        if (!edit || (found && edit->finished)) {
             continue;
         }
-        const auto stage = staging::read_stage(dir);
-        if (stage) {
-            if (auto taken = staging::taken_out(*stage)) {
-                return taken;
+        if (auto previous = previous_in(dir)) {
+            found = Leftover{std::move(*previous), edit->finished};
+            if (!edit->finished) {
+                break;
             }
         }
-        if (there(dir / staging::previous) && !(stage && staging::still_staged(*stage))) {
-            return dir / staging::previous;
-        }
     }
-    return std::nullopt;
+    return found;
 }
 
 core::Result<std::string> recover_leftovers(const fs::path& file, const fs::path& retention) {
     std::string report;
     for (const fs::path& dir :
          staging::directories(file.parent_path(), staging::directory_prefix)) {
-        const auto operation = operation_on(file, dir);
-        if (!operation || operation->empty()) {
+        const auto edit = edit_of(file, dir);
+        if (!edit || edit->operation.empty()) {
             continue;
         }
-        if (!there(file)) {
-            if (auto ok = recover_config(file, {}, {}, *operation); !ok) {
+        if (!there(file) && !edit->finished) {
+            if (auto ok = recover_config(file, {}, {}, edit->operation); !ok) {
                 return core::fail(ok.error());
             }
             report +=
@@ -214,7 +235,7 @@ core::Result<std::string> recover_leftovers(const fs::path& file, const fs::path
         } else if (!ConfigLease(dir / "lease", ConfigLease::Mode::inspect).valid()) {
             return core::fail(busy(file, dir));
         }
-        report += clear_staging(file.parent_path(), *operation, retention);
+        report += clear_staging(file.parent_path(), edit->operation, retention);
     }
     return report;
 }

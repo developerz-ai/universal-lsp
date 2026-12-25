@@ -87,16 +87,15 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
     std::string recovered;
     std::string report;
     for (const FileEdit& edit : plan.edits) {
-        core::Result<std::optional<ConfigFile>> read = open_config(edit.file, at);
-        if (read && !read.value() && !dry_run) {
+        if (!dry_run) {
             // An install whose record is gone may have been killed with the config taken.
             auto put_back = recover_leftovers(edit.file, records.parent_path() / "recoveries");
             if (!put_back) {
                 return core::fail(put_back.error());
             }
             recovered += put_back.value();
-            read = open_config(edit.file, at);
         }
+        core::Result<std::optional<ConfigFile>> read = open_config(edit.file, at);
         if (!read) {
             return core::fail(read.error());
         }

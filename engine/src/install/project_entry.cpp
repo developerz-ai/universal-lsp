@@ -181,7 +181,7 @@ core::Result<std::string> recover(const fs::path& file, const fs::path& recoveri
     }
     const auto leftover = leftover_of(file);
     return leftover ? "an interrupted edit of " + file.string() + " left what it held before at " +
-                          leftover->string() + "; it is recovered first\n"
+                          leftover->previous.string() + "; it is recovered first\n"
                     : std::string();
 }
 
@@ -221,13 +221,13 @@ cli::ProjectEntry project_entry(const fs::path& root) {
         return {State::unreadable, edit.file, found.error().problem()};
     }
     const auto& [file, entry] = found.value();
-    const auto leftover = leftover_of(edit.file).value_or(fs::path());
-    return {!file    ? leftover.empty() ? State::no_file : State::interrupted
+    const auto leftover = leftover_of(edit.file).value_or(Leftover{{}, true});
+    return {!file    ? leftover.finished ? State::no_file : State::interrupted
             : !entry ? State::absent
                      : what_starts(*entry),
             edit.file,
             {},
-            leftover};
+            leftover.previous};
 }
 
 core::Result<std::string> install_project(const fs::path& root, const fs::path& recoveries,

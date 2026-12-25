@@ -254,9 +254,8 @@ core::Result<std::monostate> ConfigPublication::put_back() {
 
 core::Result<std::monostate> ConfigPublication::settle() {
     if (captured_) {
-        std::error_code error;
-        fs::remove(staging_.path() / staging::destination, error);
-        if (error) {
+        if (core::move_file(staging_.path() / staging::destination,
+                            staging_.path() / staging::finished)) {
             return core::fail(
                 failed(file_, "could not finish recovery journal " + staging_.path().string()));
         }
@@ -273,6 +272,8 @@ void ConfigPublication::retain_capture() {
     if (auto retained = staging::relocate(backup_, file_.filename(), retention_)) {
         backup_ = std::move(*retained);
         staging_.keep_contents(false);
+    } else { // it stays here, and the caller's report says so
+        fs::remove(staging_.path() / staging::finished, error);
     }
 }
 

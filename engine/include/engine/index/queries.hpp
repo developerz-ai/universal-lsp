@@ -250,6 +250,12 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
                                            std::vector<std::string>& unknown);
 
+/// `seeds`, and every other place of the types among them (whole_symbol): who uses a class uses it
+/// wherever it is opened, and a changed line of it is in one place. Not of a module or a namespace:
+/// each of its files opens it, and who names it depends on none that changed. Sorted.
+std::vector<std::uint32_t> with_every_place(const IndexSnapshot& snap,
+                                            std::vector<std::uint32_t> seeds);
+
 /// A resolved edge, or one proven by the name being unique in the workspace.
 /// Not certain: a candidate (`*_candidate`), a receiver typed by a lexical hint (heuristic), a
 /// convention bridge (synthesized). An edge of a certain kind with `candidates` is one that a

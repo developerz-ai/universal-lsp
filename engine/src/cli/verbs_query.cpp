@@ -325,7 +325,8 @@ Answer verb_impact(Session& s) {
     std::vector<std::uint32_t> seeds;
     std::vector<std::string> unknown;
     if (const auto diff = args.value("--diff")) {
-        seeds = indexer::seeds_for_changes(*q.snap, read_diff(s, *diff), unknown);
+        seeds = indexer::with_every_place(
+            *q.snap, indexer::seeds_for_changes(*q.snap, read_diff(s, *diff), unknown));
     }
     // Every symbol a name may mean: too wide a blast radius is seen, a missed one is not.
     std::string several;

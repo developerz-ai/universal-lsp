@@ -124,16 +124,17 @@ constexpr std::size_t max_handles = 100;
 
 /// The question again with `name` set to `json`. One asked by a diff is asked by the
 /// symbols it changed, for a diff can be a megabyte; nullopt when they are too many to
-/// name or one is a whole file.
+/// name, one is a whole file, or one is some places of a container: its handle asks about all.
 std::optional<render::Call> asked_again(const ToolEnv& env, const ImpactParams& p,
                                         const std::vector<std::uint32_t>& seeds,
                                         std::string_view name, std::string json) {
     render::Call call = env.call.without("cursor");
     if (!p.diff.empty()) {
         std::vector<std::string> handles;
-        for (const auto seed : seeds) {
-            const auto row = env.snap->graph().ref(seed).row;
-            if (row == indexer::kNoIndex || handles.size() == max_handles) {
+        for (const auto& symbol : indexer::by_symbol(*env.snap, seeds)) {
+            const auto row = env.snap->graph().ref(symbol.front()).row;
+            if (row == indexer::kNoIndex || handles.size() == max_handles ||
+                indexer::whole_symbol(*env.snap, {row}).size() != symbol.size()) {
                 return std::nullopt;
             }
             handles.push_back(indexer::symbol_handle(*env.snap, row));
@@ -364,8 +365,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         }
         return f;
     }
-    const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.allow_heuristic,
-                                    [&] { return env.deadline.passed(); });
+    const auto im = indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth,
+                                    p.allow_heuristic, [&] { return env.deadline.passed(); });
     const auto changed = indexer::by_symbol(snap, im.seeds);
     if (im.cut) {
         f.status = "partial";
@@ -434,8 +435,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         f.next.push_back(std::move(*rest));
     }
     if (after.find(all_tests) != std::string::npos) {
-        if (auto call =
-                tests_asked_again(env, p, im.seeds, unknown, "list", render::quote("tests"))) {
+        if (auto call = tests_asked_again(env, p, seeds, unknown, "list", render::quote("tests"))) {
             f.next.push_back(std::move(*call));
         }
     }

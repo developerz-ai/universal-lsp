@@ -67,6 +67,24 @@ protected:
     }
 };
 
+// A changed line is in one of the files, and what makes a Till depends on the class.
+TEST_F(EngineMcpPartialClass, ALineOfOnePartIsAChangeOfTheClass) {
+    const auto dependents = [](const ToolCall& answer) {
+        const auto from = answer.text.find("\ndependents (");
+        return from == std::string::npos
+                   ? answer.text
+                   : answer.text.substr(from, answer.text.find("\n\n", from) - from);
+    };
+    const auto whole = dependents(call("impact", R"({"handles":["Till"]})"));
+    ASSERT_NE(whole.find("dependents (1 certain; "), std::string::npos) << whole;
+    const auto line = call("impact", R"({"files_ranges":["shop/Till.cs:2"]})");
+    EXPECT_EQ(dependents(line), whole) << line.text;
+    const auto diff =
+        call("impact", R"({"diff":"--- a/shop/Cash.cs\n+++ b/shop/Cash.cs\n@@ -2 +2 @@\n)"
+                       R"(-class Till {\n+public partial class Till {\n"})");
+    EXPECT_EQ(dependents(diff), whole) << diff.text;
+}
+
 TEST_F(EngineMcpPartialClass, IsUsedWhicheverToolIsAsked) {
     const auto related = call("relations", R"({"handle":"Till","direction":"references"})");
     EXPECT_TRUE(has(related, "Desk.Make")) << related.text;

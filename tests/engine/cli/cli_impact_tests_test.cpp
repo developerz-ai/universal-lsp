@@ -53,6 +53,20 @@ TEST_F(CliImpactTests, APossibleTestIsToldWithItsPlacesAndNeverAsZero) {
     }
 }
 
+// `new Till()` can mean either part of the class: a line of one of them is a change of it.
+TEST_F(CliImpactTests, ALineOfAPartialClassIsAChangeOfTheClass) {
+    index({{"shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n"},
+           {"shop/Till.cs", "namespace Shop;\npublic partial class Till {}\n"},
+           {"shop/Cash.cs", "namespace Shop;\npublic partial class Till {}\n"},
+           {"shop/Desk.cs", "namespace Shop;\npublic class Desk {\n"
+                            "  public object Make() { return new Till(); }\n}\n"}});
+    const auto r =
+        run({"impact", "--diff", "-"}, "--- a/shop/Till.cs\n+++ b/shop/Till.cs\n@@ -2 +2 @@\n"
+                                       "-class Till {}\n+public partial class Till {}\n");
+    EXPECT_NE(r.out.find("Desk.Make"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("(any of its 2)"), std::string::npos) << r.out;
+}
+
 TEST_F(CliImpactTests, TheFieldsOfJsonTellPossibleFromProven) {
     index({{"tests/test_crew.py", kTest},
            {"tests/test_near.py", "from pkg.crew import Crew\n\n\n"

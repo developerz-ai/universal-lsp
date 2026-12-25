@@ -14,6 +14,11 @@ protected:
                                      "class Other:\n    def _aid(self):\n        return 2\n\n\n"
                                      "def _spare():\n    return 1\n");
         spit(repo() / "tests/test_lone.py", "def test_lone(lone):\n    assert lone._aid()\n");
+        spit(repo() / "shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n");
+        spit(repo() / "shop/Till.cs", "namespace Shop;\npublic partial class Till {}\n");
+        spit(repo() / "shop/Cash.cs", "namespace Shop;\npublic partial class Till {}\n");
+        spit(repo() / "shop/Desk.cs", "namespace Shop;\npublic class Desk {\n"
+                                      "  public object Make() { return new Till(); }\n}\n");
         LspNavigation::SetUp();
     }
 };
@@ -34,6 +39,17 @@ TEST_F(LspImpact, PossibleTestsAreToldApart) {
     EXPECT_EQ(r.result().require("testFilesUnread").as_uint32(), 0U);
     EXPECT_EQ(r.result().require("testNamesNotChecked").as_uint32(), 0U);
     EXPECT_FALSE(r.result().require("testWalkCut").as_bool());
+}
+
+// `new Till()` can mean either part of the class: a line of one of them is a change of it.
+TEST_F(LspImpact, ALineOfAPartialClassIsAChangeOfTheClass) {
+    const Reply r =
+        request("ulsp/impact", R"({"diff":"--- a/shop/Till.cs\n+++ b/shop/Till.cs\n@@ -2 +2 @@\n)"
+                               R"(-class Till {}\n+public partial class Till {}\n"})");
+    ASSERT_EQ(r.error(), 0) << r.message();
+    const auto items = r.result().require("items").elements();
+    ASSERT_EQ(items.size(), 1U) << dump(r);
+    EXPECT_TRUE(items[0].require("name").as_string().ends_with("Desk.Make")) << dump(r);
 }
 
 TEST_F(LspImpact, NoTestFoundIsUnknown) {

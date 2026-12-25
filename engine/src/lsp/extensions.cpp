@@ -153,6 +153,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
                 *snap, indexer::parse_unified_diff(params.require("diff").as_string()), unknown);
         }
     }
+    seeds = indexer::with_every_place(*snap, std::move(seeds));
     const rpc::JsonValue allow = params.field("allowHeuristic");
     const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
                                                    allow.present() && allow.as_bool());

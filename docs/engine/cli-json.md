@@ -284,7 +284,7 @@ or `all` is true and `total` 0.
 | `not_indexed[]`       | string            | a path                                                                                                |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
 | `tests_not_indexed[]` | string            | a path                                                                                                |
-| `unlisted`            | array             | programs beside the tests that no runner is given (`tests/run.sh`), and that are not in `paths`       |
+| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`           |
 | `unlisted[]`          | string            | a path                                                                                                |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
 | `documents[]`         | string            | a path                                                                                                |

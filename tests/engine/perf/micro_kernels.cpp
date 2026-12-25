@@ -1,16 +1,21 @@
 #include "micro_kernels.hpp"
 
+#include "analysis/grammars.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "analysis/official_languages.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/plugin_languages.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "analysis/types/infer.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/string_store.hpp"
+#include "engine/plugin/official.hpp"
 #include "engine/text/line_index.hpp"
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <random>
 #include <string>
 #include <vector>
@@ -291,6 +296,51 @@ private:
             .value();
 };
 
+// --- load: what the first file of a language costs a process ----------------
+
+/// The plugin a run of LoadKernel has loaded. A loader is a plain function, so it stands here.
+std::unique_ptr<const analysis::OfficialLanguage> loaded_plugin;
+
+const analysis::OfficialLanguage& load_plugin(const analysis::OfficialRow& row) {
+    if (loaded_plugin == nullptr) {
+        plugin::LoadOptions options;
+        options.official_grammars.emplace_back(row.id);
+        const auto loaded = plugin::load_official_plugin(row.dir, options);
+        loaded_plugin = std::make_unique<const analysis::OfficialLanguage>(
+            analysis::OfficialLanguage{.spec = analysis::parse::language_spec(
+                                           loaded, loaded.manifest.languages.front(), {})});
+    }
+    return *loaded_plugin;
+}
+
+/// All that is made once a language, before its first file is read: its plugin's rules and the
+/// queries an index run uses. Not the ones for an editor's colours: a run that compiles those
+/// too shows here.
+class LoadKernel final : public Kernel {
+public:
+    explicit LoadKernel(const analysis::OfficialRow& row) : row_(&row) {
+        (void)load(); // what a process makes once, for all languages: the table of the grammars
+    }
+
+    std::uint64_t run() override { return load(); }
+
+private:
+    std::uint64_t load() const {
+        loaded_plugin.reset(); // nothing is left of a load before
+        const analysis::parse::Language language(*row_, &load_plugin);
+        const auto queries = language.queries();
+        std::uint64_t sum = language.extractor_version() +
+                            language.rules().receivers.constructors.size() +
+                            queries.extraction().pattern_count();
+        if (queries.has_routes()) {
+            sum += queries.routes().pattern_count();
+        }
+        return sum;
+    }
+
+    const analysis::OfficialRow* row_;
+};
+
 template <class K>
 std::unique_ptr<Kernel> make(std::uint32_t divisor) {
     return std::make_unique<K>(divisor);
@@ -309,15 +359,37 @@ const std::array kAll{
                make<TypesPythonKernel>},
 };
 
+/// kAll, and `load_<plugin>` for each official plugin.
+std::vector<KernelSpec> all_kernels() {
+    static const auto names = [] {
+        std::vector<std::string> out;
+        for (const auto& row : analysis::official_rows()) {
+            out.push_back("load_" + std::string(row.dir));
+        }
+        return out;
+    }();
+    std::vector<KernelSpec> out(kAll.begin(), kAll.end());
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const auto& row = analysis::official_rows()[i];
+        out.push_back({.name = names[i],
+                       .what = "a language's plugin and queries, as its first file needs them",
+                       .prepare = [&row](std::uint32_t) -> std::unique_ptr<Kernel> {
+                           return std::make_unique<LoadKernel>(row);
+                       }});
+    }
+    return out;
+}
+
 } // namespace
 
 std::span<const KernelSpec> kernels() {
-    return kAll;
+    static const std::vector<KernelSpec> all = all_kernels();
+    return all;
 }
 
 const KernelSpec& kernel(std::string_view name) {
     std::string known;
-    for (const KernelSpec& k : kAll) {
+    for (const KernelSpec& k : kernels()) {
         if (k.name == name) {
             return k;
         }

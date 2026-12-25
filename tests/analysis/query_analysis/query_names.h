@@ -8,6 +8,7 @@
 #define QUERY_JOIN(prefix, name) QUERY_JOIN_(prefix, name)
 #define QUERY_NAME(name) QUERY_JOIN(QUERY_BUILD, name)
 
+#define ts_query_analysis QUERY_NAME(query_analysis)
 #define ts_query_capture_count QUERY_NAME(query_capture_count)
 #define ts_query_capture_name_for_id QUERY_NAME(query_capture_name_for_id)
 #define ts_query_capture_quantifier_for_id QUERY_NAME(query_capture_quantifier_for_id)
@@ -36,6 +37,7 @@
 #define ts_query_is_pattern_non_local QUERY_NAME(query_is_pattern_non_local)
 #define ts_query_is_pattern_rooted QUERY_NAME(query_is_pattern_rooted)
 #define ts_query_new QUERY_NAME(query_new)
+#define ts_query_new_analyzed QUERY_NAME(query_new_analyzed)
 #define ts_query_pattern_count QUERY_NAME(query_pattern_count)
 #define ts_query_predicates_for_pattern QUERY_NAME(query_predicates_for_pattern)
 #define ts_query_start_byte_for_pattern QUERY_NAME(query_start_byte_for_pattern)

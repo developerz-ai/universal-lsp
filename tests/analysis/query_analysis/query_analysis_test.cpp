@@ -1,8 +1,10 @@
 // The product's query.c (cmake/patches/tree-sitter-query.cmake) against the pinned
-// release's: the same analysis of every step, the same errors, the same matches. A wrong
-// analysis raises no error anywhere else: a pattern silently matches less, or twice.
+// release's: the same analysis of every step, the same errors, the same matches, made by the
+// query itself or given to it. A wrong analysis raises no error anywhere else: a pattern
+// silently matches less, or twice.
 #include "../support.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/query_analysis.h"
 #include "query_build.h"
 
 #include <algorithm>
@@ -13,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis {
@@ -30,18 +33,22 @@ std::string examine(decltype(&upstream_examine) build, const TSLanguage* languag
     return text.get();
 }
 
-/// What both builds say about `source`. Fails the test when they differ.
+/// What both builds say about `source`, and the patched one of a query that is given its
+/// analysis. Fails the test when they differ.
 std::string same(const TSLanguage* language, const std::string& source,
                  const std::vector<TSNode>& roots) {
     const auto expected = examine(&upstream_examine, language, source, roots);
-    const auto actual = examine(&patched_examine, language, source, roots);
-    if (actual != expected) {
-        const auto at =
-            static_cast<std::size_t>(std::ranges::mismatch(actual, expected).in1 - actual.begin());
-        const auto from = at < 200 ? 0 : at - 200;
-        ADD_FAILURE() << "query:\n"
-                      << source << "\nupstream: …" << expected.substr(from, 400) << "\npatched: …"
-                      << actual.substr(from, 400);
+    for (const auto& [build, name] : {std::pair{&patched_examine, "patched"},
+                                      std::pair{&patched_examine_recalled, "recalled"}}) {
+        const auto actual = examine(build, language, source, roots);
+        if (actual != expected) {
+            const auto at = static_cast<std::size_t>(std::ranges::mismatch(actual, expected).in1 -
+                                                     actual.begin());
+            const auto from = at < 200 ? 0 : at - 200;
+            ADD_FAILURE() << "query:\n"
+                          << source << "\nupstream: …" << expected.substr(from, 400) << "\n"
+                          << name << ": …" << actual.substr(from, 400);
+        }
     }
     return expected;
 }
@@ -236,6 +243,32 @@ TEST(QueryAnalysisErrors, AreUpstreamsInKindAndPlace) {
     EXPECT_EQ(said("(program no_field: (_))"), "error 3 at 9");
     EXPECT_EQ(said("(program"), "error 1 at 8");
     EXPECT_FALSE(said("").starts_with("error"));
+}
+
+/// The error of compiling `(program)` with `analysis` in place of its own; None: it compiled.
+TSQueryError recalled(const std::string& analysis) {
+    const std::string_view source = "(program) @p";
+    std::uint32_t offset = 0;
+    TSQueryError error = TSQueryErrorNone;
+    const parse::QueryHandle query(
+        ts_query_new_analyzed(language("typescript").ts_language(), source.data(),
+                              static_cast<std::uint32_t>(source.size()), analysis.data(),
+                              static_cast<std::uint32_t>(analysis.size()), &offset, &error));
+    return error;
+}
+
+TEST(RecalledAnalysis, OfAnotherQueryIsRefused) {
+    // Counts of steps (one, and the pattern's end), patterns and symbols; then a byte each.
+    const std::string own{'\2', '\0', '\1', '\0', '\0', '\0', '\1', '\6', '\0'};
+    EXPECT_EQ(recalled(own), TSQueryErrorNone);
+    EXPECT_EQ(recalled(own.substr(0, own.size() - 1)), TSQueryErrorLanguage);
+    EXPECT_EQ(recalled(own + '\0'), TSQueryErrorLanguage);
+    EXPECT_EQ(recalled(std::string(3, '\0')), TSQueryErrorLanguage);
+    for (const std::size_t count : {0U, 1U, 2U, 3U, 4U, 5U}) {
+        auto other = own;
+        ++other[count];
+        EXPECT_EQ(recalled(other), TSQueryErrorLanguage) << "count byte " << count;
+    }
 }
 
 } // namespace

@@ -23,6 +23,9 @@ char* upstream_examine(const TSLanguage* language, const char* source, uint32_t 
                        size_t root_count); ///< the pinned release's file, untouched
 char* patched_examine(const TSLanguage* language, const char* source, uint32_t length,
                       const TSNode* roots, size_t root_count); ///< the file the product compiles
+/// The same of a second query of `source`, which gets the first one's analysis and makes none.
+char* patched_examine_recalled(const TSLanguage* language, const char* source, uint32_t length,
+                               const TSNode* roots, size_t root_count);
 
 #ifdef __cplusplus
 }

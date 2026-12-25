@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
 
-import { BIG_LIST, type BigProject, defectOf, parseProjects, placesHold, report } from './big.ts';
+import {
+  BIG_LIST,
+  type BigProject,
+  defectOf,
+  parseProjects,
+  placesHold,
+  questions,
+  report,
+} from './big.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import type { Timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
@@ -73,11 +81,24 @@ describe('what an answer says of the code', () => {
 
 describe('a defect', () => {
   it('is a crash, a timeout or an internal error, and no "none here"', () => {
-    expect(defectOf(RAN)).toBeNull();
-    expect(defectOf({ ...RAN, code: 2 })).toBeNull();
-    expect(defectOf({ ...RAN, code: 4, stderr: 'a\nlast' })).toBe('exit 4: last');
-    expect(defectOf({ ...RAN, code: 139, signal: 'SIG11' })).toBe('crashed: SIG11');
-    expect(defectOf({ ...RAN, timedOut: true, ms: 90_000 })).toBe('no answer in 90.00 s');
+    expect(defectOf('affected', RAN)).toBeNull();
+    expect(defectOf('affected', { ...RAN, code: 1 })).toBeNull();
+    expect(defectOf('explore', { ...RAN, code: 2 })).toBeNull();
+    expect(defectOf('map', { ...RAN, code: 4, stderr: 'a\nlast\n' })).toBe('exit 4: last');
+    expect(defectOf('map', { ...RAN, code: 139, signal: 'SIG11' })).toBe('crashed: SIG11');
+    expect(defectOf('map', { ...RAN, timedOut: true, ms: 90_000 })).toBe('no answer in 90.00 s');
+  });
+
+  it('is a symbol of the list that is not found, or is several', () => {
+    const asked = questions(PROJECT).filter(([, args]) =>
+      args.some((arg) => PROJECT.symbols.includes(arg)),
+    );
+    expect(asked.length).toBe(4);
+    for (const [name] of asked) {
+      expect(defectOf(name, RAN)).toBeNull();
+      expect(defectOf(name, { ...RAN, code: 1, stdout: 'no symbol\n' })).toBe('exit 1: no symbol');
+      expect(defectOf(name, { ...RAN, code: 2, stderr: 'several\n- a' })).toBe('exit 2: several');
+    }
   });
 });
 

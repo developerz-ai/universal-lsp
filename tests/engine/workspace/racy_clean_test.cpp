@@ -3,6 +3,7 @@
 // and so does a sync that finds nothing changed. No clock here but numbers.
 #include "engine/core/hash.hpp"
 #include "engine/workspace/file_table.hpp"
+#include "workspace/dir_reader.hpp"
 
 #include <gtest/gtest.h>
 
@@ -60,6 +61,22 @@ TEST(EngineRacyClean, AStatProvesNothingUntilEveryLaterWriteShowsInIt) {
     for (const std::int64_t mtime_ns : {std::int64_t{0}, 100 * second, -last, never_verified}) {
         EXPECT_FALSE(proves(at(mtime_ns, 0), never_verified)) << mtime_ns;
     }
+}
+
+// FAT and exFAT have no change time, which Windows gives as 0. Taken for a time, it ended up in
+// the year 2185, and such a file was read again for every question.
+TEST(EngineRacyClean, ATimeOfWindowsThatIsNoneStaysNone) {
+    constexpr std::int64_t epoch = 116'444'736'000'000'000; // 1970, in ticks since 1601
+    constexpr std::int64_t ticks_a_second = 10'000'000;
+    using Limits = std::numeric_limits<std::int64_t>;
+    EXPECT_EQ(detail::unix_ns(0), 0);
+    EXPECT_EQ(detail::unix_ns(epoch), 0);
+    EXPECT_EQ(detail::unix_ns(epoch + 100 * ticks_a_second), 100 * second);
+    EXPECT_EQ(detail::unix_ns(epoch - 100 * ticks_a_second), -100 * second) << "1969 is a time";
+    EXPECT_GT(detail::unix_ns(Limits::max()), Limits::max() - 100) << "what is past 2262";
+    EXPECT_LT(detail::unix_ns(1), Limits::min() + 100) << "what is before 1677";
+    EXPECT_LT(detail::unix_ns(Limits::min()), Limits::min() + 100);
+    EXPECT_TRUE(proves({3, 100 * second, 0, detail::unix_ns(0)}, 103 * second));
 }
 
 TEST(EngineRacyClean, AFileReadTooSoonIsDueOnceWhenTheMomentsAreOver) {

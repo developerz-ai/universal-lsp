@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { scratchDir } from '../../lib/scratch.ts';
 import { REPO_ROOT } from '../lib/paths.ts';
+import { fileDigests } from '../lib/workspace.ts';
 import { armProblem, armSetup, sessionArgv, sessionEnv } from './session.ts';
 import { parseTranscript } from './suite.ts';
 import {
@@ -16,7 +18,14 @@ import {
   type TaskSet,
   validateTaskSet,
 } from './tasks.ts';
-import { loadTaskSets, pool, setSha256, type TaskReport, tasksMain } from './tasks-run.ts';
+import {
+  loadTaskSets,
+  pool,
+  requireUntouched,
+  setSha256,
+  type TaskReport,
+  tasksMain,
+} from './tasks-run.ts';
 import { linesWithoutName, unlistedCallers, withFirstStatement } from './truth.ts';
 
 const callers: Task = {
@@ -222,6 +231,23 @@ it('runs a pool with no more jobs than it may, and stops at the first failure', 
   expect(started).toEqual([1]);
 });
 
+it('takes no answer from a copy that an agent changed, and names the file', async () => {
+  using scratch = scratchDir('agent-eval-test-');
+  const root = scratch.dir;
+  await Bun.write(join(root, 'a.rb'), 'def f; end');
+  await Bun.write(join(root, 'build/b.rb'), 'f'); // no walk goes there: known by the list
+  const files = ['a.rb', 'build/b.rb'];
+  const copy = { root, digests: await fileDigests(root, files) };
+  await requireUntouched('k', copy, files);
+
+  await Bun.write(join(root, 'new.rb'), '');
+  await expect(requireUntouched('k', copy, files)).rejects.toThrow('k: new.rb changed');
+  rmSync(join(root, 'new.rb'));
+  await Bun.write(join(root, 'a.rb'), 'def g; end');
+  rmSync(join(root, 'build/b.rb'));
+  await expect(requireUntouched('k', copy, files)).rejects.toThrow('k: a.rb, build/b.rb changed');
+});
+
 it('calls no model in CI, for an unknown task, or without being told which', async () => {
   const ci = process.env.CI;
   try {
@@ -245,6 +271,21 @@ describe('the checked-in sets and results', () => {
       const said = t.truth.filter((x) => t.question.includes(x));
       expect(said).toEqual([]);
     }
+  });
+  it('are what the pages say, with every repository to fetch', async () => {
+    const page = await Bun.file(join(REPO_ROOT, 'docs/engine/evals.md')).text();
+    const sets = (await loadTaskSets()).map((s) => ({
+      ...s,
+      repo: s.repo.split('@')[0] as string,
+    }));
+    const rows = [...page.matchAll(/^\| `([\w-]+)` +\| ([\w-]+) +\| (\d+) +\|$/gm)];
+    expect(rows.map((row) => row.slice(1).join(' '))).toEqual(
+      sets.map((s) => `${s.name} ${s.repo} ${s.tasks.length}`),
+    );
+    const repos = [...new Set(sets.map((s) => s.repo))];
+    expect(page).toContain(`\nbin/qa corpus fetch ${repos.join(' ')}\n`);
+    const layers = await Bun.file(join(REPO_ROOT, 'docs/engine/real-projects.md')).text();
+    expect(layers).toContain(`| ${repos.join(', ')}: truths taken`);
   });
   it('hold verdicts the checker still gives', async () => {
     const dir = join(REPO_ROOT, 'evals/results');

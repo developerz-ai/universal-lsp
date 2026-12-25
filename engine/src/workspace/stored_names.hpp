@@ -27,10 +27,23 @@ inline constexpr bool volumes_ignore_case = false;
 /// For the paths of one batch of changes: each directory is listed once.
 class StoredNames {
 public:
-    /// Whether `path`, relative to `root`, is spelled as the disk has it, its directories too. What
-    /// is above the root is the user's to spell: `c:\src\app` opens `C:\Src\App`. True below a
-    /// directory that cannot be listed: then `stat` has the last word.
-    bool spell(const std::filesystem::path& root, std::string_view path);
+    /// What `path`, relative to `root`, is now; nullopt when it is gone. Gone, too, when a
+    /// directory on the way became a link: an event can still name what was below it, and its layer
+    /// of ignore rules is still there, but the path leads to somebody else's file. And when the
+    /// disk spells it otherwise: `elsewhere` says where it is then.
+    core::Result<std::optional<PathInfo>> stat(const std::filesystem::path& root,
+                                               const std::string& path);
+
+    /// The directories, "" or with a trailing '/', to list for what `stat` was asked under a name
+    /// they do not have: the new name of `a.c` that is `A.c` now, or a file that changed and was
+    /// reported by its short name (`PROGRA~1`).
+    const std::set<std::string>& elsewhere() const noexcept { return elsewhere_; }
+
+    /// The directory that does not list what `path` names in it; nullopt when the disk has every
+    /// name of `path` so. What is above the root is the user's to spell: `c:\src\app` opens
+    /// `C:\Src\App`. Nullopt below a directory that cannot be listed: then `stat` has the last
+    /// word.
+    std::optional<std::string> denied_in(const std::filesystem::path& root, std::string_view path);
 
 private:
     using Names = std::set<std::string, std::less<>>;
@@ -40,6 +53,7 @@ private:
 
     std::optional<RootHandle> root_;
     std::map<std::string, std::optional<Names>> listed_;
+    std::set<std::string> elsewhere_;
 };
 
 } // namespace ulsp::workspace::detail

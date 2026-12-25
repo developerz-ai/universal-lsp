@@ -39,7 +39,9 @@ the behaviour changes, so that change updates it and this page.
   third-party header.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
-  it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
+  it (`extract/cpp_types.hpp`). A question about both, as one by the name is, has the use as proven
+  ([`any of its 2`](../engine/mcp.md#one-use-several-definitions)); about one of them, by its handle or
+  in a diff, it is a guess. It is the most frequent reason for one in application code:
   1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
@@ -338,10 +340,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
   `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
   `@macrocallback` it answers. Pinned: `ElixirOverrides`.
-- **Lua: a module's table under another name is a guess.** After `local data =
-require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
-  `return d`, which would say that the table is `d`. Under its own name it is
-  certain. Pinned: `LuaTables`, `resolve_reads_more_test.cpp`.
+- **Lua: a module's table under another name is a guess**, but for a call of the only function
+  of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
+  `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
+  which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
+  `resolve_reads_more_test.cpp`.
 
 - **C: a name read through a field of a struct with no tag, or through an array field of
   another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:
@@ -352,8 +355,8 @@ require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold n
   `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
-  `Base(int)` and `Base(String)` leads to both: arguments are counted (Java, C#, Kotlin), their
-  types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
+  `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
+  arguments are counted (Java, C#, Kotlin), their types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
 - **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
   `super(1)`, and `super(1)` in a class without a name (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
 

@@ -11,7 +11,7 @@ against their source. The newest results are [at the end](#results).
 | [`bin/qa big`](#run-it-yourself)                            | the large ones, below                                       | no crash, no answer that hangs, each "used at line 9" true, times beside the last one |
 | [`bin/qa scip`](qa.md)                                      | seven, below, each with its compiler's own index            | the edges a compiler sees: how many are found, how many that are called certain wrong |
 | [`bin/qa smoke`](qa.md)                                     | the pinned corpus, or any directory                         | time, memory and size of the index against [the budgets](performance.md)              |
-| [`bin/qa tasks`](evals.md#real-tasks-with-and-without-ulsp) | rack and hono, with truths taken from their own test suites | whether an agent gets the right answer more often, and for less                       |
+| [`bin/qa tasks`](evals.md#real-tasks-with-and-without-ulsp) | django, hono, rack: truths taken from their own test suites | whether an agent gets the right answer more often, and for less                       |
 | [`bin/qa daemon-soak`](qa.md#the-daemon-soak)               | any clones, for an hour                                     | branch switches, kills, an upgrade with sessions open                                 |
 
 ## The projects
@@ -92,8 +92,8 @@ bin/qa big django --against ~/old/ulsp     # an older binary beside it
 
 A run indexes the project from nothing, with a cache of its own, and then asks `status`, `sync`,
 `map`, `relations`, `impact`, `affected`, `explore` and `search`, each in a new process: a time is that
-of a first question, the slowest there is. It fails on a crash, an internal error, or an answer that
-takes 90 seconds. Every answer is kept in `tmp/qa/<date>/big/`.
+of a first question, the slowest there is. It fails on a crash, an internal error, an answer that
+takes 90 seconds, or a symbol of the list that is not found. Every answer is kept in `tmp/qa/<date>/big/`.
 
 `places right` is checked against the code: for each line on which `relations` says that a proven user
 uses a symbol, the symbol's name has to stand on that line. A constructor called by its type's name,

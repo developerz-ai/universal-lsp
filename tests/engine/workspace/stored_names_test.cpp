@@ -1,6 +1,6 @@
 // A rename that changes only the case of a letter leaves one name (issue #424). `StoredNames` is
 // asked on every system; the workspace needs it where the volume ignores case, and there `stat`
-// still finds the old name: run on macOS and Windows, the last three tests fail without it.
+// still finds the old name: run on macOS and Windows, the tests of the workspace fail without it.
 #include "../core/temp_dir.hpp"
 #include "engine/workspace/workspace.hpp"
 #include "fake_watcher.hpp"
@@ -11,7 +11,9 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -34,20 +36,26 @@ TEST(EngineStoredNames, APathIsSpelledAsItsDirectoriesListIt) {
     Tree tree;
     tree.file("Src/deep/A.c");
     StoredNames names;
-    EXPECT_TRUE(names.spell(tree.dir.path(), "Src/deep/A.c"));
-    EXPECT_TRUE(names.spell(tree.dir.path(), "Src/deep"));
-    EXPECT_FALSE(names.spell(tree.dir.path(), "Src/deep/a.c"));
-    EXPECT_FALSE(names.spell(tree.dir.path(), "Src/deep/A.cpp"));
-    EXPECT_FALSE(names.spell(tree.dir.path(), "Src/Deep/A.c"));
-    EXPECT_FALSE(names.spell(tree.dir.path(), "src"));
+    const auto denied_in = [&](std::string_view path) {
+        return names.denied_in(tree.dir.path(), path);
+    };
+    EXPECT_EQ(denied_in("Src/deep/A.c"), std::nullopt);
+    EXPECT_EQ(denied_in("Src/deep"), std::nullopt);
+    // Where it is under another name: that directory is listed again.
+    EXPECT_EQ(denied_in("Src/deep/a.c"), "Src/deep/");
+    EXPECT_EQ(denied_in("Src/deep/A.cpp"), "Src/deep/");
+    EXPECT_EQ(denied_in("Src/Deep/A.c"), "Src/");
+    EXPECT_EQ(denied_in("src"), "");
+    EXPECT_EQ(denied_in("SRC~1/deep/A.c"), "");
 }
 
 TEST(EngineStoredNames, WhatCannotBeListedIsNotDenied) {
     Tree tree;
     tree.file("a.c");
     StoredNames names;
-    EXPECT_TRUE(names.spell(tree.dir.path() / "gone", "a.c"));
-    EXPECT_TRUE(names.spell(tree.dir.path(), "a.c/b.c")) << "`stat` denies that one";
+    EXPECT_EQ(names.denied_in(tree.dir.path() / "gone", "a.c"), std::nullopt);
+    EXPECT_EQ(names.denied_in(tree.dir.path(), "a.c/b.c"), std::nullopt)
+        << "`stat` denies that one";
 }
 
 struct Open : Tree {
@@ -95,6 +103,28 @@ TEST(EngineStoredNames, SoHaveTheFilesOfSuchADirectory) {
     fx.kernel.subtree("Src/");
     ws.settle();
     EXPECT_EQ(Open::live(ws), (std::vector<std::string>{"Src/in/a.c"}));
+}
+
+// Windows may report a file by its short name, a Mac one with an accent in another form.
+TEST(EngineStoredNames, AChangeReportedUnderAnotherNameIsSeen) {
+    Open fx;
+    fx.file("src/in/a.c");
+    if (!fs::exists(fx.dir.path() / "SRC")) {
+        GTEST_SKIP() << "this volume tells `src` from `SRC`";
+    }
+    Workspace ws = fx.open(fx.dir.path());
+    const std::string longer = "int a = 2;\n";
+    fx.file("src/in/a.c", longer);
+    fx.file("src/in/b.c");
+    fx.kernel.path("src/in/A.C");
+    ws.settle();
+    EXPECT_EQ(Open::live(ws), (std::vector<std::string>{"src/in/a.c", "src/in/b.c"}));
+    EXPECT_EQ(ws.files().stat(*ws.files().find("src/in/a.c")).size, longer.size());
+
+    fx.file("src/in/c.c");
+    fx.kernel.subtree("SRC/in/");
+    ws.settle();
+    EXPECT_EQ(Open::live(ws), (std::vector<std::string>{"src/in/a.c", "src/in/b.c", "src/in/c.c"}));
 }
 
 // `cd /users/me/app` on a Mac: the root opens, and what is below it is all there.

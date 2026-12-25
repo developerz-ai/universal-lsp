@@ -7,8 +7,10 @@
 #include "engine/core/handles.hpp"
 #include "engine/workspace/walker.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -26,6 +28,20 @@ struct PathInfo {
     EntryKind kind = EntryKind::other;
     FileStat stat;
 };
+
+/// A time of Windows, counted in 100 ns ticks since 1601, as nanoseconds since 1970; the nearest
+/// there is for one that does not fit. 0 stays 0: a file system without a change time (FAT, exFAT)
+/// says that, and FileStat says it so too.
+constexpr std::int64_t unix_ns(std::int64_t windows_ticks) noexcept {
+    constexpr std::int64_t epoch = 116'444'736'000'000'000; // 1970-01-01
+    using Limits = std::numeric_limits<std::int64_t>;
+    if (windows_ticks == 0) {
+        return 0;
+    }
+    return (std::clamp(windows_ticks, Limits::min() / 100 + epoch, Limits::max() / 100 + epoch) -
+            epoch) *
+           100;
+}
 
 /// `lstat` of one path (symlinks not followed); nullopt when it does not exist.
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path);

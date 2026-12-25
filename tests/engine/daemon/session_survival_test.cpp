@@ -294,6 +294,33 @@ TEST_F(SessionSurvival, TheSearchForADaemonEnds) {
     EXPECT_LT(earlier.came(), 10) << "it asks less and less often";
 }
 
+// A full process table, or a cache on a disk that is not back yet: it passes, and the 40 s are for
+// it too. (No daemon is ever spawned here: the lock for that is a directory.)
+TEST_F(SessionSurvival, ALookThatFailsIsNotTheLastOne) {
+    cache::ensure_private_dir(paths().dir);
+    fs::create_directory(paths().spawn_lock);
+    auto resumed = std::async(std::launch::async,
+                              [&] { return daemon::resume_session(paths(), repo("a"), 60s); });
+    EXPECT_EQ(resumed.wait_for(100ms), std::future_status::timeout) << "it gave up at once";
+    const StandIn next(paths(), [](daemon::NativeHandle client) {
+        (void)hear(client);
+        EXPECT_TRUE(daemon::write_all(client, "ulsp/1 ok 99.0.0 7\n"));
+    });
+    EXPECT_NO_THROW((void)resumed.get());
+    EXPECT_EQ(next.came(), 1);
+}
+
+TEST_F(SessionSurvival, WhatFailedToTheEndIsWhatItSays) {
+    cache::ensure_private_dir(paths().dir);
+    fs::create_directory(paths().spawn_lock);
+    try {
+        (void)daemon::resume_session(paths(), repo("a"), 100ms);
+        ADD_FAILURE() << "there is no daemon";
+    } catch (const core::IoError& e) {
+        EXPECT_EQ(e.seam(), "core::FileLock") << e.what();
+    }
+}
+
 TEST_F(SessionSurvival, ADaemonThatNeverAnswersIsNotWaitedForForEver) {
     cache::ensure_private_dir(paths().dir);
     std::promise<void> over;

@@ -132,6 +132,7 @@ protected:
         config.idle_exit = 0ms;
         config.maintenance = 1h; // its tick reads the clock a test holds
         config.drain_patience = patience;
+        config.handoff_patience = 0ms;
         config.leave_now = [this] { ++left_; }; // a process would be gone
         config.registry.host.registry = &analysis::parse::LanguageRegistry::builtin();
         config.registry.host.clock = &host_clock_;
@@ -477,6 +478,19 @@ TEST_F(EngineDaemonServerOfAManager, JustStartedItMakesNoWayForAnotherVersion) {
 
     clock_.advance(1ms); // by now an update may have put that version in its place
     EXPECT_TRUE(refuses_another_version());
+    ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
+    EXPECT_EQ(served_.get(), 0);
+}
+
+// launchd starts no daemon beside this one, and never kills it: the client that came would wait
+// for its answer until somebody closes the editor.
+TEST_F(EngineDaemonServerOfAManager, AnEditorDoesNotKeepTheNextDaemonForEver) {
+    const Client editor(socket_, ClientKind::lsp);
+    const Client agent(socket_, ClientKind::mcp);
+    clock_.advance(daemon::activated_rest);
+    EXPECT_TRUE(refuses_another_version());
+    EXPECT_EQ(agent.exit_code(), std::nullopt) << "it goes on at the next";
+    EXPECT_EQ(editor.exit_code(), 1);
     ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
     EXPECT_EQ(served_.get(), 0);
 }

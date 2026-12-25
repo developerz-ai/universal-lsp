@@ -218,8 +218,13 @@ void Relay::take_message(std::string text) {
             take(root);
         } else {
             const auto elements = root.elements();
-            only_tells = !elements.empty();
-            std::ranges::for_each(elements, take);
+            // One that is too large the daemon refuses as a whole, and by no id: nothing in it
+            // happens, and no answer to any of it comes.
+            const bool runs = elements.size() <= rpc::max_batch;
+            only_tells = runs && !elements.empty();
+            if (runs) {
+                std::ranges::for_each(elements, take);
+            }
         }
     } catch (const core::ProtocolError&) {
         only_tells = false; // no JSON: the daemon says so

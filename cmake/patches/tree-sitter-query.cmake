@@ -1,9 +1,17 @@
 # Writes `query.c` and the amalgamation that includes it into ${TREE_SITTER_PATCHED}: upstream's
-# file from ${TREE_SITTER_SRC}, with query analysis looking up what can follow a child in
-# query_successors.inc instead of deriving it for every analysis state. Compiling a query
-# is most of what a first parse costs (Ruby: 0.5 s of CPU, 0.1 s patched), in the
-# product as in every test. The analysis decides the same: query_analysis_test compares
-# it with upstream's, for shipped, generated and rejected queries.
+# file from ${TREE_SITTER_SRC}, with two changes. Compiling a query was most of what a first
+# parse costs, in the product as in every test, and 99% of that is its analysis.
+#
+# 1. The analysis can be read off a query and given to a later one of the same text
+#    (analysis/parse/query_analysis.h). So the build analyzes the official plugins' queries
+#    (analysis/src/grammars/analyze_queries_main.cpp), and a process none of them: Swift's
+#    took 0.5 s of CPU, and take 1 ms.
+# 2. It looks up what can follow a child in query_successors.inc instead of deriving it for
+#    every analysis state. That is for the build itself, an installed plugin's queries and a
+#    structural search (Ruby: 0.5 s of CPU, 0.1 s patched).
+#
+# Both decide the same: query_analysis_test compares them with upstream's file, for shipped,
+# generated and rejected queries.
 #
 # Runs at configure time, or alone: cmake -DTREE_SITTER_SRC=… -DTREE_SITTER_PATCHED=… -P <this file>
 set(_query_c_sha256 "b2a0f2204cfa050b072b510a8299f919c2ec38ae1495c76174990ee2cafae707")
@@ -12,9 +20,10 @@ if(NOT _actual STREQUAL _query_c_sha256)
     message(FATAL_ERROR
         "tree-sitter's query.c changed (sha256 ${_actual}, the local patch was written for "
         "${_query_c_sha256}). Fix: read what changed in ts_query__perform_analysis, carry it "
-        "into cmake/patches/query_successors.inc, update the sha256 in "
-        "cmake/patches/tree-sitter-query.cmake and run analysis_query_analysis_test; or drop "
-        "the patch if upstream no longer scans a table row per analysis state.")
+        "into cmake/patches/query_successors.inc, and what ts_query__analyze_patterns writes "
+        "into query_analysis.inc, update the sha256 in cmake/patches/tree-sitter-query.cmake "
+        "and run analysis_query_analysis_test; or drop query_successors.inc if upstream no "
+        "longer scans a table row per analysis state.")
 endif()
 file(READ "${TREE_SITTER_SRC}/query.c" _query_c)
 
@@ -90,8 +99,55 @@ _ulsp_replace_query([=[
   analysis_successor_cache__delete(&successors);
 ]=])
 
+_ulsp_replace_query([=[
+TSQuery *ts_query_new(
+  const TSLanguage *language,
+  const char *source,
+  uint32_t source_len,
+  uint32_t *error_offset,
+  TSQueryError *error_type
+) {
+]=] [=[
+#include "query_analysis.inc"
+
+TSQuery *ts_query_new(
+  const TSLanguage *language,
+  const char *source,
+  uint32_t source_len,
+  uint32_t *error_offset,
+  TSQueryError *error_type
+) {
+  return ts_query_new_analyzed(language, source, source_len, NULL, 0, error_offset, error_type);
+}
+
+TSQuery *ts_query_new_analyzed(
+  const TSLanguage *language,
+  const char *source,
+  uint32_t source_len,
+  const char *analysis,
+  uint32_t analysis_size,
+  uint32_t *error_offset,
+  TSQueryError *error_type
+) {
+]=])
+_ulsp_replace_query([=[
+  if (!ts_query__analyze_patterns(self, error_offset)) {
+]=] [=[
+  if (analysis) {
+    if (!ts_query__recall_analysis(self, analysis, analysis_size)) {
+      *error_offset = 0;
+      *error_type = TSQueryErrorLanguage;
+      ts_query_delete(self);
+      return NULL;
+    }
+  } else if (!ts_query__analyze_patterns(self, error_offset)) {
+]=])
+
 file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")
 configure_file("${TREE_SITTER_SRC}/lib.c" "${TREE_SITTER_PATCHED}/lib.c" COPYONLY)
 configure_file("${CMAKE_CURRENT_LIST_DIR}/query_successors.inc" "${TREE_SITTER_PATCHED}/query_successors.inc" COPYONLY)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/query_analysis.inc" "${TREE_SITTER_PATCHED}/query_analysis.inc" COPYONLY)
+set(_header "${CMAKE_CURRENT_LIST_DIR}/../../analysis/include/analysis/parse/query_analysis.h")
+configure_file("${_header}" "${TREE_SITTER_PATCHED}/query_analysis.h" COPYONLY)
 # Upstream's text holds no `@name@`, so this writes it unchanged, and only when it differs.
 file(CONFIGURE OUTPUT "${TREE_SITTER_PATCHED}/query.c" CONTENT "${_query_c}" @ONLY)

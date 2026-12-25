@@ -77,6 +77,7 @@ add_library(ulsp_analysis
     src/index/doc_heads.cpp
     src/index/symbol_table.cpp
     src/parse/extraction_query.cpp
+    src/parse/extraction_text.cpp
     src/parse/extractor_version.cpp
     src/parse/format_names.cpp
     src/parse/injections.cpp
@@ -281,3 +282,35 @@ add_custom_command(
 target_sources(ulsp_analysis PRIVATE "${_generated}/language_table.inc")
 add_custom_target(ulsp_language_table_generated DEPENDS "${_generated}/language_table.inc")
 add_dependencies(ulsp_generated ulsp_language_table_generated)
+
+# What compiling each official query costs is found out here, once, and not by every process
+# (analysis/parse/analyzed_queries.hpp). A source of its own, which no other one includes: a
+# lint job that needs the generated headers builds no grammar for it.
+add_executable(ulsp_analyze_queries
+    "${PROJECT_SOURCE_DIR}/engine/src/core/hash.cpp"
+    src/grammars/analyze_queries_main.cpp
+    src/grammars/registry.cpp
+    src/parse/extraction_text.cpp
+    src/parse/leading_runs.cpp
+    src/parse/parent_cache.cpp
+    src/parse/parser_pool.cpp
+    src/parse/prefix_macros.cpp
+    src/parse/rooted_patterns.cpp
+    src/parse/route_patterns.cpp
+    src/parse/siblings.cpp
+    src/parse/time_limit.cpp
+    "${_generated}/grammar_table.inc"
+    "${_generated}/language_table.inc")
+target_include_directories(ulsp_analyze_queries PRIVATE include src/parse "${_generated}")
+target_link_libraries(ulsp_analyze_queries
+    PRIVATE ulsp::plugin vendor::tree_sitter vendor::unordered_dense vendor::xxhash
+            Threads::Threads ulsp_grammars ulsp_warnings ulsp_sanitizers)
+add_custom_command(
+    OUTPUT "${_generated}/analyzed_queries.cpp"
+    COMMAND ulsp_analyze_queries analyzed_queries.cpp
+    WORKING_DIRECTORY "${_generated}"
+    DEPENDS ulsp_analyze_queries ulsp_plugin vendor_tree_sitter vendor_unordered_dense
+            vendor_xxhash ulsp_grammars
+    COMMENT "Analyzing the official plugins' queries into analyzed_queries.cpp"
+    VERBATIM)
+target_sources(ulsp_analysis PRIVATE "${_generated}/analyzed_queries.cpp")

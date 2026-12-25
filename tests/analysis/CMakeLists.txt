@@ -23,8 +23,9 @@ target_include_directories(analysis_query_patched SYSTEM PRIVATE ${TREE_SITTER_P
                                                                  ${TREE_SITTER_SRC})
 ulsp_add_test(analysis_query_analysis_test
     LISTED_CASES
-    SOURCES query_analysis/query_analysis_test.cpp
+    SOURCES query_analysis/query_analysis_test.cpp query_analysis/analyzed_queries_test.cpp
     LINK    ulsp::analysis analysis_query_upstream analysis_query_patched)
+target_include_directories(analysis_query_analysis_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 target_compile_definitions(analysis_query_analysis_test PRIVATE
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 # The configure step refuses a query.c the patch was not written for, and says what to do.
@@ -353,7 +354,7 @@ ulsp_add_test(analysis_cancellation_test
 # Two suites: what resolving a call costs is lost among the steps of parsing its file.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES route_patterns_steps_test.cpp stop_steps_test.cpp
+        SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp

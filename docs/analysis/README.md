@@ -32,6 +32,8 @@ include, rather than in `engine/core/handles.hpp`.
 | `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                    |
 | `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile            |
 | `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use    |
+| `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster |
+| `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns           |
 | `parse/extractor_version`             | What a file's cached facts are keyed by beside its bytes: queries, rules, grammar, engine version                            |
 | `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                              |
 | `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |

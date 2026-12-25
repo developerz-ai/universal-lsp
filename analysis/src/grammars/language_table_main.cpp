@@ -6,6 +6,7 @@
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/plugin/official.hpp"
+#include "source_literal.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -20,6 +21,7 @@
 namespace {
 
 using namespace ulsp;
+using analysis::source_literal;
 
 /// The grammar ids: what stands before the first '|' of each line of grammars.spec
 /// (cmake/Grammars.cmake).
@@ -34,31 +36,6 @@ std::vector<std::string> grammar_ids(const std::string& spec) {
                             "cmake/Grammars.cmake writes it at configure time");
     }
     return ids;
-}
-
-/// `text` as adjacent C string literals of at most 80 bytes each: MSVC refuses one
-/// literal past 16 KiB.
-std::string literal(std::string_view text) {
-    constexpr std::size_t piece = 80;
-    std::string out = "\"";
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        if (i > 0 && i % piece == 0) {
-            out += "\"\n        \"";
-        }
-        const auto c = static_cast<unsigned char>(text[i]);
-        if (c == '"' || c == '\\' || c == '?') { // PHP's `??=` would read as a trigraph
-            out += '\\';
-            out += text[i];
-        } else if (c >= 0x20 && c < 0x7f) {
-            out += text[i];
-        } else { // three octal digits: never runs into the character after it
-            out += '\\';
-            out += static_cast<char>('0' + (c >> 6U));
-            out += static_cast<char>('0' + ((c >> 3U) & 7U));
-            out += static_cast<char>('0' + (c & 7U));
-        }
-    }
-    return out + "\"";
 }
 
 class Table {
@@ -83,7 +60,8 @@ public:
             p.rules.types
                 ? analysis::types::fingerprint(analysis::types::from_plugin(*p.rules.types))
                 : std::string();
-        rows_ += "    {.id = " + literal(lang.id) + ",\n     .dir = " + literal(source.dir);
+        rows_ += "    {.id = " + source_literal(lang.id) +
+                 ",\n     .dir = " + source_literal(source.dir);
         list("extensions", lang.extensions);
         list("shared_extensions", lang.shared_extensions);
         list("content_markers", lang.content_markers);
@@ -96,11 +74,11 @@ public:
               plugin::QueryKind::injections, plugin::QueryKind::highlights}) {
             const auto name = plugin::query_kind_names.at(static_cast<std::size_t>(kind));
             rows_ += ",\n     ." + std::string(name) + " = " +
-                     literal(file_holding(source, p.manifest.query(kind), name));
+                     source_literal(file_holding(source, p.manifest.query(kind), name));
         }
         rows_ += std::string(",\n     .types = ") + (p.rules.types ? "true" : "false") +
                  ",\n     .rules =\n        " +
-                 literal(analysis::extract::rules_fingerprint(rules, types)) + "},\n";
+                 source_literal(analysis::extract::rules_fingerprint(rules, types)) + "},\n";
         ids_.push_back(lang.id);
     }
 
@@ -126,7 +104,7 @@ private:
         lists_ += "constexpr std::array<std::string_view, " + std::to_string(values.size()) + "> " +
                   name + "{";
         for (const auto& value : values) {
-            lists_ += literal(value) + ", ";
+            lists_ += source_literal(value) + ", ";
         }
         lists_ += "};\n";
         rows_ += name;

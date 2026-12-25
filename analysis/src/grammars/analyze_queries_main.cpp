@@ -82,7 +82,7 @@ std::vector<std::string> rows_of(const analysis::OfficialRow& official) {
     return out;
 }
 
-/// The rows of every language, in the table's order. On all cores: 2.3 s of work, 40 s when
+/// The rows of every language, in the table's order. On all cores: 2.5 s of work, 40 s when
 /// it is sanitized.
 std::vector<std::string> all_rows() {
     const auto& officials = analysis::generated::kOfficialRows;

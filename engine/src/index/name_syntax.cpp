@@ -448,7 +448,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         (spoken == "ruby" || spoken == "java" || spoken == "kotlin" || spoken == "elixir") &&
         end < text_.size() && text_[end] == '(';
     // Rust: a name in a `use` is no variable, nor is a type's but for the `N` of `Grid<N>`. To
-    // know the variables of the file takes 14 ms when the first is asked for.
+    // know the variables of the file is a query of its own, over all of it.
     const bool no_variable =
         spoken == "rust" && ((type == "type_identifier" && above != "type_arguments") ||
                              std::ranges::any_of(facts_.imports.range, [&](const auto& range) {

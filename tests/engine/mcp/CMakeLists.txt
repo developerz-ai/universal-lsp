@@ -36,6 +36,7 @@ set(_suites
     overrides
     paging
     qualified_rename
+    rails_rename
     rank_lower
     reopened
     root

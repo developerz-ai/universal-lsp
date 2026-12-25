@@ -50,6 +50,17 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
+/// Whether `site`, one of family_sites() in a file of the text `text`, names the symbol without
+/// spelling its name, so that no rename can write it and each breaks it: `belongs_to :customer` of
+/// `Customer`. Ruby's bare `super` does not where the method around it is of the family.
+bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const ReferenceSite& site,
+                    std::string_view text);
+
+/// Whether an autoloader finds the type or module `row` by the name of the file it is in:
+/// `app/models/customer.rb` of `Customer` (the `autoload` table of the language's plugin; what a
+/// project sets besides is not read).
+bool loaded_by_its_file(const IndexSnapshot& snap, analysis::index::Row row);
+
 /// The places that hand a function, class or value of the top of a JavaScript, TypeScript or Lua
 /// file out by the name it has: `module.exports = { open }`, `exports.open = open`, `return M`
 /// after `M.open = open`. The key is a name of its own, and who imports the file has that one.

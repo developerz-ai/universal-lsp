@@ -273,6 +273,37 @@ TEST_F(LspFamilyRename, WhatAFileHandsItOutByGoesAlong) {
     }
 }
 
+TEST_F(LspFamilyRename, AnAssociationStopsItAndABareSuperDoesNot) {
+    const std::string base = "class ApplicationRecord < ActiveRecord::Base\nend\n";
+    const std::string model = "class Customer < ApplicationRecord\nend\n";
+    const std::string order = "class Order < ApplicationRecord\n"
+                              "  belongs_to :buyer, class_name: \"Customer\"\nend\n";
+    const std::string invoice = "class Invoice < ApplicationRecord\n  belongs_to :customer\nend\n";
+    const std::string port = "class Port\n  def pace(n)\n    n\n  end\nend\n\n"
+                             "class Low < Port\n  def pace(n)\n    super\n  end\nend\n";
+    spit(repo() / "app/models/application_record.rb", base);
+    spit(repo() / "app/models/customer.rb", model);
+    spit(repo() / "app/models/order.rb", order);
+    spit(repo() / "lib/port.rb", port);
+    settle_index();
+    const auto written = rename("app/models/customer.rb", model, "ruby", "Customer");
+    ASSERT_EQ(written.error(), 0) << written.message();
+    EXPECT_EQ(edited(written, uri("app/models/order.rb"), order), with(order, "Customer", "Fresh"));
+    const auto along = rename("lib/port.rb", port, "ruby", "pace");
+    ASSERT_EQ(along.error(), 0) << along.message();
+    EXPECT_EQ(edited(along, uri("lib/port.rb"), port), with(port, "pace", "Fresh"));
+
+    spit(repo() / "app/models/invoice.rb", invoice);
+    settle_index();
+    const auto refused = rename("app/models/order.rb", order, "ruby", "Customer");
+    EXPECT_NE(refused.error(), 0);
+    EXPECT_NE(std::string(refused.message()).find("1 place(s) name it in another spelling"),
+              std::string::npos)
+        << refused.message();
+    EXPECT_NE(std::string(refused.message()).find("app/models/invoice.rb:2"), std::string::npos)
+        << refused.message();
+}
+
 // A base that only may declare the method stops the MCP tool, which can be told to go on.
 TEST_F(LspFamilyRename, ABaseThatIsNotIndexedStopsWhatSaysItOverrides) {
     const auto said = rename("gate/Heard.java", heard_, "java", "told");

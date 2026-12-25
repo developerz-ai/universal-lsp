@@ -58,13 +58,6 @@ const LocalNames::Use* own_use(const std::optional<Local>& own, std::string_view
     return use != nullptr && use->variable == own->variable ? use : nullptr;
 }
 
-/// Whether a site is the name alone, as an edit needs it.
-bool spelled(const Site& site, std::string_view name) {
-    const std::string_view text = site.text.locator->text();
-    return site.span.end <= text.size() &&
-           text.substr(site.span.begin, site.span.end - site.span.begin) == name;
-}
-
 /// The sites in indexed files, as the index reads a place in them.
 struct IndexedPlaces {
     std::vector<indexer::SitePlace> places;
@@ -278,6 +271,30 @@ hand_out(Service& service, Places& places, const Symbol& symbol, std::vector<Sit
     return along;
 }
 
+/// Takes out what goes along by itself: Ruby's bare `super` in a method that is renamed with this
+/// one (indexer::says_otherwise).
+void leave_supers(Service& service, Places& places, const Symbol& symbol,
+                  const indexer::NameFamily& family, std::vector<Site>& sites,
+                  const std::stop_token& stop) {
+    const auto super = [](const Site& site) { return spelled(site, "super"); };
+    if (symbol.name == "super" || !symbol.snap || symbol.row == kNoRow ||
+        std::ranges::none_of(sites, super)) {
+        return;
+    }
+    std::set<std::pair<std::string, std::uint32_t>> along;
+    for (const auto& site :
+         indexer::family_sites(*symbol.snap, family, name_scan(service, symbol, 0, stop))) {
+        const auto& path = symbol.snap->files()[site.file]->path;
+        const auto text = places.file(*symbol.folder, path);
+        if (text && !indexer::says_otherwise(*symbol.snap, family, site, text->locator->text())) {
+            along.emplace(service.uri_for(*symbol.folder, path), site.begin);
+        }
+    }
+    std::erase_if(sites, [&](const Site& site) {
+        return super(site) && along.contains({site.text.uri, site.span.begin});
+    });
+}
+
 /// A constructor or a destructor that is called what its type is stands for the type.
 void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
                 const std::stop_token& stop) {
@@ -349,11 +366,6 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                "save the file inside a workspace folder and retry after ulsp/settle");
     }
     return {*cursor, std::move(first)};
-}
-
-std::string where(const Site& site) {
-    const auto at = site.text.locator->position(site.span.begin, text::PositionEncoding::utf8);
-    return site.text.uri + ":" + std::to_string(at.line + 1);
 }
 
 /// A `WorkspaceEdit`. Each document's edits are of one text of it: `documentChanges` says
@@ -432,26 +444,14 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto family = family_of(service, t.symbol, context.stop());
     std::vector<Site> sites =
         family_references(service, places, t.symbol, own, family, context.stop());
+    for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
+        site.span = indexer::identifier_in(site.text.locator->text(), site.span, t.cursor.name);
+    }
     auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);
     const auto along = hand_out(service, places, t.symbol, sites, uses, context.stop());
-    std::vector<const Site*> unproven;
-    for (const Site& site : sites) {
-        if (!site.certain || !spelled(site, t.cursor.name)) {
-            unproven.push_back(&site);
-        }
-    }
-    if (!unproven.empty()) {
-        std::string list;
-        for (std::size_t i = 0; i < unproven.size() && i < 10; ++i) {
-            list += (i == 0 ? "" : ", ") + where(*unproven[i]);
-        }
-        refuse("rename of `" + t.cursor.name + "` refused: " + std::to_string(unproven.size()) +
-                   " of " + std::to_string(sites.size()) +
-                   " references are not proven to mean this symbol (" + list +
-                   (unproven.size() > 10 ? ", ..." : "") + "); nothing was changed",
-               "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
-    }
+    leave_supers(service, places, t.symbol, family, sites, context.stop());
+    refuse_unproven(t.cursor.name, sites);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
     const auto texts = new_texts(service, t.symbol, sites, new_name, context.stop());

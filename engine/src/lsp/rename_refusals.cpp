@@ -9,10 +9,58 @@
 #include <vector>
 
 namespace ulsp::lsp::detail {
+namespace {
+
+std::string where(const Site& site) {
+    const auto at = site.text.locator->position(site.span.begin, text::PositionEncoding::utf8);
+    return site.text.uri + ":" + std::to_string(at.line + 1);
+}
+
+std::string listed(const std::vector<const Site*>& sites) {
+    std::string out;
+    for (std::size_t i = 0; i < sites.size() && i < uses_named; ++i) {
+        out += (i == 0 ? "" : ", ") + where(*sites[i]);
+    }
+    return out + (sites.size() > uses_named ? ", ..." : "");
+}
+
+} // namespace
+
+bool spelled(const Site& site, std::string_view name) {
+    const std::string_view text = site.text.locator->text();
+    return site.span.end <= text.size() &&
+           text.substr(site.span.begin, site.span.end - site.span.begin) == name;
+}
 
 void refuse(std::string problem, std::string fix) {
     throw rpc::RpcError(rpc::ErrorCode::request_failed, "lsp rename", std::move(problem),
                         std::move(fix));
+}
+
+void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
+    std::vector<const Site*> unproven;
+    std::vector<const Site*> otherwise;
+    for (const Site& site : sites) {
+        if (!site.certain) {
+            unproven.push_back(&site);
+        } else if (!spelled(site, name)) {
+            otherwise.push_back(&site);
+        }
+    }
+    if (!unproven.empty()) {
+        refuse("rename of `" + name + "` refused: " + std::to_string(unproven.size()) + " of " +
+                   std::to_string(sites.size()) +
+                   " references are not proven to mean this symbol (" + listed(unproven) +
+                   "); nothing was changed",
+               "edit those sites by hand, or use the MCP rename tool with allow_heuristic");
+    }
+    if (!otherwise.empty()) {
+        refuse(
+            "rename of `" + name + "` refused: " + std::to_string(otherwise.size()) +
+                " place(s) name it in another spelling (" + listed(otherwise) +
+                "); nothing was changed",
+            "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
+    }
 }
 
 void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {

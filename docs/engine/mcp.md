@@ -546,6 +546,11 @@ annotation gives (Java's `UtilKt.other()` of `@JvmName("other") fun top()`) has 
 use is `unexplained`, "by its name in another language", and a rename leaves it as it is. `edit_symbol` lists them
 as uses left behind, and `textDocument/rename` refuses.
 
+A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
+`Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has
+them. `class_name: "Customer"` spells the name and is written. Where Rails finds the class by its
+file's name (`app/models/customer.rb`) the answer says that the file has to be renamed too.
+
 #### An edit changes one definition
 
 Before `edit_symbol` or `rename` writes a file, or shows its diff, the file is read as it is and as

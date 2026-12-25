@@ -154,6 +154,38 @@ bool says_it_overrides(const IndexSnapshot& snap, std::uint32_t node) {
     });
 }
 
+/// `Shop::LineItem` and `shop/line_item`, one way for both: `shop/lineitem`.
+std::string spelled_alike(std::string_view path_or_constant) {
+    std::string out;
+    for (std::size_t i = 0; i < path_or_constant.size(); ++i) {
+        if (path_or_constant.substr(i).starts_with("::")) {
+            out += '/';
+            ++i;
+        } else if (path_or_constant[i] != '_') {
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(path_or_constant[i])));
+        }
+    }
+    return out;
+}
+
+/// Whether the last directories of `directory` are as `glob`, whose `*` is any one: `app/*`.
+bool ends_as(std::string_view directory, std::string_view glob) {
+    const auto last = [](std::string_view& path) {
+        const auto cut = path.rfind('/');
+        const auto name = path.substr(cut == std::string_view::npos ? 0 : cut + 1);
+        path = path.substr(0, cut == std::string_view::npos ? 0 : cut);
+        return name;
+    };
+    while (!glob.empty()) {
+        const auto wanted = last(glob);
+        const auto name = last(directory);
+        if (name.empty() || (wanted != "*" && wanted != name)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// `all`, without the places that `told` has: `b.step()` is open for the one method it may be,
 /// and proven for the other.
 void leave_told(std::vector<NameUse>& all,
@@ -289,6 +321,42 @@ std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const Nam
         out.push_back(std::move(site));
     }
     return out;
+}
+
+bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const ReferenceSite& site,
+                    std::string_view text) {
+    const auto name = snap.symbols().name(snap.graph().ref(family.nodes.front()).row);
+    const auto at = identifier_in(text, {site.begin, site.end}, name);
+    const auto written =
+        text.substr(std::min<std::size_t>(at.begin, text.size()), at.end - at.begin);
+    return written != name &&
+           (written != "super" || !std::ranges::binary_search(family.together, site.source));
+}
+
+bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {
+    const auto& t = snap.symbols();
+    const auto* language = snap.languages().find(t.language(row));
+    const auto name = t.name(row);
+    if (language == nullptr || name.empty() ||
+        std::isupper(static_cast<unsigned char>(name.front())) == 0) {
+        return false;
+    }
+    const auto& rules = language->spec().autoload;
+    std::string_view path = snap.files()[snap.row_file(row)]->path;
+    if (rules.suffix.empty() || !path.ends_with(rules.suffix)) {
+        return false;
+    }
+    path.remove_suffix(rules.suffix.size());
+    const auto constant = spelled_alike(t.qualified_name(row));
+    for (auto cut = path.find('/'); cut != std::string_view::npos; cut = path.find('/', cut + 1)) {
+        const auto directory = path.substr(0, cut);
+        if (spelled_alike(path.substr(cut + 1)) == constant &&
+            std::ranges::any_of(rules.roots,
+                                [&](std::string_view root) { return ends_as(directory, root); })) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ulsp::indexer

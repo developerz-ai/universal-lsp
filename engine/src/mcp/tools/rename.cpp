@@ -21,6 +21,7 @@
 #include "mcp/tools/rename_accessors.hpp"
 #include "mcp/tools/rename_family.hpp"
 #include "mcp/tools/rename_hand_outs.hpp"
+#include "mcp/tools/rename_otherwise.hpp"
 #include "mcp/tools/rename_sites.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -36,7 +37,6 @@ namespace {
 
 constexpr std::size_t max_name = 256;
 constexpr std::size_t scan_limit = 5000;
-constexpr std::size_t strings_listed = 5;
 
 struct RenameParams {
     std::string spec;
@@ -99,11 +99,13 @@ public:
         const bool unread = !uses_.complete || uses_.more || pending != 0;
         // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
         // the others.
-        const bool blocked = !accessors_.empty() || unread ||
+        const bool blocked = !accessors_.empty() || !otherwise_.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         std::string notes = detail::renamed_with_it(snap_, family_) +
                             detail::outside_lines(snap_, family_, blocked && !p_.allow_heuristic);
         notes += detail::accessor_lines(snap_, accessors_, p_.new_name);
+        notes += detail::otherwise_lines(snap_, otherwise_, p_.new_name);
+        notes += detail::own_file_line(snap_, row_);
         if (!p_.allow_heuristic) {
             notes += unproven(open);
         } else if (!open.empty()) {
@@ -123,16 +125,7 @@ public:
         if (kept != 0) {
             notes += "kept as they are: " + std::to_string(kept) + "\n";
         }
-        if (!uses_.quoted.empty()) {
-            notes += "strings that spell the name, not renamed (" +
-                     std::to_string(uses_.quoted.size()) + "):\n" +
-                     render::use_lines(snap_, uses_.quoted, strings_listed);
-        }
-        if (!uses_.aliases.empty()) {
-            notes += "imported under another name, which stays (" +
-                     std::to_string(uses_.aliases.size()) + "):\n" +
-                     render::use_lines(snap_, uses_.aliases, strings_listed);
-        }
+        notes += detail::left_lines(snap_, uses_);
         notes += detail::stays_lines(snap_, keys_.stays);
         if (blocked && p_.apply) {
             f.status = "refused";
@@ -192,7 +185,12 @@ private:
             }
             const auto at = indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
             if (std::string_view(*text).substr(at.begin, at.end - at.begin) != old_name_) {
-                continue; // reached under another name (an import's alias)
+                if (indexer::says_otherwise(snap_, family_, s, *text) &&
+                    !p_.keep.covers(snap_.files()[s.file]->path, s.line + 1)) {
+                    otherwise_.push_back(
+                        {s.file, s.begin, s.end, s.line, detail::line_at(*text, s.begin)});
+                }
+                continue;
             }
             found.try_emplace(
                 {s.file, at.begin},
@@ -306,6 +304,9 @@ private:
         if (!accessors_.empty()) {
             return detail::accessor_reason(accessors_.size());
         }
+        if (!otherwise_.empty()) {
+            return detail::otherwise_reason(otherwise_.size());
+        }
         std::string out;
         if (!p_.allow_heuristic) {
             out = detail::open_reason(open, uses_.more);
@@ -395,6 +396,7 @@ private:
     indexer::NameUses uses_;
     std::vector<Site> sites_; // by file, then offset
     std::vector<indexer::NameUse> accessors_;
+    std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     detail::RenamedKeys keys_;
     std::size_t proven_ = 0;
 };

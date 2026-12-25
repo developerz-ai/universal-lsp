@@ -9,6 +9,8 @@
 
 #include <cstddef>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::lsp::detail {
 
@@ -16,6 +18,13 @@ namespace ulsp::lsp::detail {
 inline constexpr std::size_t uses_named = 10;
 
 [[noreturn]] void refuse(std::string problem, std::string fix);
+
+/// Whether a site is the name alone, as an edit needs it.
+bool spelled(const Site& site, std::string_view name);
+
+/// While one of `sites` is not proven to be of `name`, or says it in another spelling
+/// (indexer::says_otherwise), which no edit writes.
+void refuse_unproven(const std::string& name, const std::vector<Site>& sites);
 
 /// While the index cannot place a use of the name, or one of two definitions may be of one symbol.
 void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses);

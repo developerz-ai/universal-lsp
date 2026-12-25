@@ -434,9 +434,10 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
-- **Rails: an association** says its model in another spelling (`belongs_to :customer`), and the model
-  has a file and a table named after it. `impact` lists the association (`type_of`); the MCP `rename`
-  of `Customer` leaves all three, and `textDocument/rename` refuses, naming the association's line.
+- **Rails: the table of a model**, and what else is named after it by convention: the directory of a
+  module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
+  sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)
+  stops both.
 
 ## Types of a value
 

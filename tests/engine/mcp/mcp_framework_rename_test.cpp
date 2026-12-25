@@ -33,8 +33,9 @@ const std::vector<FrameworkRename>& framework_renames() {
         {"GoogleTestFixture",
          "Till::old",
          {{"till.hpp", kTill},
-          {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  old(5);\n"
-                            "  auto twice = [&] { return this->old(6); };\n}\n"}},
+          {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  old(5);\n}\n"
+                            "TEST_F(Till, Twice) {\n  auto f = [&] { return this->old(6); };\n"
+                            "}\n"}},
          true},
         {"UnknownMacro",
          "Till::old",
@@ -88,6 +89,23 @@ TEST_P(EngineMcpFrameworkRename, ChangesAllOrNothing) {
 INSTANTIATE_TEST_SUITE_P(Frameworks, EngineMcpFrameworkRename,
                          testing::ValuesIn(framework_renames()),
                          [](const auto& test) { return test.param.test; });
+
+class EngineMcpFixtureRename : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "conftest.py", kStore);
+        spit(repo() / "test_a.py", "def test_a(old):\n    keep(old=old, by=old.old)\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpFixtureRename, AKeywordAndAMemberOfTheNameStay) {
+    const auto r =
+        call("rename", R"({"handle":"conftest.py:old","new_name":"fresh","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: applied\n")) << r.text;
+    EXPECT_EQ(slurp(repo() / "test_a.py"),
+              "def test_a(fresh):\n    keep(old=fresh, by=fresh.old)\n");
+}
 
 class EngineMcpTestTitles : public ulsp::test::McpFixture {
 protected:

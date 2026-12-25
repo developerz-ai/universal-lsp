@@ -71,18 +71,19 @@ Tree-sitter queries by kind (Zed/Helix capture names). Each value is a `.scm` pa
 
 How definitions read: name qualification, head keywords, visibility by spelling.
 
-| Key                                | Type                                                                                                                | Required | Stability | Meaning                                                                                                   |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------- | --------- | --------------------------------------------------------------------------------------------------------- |
-| `extraction.qualifier`             | string                                                                                                              | no       | stable    | Joins nested definition names into a qualified name; default `.`.                                         |
-| `extraction.module_qualifier`      | string                                                                                                              | no       | stable    | Joins what a `module` holds to its name, where that is another separator (PHP `\`); default: `qualifier`. |
-| `extraction.setter_suffix`         | string                                                                                                              | no       | stable    | `x.level = v` calls the method `level` plus this (Ruby `=`); default: an assignment calls nothing.        |
-| `extraction.keywords`              | list of table                                                                                                       | no       | stable    | Tokens before a definition's name that set its visibility or modifiers.                                   |
-| `extraction.keywords[]`            | table                                                                                                               | no       | stable    | One token; give `visibility`, `modifiers` or both.                                                        |
-| `extraction.keywords[].token`      | string                                                                                                              | yes      | stable    | The token as written, e.g. `pub`.                                                                         |
-| `extraction.keywords[].visibility` | string: one of `public`, `protected`, `private`, `internal`, `package`                                              | no       | stable    | The visibility it sets.                                                                                   |
-| `extraction.keywords[].modifiers`  | list of string: one of `static`, `async`, `abstract`, `const`, `export`, `override`, `virtual`, `final`, `readonly` | no       | stable    | The modifiers it sets.                                                                                    |
-| `extraction.wrappers`              | list of string                                                                                                      | no       | stable    | Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.          |
-| `extraction.name_visibility`       | string: one of `capitalized_is_public`, `underscore_is_private`                                                     | no       | stable    | Visibility implied by the name's spelling.                                                                |
+| Key                                | Type                                                                                                                | Required | Stability | Meaning                                                                                                           |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------- | --------- | ----------------------------------------------------------------------------------------------------------------- |
+| `extraction.qualifier`             | string                                                                                                              | no       | stable    | Joins nested definition names into a qualified name; default `.`.                                                 |
+| `extraction.module_qualifier`      | string                                                                                                              | no       | stable    | Joins what a `module` holds to its name, where that is another separator (PHP `\`); default: `qualifier`.         |
+| `extraction.setter_suffix`         | string                                                                                                              | no       | stable    | `x.level = v` calls the method `level` plus this (Ruby `=`); default: an assignment calls nothing.                |
+| `extraction.keywords`              | list of table                                                                                                       | no       | stable    | Tokens before a definition's name that set its visibility or modifiers.                                           |
+| `extraction.keywords[]`            | table                                                                                                               | no       | stable    | One token; give `visibility`, `modifiers` or both.                                                                |
+| `extraction.keywords[].token`      | string                                                                                                              | yes      | stable    | The token as written, e.g. `pub`.                                                                                 |
+| `extraction.keywords[].visibility` | string: one of `public`, `protected`, `private`, `internal`, `package`                                              | no       | stable    | The visibility it sets.                                                                                           |
+| `extraction.keywords[].modifiers`  | list of string: one of `static`, `async`, `abstract`, `const`, `export`, `override`, `virtual`, `final`, `readonly` | no       | stable    | The modifiers it sets.                                                                                            |
+| `extraction.wrappers`              | list of string                                                                                                      | no       | stable    | Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.                  |
+| `extraction.provider_files`        | list of string                                                                                                      | no       | stable    | Base names of the files whose `@provider`s every file of their directory and below is handed, e.g. `conftest.py`. |
+| `extraction.name_visibility`       | string: one of `capitalized_is_public`, `underscore_is_private`                                                     | no       | stable    | Visibility implied by the name's spelling.                                                                        |
 
 ## `imports`
 
@@ -118,10 +119,11 @@ Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.
 
 Where execution starts: roots for dead-code and reachability answers.
 
-| Key                     | Type           | Required | Stability | Meaning                                            |
-| ----------------------- | -------------- | -------- | --------- | -------------------------------------------------- |
-| `entrypoints.files`     | list of string | no       | stable    | Globs over workspace-relative paths, e.g. `bin/*`. |
-| `entrypoints.functions` | list of string | no       | stable    | Function names that are entry points, e.g. `main`. |
+| Key                              | Type           | Required | Stability | Meaning                                                                                                                                                                                        |
+| -------------------------------- | -------------- | -------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `entrypoints.files`              | list of string | no       | stable    | Globs over workspace-relative paths, e.g. `bin/*`.                                                                                                                                             |
+| `entrypoints.functions`          | list of string | no       | stable    | Function names that are entry points, e.g. `main`.                                                                                                                                             |
+| `entrypoints.private_decorators` | list of string | no       | stable    | The language's own decorators and annotations that hand a definition to nobody (`property`, `Override`). One under any other may be run by whoever has it: it is not reported as unreferenced. |
 
 ## `completion`
 

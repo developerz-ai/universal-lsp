@@ -29,6 +29,19 @@ const void* function_around(TSNode name) {
     return nullptr;
 }
 
+/// The first text of `("reads a frame", "[net]")`; what is no list of them is itself.
+std::string_view first_string(std::string_view list) {
+    const auto open = list.starts_with('(') ? list.find('"') : std::string_view::npos;
+    if (open == std::string_view::npos) {
+        return list;
+    }
+    auto end = open + 1;
+    while (end < list.size() && list[end] != '"') {
+        end += list[end] == '\\' ? 2U : 1U;
+    }
+    return list.substr(open, end + 1 - open);
+}
+
 } // namespace
 
 std::string Collector::title(TSNode first, TSNode last, std::string_view source) {
@@ -37,7 +50,7 @@ std::string Collector::title(TSNode first, TSNode last, std::string_view source)
         out = unquote(parse::node_text(first, source));
         out += '.';
     }
-    out += unquote(parse::node_text(last, source));
+    out += unquote(first_string(parse::node_text(last, source)));
     return core::one_line(std::move(out));
 }
 
@@ -68,7 +81,7 @@ void Collector::title_tests() {
             continue;
         }
         RawDef def{};
-        def.kind = DefKind::function;
+        def.kind = DefKind::function; // or a method, in a class of tests: add_defs()
         def.node = t.node;
         def.name = t.name;
         def.rules = t.rules;

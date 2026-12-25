@@ -14,6 +14,7 @@ def module Shop @4:1-18:4 name@4:8-4:12 sig="module Shop"
     def method Shop::User::display_name @13:5-16:8 name@13:9-13:21 type=::Shop::User full_name() upcase() sig="def display_name"
 def route GET /users/:id @21:7-21:37 name@21:7-21:19 sig="get \"/users/:id\", to: \"users#show\""
 def route POST /users @22:8-22:35 name@22:8-22:15 sig="post \"users\", to: \"users#create\""
+def function finds by email @29:3-31:6 name@29:6-29:22 sig="it \"finds by email\" do"
 ref call require @1:1-1:8
 ref call require_relative @2:1-2:17
 ref inherit ApplicationRecord @5:16-5:33 in=Shop::User
@@ -39,19 +40,21 @@ ref call fetch @26:14-26:19 recv=ENV
 ref call describe @28:1-28:9
 ref constant Shop @28:10-28:14
 ref constant User @28:16-28:20 recv=Shop
-ref call it @29:3-29:5
-ref constant Shop @30:5-30:9
-ref constant User @30:11-30:15 recv=Shop
-ref call find_by_email @30:16-30:29 recv=Shop::User
+ref call it @29:3-29:5 in=finds by email
+ref constant Shop @30:5-30:9 in=finds by email
+ref constant User @30:11-30:15 in=finds by email recv=Shop
+ref call find_by_email @30:16-30:29 in=finds by email recv=Shop::User
 import "json" @1:1-1:15
 import "lib/user" @2:1-2:28
 test suite "Shop::User" @28:1-32:4
-test test "finds by email" @29:3-31:6
+test titled "finds by email" @29:3-31:6 def=finds by email
 literal sql_table "shop_users" @6:23-6:35
 literal env_var "API_KEY" @25:15-25:24
 literal env_var "AWS_REGION" @26:20-26:32
 
 ## edges
-routes.rb -calls[resolved]-> routes.rb:Shop::User::find_by_email
 routes.rb -references[resolved]-> routes.rb:Shop
 routes.rb -references[resolved]-> routes.rb:Shop::User
+routes.rb:finds by email -calls[resolved]-> routes.rb:Shop::User::find_by_email
+routes.rb:finds by email -references[resolved]-> routes.rb:Shop
+routes.rb:finds by email -references[resolved]-> routes.rb:Shop::User

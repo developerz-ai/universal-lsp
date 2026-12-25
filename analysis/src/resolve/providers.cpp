@@ -9,7 +9,9 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -41,27 +43,25 @@ std::vector<FileId> Providers::shared_files() const {
     }
 }
 
-std::vector<SymRef> Providers::of(FileId file, std::string_view name,
-                                  std::span<const SymRef> providers, std::uint32_t asking) {
-    std::vector<SymRef> out;
-    const SymRef self{at_.file_, asking};
+std::vector<std::string_view> Providers::own_names(std::span<const SymRef> providers) const {
+    std::vector<std::string_view> out;
     for (const auto p : providers) {
-        at_.ws_.candidates_examined.step();
-        if (p.file == file && p != self &&
-            at_.rec(file).surface().defs.parent[p.def] == extract::kNone) {
-            out.push_back(p);
-        }
+        const auto& there = at_.rec(p.file).surface();
+        out.push_back(there.str(there.defs.name[p.def]));
     }
-    if (!out.empty()) {
-        return out;
-    }
-    // `from shop.fixtures import store` makes it the module's.
-    for (const auto handed : at_.in_exports(std::span(&file, 1), name, RefContext::call).targets) {
-        if (handed != self && std::ranges::find(providers, handed) != providers.end()) {
-            out.push_back(handed);
-        }
-    }
+    std::ranges::sort(out);
+    const auto again = std::ranges::unique(out);
+    out.erase(again.begin(), again.end());
     return out;
+}
+
+std::vector<SymRef> Providers::imported(FileId file, std::span<const SymRef> providers,
+                                        std::string_view name) {
+    auto found = at_.in_exports(std::span(&file, 1), name, RefContext::call).targets;
+    std::erase_if(found, [&](SymRef each) {
+        return each.file == file || std::ranges::find(providers, each) == providers.end();
+    });
+    return found;
 }
 
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
@@ -69,43 +69,56 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
     if (all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
-    const auto& defs = at_.facts_.defs;
-    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
-        if (!extract::names_type(defs.kind[p])) {
-            continue;
-        }
-        std::vector<SymRef> found;
-        for (const auto m : at_.member_of({at_.file_, p}, name, RefContext::call, 0)) {
-            if (m != SymRef{at_.file_, enclosing} && std::ranges::find(all, m) != all.end()) {
-                found.push_back(m);
+    const auto names = own_names(all); // `@fixture(name="store") def make_store()`
+    const SymRef self{at_.file_, enclosing};
+    std::vector<SymRef> found;
+    const auto add = [&](const std::vector<SymRef>& some) {
+        for (const auto each : some) {
+            if (each != self && std::ranges::find(all, each) != all.end()) {
+                found.push_back(each);
             }
         }
-        if (!found.empty()) {
-            return Outcome::of(std::move(found), Provenance::resolved);
+    };
+    const auto& defs = at_.facts_.defs;
+    for (auto p = enclosing; p != extract::kNone && found.empty(); p = defs.parent[p]) {
+        for (std::size_t n = 0; extract::names_type(defs.kind[p]) && n < names.size(); ++n) {
+            add(at_.member_of({at_.file_, p}, names[n], RefContext::call, 0));
         }
     }
     auto files = shared_files();
     files.insert(files.begin(), at_.file_);
     for (const auto file : files) {
-        if (auto found = of(file, name, all, enclosing); !found.empty()) {
-            return Outcome::of(std::move(found), Provenance::resolved);
+        for (const auto p : all) {
+            at_.ws_.candidates_examined.step();
+            if (found.empty() && p.file == file && p != self && of_module(p)) {
+                found.push_back(p);
+            }
         }
+        for (std::size_t n = 0; found.empty() && n < names.size(); ++n) {
+            add(imported(file, all, names[n])); // `from shop.fixtures import store`
+        }
+    }
+    if (!found.empty()) {
+        return Outcome::of(std::move(found), Provenance::resolved);
     }
     // One no import here shows: a plugin's, which a setting or a package's metadata loads. What
     // stands beside tests, or in another directory's file for its own, is handed to nobody here.
-    std::vector<SymRef> maybe;
     const auto& shared = rules_of(at_.ws_, at_.self_.language).provider_files;
     for (const auto p : all) {
         const auto& tests = at_.rec(p.file).surface().tests.kind;
-        if (p.file != at_.file_ && std::ranges::none_of(tests, extract::runs) &&
+        if (p.file != at_.file_ && of_module(p) && std::ranges::none_of(tests, extract::runs) &&
             std::ranges::find(shared, paths::basename(at_.ws_.files.path(p.file))) ==
                 shared.end()) {
-            maybe.push_back(p);
+            found.push_back(p);
         }
     }
-    auto o = Outcome::of(std::move(maybe), Provenance::heuristic);
+    auto o = Outcome::of(std::move(found), Provenance::heuristic);
     o.demote();
     return o.kind == Outcome::Kind::none ? Outcome::park() : o;
+}
+
+bool Providers::of_module(SymRef provider) const {
+    return at_.rec(provider.file).surface().defs.parent[provider.def] == extract::kNone;
 }
 
 std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
@@ -114,19 +127,34 @@ std::vector<std::pair<std::uint32_t, SymRef>> Providers::to_all() {
         return out; // no framework of the language hands anything
     }
     const auto all = at_.ws_.names.providers(at_.self_.family, at_.consult(kEverywhere));
-    const auto files = shared_files();
+    auto files = shared_files();
+    files.push_back(at_.file_);
+    std::vector<SymRef> away; // what one of the files may import
     for (const auto p : all) {
         at_.ws_.candidates_examined.step();
-        const auto& defs = at_.rec(p.file).surface().defs;
+        const bool here = std::ranges::find(files, p.file) != files.end();
         if (p.file == at_.file_) {
-            out.emplace_back(defs.parent[p.def], p);
-            continue;
-        }
-        const auto name = at_.rec(p.file).surface().str(defs.name[p.def]);
-        if (defs.parent[p.def] == extract::kNone && std::ranges::any_of(files, [&](FileId file) {
-                return !of(file, name, std::span(&p, 1), extract::kNone).empty();
-            })) {
+            out.emplace_back(at_.facts_.defs.parent[p.def], p);
+        } else if (of_module(p) && here) {
             out.emplace_back(extract::kNone, p);
+        } else if (of_module(p)) {
+            away.push_back(p);
+        }
+    }
+    const auto names = own_names(away);
+    for (const auto file : files) {
+        const auto& facts = at_.rec(file).surface();
+        const bool star = !at_.rec(file).wildcard_imports.empty();
+        std::set<std::string_view> bound;
+        for (const auto name : facts.imports.bound_names) {
+            bound.insert(facts.str(name));
+        }
+        for (const auto name : names) {
+            if (star || bound.contains(name)) {
+                for (const auto p : imported(file, away, name)) {
+                    out.emplace_back(extract::kNone, p);
+                }
+            }
         }
     }
     return out;

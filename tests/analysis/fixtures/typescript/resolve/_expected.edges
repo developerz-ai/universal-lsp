@@ -22,9 +22,9 @@ src/app.ts:App.run -calls[resolved]-> src/lib/store.ts:Store.put
 src/app.ts:App.run -instantiates[resolved]-> src/lib/store.ts:Store
 src/app.ts:App.run -reads[resolved]-> src/app.ts:App.store
 src/app.ts:App.store -references[resolved]-> src/lib/store.ts:Store
-src/helper.test.ts -calls[resolved]-> src/helper.ts:helper
 src/helper.test.ts -imports[resolved]-> src/helper.ts
 src/helper.test.ts -tests[synthesized]-> src/helper.ts
+src/helper.test.ts:works -calls[resolved]-> src/helper.ts:helper
 src/lib/counter.ts -imports[resolved]-> src/lib/store.ts
 src/lib/counter.ts:Counter.#bump -writes[resolved]-> src/lib/counter.ts:Counter.#count
 src/lib/counter.ts:Counter.add -calls[resolved]-> src/lib/counter.ts:Counter.#bump

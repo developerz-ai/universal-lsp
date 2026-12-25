@@ -24,6 +24,7 @@ def interface Shop.Describable @34:1-36:4 name@34:13-34:29 sig="defprotocol Shop
   def function Shop.Describable.describe @35:3-35:22 name@35:7-35:15 sig="def describe(value)"
 def function Shop.Describable.Shop.Accounts.describe @39:3-39:58 name@39:7-39:15 sig="def describe(account), do: Shop.Accounts.greet(account)"
 def module Shop.AccountsTest @42:1-50:4 name@42:11-42:28 sig="defmodule Shop.AccountsTest do"
+  def function Shop.AccountsTest.upcases the name @46:5-48:8 name@46:11-46:27 sig="test \"upcases the name\" do"
 ref import Shop.Repo @4:9-4:18 in=Shop.Accounts
 ref call get_env @12:12-12:19 in=Shop.Accounts.region recv=System
 ref read default_region @12:39-12:53 in=Shop.Accounts.region
@@ -33,17 +34,17 @@ ref call display_name @21:8-21:20 in=Shop.Accounts.greet
 ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String
 ref inherit Shop.Describable @38:9-38:25
 ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts
-ref call assert @47:7-47:13 in=Shop.AccountsTest
-ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Shop.Accounts
+ref call assert @47:7-47:13 in=Shop.AccountsTest.upcases the name
+ref call greet @47:28-47:33 in=Shop.AccountsTest.upcases the name recv=Shop.Accounts
 import "Shop.Repo" @4:3-4:18 names=Repo in @75-545
 import "Ecto.Query" @5:3-5:37 in @93-545
 import "ExUnit.Case" @43:3-43:18 in @750-897
 test suite "greet/1" @45:3-49:6
-test test "upcases the name" @46:5-48:8
+test titled "upcases the name" @46:5-48:8 def=Shop.AccountsTest.upcases the name
 literal env_var "SHOP_REGION" @12:20-12:33
 
 ## edges
 accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
-accounts.ex:Shop.AccountsTest -calls[resolved]-> accounts.ex:Shop.Accounts.greet
+accounts.ex:Shop.AccountsTest.upcases the name -calls[resolved]-> accounts.ex:Shop.Accounts.greet
 accounts.ex:Shop.Describable.Shop.Accounts.describe -calls[resolved]-> accounts.ex:Shop.Accounts.greet

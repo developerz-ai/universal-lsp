@@ -313,10 +313,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         if (!d.member && !alias) {
             stack.push_back(i); // what is written in a member's declaration stays around's
         }
-        const auto kind = d.kind == DefKind::function && f.language == "cpp" && parent != kNone &&
-                                  names_type(defs.kind[parent]) && cpp_member_function(d.node)
-                              ? DefKind::method
-                              : d.kind;
+        const bool of_a_type = d.kind == DefKind::function && parent != kNone &&
+                               names_type(defs.kind[parent]) &&
+                               (d.titled || (f.language == "cpp" && cpp_member_function(d.node)));
+        const auto kind = of_a_type ? DefKind::method : d.kind;
 
         name_text += d.setter ? d.rules->setter_suffix : std::string{};
         name_text = core::one_line(std::move(name_text)); // a quoted name can hold anything

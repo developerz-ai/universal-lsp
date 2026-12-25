@@ -46,6 +46,8 @@ def module Shop\Catalog @3:1-92:1 name@3:11-3:23 sig="namespace Shop\\Catalog;"
   def route GET /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
   def route PUT|PATCH /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
   def route DELETE /photos/{photo} @83:16-83:50 name@83:17-83:25 sig="Route::resource('photos', PhotoController::class);"
+  def function Shop\Catalog\lists items @86:5-88:7 name@86:9-86:20 sig="it('lists items', function () {"
+  def function Shop\Catalog\has a limit @90:5-90:46 name@90:11-90:22 sig="test(\"has a limit\", fn () => Item::LIMIT)"
 ref import Test @5:34-5:38 in=Shop\Catalog recv=PHPUnit\Framework\Attributes
 ref import ORM @6:29-6:32 in=Shop\Catalog
 ref inherit Model @16:20-16:25 in=Shop\Catalog\Item
@@ -95,13 +97,13 @@ ref type PhotoController @83:27-83:42 in=GET /photos/{photo}
 ref type PhotoController @83:27-83:42 in=PUT|PATCH /photos/{photo}
 ref type PhotoController @83:27-83:42 in=DELETE /photos/{photo}
 ref call describe @85:1-85:9 in=Shop\Catalog
-ref call it @86:5-86:7 in=Shop\Catalog
-ref call expect @87:9-87:15 in=Shop\Catalog
-ref call getenv @87:16-87:22 in=Shop\Catalog
-ref call toBe @87:43-87:47 in=Shop\Catalog recv=? rcall=expect
-ref call test @90:5-90:9 in=Shop\Catalog
-ref type Item @90:34-90:38 in=Shop\Catalog
-ref read LIMIT @90:40-90:45 in=Shop\Catalog recv=Item
+ref call it @86:5-86:7 in=Shop\Catalog\lists items
+ref call expect @87:9-87:15 in=Shop\Catalog\lists items
+ref call getenv @87:16-87:22 in=Shop\Catalog\lists items
+ref call toBe @87:43-87:47 in=Shop\Catalog\lists items recv=? rcall=expect
+ref call test @90:5-90:9 in=Shop\Catalog\has a limit
+ref type Item @90:34-90:38 in=Shop\Catalog\has a limit
+ref read LIMIT @90:40-90:45 in=Shop\Catalog\has a limit recv=Item
 bind $item: Item in=Shop\Catalog\Order::total
 bind $item: Item in=Shop\Catalog\CatalogTest::it_finds_an_item
 bind $item: Item in=Shop\Catalog\CatalogTest::it_finds_an_item
@@ -112,8 +114,8 @@ import "lib/money.php" @8:1-8:29
 test test "it_finds_an_item" @63:5-68:6 def=Shop\Catalog\CatalogTest::it_finds_an_item
 test test "testIsCountedOnce" @70:5-73:6 def=Shop\Catalog\CatalogTest::testIsCountedOnce
 test suite "catalog" @85:1-91:3
-test test "lists items" @86:5-88:7
-test test "has a limit" @90:5-90:46
+test titled "lists items" @86:5-88:7 def=Shop\Catalog\lists items
+test titled "has a limit" @90:5-90:46 def=Shop\Catalog\has a limit
 literal sql_table "items" @20:24-20:31
 literal sql_table "orders" @39:19-39:27
 literal sql_table "items" @57:26-57:33
@@ -125,8 +127,6 @@ catalog.php:GET /items -calls[resolved]-> catalog.php:Shop\Catalog\ItemControlle
 catalog.php:GET /items -references[resolved]-> catalog.php:Shop\Catalog\ItemController
 catalog.php:GET /items/{id} -references[resolved]-> catalog.php:Shop\Catalog\ItemController
 catalog.php:POST /admin/items -references[resolved]-> catalog.php:Shop\Catalog\ItemController
-catalog.php:Shop\Catalog -reads[resolved]-> catalog.php:Shop\Catalog\Item::LIMIT
-catalog.php:Shop\Catalog -references[resolved]-> catalog.php:Shop\Catalog\Item
 catalog.php:Shop\Catalog\CatalogTest::it_finds_an_item -calls[resolved]-> catalog.php:Shop\Catalog\Item::limit
 catalog.php:Shop\Catalog\CatalogTest::it_finds_an_item -instantiates[resolved]-> catalog.php:Shop\Catalog\Item
 catalog.php:Shop\Catalog\Item::limit -reads[resolved]-> catalog.php:Shop\Catalog\Item::LIMIT
@@ -136,3 +136,5 @@ catalog.php:Shop\Catalog\Item::status -references[resolved]-> catalog.php:Shop\C
 catalog.php:Shop\Catalog\Order::items -references[resolved]-> catalog.php:Shop\Catalog\Item
 catalog.php:Shop\Catalog\Order::total -calls[resolved]-> catalog.php:Shop\Catalog\Item::limit
 catalog.php:Shop\Catalog\Order::total -references[resolved]-> catalog.php:Shop\Catalog\Item
+catalog.php:Shop\Catalog\has a limit -reads[resolved]-> catalog.php:Shop\Catalog\Item::LIMIT
+catalog.php:Shop\Catalog\has a limit -references[resolved]-> catalog.php:Shop\Catalog\Item

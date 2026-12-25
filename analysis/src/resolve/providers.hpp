@@ -26,10 +26,13 @@ public:
 private:
     /// The files here whose providers this one is handed, the nearest first.
     std::vector<FileId> shared_files() const;
-    /// Those of `providers`, called `name`, that the module `file` has or imports, but for the
-    /// definition `asking` of this file.
-    std::vector<SymRef> of(FileId file, std::string_view name, std::span<const SymRef> providers,
-                           std::uint32_t asking);
+    /// What the functions are called themselves, whatever they are handed as, each once.
+    std::vector<std::string_view> own_names(std::span<const SymRef> providers) const;
+    /// Those of `providers` that the module `file` imports as `name`.
+    std::vector<SymRef> imported(FileId file, std::span<const SymRef> providers,
+                                 std::string_view name);
+    /// One of a class is for the tests of that class.
+    bool of_module(SymRef provider) const;
 
     Lookup& at_;
 };

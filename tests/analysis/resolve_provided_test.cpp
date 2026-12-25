@@ -22,7 +22,7 @@ Found users(const CodeGraph& g, const std::string& to) {
         if (e.ends_with("-> " + to) && e.find(" -contains[") == std::string::npos &&
             e.find(" -imports[") == std::string::npos && e.find(" -tests[") == std::string::npos) {
             out.insert(e.substr(0, e.find(" -")) +
-                       (e.find("_candidate[") == std::string::npos ? "" : "?"));
+                       (e.find("[resolved]") == std::string::npos ? "?" : ""));
         }
     }
     return out;
@@ -123,6 +123,22 @@ TEST(PytestFixtures, AGivenNameAStringAndADefault) {
               (Found{"test_a.py:test_one", "test_a.py:TestTwo", "test_a.py:test_three"}));
 }
 
+TEST(PytestFixtures, AGivenNameIsImportedAndInheritedByTheFunctionsOwn) {
+    const std::string given = "import pytest\n\n\n@pytest.fixture(name=\"store\")\n"
+                              "def make_store(): ...\n";
+    EXPECT_EQ(users({{"shop/fixtures.py", given},
+                     {"tests/conftest.py", "from shop.fixtures import make_store\n"},
+                     {"tests/test_a.py", kTest}},
+                    "shop/fixtures.py:make_store"),
+              Found{"tests/test_a.py:test_total"});
+    EXPECT_EQ(users({{"test_a.py", "import pytest\n\n\nclass Base:\n"
+                                   "    @pytest.fixture(name=\"store\")\n"
+                                   "    def make_store(self): ...\n\n\nclass TestTotal(Base):\n"
+                                   "    def test_total(self, store): ...\n"}},
+                    "test_a.py:Base.make_store"),
+              Found{"test_a.py:TestTotal.test_total"});
+}
+
 TEST(PytestFixtures, WhatParametrizeHandsIsNoFixture) {
     EXPECT_EQ(users({{"conftest.py", kFixture},
                      {"test_a.py", "import pytest\n\n\n"
@@ -146,6 +162,14 @@ TEST(PytestFixtures, OneForEveryTestIsRunByEachFileOfThem) {
                      {"test_c.py", "def test_three(): ...\n"}},
                     "tests/conftest.py:clean"),
               (Found{"tests/test_a.py", "tests/deep/test_b.py"}));
+    // Through an import too, of the file that hands it on or of the tests' own.
+    EXPECT_EQ(users({{"shop/fixtures.py", all},
+                     {"tests/conftest.py", "from shop.fixtures import clean\n"},
+                     {"tests/test_a.py", "def test_one(): ...\n"},
+                     {"apart/test_b.py", "from shop.fixtures import *\n\n\ndef test_two(): ...\n"},
+                     {"apart/test_c.py", "def test_three(): ...\n"}},
+                    "shop/fixtures.py:clean"),
+              (Found{"tests/test_a.py", "apart/test_b.py"}));
 }
 
 TEST(PytestFixtures, AParameterHasTheTypeOfWhatItsFixtureGives) {

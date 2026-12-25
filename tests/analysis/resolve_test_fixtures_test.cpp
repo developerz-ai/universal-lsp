@@ -16,8 +16,8 @@ using graph::CodeGraph;
 using Files = std::map<std::string, std::string>;
 using Found = std::set<std::string>;
 
-/// What `from` (a qualified name) uses, as "path:name" for a certain edge and "path:name?"
-/// for a candidate.
+/// What `from` (a qualified name) uses, as "path:name" for a proven edge and "path:name?"
+/// for a guess.
 Found targets(const Files& files, const std::string& from) {
     CodeGraph g{parse::LanguageRegistry::builtin()};
     test::load(g, files);
@@ -29,7 +29,7 @@ Found targets(const Files& files, const std::string& from) {
             e.find(" -tests[") != std::string::npos) {
             continue;
         }
-        out.insert(e.substr(to + 3) + (e.find("_candidate[") == std::string::npos ? "" : "?"));
+        out.insert(e.substr(to + 3) + (e.find("[resolved]") == std::string::npos ? "?" : ""));
     }
     return out;
 }
@@ -95,6 +95,19 @@ TEST(CppFixtures, ALambdaAndAClassInTheTestAreInIt) {
     EXPECT_EQ(targets(with_till("TEST_F(Till, Opens) { auto f = [&] { open_till(1); }; f(); }\n"),
                       "Till.Opens"),
               (Found{"till.hpp:Till", "till.hpp:Till::open_till"}));
+}
+
+TEST(CppFixtures, OtherFrameworksNameTheirsInAnotherPlace) {
+    const Found uses{"till.hpp:Till", "till.hpp:Till::open_till"};
+    EXPECT_EQ(targets(with_till("TEST_CASE_METHOD(Till, \"opens\", \"[till]\") {\n"
+                                "  SECTION(\"once\") { open_till(1); }\n}\n"),
+                      "opens"),
+              uses);
+    EXPECT_EQ(targets(with_till("TEST_CASE_FIXTURE(Till, \"opens\") { open_till(1); }\n"), "opens"),
+              uses);
+    EXPECT_EQ(
+        targets(with_till("BOOST_FIXTURE_TEST_CASE(opens, Till) { open_till(1); }\n"), "opens"),
+        uses);
 }
 
 TEST(CppFixtures, ASuiteOfTESTIsNoFixture) {

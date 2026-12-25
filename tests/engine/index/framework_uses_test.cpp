@@ -68,9 +68,10 @@ TEST_F(FrameworkUses, AParameterIsAUseOfTheFixtureItTakes) {
            "def test_total(store):\n    store.save(1)\n    keep(store=store)\n\n\n"
            "def helper(store):\n    return store\n"},
           {"apart/test_b.py", "def test_total(store):\n    return store\n"}});
-    EXPECT_EQ(listed("tests/conftest.py:store"), Places{"tests/test_a.py:1"});
-    EXPECT_EQ(along("tests/conftest.py:store"), (Places{"tests/test_a.py:2", "tests/test_a.py:3"}))
-        << "the parameter's own uses change with it";
+    // The parameter's own uses are renamed with it: where it is passed on, and where it is asked.
+    EXPECT_EQ(listed("tests/conftest.py:store"),
+              (Places{"tests/test_a.py:1", "tests/test_a.py:3"}));
+    EXPECT_EQ(along("tests/conftest.py:store"), Places{"tests/test_a.py:2"});
     // Nothing here says which one it is.
     EXPECT_TRUE(unexplained("tests/conftest.py:store").contains("apart/test_b.py:1"));
     EXPECT_FALSE(unexplained("tests/conftest.py:store").contains("tests/test_a.py:6"));

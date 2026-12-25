@@ -256,6 +256,26 @@ const test::Project kOpenImports{
     {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
     {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
 
+/// Names that a test framework joins, over files that import what it hands and take it from the
+/// nearest of several; and a C++ definition that writes a type another way than its header.
+const test::Project kFrameworks{
+    {"base.hpp", "struct Base {\n  int count();\n  int left_ = 0;\n};\n"},
+    {"conftest.py", "import pytest\nfrom shop import Store\n\n@pytest.fixture\ndef store():\n"
+                    "    return Store()\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"},
+    {"given.py", "import pytest\nfrom shop import Till\n\n@pytest.fixture(name=\"store\")\n"
+                 "def make_store():\n    yield Till()\n\n@pytest.fixture\n"
+                 "def ready(store): ...\n"},
+    {"put.cpp",
+     "#include \"put.hpp\"\nint put(Row r) { return 1; }\nint go() { return put(2); }\n"},
+    {"put.hpp", "int put(shop::Row r);\nint put(int n);\n"},
+    {"shop.py", "class Store:\n    def save(self): ...\n\nclass Till:\n    def save(self): ...\n"},
+    {"till.hpp", "#include \"base.hpp\"\nstruct Till : Base {\n  int open_till(int n);\n};\n"},
+    {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  open_till(count());\n}\n"
+                      "TEST(Till, Reads) {\n  open_till(left_);\n}\n"},
+    {"unit/conftest.py", "from given import make_store\nfrom conftest import clean\n"},
+    {"unit/test_a.py", "def test_total(store):\n    store.save()\n\nclass TestAll:\n"
+                       "    def test_ready(self, ready, store):\n        store.save()\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -280,6 +300,7 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
 
 const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
                                                             {"crates", &kRustCrates},
+                                                            {"frameworks", &kFrameworks},
                                                             {"headers", &kHeaders},
                                                             {"macros", &kMacros},
                                                             {"open_imports", &kOpenImports},
@@ -322,6 +343,12 @@ INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
                          testing::Combine(testing::Values("open_imports"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+INSTANTIATE_TEST_SUITE_P(Frameworks, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("frameworks"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);

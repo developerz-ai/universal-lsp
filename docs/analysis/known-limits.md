@@ -133,8 +133,8 @@ a rename of one does not refuse for it:
   (`getfixturevalue(kind + "_store")`) is seen by nobody.
 - **C++: the body of a macro the plugin does not know may be in any class.** `MY_TEST(Till, opens)
   { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
-  refuses. `TEST_F`, `TEST_P` and `TYPED_TEST` are known, and the fixture is the class their first
-  argument names; what a fixture of a template's parameter has is not found.
+  refuses. Those of GoogleTest, Catch2, doctest and `BOOST_FIXTURE_TEST_CASE` are known, by the class
+  that they name; what a fixture of a template's parameter has is not found.
 
 ## `affected`
 

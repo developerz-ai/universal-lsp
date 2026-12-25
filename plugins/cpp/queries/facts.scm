@@ -189,10 +189,22 @@
     parameters: (parameter_list
       . (parameter_declaration) @test.title @test.fixture
       . (parameter_declaration) @test.title .))) @test
+; Boost.Test: `BOOST_FIXTURE_TEST_CASE(Opens, Till)`. A `BOOST_AUTO_TEST_CASE` may stand in a suite
+; that has a fixture, which nothing here says: what its body names is not explained.
 (function_definition
   declarator: (function_declarator
-    declarator: (identifier) @_m (#any-of? @_m "TEST_CASE" "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
-    parameters: (parameter_list) @name)) @test
+    declarator: (identifier) @_m (#eq? @_m "BOOST_FIXTURE_TEST_CASE")
+    parameters: (parameter_list
+      . (parameter_declaration) @test.title . (parameter_declaration) @test.fixture))) @test
+; Catch2, doctest: named by the first text in the brackets, which the tree does not have.
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#any-of? @_m "TEST_CASE" "TEST_CASE_TEMPLATE" "TEMPLATE_TEST_CASE" "SCENARIO")
+    parameters: (parameter_list) @test.title)) @test
+(function_definition
+  declarator: (function_declarator
+    declarator: (identifier) @_m (#any-of? @_m "TEST_CASE_FIXTURE" "TEST_CASE_METHOD" "SCENARIO_METHOD")
+    parameters: (parameter_list . (parameter_declaration) @test.fixture) @test.title)) @test
 ; What the head names parses as parameter types. A fixture is one, a suite's
 ; and a test's name is not.
 (function_definition

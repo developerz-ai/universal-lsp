@@ -66,6 +66,10 @@ def module Helpers @48:1-76:4 name@48:11-48:18 sig="defmodule Helpers do"
   def function Helpers.setup @73:3-73:22 name@73:8-73:13 vis=private sig="defp setup, do: :ok"
   def function Helpers.describe @75:3-75:32 name@75:8-75:16 vis=private sig="defp describe(kind), do: kind"
 def module Shop.ReportTest @78:1-90:4 name@78:11-78:26 sig="defmodule Shop.ReportTest do"
+  def function Shop.ReportTest.runs @81:3-81:23 name@81:9-81:13 sig="test \"runs\", do: :ok"
+  def function Shop.ReportTest.with context @83:3-83:36 name@83:9-83:21 sig="test \"with context\", ctx, do: ctx"
+  def function Shop.ReportTest.with a map @85:3-85:45 name@85:9-85:19 sig="test \"with a map\", %{user: user}, do: user"
+  def function Shop.ReportTest.on the next line @87:3-89:10 name@87:9-87:25 sig="test \"on the next line\","
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref type ShopWeb @4:17-4:24 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
@@ -102,10 +106,10 @@ import "Phoenix.Router" @2:3-2:21 in @30-214
 import "Ecto.Schema" @12:3-12:18 in @241-312
 import "Phoenix.Controller" @20:3-20:25 in @352-560
 import "ExUnit.Case" @79:3-79:18 in @1433-1605
-test test "runs" @81:3-81:23
-test test "with context" @83:3-83:36
-test test "with a map" @85:3-85:45
-test test "on the next line" @87:3-89:10
+test titled "runs" @81:3-81:23 def=Shop.ReportTest.runs
+test titled "with context" @83:3-83:36 def=Shop.ReportTest.with context
+test titled "with a map" @85:3-85:45 def=Shop.ReportTest.with a map
+test titled "on the next line" @87:3-89:10 def=Shop.ReportTest.on the next line
 literal sql_table "users" @14:10-14:17
 
 ## edges

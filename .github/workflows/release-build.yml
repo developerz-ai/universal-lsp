@@ -20,7 +20,9 @@ on:
     # below names against this list.
     paths:
       - .github/workflows/release-build.yml
+      - docker/image.Dockerfile
       - docker/release.Dockerfile
+      - docker/smoke.sh
       - .dockerignore
       - CMakePresets.json
       - cmake/BuildSpeed.cmake
@@ -31,6 +33,7 @@ on:
       - scripts/install/install.ps1
       - scripts/install/install.sh
       - scripts/lint/binary-size.ts
+      - scripts/release/image.ts
       - scripts/release/install-smoke.ts
       - scripts/release/native-build.ts
       - scripts/release/package.ts
@@ -49,11 +52,39 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 jobs:
-  # linux-x64 and linux-arm64: musl, fully static, built by the same Dockerfile
-  # that produces the GHCR image — the tarball and the image carry the same build.
-  # Each architecture builds on its own CPU; emulating the compiler is ~10x slower.
+  # On a pull request the recipe is rehearsed once, not at every push: 105 machine minutes, two of
+  # the five macOS machines there are among them, which its required checks then waited for. The
+  # mark of a green rehearsal is a cache entry named after the recipe's content. A pull request
+  # reads its own entries and main's alone, and it takes no token. No mark, or no pull request:
+  # all of it is built.
+  plan:
+    name: Is this recipe rehearsed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mark: ${{ steps.mark.outputs.cache-primary-key }}
+      rehearsed: ${{ steps.mark.outputs.cache-hit }}
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: mark
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rehearsed
+          # The files of `on.pull_request.paths` (scripts/release-build.test.ts).
+          key: "rehearsed-${{ hashFiles('.github/workflows/release-build.yml', 'docker/image.Dockerfile', 'docker/release.Dockerfile', 'docker/smoke.sh', '.dockerignore', 'CMakePresets.json', 'cmake/BuildSpeed.cmake', 'cmake/ReleaseStatic.cmake', 'packaging/nfpm/nfpm.yaml', 'scripts/binary-smoke.ts', 'scripts/grammar-smoke.ts', 'scripts/install/install.ps1', 'scripts/install/install.sh', 'scripts/lint/binary-size.ts', 'scripts/release/image.ts', 'scripts/release/install-smoke.ts', 'scripts/release/native-build.ts', 'scripts/release/package.ts', 'scripts/release/sbom.ts', 'scripts/release/version-check.ts') }}"
+          lookup-only: true
+
+  # linux-x64 and linux-arm64: musl, fully static. The container image is made of these two
+  # tarballs (`image` below). Each architecture builds on its own CPU; emulating the compiler is
+  # ~10x slower.
   linux:
     name: Build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ${{ matrix.runner }}
     # Took 19 and 25 minutes at 0.7.0, on two machines, with four fifths of today's source.
     timeout-minutes: 60
@@ -76,7 +107,7 @@ jobs:
       - name: Build the static binary
         env:
           ULSP_COMMIT: ${{ github.sha }}
-        run: docker buildx build -f docker/release.Dockerfile --build-arg ULSP_COMMIT --target artifact --output type=local,dest=out .
+        run: docker buildx build -f docker/release.Dockerfile --build-arg ULSP_COMMIT --output type=local,dest=out .
       - name: Binary is of this version
         run: bun run scripts/release/version-check.ts --binary out/ulsp
       # The suite ran on a dev build: this is the binary people get, on its own CPU.
@@ -97,6 +128,7 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # macOS and Windows build with the same `release-static` preset on hosted
   # runners. A target that does not compile fails its own cell (fail-fast is
@@ -104,6 +136,8 @@ jobs:
   # or none.
   native:
     name: Build ${{ matrix.target }}
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -153,9 +187,12 @@ jobs:
           name: dist-${{ matrix.target }}
           path: dist/*.tar.gz
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   sbom:
     name: SBOM (CycloneDX)
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -175,6 +212,7 @@ jobs:
           name: dist-sbom
           path: dist/ulsp.cdx.json
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # winget's archive installer reads zip, never .tar.gz, and Scoop and PowerShell's
   # Expand-Archive read zip with nothing extra installed. So Windows also ships
@@ -202,6 +240,7 @@ jobs:
           name: dist-windows-x64-zip
           path: dist/ulsp-windows-x64.zip
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # deb and rpm of the release binaries, made before release.yml signs so they are in
   # SHA256SUMS. nfpm is a CI-side tool: a pinned release, its checksum checked
@@ -265,12 +304,15 @@ jobs:
             dist/*.deb
             dist/*.rpm
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
 
   # The install scripts are release assets (`releases/latest/download/install.sh`),
   # so they are signed like the binaries: a user can check the script
   # they pipe into a shell against the signed SHA256SUMS.
   installers:
     name: Install scripts
+    needs: plan
+    if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -284,6 +326,50 @@ jobs:
             scripts/install/install.sh
             scripts/install/install.ps1
           if-no-files-found: error
+          retention-days: ${{ github.event_name == 'pull_request' && 7 || 30 }}
+
+  # The container image, as release.yml's `image` job makes it once the release is out: of the
+  # two tarballs, pushed, read back and compared with them, started, and named. Here to a registry
+  # of this job's own, and on both CPUs, so that each binary starts in it.
+  image:
+    name: Image on ${{ matrix.target }}
+    needs: linux
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    services:
+      registry:
+        image: registry:3@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
+        ports:
+          - 5000:5000
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: dist-linux-{x64,arm64}
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # The builder is a container: this is how it reaches the registry on localhost.
+          driver-opts: network=host
+      - name: Make, push, compare and start the image
+        run: |
+          set -euo pipefail
+          version="$(jq -er '."."' .release-please-manifest.json)"
+          bun run scripts/release/image.ts --dist dist --image localhost:5000/ulsp --version "$version" --latest
 
   # The files themselves, before they are signed: the install script of each system, `ulsp
   # update` out of what it installed, and on Linux both packages in a container.
@@ -325,3 +411,17 @@ jobs:
           merge-multiple: true
       - name: Install it as its users will
         run: bun run scripts/release/install-smoke.ts dist
+
+  # Last, and only when every job above was green: the next push with this recipe builds none of it.
+  rehearsed:
+    name: Mark this recipe rehearsed
+    needs: [plan, linux, native, sbom, windows-zip, linux-packages, installers, image, install]
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "run ${GITHUB_RUN_ID}" > rehearsed
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: rehearsed
+          key: ${{ needs.plan.outputs.mark }}

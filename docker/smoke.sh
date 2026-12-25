@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Smoke test for the `ulsp` image, run by images.yml on each architecture before
-# anything is pushed, and by hand:
+# Smoke test for the `ulsp` image, run by scripts/release/image.ts before any tag names it,
+# on each architecture, and by hand:
 #
 #   docker/smoke.sh <image> [expected-version]
 #
@@ -19,7 +19,7 @@ fail() {
   exit 1
 }
 
-version=$(docker run --rm --network none --entrypoint /ulsp "$image" --version)
+version=$(docker run --rm --network none "$image" --version)
 [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "--version printed '$version', not a bare X.Y.Z"
 if [ -n "$expected" ] && [ "$version" != "$expected" ]; then
   fail "--version printed '$version', expected '$expected'"
@@ -47,13 +47,6 @@ grep -q "\"serverInfo\":{\"name\":\"ulsp\",\"version\":\"$version\"}" <<<"$out" 
   fail "initialize did not answer as ulsp $version: $out"
 grep -q '"id":2,"result":{"content":\[{"type":"text","text":"status: ok' <<<"$out" ||
   fail "the status tool did not answer ok: $out"
-
-# promote-latest.sh tries the published image again, and up to 1.2.0 the whole of `serve`
-# was the entry point: such an image has no default command, and takes none.
-if [ "$(docker image inspect -f '{{json .Config.Cmd}}' "$image")" = null ]; then
-  echo "smoke: $image ok (ulsp $version, which takes no command)"
-  exit 0
-fi
 
 cache=$(mktemp -d)
 trap 'rm -rf "$fixture" "$cache"' EXIT

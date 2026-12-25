@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { buildHash, copySources } from './build-hash.ts';
 
 const RELEASE = 'docker/release.Dockerfile';
@@ -50,7 +50,7 @@ describe('image build hash', () => {
   it('sees the worktree, not the index: an edit, a new file, a revert and a deletion all count', async () => {
     // Untouched tracked files take their blob id from the index; this pins that
     // the shortcut never hides an unstaged edit or an untracked file.
-    const root = mkdtempSync(join(tmpdir(), 'build-hash-'));
+    const root = scratchDir('build-hash-').dir;
     try {
       const git = async (...args: string[]) => {
         const r = await run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], root);

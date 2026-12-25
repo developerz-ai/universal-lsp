@@ -73,6 +73,9 @@ bin/dev test graph_lite_store_test     # builds and runs one suite, by ctest reg
 bin/check --changed                    # the tier to run after each slice
 ```
 
+Every script needs the Bun of `.bun-version` or a newer one, and an older one is named with its fix
+before anything runs (`bunfig.toml`, `scripts/lib/bun-version.ts`): `bun upgrade`.
+
 clangd needs nothing else: the committed `.clangd` reads the compile database
 `bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
 (`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bin/dev help` lists every other command, `bin/dev <command> --help` explains one.
@@ -232,19 +235,19 @@ the instructions each function runs, under callgrind.
 each kind of change), and every other job follows its outputs. Minutes are billed per job,
 rounded up; nothing runs on a schedule.
 
-| The run is for                             | It runs                                                                       |
-| ------------------------------------------ | ----------------------------------------------------------------------------- |
-| a docs-only change                         | detect, the guards, the aggregate                                             |
-| a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed     |
-| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for macOS                      |
-| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                     |
-| … naming code macOS runs differently       | + the same on macOS                                                           |
-| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                  |
-| … changing how everything is built         | + both, and graph-lite standalone on both                                     |
-| … changing how a release is built          | + `release-build.yml`: its five targets, ~110 machine minutes                 |
-| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache |
-| any other push to `main`                   | everything, both compilers, clang-tidy on every source                        |
-| a release PR, and its merge                | detect, the guards, the aggregate                                             |
+| The run is for                             | It runs                                                                        |
+| ------------------------------------------ | ------------------------------------------------------------------------------ |
+| a docs-only change                         | detect, the guards, the aggregate                                              |
+| a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed      |
+| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for macOS                       |
+| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                      |
+| … naming code macOS runs differently       | + the same on macOS                                                            |
+| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                   |
+| … changing how everything is built         | + both, and graph-lite standalone on both                                      |
+| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes |
+| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache  |
+| any other push to `main`                   | everything, both compilers, clang-tidy on every source                         |
+| a release PR, and its merge                | detect, the guards, the aggregate                                              |
 
 Where the shortcuts come from, and what holds them:
 
@@ -301,9 +304,15 @@ Where the shortcuts come from, and what holds them:
   (`scripts/ci-lanes.test.ts`). clang-tidy's was not: main's stayed that of its last unproven
   push, five days old, and each pull request linted all 821 files again. A merge now lints what
   it brought. macOS's objects are the exception: only a merge that ran macOS refreshes them.
-- **The archives hold one build.** `main` trims each ccache to the objects its build used
-  before it saves it. Untrimmed, every archive sat at its cap and three generations of them
-  filled the repository's 10 GB.
+- **The archives hold one build, and no cache has a cap.** `main` trims each ccache to the objects
+  its build used before it saves it. Untrimmed, three generations filled the repository's 10 GB.
+  A cap (`CCACHE_MAXSIZE`) is what a growing tree passes unseen: ccache then evicts what was
+  restored just before the build asks for it. Main's gcc cell did so under 600 MB: 1.2% hits in
+  all 13 runs of 2026-12-24 and 25, and 17 to 23 minutes of compiling in each. With its objects
+  kept it should build as Windows does, in 3 to 4: read the first two merges.
+- **clang-tidy's verdicts are saved as soon as its shards are done** (`tidy-cache`), not by
+  `Aggregate CI`, which waits for the whole suite. On 2026-12-25 two merges that started in
+  between linted 500 files again, 60 machine minutes each.
 - **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
   `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than

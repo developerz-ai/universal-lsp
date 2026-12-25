@@ -1,18 +1,10 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { basename } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /** A CMake variable reference, spelled so no linter reads it as a broken template. */
 const v = (name: string) => `$\{${name}}`;
@@ -64,7 +56,7 @@ const probeOnce = (): Promise<Probed> => {
  * starts from the machine's probe results (`probe`), unless it is the probe itself.
  */
 async function fixture(probe: (() => Promise<Probed>) | null = probeOnce) {
-  const root = mkdtempSync(join(tmpdir(), 'ulsp-build-speed-'));
+  const root = scratchDir('ulsp-build-speed-').dir;
   const ccache = `${root}/tools/ccache`;
   await Bun.write(
     `${root}/src/CMakeLists.txt`,

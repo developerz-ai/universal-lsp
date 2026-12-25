@@ -6,6 +6,7 @@
 #include "daemon/spawn.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/core/file_lock.hpp"
+#include "engine/daemon/socket_activation.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -66,6 +67,8 @@ std::optional<OwnedHandle> connect_or_spawn(const DaemonPaths& paths, Time until
 
 /// A connected, handshaken daemon stream of the current version.
 OwnedHandle open_session(const DaemonPaths& paths, ClientKind kind, const fs::path& cwd) {
+    int refused = 0;
+    std::string other; // the version that does answer
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         auto stream = connect_or_spawn(paths, Time::max());
         if (!stream) {
@@ -86,12 +89,21 @@ OwnedHandle open_session(const DaemonPaths& paths, ClientKind kind, const fs::pa
         if (reply.ok) {
             return std::move(*stream);
         }
-        // A daemon of another version stopped listening and drains; ours spawns next.
+        other = reply.version;
+        // A daemon of another version stopped listening and drains; ours spawns next. Refused
+        // twice, there is a service manager that started the other: it may make way after this.
+        if (++refused == 2) {
+            std::this_thread::sleep_for(activated_rest);
+        }
     }
     throw core::IoError("daemon shim",
                         "no daemon of version " + std::string(version_string()) + " after " +
-                            std::to_string(max_attempts) + " attempts",
-                        "run `ulsp daemon stop`, then retry; or run with --no-daemon");
+                            std::to_string(max_attempts) + " attempts" +
+                            (other.empty() ? "" : ": one of version " + other + " answers"),
+                        other.empty()
+                            ? "run `ulsp daemon stop`, then retry; or run with --no-daemon"
+                            : "bring both installations to one version (`ulsp update`); or "
+                              "run with --no-daemon");
 }
 
 } // namespace

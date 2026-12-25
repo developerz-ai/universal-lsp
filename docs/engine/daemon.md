@@ -24,8 +24,8 @@ On Windows the same shim connects to a local named pipe keyed by the user's SID
 and runtime path. The pipe admits the owning user. The shim locks the spawn file
 with `LockFileEx` before launching the same executable detached.
 
-The daemon holds the instance lock until it stops listening, so a second one exits at once; 16
-shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
+The daemon holds the instance lock until it stops listening, so a second one exits at once ([under a
+service manager](#running-as-a-service) it serves); 16 shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
 `spawn.cpp` starts the only processes a serving ulsp ever starts, both itself: the daemon and, once a
 day when the session is open, `ulsp update --auto=run` ([automatic
 updates](distribution.md#automatic-updates)). It is pinned in `scripts/lint/no-subprocess-allowlist.ts`.
@@ -417,3 +417,15 @@ what is in flight and leaves them [to the successor](#a-session-outlives-its-dae
 waits for no more than that. An editor's session keeps the old daemon until it ends, or the 30 s
 are over. `systemctl --user restart ulsp.service` after installing a binary does the same without
 waiting for a client.
+
+**No restart loop.** systemd gives a unit up that starts more than five times in ten seconds, and its
+socket with it (`service-start-limit-hit`): from then on every daemon is a plain one, without the
+unit's limits. A daemon that fails is spaced by `RestartSec=2`. One that exits 0 while a client
+waits is started again at once, so the daemon sees to those itself:
+
+- **A client of another version**, from a second installation, would have each daemon hand off to the
+  same version again. In its first 3 s (`activated_rest`) an activated daemon refuses such a client and
+  stays. The shim asks twice, waits as long, and asks again: by then an update that came right after
+  the start is served, and a second installation is told that no daemon of its version came.
+- **A plain daemon that runs** when `ulsp.socket` is enabled keeps the instance lock and the sessions it
+  has. Nobody else reaches it any more, so the activated one does without the lock and serves beside it.

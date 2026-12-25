@@ -301,6 +301,31 @@ TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlives
     fs::remove(socket());
 }
 
+// `systemctl --user enable --now ulsp.socket`, with an agent at work: the daemon it has keeps the
+// instance lock and serves it, and is out of everybody else's reach.
+TEST_F(DaemonIdleTest, ActivatedBesideADaemonThatRunsItServesWhoeverComes) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    const auto before = mcp(repo("a"));
+    const auto plain = daemon_pid();
+    ASSERT_GT(plain, 0);
+    fs::remove(socket()); // as systemd does before it binds its own
+    {
+        test::Manager manager(socket());
+        auto env = this->env();
+        env["PATH"] = "/usr/bin:/bin";
+        const auto after = mcp_started(repo("a"));
+        const auto activated = manager.start_on_connect(ULSP_BINARY, env);
+        after.client->initialize();
+        EXPECT_EQ(field(after.client->tool("status"), "pid"), std::to_string(activated));
+        EXPECT_EQ(field(before.client->tool("status"), "pid"), std::to_string(plain));
+        after.process->close_input();
+        EXPECT_EQ(after.process->wait(), 0);
+    }
+    before.process->close_input();
+    EXPECT_EQ(before.process->wait(), 0);
+    EXPECT_TRUE(terminate(plain));
+}
+
 TEST_F(DaemonIdleTest, AnActivatedSocketBoundElsewhereIsRefusedAtStart) {
     const int listener = test::listen_at(runtime_ / "elsewhere" / "x.sock");
     auto env = this->env();

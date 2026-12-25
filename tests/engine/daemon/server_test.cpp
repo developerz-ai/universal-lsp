@@ -17,6 +17,10 @@
 
 #include <gtest/gtest.h>
 
+#if defined(__linux__)
+#include "activation.hpp"
+#endif
+
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -118,7 +122,8 @@ private:
 class EngineDaemonServer : public testing::Test {
 protected:
     /// `patience`: DaemonConfig::drain_patience, longer than any test unless it says so.
-    explicit EngineDaemonServer(std::chrono::milliseconds patience = 1h) {
+    /// `activated`: a service manager started it, and holds its socket.
+    explicit EngineDaemonServer(std::chrono::milliseconds patience = 1h, bool activated = false) {
         test::make_chain_repo(repo(), "alpha", 3);
         daemon::DaemonConfig config;
         config.paths = daemon::daemon_paths(endpoint_.path().string(), 7, endpoint_.path());
@@ -137,6 +142,13 @@ protected:
             return std::make_unique<watch::NullWatcher>();
         };
         socket_ = config.paths.socket;
+#if defined(__linux__)
+        if (activated) {
+            config.inherited_socket = test::listen_at(socket_);
+        }
+#else
+        EXPECT_FALSE(activated);
+#endif
         auto instance = core::FileLock::try_lock(config.paths.instance_lock);
         served_ =
             std::async(std::launch::async, [this, config = std::move(config),
@@ -433,5 +445,39 @@ TEST_F(EngineDaemonServerWithoutPatience, StoppedItLeavesWithoutTheWorkThatDoesN
     ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
     EXPECT_EQ(served_.get(), 0);
 }
+
+#if defined(__linux__)
+class EngineDaemonServerOfAManager : public EngineDaemonServer {
+protected:
+    EngineDaemonServerOfAManager() : EngineDaemonServer(1h, true) {}
+
+    bool refuses_another_version() const {
+        const auto stream = daemon::connect_local(socket_);
+        if (!stream) {
+            return false;
+        }
+        daemon::limit_waits(stream->get(), limit);
+        EXPECT_TRUE(daemon::write_all(
+            stream->get(), daemon::encode(daemon::Hello{"0.0.1", ClientKind::mcp, repo()})));
+        const auto line = daemon::read_line(stream->get(), daemon::max_handshake_line);
+        return line && !daemon::parse_reply(*line).value().ok;
+    }
+};
+
+// The manager starts the same again as soon as this one is gone. Five times in ten seconds, and
+// systemd gives the service up, and its socket: nothing answers there any more.
+TEST_F(EngineDaemonServerOfAManager, JustStartedItMakesNoWayForAnotherVersion) {
+    clock_.advance(daemon::activated_rest - 1ms);
+    for (int time = 0; time < 3; ++time) {
+        EXPECT_TRUE(refuses_another_version());
+    }
+    expect_others_are_served();
+
+    clock_.advance(1ms); // by now an update may have put that version in its place
+    EXPECT_TRUE(refuses_another_version());
+    ASSERT_EQ(served_.wait_for(limit), std::future_status::ready);
+    EXPECT_EQ(served_.get(), 0);
+}
+#endif
 
 } // namespace

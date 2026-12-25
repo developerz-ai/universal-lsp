@@ -263,6 +263,23 @@ TEST_F(SessionSurvival, ADaemonOfAnotherVersionTakesTheSession) {
     EXPECT_NE(heard[3].find("tools/call"), std::string::npos) << heard[3];
 }
 
+#if !defined(_WIN32)
+// A second installation, and a service manager that starts the first one's daemon each time.
+TEST_F(SessionSurvival, ANewSessionThatOnlyAnotherVersionAnswersSaysWhich) {
+    cache::ensure_private_dir(paths().dir);
+    const StandIn other(paths(), [](daemon::NativeHandle client) {
+        (void)hear(client);
+        EXPECT_TRUE(daemon::write_all(client, "ulsp/1 mismatch 99.0.0 7\n"));
+    });
+    test::Process shim({"/bin/sh", "-c", "exec '" ULSP_BINARY "' serve --mcp 2>&1"}, repo("a"),
+                       env());
+    const std::string why = shim.read_line().value_or("");
+    EXPECT_NE(why.find("one of version 99.0.0 answers"), std::string::npos) << why;
+    EXPECT_EQ(shim.wait(), 4);
+    EXPECT_EQ(other.came(), 5) << "and no quicker than systemd takes it (activated_rest)";
+}
+#endif
+
 // 1.2 and before hang up on `resume`, as does a daemon that is about to leave.
 TEST_F(SessionSurvival, TheSearchForADaemonEnds) {
     cache::ensure_private_dir(paths().dir);

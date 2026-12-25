@@ -43,7 +43,7 @@ using transport::NativeStream;
 
 class Server {
 public:
-    Server(DaemonConfig config, core::FileLock instance, core::Logger& log,
+    Server(DaemonConfig config, std::optional<core::FileLock> instance, core::Logger& log,
            const core::Clock& clock)
         : config_(std::move(config)), log_(log), instance_(std::move(instance)),
           process_{"daemon", process_id(), clock.now(), &clock}, registry_(config_.registry),
@@ -149,7 +149,16 @@ private:
                                    });
             return;
         }
-        if (hello.value().version != version_string() && !hello.value().resumes) {
+        const bool other_version =
+            hello.value().version != version_string() && !hello.value().resumes;
+        if (other_version && config_.inherited_socket &&
+            process_.clock->now() - process_.started < activated_rest) {
+            reply(pending->stream, false);
+            info("client of version " + hello.value().version +
+                 " refused: this daemon was just started, and its manager would start the same");
+            return;
+        }
+        if (other_version) {
             auto stream = std::move(pending->stream); // finish() only closes pending streams
             drain(Parting::stays); // withdraw and release first, so the client can spawn its own
             reply(stream, false);
@@ -451,7 +460,7 @@ private:
 
 } // namespace
 
-int serve_daemon(DaemonConfig config, core::FileLock instance, core::Logger& log,
+int serve_daemon(DaemonConfig config, std::optional<core::FileLock> instance, core::Logger& log,
                  const core::Clock& clock) {
 #if !defined(_WIN32)
     if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR || std::signal(SIGHUP, SIG_IGN) == SIG_ERR) {

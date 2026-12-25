@@ -235,7 +235,7 @@ jobs:
       CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 600M
+      CCACHE_MAXSIZE: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -271,12 +271,11 @@ jobs:
       # They are cache entries and no configuration: CCACHE_CONFIGPATH names a file that is
       # never there, so ccache is told what to do by the environment alone.
       #
-      # CCACHE_MAXSIZE is 2x or more one full build of the job's tree (floors held by
-      # scripts/ci-shards.test.ts). A restored archive plus a build's misses must fit:
-      # at 300M every cache evicted mid-build the very objects it had restored and was
-      # about to hit — ASan ran at 2-16% hits. What main saves is trimmed to the objects
-      # this build used: an archive that keeps every older build's fills the cap, costs
-      # every job its download, and three of them filled the repository's 10 GB.
+      # CCACHE_MAXSIZE 0 is no cap. Twice the tree outgrew one, and a cache over its cap evicts
+      # the objects it restored just before the build asks for them: main's gcc cell compiled all
+      # 1,596 at every merge, 23 minutes, at 1% hits. What bounds an archive is what main saves:
+      # the objects this build used and no older build's, three of which filled the repository's
+      # 10 GB.
       #
       # The ccache key carries the SHA, so every push would upload a new archive.
       # The counters are zeroed after the restore and the save is skipped when
@@ -325,10 +324,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
-          if [ "$cleanups" != '0' ]; then
-            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
-          fi
       # Red tests too: the push that fixes them compiles only the fix.
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
@@ -385,7 +380,7 @@ jobs:
       SHARD: ${{ matrix.shard }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -440,10 +435,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
-          if [ "$cleanups" != '0' ]; then
-            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
-          fi
       # Red tests too: the push that fixes them compiles only the fix.
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
@@ -475,7 +466,7 @@ jobs:
       CXX: g++
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -559,10 +550,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
-          if [ "$cleanups" != '0' ]; then
-            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
-          fi
       # Red tests too: the push that fixes them compiles only the fix.
       - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
@@ -616,7 +603,7 @@ jobs:
       CPM_SOURCE_CACHE: ${{ matrix.runner == 'macos-15' && '~' || github.workspace }}/.cache/CPM
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1200M
+      CCACHE_MAXSIZE: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -661,10 +648,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
-          if [ "$cleanups" != '0' ]; then
-            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
-          fi
       # Red tests too: the push that fixes them compiles only the fix.
       - if: ${{ !cancelled() && github.event_name == 'pull_request' && matrix.suite != 'none' }}
         run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
@@ -757,7 +740,7 @@ jobs:
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       # Clean results keyed on every byte clang-tidy read (scripts/lib/tidy-cache.ts):
       # a file whose inputs are unchanged since main's last run is replayed, not
-      # linted. Restored from main's newest entry; the aggregate job saves it.
+      # linted. Restored from main's newest entry; `tidy-cache` saves it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/dev/tidy-cache
@@ -792,7 +775,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
       # Each shard exports only its own files' entries (tidy.ts --shard); the
-      # aggregate job merges them into the one cache every run restores. An
+      # `tidy-cache` job merges them into the one cache every run restores. An
       # empty export (every store skipped) only costs the next run a re-lint:
       # a warning, never a red lint job over a clean lint.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -808,6 +791,28 @@ jobs:
         with:
           path: ${{ runner.temp }}/apt-tidy
           key: ${{ steps.apt.outputs.cache-primary-key }}
+
+  # The clang-tidy cache: every shard's entries, one archive, only when every shard was clean:
+  # together they linted every source. A job of its own, as soon as they are done: `Aggregate CI`
+  # waits for the whole suite, and the runs that started meanwhile linted 500 files again.
+  tidy-cache:
+    name: Save the clang-tidy verdicts
+    needs: tidy
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # As with `fill`: a cache that was not saved is no verdict on the commit.
+    continue-on-error: true
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tidy-cache-*
+          path: build/dev/tidy-cache
+          merge-multiple: true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dev/tidy-cache
+          key: tidy-${{ runner.os }}-${{ github.sha }}
 
   # Every later pull request starts from main's caches, so main compiles what no other lane of
   # its run compiles whole (`fill` in scripts/lib/ci-plan.ts): the objects, linking nothing. A
@@ -836,7 +841,7 @@ jobs:
       PRESET: ${{ matrix.cache == 'dev-clang' && 'dev' || matrix.cache }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
-      CCACHE_MAXSIZE: 1G
+      CCACHE_MAXSIZE: 0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -883,10 +888,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
-          if [ "$cleanups" != '0' ]; then
-            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
-          fi
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         env:
           STARTED: ${{ steps.zero.outputs.at }}
@@ -911,20 +912,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      # The clang-tidy cache: every shard's entries, one archive. Only after a
-      # full, clean run on main — the shards together linted every source.
-      # First: the grades end the job, and the shards' grade must stay last.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: tidy-cache-*
-          path: build/dev/tidy-cache
-          merge-multiple: true
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/dev/tidy-cache
-          key: tidy-${{ runner.os }}-${{ github.sha }}
       - name: Grade the run
         env:
           NEEDS: ${{ toJSON(needs) }}

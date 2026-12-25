@@ -4,17 +4,16 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
   rmSync,
   utimesSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { scratchDir } from './lib/scratch.ts';
 
 /**
  * Agents work in ten worktrees that share one ccache. What a precompiled header's users are
@@ -24,7 +23,7 @@ import { REPO_ROOT } from './lib/git.ts';
  */
 let root = '';
 beforeAll(() => {
-  root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-pch-share-')));
+  root = realpathSync(scratchDir('ulsp-pch-share-').dir);
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 

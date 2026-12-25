@@ -1,14 +1,14 @@
 import { afterAll, describe, expect, it } from 'bun:test';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { has, run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import { buildNpmPackages, META, NPM_PLATFORMS, platformPackage } from './npm.ts';
 import { TARGETS } from './package.ts';
 
-const work = mkdtempSync(join(tmpdir(), 'ulsp-npm-test-'));
+const work = scratchDir('ulsp-npm-test-').dir;
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 /** A fake binary: prints its argv one per line, exits with $ULSP_FAKE_EXIT, or kills itself on `die`. */

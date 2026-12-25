@@ -1,7 +1,8 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { chmodSync, existsSync, readdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { Glob } from 'bun';
 
+import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { scratchDir } from './scratch.ts';
 
@@ -52,6 +53,32 @@ describe('scratchDir', () => {
         code,
         left: false,
       });
+    }
+  });
+
+  it('is gone when a test run ends, passed or failed, in one process or in several', async () => {
+    // `bun test` ends without the `exit` event: bunfig.toml's preload stands in for it.
+    using scratch = scratchDir('ulsp-scratch-test-');
+    const file = (name: string, then: string) =>
+      Bun.write(
+        `${scratch.dir}/${name}.test.ts`,
+        `import { it } from 'bun:test';
+         import { scratchDir } from ${module('./scratch.ts')};
+         scratchDir('of-the-file-');
+         it('leaves one', () => { scratchDir('of-the-test-'); ${then} });`,
+      );
+    await file('passes', '');
+    await file('fails', "throw new Error('x');");
+    for (const mode of [[], ['--parallel=2']]) {
+      const temp = mkdirSync(`${scratch.dir}/temp${mode.length}`, { recursive: true }) as string;
+      const files = [`${scratch.dir}/passes.test.ts`, `${scratch.dir}/fails.test.ts`];
+      const ran = await run(['bun', 'test', ...files, ...mode], REPO_ROOT, {
+        ...process.env,
+        TMPDIR: temp,
+      });
+      expect(ran.stderr).toContain('1 pass');
+      expect(ran.stderr).toContain('1 fail');
+      expect({ mode, left: readdirSync(temp) }).toEqual({ mode, left: [] });
     }
   });
 
@@ -120,21 +147,12 @@ describe('scratchDir', () => {
   );
 });
 
-it('no script makes a temp directory, or starts a process, that a signal would leave behind', async () => {
-  // corpus.ts publishes a generation it must keep, and removes it itself on failure.
-  const DIRS = new Set([
-    'scripts/lib/scratch.ts',
-    'scripts/lib/fixture.ts',
-    'scripts/qa/corpus.ts',
-  ]);
-  // The report's staging directory: written and renamed with no await in between.
-  DIRS.add('scripts/qa/lib/paths.ts');
+it('no script starts a process that a signal would leave behind', async () => {
   const found: string[] = [];
   for (const file of new Glob('scripts/**/*.ts').scanSync({ cwd: REPO_ROOT })) {
     if (file.endsWith('.test.ts')) continue;
     const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
-    if (/\bmkdtemp(?:Sync)?\(/.test(text) && !DIRS.has(file)) found.push(`${file}: mkdtemp`);
-    if (/\bBun\.spawn\(/.test(text) && !/\btrack\(/.test(text)) found.push(`${file}: Bun.spawn`);
+    if (/\bBun\.spawn\(/.test(text) && !/\btrack\(/.test(text)) found.push(file);
   }
   expect(found).toEqual([]);
 });

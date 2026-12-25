@@ -1,9 +1,8 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 
 import { run } from './cmd.ts';
+import { scratchDir } from './scratch.ts';
 import {
   githubRepoOf,
   inspectWorktrees,
@@ -171,7 +170,7 @@ describe('judge', () => {
 
 /** A repository with `origin/main` at its one commit; `.gitignore` as given. */
 async function repository(gitignore: string) {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-worktrees-')));
+  const root = realpathSync(scratchDir('ulsp-worktrees-').dir);
   const git = async (...args: string[]) => {
     const res = await run(
       ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
@@ -415,7 +414,7 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
 
   it('refuses a quarantine directory that is a symlink out of the checkout', async () => {
     const { root, git, agents, quarantine } = await repository('.env\n');
-    const shared = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-shared-')));
+    const shared = realpathSync(scratchDir('ulsp-shared-').dir);
     try {
       await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
       await Bun.write(`${agents}/merged/.env`, 'SECRET=1\n');

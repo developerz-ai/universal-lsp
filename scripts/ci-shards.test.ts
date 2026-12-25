@@ -9,8 +9,8 @@ import { LANE_JOBS } from './suite-costs.ts';
 setDefaultTimeout(60_000);
 
 /**
- * How CI splits its suites across jobs, how many jobs a run may take, and how big each ccache
- * may grow. Split from ci-parity.test.ts (one file, one job). Sharding is only safe while the
+ * How CI splits its suites across jobs, how many jobs a run may take, and what each ccache
+ * holds. Split from ci-parity.test.ts (one file, one job). Sharding is only safe while the
  * shards, together, still run every test: a shard that drops tests reports green over tests
  * that never ran, and nothing errors. The suites are split by test binary, and
  * scripts/lib/suite-shards.test.ts holds that plan.
@@ -113,10 +113,10 @@ describe('the job budget', () => {
 
   it('an ordinary pull request is 10 jobs, and the widest leaves 2 of the 20 the org may run', () => {
     // Every job is one of these: a lane added to ci.yml is counted here too.
-    expect(Object.keys(jobs).sort()).toEqual(
-      ['detect', 'guards', 'build', 'sanitizers', 'release', 'portability', 'tidy', 'fill', 'ci'] //
-        .sort(),
-    );
+    const lanes = ['build', 'sanitizers', 'release', 'portability', 'tidy'];
+    // The last two run on main alone.
+    const rest = ['detect', 'guards', 'ci', 'fill', 'tidy-cache'];
+    expect(Object.keys(jobs).sort()).toEqual([...lanes, ...rest].sort());
     // The org's free plan runs 20 jobs at once, 5 of them on macOS, across every pull request
     // and release. An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
@@ -129,31 +129,32 @@ describe('the job budget', () => {
 });
 
 describe('ccache size', () => {
-  /** "1500M" / "2G" in MiB. */
-  const mib = (size: string) => {
-    const m = /^(\d+)([MG])$/.exec(size);
-    if (!m) throw new Error(`CCACHE_MAXSIZE '${size}': expected <n>M or <n>G`);
-    return Number(m[1]) * (m[2] === 'G' ? 1024 : 1);
-  };
   const ccacheJobs = Object.entries(jobs).filter(([, job]) => job.env?.CCACHE_DIR !== undefined);
 
-  it('every ccache job caps the cache above one full build of its tree', () => {
-    // At 300M every cache sat at 100-113% full and evicted during the build the
-    // objects it had restored: an ASan build hit 2-16% and took 9 minutes. The
-    // archive main saves is what the cap leaves. Floors are twice one full,
-    // compressed build of each tree (asan 269M, dev 121M), and for release what a
-    // full cache proved too small: at 500M a PR with no C++ change still missed
-    // 125 of 551 compiles, 21 evictions deep (run 49029383396).
-    const floor: Record<string, number> = {
-      build: 250,
-      fill: 1000,
-      sanitizers: 540,
-      release: 1000,
-      portability: 600,
-    };
-    expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());
+  it('is never capped: a cap that the tree outgrows empties the cache, and says so to nobody', () => {
+    // At 600M main restored its 770 MB of gcc objects and evicted each just before the build
+    // asked for it: 1% hits and 17 to 23 minutes of compiling at every merge, for as long as the
+    // logs go back, under a warning on each run's page. At 300M ASan had done the same.
+    expect(ccacheJobs.map(([name]) => name).sort()).toEqual(
+      ['build', 'fill', 'portability', 'release', 'sanitizers'].sort(),
+    );
+    for (const [name, job] of ccacheJobs)
+      expect({ name, cap: job.env?.CCACHE_MAXSIZE }).toEqual({ name, cap: 0 });
+  });
+
+  it('is what one build used, in every archive main saves', () => {
+    // Nothing else bounds them. Untrimmed, three generations filled the repository's 10 GB.
     for (const [name, job] of ccacheJobs) {
-      expect(mib(job.env?.CCACHE_MAXSIZE ?? '')).toBeGreaterThanOrEqual(floor[name] as number);
+      const saves = job.steps.findIndex(
+        (s) => s.uses?.startsWith('actions/cache/save@') && s.with?.path === '.cache/ccache',
+      );
+      if (saves === -1) continue;
+      const trim = job.steps[saves - 1];
+      expect({ name, trim: trim?.run }).toEqual({
+        name,
+        trim: 'ccache --evict-older-than "$(( $(date +%s) - STARTED ))s"',
+      });
+      expect(trim?.if).toBe(job.steps[saves]?.if as string);
     }
   });
 
@@ -168,14 +169,6 @@ describe('ccache size', () => {
       expect({ name, set: path.startsWith(root) }).toEqual({ name, set: true });
       expect(path).not.toStartWith(`${job.env?.CCACHE_DIR}/`);
       expect(tracked).not.toContain(path.slice(root.length));
-    }
-  });
-
-  it('every ccache job reports evictions, so the next undersized cap is seen', () => {
-    for (const [, job] of ccacheJobs) {
-      const stats = job.steps.find((s) => s.id === 'ccache-stats');
-      expect(stats?.run).toContain('cleanups_performed');
-      expect(stats?.run).toContain('::warning::');
     }
   });
 });

@@ -2,6 +2,7 @@
 #include "../core/temp_dir.hpp"
 #include "../core/umask.hpp"
 #include "install/config_publication.hpp"
+#include "install/config_recovery.hpp"
 #ifdef _WIN32
 #include "engine/core/handles.hpp"
 #endif
@@ -10,6 +11,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -48,6 +50,34 @@ TEST_P(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
     const auto done = save.finish();
     ASSERT_FALSE(done);
     EXPECT_EQ(slurp(file), "concurrent settings");
+}
+
+// The swap takes out a save made after the last check: it goes back, whole.
+TEST_P(ConfigPublicationTest, ASaveBetweenTheCheckAndTheSwapGoesBack) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    {
+        ulsp::install::ConfigPublication save(file, "installed");
+        ASSERT_TRUE(save.capture("before"));
+        const auto done = save.publish(
+            [&] { fs::rename(temp.write("editor.tmp", "concurrent settings"), file); });
+        ASSERT_FALSE(done);
+        EXPECT_NE(done.error().problem().find("changed while"), std::string::npos)
+            << done.error().what();
+    }
+    EXPECT_EQ(slurp(file), "concurrent settings");
+    EXPECT_EQ(std::distance(fs::directory_iterator(temp.path()), {}), 1) << "nothing is left";
+}
+
+TEST_P(ConfigPublicationTest, AReplacedConfigIsNeverWithoutItsName) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    ulsp::install::ConfigPublication save(file, "installed");
+    EXPECT_EQ(slurp(file), "before");
+    ASSERT_TRUE(save.capture("before"));
+    EXPECT_EQ(slurp(file), "before");
+    ASSERT_TRUE(save.publish([&] { EXPECT_EQ(slurp(file), "before"); }));
+    EXPECT_EQ(slurp(file), "installed");
     EXPECT_EQ(slurp(save.backup()), "before");
 }
 
@@ -100,8 +130,7 @@ TEST_P(ConfigPublicationTest, AStagingDirectoryTellsWhetherItsFileWasPublished) 
 TEST_P(ConfigPublicationTest, AHalfClearedStagingDirectoryProvesNothing) {
     ulsp::test::TempDir temp;
     ulsp::install::ConfigPublication save(temp.path() / "settings.json", "installed");
-    fs::remove(save.staging() / "staged"); // what a cleanup takes first
-    fs::remove(save.staging() / "replacement");
+    fs::rename(save.staging() / "stage", save.staging() / "clearing"); // a cleanup's first step
     EXPECT_FALSE(ulsp::install::was_published(save.staging(), save.identity()));
 }
 

@@ -237,6 +237,8 @@ rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
         p.budget_chars = params.require("budgetChars").as_uint32();
     }
     render::Frame frame = mcp::explore(env, p);
+    render::qualify(frame, env.snap->status());
+    frame.problem = folder->host->status().problem;
     frame.freshness = render::freshness(env.snap->status());
     rpc::MutDoc& out = context.out();
     rpc::MutVal result = out.object();
@@ -255,7 +257,7 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         const indexer::SnapshotPtr snap = folder->peek();
         const std::string problem =
             folder->host == nullptr ? folder->problem : folder->host->status().problem;
-        const bool complete = snap && snap->status().reconciled && snap->status().pending == 0;
+        const bool complete = snap && snap->status().whole();
         const bool evicted =
             folder->host != nullptr && folder->host->state() == session::HostState::evicted;
         out.set(entry, "state",

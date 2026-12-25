@@ -35,8 +35,9 @@ differently is indexed, dropped or parsed in its other language. There is no com
 and nothing to restart. The same holds for `.gitattributes`.
 
 - **A mistake made then takes no answer away.** The settings from before stay in force,
-  `settle` fails naming the line and the fix, and `status` shows it as `problem:`. To open a
-  workspace, or to load one that was unloaded, the file has to be right.
+  `settle` fails naming the line and the fix, and every other MCP answer and `status` say so on
+  a `problem:` line. To open a workspace, or to load one that was unloaded, the file has to be
+  right.
 - **A document an editor has open** keeps the language it was opened with until it is saved
   or opened again.
 - **`.ulsp/config.toml`** is in a directory nobody watches: without a request it waits for a

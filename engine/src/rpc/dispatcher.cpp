@@ -4,6 +4,7 @@
 #include "rpc/envelope.hpp"
 
 #include <exception>
+#include <string>
 #include <utility>
 
 namespace ulsp::rpc {
@@ -106,6 +107,13 @@ void Dispatcher::receive(std::string_view body) {
     if (protocol() != Protocol::mcp || elements.empty()) {
         sink_(error_response(std::nullopt, ErrorCode::invalid_request,
                              elements.empty() ? "empty batch" : "LSP does not accept batches"));
+        return;
+    }
+    if (elements.size() > max_batch) {
+        sink_(error_response(std::nullopt, ErrorCode::invalid_request,
+                             "a batch of " + std::to_string(elements.size()) +
+                                 " messages: at most " + std::to_string(max_batch) +
+                                 " are taken; none was run, send them in smaller batches"));
         return;
     }
     const auto batch = std::make_shared<detail::Batch>(sink_, elements.size());
@@ -423,7 +431,10 @@ void Dispatcher::finish_job(const detail::MessageOrder::Ticket& ticket) {
         idle();
         lock.lock();
     }
-    if (--pending_ == 0) {
+    if (pending_-- == max_pending && on_room_) {
+        on_room_();
+    }
+    if (pending_ == 0) {
         idle_cv_.notify_all(); // under the lock: the destructor may be waiting
     }
 }
@@ -460,6 +471,10 @@ void Dispatcher::notify(std::string_view method, MutDoc& doc, MutVal params) con
 std::size_t Dispatcher::pending() const {
     const std::scoped_lock lock(mutex_);
     return pending_;
+}
+
+bool Dispatcher::full() const {
+    return pending() >= max_pending;
 }
 
 void Dispatcher::reject(const Reply& reply, const std::optional<RequestId>& id, ErrorCode code,

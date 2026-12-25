@@ -6,12 +6,12 @@ Every command that takes `--json` prints one line, and nothing else, on stdout:
 {"status": "ok", "summary": "changed 1 files", "data": {...}, "next": ["ulsp sync /repo"]}
 ```
 
-| Key       | Type            | Meaning                                                                                     |
-| --------- | --------------- | ------------------------------------------------------------------------------------------- |
-| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4               |
-| `summary` | string          | one line for a person; its wording may change                                               |
-| `data`    | object          | the tables below                                                                            |
-| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell |
+| Key       | Type            | Meaning                                                                                                             |
+| --------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4                                       |
+| `summary` | string          | one line for a person; its wording may change. Ends in what the index lacks, when files changed since the last sync |
+| `data`    | object          | the tables below                                                                                                    |
+| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell                         |
 
 This is the contract for scripts (`stability.md`). A field keeps its name, type
 and meaning until the next major version; new ones appear in any release, so ignore a field you

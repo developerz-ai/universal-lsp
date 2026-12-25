@@ -6,6 +6,7 @@
 // An edit after which the name is gone (a delete, a body or signature that
 // declares another) leaves every use of it naming nothing: apply refuses while
 // some are left that `keep` does not list, as `rename` does.
+#include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/symbol_parts.hpp"
@@ -134,6 +135,11 @@ LeftBehind left_behind(const ToolEnv& env, indexer::Row row, std::uint32_t begin
     }
     if (out.count > listed) {
         out.lines += "- +" + std::to_string(out.count - listed) + " more\n";
+    }
+    if (const auto pending = snap.status().pending; pending != 0) {
+        out.count += 1;
+        out.lines +=
+            "- " + core::counted(pending, "file") + " not indexed yet: there may be more\n";
     }
     if (!uses.complete || uses.more) {
         out.count += 1;

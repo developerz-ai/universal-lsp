@@ -1,6 +1,7 @@
 #include "install_steps.hpp"
 
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/update/verify.hpp"
 #include "file_edit.hpp"

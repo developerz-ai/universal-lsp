@@ -99,6 +99,18 @@ private:
     /// What every request does first.
     void begin(const std::string& method, const rpc::RequestContext& context);
 
+    /// The folders a workspace request is about: of the item, the folder or the document it
+    /// names, else all of them.
+    std::vector<FolderPtr> asked_of(const rpc::JsonValue& params) const;
+
+    /// The answer of `handler`, or an error in place of one that `folders`, whose index it is
+    /// from, are not complete enough for (Claims, lsp/method_reads.hpp). `its_own`: the
+    /// question is about a local, which its document answers alone.
+    rpc::MutVal within_claims(const std::string& method, rpc::RequestContext& context,
+                              const std::vector<FolderPtr>& folders,
+                              const std::function<bool()>& its_own,
+                              const WorkspaceHandler& handler) const;
+
     IndexBackendOptions options_;
     /// What every folder's languages extend (session::languages).
     Languages official_;

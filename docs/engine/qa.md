@@ -179,7 +179,8 @@ on the scratch copy (made a git repo first: scip-python wants one). Ground truth
 is the index's in-repo global symbols — locals and external symbols dropped. ulsp
 answers over one `serve --lsp --no-daemon` session, settled first:
 
-- **definitions**: `documentSymbol` lines vs SCIP definition lines, by path+line.
+- **definitions**: `documentSymbol` lines vs SCIP definition lines, by path+line. A test that its
+  title names (`it("adds", ...)`) is left out, for SCIP has no symbol for one; the run prints how many.
 - **references**: `definition` at up to `--refs N` (default 2000) reference starts,
   sampled by hash so two runs ask the same questions; right when an answer lands on the
   definition of any symbol the index has at that place. It may have several: an import alias
@@ -230,6 +231,11 @@ uses, and `adjusted` counts all of that wrong:
   [scip-samples.md](scip-samples.md) has the edges read by hand, and how to draw more.
 
 `raw` and `adjusted` of that row are still printed, and pinned within a point like any number.
+
+In TypeScript the key of an object literal (`return { status: 1 }` in a function that returns a `Row`)
+is a write of `Row.status` to ulsp. scip-typescript declares such a key as a thing of its own
+(`status0:`) and says nowhere which member it fills, so the edge is not judged, and the run prints how
+many there are. The 57 of hono were asked of the TypeScript compiler on 2026-12-25: all are right.
 
 ## dz's `explore` regexes
 

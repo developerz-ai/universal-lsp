@@ -119,7 +119,7 @@ async function exportGraph(root: string, scratch: Scratch) {
 /** The certain-edge lines: raw, adjusted, and what every rule moved. */
 function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
   const { raw, adjusted, outsideMacros, opinion, adjustments } = e.certain;
-  const { unseen, macroBody, macroConfirmed, silent, noAnswer, unjudged } = e.certain;
+  const { unseen, macroBody, macroConfirmed, silent, noAnswer, unjudged, literalKeys } = e.certain;
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const rules = Object.entries(adjustments).map(
     ([k, n]) => `  ${n} ${k}: ${ADJUSTMENTS[k as keyof typeof ADJUSTMENTS].rule}`,
@@ -164,6 +164,7 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
       (r) => `    ${r.count} to ${r.cause}, such as ${r.examples.join(', ')}`,
     ),
     `Not judged, SCIP defines nothing at the target: ${unjudged}`,
+    `Not judged, the key of an object literal, which SCIP ties to no member (TypeScript): ${literalKeys}`,
     `Target ${pct(CERTAIN_TARGET)} (adjusted): ${adjusted.precision >= CERTAIN_TARGET ? 'met' : 'missed'}`,
     ...(opinion
       ? [
@@ -226,7 +227,9 @@ export async function scipMain(argv: string[]): Promise<number> {
   for (const { path } of idx.documents)
     source.set(path, await Bun.file(join(tree.root, path)).text());
   const scip = new ScipText(idx, answers.encoding, source);
-  const scores = score(truth, answers, scip);
+  const all = answers.definitions.length;
+  const named = answers.definitions.filter((place) => !scip.isTitle(place));
+  const scores = score(truth, { ...answers, definitions: named }, scip);
   const graph = await exportGraph(tree.root, scratch);
   const edges = scoreEdges(graph, scip);
   const uses = scoreUses(graph, scip);
@@ -272,6 +275,7 @@ export async function scipMain(argv: string[]): Promise<number> {
       ) +
       `\n\n${scores.byPlace} of the references are right by another symbol SCIP has at the place\n` +
       `${truth.leftOut} of all in the index are left out: SCIP has a definition there and none elsewhere` +
+      `\n${all - named.length} definitions are left out: tests by their title, for which SCIP has no symbol` +
       '\n\nBy symbol kind (definition recall; reference recall / precision):\n\n' +
       markdownTable(
         ['kind', 'defs', 'def recall', 'refs', 'ref recall', 'ref precision'],

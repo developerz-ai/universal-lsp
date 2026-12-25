@@ -30,9 +30,7 @@ TEST(TestNames, ATestFileIsOfTheFileOfItsNameInAnyJavaScript) {
         graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
         test::load(g, {{"src/cart.ts", "export function total() {}\n"},
                        {test, "it(\"adds\", () => {});\n"}});
-        EXPECT_NE(test::reference_edges(g).find("-tests[synthesized]-> src/cart.ts:"),
-                  std::string::npos)
-            << test::reference_edges(g);
+        EXPECT_EQ(test::reference_edges(g), test + " -tests[synthesized]-> src/cart.ts\n");
     }
 }
 

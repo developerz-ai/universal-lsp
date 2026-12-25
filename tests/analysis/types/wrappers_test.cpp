@@ -149,6 +149,24 @@ INSTANTIATE_TEST_SUITE_P(
               "fn read() -> Result<Row> { todo!() }\n"
               "fn caller() -> Result<()> { let r = read()?; r.grade(); Ok(()) }\n",
               "type Result<T> = std::result::Result<T, String>;\n"},
+        // What another `impl` says of an `Arc` is not what an `Arc` is.
+        Shape{"AnArcBesideAForwardingImpl", "fn caller(a: Arc<Row>) { a.grade(); }\n",
+              "use std::sync::Arc;\ntrait Show { fn show(&self); }\n"
+              "impl<T: Show> Show for Arc<T> { fn show(&self) {} }\n"},
+        Shape{"AnArcMadeBesideAnImpl",
+              "fn caller() { let r = Arc::new(sync_load()); r.grade(); }\n",
+              "use std::sync::Arc;\ntrait Show { fn show(&self); }\n"
+              "impl Show for Arc<Other> { fn show(&self) {} }\n"},
+        // The file's own, whichever of the two stands first.
+        Shape{"AnOwnStateBelowItsImpl", "fn caller(s: State<Other>) { s.take().grade(); }\n",
+              "impl<T> State<T> { fn take(&self) -> Row { todo!() } }\n"
+              "struct State<T> { held: T }\n"},
+        Shape{"ThroughSeveral", "fn caller(r: Arc<Box<Rc<Row>>>) { r.near.grade(); }\n",
+              "use std::rc::Rc;\nuse std::sync::Arc;\n"},
+        Shape{"LocksInALock",
+              "fn caller(m: Arc<Mutex<RwLock<Row>>>) {\n"
+              "    m.lock().unwrap().read().unwrap().grade();\n}\n",
+              "use std::sync::{Arc, Mutex, RwLock};\n"},
         Shape{"BoxedFuture", "async fn caller(f: BoxFuture<'static, Row>) { f.await.grade(); }\n",
               "use futures::future::BoxFuture;\n"}),
     shape_name);
@@ -169,6 +187,15 @@ INSTANTIATE_TEST_SUITE_P(
               "impl<T> Option<T> { fn unwrap(self) -> Other { Other } }\n"},
         Shape{"AnOwnArcMethod", "fn caller(a: Arc<Row>) { a.grade(); }\n",
               "use std::sync::Arc;\nimpl Port for Arc<Row> { fn grade(&self) {} }\n"},
+        // An `impl` for one `Arc`, or one `Codec`, is not another's: `pick` is `Mine`'s here, and
+        // that of `Codec<Other>` is in another file.
+        Shape{"AnotherArcsMethod", "fn caller(a: Arc<Mine>) { let r = a.pick(); r.grade(); }\n",
+              "use std::sync::Arc;\ntrait Pick { fn pick(&self) -> Row; }\n"
+              "impl Pick for Arc<Row> { fn pick(&self) -> Row { todo!() } }\n"
+              "struct Mine;\nimpl Mine { fn pick(&self) -> Other { Other } }\n"},
+        Shape{"AnotherCodecsMethod", "fn caller(c: Codec<Other>) { c.pick().grade(); }\n",
+              "struct Codec<T> { held: T }\n"
+              "impl Codec<Row> { fn pick(&self) -> Row { todo!() } }\n"},
         // What the wrapper does itself is not what it holds: `Row::iter`, a slice's.
         Shape{"TheOther", "fn caller(e: Result<Other, Row>) { if let Ok(r) = e { r.grade(); } }\n"},
         Shape{"TheError",
@@ -252,6 +279,43 @@ TEST(Wrappers, AClassOfTheWorkspaceIsItself) {
     EXPECT_EQ(python.find("-calls[resolved]-> row.py:Row.grade"), std::string::npos) << python;
 }
 
+// A function is given what the method gives it at that place: C#'s second one of `GroupBy` a key.
+TEST(Wrappers, AFunctionAtAnotherPlaceIsNotGivenTheElement) {
+    const auto found = edges(
+        {{"Row.cs", "public class Owner { public int Grade() => 2; }\n"
+                    "public class Row { public Owner Of; public int Grade() => 1; }\n"},
+         {"Use.cs", "using System.Linq;\nusing System.Collections.Generic;\nclass Use {\n"
+                    "  void A(List<Row> x) { x.GroupBy(r => r.Of, (o, all) => o.Grade()); }\n"
+                    "  void B(List<Row> x) { x.GroupBy(r => r.Grade(), (o, all) => 1); }\n"
+                    "  void C(List<Row> x) { x.ToDictionary(r => 1, r => r.Grade()); }\n}\n"}});
+    const std::string row = " -calls[resolved]-> Row.cs:Row.Grade\n";
+    EXPECT_EQ(found.find("Use.cs:Use.A" + row), std::string::npos) << found;
+    EXPECT_NE(found.find("Use.cs:Use.B" + row), std::string::npos) << found;
+    EXPECT_NE(found.find("Use.cs:Use.C" + row), std::string::npos) << found;
+}
+
+// `foreach (Shapes.Circle c in shapes)` casts each one: `c` is what is written, or not known.
+TEST(Wrappers, ALoopsDeclaredTypeIsNotTheElements) {
+    const auto loop = [](const std::string& type) {
+        return edges(
+            {{"Shapes.cs", "namespace Shapes;\npublic class Shape { public void Draw() {} }\n"
+                           "public class Circle : Shape { public new void Draw() {} }\n"
+                           "public class Ring<T> : Shape { public new void Draw() {} }\n"},
+             {"Use.cs", "using System.Collections.Generic;\nclass Use {\n"
+                        "  void Run(List<Shapes.Shape> all) { foreach (" +
+                            type + " c in all) { c.Draw(); } }\n}\n"}});
+    };
+    const auto draws = [](const std::string& of) {
+        return "Use.cs:Use.Run -calls[resolved]-> Shapes.cs:Shapes." + of + ".Draw\n";
+    };
+    EXPECT_NE(loop("var").find(draws("Shape")), std::string::npos) << loop("var");
+    const auto cast = loop("Shapes.Circle");
+    EXPECT_NE(cast.find(draws("Circle")), std::string::npos) << cast;
+    EXPECT_EQ(cast.find(draws("Shape")), std::string::npos) << cast;
+    const auto applied = loop("Shapes.Ring<int>");
+    EXPECT_EQ(applied.find(draws("Shape")), std::string::npos) << applied;
+}
+
 // `Arc`'s own, whatever the type in it has.
 TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
     const auto found =
@@ -268,11 +332,54 @@ TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
         << found;
 }
 
+// What a trait's method gives of `Self` is of the type it is called on, not the trait.
+TEST(Wrappers, SelfInATraitIsTheTypeItIsCalledOn) {
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", "pub mod shapes;\npub mod circle;\n"},
+               {"src/shapes.rs", "pub trait Shape: Sized {\n    fn draw(&self) {}\n"
+                                 "    fn scaled(self) -> Self { self }\n"
+                                 "    fn maybe(self) -> Option<Self> { None }\n"
+                                 "    fn both(&self, other: Self) { other.draw(); }\n"
+                                 "    fn again(&self) { self.draw(); }\n}\n"},
+               {"src/circle.rs", "use crate::shapes::Shape;\npub struct Circle;\n"
+                                 "impl Shape for Circle { fn draw(&self) {} }\n"},
+               {"src/main.rs", "use shop::circle::Circle;\nuse shop::shapes::Shape;\n"
+                               "fn one(c: Circle) { c.scaled().draw(); }\n"
+                               "fn two(c: Circle) { c.maybe().unwrap().draw(); }\n"}});
+    const std::string of_trait = " -calls[resolved]-> src/shapes.rs:Shape::draw\n";
+    EXPECT_NE(found.find("src/main.rs:one -calls[resolved]-> src/circle.rs:Circle::draw\n"),
+              std::string::npos)
+        << found;
+    EXPECT_EQ(found.find("src/main.rs:one" + of_trait), std::string::npos) << found;
+    EXPECT_EQ(found.find("src/main.rs:two" + of_trait), std::string::npos) << found;
+    EXPECT_NE(found.find("src/shapes.rs:Shape::both" + of_trait), std::string::npos) << found;
+    EXPECT_NE(found.find("src/shapes.rs:Shape::again" + of_trait), std::string::npos) << found;
+}
+
+// What an `async` function returns is awaited in it: a step of the path, by its name.
+TEST(Wrappers, AnAsyncFunctionReturnsWhatAnotherFileSays) {
+    const auto f = test::extract("javascript", "import { make } from './row.js';\n"
+                                               "export async function load() { return make(); }\n");
+    const auto def = test::find_def(f, "load");
+    EXPECT_EQ(f.str(f.defs.type[def]), "Promise<make(),'await>");
+}
+
 TEST(Wrappers, ACycleOfAliasesEnds) {
     EXPECT_EQ(calls("fn caller(a: A<Row>) { a.unwrap().grade(); }\n",
                     "type A<T> = B<T>;\ntype B<T> = A<T>;\n")
                   .find("resolved"),
               std::string::npos);
+    // What reads as what it holds is asked for a member it has not, and holds itself: no
+    // program, but what stands in an editor on the way to one.
+    for (const std::string loop :
+         {"type Loop = Arc<Loop>;\n", "type Loop = Box<Other>;\ntype Other = Box<Loop>;\n"}) {
+        EXPECT_EQ(calls("fn caller(l: Loop) { l.near.grade(); l.open().grade(); }\n",
+                        "use std::sync::Arc;\n" + loop)
+                      .find("resolved"),
+                  std::string::npos)
+            << loop;
+    }
 }
 
 } // namespace

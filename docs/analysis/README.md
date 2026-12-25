@@ -458,9 +458,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **What a test framework hands by name** (`resolve/providers.cpp`): `def test_total(store)` is a
   `calls` of the pytest fixture `store`: the one of the class around, else of the file, what that
   imports too, else of the nearest `conftest.py` above (`extraction.provider_files`). A fixture
-  that takes its own name means the one further out. One for every test (`autouse=True`) is called
-  by each file with a test that sees it. Tier 3 gives the parameter the type of what the fixture
-  returns or yields (`types/provided.cpp`).
+  that takes its own name means the one further out. Of two of one name in one file neither is
+  certain. One for every test (`autouse=True`) is called by each file with a test that sees it: of
+  one name the nearest alone, also one that is not for every test. Tier 3 gives the parameter the
+  type of what the fixture returns or yields (`types/provided.cpp`).
 - **Ruby's order of ancestors** (`resolve/ruby_ancestors.cpp`): what a class prepends (the last
   first), the class, what it includes (the last first; of `include A, B`, A first), then its
   superclass's. A module comes with what it prepends and includes; one there already keeps its

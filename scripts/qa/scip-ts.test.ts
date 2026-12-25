@@ -175,3 +175,54 @@ it('finds the declaring keyword across comments and lines', () => {
   expect(declarationKind("const u = 'a/*'; interface ")).toBe('interface');
   expect(declarationKind('a.type ')).toBeUndefined();
 });
+
+// `status: 1` in a literal is `status0:` to scip-typescript, or a local nobody declares: whose
+// member it fills is not said. An assignment and a read are, and are held to it.
+it('does not judge what an object literal writes by its keys, and judges an assignment', () => {
+  const source = new Map([
+    ['types.ts', 'export interface Row {\n  status: number\n}\n'],
+    [
+      'use.ts',
+      'function make(): Row {\n  return { status: 1 }\n}\n' +
+        'function brief(status) {\n  save({ status })\n}\n' +
+        'function set(row) {\n  row.status = 2\n}\n' +
+        'function both(row) {\n  save({ status: 1 })\n  row.status = 2\n}\n',
+    ],
+  ]);
+  const other = 'ts p `types.ts`/Other#status.';
+  const idx: ScipIndex = {
+    documents: [
+      doc('types.ts', [occ(1, 2, 'ts p `types.ts`/Row#status.', 1, 8)]),
+      doc('use.ts', [
+        occ(1, 11, 'ts p `use.ts`/status0:', 1, 17),
+        occ(4, 9, 'local 3', 0, 15),
+        occ(4, 9, 'ts p `use.ts`/brief().(status)', 0, 15),
+        occ(7, 6, other, 0, 12),
+        occ(10, 9, 'ts p `use.ts`/status1:', 1, 15),
+        occ(11, 6, other, 0, 12),
+      ]),
+    ],
+  };
+  const writes = (from: number) => ({ ...reads(from, 0), kind: 'writes' });
+  const nodes = [
+    node(0, 'field', 'Row.status', 'types.ts', 2),
+    node(1, 'function', 'make', 'use.ts', 1, 3),
+    node(2, 'function', 'brief', 'use.ts', 4, 6),
+    node(3, 'function', 'set', 'use.ts', 7, 9),
+    node(4, 'function', 'both', 'use.ts', 10, 13),
+  ];
+  const { scores, wrong } = scoreEdges(
+    {
+      nodes: new Map(nodes.map((n) => [n.id, n])),
+      edges: [writes(1), writes(2), writes(3), writes(4), reads(1, 0)],
+    },
+    new ScipText(idx, 'utf-16', source),
+  );
+  expect(scores.certain.literalKeys).toBe(2);
+  expect(scores.certain.raw.judged).toBe(3);
+  expect(wrong.map((w) => w.example)).toEqual([
+    expect.stringContaining('set -> Row.status'),
+    expect.stringContaining('both -> Row.status'),
+    expect.stringContaining('make -> Row.status'),
+  ]);
+});

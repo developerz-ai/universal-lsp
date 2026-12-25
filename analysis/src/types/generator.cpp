@@ -16,7 +16,7 @@ Generator::Generator(const RuleIndex& index, std::string_view source, Solver& so
       holds_anything_(solver.doubts().dynamic && !rules_.closed_classes) {}
 
 bool Generator::run(TSNode root) {
-    stack_base_ = stack_mark();
+    walk_.start();
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
@@ -359,6 +359,9 @@ void Generator::visit(TSNode n, int depth) {
     case Role::field:
     case Role::declarator: // read by the declaration around it
     case Role::pattern:
+        return;
+    case Role::tokens:
+        macro(n, *r, depth);
         return;
     case Role::literal:
     case Role::member:

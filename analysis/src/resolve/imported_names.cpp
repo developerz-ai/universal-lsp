@@ -22,8 +22,7 @@ Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcom
     if (result.kind == Outcome::Kind::none) {
         result.kind = external ? Outcome::Kind::external : missing;
     } else if (external && result.certain()) {
-        result.kind = Outcome::Kind::candidates;
-        result.provenance = graph::Provenance::heuristic;
+        result.demote();
     }
     return result;
 }

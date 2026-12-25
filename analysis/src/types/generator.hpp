@@ -42,6 +42,7 @@ public:
 
 private:
     friend class Expected;
+    friend class MacroTokens;
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -82,7 +83,7 @@ private:
     TermId loaded_module(TSNode n);
     /// `class A` has a companion that can be called (Kotlin).
     bool callable_companion(TSNode n, const NodeRule& r);
-    /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a> Guard<'a, Store>`.
+    /// The name of the class `n` declares, or adds to: `Guard` of `impl<'a, T> Guard<'a, T>`.
     TSNode class_name(TSNode n, const NodeRule& r) const;
     Sym declare_class(TSNode n, const NodeRule& r);
     /// Rust's `impl<A, B> Pair<B, A>`: which parameter of `Pair` each of its own is.
@@ -194,11 +195,12 @@ private:
     // patterns.cpp
     /// What `value` hands on by `step`, a syntax or a pattern's name (extract::kSyntaxStep).
     TermId unwrap(TermId value, std::string_view step, TSNode at);
+    TermId awaited(TermId value, TSNode at, std::string_view rule);
     /// The names of a pattern that a value of `type` matches, each with what it takes of it.
     void bind_pattern(TSNode pattern, TermId type, int depth);
     void declare_typed(TSNode name, TermId type);
-    /// What the function `argument`, given to `method` of `object`, is called with, or kNoId.
-    TermId passed_by(TermId object, std::string_view method, TSNode argument);
+    /// What the function `argument`, the `place`-th of `method` of `object`, is given, or kNoId.
+    TermId passed_by(TermId object, std::string_view method, std::size_t place, TSNode argument);
     /// `Arc::new(row)`: a library type made around `args`, or kNoId.
     TermId wrapped_in(TSNode maker, std::string_view method, std::span<const TermId> args);
     /// `db::repo` of `db::repo::load()`: a module or a type of another file, or kNoId.
@@ -320,11 +322,13 @@ private:
     Sym property_symbol(std::string_view name);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
+    void macro(TSNode n, const NodeRule& r, int depth); // macro_tokens.cpp
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
     TermId operation(TSNode n, int depth);
     /// The part of `type` that `part` names, for the value of `n`.
-    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule);
+    TermId narrowed(TermId type, Narrow part, TSNode n, std::string_view rule,
+                    TermId value = kNoId);
     /// `type`, read through `object` by the `member` or `call` node `n`: null too when the object
     /// may be and `n` says so (`a?.b`), and so is what the rest of the chain reads of that.
     TermId read_through(TSNode n, const NodeRule& r, TermId object, TermId type);
@@ -363,7 +367,6 @@ private:
     /// `d` makes no array or function of the type: `*p`, `(p)`.
     bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);
-
     /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
     /// first one each time: a loop over it reads a wide node once per pair.
     std::vector<Child> all(TSNode n);
@@ -411,13 +414,7 @@ private:
 
     bool cancelled();
 
-    /// The walk may not go a level further: `depth` is past the cap, or the
-    /// stack used since run() is (whichever way the stack grows).
-    bool too_deep(int depth) const noexcept {
-        const auto here = stack_mark();
-        const auto used = here < stack_base_ ? stack_base_ - here : here - stack_base_;
-        return depth > kMaxNodeDepth || used > kMaxWalkStack;
-    }
+    bool too_deep(int depth) const noexcept { return walk_.over(depth); }
 
     /// The type `self` has in `function T:m()`: the class instance when `T`
     /// is a metatable class, else `T` itself.
@@ -441,7 +438,7 @@ private:
     /// The arity of the function `function()` generated last.
     Arity last_arity_;
     bool cancelled_ = false;
-    std::uintptr_t stack_base_ = 0; // stack_mark() of run()
+    WalkDepth walk_; // since run()
     std::uint32_t visited_ = 0;
 
     /// The one named() and all() step with: one allocation per file. A caller

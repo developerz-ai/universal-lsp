@@ -335,6 +335,18 @@ INSTANTIATE_TEST_SUITE_P(
              "} }\n",
              "class U { void f() { UtilKt.other(); }\n  void g() { Kay.Factory.make(); } }\n",
              {"U.g -references[resolved]-> p/util.kt:Kay"}),
+        // `top` is a method of the class around, or of a base that is not here.
+        Shared{"files beside each other that say no package",
+               {{"U.java", "class U extends org.far.Base {\n  void f() { top(); }\n"
+                           "  void g() { UtilKt.top(); }\n  void h() { new Kay(); }\n}\n"},
+                {"util.kt", "fun top() {}\nclass Kay\n"}},
+               "U.java",
+               {"U.g -calls[resolved]-> util.kt:top", "U.h -instantiates[resolved]-> util.kt:Kay"}},
+        Shared{"a private function of the file beside it, which says no package",
+               {{"U.kt", "fun f() { own() }\nfun g() { top() }\n"},
+                {"util.kt", "private fun own() {}\nfun top() {}\n"}},
+               "U.kt",
+               {"g -calls[resolved]-> util.kt:top"}},
         java("a value whose type is not told", kKay,
              "class U { void f() { any().getSize(); any().setName(\"\"); }\n"
              "  void g() { any().getOwn(); any().twice(); any().top(); } }\n",
@@ -379,5 +391,22 @@ INSTANTIATE_TEST_SUITE_P(
                {"U.a -calls[resolved]-> q/util.kt:top", "U.b -calls[resolved]-> q/other.kt:far",
                 "U.c -calls[resolved]-> q/util.kt:top", "U.d -calls[resolved]-> q/util.kt:Kay.make",
                 "U.e -calls[resolved]-> q/other.kt:top"}}));
+
+// `INSTANCE` is an object's by Kotlin's own rule. A property called so holds what it says.
+TEST(FieldsOfAnObject, APropertyOfTheNameIsNoObjectOfItsClass) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin(), test::kFixtureRoot};
+    test::load(g, {{"p/util.kt", "package p\nclass Registry { fun close() {} }\nclass Store {\n"
+                                 "  fun close() {}\n  companion object {\n"
+                                 "    @JvmField val INSTANCE: Registry = Registry()\n  }\n}\n"
+                                 "enum class Mode { INSTANCE; fun close() {} }\n"},
+                   {"p/U.java", "package p;\nclass U {\n  void f() { Store.INSTANCE.close(); }\n"
+                                "  void g() { Mode.INSTANCE.close(); }\n}\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_EQ(found.find("U.f -calls[resolved]-> p/util.kt:Store.close\n"), std::string::npos)
+        << found;
+    EXPECT_NE(found.find("-> p/util.kt:Registry.close\n"), std::string::npos) << found;
+    EXPECT_NE(found.find("U.g -calls[resolved]-> p/util.kt:Mode.close\n"), std::string::npos)
+        << found;
+}
 
 } // namespace

@@ -99,6 +99,32 @@ TEST_F(SearchOrder, OfSeveralNamesEachOnesOwnComesFirst) {
     EXPECT_EQ(Names(hits.begin(), hits.begin() + 2), (Names{"H::close_pool", "H::open_pool"}));
 }
 
+// Of the routes of one path, the one that a server would run. The others are used more.
+TEST_F(SearchOrder, ARouteIsTheOneTheMethodAndTheWordsOfThePathMean) {
+    const std::string text = "Route::get('/', 'Home@index');\n"
+                             "Route::match(['put', 'patch'], '/photos/{photo}', 'Photos@update');\n"
+                             "Route::get('/photos/create', 'Photos@create');\n"
+                             "Route::any('/hook', 'Hooks@run');\n"
+                             "Route::get('/photos/{photo}', 'Photos@show');\n"
+                             "Route::delete('/photos/{photo}', 'Photos@destroy');\n";
+    table_.add_file("routes/web.php", test::extract("php", "<?php\n" + text), "<?php\n" + text);
+    const auto rows = table_.size();
+    for (index::Row r = 0; r < rows; ++r) {
+        table_.pr_score.set(r, static_cast<float>(r) / static_cast<float>(rows));
+    }
+    const search::SymbolSearch search(table_);
+    const auto first = [&](std::string_view query) {
+        const auto hits = search.search(query, {.limit = 10, .focus_path = {}});
+        return hits.empty() ? "<nothing>" : std::string(table_.name(hits.front().row));
+    };
+    EXPECT_EQ(first("GET /"), "GET /");
+    EXPECT_EQ(first("PATCH /photos/7"), "PUT|PATCH /photos/{photo}");
+    EXPECT_EQ(first("PUT|PATCH /photos/{photo}"), "PUT|PATCH /photos/{photo}");
+    EXPECT_EQ(first("GET /photos/7"), "GET /photos/{photo}");
+    EXPECT_EQ(first("GET /photos/create"), "GET /photos/create");
+    EXPECT_EQ(first("POST /hook"), "ANY /hook");
+}
+
 TEST_F(SearchOrder, ATestOrAnotherProjectsCodeOfThatVeryNameStillComesBeforeALikeness) {
     define({{"Spec", "checkout"}}, "test/");
     define({{"Shop", "checkout_all"}});

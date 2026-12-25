@@ -184,7 +184,7 @@ bool FileNames::may_take_a_member(std::uint32_t begin) const {
 }
 
 /// `{ tick() {} }`, `new Source() { void tick() {} }`: a method of an object no type names,
-/// which may be given as the type that declares the other of the two.
+/// which may be given as the type that declares the other of the two. Two of them are neither's.
 bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def) {
     const auto& t = snap_.symbols();
     const auto may_be = [&](std::uint32_t node) {
@@ -197,13 +197,16 @@ bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def)
     if (!subject.member || rows_[def] == kNoIndex) {
         return false;
     }
+    const bool ours = std::ranges::any_of(subject.nodes, may_be);
     if (may_be(node_of(def))) {
+        if (ours) {
+            return false;
+        }
         const auto as = analysis::extract::untagged(facts_->receiver_of(def));
         return as.find_first_of(" (") != std::string_view::npos || !excludes(as, subject);
     }
     const auto kind = t.kind[rows_[def]];
-    return (kind == NodeKind::method || kind == NodeKind::field) &&
-           std::ranges::any_of(subject.nodes, may_be);
+    return ours && (kind == NodeKind::method || kind == NodeKind::field);
 }
 
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,

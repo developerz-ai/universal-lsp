@@ -38,6 +38,11 @@ TEST(QueryParse, AMethodBeforeAPathIsTheRoutes) {
     EXPECT_EQ(route.path, "/queues/:name/pause");
     EXPECT_EQ(route.method, "POST");
     EXPECT_EQ(route.names, std::vector<std::string>{"handles"});
+    for (const std::string methods : {"PUT|PATCH", "ANY"}) { // as a route is shown
+        const auto shown = search::parse_query(methods + " /queues/:name");
+        EXPECT_EQ(shown.method, methods);
+        EXPECT_EQ(shown.names, std::vector<std::string>{});
+    }
     const auto name = search::parse_query("POST queue");
     EXPECT_EQ(name.method, "");
     EXPECT_EQ(name.names, (std::vector<std::string>{"POST", "queue"}));

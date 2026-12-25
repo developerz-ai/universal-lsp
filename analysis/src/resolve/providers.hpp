@@ -20,8 +20,9 @@ public:
     /// What `enclosing` is handed under `name`.
     Outcome handed(std::string_view name, std::uint32_t enclosing);
 
-    /// What every test of the file is, and the class that has one alone, kNone for the file.
-    std::vector<std::pair<std::uint32_t, SymRef>> to_all();
+    /// What a framework hands to every test of the file, asked for by none (kEverywhere), and
+    /// the class that has one of its own, kNone for the file. Nothing where it runs no test.
+    std::vector<std::pair<std::uint32_t, Outcome>> to_all();
 
 private:
     /// The files here whose providers this one is handed, the nearest first.
@@ -31,6 +32,8 @@ private:
     /// Those of `providers` that the module `file` imports as `name`.
     std::vector<SymRef> imported(FileId file, std::span<const SymRef> providers,
                                  std::string_view name);
+    /// The name `provider` is handed by.
+    std::string_view handed_as(SymRef provider) const;
     /// One of a class is for the tests of that class.
     bool of_module(SymRef provider) const;
 

@@ -110,7 +110,7 @@ return {
           { type = "Result", by = { "ok_or()", "ok_or_else()", "context()", "with_context()" } },
           { type = "Iterator", by = { "iter()", "iter_mut()", "into_iter()" } },
         },
-        passes = { "map", "and_then", "is_some_and", "map_or", "map_or_else", "filter", "inspect", "is_none_or" },
+        passes = { "map", "and_then", "is_some_and", "map_or:2", "map_or_else:2", "filter", "inspect", "is_none_or" },
       },
       {
         types = { "Result" },
@@ -123,7 +123,7 @@ return {
           "map_err()", "or_else()", "inspect()", "inspect_err()", "context()", "with_context()",
         },
         makes = { { type = "Option", by = { "ok()" } } },
-        passes = { "map", "and_then", "is_ok_and", "map_or", "inspect" },
+        passes = { "map", "and_then", "is_ok_and", "map_or:2", "inspect" },
       },
       { types = { "Future", "BoxFuture", "LocalBoxFuture" }, gives = { "await" } },
       { types = { "JoinHandle" }, makes = { { type = "Result", by = { "await", "join()" } } } },
@@ -247,11 +247,12 @@ return {
       },
       -- Extractors of Axum: `State(repo): State<Repo>`. Bevy has a `Query` too, with methods.
       {
-        types = { "State", "Json", "Path", "Extension", "Form" },
+        types = { "State", "Json", "Extension", "Form" },
         through = true,
-        gives = { "State", "Json", "Path", "Extension", "Form", "0" },
+        gives = { "State", "Json", "Extension", "Form", "0" },
         keeps = { "clone()" },
       },
+      { types = { "Path" }, through = true, gives = { "Path", "0" } }, -- it has no `clone` of its own
       { types = { "Query" }, gives = { "Query", "0" } },
     },
     nodes = {
@@ -339,7 +340,8 @@ return {
       { node = "struct_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
       { node = "enum_item", role = "class", name = "name", type_parameters = "type_parameters" },
       { node = "type_item", role = "class", name = "name", body = "type", type_parameters = "type_parameters" },
-      { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters" },
+      -- `mixin`: `Self` in it is whoever implements it.
+      { node = "trait_item", role = "class", name = "name", body = "body", type_parameters = "type_parameters", mixin = true },
       {
         node = "impl_item",
         role = "class",
@@ -352,6 +354,7 @@ return {
       { node = "field_expression", role = "member", object = "value", property = "field" },
       { node = "scoped_identifier", role = "member", object = "path", property = "name", constant = true },
       { node = "generic_function", role = "transparent", value = "function" },
+      { node = "macro_invocation", role = "tokens", callee = "macro", arguments = "token_tree" },
       { node = "await_expression", role = "await" },
       { node = "try_expression", role = "unwrap", type = "?" },
       { node = "index_expression", role = "index", object = "*", alternatives = { "range_expression" } },

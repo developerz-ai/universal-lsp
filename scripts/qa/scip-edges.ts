@@ -45,7 +45,7 @@ import {
   type ScipText,
   shortName,
 } from './scip-text.ts';
-import { localMember } from './scip-ts.ts';
+import { literalKey, localMember } from './scip-ts.ts';
 
 /** Structure, history and test synthesis: not references SCIP could confirm. */
 const NOT_REFERENCES = new Set(['contains', 'co_changes', 'defines', 'imports', 'tests']);
@@ -229,6 +229,8 @@ export interface EdgeScores {
     noAnswer: number;
     /** Not scored: SCIP defines nothing at the target. */
     unjudged: number;
+    /** Not scored, TypeScript: a write by an object literal's key (scip-ts.ts literalKey). */
+    literalKeys: number;
   };
   /** Candidate edges, raw: guesses, held to no target. */
   candidate: EdgeScore;
@@ -337,6 +339,7 @@ export function scoreEdges(
   let [judged, right, unseen, macroBody, macroConfirmed] = [0, 0, 0, 0, 0];
   let clang = false;
   let [silent, unjudged, guesses, guessed, alone, aloneRight] = [0, 0, 0, 0, 0, 0];
+  let literalKeys = 0;
   for (const e of graph.edges) {
     const from = graph.nodes.get(e.from);
     const to = graph.nodes.get(e.to);
@@ -364,9 +367,13 @@ export function scoreEdges(
       }
       continue;
     }
+    const name = shortName(withoutArguments(to.name));
+    if (!hit && literalKey({ edge: e, from, name, scip })) {
+      literalKeys++;
+      continue;
+    }
     judged++;
     clang ||= isCxx(target);
-    const name = shortName(withoutArguments(to.name));
     const one: Judged = { edge: e, from, to, name, target, refs, scip, cxx };
     if (hit) {
       right++;
@@ -414,6 +421,7 @@ export function scoreEdges(
         silent,
         noAnswer: noAnswer.length,
         unjudged,
+        literalKeys,
       },
       candidate: scoreOf(guessed, guesses),
       alone: scoreOf(aloneRight, alone),

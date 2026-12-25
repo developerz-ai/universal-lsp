@@ -1,5 +1,6 @@
 #include "analysis/types/rule_index.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 
@@ -53,8 +54,9 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
         patterns_ = patterns_ || r.role == Role::pattern;
     }
     for (const auto& w : rules_.wrappers) {
-        for (const auto& method : w.passes) {
-            passes_.emplace(method, true);
+        for (const auto& entry : w.passes) {
+            const auto [name, place] = extract::passed_to(entry);
+            passes_[std::string(name)] |= 1U << place;
         }
     }
     const auto symbols = ts_language_symbol_count(language_);

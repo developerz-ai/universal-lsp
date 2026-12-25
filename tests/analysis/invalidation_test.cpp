@@ -56,6 +56,7 @@ std::vector<std::string> says(const graph::CodeGraph& g, const test::Project& fi
         for (const auto& e : resolver.edges(*file)) {
             out.push_back(named({*file, e.from_def}) + " -" +
                           std::string(graph::to_string(e.kind)) + "/" +
+                          std::string(graph::to_string(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
         const auto kept = resolver.resolution(*file);
@@ -142,6 +143,17 @@ const std::vector<Save> kSaves{
       {"app/Use.cs", "using Lib;\nclass Use {\n    int Go(Box b) { return b.Size(); }\n}\n"}},
      {{"lib/Ext.cs", "namespace Lib;\ninternal static class Ext {\n    public static int Size(this "
                      "Box b) { return 1; }\n}\npublic class Box { }\n"}}},
+    // Another class of the name is another part of it, whose base nobody here asked for.
+    {"JavaASecondClassOfTheNameOpensItsOverloads",
+     {{"a/Till.java", "package p;\nclass Till {\n  void tick(int n) {}\n  void tick(String s) {}\n"
+                      "  void run() { tick(1); }\n}\n"},
+      {"b/Row.java", "package p;\nclass Row {}\n"}},
+     {{"b/Row.java", "package p;\nclass Till extends org.far.Base {}\n"}}},
+    {"JavaASecondClassOfTheNameGoes",
+     {{"a/Till.java", "package p;\nclass Till {\n  void tick(int n) {}\n  void tick(String s) {}\n"
+                      "  void run() { tick(1); }\n}\n"},
+      {"b/Till.java", "package p;\nclass Till extends org.far.Base {}\n"}},
+     {{"b/Till.java", ""}}},
     // What a new file means to one saved with it is asked before that one resolves again.
     {"CSharpAFileComesWithASaveOfItsUser",
      {{"Edited.cs", "using Shop.Lib;\nclass A {\n    int Go(Box b) { return 1; }\n}\n"},
@@ -159,6 +171,18 @@ const std::vector<Save> kSaves{
       {"hub.py", "from a import f\n"},
       {"use.py", "from hub import f\n\nf()\n"}},
      {{"a.py", ""}, {"a/__init__.py", "def f():\n    pass\n"}}},
+    // What every test is handed: a file above it brings one that nobody here had asked for.
+    {"PythonAConftestImportsWhatEveryTestIsHanded",
+     {{"shop/fixtures.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"},
+      {"tests/conftest.py", "import pytest\n"},
+      {"tests/test_a.py", "def test_one(): ...\n"}},
+     {{"tests/conftest.py", "from shop.fixtures import clean\n"}}},
+    // A fixture that no import shows may be a plugin's, but for one that stands beside tests.
+    {"PythonATestComesBesideAFixture",
+     {{"plug.py", "import pytest\n\n@pytest.fixture\ndef store(): ...\n"},
+      {"test_a.py", "def test_total(store): ...\n"}},
+     {{"plug.py", "import pytest\n\n@pytest.fixture\ndef store(): ...\n\n"
+                  "def test_two(): ...\n"}}},
     // A macro that writes an item into the block may hide any name of it.
     {"RustAMacroWritesAnItem",
      {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},

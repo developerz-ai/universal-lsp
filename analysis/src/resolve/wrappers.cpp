@@ -114,12 +114,9 @@ bool Wrappers::extended(const TypeIn& in, std::string_view name) {
                                         [&](const auto& e) { return e.family == record.family; });
 }
 
-std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::string_view step) {
-    const auto opened = open(in);
-    if (!opened) {
-        return std::nullopt;
-    }
-    const auto& [rule, type] = *opened;
+/// What `step` gives of the library type `type` itself; nullopt: `rule` says nothing of it.
+std::optional<std::optional<TypeIn>> Wrappers::gives(const types::WrapperRule& rule,
+                                                     const TypeIn& type, std::string_view step) {
     // `clone()~`: what every value has, a wrapper of its own.
     if (step.ends_with('~')) {
         return type;
@@ -127,22 +124,22 @@ std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::strin
     const bool syntax = step.starts_with(kSyntaxStep);
     const auto plain = syntax ? step.substr(1) : step;
     const auto passed = syntax && plain.starts_with(extract::kPassedTo) ? plain.substr(1) : "";
-    const auto name = !passed.empty()         ? passed
+    const auto name = !passed.empty()         ? extract::passed_to(passed).method
                       : plain.ends_with("()") ? plain.substr(0, plain.size() - 2)
                                               : plain;
     if ((!syntax || !passed.empty()) && extended(type, name)) {
         return std::optional<TypeIn>{};
     }
     if (!passed.empty()) {
-        return lists(rule->passes, passed) ? argument(type) : std::nullopt;
+        return lists(rule.passes, passed) ? argument(type) : std::nullopt;
     }
-    if (lists(rule->gives, plain)) {
+    if (lists(rule.gives, plain)) {
         return argument(type);
     }
-    if (lists(rule->keeps, plain)) {
+    if (lists(rule.keeps, plain)) {
         return type;
     }
-    for (const auto& makes : rule->makes) {
+    for (const auto& makes : rule.makes) {
         if (lists(makes.by, plain)) {
             auto made = type;
             made.type = makes.type;
@@ -152,8 +149,31 @@ std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::strin
             return made;
         }
     }
-    const auto behind = rule->through ? argument(type) : std::nullopt;
-    return behind ? lookup_.step(*behind, step) : std::nullopt;
+    return std::nullopt;
+}
+
+std::optional<std::optional<TypeIn>> Wrappers::step(const TypeIn& in, std::string_view step) {
+    auto at = in;
+    // A loop, as in holder(): `type Loop = Arc<Loop>;` reads through itself for ever.
+    for (int hops = 0; hops < kDeepest; ++hops) {
+        const auto opened = open(at);
+        if (!opened && hops == 0) {
+            return std::nullopt;
+        }
+        if (!opened) {
+            return lookup_.step(at, step);
+        }
+        const auto& [rule, type] = *opened;
+        if (auto given = gives(*rule, type, step)) {
+            return given;
+        }
+        const auto behind = rule->through ? argument(type) : std::nullopt;
+        if (!behind) {
+            break;
+        }
+        at = *behind;
+    }
+    return std::optional<TypeIn>{};
 }
 
 std::optional<TypeIn> Wrappers::holder(TypeIn in, std::string_view name, bool called) {
@@ -167,7 +187,9 @@ std::optional<TypeIn> Wrappers::holder(TypeIn in, std::string_view name, bool ca
         const bool own =
             lists(rule->gives, step) || lists(rule->keeps, step) ||
             std::ranges::any_of(rule->makes, [&](const auto& m) { return lists(m.by, step); }) ||
-            (called && lists(rule->passes, name));
+            (called && std::ranges::any_of(rule->passes, [&](const auto& entry) {
+                 return extract::passed_to(entry).method == name;
+             }));
         if (own || extended(type, name) || !rule->through) {
             return std::nullopt;
         }

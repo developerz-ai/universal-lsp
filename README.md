@@ -180,9 +180,9 @@ measured against. Method, larger repositories and the gaps:
 
 ## Tested on real projects
 
-Before a release ulsp is run on twelve large public repositories, each at one commit: Rails, Django,
-Laravel, Elixir, ktor, Spring Boot, ASP.NET Core, Kubernetes, rust-analyzer, Godot, VS Code and Bun.
-It indexes each from nothing and is asked what an agent asks; the answers are held against the
+Before a release ulsp is run on 22 large public repositories, each at one commit: Rails, Django,
+Kubernetes, VS Code, TypeScript, Bun, Spark, Flutter, Godot, Redis and twelve more. It indexes each
+from nothing and is asked what an agent asks; the answers are held against the
 projects' own source, and beside the last release's. What came out, right and wrong, and how to
 repeat it on any version: [docs/engine/real-projects.md](docs/engine/real-projects.md).
 

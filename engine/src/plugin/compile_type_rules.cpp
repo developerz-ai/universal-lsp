@@ -39,6 +39,47 @@ bool flag_at(const Table& table, std::string_view key) {
     return value != nullptr && std::get<bool>(value->value);
 }
 
+/// A name alone: `Arc`, `map`, `#pair`, `[]`, and no path to it, no call of it.
+bool bare(std::string_view name) {
+    return !name.empty() && name.find_first_of("(): .\\<") == std::string_view::npos;
+}
+
+/// `map`, or `map_or:2`: a method, and which argument its function is where that is not the first.
+bool method_and_place(std::string_view entry) {
+    const auto colon = entry.find(':');
+    const bool placed = colon == std::string_view::npos ||
+                        (colon + 2 == entry.size() && entry.back() >= '2' && entry.back() <= '9');
+    return placed && bare(entry.substr(0, colon));
+}
+
+/// What a row spells otherwise than code does is never found, and nothing says so.
+void check_names(const TypeWrapperRule& rule, std::string_view source, const std::string& row) {
+    const auto at = [&](std::string_view key, std::size_t i) {
+        return row + "." + item_key(key, i);
+    };
+    for (std::size_t i = 0; i < rule.types.size(); ++i) {
+        if (!bare(rule.types[i])) {
+            fail_at(source, at("types", i),
+                    "is \"" + rule.types[i] + "\", and a type is looked up by its name alone",
+                    R"(write the name without its path or its arguments, e.g. "Arc")");
+        }
+    }
+    for (std::size_t i = 0; i < rule.passes.size(); ++i) {
+        if (!method_and_place(rule.passes[i])) {
+            fail_at(source, at("passes", i),
+                    "is \"" + rule.passes[i] + "\", not a method that is given a function",
+                    R"(write its name, "map", or "map_or:2" where the function is its second )"
+                    "argument (2 to 9: the first goes without saying)");
+        }
+    }
+    for (std::size_t i = 0; i < rule.wraps.size(); ++i) {
+        if (!bare(rule.wraps[i])) {
+            fail_at(source, at("wraps", i), "is \"" + rule.wraps[i] + "\", not a method's name",
+                    R"(write the name alone, e.g. "new")");
+        }
+    }
+}
+
 std::vector<TypeWrapperRule> wrappers(const Table& table, std::string_view source) {
     std::vector<TypeWrapperRule> out;
     const auto rows = tables_at(table, "wrappers");
@@ -56,6 +97,7 @@ std::vector<TypeWrapperRule> wrappers(const Table& table, std::string_view sourc
         for (const Table* m : tables_at(w, "makes")) {
             rule.makes.push_back({.type = text_at(*m, "type"), .by = strings_at(*m, "by")});
         }
+        check_names(rule, source, item_key("types.wrappers", i));
         out.push_back(std::move(rule));
     }
     const auto listed = [&](std::string_view type) {
@@ -186,6 +228,11 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                 source, item_key("types.nodes", i) + ".optional",
                 "is true, but types.nullish lists no type for a safe call to give",
                 R"(list the language's null in types.nullish, e.g. { "null" }, or drop optional)");
+        }
+        if (rule.role == "unwrap" && rule.type.empty()) {
+            fail_at(source, item_key("types.nodes", i) + ".type",
+                    "is missing, and an `unwrap` row says by it how the value is taken",
+                    R"(name the syntax as types.wrappers[].gives does, e.g. type = "?")");
         }
         if (rule.role == "branch" && !rule.value.empty() && rule.alternatives.empty()) {
             fail_at(source, item_key("types.nodes", i) + ".value",

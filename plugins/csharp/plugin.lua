@@ -117,11 +117,12 @@ return {
           "AsEnumerable()", "AsQueryable()", "AsReadOnly()", "FindAll()", "ToHashSet()",
         },
         passes = {
-          "Where", "Select", "SelectMany", "Any", "All", "First", "FirstOrDefault", "Last",
+          "Where", "Select", "SelectMany", "SelectMany:2", "Any", "All", "First", "FirstOrDefault", "Last",
           "LastOrDefault", "Single", "SingleOrDefault", "Count", "Sum", "Min", "Max", "MinBy", "MaxBy",
-          "Average", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending", "GroupBy", "ToDictionary",
-          "TakeWhile", "SkipWhile", "DistinctBy", "ForEach", "Find", "FindAll", "FindIndex", "Exists",
-          "TrueForAll", "RemoveAll",
+          "Average", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending",
+          "GroupBy", -- and not `GroupBy:2`, where `(key, rows) => ..` may stand
+          "ToDictionary", "ToDictionary:2", "TakeWhile", "SkipWhile", "DistinctBy", "ForEach", "Find",
+          "FindAll", "FindIndex", "Exists", "TrueForAll", "RemoveAll",
         },
       },
       {
@@ -160,6 +161,7 @@ return {
       { node = "identifier", role = "identifier" },
       { node = "implicit_parameter", role = "identifier" },
       { node = "identifier", role = "annotation", form = "named" },
+      { node = "qualified_name", role = "annotation", form = "named" },
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "implicit_type", role = "annotation", form = "primitive" },
       { node = "nullable_type", role = "annotation", form = "optional", annotation = "type" },

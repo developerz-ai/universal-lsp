@@ -18,6 +18,10 @@
     {
       "includes": [".github/workflows/*.yml"],
       "yaml": { "formatter": { "quoteStyle": "single" } }
+    },
+    {
+      "includes": ["CLAUDE.md"],
+      "formatter": { "enabled": false }
     }
   ],
   "files": {

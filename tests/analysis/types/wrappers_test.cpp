@@ -83,8 +83,8 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(
         Shape{"Await", "async fn caller() { let r = load().await; r.grade(); }\n"},
         Shape{"AwaitInAChain", "async fn caller() { load().await.grade(); }\n"},
-        Shape{"AwaitThroughAModule",
-              "async fn caller() { let r = db::open().await; r.grade(); }\n", "use shop::db;\n"},
+        Shape{"AwaitThroughAModule", "async fn caller() { let r = db::open().await; r.grade(); }\n",
+              "use shop::db;\n"},
         Shape{"AwaitOfOwn", "async fn own() -> Row { todo!() }\n"
                             "async fn caller() { let r = own().await; r.grade(); }\n"},
         Shape{"AwaitQuestion", "async fn caller() -> Result<(), String> {\n"
@@ -92,7 +92,8 @@ INSTANTIATE_TEST_SUITE_P(
         Shape{"AwaitExpect",
               "async fn caller() { let r = try_load().await.expect(\"row\"); r.grade(); }\n"},
         Shape{"Unwrap", "fn caller() { let r = maybe().unwrap(); r.grade(); }\n"},
-        Shape{"UnwrapOrDefault", "fn caller() { let r = maybe().unwrap_or_default(); r.grade(); }\n"},
+        Shape{"UnwrapOrDefault",
+              "fn caller() { let r = maybe().unwrap_or_default(); r.grade(); }\n"},
         Shape{"AsRef", "fn caller() { let r = maybe().as_ref().unwrap(); r.grade(); }\n"},
         Shape{"OkOr", "fn caller() -> Result<(), u8> {\n"
                       "    let r = maybe().ok_or(1)?; r.grade(); Ok(())\n}\n"},
@@ -103,9 +104,9 @@ INSTANTIATE_TEST_SUITE_P(
         Shape{"IfLetRef", "fn caller() { if let Some(ref r) = maybe() { r.grade(); } }\n"},
         Shape{"IfLetPath", "fn caller() { if let Option::Some(r) = maybe() { r.grade(); } }\n"},
         Shape{"WhileLet", "fn caller() { while let Some(mut r) = maybe() { r.grade(); } }\n"},
-        Shape{"Match",
-              "fn caller() { match maybe() { Some(r) => { r.grade(); } None => {} } }\n"},
-        Shape{"MatchGuard", "fn caller() { match maybe() { Some(r) if r.grade() > 1 => {} _ => {} } }\n"},
+        Shape{"Match", "fn caller() { match maybe() { Some(r) => { r.grade(); } None => {} } }\n"},
+        Shape{"MatchGuard",
+              "fn caller() { match maybe() { Some(r) if r.grade() > 1 => {} _ => {} } }\n"},
         Shape{"For", "fn caller() { for r in all() { r.grade(); } }\n"},
         Shape{"ForRef", "fn caller() { for r in &all() { r.grade(); } }\n"},
         Shape{"ForIter", "fn caller() { for r in all().iter().rev() { r.grade(); } }\n"},
@@ -155,8 +156,7 @@ INSTANTIATE_TEST_SUITE_P(
 class NotHandedOn : public ::testing::TestWithParam<Shape> {};
 
 TEST_P(NotHandedOn, IsNeverCertain) {
-    EXPECT_EQ(calls(GetParam().text, GetParam().before).find(kCertain),
-              std::string::npos)
+    EXPECT_EQ(calls(GetParam().text, GetParam().before).find(kCertain), std::string::npos)
         << calls(GetParam().text, GetParam().before);
 }
 
@@ -171,7 +171,8 @@ INSTANTIATE_TEST_SUITE_P(
               "use std::sync::Arc;\nimpl Port for Arc<Row> { fn grade(&self) {} }\n"},
         // What the wrapper does itself is not what it holds: `Row::iter`, a slice's.
         Shape{"TheOther", "fn caller(e: Result<Other, Row>) { if let Ok(r) = e { r.grade(); } }\n"},
-        Shape{"TheError", "fn caller(e: Result<Other, Row>) { if let Err(r) = e { r.grade(); } }\n"},
+        Shape{"TheError",
+              "fn caller(e: Result<Other, Row>) { if let Err(r) = e { r.grade(); } }\n"},
         Shape{"AShadow", "fn caller(o: Option<Row>, r: Other) {\n"
                          "    if let Some(r) = o {} r.grade();\n}\n"},
         Shape{"NotAwaited", "fn caller() { let r = load(); r.grade(); }\n"},
@@ -184,11 +185,12 @@ INSTANTIATE_TEST_SUITE_P(
     shape_name);
 
 TEST(Wrappers, APartOfAListIsAList) {
-    const auto found = edges({{"Cargo.toml", kManifest},
-                              {"src/lib.rs", kLib},
-                              {"src/main.rs", "use shop::*;\n"
-                                              "fn caller(v: Vec<Row>) { v[1..].iter(); v[0].iter(); }\n"
-                                              "fn part(v: Vec<Row>) { v[1..].iter(); }\n"}});
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib},
+               {"src/main.rs", "use shop::*;\n"
+                               "fn caller(v: Vec<Row>) { v[1..].iter(); v[0].iter(); }\n"
+                               "fn part(v: Vec<Row>) { v[1..].iter(); }\n"}});
     EXPECT_NE(found.find("src/main.rs:caller -calls[resolved]-> src/lib.rs:Row::iter\n"),
               std::string::npos)
         << found;
@@ -197,13 +199,67 @@ TEST(Wrappers, APartOfAListIsAList) {
         << found;
 }
 
+// A type of the workspace is never the library's of that name, whichever file declares it: what
+// its own `unwrap` and `grade` say counts, and where they say nothing, nothing is certain.
+TEST(Wrappers, ATypeOfTheWorkspaceIsItself) {
+    const std::string own = "use crate::{Other, Row};\n"
+                            "pub struct Option<T> { pub held: T }\n"
+                            "impl<T> Option<T> { pub fn unwrap(self) -> Other { Other } }\n"
+                            "pub struct State<T> { pub held: T }\n"
+                            "impl<T> State<T> { pub fn grade(&self) -> u8 { 1 } }\n"
+                            "pub struct Json<T> { pub held: T }\n"
+                            "pub fn found() -> Option<Row> { todo!() }\n";
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib + "pub mod own;\n"},
+               {"src/own.rs", own},
+               {"src/main.rs", "use shop::Row;\nuse shop::own::{found, Json, Option, State};\n"
+                               "fn called(o: Option<Row>) { o.unwrap().grade(); }\n"
+                               "fn given() { found().unwrap().grade(); }\n"
+                               "fn through(s: State<Row>) { s.grade(); }\n"
+                               "fn without(j: Json<Row>) { j.grade(); }\n"}});
+    for (const auto* line : {"src/main.rs:called -calls[resolved]-> src/lib.rs:Other::grade\n",
+                             "src/main.rs:given -calls[resolved]-> src/lib.rs:Other::grade\n",
+                             "src/main.rs:through -calls[resolved]-> src/own.rs:State::grade\n"}) {
+        EXPECT_NE(found.find(line), std::string::npos) << line << found;
+    }
+    EXPECT_EQ(found.find(" -calls[resolved]-> src/lib.rs:Row::grade\n"), std::string::npos)
+        << found;
+}
+
+// The same in a language that sees by package, and in one that sees by import.
+TEST(Wrappers, AClassOfTheWorkspaceIsItself) {
+    const std::string row = "class Row { int grade() { return 1; } }\n";
+    const std::string other = "class Other { int grade() { return 2; } }\n";
+    const auto java =
+        edges({{"Row.java", row},
+               {"Other.java", other},
+               {"Optional.java", "class Optional<T> { Other get() { return new Other(); } }\n"},
+               {"Use.java", "class Use { void a(Optional<Row> x) { x.get().grade(); } }\n"}});
+    EXPECT_NE(java.find("Use.java:Use.a -calls[resolved]-> Other.java:Other.grade\n"),
+              std::string::npos)
+        << java;
+    EXPECT_EQ(java.find("-calls[resolved]-> Row.java:Row.grade"), std::string::npos) << java;
+    const auto python = edges(
+        {{"row.py",
+          "class Row:\n    def grade(self): pass\n\nclass Other:\n    def grade(self): pass\n"},
+         {"own.py", "from row import Other\n\nclass Task:\n"
+                    "    def result(self) -> Other: pass\n"},
+         {"use.py", "from row import Row\nfrom own import Task\n\n"
+                    "def a(x: Task[Row]):\n    x.result().grade()\n"}});
+    EXPECT_NE(python.find("use.py:a -calls[resolved]-> row.py:Other.grade\n"), std::string::npos)
+        << python;
+    EXPECT_EQ(python.find("-calls[resolved]-> row.py:Row.grade"), std::string::npos) << python;
+}
+
 // `Arc`'s own, whatever the type in it has.
 TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
-    const auto found = edges({{"Cargo.toml", kManifest},
-                              {"src/lib.rs", kLib},
-                              {"src/main.rs", "use shop::*;\nuse std::sync::Arc;\n"
-                                              "fn caller(c: Copied) { let a = Arc::new(c); a.clone(); }\n"
-                                              "fn itself(c: Copied) { c.clone(); }\n"}});
+    const auto found =
+        edges({{"Cargo.toml", kManifest},
+               {"src/lib.rs", kLib},
+               {"src/main.rs", "use shop::*;\nuse std::sync::Arc;\n"
+                               "fn caller(c: Copied) { let a = Arc::new(c); a.clone(); }\n"
+                               "fn itself(c: Copied) { c.clone(); }\n"}});
     EXPECT_EQ(found.find("src/main.rs:caller -calls[resolved]-> src/lib.rs:Copied::clone\n"),
               std::string::npos)
         << found;

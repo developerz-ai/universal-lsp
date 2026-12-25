@@ -416,18 +416,21 @@ examples:
 #### `affected`
 
 ```text
-usage: ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
+usage: ulsp affected [file...] [--stdin] [--diff <file>] [--sure] [--depth <n>] [--limit <n>] [--root <dir>] [--json]
 
 the test files to run for a change, one per line (CI test selection)
 
-The list is safe to run as it is. A test that only may depend on the change is on it; where
-nothing bounds what the change can break (a lockfile, a route, `main`), it is every test file,
-and one line on stderr says why.
+The list is safe to run as it is, those that proven edges tie to the change first. A test that
+only may depend on it is on it too; where nothing bounds what the change can break (a lockfile,
+a route, `main`), it is every test file, and one line on stderr says why. `[affected] outside` in
+ulsp.toml bounds a route and a `main`.
 
   file...        a changed file
 
   --stdin        read changed files, one per line, relative to the repository's root
   --diff <file>  the change: `git diff` output in a file, or - for stdin
+  --sure         only the tests that proven edges tie to the change, the nearest first; others
+                 may break
   --depth <n>    at most this many hops away (default: all of them)
   --limit <n>    at most this many test files; the total is always said (default: 10000)
   --root <dir>   the repository (default: the one this directory is in)
@@ -438,6 +441,7 @@ exit 1: a test may be missing from the list, stderr says which: files changed si
 examples:
   git diff main... | ulsp affected --diff -
   git diff --name-only main... | ulsp affected --stdin
+  git diff | ulsp affected --diff - --sure
 ```
 
 #### `path`
@@ -1252,10 +1256,10 @@ examples:
 
 ### Exit codes
 
-| Code | `status`   | Meaning                                                                                                                  |
-| ---- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 0    | `ok`       | it did it, or the answer is yes                                                                                          |
-| 1    | `false`    | it ran, and the answer is no: `ulsp <command> --help` says to what                                                       |
-| 2    | `usage`    | the command line, a file it names, a client's config or an environment variable is wrong                                 |
-| 3    | `unusable` | the repository is not ready: no index, a broken one, one behind the files on disk, or a wrong `ulsp.toml` or `ulsp.lock` |
-| 4    | `error`    | it failed: a file, the network, or a bug (`ulsp report`)                                                                 |
+| Code | `status` | Meaning |
+| ---- | -------- | ------- |
+| 0 | `ok` | it did it, or the answer is yes |
+| 1 | `false` | it ran, and the answer is no: `ulsp <command> --help` says to what |
+| 2 | `usage` | the command line, a file it names, a client's config or an environment variable is wrong |
+| 3 | `unusable` | the repository is not ready: no index, a broken one, one behind the files on disk, or a wrong `ulsp.toml` or `ulsp.lock` |
+| 4 | `error` | it failed: a file, the network, or a bug (`ulsp report`) |

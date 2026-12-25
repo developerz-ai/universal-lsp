@@ -360,12 +360,15 @@ TEST_F(CliAffectedSelect, NoFileOutsideThePatternsIsListed) {
                                    "    assert Mailer.new.go\n  end\nend\n"},
            {"test/test_helper.rb", "require \"minitest/autorun\"\n"},
            {"test/support/fake.rb", "class Fake\nend\n"},
+           {"test/all.sh", "one() { echo 1; }\none\n"},
            {"test/run.sh", "one() { echo 1; }\none\n"}});
     EXPECT_EQ(bounded("app/services/test_send.rb"), "test/mailer_test.rb\n");
     const auto every = run({"affected", "Gemfile.lock"});
     EXPECT_EQ(every.out, "test/mailer_test.rb\n");
-    EXPECT_NE(every.err.find("ulsp: no test runner is given test/run.sh: not listed\n"),
-              std::string::npos)
+    EXPECT_NE(
+        every.err.find("ulsp: no test runner is given test/all.sh or 1 other such program: not "
+                       "listed\n"),
+        std::string::npos)
         << every.err;
 }
 

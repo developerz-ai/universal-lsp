@@ -27,10 +27,10 @@ using indexer::IndexSnapshot;
 
 /// What a reader of every test file may want instead: both numbers, and how to get the few.
 std::string fewer(const indexer::AffectedTests& tests) {
-    return tests.sure.empty() ? "no proven edge ties one of them to the change"
-                              : "--sure lists the " + std::to_string(tests.sure.size()) + " of " +
-                                    std::to_string(tests.files.size()) +
-                                    " that proven edges tie to the change";
+    return tests.sure.empty()
+               ? "no proven edge ties one of them to the change"
+               : "--sure lists the " + std::to_string(tests.sure.size()) + " of " +
+                     std::to_string(tests.files.size()) + " that proven edges tie to the change";
 }
 
 /// The changed documents. A test may read one, and nothing the index has says which test.
@@ -144,8 +144,8 @@ Answer verb_affected(Session& s) {
                 << " is not looked for\n";
         }
         if (!tests.unlisted.empty()) {
-            err << "ulsp: no test runner is given "
-                << others(tests.unlisted, "other program beside the tests") << ": not listed\n";
+            err << "ulsp: no test runner is given " << others(tests.unlisted, "other such program")
+                << ": not listed\n";
         }
     }
 

@@ -230,7 +230,13 @@ private:
                 (started_by_name(node, beside_tests) ? by_name : out).push_back(doubt);
             }
         }
-        follow_names(by_name, out);
+        // Whoever starts one is looked for in all the text there is, and beside a doubt that
+        // nothing bounds it changes no list.
+        if (ask_.unknown || !bounded(out)) {
+            out.insert(out.end(), by_name.begin(), by_name.end());
+        } else {
+            follow_names(by_name, out);
+        }
         sort(out);
         return out;
     }

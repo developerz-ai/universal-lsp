@@ -402,9 +402,8 @@ TEST(FieldsOfAnObject, APropertyOfTheNameIsNoObjectOfItsClass) {
                    {"p/U.java", "package p;\nclass U {\n  void f() { Store.INSTANCE.close(); }\n"
                                 "  void g() { Mode.INSTANCE.close(); }\n}\n"}});
     const auto found = test::reference_edges(g);
-    EXPECT_EQ(found.find("U.f -calls[resolved]-> p/util.kt:Store.close\n"), std::string::npos)
-        << found;
-    EXPECT_NE(found.find("-> p/util.kt:Registry.close\n"), std::string::npos) << found;
+    // The field's type is not followed from Java: the use is told of, and called nobody's.
+    EXPECT_EQ(found.find("U.f -calls"), std::string::npos) << found;
     EXPECT_NE(found.find("U.g -calls[resolved]-> p/util.kt:Mode.close\n"), std::string::npos)
         << found;
 }

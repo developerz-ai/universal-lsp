@@ -16,7 +16,7 @@ Generator::Generator(const RuleIndex& index, std::string_view source, Solver& so
       holds_anything_(solver.doubts().dynamic && !rules_.closed_classes) {}
 
 bool Generator::run(TSNode root) {
-    stack_base_ = stack_mark();
+    walk_.start();
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);

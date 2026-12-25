@@ -203,9 +203,9 @@ TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
     EXPECT_LE(growth(cost, 20), linear);
 }
 
-// A changed lockfile has every test file listed, whatever else changed: the graph is not asked.
-// With a `main` reached, the names of what was reached are not looked for.
-TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
+// A changed lockfile has every test file listed, whatever else changed: one walk says which of them
+// are sure, and why. With a `main` reached, the names of what was reached are not looked for.
+TEST_F(WalkSteps, AListOfEveryTestCostsOneWalk) {
     const auto cost = [&](int functions, const indexer::AffectedAsk& ask,
                           const std::string& start = "main") {
         fs::remove_all(repo());
@@ -225,7 +225,7 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
         EXPECT_EQ(found.files, std::vector<std::string>{"tests/test_other.py"});
         return taken;
     };
-    EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), 2);
+    EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), linear);
     const auto every = cost(300, {});
     EXPECT_LT(every * 4, cost(300, {}, "spare")) << "nothing starts it: the names are looked for";
 }

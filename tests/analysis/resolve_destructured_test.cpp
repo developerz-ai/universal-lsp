@@ -54,11 +54,12 @@ INSTANTIATE_TEST_SUITE_P(
            "interface Some { all?: Store[] }\n"
            "export function run({ all: [s] = [] }: Some) { s.find('x'); }\n",
            kFind),
-        // It may be either, `Own` as much as the `Store`: `find` is certain of neither.
+        // It may be either, `Own` as much as the `Store`: `find` is certain of neither. By its
+        // name alone it is guessed to be the one of the file.
         ts("with a default of another class",
            "class Own { find(id: string) {} }\n"
            "export function run({ store = new Own() }: Deps) { store.find('x'); }\n",
-           kFind, "candidate"),
+           "use.ts:Own.find", "candidate"),
         ts("under another name, with such a default",
            "class Own { find(id: string) {} }\n"
            "export function run({ store: s = new Own() }: Deps) { s.find('x'); }\n",

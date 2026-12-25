@@ -195,7 +195,7 @@ void change(std::vector<extract::KeywordRule>& field) {
     field.push_back({.token = "x", .visibility = {}, .modifiers = 0});
 }
 
-void change(std::vector<plugin::SingularEnding>& field) {
+void change(std::vector<ulsp::plugin::SingularEnding>& field) {
     field.push_back({.many = "xs", .one = "x"});
 }
 

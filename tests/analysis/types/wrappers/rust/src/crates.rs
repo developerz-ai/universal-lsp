@@ -1,5 +1,7 @@
-// What crates hand on. Not compiled anywhere: the signatures of anyhow, futures, once_cell, tokio
-// and parking_lot were read in their sources, Axum's in its documentation.
+// What crates hand on. Not compiled anywhere, but read in their sources: anyhow 1.0.105, futures
+// 0.3.34, once_cell 1.21.4, tokio 1.55.0, lock_api 0.4 (parking_lot's locks) and Axum 0.8.4,
+// whose extractors are each `pub struct Json<T>(pub T)` with `Deref<Target = T>`. All but `Path`
+// are `Clone`.
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -41,15 +43,16 @@ async fn t19(x: State<Row>) { x.clone().grade(); }
 async fn t20(Json(r): Json<Row>) { r.grade(); }
 async fn t21(x: Json<Row>) { x.0.grade(); }
 async fn t22(x: Json<Row>) { x.clone().grade(); }
-async fn t23(Path(r): Path<Row>) { r.grade(); }
-async fn t24(x: Path<Row>) { x.0.grade(); }
-async fn t25(x: Path<Row>) { x.clone().grade(); }
-async fn t26(Extension(r): Extension<Row>) { r.grade(); }
-async fn t27(x: Extension<Row>) { x.0.grade(); }
-async fn t28(x: Extension<Row>) { x.clone().grade(); }
-async fn t29(Form(r): Form<Row>) { r.grade(); }
-async fn t30(x: Form<Row>) { x.0.grade(); }
-async fn t31(x: Form<Row>) { x.clone().grade(); }
+async fn t23(Extension(r): Extension<Row>) { r.grade(); }
+async fn t24(x: Extension<Row>) { x.0.grade(); }
+async fn t25(x: Extension<Row>) { x.clone().grade(); }
+async fn t26(Form(r): Form<Row>) { r.grade(); }
+async fn t27(x: Form<Row>) { x.0.grade(); }
+async fn t28(x: Form<Row>) { x.clone().grade(); }
+// row: Path
+async fn t29(Path(r): Path<Row>) { r.grade(); }
+async fn t30(x: Path<Row>) { x.0.grade(); }
+async fn t31(x: Path<Row>) { x.clone().grade(); }
 // row: Query
 async fn t32(Query(r): Query<Row>) { r.grade(); }
 async fn t33(x: Query<Row>) { x.0.grade(); }

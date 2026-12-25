@@ -32,6 +32,18 @@ TermId Generator::unwrap(TermId value, std::string_view step, TSNode at) {
     return out;
 }
 
+TermId Generator::awaited(TermId value, TSNode at, std::string_view rule) {
+    const auto out = store_.fresh_var(solver_.level());
+    solver_.add({.kind = ConstraintKind::await_,
+                 .a = value,
+                 .b = out,
+                 .member = store_.intern(kAwaitStep),
+                 .first = 0,
+                 .count = 0,
+                 .why = why(at, rule)});
+    return out;
+}
+
 void Generator::declare_typed(TSNode name, TermId type) {
     declare(text(name), {.type = type,
                          .annotated = !holds_anything(), // `for (let x of xs) { x = other; }`

@@ -112,15 +112,7 @@ TermId Generator::expr(TSNode n, int depth) {
             });
             return part ? subject : element_of(subject, n, kIndexStep); // `rows[1..]`: rows
         }
-        const auto out = store_.fresh_var(solver_.level());
-        solver_.add({.kind = ConstraintKind::await_,
-                     .a = subject,
-                     .b = out,
-                     .member = store_.intern(kAwaitStep),
-                     .first = 0,
-                     .count = 0,
-                     .why = why(n, "await")});
-        return out;
+        return awaited(subject, n, "await");
     }
     case Role::array: {
         const auto element = store_.fresh_var(solver_.level());
@@ -161,6 +153,9 @@ TermId Generator::expr(TSNode n, int depth) {
         return inner.empty() ? store_.unknown()
                              : unwrap(expr(inner.front(), depth + 1), r->type, n);
     }
+    case Role::tokens:
+        macro(n, *r, depth); // what it gives is unknown
+        return store_.unknown();
     case Role::pattern:
     case Role::annotation:
     case Role::parameter:

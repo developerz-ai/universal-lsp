@@ -108,6 +108,96 @@
       "symbols": ["Lockfile", "WebCore::Blob"],
       "file": "src/js/node/fs.ts",
       "question": "how does Bun.serve handle a request"
+    },
+    {
+      "name": "redis",
+      "language": "C",
+      "url": "https://github.com/redis/redis",
+      "commit": "a69622cf98a9dc4a18629b7603360e4e1cab0ed8",
+      "symbols": ["dictFind", "processCommand"],
+      "file": "src/dict.c",
+      "question": "how are expired keys removed from the database"
+    },
+    {
+      "name": "neovim",
+      "language": "C, Lua",
+      "url": "https://github.com/neovim/neovim",
+      "commit": "fcdf812a063b5e0a827587a0ef82ad69da2164c5",
+      "symbols": ["nvim_buf_set_lines", "lsp.start"],
+      "file": "src/nvim/buffer.c",
+      "question": "how does the LSP client attach to a buffer"
+    },
+    {
+      "name": "swift-nio",
+      "language": "Swift",
+      "url": "https://github.com/apple/swift-nio",
+      "commit": "f033a1d0689152221d207c59d6be15ba88f18d9d",
+      "symbols": ["ByteBuffer.writeInteger", "EventLoopFuture.flatMap"],
+      "file": "Sources/NIOCore/ByteBuffer-int.swift",
+      "question": "how does the event loop run a scheduled task"
+    },
+    {
+      "name": "flutter",
+      "language": "Dart",
+      "url": "https://github.com/flutter/flutter",
+      "commit": "df2f99c347cf048153998a8066f9884c18d8ab36",
+      "symbols": ["RenderObject.markNeedsLayout", "Navigator.pushNamed"],
+      "file": "packages/flutter/lib/src/rendering/object.dart",
+      "question": "how does setState schedule a rebuild"
+    },
+    {
+      "name": "symfony",
+      "language": "PHP",
+      "url": "https://github.com/symfony/symfony",
+      "commit": "8acd3be956c0a662446e0813f3f7080db20b173e",
+      "symbols": ["HttpKernel.handle", "ContainerBuilder.compile"],
+      "file": "src/Symfony/Component/HttpKernel/HttpKernel.php",
+      "question": "how does the router match a request to a controller"
+    },
+    {
+      "name": "react",
+      "language": "JavaScript with Flow",
+      "url": "https://github.com/facebook/react",
+      "commit": "599f5cd016e136d27f191af4312be13d20284397",
+      "symbols": ["scheduleUpdateOnFiber", "flushPassiveEffects"],
+      "file": "packages/react-reconciler/src/ReactFiberWorkLoop.js",
+      "question": "how do effects run after a commit"
+    },
+    {
+      "name": "tokio",
+      "language": "Rust",
+      "url": "https://github.com/tokio-rs/tokio",
+      "commit": "5b726c6fd0b058af3664fbbfd5fa20a75ebb73be",
+      "symbols": ["Runtime::block_on", "JoinHandle::abort"],
+      "file": "tokio/src/runtime/runtime.rs",
+      "question": "how is a task woken when its timer fires"
+    },
+    {
+      "name": "spark",
+      "language": "Scala",
+      "url": "https://github.com/apache/spark",
+      "commit": "e946d51d6f205ee3a0bb21790752955ee93eecd9",
+      "symbols": ["RDD.mapPartitions", "SparkContext.runJob"],
+      "file": "core/src/main/scala/org/apache/spark/rdd/RDD.scala",
+      "question": "how does the scheduler retry a failed task"
+    },
+    {
+      "name": "home-assistant",
+      "language": "Python",
+      "url": "https://github.com/home-assistant/core",
+      "commit": "7181639c4a69a7b44ee4665ba05ee55777b72b87",
+      "symbols": ["HomeAssistant.async_create_task", "Entity.async_write_ha_state"],
+      "file": "homeassistant/helpers/entity.py",
+      "question": "how does a state change trigger an automation"
+    },
+    {
+      "name": "typescript",
+      "language": "Go, TypeScript",
+      "url": "https://github.com/microsoft/TypeScript",
+      "commit": "89f33179f4362995cc4a9d523e49493f52127b31",
+      "symbols": ["Checker.checkSourceFile", "NewProgram"],
+      "file": "tsc/internal/compiler/program.go",
+      "question": "how does the checker infer the type arguments of a call"
     }
   ]
 }

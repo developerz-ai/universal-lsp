@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -18,7 +19,7 @@ namespace {
 class CliFreshTest : public CliFixture {
 protected:
     CliFreshTest() {
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         EXPECT_EQ(run({"init"}).exit, cli::Exit::ok);
     }
 

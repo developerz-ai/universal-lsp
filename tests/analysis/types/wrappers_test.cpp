@@ -149,6 +149,12 @@ INSTANTIATE_TEST_SUITE_P(
               "fn read() -> Result<Row> { todo!() }\n"
               "fn caller() -> Result<()> { let r = read()?; r.grade(); Ok(()) }\n",
               "type Result<T> = std::result::Result<T, String>;\n"},
+        Shape{"ThroughSeveral", "fn caller(r: Arc<Box<Rc<Row>>>) { r.near.grade(); }\n",
+              "use std::rc::Rc;\nuse std::sync::Arc;\n"},
+        Shape{"LocksInALock",
+              "fn caller(m: Arc<Mutex<RwLock<Row>>>) {\n"
+              "    m.lock().unwrap().read().unwrap().grade();\n}\n",
+              "use std::sync::{Arc, Mutex, RwLock};\n"},
         Shape{"BoxedFuture", "async fn caller(f: BoxFuture<'static, Row>) { f.await.grade(); }\n",
               "use futures::future::BoxFuture;\n"}),
     shape_name);
@@ -268,11 +274,29 @@ TEST(Wrappers, TheClonesOfAnArcAreNotOfWhatItHolds) {
         << found;
 }
 
+// What an `async` function returns is awaited in it: a step of the path, by its name.
+TEST(Wrappers, AnAsyncFunctionReturnsWhatAnotherFileSays) {
+    const auto f = test::extract("javascript", "import { make } from './row.js';\n"
+                                               "export async function load() { return make(); }\n");
+    const auto def = test::find_def(f, "load");
+    EXPECT_EQ(f.str(f.defs.type[def]), "Promise<make(),'await>");
+}
+
 TEST(Wrappers, ACycleOfAliasesEnds) {
     EXPECT_EQ(calls("fn caller(a: A<Row>) { a.unwrap().grade(); }\n",
                     "type A<T> = B<T>;\ntype B<T> = A<T>;\n")
                   .find("resolved"),
               std::string::npos);
+    // What reads as what it holds is asked for a member it has not, and holds itself: no
+    // program, but what stands in an editor on the way to one.
+    for (const std::string loop :
+         {"type Loop = Arc<Loop>;\n", "type Loop = Box<Other>;\ntype Other = Box<Loop>;\n"}) {
+        EXPECT_EQ(calls("fn caller(l: Loop) { l.near.grade(); l.open().grade(); }\n",
+                        "use std::sync::Arc;\n" + loop)
+                      .find("resolved"),
+                  std::string::npos)
+            << loop;
+    }
 }
 
 } // namespace

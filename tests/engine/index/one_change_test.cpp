@@ -6,6 +6,7 @@
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -36,7 +37,7 @@ protected:
             "import pytest\n\n\n@pytest.fixture(name=\"own1\")\ndef make_one():\n    return 1\n\n\n"
             "@pytest.fixture(autouse=True)\ndef clean(): ...\n\n\n@pytest.fixture\n"
             "def own2(own1): ...\n");
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
     }
 
     static std::string module_path(int i) {

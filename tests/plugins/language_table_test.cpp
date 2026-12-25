@@ -90,7 +90,8 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
                  class_factories, visibility_calls, ancestor_calls, attributes, never,
                  returns_receiver, rebinds_self, library_self, implicit_parameters, self_name,
                  closed_classes, strict_arity, open_classes, agreeing_writes, self_calls,
-                 static_receivers, bare_members, properties_apart, doc_types, mutating] = tables;
+                 static_receivers, bare_members, properties_apart, doc_types, mutating, self_type,
+                 wrappers] = tables;
     std::string out = style;
     frame(out, std::to_string(nodes.size()));
     for (const auto& rule : nodes) {
@@ -164,6 +165,40 @@ std::string type_bytes(const plugin::TypeRuleTables& tables) {
         for (const auto& [type, methods] : mutating) {
             frame(out, type);
             frame_all(out, methods);
+        }
+    }
+    // `promise_type` and `array_type` hand on what they hold without a row, but in C.
+    auto rows = wrappers;
+    const auto also = [&](const std::string& type, const std::vector<std::string>& gives) {
+        const auto row = std::ranges::find_if(rows, [&](const plugin::TypeWrapperRule& w) {
+            return std::ranges::find(w.types, type) != w.types.end();
+        });
+        if (row != rows.end()) {
+            row->gives.insert(row->gives.end(), gives.begin(), gives.end());
+        } else if (!type.empty()) {
+            plugin::TypeWrapperRule made;
+            made.types = {type};
+            made.gives = gives;
+            rows.push_back(std::move(made));
+        }
+    };
+    if (style != "c") {
+        also(promise_type, {"await"});
+        also(array_type, {"[]", "for"});
+    }
+    if (!self_type.empty() || !rows.empty()) {
+        frame(out, self_type);
+        frame(out, std::to_string(rows.size()));
+        for (const auto& [types, argument, gives, keeps, makes, passes, wraps, through] : rows) {
+            frame(out, std::to_string(argument) + (through ? "through" : ""));
+            for (const auto* list : {&types, &gives, &keeps, &passes, &wraps}) {
+                frame_all(out, *list);
+            }
+            frame(out, std::to_string(makes.size()));
+            for (const auto& [type, by] : makes) {
+                frame(out, type);
+                frame_all(out, by);
+            }
         }
     }
     return out;
@@ -262,6 +297,15 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
     tables.implicit_parameters = {"_1"};
     tables.self_name = "$this";
     tables.mutating = {{.type = "Array", .methods = {"append", "insert"}}};
+    tables.self_type = "Self";
+    tables.wrappers = {{.types = {"Opt"},
+                        .argument = 2,
+                        .gives = {"get()"},
+                        .keeps = {"or()"},
+                        .makes = {{.type = "Opt", .by = {"x()"}}},
+                        .passes = {"map"},
+                        .wraps = {"of"},
+                        .through = true}};
     tables.nodes = {{.node = "n0",
                      .role = "binding",
                      .form = "generic",
@@ -303,7 +347,11 @@ TEST(LanguageTable, TheBytesOfATypesTable) {
         "1:16:freeze1:113:instance_eval1:16:launch1:12:_1"
         "4:list9:Awaitable8:Optional5:Union6:closed5:loose2:::3:new5:$this1:0"
         "1:211:attr_reader1:@1:111:attr_writer0:1:2"
-        "1:15:Array1:26:append6:insert";
+        "1:15:Array1:26:append6:insert"
+        "4:Self1:3"
+        "8:2through1:13:Opt1:15:get()1:14:or()1:13:map1:12:of1:13:Opt1:13:x()"
+        "1:11:19:Awaitable1:15:await1:01:01:01:0" // `promise_type`, a row without being one
+        "1:11:14:list1:22:[]3:for1:01:01:01:0";   // `array_type`
     EXPECT_EQ(analysis::types::fingerprint(analysis::types::from_plugin(tables)), expected);
     EXPECT_EQ(type_bytes(tables), expected) << "the transcription above";
 

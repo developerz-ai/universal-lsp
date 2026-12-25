@@ -52,7 +52,7 @@ def module Shop.Properties @4:1-91:1 name@4:11-4:26 sig="namespace Shop.Properti
     def method Shop.Properties.Holder.Pick @81:5-81:59 name@81:27-81:31 vis=private mods=static sig="private static object Pick(Item item, int Id)"
   def class Shop.Properties.Order @84:1-88:2 name@84:14-84:19 vis=public sig="public class Order"
     def field Shop.Properties.Order.Customer @86:5-86:53 name@86:17-86:25 vis=public type=Item sig="public Item Customer { get; set; } = new Item();"
-    def field Shop.Properties.Order.Lines @87:5-87:62 name@87:23-87:28 vis=public type=List sig="public List<Item> Lines { get; set; } = new List<Item>();"
+    def field Shop.Properties.Order.Lines @87:5-87:62 name@87:23-87:28 vis=public type=List<Item> sig="public List<Item> Lines { get; set; } = new List<Item>();"
   def class Shop.Properties.Tag @90:1-90:27 name@90:15-90:18 vis=public sig="public record Tag(int Id);"
     def field Shop.Properties.Tag.Id @90:19-90:25 name@90:23-90:25 vis=public sig="int Id"
 ref read Name @14:28-14:32 in=Shop.Properties.Item.Label
@@ -88,7 +88,7 @@ ref call Max @45:34-45:37 in=Shop.Properties.Reader.Read recv=Math
 ref read Id @45:43-45:45 in=Shop.Properties.Reader.Read recv=item rtype=Item
 ref type List @48:22-48:26 in=Shop.Properties.Reader.Count
 ref type Item @48:27-48:31 in=Shop.Properties.Reader.Count
-ref read Count @50:22-50:27 in=Shop.Properties.Reader.Count recv=items rtype=List
+ref read Count @50:22-50:27 in=Shop.Properties.Reader.Count recv=items rtype=List<Item>
 ref read Id @53:23-53:25 in=Shop.Properties.Reader.Id2
 ref type Item @63:12-63:16 in=Shop.Properties.Holder.Next
 ref type Item @64:12-64:16 in=Shop.Properties.Holder.Customer

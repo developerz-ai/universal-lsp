@@ -90,7 +90,7 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
     def field Example.Shop.Base.counter @49:9-49:36 name@49:28-49:35 vis=private mods=static sig="private static int counter;"
     def field Example.Shop.Base.repo @50:9-50:38 name@50:33-50:37 vis=protected mods=readonly type=Repo sig="protected readonly Repo repo;"
     def field Example.Shop.Base.cache @51:9-51:60 name@51:46-51:51 vis=private mods=readonly type=Dictionary sig="private readonly Dictionary<long, T> cache = new();"
-    def field Example.Shop.Base.Changed @52:9-52:55 name@52:47-52:54 vis=public type=EventHandler sig="public event EventHandler<EventArgs>? Changed;"
+    def field Example.Shop.Base.Changed @52:9-52:55 name@52:47-52:54 vis=public type=EventHandler<EventArgs> sig="public event EventHandler<EventArgs>? Changed;"
     def field Example.Shop.Base.Saved @53:9-53:57 name@53:29-53:34 vis=public sig="public event Action Saved { add { } remove { } }"
     def field Example.Shop.Base.Label @55:9-55:56 name@55:23-55:28 vis=public sig="public string Label { get; private set; } = \"\";"
     def field Example.Shop.Base.Size @56:9-56:40 name@56:20-56:24 vis=public sig="public int Size => cache.Count;"
@@ -122,7 +122,7 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
     def method Example.Shop.Program.Total @113:9-145:10 name@114:30-114:35 vis=public mods=static sig="[Obsolete(\"use TotalAsync\")] public static double Total(IR..."
       def function Example.Shop.Program.Total.Scaled @116:13-116:65 name@116:20-116:26 sig="double Scaled(IShape shape)"
       def function Example.Shop.Program.Total.Twice @117:13-117:52 name@117:27-117:32 mods=static sig="static double Twice(double v)"
-    def method Example.Shop.Program.LoadAsync @147:9-154:10 name@147:40-147:49 vis=public mods=static,async type=Task sig="public static async Task<Row?> LoadAsync(Repo repo, long id)"
+    def method Example.Shop.Program.LoadAsync @147:9-154:10 name@147:40-147:49 vis=public mods=static,async type=Task<Row> sig="public static async Task<Row?> LoadAsync(Repo repo, long id)"
     def method Example.Shop.Program.Main @156:9-156:100 name@156:28-156:32 vis=public mods=static sig="public static void Main(string[] args)"
 def module Example.Shop.Models @160:1-163:1 name@160:11-160:30 sig="namespace Example.Shop.Models;"
   def class Example.Shop.Models.Hidden @162:1-162:22 name@162:12-162:18 sig="file class Hidden"
@@ -185,7 +185,7 @@ ref call Area @105:66-105:70 in=Example.Shop.ShapeExtensions.Doubled recv=shape 
 ref type IEnumerable @107:42-107:53 in=Example.Shop.ShapeExtensions.Largest
 ref type IShape @107:75-107:81 in=Example.Shop.ShapeExtensions.Largest
 ref call MaxBy @108:20-108:25 in=Example.Shop.ShapeExtensions.Largest recv=shapes rtype=IEnumerable
-ref call Area @108:33-108:37 in=Example.Shop.ShapeExtensions.Largest recv=s
+ref call Area @108:33-108:37 in=Example.Shop.ShapeExtensions.Largest recv=s rpath=IEnumerable '|MaxBy
 ref decorate Obsolete @113:10-113:18 in=Example.Shop.Program.Total
 ref type IReadOnlyList @114:36-114:49 in=Example.Shop.Program.Total
 ref type IShape @114:50-114:56 in=Example.Shop.Program.Total
@@ -201,7 +201,7 @@ ref call Scaled @124:38-124:44 in=Example.Shop.Program.Total
 ref read Length @126:39-126:45 in=Example.Shop.Program.Total recv=extra
 ref call Abs @126:59-126:62 in=Example.Shop.Program.Total
 ref call Doubled @126:72-126:79 in=Example.Shop.Program.Total recv=?
-ref call FirstOrDefault @127:31-127:45 in=Example.Shop.Program.Total recv=shapes rtype=IReadOnlyList
+ref call FirstOrDefault @127:31-127:45 in=Example.Shop.Program.Total recv=shapes rtype=IReadOnlyList<IShape>
 ref type Square @129:17-129:23 in=Example.Shop.Program.Total
 ref read Name @129:26-129:30 in=Example.Shop.Program.Total recv=Square
 ref call Describe @131:36-131:44 in=Example.Shop.Program.Total recv=other
@@ -213,8 +213,8 @@ ref instantiate ApplicationException @140:27-140:47 in=Example.Shop.Program.Tota
 ref instantiate Square @142:33-142:39 in=Example.Shop.Program.Total
 ref call Area @143:50-143:54 in=Example.Shop.Program.Total recv=s
 ref read Name @143:73-143:77 in=Example.Shop.Program.Total recv=s
-ref call Sum @144:27-144:30 in=Example.Shop.Program.Total recv=shapes rtype=IReadOnlyList
-ref call Area @144:38-144:42 in=Example.Shop.Program.Total recv=s
+ref call Sum @144:27-144:30 in=Example.Shop.Program.Total recv=shapes rtype=IReadOnlyList<IShape>
+ref call Area @144:38-144:42 in=Example.Shop.Program.Total recv=s rpath=IReadOnlyList<IShape> '|Sum
 ref call Count @144:60-144:65 in=Example.Shop.Program.Total recv=query
 ref type Task @147:29-147:33 in=Example.Shop.Program.LoadAsync
 ref type Row @147:34-147:37 in=Example.Shop.Program.LoadAsync
@@ -271,6 +271,7 @@ Constructs.cs:Example.Shop.Meters.+ -references[resolved]-> Constructs.cs:Exampl
 Constructs.cs:Example.Shop.Meters.+ -writes_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Meters.Value
 Constructs.cs:Example.Shop.Program.Main -calls[resolved]-> Constructs.cs:Example.Shop.Program.Total
 Constructs.cs:Example.Shop.Program.Main -instantiates[resolved]-> Constructs.cs:Example.Shop.Square
+Constructs.cs:Example.Shop.Program.Total -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area
 Constructs.cs:Example.Shop.Program.Total -calls[resolved]-> Constructs.cs:Example.Shop.Program.Total.Scaled
 Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.IShape.Describe
 Constructs.cs:Example.Shop.Program.Total -calls_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.ShapeExtensions.Doubled

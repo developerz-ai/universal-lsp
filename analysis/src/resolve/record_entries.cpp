@@ -82,11 +82,13 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
         }
     }
     const auto& tests = r.surface().tests;
+    // Beside tests it is handed to nobody elsewhere (Providers::handed).
+    const std::uint64_t beside = std::ranges::any_of(tests.kind, extract::runs) ? 2U : 0U;
     for (std::uint32_t t = 0; t < tests.size(); ++t) {
         if (extract::provides(tests.kind[t]) && tests.def[t] != kNone) {
             // Whether a framework hands it to anybody, and by which name.
-            takes[tests.def[t]] =
-                std::hash<std::string_view>{}(r.surface().str(tests.name[t])) | 1U;
+            const auto name = std::hash<std::string_view>{}(r.surface().str(tests.name[t]));
+            takes[tests.def[t]] = std::uint64_t{name} << 2U | beside | 1U;
         }
     }
     const bool cpp = r.language == "cpp";

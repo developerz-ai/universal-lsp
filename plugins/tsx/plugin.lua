@@ -58,6 +58,13 @@ return {
     functions = { "main" },
   },
 
+  tests = {
+    files = {
+      "*.test.tsx", "*.spec.tsx", "*.cy.tsx", "*-test.tsx", "*_test.tsx", "**/test/**/test-*.tsx",
+      "**/__tests__/**/*.tsx",
+    },
+  },
+
   completion = {
     keywords = {
       "abstract", "any", "as", "async", "await", "boolean", "break", "case", "catch", "class",

@@ -196,7 +196,7 @@ the client started; default the one it started in. Any repository will do, it is
 | `search`            | read  | `query`, `kind`, `lang`, `path`, `limit` ≤ 100 (20), `cursor`, `federated` (false)                                           | `#handle kind name path:line signature`; [the kinds](../plugins/kinds.md). An unknown `kind` or `lang` is refused with the list: it would read as "no such symbol"                                                                                                                                                                                                                                                                                                            |
 | `symbol`            | read  | `handle`, `file`, `include_code` (true), `callee_signatures` (true), `dedup` (false), `federated` (false)                    | every overload; with only `file`, the outline                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `relations`         | read  | `handle`, `direction` (callers), `depth` 1–5 (1; tests 3), `limit` ≤ 200 (50), `cursor`, `allow_heuristic` (false)           | callers / references (every use) / callees / implementations / overrides / tests / imports / importers; certain edges first; a zero as [below](#what-a-zero-says)                                                                                                                                                                                                                                                                                                             |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false)  | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                            |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8 (3), `limit` ≤ 200, `cursor`, `allow_heuristic` (false), `list` `dependents` or `tests`  | one multi-source reverse walk; risk from fan-in × public API × no test proven; [the tests](#what-is-known-of-the-tests), proven and possible. `limit` cuts the list only: counts, files, tests and risk are of the whole walk, and on its first page. No `git_range`: reading git needs a subprocess or a git library (ADR 0017); pipe `git diff A..B` into `diff`                                                                                                            |
 | `path`              | read  | `from`, `to`, `max_hops` 1–12 (6), `k` 1–5 (1), `allow_heuristic` (false)                                                    | the source line, edge and provenance of every hop. `k` > 1: alternatives, below                                                                                                                                                                                                                                                                                                                                                                                               |
 | `map`               | read  | `mode` (repo_map) / architecture / file_tree / unreferenced, `focus[]`, `budget_chars`                                       | repo_map: personalised PageRank (focus, else the session's focus history, else an ingested profile's hottest definitions), binary-searched to fit; architecture: communities, hubs, import cycles, declared layer violations, docs drift; unreferenced: nothing uses them, by edges or by name (exports, entrypoints, tests skipped; the rest counted as left out)                                                                                                            |
 | `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit` ≤ 500 (50), `rules` (`inside`, `has`, `not: {inside, has}`)                            | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. `rules`: below. Rewrites and lint rule files: `ulsp sg --rewrite` / `--rules` ([cli.md](cli.md))                                                                                                                                                                                                                                                                |
@@ -350,7 +350,8 @@ use found in the indexed files`. `relations` pages the guesses as its list, one 
 
 Every answer has one order: what is proven, what may be, what no edge explains; and each place
 once: one with a guessed edge is not unexplained. A list ends early enough to leave room for the
-lines after it. `impact` has the dependents last, for that list is what the size cap cuts.
+lines after it. `impact` has the dependents before the tests and the files, and each of those has
+its share of the answer: what does not fit is counted, with the call that has it.
 
 In a file whose extraction failed, or that takes over 2 s of processor time to judge, every
 place that spells the name is unexplained.
@@ -466,13 +467,19 @@ tests (none proven, 2 possible):
 is never counted as proven, `allow_heuristic` or not, and the risk stays that of a change without a
 test until one is proven.
 
+The proven ones are listed the nearest first, as many as have room beside the dependents, and the
+answer says how many more there are. `list: "tests"` has them all, a page at a time: the list
+`ulsp affected` prints ([cli.md](cli.md#test-selection-in-ci)), those that proven edges tie to the
+change first, and why, where it is every test file. A deadline that passes makes it every test file
+too, with `status: partial`.
+
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
 `not read: 12 test files that may write the name`. It does not look for the names of what depends on
 the change: `ulsp affected` does, and prints a list that is safe to run.
 
-A test file is one by its path (`test/`, `x_test.rb`), or one with a test in it that is reached:
-Rust's `mod tests` counts.
+A test file is one that the plugin of its language calls so by its path (`x_test.rb`), or one with a
+test in it that is reached: Rust's `mod tests` counts. A helper in `test/` is none.
 
 ## `explore` layout (a public contract, ADR 0012)
 

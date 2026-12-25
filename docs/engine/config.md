@@ -62,6 +62,10 @@ extensions = [".c", ".h", ".py"]
 "*.h" = "cpp"
 "src/legacy/*.h" = "c"
 
+[affected]
+# The tests that start the program from outside: relative to the workspace.
+outside = ["tests/e2e/"]
+
 [watch]
 quiet = "2500ms"     # a burst ends after this much silence
 max_wait = "10s"     # never wait longer than this from a batch's first event
@@ -75,10 +79,14 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
 | `languages.<glob>`      | string           | none     | lowercase id: `[a-z0-9_+-]+`                               |
+| `affected.outside`      | array of strings | none     | positive patterns; each covers a test file; `[]`: none     |
 | `watch.quiet`           | duration         | `2500ms` | `1ms` to `1m`; at most `max_wait` when only that is set    |
 | `watch.max_wait`        | duration         | `10s`    | `1ms` to `1m`, no less than `quiet`                        |
 | `layers.<name>.paths`   | array of strings | none     | required, non-empty, positive patterns ([Layers](#layers)) |
 | `layers.<name>.may_use` | array of strings | `[]`     | names of declared layers; empty: it depends on nothing     |
+
+`affected.outside` names the tests that start the program, by a request or as a process:
+[which tests start the program](cli.md#which-tests-start-the-program).
 
 The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 they decide when a change nobody asked about is indexed in the background. A request

@@ -10,8 +10,10 @@
 
 #include <algorithm>
 #include <deque>
+#include <map>
 #include <set>
 #include <span>
+#include <string_view>
 #include <tuple>
 #include <utility>
 
@@ -231,6 +233,24 @@ FilesOf files_of(const IndexSnapshot& snap, const Impact& reached, bool proven) 
     return out;
 }
 
+/// `tests`, paths of files with an item or a seed in them: the nearest to the change first.
+std::vector<std::string> nearest_first(const IndexSnapshot& snap, const Impact& reached,
+                                       std::vector<std::string> tests) {
+    std::map<std::string_view, std::uint32_t> near;
+    for (const auto seed : reached.seeds) {
+        for (const auto twin : snap.graph().entity(seed)) {
+            near.insert_or_assign(snap.files()[snap.graph().ref(twin).file]->path, 0);
+        }
+    }
+    for (const auto& item : reached.items) { // by depth
+        if (!item.heuristic) {
+            near.try_emplace(snap.files()[snap.graph().ref(item.node).file]->path, item.depth);
+        }
+    }
+    std::ranges::stable_sort(tests, {}, [&](const std::string& path) { return near.at(path); });
+    return tests;
+}
+
 } // namespace
 
 std::vector<TestsReached> tests_reaching(const IndexSnapshot& snap,
@@ -292,7 +312,8 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     for (const auto file : files) {
         out.files.push_back(snap.files()[file]->path);
     }
-    out.proven_tests = allow_heuristic ? files_of(snap, out, true).tests : tests;
+    out.proven_tests =
+        nearest_first(snap, out, allow_heuristic ? files_of(snap, out, true).tests : tests);
     out.tests = std::move(tests);
     return out;
 }

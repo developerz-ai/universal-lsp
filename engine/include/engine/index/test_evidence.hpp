@@ -56,7 +56,7 @@ enum class TestsKnown : std::uint8_t {
 std::string_view to_string(TestsKnown known) noexcept;
 
 struct TestEvidence {
-    /// The test files that proven edges reach, by path.
+    /// The test files that proven edges reach. Impact's: the nearest first.
     std::vector<std::string> proven;
     /// Others that may: the strongest clue first, those with a place before those without, then by
     /// path. Who lists a few lists the ones to look at.

@@ -39,6 +39,11 @@ return {
     functions = { "main", "init" },
   },
 
+  tests = {
+    files = { "*_test.go" },
+    given = { { functions = { "TestMain" }, to = "below" } },
+  },
+
   completion = {
     keywords = {
       "break", "case", "chan", "const", "continue", "default", "defer", "else", "fallthrough",

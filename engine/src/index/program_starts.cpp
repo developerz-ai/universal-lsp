@@ -71,6 +71,12 @@ bool ProgramStarts::at_file(std::uint32_t file) {
            (!loaded(file) && calls_at_its_top(*record.extracted->full()));
 }
 
+bool ProgramStarts::is_program(std::uint32_t file) {
+    const auto& record = *snap_.files()[file];
+    return std::ranges::any_of(snap_.rows_of_file(file), [&](Row row) { return at(row); }) ||
+           (!record.is_config() && entrypoints_.file_below(record.language(), record.path));
+}
+
 bool ProgramStarts::loaded(std::uint32_t file) const {
     const auto& g = snap_.graph();
     return std::ranges::any_of(g.in(snap_.file_node(file)), [&](const QueryEdge& e) {

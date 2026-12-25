@@ -338,6 +338,36 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     return out;
 }
 
+EntrypointRules entrypoints(const Table& table) {
+    EntrypointRules out;
+    out.files = strings_at(table, "files");
+    out.functions = strings_at(table, "functions");
+    if (const Table* named = table_at(table, "named")) {
+        out.named_files = strings_at(*named, "files");
+        out.named_marks = strings_at(*named, "marks");
+    }
+    return out;
+}
+
+TestRules tests(const Table& table, std::string_view source) {
+    TestRules out;
+    if (table.find("files") != nullptr) {
+        out.files = strings_at(table, "files");
+    }
+    const auto given = tables_at(table, "given");
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        GivenRule rule{.files = strings_at(*given[i], "files"),
+                       .functions = strings_at(*given[i], "functions"),
+                       .to = enum_of<GivenTo>(given_to_names, *string_at(*given[i], "to"))};
+        if (rule.files.empty() && rule.functions.empty()) {
+            fail_at(source, item_key("tests.given", i), "names neither files nor functions",
+                    R"(add files = { "conftest.py" } or functions = { "TestMain" }, or remove it)");
+        }
+        out.given.push_back(std::move(rule));
+    }
+    return out;
+}
+
 } // namespace
 
 Rules compile_rules(const Table& root, std::string_view source) {
@@ -346,8 +376,10 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.imports = imports(root, source);
     rules.receivers = receivers(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {
-        rules.entrypoints = {.files = strings_at(*t, "files"),
-                             .functions = strings_at(*t, "functions")};
+        rules.entrypoints = entrypoints(*t);
+    }
+    if (const Table* t = table_at(root, "tests")) {
+        rules.tests = tests(*t, source);
     }
     rules.completion = completion(root);
     if (const Table* t = table_at(root, "types")) {

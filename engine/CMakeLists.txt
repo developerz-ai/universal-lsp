@@ -311,6 +311,10 @@ add_library(ulsp_index
     src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/index/affected.cpp
+    src/index/affected_walk.cpp
+    src/index/outside_tests.cpp
+    src/index/given_tests.cpp
+    src/index/named_programs.cpp
     src/index/architecture.cpp
     src/index/candidate_sets.cpp
     src/index/changed_seeds.cpp
@@ -418,6 +422,7 @@ add_library(ulsp_index
     src/mcp/tools/explore_blast.cpp
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/impact.cpp
+    src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp
     src/mcp/tools/relations.cpp
@@ -428,6 +433,7 @@ add_library(ulsp_index
     src/mcp/tools/symbol.cpp
     src/mcp/tools/trace.cpp
     src/mcp/tools/write_plan.cpp
+    src/render/affected.cpp
     src/render/answers.cpp
     src/render/budget.cpp
     src/render/choices.cpp

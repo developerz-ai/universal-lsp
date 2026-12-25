@@ -53,6 +53,20 @@ return {
     files = { "bin/*", "exe/*", "config.ru", "Rakefile", "config/routes.rb", "app/controllers/**/*.rb", "app/jobs/**/*.rb" },
   },
 
+  tests = {
+    files = { "*_test.rb", "*_spec.rb", "**/test/**/test_*.rb", "!test_helper.rb" },
+    given = {
+      {
+        files = {
+          "test_helper.rb", "spec_helper.rb", "rails_helper.rb", "**/test/helper.rb",
+          "**/test/support/**", "**/spec/support/**", "**/test/factories/**",
+          "**/spec/factories/**", "factories.rb", "**/test/fixtures/**", "**/spec/fixtures/**",
+        },
+        to = "suite",
+      },
+    },
+  },
+
   completion = {
     keywords = {
       "BEGIN", "END", "alias", "and", "begin", "break", "case", "class", "def", "defined?", "do",

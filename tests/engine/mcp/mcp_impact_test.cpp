@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -183,6 +184,79 @@ TEST_F(EngineMcpImpactTests, AGuessedTestIsNeverCountedAsProven) {
             << impact.text;
         EXPECT_TRUE(has(impact, "\nrisk: medium (")) << "as without a test\n" << impact.text;
     }
+}
+
+/// `base` and what uses it: 30 functions, and 500 tests with names that fill an answer. The one
+/// that calls it itself sorts last.
+class EngineMcpImpactRoom : public ulsp::test::McpFixture {
+protected:
+    static constexpr int kTests = 500;
+
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        std::string users = "import { base } from './base';\n";
+        for (int i = 0; i < 30; ++i) {
+            users +=
+                "export function user" + std::to_string(100 + i) + "() {\n  return base();\n}\n";
+        }
+        spit(repo() / "src/users.ts", users);
+        for (int i = 0; i < kTests; ++i) {
+            spit(repo() / ("test/some_longer_test_file_name_number_" + std::to_string(1000 + i) +
+                           ".test.ts"),
+                 "import { user100 } from '../src/users';\nit('works', () => {\n  "
+                 "user100();\n});\n");
+        }
+        spit(repo() / "test/zz_nearest.test.ts",
+             "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
+        ulsp::test::age(repo());
+        start();
+    }
+
+    static constexpr const char* kBase =
+        "--- a/src/base.ts\\n+++ b/src/base.ts\\n@@ -2 +2 @@\\n-  return 1;\\n+  return 2;\\n";
+};
+
+// The tests stood before the dependents, by their names, and took the whole answer: of 30
+// dependents none was seen, and the cursor that leads to them was cut off with them.
+TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
+    const auto r = call("impact", std::string(R"({"diff":")") + kBase + "\"}");
+    EXPECT_FALSE(has(r, "[truncated")) << r.text;
+    for (int i = 0; i < 30; ++i) {
+        EXPECT_TRUE(has(r, "function user" + std::to_string(100 + i))) << i << r.text;
+    }
+    EXPECT_LT(r.text.find("\ndependents ("), r.text.find("\ntests (")) << r.text;
+    EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
+                                                                            << r.text;
+    EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has all")) << r.text;
+    EXPECT_TRUE(has(r, "files (")) << r.text;
+}
+
+TEST_F(EngineMcpImpactRoom, EveryTestToRunIsOnAPageOfTheTestsList) {
+    auto page = call("impact", std::string(R"({"list":"tests","diff":")") + kBase + "\"}");
+    EXPECT_TRUE(has(page, "501 test files to run, 501 of them tied to the change")) << page.text;
+    EXPECT_TRUE(has(page, "nearest first):\n- test/zz_nearest.test.ts\n")) << page.text;
+    std::set<std::string> found;
+    for (int pages = 0; pages < 20; ++pages) {
+        EXPECT_FALSE(has(page, "[truncated")) << page.text;
+        for (std::size_t at = page.text.find("\n- test/"); at != std::string::npos;
+             at = page.text.find("\n- test/", at + 1)) {
+            const auto begin = at + 3;
+            found.insert(page.text.substr(begin, page.text.find('\n', begin) - begin));
+        }
+        if (page.next().empty()) {
+            break;
+        }
+        page = call("impact", page.next().front().arguments);
+    }
+    EXPECT_EQ(found.size(), 501U);
+}
+
+// The same list as `ulsp affected`: a lockfile bounds nothing, though it is no symbol.
+TEST_F(EngineMcpImpactRoom, OfAChangeThatNothingBoundsTheListSaysWhy) {
+    const auto r = call("impact", R"({"list":"tests","files_ranges":["bun.lock"]})");
+    EXPECT_TRUE(has(r, "every test file (501) to run, 0 of them tied")) << r.text;
+    EXPECT_TRUE(has(r, "bun.lock is not indexed, so what depends on it is unknown")) << r.text;
+    EXPECT_TRUE(has(r, "- test/some_longer_test_file_name_number_1000.test.ts\n")) << r.text;
 }
 
 } // namespace

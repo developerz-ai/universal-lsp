@@ -22,7 +22,8 @@ if(ULSP_COUNT_STEPS)
     target_include_directories(engine_steps_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     ulsp_count_steps(engine_steps_test ulsp_index src/index/symbol_diff.cpp src/lsp/highlight.cpp
         src/cache/facts_codec.cpp src/index/file_record.cpp
-        src/index/affected.cpp src/index/callers.cpp src/index/impact.cpp src/index/name_pages.cpp
+        src/index/affected.cpp src/index/affected_walk.cpp src/index/given_tests.cpp
+        src/index/named_programs.cpp src/index/callers.cpp src/index/impact.cpp src/index/name_pages.cpp
         src/index/name_places.cpp src/index/name_subject.cpp src/index/name_types.cpp
         src/index/name_uses.cpp src/index/name_verdict.cpp src/index/open_uses.cpp
         src/index/override_uses.cpp src/index/program_starts.cpp src/index/query_graph.cpp

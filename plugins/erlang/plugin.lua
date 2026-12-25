@@ -37,4 +37,6 @@ return {
       { kind = "rooted", roots = { "include", "src", "" } },
     },
   },
+
+  tests = { files = { "*_SUITE.erl", "*_tests.erl", "*_test.erl" } },
 }

@@ -35,4 +35,7 @@ return {
   },
 
   entrypoints = { files = { "src/main.zig", "build.zig" }, functions = { "main" } },
+
+  -- A test stands in a file of any name, and says so: `test "adds" {}`.
+  tests = { files = {} },
 }

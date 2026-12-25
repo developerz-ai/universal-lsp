@@ -36,4 +36,6 @@ return {
   receivers = { constructors = { "this" }, implicit_self = true, unseen_names = "candidates" },
 
   entrypoints = { functions = { "main" } },
+
+  tests = { files = { "*Test.scala", "*Tests.scala", "*Spec.scala", "*Suite.scala" } },
 }

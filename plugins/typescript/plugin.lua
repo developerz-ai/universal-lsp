@@ -61,6 +61,25 @@ return {
     functions = { "main", "handler", "bootstrap" },
   },
 
+  tests = {
+    files = {
+      "*.test.ts", "*.spec.ts", "*.cy.ts", "*-test.ts", "*_test.ts", "**/test/**/test-*.ts",
+      "**/__tests__/**/*.ts", "*.test.mts", "*.spec.mts", "*.cy.mts", "*-test.mts", "*_test.mts",
+      "**/test/**/test-*.mts", "**/__tests__/**/*.mts", "*.test.cts", "*.spec.cts", "*.cy.cts",
+      "*-test.cts", "*_test.cts", "**/test/**/test-*.cts", "**/__tests__/**/*.cts",
+    },
+    given = {
+      {
+        files = {
+          -- Mocha loads each file of `test/` into one process, with the hooks at its top.
+          "**/test/*.ts", "**/test/*.mts", "**/test/*.cts",
+          "**/__mocks__/**", "jest.setup.ts", "vitest.setup.ts", "setupTests.ts",
+        },
+        to = "all",
+      },
+    },
+  },
+
   completion = {
     keywords = {
       "abstract", "any", "as", "async", "await", "boolean", "break", "case", "catch", "class",

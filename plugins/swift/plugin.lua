@@ -53,6 +53,8 @@ return {
     functions = { "main" },
   },
 
+  tests = { files = { "*Test.swift", "*Tests.swift" } },
+
   completion = {
     keywords = {
       "actor", "any", "as", "associatedtype", "async", "await", "break", "case", "catch",

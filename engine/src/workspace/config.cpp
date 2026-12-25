@@ -30,6 +30,7 @@ const std::vector<Known>& schema() {
         {"index", {"include", "exclude", "extensions"}},
         {"languages", {}},
         {"watch", {"quiet", "max_wait"}},
+        {"affected", {"outside"}},
     };
     return known;
 }
@@ -60,12 +61,12 @@ public:
                                             [&](const Known& k) { return k.table == name; });
             if (known == schema().end()) {
                 error(table.line, "unknown table [" + name + "]",
-                      "use one of [index], [languages], [watch], [layers.<name>]");
+                      "use one of [index], [languages], [watch], [affected], [layers.<name>]");
             }
             if (name.empty() && !table.entries.empty()) {
                 error(table.entries.front().second.line,
                       "key '" + table.entries.front().first + "' is outside any table",
-                      "put it under [index], [languages] or [watch]");
+                      "put it under [index], [languages], [watch] or [affected]");
             }
             if (!known->keys.empty()) {
                 check_keys(name, table, known->keys);
@@ -145,6 +146,11 @@ public:
 
     unsigned line(std::string_view table, std::string_view key) const {
         return find(table, key)->line;
+    }
+
+    /// `ulsp.toml:12`, for an error that only the index can tell of.
+    std::string where(std::string_view table, std::string_view key) const {
+        return std::string(source_) + ":" + std::to_string(line(table, key));
     }
 
     const toml::Document& doc() const noexcept { return doc_; }
@@ -241,6 +247,24 @@ std::vector<Layer> read_layers(const Reader& reader) {
     return layers;
 }
 
+std::optional<std::vector<OutsidePattern>> read_outside(const Reader& reader) {
+    const auto* list = reader.get<std::vector<std::string>>("affected", "outside");
+    if (list == nullptr) {
+        return std::nullopt;
+    }
+    std::vector<OutsidePattern> out;
+    for (const std::string& text : *list) {
+        auto pattern = PathPattern::parse(text, "");
+        if (!pattern || pattern->negated()) {
+            reader.error(reader.line("affected", "outside"),
+                         "affected.outside entry '" + text + "' is not a positive pattern",
+                         "use gitignore syntax without '!' or '#': \"tests/e2e/\"");
+        }
+        out.push_back({std::move(*pattern), text, reader.where("affected", "outside")});
+    }
+    return out;
+}
+
 bool is_language_id(std::string_view id) {
     return !id.empty() && std::all_of(id.begin(), id.end(), [](char c) {
         return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '+';
@@ -318,6 +342,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
         }
     }
     config.layers_ = read_layers(reader);
+    config.outside_ = read_outside(reader);
     config.debounce_.max_wait = window(reader, "max_wait", config.debounce_.max_wait);
     // A file that only caps the wait asks for nothing about the quiet period: its
     // default gives way instead of making the file an error.

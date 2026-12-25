@@ -74,6 +74,31 @@ struct ImportRules {
 struct EntrypointRules {
     std::vector<std::string> files;
     std::vector<std::string> functions;
+    /// The programs nothing starts without writing their file's name, by path or by a word in
+    /// them (`__main__`). One with a `#!` line is one in every language.
+    std::vector<std::string> named_files;
+    std::vector<std::string> named_marks;
+};
+
+/// Which tests a framework gives what it loads to: those below its directory, those of the suite
+/// (`test/`, `spec/`) it is in, or every one of the language.
+enum class GivenTo : std::uint8_t { below, suite, all };
+
+/// `tests.given[].to` values, in the order of GivenTo.
+inline constexpr std::array<std::string_view, 3> given_to_names{"below", "suite", "all"};
+
+/// What a test framework hands to tests that do not name it.
+struct GivenRule {
+    std::vector<std::string> files;
+    std::vector<std::string> functions;
+    GivenTo to{};
+};
+
+struct TestRules {
+    /// The files a runner is given. Absent: the plugin does not say, and a path like `tests/`
+    /// tells. Empty: no file of this language is one.
+    std::optional<std::vector<std::string>> files;
+    std::vector<GivenRule> given;
 };
 
 struct Snippet {
@@ -232,6 +257,7 @@ struct Rules {
     ImportRules imports;
     ReceiverTable receivers;
     EntrypointRules entrypoints;
+    TestRules tests;
     CompletionRules completion;
     /// Absent: the language has no Tier 3.
     std::optional<TypeRuleTables> types;

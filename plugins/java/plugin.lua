@@ -46,6 +46,8 @@ return {
     functions = { "main" },
   },
 
+  tests = { files = { "*Test.java", "*Tests.java", "Test*.java", "*TestCase.java", "*IT.java" } },
+
   completion = {
     keywords = {
       "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const",

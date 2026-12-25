@@ -13,7 +13,7 @@ return {
   description = "Rust 2021 (Axum, Actix, Tokio)",
 
   languages = {
-    { id = "rust", extensions = { ".rs" }, aliases = { "rs" } },
+    { id = "rust", extensions = { ".rs" }, filenames = { "build.rs" }, aliases = { "rs" } },
   },
 
   grammar = { official = "rust" },
@@ -44,6 +44,15 @@ return {
   entrypoints = {
     files = { "src/main.rs", "src/bin/*.rs", "build.rs", "examples/*.rs", "src/lib.rs" },
     functions = { "main" },
+    -- `cargo run --example show`, `cargo bench --bench show`
+    named = {
+      files = { "**/examples/*.rs", "**/examples/*/main.rs", "**/benches/*.rs", "**/benches/*/main.rs" },
+    },
+  },
+
+  tests = {
+    -- Cargo builds each file of `tests/` as a program of tests.
+    files = { "**/tests/*.rs", "**/tests/*/main.rs", "*_test.rs", "*_tests.rs", "tests.rs" },
   },
 
   completion = {

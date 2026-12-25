@@ -167,6 +167,9 @@ private:
 /// Flags a path earns from its spelling alone (test, vendored).
 std::uint8_t path_flags(std::string_view path);
 
+/// Whether a directory above it is called `test`, `tests`, `spec`, `__tests__` or `testdata`.
+bool in_test_directory(std::string_view path);
+
 /// Whether they have symbol_flags::test. A few dozen steps: asked of every file of a repository.
 bool test_path(std::string_view path);
 

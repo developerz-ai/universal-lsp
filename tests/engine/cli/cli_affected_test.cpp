@@ -54,9 +54,10 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
 TEST_F(CliAffected, OfAPathThatIsNotIndexedEveryTestIsListed) {
     const auto named = run({"affected", "pkg/store.py", "nope/gone.py", "nope/more.py"});
     EXPECT_EQ(named.exit, Exit::ok);
-    EXPECT_EQ(named.out, every_);
+    EXPECT_EQ(named.out, "tests/test_service.py\ntest/config.test.ts\n") << "the proven one first";
     EXPECT_EQ(named.err, "ulsp: every test file is listed: nope/gone.py is not indexed, so what "
-                         "depends on it is unknown (and 1 more reason)\n");
+                         "depends on it is unknown (and 1 more reason); --sure lists the 1 of 2 "
+                         "that proven edges tie to the change\n");
     EXPECT_EQ(sure({"affected", "pkg/store.py", "nope/gone.py"}), "tests/test_service.py\n");
     const std::string diff = "--- a/nope.py\n+++ b/nope.py\n@@ -1 +1 @@\n-x\n+y\n";
     for (const std::string_view verb : {"affected", "impact"}) {

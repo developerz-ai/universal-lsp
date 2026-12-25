@@ -272,11 +272,11 @@ or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                               |
 | --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run, sorted, at most `--limit`                                                      |
+| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`  |
 | `paths[]`             | string            | a path                                                                                                |
-| `total`               | integer           | how many there are                                                                                    |
+| `total`               | integer           | how many there are of them                                                                            |
 | `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is every test file the index knows       |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file    |
 | `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
 | `sure[]`              | string            | a path                                                                                                |
 | `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
@@ -284,6 +284,8 @@ or `all` is true and `total` 0.
 | `not_indexed[]`       | string            | a path                                                                                                |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
 | `tests_not_indexed[]` | string            | a path                                                                                                |
+| `unlisted`            | array             | programs beside the tests that no runner is given (`tests/run.sh`), and that are not in `paths`       |
+| `unlisted[]`          | string            | a path                                                                                                |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
 | `documents[]`         | string            | a path                                                                                                |
 | `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |

@@ -385,6 +385,26 @@ TEST(EngineConfig, AnOversizedConfigIsRefusedBeforeItIsRead) {
     EXPECT_THROW(static_cast<void>(Config::load(dir.path(), "")), ulsp::core::IoError);
 }
 
+TEST(EngineConfig, OutsideNamesTheTestsThatStartTheProgram) {
+    EXPECT_FALSE(Config::parse("", "ulsp.toml", "").outside()) << "nobody said";
+    EXPECT_TRUE(Config::parse("[affected]\noutside = []\n", "ulsp.toml", "").outside()->empty());
+    const Config config = Config::parse("[affected]\noutside = [\"tests/e2e/\", \"*_api.py\"]\n",
+                                        "ulsp.toml", "sub/");
+    ASSERT_EQ(config.outside()->size(), 2U);
+    const auto& first = config.outside()->front();
+    EXPECT_TRUE(first.pattern.covers("tests/e2e/test_web.py")) << "relative to the workspace";
+    EXPECT_FALSE(first.pattern.covers("tests/test_web.py"));
+    EXPECT_EQ(first.where, "ulsp.toml:2");
+    for (const std::string_view entry : {"!tests/", "#x", ""}) {
+        EXPECT_NE(error_of("[affected]\noutside = [\"" + std::string(entry) + "\"]\n")
+                      .find("is not a positive pattern"),
+                  std::string::npos)
+            << entry;
+    }
+    EXPECT_NE(error_of("[affected]\noutsid = []\n").find("known keys in [affected]: outside"),
+              std::string::npos);
+}
+
 TEST(EngineConfig, LayersDeclareWhoMayDependOnWhom) {
     const Config config = Config::parse("[layers.ui]\n"
                                         "paths = [\"src/ui/\", \"src/app.ts\"]\n"

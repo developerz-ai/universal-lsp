@@ -36,6 +36,13 @@ struct Layer {
     std::vector<std::string> may_use;
 };
 
+/// One entry of `[affected] outside`, with what an error says of it.
+struct OutsidePattern {
+    PathPattern pattern;
+    std::string text;
+    std::string where; // `/repo/ulsp.toml:12`
+};
+
 /// What the index does with an entry of a directory it enters.
 enum class Verdict : std::uint8_t {
     take,
@@ -117,6 +124,10 @@ public:
     /// the other path arguments: layers classify indexed files. Null: none.
     const Layer* layer_of(std::string_view path) const;
 
+    /// `[affected] outside`: the tests that start the program from outside, WORKSPACE-relative
+    /// as layers are. nullopt: nobody said which. Empty: none does.
+    const std::optional<std::vector<OutsidePattern>>& outside() const noexcept { return outside_; }
+
 private:
     /// A `.gitattributes` line that speaks of vendored or generated files.
     struct Declared {
@@ -141,6 +152,7 @@ private:
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;
+    std::optional<std::vector<OutsidePattern>> outside_;
     std::string root_prefix_;
 };
 

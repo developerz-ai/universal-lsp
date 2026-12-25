@@ -143,6 +143,7 @@ protected:
         registry.host.cache_env = cache_env();
         registry.host.threads = index_threads_;
         registry.host.extract_fault = extract_fault_;
+        registry.host.integrate_all_below = integrate_all_below_;
         registry.host.watcher = [this](const fs::path&) {
             if (on_load_) {
                 on_load_();
@@ -299,6 +300,7 @@ protected:
     rpc::Dispatcher dispatcher_{rpc::Protocol::lsp, pool_, log_.sink(), logger_};
     std::function<void(std::string_view, const std::stop_token&)> on_request_;
     std::size_t index_threads_ = 2;
+    std::size_t integrate_all_below_ = indexer::WorkspaceIndex::bulk_batch;
     session::ProcessInfo process_{"runner", 0, clock_.now(), &clock_};
     std::optional<session::WorkspaceRegistry> registry_;
     std::optional<session::Session> session_;

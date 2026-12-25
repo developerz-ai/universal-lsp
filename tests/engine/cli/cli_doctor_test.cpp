@@ -186,6 +186,36 @@ TEST_F(CliDoctor, EveryClientThatIsSetUpHasARowAndTheOthersShareOne) {
     EXPECT_NE(d.checks.at("clients").detail.find("opencode, vscode"), std::string::npos);
 }
 
+// A config whose name an edit left vacant, and one beside which it left the older contents.
+TEST_F(CliDoctor, WhatAnInterruptedEditLeftIsNamed) {
+    using State = cli::ClientSetup::State;
+    outside_.clients = [] {
+        return std::vector<cli::ClientSetup>{
+            {"claude", State::interrupted, "/h/.claude.json", {}, "/h/.ulsp-edit-1/previous"},
+            {"cursor", State::current, "/h/mcp.json", {}, "/h/.ulsp-edit-2/previous"},
+            {"zed", State::absent, "/h/zed.json", {}, "/h/.ulsp-edit-3/previous"},
+        };
+    };
+    outside_.project = [](const fs::path& root) {
+        return cli::ProjectEntry{
+            cli::ProjectEntry::State::interrupted, root / ".mcp.json", {}, "/r/previous"};
+    };
+    const auto d = diagnose();
+    EXPECT_EQ(d.exit, Exit::verdict_false);
+    const auto row = [&](const std::string& check, const std::string& status, const std::string& at,
+                         const std::string& fix) {
+        EXPECT_EQ(d.checks.at(check).status, status);
+        EXPECT_NE(d.checks.at(check).detail.find(at), std::string::npos)
+            << d.checks.at(check).detail;
+        EXPECT_TRUE(d.checks.at(check).fix.starts_with(fix)) << d.checks.at(check).fix;
+    };
+    row("client claude", "fail", "gone: an interrupted edit left it at /h/.ulsp-edit-1/previous",
+        "ulsp install --client claude");
+    row("client cursor", "warn", "/h/.ulsp-edit-2/previous", "ulsp install --client cursor");
+    row("client zed", "warn", "/h/.ulsp-edit-3/previous", "ulsp install --client zed");
+    row(".mcp.json", "fail", "/r/previous", "ulsp install --project --root=");
+}
+
 // Who the entry a repository shares works for. The bare one is what a person's own
 // configuration may say, and what fails for the next person who clones it.
 TEST_F(CliDoctor, TheEntryARepositorySharesIsHeldToWorkForEveryone) {
@@ -245,11 +275,14 @@ TEST_F(CliDoctor, TwoDifferentEntriesForClaudeAreNamedWithTheOneToKeep) {
     std::string own = "/opt/bin/ulsp serve --mcp";
     outside_.clients = [&own] {
         return std::vector<cli::ClientSetup>{
-            {"claude", cli::ClientSetup::State::current, "/h/.claude.json", "", own},
-            {"zed", cli::ClientSetup::State::current, "/h/zed.json", "", ""}};
+            {"claude", cli::ClientSetup::State::current, "/h/.claude.json", "", {}, own},
+            {"zed", cli::ClientSetup::State::current, "/h/zed.json", ""}};
     };
     outside_.project = [](const fs::path& root) {
-        return cli::ProjectEntry{cli::ProjectEntry::State::shared, root / ".mcp.json", "",
+        return cli::ProjectEntry{cli::ProjectEntry::State::shared,
+                                 root / ".mcp.json",
+                                 "",
+                                 {},
                                  "sh -c 'exec ulsp serve --mcp'"};
     };
     const auto two = diagnose();

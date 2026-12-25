@@ -49,14 +49,16 @@ Answer answer(Session& s, F&& fn) {
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
     Answer a;
-    a.summary = frame.summary;
+    a.summary = frame.summary; // Session::emit says what the index lacks
+    a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
+    render::qualify(frame, snap->status());
+    frame.retry_after_s.reset(); // nothing indexes meanwhile: `ulsp sync` does
     a.text = render::render(frame, env.written);
     for (const auto& call : frame.next) {
         if (auto command = env.written(call); !command.empty()) {
             a.next.push_back(std::move(command));
         }
     }
-    a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
     s.doc().set(s.data(), "text", s.doc().string(a.text));
     return a;
 }

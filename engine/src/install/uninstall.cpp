@@ -1,5 +1,6 @@
 // Reverses an install (engine/install/installer.hpp says by which rules).
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/install/installer.hpp"

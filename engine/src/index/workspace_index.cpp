@@ -351,8 +351,7 @@ void WorkspaceIndex::publish(bool rebuilt) {
 
 void WorkspaceIndex::publish_signed(const SnapshotPtr& next) {
     IndexStatus status = next->status();
-    status.signatures =
-        status.reconciled && status.pending == 0 ? signatures(next->files()) : nullptr;
+    status.signatures = status.whole() ? signatures(next->files()) : nullptr;
     published_.publish(IndexSnapshot::restatus(*next, std::move(status)));
 }
 

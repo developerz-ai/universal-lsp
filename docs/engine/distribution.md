@@ -38,7 +38,8 @@ manage software; the channel decides how you update.
   `darwin-x64`, downloads the tarball and `SHA256SUMS`, refuses a checksum
   mismatch, also checks the minisign signature when `minisign` is installed (and
   says so when it could not), and installs `~/.local/bin/ulsp` (or `--prefix DIR`) once the new
-  binary has printed its version there: one this machine cannot run replaces nothing. No sudo.
+  binary has printed its version there: one this machine cannot run replaces nothing. Each run
+  stages under a name of its own, so two at once do not mix. No sudo.
   `--version vX.Y.Z` picks a release; to stay on it, run `ulsp update --auto off` too, which the
   script says. **install.ps1** does the same for `windows-x64` into
   `%LOCALAPPDATA%\Programs\ulsp\bin`, without the signature: it checks the sha256
@@ -160,7 +161,13 @@ with `--dry-run` for the diff first. It asks for the proof `uninstall` asks for,
 entry you edited is left and named; a hook installed with `--hooks` stays and is updated
 too, and `--hooks` given later adds it. `uninstall` afterwards still restores the file from before the _first_ install.
 Interrupted at any moment, each file holds the old entry or the new one, and the next
-`install` or `uninstall` carries on from there.
+`install` or `uninstall` carries on from there. That holds for `--project` too: the new file is
+written to the disk beside the old one, and the two swap names in one step. Up to 1.2.0 the old
+one was moved away first, and a command killed in that moment left no file. The next `install` or
+`uninstall` of either form puts such a file back and says `recovered`; when there is a new one
+meanwhile it stays, and the report names where the old one is kept. `ulsp doctor` names both, and fails
+while a file is gone. On a filesystem that cannot swap two names (NFS, FAT) the new file is renamed
+over the old, which is as safe, but for a save by the client in the moment before.
 
 `ulsp update` ends with a line naming the clients to run that for. It edits nothing. When
 it just replaced the binary it names every client set up, since the process that prints
@@ -182,7 +189,12 @@ editor changes.
 
 - **Byte-preserving.** Edits are textual: comments, key order and formatting of
   the rest of the file are untouched (JSONC is read as JSONC; CRLF files stay
-  CRLF). An entry named `ulsp` that `install` did not write is never overwritten.
+  CRLF). An entry named `ulsp` that `install` did not write is never overwritten. `uninstall` leaves
+  the comments beside the entry.
+- **Codex's TOML stays readable.** `install` adds a table, `[mcp_servers.ulsp]`. It refuses, and
+  changes nothing, when `config.toml` has that table in any spelling (dotted keys, quotes, inside
+  another), cannot be read, or gives `mcp_servers` as an inline table, `mcp_servers = { … }`, which no
+  table can be added to: the error then has the entry to add inside the braces by hand.
 - **Exact reversal.** `install` records each file's original bytes and the hash
   of what it wrote under `<state>/ulsp/install/<client>/` (`$XDG_STATE_HOME`,
   `~/.local/state`, `%LOCALAPPDATA%`). `uninstall` restores the original byte for
@@ -255,6 +267,9 @@ untouched:
 
 HTTPS goes through vendored mbedTLS with the OS trust store (`SSL_CERT_FILE`
 overrides), and a redirect out of it is refused. TLS is not what makes the update safe; the signature is.
+
+`--rollback` runs the previous binary once too, before it swaps the two: one that does not start or
+prints no version is not put back.
 
 A binary that a package manager owns (npm, Homebrew, Scoop, winget, or a distro
 package under `/usr`) refuses to replace itself and prints the command that updates it. For

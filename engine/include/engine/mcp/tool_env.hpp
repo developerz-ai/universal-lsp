@@ -92,7 +92,8 @@ struct ToolEnv {
     /// What the workspace last answered from before this call took in the disk
     /// (`settle` says what changed since). Null: nothing yet, or outside MCP.
     indexer::SnapshotPtr before = nullptr;
-    /// Time ran out first: `snap` lacks changes made on disk before the call.
+    /// `snap` lacks files that are on disk: time ran out first, or they are still being
+    /// indexed. What a tool misses may be there; that its answer says so is run_tool's.
     bool cut_short = false;
     /// The call being answered: a `next:` that asks the same again changes only what
     /// it must, so no filter is lost on the way. Empty outside MCP.

@@ -121,7 +121,8 @@ std::string no_code_note(const indexer::WorkspaceIndex& index,
                          std::span<const indexer::RecordPtr> indexed,
                          const analysis::parse::LanguageRegistry& languages) {
     constexpr std::size_t shown = 3;
-    if (indexer::holds_code(indexed, languages) || index.workspace() == nullptr) {
+    if (index.workspace() == nullptr || !index.pending().empty() || // one of those may be code
+        indexer::holds_code(indexed, languages)) {
         return {};
     }
     const auto kinds = indexer::unread_kinds(index.workspace()->files(), indexed);
@@ -143,6 +144,7 @@ Answer verb_snapshot(Session& s) {
     if (to.is_relative()) {
         to = s.env().cwd / to;
     }
+    s.build_after_an_update();
     std::error_code ec;
     if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
         throw VerbFailure(Exit::unusable, "no index for " + s.root().string(),
@@ -204,7 +206,7 @@ Answer verb_status(Session& s) {
     }
     d.set(s.data(), "marker", m);
 
-    auto& index = s.open_for_query();
+    auto& index = s.open_as_it_is();
     const auto snap = index.snapshot();
     s.attach_index(*snap, true, true);
     const std::size_t pending = snap->status().pending;

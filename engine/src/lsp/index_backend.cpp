@@ -260,7 +260,7 @@ private:
                     return {{}, false};
                 }
                 return {detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative),
-                        snap->status().reconciled && snap->status().pending == 0};
+                        snap->status().whole()};
             }
         }
         return {};

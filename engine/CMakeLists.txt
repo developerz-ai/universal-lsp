@@ -241,6 +241,8 @@ add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
     src/install/config_publication.cpp
+    src/install/config_recovery.cpp
+    src/install/config_staging.cpp
     src/install/diff.cpp
     src/install/entry_update.cpp
     src/install/install_steps.cpp
@@ -254,6 +256,7 @@ add_library(ulsp_install
     src/install/plugin_tree.cpp
     src/install/project_entry.cpp
     src/install/text_block.cpp
+    src/install/toml_scan.cpp
     src/install/uninstall.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install
@@ -293,6 +296,7 @@ add_library(ulsp_index
     src/cache/workspace_root.cpp
     src/cli/cli.cpp
     src/cli/command_line.cpp
+    src/cli/doctor_entries.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
     src/cli/changed_input.cpp

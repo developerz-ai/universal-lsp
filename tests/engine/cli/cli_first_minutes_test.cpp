@@ -164,6 +164,8 @@ TEST_F(CliFirstMinutes, ARepositoryInNoKnownLanguageIsNamedAsOne) {
     spit(repo() / "README.md", "# Title\n");
     EXPECT_TRUE(has(run({"init"}).out, note)) << "a heading is no code";
     spit(repo() / "a.py", "def f():\n    pass\n");
+    EXPECT_FALSE(has(run({"doctor"}).out, "no file here")) << "one is, and not indexed yet";
+    EXPECT_FALSE(has(run({"explore", "f"}).out, "No file here"));
     EXPECT_FALSE(has(run({"init"}).out, "no file here"));
     EXPECT_FALSE(has(run({"doctor"}).out, "no file here"));
 }

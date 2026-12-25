@@ -82,7 +82,9 @@ private:
 class McpServer {
 public:
     /// Registers the MCP methods on `dispatcher`, which must speak `Protocol::mcp`.
-    McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools);
+    /// `initialized` runs on a worker once the client has said so, before any tool call.
+    McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools,
+              std::function<void()> initialized = {});
     /// Drains the dispatcher: its queued handlers point into this object.
     ~McpServer();
     McpServer(const McpServer&) = delete;

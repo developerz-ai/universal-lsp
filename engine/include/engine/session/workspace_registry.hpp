@@ -71,7 +71,8 @@ public:
     WorkspaceRegistry& operator=(WorkspaceRegistry&&) = delete;
 
     /// The workspace at `root` (canonicalised here), created on first use.
-    /// Throws ConfigError when `root` is not an existing directory.
+    /// Throws ConfigError when `root` is not an existing directory, or is one that no
+    /// client means as a project (cache::no_project_in).
     Lease acquire(const std::filesystem::path& root);
 
     /// The host for `root` if one exists (no lease taken).

@@ -245,11 +245,16 @@ void close_write(NativeHandle stream) {
 
 std::optional<int> forward_stdio(NativeHandle stream) {
     std::array<char, transport::read_chunk> buffer{};
+    std::array<char, transport::read_chunk> input{};
+    // Of `input`, what the daemon has not taken. Never waited for alone: it reads on only
+    // when its answers are taken (transport::max_unsent).
+    std::string_view unsent;
     SessionEnd end;
     bool input_open = true;
     for (;;) {
-        std::array<pollfd, 2> fds{{{stream, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}}};
-        const int ready = ::poll(fds.data(), input_open ? 2 : 1, -1);
+        const auto events = static_cast<short>(unsent.empty() ? POLLIN : POLLIN | POLLOUT);
+        std::array<pollfd, 2> fds{{{stream, events, 0}, {STDIN_FILENO, POLLIN, 0}}};
+        const int ready = ::poll(fds.data(), input_open && unsent.empty() ? 2 : 1, -1);
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
@@ -270,7 +275,7 @@ std::optional<int> forward_stdio(NativeHandle stream) {
             }
         }
         if (input_open && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const ssize_t got = ::read(STDIN_FILENO, buffer.data(), buffer.size());
+            const ssize_t got = ::read(STDIN_FILENO, input.data(), input.size());
             if (got < 0 && errno == EINTR) {
                 continue;
             }
@@ -279,9 +284,17 @@ std::optional<int> forward_stdio(NativeHandle stream) {
                 close_write(stream); // EOF: the daemon answers what is in flight, then closes
                 continue;
             }
-            // A daemon that closed takes nothing; what it said last is still to be read.
-            input_open =
-                write_all(stream, std::string_view(buffer.data(), static_cast<std::size_t>(got)));
+            unsent = std::string_view(input.data(), static_cast<std::size_t>(got));
+        }
+        if (!unsent.empty()) {
+            const ssize_t put = ::send(stream, unsent.data(), unsent.size(), MSG_DONTWAIT);
+            if (put >= 0) {
+                unsent.remove_prefix(static_cast<std::size_t>(put));
+            } else if (errno != EINTR && errno != EAGAIN) {
+                // A daemon that closed takes nothing; what it said last is still to be read.
+                unsent = {};
+                input_open = false;
+            }
         }
     }
 }

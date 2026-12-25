@@ -103,11 +103,11 @@ TEST_F(CliCacheTest, TwoVersionsOnOneRepositoryLeaveEachOthersIndexAlone) {
     cache::write_marker(repo(), {cache::marker_format, "0.9.0", other.string(), 4, true});
     const std::string theirs = slurp(other / cache::index_file);
 
-    const auto before = run({"search", "weigh"});
-    EXPECT_EQ(before.exit, cli::Exit::unusable);
+    const auto before = run({"status"});
+    EXPECT_EQ(before.exit, cli::Exit::unusable) << "it is about the index: it builds none";
     EXPECT_NE(before.err.find("no index for"), std::string::npos) << before.err;
     EXPECT_NE(before.err.find(other.filename().string()), std::string::npos) << before.err;
-    EXPECT_NE(before.err.find("ulsp init"), std::string::npos) << before.err;
+    EXPECT_NE(before.err.find("ulsp sync"), std::string::npos) << before.err;
 
     ASSERT_EQ(run({"init", "--no-marker"}).exit, cli::Exit::ok);
     EXPECT_EQ(run({"sync", "--no-marker"}).out.find("changed 0 files"), 0U) << "a warm start";

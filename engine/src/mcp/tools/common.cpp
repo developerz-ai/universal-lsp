@@ -144,7 +144,7 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
     f.status = "not_found";
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
     const auto nearest = indexer::nearest_symbols(snap, spec, nearest_shown);
-    if (!indexer::holds_code(snap.files(), snap.languages())) {
+    if (snap.status().whole() && !indexer::holds_code(snap.files(), snap.languages())) {
         f.body = "No file here is in a programming language ulsp reads";
         const auto seen = snap.status().workspace_files;
         f.body +=

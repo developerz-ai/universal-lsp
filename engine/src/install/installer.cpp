@@ -1,6 +1,7 @@
 #include "engine/install/installer.hpp"
 
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/update/verify.hpp"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::install {
 namespace fs = std::filesystem;
@@ -68,13 +70,24 @@ struct Additions {
     std::vector<std::optional<ConfigFile>> originals;
     std::vector<std::string> results;
     std::string diffs;
+    /// What was put back of an edit that was killed, a line each.
+    std::string recovered;
 };
 
+/// `retention`: where what a killed edit took goes; nullptr for a dry run, which moves nothing.
 core::Result<Additions> plan_additions(const std::vector<FileEdit>& edits,
-                                       const InstallObserver& at) {
+                                       const fs::path* retention, const InstallObserver& at) {
     const auto operation = config_operation_id();
     Additions out;
     for (const FileEdit& edit : edits) {
+        if (retention != nullptr) {
+            // An install whose record is gone may have been killed with the config taken.
+            auto put_back = recover_leftovers(edit.file, *retention);
+            if (!put_back) {
+                return core::fail(put_back.error());
+            }
+            out.recovered += put_back.value();
+        }
         core::Result<std::optional<ConfigFile>> read = open_config(edit.file, at);
         if (!read) {
             return core::fail(read.error());
@@ -209,19 +222,19 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         recorded = std::move(loaded).value();
     }
     // Planned before anything is written: a file that cannot take its entry stops it all.
-    auto added = plan_additions(not_recorded(plan, recorded), at);
+    auto added = plan_additions(not_recorded(plan, recorded), dry_run ? nullptr : &recoveries, at);
     if (!added) {
         return core::fail(added.error());
     }
     const bool adds = !added.value().entries.empty();
-    std::string report;
+    std::string report = std::move(added.value().recovered);
     bool changed = adds;
     if (installed) {
         auto updated = update_entries(plan, dir, recoveries, dry_run, at);
         if (!updated) {
             return core::fail(updated.error());
         }
-        report = std::move(updated.value().report);
+        report += updated.value().report;
         if (updated.value().unfinished) {
             return report;
         }

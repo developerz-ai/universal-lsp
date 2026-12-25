@@ -153,6 +153,7 @@ TEST_F(Contract, TheFrameKeysAreTheOnesPromised) {
     frame.summary = "x";
     frame.freshness = "epoch 1";
     frame.root = "/srv/repo";
+    frame.problem = "ulsp.toml: broken";
     frame.retry_after_s = 1;
     frame.next.push_back({"settle", {}});
     const core::ConfigError failure("seam", "problem", "fix");

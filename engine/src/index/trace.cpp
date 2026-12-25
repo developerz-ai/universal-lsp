@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <ranges>
+#include <system_error>
 #include <unordered_map>
 #include <utility>
 
@@ -59,16 +60,23 @@ std::string_view basename(std::string_view path) {
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
-std::filesystem::path workspace_relative(const std::filesystem::path& written,
-                                         const std::filesystem::path& root) {
-    auto relative = written.lexically_relative(root);
-    if (!relative.empty() && *relative.begin() != "..") {
-        return relative;
-    }
+/// `path` from `root` on, by their spelling alone; empty when it is not below it.
+std::filesystem::path below(const std::filesystem::path& root, const std::filesystem::path& path) {
+    auto relative = path.lexically_relative(root);
+    return relative.empty() || *relative.begin() == ".." ? std::filesystem::path{} : relative;
+}
+
+/// The same when it leads below `root` by links, as `/tmp` and `/var` are on macOS and a checkout
+/// may be anywhere. The file itself need not be there, nor all of its directories.
+std::filesystem::path led_below(const std::filesystem::path& root,
+                                const std::filesystem::path& path) {
 #if defined(_WIN32)
-    return detail::relative_on_local_volume(written, root);
+    return detail::relative_on_local_volume(path.lexically_normal(), root);
 #else
-    return {};
+    std::error_code ec;
+    const auto parent = std::filesystem::weakly_canonical(path.parent_path(), ec);
+    // One that cannot be walked (no permission, a loop) is as good as another machine's.
+    return ec ? std::filesystem::path{} : below(root, parent / path.filename());
 #endif
 }
 
@@ -79,16 +87,26 @@ struct Written {
     bool inside = false;
 };
 
-Written written_in(const TraceFrame& frame, const std::filesystem::path& root) {
+/// `known`: whether there is a file of that path, asked before the disk is.
+template <class Known>
+Written written_in(const TraceFrame& frame, const std::filesystem::path& root, Known&& known) {
     std::string separators = frame.path;
     std::ranges::replace(separators, '\\', '/');
-    const auto path = core::path_from_utf8(separators).lexically_normal();
-    if (path.is_absolute() && !root.empty()) {
-        if (const auto inside = workspace_relative(path, root); !inside.empty()) {
-            return {.path = core::path_to_utf8(inside), .inside = true};
+    const auto path = core::path_from_utf8(separators);
+    Written out{.path = core::path_to_utf8(path.lexically_normal())};
+    if (!path.is_absolute() || root.empty()) {
+        return out;
+    }
+    if (const auto inside = below(root, path.lexically_normal()); !inside.empty()) {
+        out = {.path = core::path_to_utf8(inside), .inside = true};
+        if (known(out.path)) {
+            return out;
         }
     }
-    return {.path = core::path_to_utf8(path)};
+    if (const auto inside = led_below(root, path); !inside.empty()) {
+        out = {.path = core::path_to_utf8(inside), .inside = true};
+    }
+    return out;
 }
 
 /// Files by their last segment: a frame looks at its namesakes only.
@@ -128,8 +146,11 @@ std::vector<std::string> files_of_trace(std::string_view trace, std::span<const 
     }
     std::vector<std::string> out;
     for (const auto& frame : parse_trace(trace)) {
-        const auto [path, inside] = written_in(frame, root);
-        if (std::ranges::binary_search(files, path)) {
+        const auto known = [&](const std::string& file) {
+            return std::ranges::binary_search(files, file);
+        };
+        const auto [path, inside] = written_in(frame, root, known);
+        if (known(path)) {
             out.push_back(path);
         } else if (!inside) {
             const auto fits = best_fits(
@@ -187,7 +208,9 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             break; // the caller's deadline: the frames so far are the answer
         }
         ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt, false};
-        const auto [path, inside] = written_in(frame, root);
+        const auto [path, inside] = written_in(frame, root, [&](const std::string& file) {
+            return snap.file_index(file).has_value();
+        });
         if (const auto exact = snap.file_index(path)) {
             r.file = exact;
         } else if (!inside) {

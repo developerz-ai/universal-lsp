@@ -42,7 +42,12 @@ TEST_F(McpFresh, ANameThatAPendingFileMayHaveIsPartialNotOk) {
     EXPECT_TRUE(there.text.starts_with("status: ok\n")) << there.text;
     EXPECT_NE(there.text.find("return 217;"), std::string::npos) << there.text;
     const std::string outside = "/elsewhere/gone.ts:3:1";
-    const std::string inside = (repo() / "src/gone.ts").generic_string() + ":3:1";
+    auto checkout = repo();
+#if !defined(_WIN32)
+    checkout = scratch_.path() / "link"; // the root is where it leads
+    fs::create_directory_symlink(repo(), checkout);
+#endif
+    const std::string inside = (checkout / "src/gone.ts").generic_string() + ":3:1";
     for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
              {"explore", R"({"query":"parseConfigs"})"},
              {"explore", R"({"query":"zqxGoneFn"})"},

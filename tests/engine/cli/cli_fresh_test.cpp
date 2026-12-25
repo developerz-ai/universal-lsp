@@ -111,6 +111,12 @@ TEST_F(CliFreshTest, OfABurstATraceTakesInTheFilesOfItsFrames) {
         EXPECT_TRUE(r.out.starts_with("status: ok\n")) << r.out;
         EXPECT_NE(r.out.find("burstFn217"), std::string::npos) << r.out;
     }
+#if !defined(_WIN32)
+    const auto link = scratch_.path() / "link";
+    fs::create_directory_symlink(repo(), link);
+    const auto r = run({"trace"}, "    at f (" + (link / "src/gone.ts").string() + ":2:3)\n");
+    EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
+#endif
 }
 
 TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {

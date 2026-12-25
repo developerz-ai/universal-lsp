@@ -48,23 +48,17 @@ describe('which lanes a CI run needs', () => {
       { compiler: 'clang', shard: '1/2' },
       { compiler: 'clang', shard: '2/2' },
     ]);
-    expect(wide.asan).toEqual(['1/5', '2/5', '3/5', '4/5', '5/5']);
-    // graph-lite's own build rides with the shard that builds less.
-    expect(cells(wide)).toEqual([
-      'macos-15 platform 1/2',
-      'macos-15 platform 2/2 +',
-      'windows-2025 platform 1/2',
-      'windows-2025 platform 2/2 +',
-    ]);
-    for (const lane of ['dev', 'asan', 'macos-15'] as const)
-      expect(SHARDS.wide[lane]).toBeGreaterThan(SHARDS.narrow[lane]);
+    expect(wide.asan).toEqual(['1/4', '2/4', '3/4', '4/4']);
+    // graph-lite's own build rides with the shard that builds less. One cell per
+    // system leaves room for nine tidy shards under the org's 20-job cap.
+    expect(cells(wide)).toEqual(['macos-15 platform 1/1 +', 'windows-2025 platform 1/1 +']);
+    expect(SHARDS.wide.dev).toBeGreaterThan(SHARDS.narrow.dev);
   });
 
-  it('splits Windows, the slowest at the tests themselves, when little is to compile too', () => {
+  it('keeps one cell per system: nine tidy shards use the job budget instead', () => {
     expect(cells(plan('pull_request', [...ENGINE, 'CMakePresets.json']))).toEqual([
       'macos-15 platform 1/1 +',
-      'windows-2025 platform 1/2',
-      'windows-2025 platform 2/2 +',
+      'windows-2025 platform 1/1 +',
     ]);
   });
 

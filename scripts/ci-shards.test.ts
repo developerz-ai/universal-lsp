@@ -111,7 +111,7 @@ describe('the job budget', () => {
     return { lanes, all: lanes + ['detect', 'guards', 'ci'].length };
   };
 
-  it('an ordinary pull request is 10 jobs, and the widest leaves 2 of the 20 the org may run', () => {
+  it('an ordinary pull request is 10 jobs, and the widest leaves at least 2 of the 20 the org may run', () => {
     // Every job is one of these: a lane added to ci.yml is counted here too.
     expect(Object.keys(jobs).sort()).toEqual(
       ['detect', 'guards', 'build', 'sanitizers', 'release', 'portability', 'tidy', 'fill', 'ci'] //
@@ -121,10 +121,11 @@ describe('the job budget', () => {
     // and release. An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
     expect(prJobs(engine, 'narrow', 1).all).toBeLessThanOrEqual(10);
-    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(15);
+    // A full tidy run now takes nine shards; the lane plan leaves room for all of them.
+    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(17);
     // Everything to compile and lint again, on all three systems: a change of the build itself.
-    // At 19 jobs of 10 minutes another pull request waited for the whole run.
-    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(19);
+    // At 19 jobs of 10 minutes another pull request waited for the whole run: leave two slots.
+    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(18);
   });
 });
 
@@ -145,11 +146,11 @@ describe('ccache size', () => {
     // full cache proved too small: at 500M a PR with no C++ change still missed
     // 125 of 551 compiles, 21 evictions deep (run 49029383396).
     const floor: Record<string, number> = {
-      build: 250,
-      fill: 1000,
-      sanitizers: 540,
-      release: 1000,
-      portability: 600,
+      build: 800,
+      fill: 2048,
+      sanitizers: 2048,
+      release: 2048,
+      portability: 1200,
     };
     expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());
     for (const [name, job] of ccacheJobs) {

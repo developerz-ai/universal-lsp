@@ -306,9 +306,8 @@ Where the shortcuts come from, and what holds them:
   restored no CPM cache and downloaded every pinned archive inline during `cmake --preset dev`:
   tree-sitter, xxhash, yyjson, unordered-dense, lua, asio, mimalloc and the grammars, one
   progress bar at a time. The tidy job now runs `bin/dev deps` after the restore, as `guards`
-  and `build` already do; on a hit that is a no-op, and on a miss the sha256 pins decide what
-  is fetched.
-- **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
+  does; on a hit that is a no-op, and on a miss the sha256 pins decide what is fetched.
+- **clang-tidy shards are planned from what is left to lint**, at most nine, balanced by
   `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than
   a minute or two apart, refresh the table from two or more runs that linted much (a test fails
@@ -349,11 +348,14 @@ waited 14 minutes for a runner. The cost tables were regenerated from the full l
 and 51793511720 (a later broad PR): `scripts/lib/tidy-costs.json` now holds 1087 files and
 17 264 s, and `scripts/lib/suite-costs.json` holds 2778 s of ASan, 861 s of dev, 1052 s of macOS
 and 1758 s of Windows suites. Those replace the older cost basis below. Measured per-tidy-shard
-wall on #418 was 424-636 s, at 0.25 s of wall per second of planned cost, so a full tree needs
-7 tidy shards of 2600 s (~10 min of wall) rather than 6 (~12 min). Seven still fit the org's
-20-job cap: the widest change is 12 lane jobs plus 7 tidy slots. The 14-minute machine wait is
-GitHub queueing, not controlled by this repo, and the <=10-minute wall is only confirmable on a
-future broad PR's Actions timings.
+wall on #418 was 424-636 s, at 0.25 s of wall per second of planned cost plus ~45 s of setup.
+The budget is 1800 s of cost; a 2600 s mid-size change splits into two shards of ~7 min each
+rather than one of ~11. A full tree is 17 264 s of cost: at 7 shards that is 2 466 s each, about
+617 s of wall (~11 min), past the goal. Nine shards hold ~1 918 s, about 524 s of wall (~9 min)
+before `detect` and `guards`. Nine still fit the org's 20-job cap: the widest change has 9 lane
+jobs plus 9 tidy slots, leaving two free. The 14-minute machine wait is GitHub queueing, not
+controlled by this repo, and the <=10-minute wall is only confirmable on a future broad PR's
+Actions timings.
 
 The present layout, as **arithmetic, not measured runs**: those logs' setup, seconds per object
 (5.0 ASan, 3.2 dev, 3.5 Windows, 2.0 macOS) and seconds per test, over the objects each shard

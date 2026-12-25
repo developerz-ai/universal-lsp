@@ -216,12 +216,14 @@ export function parseTidyLog(log: string): TidyCosts {
  * Summed per-file seconds one shard is planned to hold. The costs were re-measured from the
  * full logs of runs 51680058999 (#418) and 51793511720: a full tree is now 17 264 s, and a
  * #418 shard holding 2 554 s of cost took 636 s of wall (~0.25 s of wall per second of cost)
- * beside ~45 s of setup. At 6 shards the full tree would take ~12 min, over the 10-minute
- * goal, so a full run gets 7 shards of 2 600 s (~10 min of wall). Seven still fit the org's
- * 20-job cap: the widest build-system change is 12 lane jobs plus 7 tidy slots.
+ * beside ~45 s of setup. A budget of 1800 s splits a 2600 s mid-size PR into two shards of
+ * ~7 min each instead of one of ~11. A full tree is 17 264 s: at 7 shards that is 2 466 s each,
+ * ~11 min of wall, past the goal; 9 shards hold ~1 918 s, ~8 min of wall before `detect` and
+ * `guards`. Nine still fit the org's 20-job cap: the widest build-system change has 9 lane jobs,
+ * so 9 + 9 = 18 and two slots are free.
  */
-export const SHARD_BUDGET_SECONDS = 2600;
-export const MAX_TIDY_SHARDS = 7;
+export const SHARD_BUDGET_SECONDS = 1800;
+export const MAX_TIDY_SHARDS = 9;
 
 /**
  * `seen`, and of `files` it does not have, what `known` has. No run lints everything: one

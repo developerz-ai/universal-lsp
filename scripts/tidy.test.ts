@@ -43,7 +43,8 @@ for arg; do case "$arg" in engine/*) echo "$arg" >> "$(dirname "$0")/linted" ;; 
   const texts = kept.map(async (path) => [path, await Bun.file(`${REPO_ROOT}/${path}`).text()]);
   repo = await fixture({
     ...Object.fromEntries(await Promise.all(texts)),
-    'scripts/lib/tidy-costs.json': JSON.stringify({ 'engine/src/a.cpp': 900 }),
+    // Just over one 1800 s budget: the driver must plan two shards, lint each source once.
+    'scripts/lib/tidy-costs.json': JSON.stringify({ 'engine/src/a.cpp': 1801 }),
     '.gitignore': '/build/\n',
     'CMakePresets.json': '{}\n',
     ...Object.fromEntries(SOURCES.map((path) => [path, 'int x;\n'])),
@@ -96,14 +97,14 @@ describe('clang-tidy over a pull request that changes its driver', () => {
     const path = 'scripts/lib/affected.ts';
     const text = await Bun.file(`${REPO_ROOT}/${path}`).text();
     await commit({ [path]: `${text}// One.\n` });
-    expect(await lint()).toEqual({ shards: ['1/1'], linted: SOURCES });
+    expect(await lint()).toEqual({ shards: ['1/2', '2/2'], linted: SOURCES });
     // Nothing a verdict was made from has changed. One shard, planned for the replay, once
     // threw all 829 away and linted them again until its job was stopped after 25 minutes: the
     // compile database, which it had just written itself, had "changed during the run".
     await commit({ [path]: `${text}// Two.\n` });
     expect(await lint()).toEqual({ shards: ['1/1'], linted: [] });
-    // How the code is built has: that is the whole lint again, and planned as one.
+    // How the code is built has: that is the whole lint again, and split by cost again.
     await commit({ 'CMakePresets.json': '{ "version": 6 }\n' });
-    expect((await plan()).shards).toEqual(['1/1']);
+    expect((await plan()).shards).toEqual(['1/2', '2/2']);
   });
 });

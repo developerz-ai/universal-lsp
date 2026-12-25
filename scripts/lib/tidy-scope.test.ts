@@ -303,12 +303,12 @@ describe('shards', () => {
   });
 
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
-    const { files, costs } = flat(462);
+    const { files, costs } = flat(360);
     const shards = split(files, costs);
-    // 4620 s of work: two budgets at 2600 s, split by cost rather than by file count.
+    // 3600 s of work: two budgets at 1800 s, split by cost rather than by file count.
     expect(shards).toHaveLength(2);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([231, 231]);
+    expect(shards.map((s) => s.length)).toEqual([180, 180]);
     const spec = { index: 2, count: shards.length };
     expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
@@ -418,12 +418,12 @@ describe('the run the cache shortens', () => {
   const costs = Object.fromEntries(files.map((file) => [file, 20]));
 
   it('plans for the files that will be linted, not for those that are replayed', () => {
-    // 400 files at 20 s each: 8000 s, four budgets of 2600 s.
-    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(4);
+    // 400 files at 20 s each: 8000 s, four budgets at 1800 s, then capped at seven.
+    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(5);
     expect(planShards(files, runCosts(files, costs, []))).toEqual(['1/1']);
-    // Replayed files cost 0.1 s: 128 stale files fit one budget, 129 need two.
-    expect(planShards(files, runCosts(files, costs, files.slice(0, 128)))).toHaveLength(1);
-    expect(planShards(files, runCosts(files, costs, files.slice(0, 129)))).toHaveLength(2);
+    // Replayed files cost 0.1 s: 88 stale files fit one budget, 89 need two.
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 88)))).toHaveLength(1);
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 89)))).toHaveLength(2);
     // Not measured and to be linted: the median of the table, whatever is replayed.
     const added = [...files, 'engine/src/new.cpp'];
     expect(runCosts(added, costs, ['engine/src/new.cpp'])['engine/src/new.cpp']).toBe(20);

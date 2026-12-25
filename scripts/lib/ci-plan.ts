@@ -80,11 +80,13 @@ export interface Plan {
  * (run 51680058999): its widest lanes were two of five ASan shards (12.1 and 10.7 min) and
  * Windows 2/2 (11.5 min), with build 1/2 at 6.9 min after a ccache eviction. Raising the ccache
  * caps in ci.yml removes that compile loss; ASan's suite costs are 2 778 s against dev's 861 s,
- * so ASan keeps five shards and Windows two. docs/standards/dev-loop.md has the arithmetic.
+ * so four ASan shards and one cell per system cover the suites in ~10 min. A wide PR then has
+ * 9 lane jobs plus 9 tidy shards: 18 of the org's 20 slots, leaving two free.
+ * docs/standards/dev-loop.md has the arithmetic.
  */
 export const SHARDS = {
-  narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 2 },
-  wide: { dev: 2, asan: 5, 'macos-15': 2, 'windows-2025': 2 },
+  narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 1 },
+  wide: { dev: 2, asan: 4, 'macos-15': 1, 'windows-2025': 1 },
 } as const;
 
 const shards = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);

@@ -321,7 +321,7 @@ void SymbolSearch::question_candidates(const ParsedQuery& q, Question& question,
 std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOptions& options) const {
     const auto q = read(query);
     const auto& only = options.only;
-    auto joined_rows = joined(q);
+    auto joined_rows = joined(q, options.lower);
     FlatMap<index::Row, Named> names;
     std::array<Bm25Index::Part, 2> parts;
     std::size_t used = 0;
@@ -329,13 +329,19 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
     const auto texts = std::span<const Bm25Index::Part>(parts).first(used);
     std::optional<Question> question;
     if (q.question && !q.terms.empty()) {
-        question.emplace(q.terms, texts, table_);
+        question.emplace(query, q.terms, texts, table_);
     }
     for (const auto& token : q.names) {
         // In a question a plain word is one of the things asked for, below.
         if (!question || std::ranges::find(q.words, token) == q.words.end()) {
             name_candidates(token, only != nullptr, question.has_value(), names);
         }
+    }
+    // `ULSP_MAX_THREADS`, `textDocument/hover`: nothing is called that, here or in a file of
+    // that path, so what is wanted is what speaks of it. Its words are a question.
+    if (!question && names.empty() && joined_rows.empty() && q.terms.size() >= 2 &&
+        !table_.has_path_with(q.path)) {
+        question.emplace(query, q.terms, texts, table_);
     }
     if (question) {
         question_candidates(q, *question, only, names);
@@ -356,11 +362,9 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
         named_rows.push_back(r);
     }
     Bm25Index::Scores bm;
-    if (q.question || !strong) {
+    if (question || !strong) {
         bm = Bm25Index::score(texts, q.terms, kMaxBm25Candidates, named_rows, only);
     }
-    const bool wants_tests =
-        std::ranges::any_of(q.terms, [](const std::string& t) { return t.starts_with("test"); });
     std::vector<std::string> qualified;
     qualified.reserve(q.qualified.size());
     for (const auto& s : q.qualified) {
@@ -407,15 +411,8 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
         }
         f.proximity = rank::proximity(options.focus_path, table_.path(r));
         f.kind = table_.kind[r];
-        const bool vendored = (table_.flags[r] & index::symbol_flags::vendored) != 0;
-        const bool aside = index::beside_code(table_, r);
-        const bool unasked =
-            (vendored || aside) && q.path.empty() && !names_file(q.terms, table_, r);
-        if (unasked) {
-            f.penalty = question ? rank::kBelow : rank::kBeside;
-        } else if (!wants_tests && (table_.flags[r] & index::symbol_flags::test) != 0) {
-            f.penalty = question ? rank::kTestAnswer : rank::kBeside;
-        }
+        const Place at = place(q, r, question.has_value(), options.lower);
+        f.penalty = at.penalty;
         if (question) {
             f.penalty *= doing(table_, r);
         }
@@ -445,7 +442,8 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
                     ", above its ceiling " + std::to_string(ceiling),
                 "rank::score_ceiling must bound rank::score: change them together");
         }
-        (aside && unasked && &list != &stray ? beside : list).add(hit);
+        const bool aside = at.unasked && index::beside_code(table_, r);
+        (aside && &list != &stray ? beside : list).add(hit);
     };
     std::size_t at = 0; // names iterates in the order `named_rows` was filled
     for (const auto& [r, held] : names) {

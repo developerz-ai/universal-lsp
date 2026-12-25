@@ -68,17 +68,18 @@ TEST_F(EngineMcpCallSites, EveryCallIsListedHoweverTheMethodIsNamed) {
     }
 }
 
-// Whatever an answer has room for, the line that says what its list is worth is there, and true:
-// all of them, or how many of them. Who cuts the list for a budget keeps that line and mends it.
+// Whatever an answer has room for, the list is whole and says so: with no room for the code of
+// each line it is `path:3,17,40`. That line lost, an agent searches the text for the name again.
 TEST_F(EngineMcpCallSites, NoBudgetTakesTheLineThatSaysWhetherTheListIsWhole) {
-    for (const std::string budget : {"2000", "4000", "24000"}) {
+    for (const std::string budget : {"2000", "3000", "4000", "24000"}) {
         SCOPED_TRACE(budget);
         const auto r =
             call("explore", R"({"query":"Kettle::Env#set_mark","budget_chars":)" + budget + "}");
-        const auto listed = count(r, "`: `set_mark(:step, ");
-        EXPECT_EQ(has(r, "\n- that is all 24; unexplained: "), listed == 24) << r.text;
-        EXPECT_EQ(has(r, "\n- " + std::to_string(listed) + " of 24 listed: "), listed != 24)
-            << r.text;
+        EXPECT_TRUE(has(r, "\n- that is all 24; unexplained: none found")) << r.text;
+        const bool code = count(r, "`: `set_mark(:step, ") == 24;
+        EXPECT_NE(code, has(r, "\n- lib/kettle/env.rb:8,11,14,17,20,")) << r.text;
+        EXPECT_TRUE(code || has(r, ",74,77\n- that is all")) << r.text;
+        EXPECT_TRUE(has(r, "def set_mark(name, value)")) << r.text;
     }
 }
 

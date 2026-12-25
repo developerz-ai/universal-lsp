@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 
 #include "engine/index/callers.hpp"
+#include "engine/workspace/config.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -15,7 +16,8 @@ using analysis::graph::EdgeKind;
 namespace {
 
 std::vector<SearchHit> found(const IndexSnapshot& snap, std::string_view query,
-                             const analysis::search::SearchOptions& options) {
+                             analysis::search::SearchOptions options) {
+    options.lower = ranked_lower(snap);
     std::vector<SearchHit> out;
     for (const auto& hit : snap.search().search(query, options)) {
         out.push_back({hit.row, hit.score});
@@ -24,6 +26,14 @@ std::vector<SearchHit> found(const IndexSnapshot& snap, std::string_view query,
 }
 
 } // namespace
+
+analysis::search::RankedLower ranked_lower(const IndexSnapshot& snap) {
+    const auto& config = snap.status().config;
+    if (config == nullptr || !config->ranks_any_lower()) {
+        return nullptr;
+    }
+    return [config](std::string_view path) { return config->ranks_lower(path); };
+}
 
 std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query,
                               std::size_t limit) {

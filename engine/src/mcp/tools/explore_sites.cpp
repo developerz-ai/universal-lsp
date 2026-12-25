@@ -25,6 +25,8 @@ using indexer::Row;
 /// the text search costs that it saves. Longer ones are a line for each file, all of it: a list
 /// that ends in "+8 more" sends whoever reads it to that search, for all of it again.
 constexpr std::size_t code_total = 5000;
+/// Of a section, about what its first and last line take.
+constexpr std::size_t frame = 200;
 /// A hub is used in thousands of files.
 constexpr std::size_t files_shown = 40;
 constexpr std::size_t lines_shown = 40;
@@ -141,15 +143,15 @@ std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t
     const std::string known = uses.none() && uses.complete ? "" : " known";
     return (listed < total ? "- " + std::to_string(listed) + " of " + all +
                                  " listed: `relations` with direction references has the rest"
-            : total == 1   ? "- that is the only one" + known
-                           : "- that is all " + all + known) +
+            : total == 1 ? "- that is the only one" + known
+                         : "- that is all " + all + known) +
            "; unexplained: " + render::unexplained(snap, uses, unexplained_shown) + "\n";
 }
 
 } // namespace
 
 std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vector<Row>& rows,
-                       bool& cut) {
+                       std::size_t room, bool& cut) {
     const IndexSnapshot& snap = *env.snap;
     std::string out;
     std::set<std::uint32_t> canonical; // a C/C++ function once
@@ -162,6 +164,10 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
             nodes.push_back(node);
         }
     }
+    // Whole and short beats cut: past this the lines are without their code.
+    const std::size_t frames = frame * shown.size();
+    const std::size_t code_room = std::min(code_total, room - std::min(room, frames)) /
+                                  std::max(shown.size(), std::size_t{1});
     auto scan = name_scan(env, 0);
     scan.limit = unexplained_wanted;
     scan.most_parsed = indexer::named_parses;
@@ -232,7 +238,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
                ")\n\n";
         const std::size_t total = sites.size() + tests.size();
         std::size_t listed = total;
-        const auto code = code_lines(snap, sources, sites, code_total / shown.size());
+        const auto code = code_lines(snap, sources, sites, code_room);
         out += code ? *code : file_lines(snap, sites, "", listed);
         out += file_lines(snap, tests, "tests: ", listed) +
                how_whole(snap, listed, total, unexplained[n]) + "\n";

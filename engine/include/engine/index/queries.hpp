@@ -75,6 +75,9 @@ struct SearchHit {
 
 std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query, std::size_t limit);
 
+/// Which files `index.rank_lower` names, as every search of `snap` takes it.
+analysis::search::RankedLower ranked_lower(const IndexSnapshot& snap);
+
 /// Everything that matches among the rows `only` takes, best first: what a list is cut
 /// from, and what its total counts.
 std::vector<SearchHit> every_match(

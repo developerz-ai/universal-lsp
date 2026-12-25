@@ -317,6 +317,7 @@ add_library(ulsp_index
     src/index/def_shape.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
+    src/index/explore_terms.cpp
     src/index/twin_files.cpp
     src/index/export.cpp
     src/index/extract_job.cpp
@@ -418,6 +419,7 @@ add_library(ulsp_index
     src/mcp/tools/explore.cpp
     src/mcp/tools/explore_blast.cpp
     src/mcp/tools/explore_sites.cpp
+    src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp

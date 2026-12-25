@@ -5,6 +5,7 @@
 #include "analysis/index/vendored.hpp"
 #include "analysis/search/symbol_search.hpp"
 #include "project.hpp"
+#include "search/question.hpp"
 
 #include <gtest/gtest.h>
 
@@ -124,6 +125,23 @@ TEST_F(SearchQuestion, ANameInAQuestionTakesNothingFromAnAnswer) {
     EXPECT_EQ(ask("how does load_cfg read the remote registry of plugins"),
               (std::vector<std::string>{"src/cfg.py:load_cfg_remote_registry_plugins",
                                         "src/cfg.py:read_remote_registry"}));
+}
+
+// `(Node, Deno, Bun)`: three examples of one thing, which a definition called like one of them
+// is no better an answer for.
+TEST(QuestionLists, TheWordsOfAListCountAsOne) {
+    using Listed = std::vector<std::pair<std::string, std::size_t>>;
+    EXPECT_EQ(search::listed("which runtime is it (Node, Deno, Cloudflare Workers)"),
+              (Listed{{"nod", 3}, {"deno", 3}, {"cloudflar", 3}, {"worker", 3}}));
+    EXPECT_EQ(search::listed("tells the runtime: Node, Deno or Bun?"),
+              (Listed{{"nod", 3}, {"deno", 3}, {"bun", 3}}));
+    EXPECT_EQ(search::listed("is a file moved, copied, or linked by it"),
+              (Listed{{"mov", 3}, {"copi", 3}, {"link", 3}}));
+    for (const auto* none :
+         {"", ",", ",,,", "open, close", "how are open and close and read made",
+          "when it is full, what happens to the rest of it, and who is told", "parse(a, b)"}) {
+        EXPECT_TRUE(search::listed(none).empty()) << none;
+    }
 }
 
 TEST_F(SearchQuestion, WhatStandsBesideCodeComesAfterIt) {

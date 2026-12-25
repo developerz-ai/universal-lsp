@@ -8,6 +8,7 @@
 
 #include "mcp/tools/common.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -18,9 +19,10 @@ namespace ulsp::mcp::detail {
 /// lines together; test sites always so. The last line says whether that is all, and what else
 /// spells the name. One section per symbol of `rows` (a C/C++ function's declarations are one),
 /// never per simple name: `Store.pool` and `tests.pool` are two. "" when nothing references
-/// them. `cut` is set when the deadline left some of `rows` out.
+/// them. `room`: the characters the answer has for it, past which no code is shown (fit_uses
+/// cuts what is longer still). `cut` is set when the deadline left some of `rows` out.
 std::string call_sites(const ToolEnv& env, SourceCache& sources,
-                       const std::vector<indexer::Row>& rows, bool& cut);
+                       const std::vector<indexer::Row>& rows, std::size_t room, bool& cut);
 
 /// One line for each name of `rows` that other definitions have too: how many, and where the
 /// first are. They follow the uses: what was asked about comes first.

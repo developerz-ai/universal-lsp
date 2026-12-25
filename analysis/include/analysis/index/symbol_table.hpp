@@ -88,6 +88,9 @@ public:
     /// Rows of one file, in definition order; empty for an unknown path.
     RowRange rows_of(std::string_view path) const;
 
+    /// Whether some file with a definition has `part` in its path; false of "".
+    bool has_path_with(std::string_view part) const;
+
     /// The stable key of a live row (extract::symbol_keys of its file, from
     /// the columns alone: the ordinal counts the file's earlier rows of the
     /// same qualified name and kind).

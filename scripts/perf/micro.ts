@@ -33,13 +33,22 @@ import {
   parseBaseline,
   type Row,
 } from './gate.ts';
+import { unlistedCode } from './measured-code.ts';
 
 /** `load_<plugin>`: what the first file of a language costs a process, one kernel a plugin. */
 const LOAD = 'load_';
 const LOAD_SOURCES = [
+  'analysis/src/extract/rules_from_plugin.cpp',
+  'analysis/src/extract/vocabulary.cpp',
+  'analysis/include/analysis/extract/',
   'analysis/src/grammars/',
   'analysis/src/parse/',
   'analysis/include/analysis/parse/',
+  'analysis/src/types/rule_index.cpp',
+  'analysis/src/types/rules.cpp',
+  'analysis/include/analysis/types/',
+  'engine/src/core/hash.cpp',
+  'engine/src/core/thread_time.cpp',
   'engine/src/plugin/',
   'engine/include/engine/plugin/',
 ];
@@ -47,7 +56,10 @@ const officialPlugins = readdirSync(join(REPO_ROOT, 'plugins'), { withFileTypes:
   .filter((entry) => entry.isDirectory())
   .map((entry) => entry.name);
 
-/** What each kernel's count depends on, beyond the global inputs below. */
+/**
+ * What each kernel's count depends on, beyond the global inputs below. A run that finds the kernel
+ * in a file of neither is refused (measured-code.ts).
+ */
 export const KERNEL_SOURCES: Record<string, string[]> = {
   position: ['engine/src/text/', 'engine/include/engine/text/'],
   interner: ['engine/src/core/string_store.cpp', 'engine/include/engine/core/string_store.hpp'],
@@ -57,6 +69,7 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+    'engine/src/core/hash.cpp',
   ],
   search_query: [
     'analysis/src/search/',
@@ -64,12 +77,17 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+    'analysis/src/rank/score.cpp',
+    'analysis/include/analysis/rank/',
   ],
   // Inference runs the rules Python's plugin declares; parsing is not in the measured part.
   types_python: [
     'analysis/src/types/',
     'analysis/include/analysis/types/',
     'analysis/include/analysis/parse/ts_handles.hpp',
+    'analysis/src/parse/parent_cache.cpp',
+    'analysis/src/parse/time_limit.cpp',
+    'engine/src/core/hash.cpp',
     'plugins/python/',
   ],
   ...Object.fromEntries(
@@ -234,7 +252,16 @@ async function runKernel(bench: string, kernel: string, scratch: string) {
   ]);
   if (r.code !== 0) throw new PerfGateError(`${bench} ${kernel} exited ${r.code}:\n${r.stderr}`);
   const line = benchLine(r.stdout);
-  return { line, instructions: callgrindTotal(readFileSync(out, 'utf8')) };
+  const profile = readFileSync(out, 'utf8');
+  const sources = [...(KERNEL_SOURCES[kernel] ?? []), ...GLOBAL_SOURCES];
+  const unlisted = unlistedCode(profile, sources, REPO_ROOT);
+  if (unlisted.length > 0) {
+    throw new PerfGateError(
+      `kernel "${kernel}" runs code that KERNEL_SOURCES (scripts/perf/micro.ts) does not list, so a ` +
+        `change there would not measure it. Add the file that defines each:\n  ${unlisted.join('\n  ')}`,
+    );
+  }
+  return { line, instructions: callgrindTotal(profile) };
 }
 
 async function main(argv: string[]): Promise<number> {

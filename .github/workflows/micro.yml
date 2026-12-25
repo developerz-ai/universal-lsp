@@ -13,13 +13,19 @@ on:
     paths:
       - engine/src/text/**
       - engine/include/engine/text/**
+      - engine/src/core/hash.cpp
       - engine/src/core/string_store.cpp
+      - engine/src/core/thread_time.cpp
       - engine/include/engine/core/**
       - analysis/src/search/**
       - analysis/include/analysis/search/**
       - analysis/src/index/**
       - analysis/include/analysis/index/**
+      - analysis/src/extract/rules_from_plugin.cpp
+      - analysis/src/extract/vocabulary.cpp
       - analysis/include/analysis/extract/**
+      - analysis/src/rank/score.cpp
+      - analysis/include/analysis/rank/**
       - analysis/src/types/**
       - analysis/include/analysis/types/**
       - analysis/src/grammars/**

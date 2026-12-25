@@ -381,7 +381,16 @@ RustFound RustPaths::Query::walk(std::vector<SymRef> at, std::span<const std::st
 RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
     const RustSpace from{file, use.space};
     RustFound out;
+    // Of `net::TcpStream`, under an `#[cfg]`, `net` is certain. The start of its own crate, the
+    // `crate` of `crate::net`, says nothing of what it needs.
+    const auto own = [&] {
+        const auto& start = use.path.front();
+        return start == "crate" || start == "self" || start == "super";
+    };
     for (std::size_t length = use.path.size(); length > 0; --length) {
+        if (length == 1 && !out.refs.empty() && own()) {
+            break;
+        }
         const bool whole = length == use.path.size() && !use.glob;
         auto found = whole ? used(from, use, std::nullopt)
                            : path(from, std::span(use.path).first(length), std::nullopt, {});
@@ -389,7 +398,7 @@ RustFound RustPaths::Query::files(FileId file, const RustUse& use) {
             out = std::move(found);
         }
         if (!out.refs.empty() && !out.doubt) {
-            break; // of `net::TcpStream`, under an `#[cfg]`, `net` is certain
+            break;
         }
     }
     for (auto& ref : out.refs) {

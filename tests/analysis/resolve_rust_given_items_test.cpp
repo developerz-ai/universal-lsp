@@ -154,6 +154,11 @@ TEST(RustGivenItemsResolved, AFileImportsTheLastModuleThatIsCertain) {
     check({
         {files, "src/a.rs -imports[resolved]-> src/io.rs"},
         {files, "!src/a.rs -imports[resolved]-> src/io/copy.rs"},
+        {files, "!src/a.rs -imports[resolved]-> src/lib.rs"},
+        {{{"src/lib.rs", kNet + "cfg_net! { mod net; }\nmod a;\n"},
+          {"src/net.rs", "pub fn dial() {}\n"},
+          {"src/a.rs", "use crate::net::dial;\n"}},
+         "!src/a.rs -imports"},
     });
 }
 

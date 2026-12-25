@@ -217,6 +217,31 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     }
 }
 
+// An answer that says there is no test asks this of every file.
+TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* rust = registry.find("rust");
+    ASSERT_NE(rust, nullptr);
+    for (const bool tests : {false, true}) {
+        SCOPED_TRACE(tests);
+        const std::string text = std::string(tests ? "#[test]\n" : "") + "fn doubles() {}\n";
+        const core::ArenaScope scope;
+        auto facts = analysis::extract::extract_file_facts(
+            *rust, text,
+            {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+        const std::vector<indexer::DefDigest> digests(facts.value().defs.size());
+        const indexer::Extracted ex(analysis::extract::facts_key(*rust, text),
+                                    std::move(facts).value(), digests);
+        cache::ByteWriter w;
+        cache::encode_extracted(w, ex);
+        const auto bytes = std::make_shared<const std::string>(w.take());
+        cache::ByteReader r(*bytes, "EXTRACTED");
+        const auto back = cache::decode_extracted(r, bytes);
+        EXPECT_EQ(back->summary().tests, tests);
+        EXPECT_FALSE(back->decoded());
+    }
+}
+
 // The resolver's view of a cached entry (resolve::FactsSource): a surface
 // that stays, references lent for one resolution and never kept.
 TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {

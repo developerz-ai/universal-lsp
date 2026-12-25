@@ -40,9 +40,11 @@ public:
         });
     }
 
-    /// Whether a test stands in it: Rust's `mod tests`, whatever its path says.
+    /// Whether a test stands in it: Rust's `mod tests`, whatever its path says. The index has it
+    /// beside the facts, and nothing is decoded for it.
     bool has(std::uint32_t file) const {
-        return any(file, [](std::uint32_t) { return true; });
+        const auto& record = *snap_.files()[file];
+        return !record.is_config() && record.extracted->summary().tests;
     }
 
     /// A test, or what helps one.
@@ -52,7 +54,7 @@ public:
     /// can have one. `tests/users.yml` is none, and a runner stops at it.
     bool runs(std::uint32_t file) const;
 
-    /// The half of it that the path tells, without reading what is indexed of the file.
+    /// The half of it that the path tells.
     bool runs_by_path(std::uint32_t file) const;
 
     /// The same once something in the file was reached: by its path, or because a test in it was,

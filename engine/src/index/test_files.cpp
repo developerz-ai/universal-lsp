@@ -34,7 +34,7 @@ bool marks_tests(std::string_view query) {
 } // namespace
 
 bool TestFiles::by_path(std::string_view path) {
-    return (analysis::index::path_flags(path) & analysis::index::symbol_flags::test) != 0;
+    return analysis::index::test_path(path);
 }
 
 TestFiles::Rule TestFiles::rule(std::string_view language) const {
@@ -53,7 +53,7 @@ TestFiles::Rule TestFiles::rule(std::string_view language) const {
 }
 
 bool TestFiles::runs(std::uint32_t file) const {
-    return runs_by_path(file) || has(file); // the second has to read what is indexed of it
+    return has(file) || runs_by_path(file);
 }
 
 bool TestFiles::runs_by_path(std::uint32_t file) const {
@@ -83,9 +83,9 @@ bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {
 bool TestFiles::any_runs() const {
     const auto files =
         std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(snap_.files().size()));
-    // Few repositories have none by path, and the others are asked file by file.
-    return std::ranges::any_of(files, [&](std::uint32_t file) { return runs_by_path(file); }) ||
-           std::ranges::any_of(files, [&](std::uint32_t file) { return has(file); });
+    // What the index has of each is a bit; a path is some hundred steps, and the last resort.
+    return std::ranges::any_of(files, [&](std::uint32_t file) { return has(file); }) ||
+           std::ranges::any_of(files, [&](std::uint32_t file) { return runs_by_path(file); });
 }
 
 std::vector<std::string> TestFiles::all() const {

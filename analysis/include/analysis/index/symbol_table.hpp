@@ -167,6 +167,9 @@ private:
 /// Flags a path earns from its spelling alone (test, vendored).
 std::uint8_t path_flags(std::string_view path);
 
+/// Whether they have symbol_flags::test. A few dozen steps: asked of every file of a repository.
+bool test_path(std::string_view path);
+
 } // namespace ulsp::analysis::index
 
 #endif // ULSP_ANALYSIS_INDEX_SYMBOL_TABLE_HPP

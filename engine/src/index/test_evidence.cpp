@@ -110,24 +110,30 @@ private:
     std::map<std::uint32_t, InnermostRows> rows_in_; // by file asked of
 };
 
-/// By file, whether to look for `nodes` there: a test, whose code had one of their names when it
-/// was indexed. The disk is not asked of the others (index/known_words.hpp), which took most of the
+/// The files to look for `nodes` in: the tests whose code had one of their names when it was
+/// indexed. The disk is not asked of the others (index/known_words.hpp), which took most of the
 /// time of an `impact`: this claims no zero, and what is not indexed yet every answer says of
 /// itself.
-std::vector<bool> files_to_read(const IndexSnapshot& snap, const TestFiles& tests,
-                                std::span<const std::uint32_t> nodes) {
+std::vector<std::uint32_t> files_to_read(const IndexSnapshot& snap, const TestFiles& tests,
+                                         std::span<const std::uint32_t> nodes) {
     std::vector<std::string_view> names;
     for (const auto node : nodes) {
         if (const Row row = snap.graph().ref(node).row; row != kNoIndex) {
             names.push_back(snap.symbols().name(row));
         }
     }
-    std::vector<bool> out(snap.files().size(), false);
-    for (std::uint32_t file = 0; file < out.size(); ++file) {
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& record = *snap.files()[file];
-        out[file] = !record.is_config() && std::ranges::any_of(names, [&](std::string_view name) {
-            return analysis::extract::may_have(record.extracted->beside().words, name);
-        }) && tests.runs(file);
+        if (!record.is_config() &&
+            std::ranges::any_of(names,
+                                [&](std::string_view name) {
+                                    return analysis::extract::may_have(
+                                        record.extracted->beside().words, name);
+                                }) &&
+            tests.runs(file)) {
+            out.push_back(file);
+        }
     }
     return out;
 }
@@ -140,7 +146,7 @@ std::vector<NameUses> uses_in_tests(const IndexSnapshot& snap, const TestFiles& 
     scan.limit = most_places;
     scan.most_parsed = std::min(scan.most_parsed, parses);
     scan.progress = nullptr;
-    scan.only = [&](std::uint32_t file) { return read[file]; };
+    scan.only = read;
     return unexplained_uses(snap, nodes, scan);
 }
 

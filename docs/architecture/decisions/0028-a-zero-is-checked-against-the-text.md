@@ -48,7 +48,8 @@
   method that three lines of a test file call, and an agent changed it without running them. They
   look for the name in test files now, and say `proven`, `possible` or `unknown`, never a bare
   number ([mcp.md](../../engine/mcp.md#what-is-known-of-the-tests)). They claim no zero, so they go
-  by the words the index has of each file and ask the disk of none, and parse at most 256 KiB.
+  by what the index has beside the facts of each file, its words and whether a test is in it, ask
+  the disk of none, and parse at most 256 KiB.
   `impact` still says of the other files that it did not look.
 
 ## Consequences

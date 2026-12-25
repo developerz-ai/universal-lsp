@@ -101,14 +101,7 @@ INSTANTIATE_TEST_SUITE_P(
                   {"b.swift", "func run(d: Deps) -> Int { return d.load(\"x\") + d.size }\n"}},
                  "b.swift:run",
                  "a.swift:Deps.load",
-                 "certain"},
-        EdgeCase{
-            "c",
-            {{"a.c",
-              "struct ops { int (*get)(int); };\nint run(struct ops *o) { return o->get(1); }\n"}},
-            "a.c:run",
-            "a.c:ops.get",
-            "certain"}));
+                 "certain"}));
 
 // What fills the field is one step on: who calls the field may run the method of the literal.
 TEST(CallableFields, TheLiteralThatFillsOneIsLinkedToIt) {

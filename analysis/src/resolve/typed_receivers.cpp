@@ -411,8 +411,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
                       std::uint32_t enclosing) {
     // Kotlin: an extension the value may take (of `T?`, of a base) is meant as
     // much as the member: never certain then, both candidates.
-    // `deps.load()`, C's `s->ops->get(s)`: where the type has no such method, the call goes
-    // through the field that holds the function, and that field is what is proven to be used.
+    // `deps.load()`: where the type has no such method, the call goes through the field that
+    // holds the function, and that field is what is proven to be used.
     const bool fields = self_.callable_fields && context == RefContext::call;
     const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
         auto o = at.member_of_type(type, name, context, scope);

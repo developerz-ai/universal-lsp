@@ -35,7 +35,6 @@ return {
 
   receivers = {
     member_access = { "arrow" }, declarations = "type_name", members_only = true, unseen_names = "linker",
-    callable_fields = true, -- `s->ops->get(s)`
   },
 
   entrypoints = { functions = { "main" } },

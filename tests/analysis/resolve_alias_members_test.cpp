@@ -14,7 +14,7 @@ TEST_P(AliasMembers, AreThoseOfWhatItIsMadeOf) {
     EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
 }
 
-const std::string kNamed = "export interface Named { name(): string; size: number }\n"
+const std::string kNamed = "export interface Named { name(): string; size: number; near: Named }\n"
                            "export interface Timed { at(): Date }\n"
                            "export interface Box<T> { open(): T }\n";
 
@@ -75,6 +75,10 @@ INSTANTIATE_TEST_SUITE_P(
                            "use.ts:Both.load"),
                       here("beside its own", "type Both = { load(): void } & Named;"),
                       here("an interface", "interface Both extends Named { load(): void }"),
+                      here("a member of its base's",
+                           "interface Both extends Named { load(): void }", "b.near.name()"),
+                      here("a member of one it is made of", "type Both = Named & { load(): void };",
+                           "b.near.name()"),
                       here("read only", "type Both = Named;\ntype All = readonly Both[];",
                            "(b as any as All)[0].name()"),
                       here("not of a type about it", "type Both = Box<Named>;", "b.name()",

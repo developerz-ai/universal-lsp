@@ -68,7 +68,7 @@ ulsp_add_test(analysis_bindings_test
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp prefix_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
@@ -373,7 +373,7 @@ if(ULSP_COUNT_STEPS)
         src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
         src/extract/cpp_regions.cpp src/extract/cpp_scopes.cpp src/extract/cpp_types.cpp
         src/extract/cpp_uses.cpp src/extract/file_facts.cpp src/graph/code_graph.cpp
-        src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
+        src/parse/enum_macros.cpp src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
         src/resolve/cpp_answers.cpp src/resolve/cpp_bare.cpp src/resolve/cpp_bases.cpp
         src/resolve/cpp_blocks.cpp src/resolve/cpp_branches.cpp src/resolve/cpp_declarations.cpp
         src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp

@@ -76,6 +76,7 @@ add_library(ulsp_analysis
     src/index/interval_index.cpp
     src/index/doc_heads.cpp
     src/index/symbol_table.cpp
+    src/parse/enum_macros.cpp
     src/parse/extraction_query.cpp
     src/parse/extractor_version.cpp
     src/parse/format_names.cpp

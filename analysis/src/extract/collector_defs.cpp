@@ -225,8 +225,9 @@ static bool written_in(TSNode node, TSNode holder) {
 /// C: a `typedef` gives the struct, union or enum `node` defines the name it has here
 /// (modifier::typedef_).
 static bool c_typedef_name(TSNode node, std::string_view name, std::string_view source) {
-    if (std::string_view(ts_node_type(node)) == "type_definition") {
-        return true; // `typedef struct { ... } pair;`
+    if (std::string_view(ts_node_type(node)) == "type_definition" ||
+        parse::node_text(node, source).starts_with("typedef")) {
+        return true; // `typedef struct { ... } pair;`, `typedef NS_ENUM(long, State) { ... };`
     }
     const auto up = parse::parent_of(node);
     if (ts_node_is_null(up) || std::string_view(ts_node_type(up)) != "type_definition") {

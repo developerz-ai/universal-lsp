@@ -384,10 +384,15 @@ unexplained: none, but 1 import or export of it: src/index.ts:1
 unexplained: none found in the indexed files of erb, html, ruby and yaml
 unexplained: none, but 1 string spells the name: app/conf.py:1
 unexplained: unknown, the deadline stopped the search for the name: 312 files were not read
+unexplained: unknown, the search for the name ended at its limit, with files left
 unexplained: at least 1 use of the name: app/a.py:3; the deadline stopped the search for the name: 312 files were not read
 unexplained: 4 users of Port.step (src/port.ts:3), which it overrides, may call it
 unexplained: it overrides a method that is not indexed, and may be called through that
 ```
+
+A list ends at a limit (`at least 20 uses of the name`), and one that is empty because what it had
+is among the guesses is `unknown`, never `none`. `direction: tests` looks through the test files
+alone, so the uses of the program do not fill it.
 
 A name is looked for where its language is written, and in what else can use one: a page and the
 helpers of Ruby use a script's (`onclick="go()"`, Stimulus' `click->chat#send`), a page and a YAML

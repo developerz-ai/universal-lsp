@@ -3,6 +3,7 @@
 // a use, and each was hidden once one caller was found.
 #include "engine/index/queries.hpp"
 #include "engine/index/read_places.hpp"
+#include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
 #include <algorithm>
@@ -174,6 +175,29 @@ TEST_F(NameUses, ACandidatesPlaceIsNotToldTwice) {
     ASSERT_EQ(told.size(), 1U);
     EXPECT_EQ(told[0].guesses.size(), 1U);
     EXPECT_TRUE(told[0].uses.none());
+}
+
+// The guess took the limit, and is told as one: that leaves an empty list, and a file unread.
+TEST_F(NameUses, AListTheLimitEndedIsNotEmptyForWantOfTheGuessInIt) {
+    load({{"tool.py", "class Tool:\n    def spare(self):\n        return 1\n"},
+          {"other.py", "class Other:\n    def spare(self):\n        return 1\n"},
+          {"late.py", "def late(plugin):\n    return plugin.spare()\n"},
+          {"zone.py", ""}});
+    spit(repo() / "zone.py", "HOOK = load().spare\n"); // the index has not seen it
+    const std::vector<std::uint32_t> nodes{node("tool.py:Tool.spare")};
+    const auto told = [&](std::size_t limit) {
+        auto found =
+            indexer::open_uses(*snap_, nodes, true, {.root = repo(), .limit = limit}, unbounded);
+        EXPECT_EQ(found.size(), 1U);
+        return found.at(0).uses;
+    };
+    EXPECT_EQ(told(20).unexplained.size(), 1U);
+    const auto cut = told(1);
+    ASSERT_TRUE(cut.unexplained.empty() && cut.more && cut.complete);
+    EXPECT_FALSE(cut.unnamed());
+    EXPECT_FALSE(cut.none());
+    EXPECT_EQ(render::unexplained(*snap_, cut),
+              "unknown, the search for the name ended at its limit, with files left");
 }
 
 // Counter-example: a guessed read is no caller. Where something else is proven no answer lists

@@ -73,7 +73,16 @@ std::string relation(std::string_view direction, const Reached& r) {
 std::string unexplained_line(const ToolEnv& env, indexer::SymbolNodes start,
                              std::string_view direction, bool zero, std::string& summary) {
     const auto& snap = *env.snap;
-    const auto scan = detail::name_scan(env, scan_limit);
+    auto scan = detail::name_scan(env, scan_limit);
+    std::vector<std::uint32_t> tests; // the program's uses would take the whole limit
+    if (direction == "tests") {
+        for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+            if (detail::is_test_path(snap.files()[file]->path)) {
+                tests.push_back(file);
+            }
+        }
+        scan.only = tests;
+    }
     indexer::NameUses uses;
     if (zero) {
         uses = indexer::unexplained_uses(snap, start.front(), scan);
@@ -84,15 +93,6 @@ std::string unexplained_line(const ToolEnv& env, indexer::SymbolNodes start,
                                                      scan.most_parsed);
                !open.empty()) {
         uses = std::move(open.front().uses);
-    }
-    if (direction == "tests") {
-        const auto elsewhere = [&](const indexer::NameUse& use) {
-            return !detail::is_test_path(snap.files()[use.file]->path);
-        };
-        std::erase_if(uses.unexplained, elsewhere);
-        std::erase_if(uses.aliases, elsewhere);
-        std::erase_if(uses.elsewhere, elsewhere);
-        std::erase_if(uses.quoted, elsewhere);
     }
     const std::size_t n = uses.unexplained.size();
     summary += n == 0 ? ""

@@ -90,17 +90,19 @@ std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, st
     if (uses.complete && uses.unexplained.empty()) {
         tell(uses.quoted, "string spells the name", "strings spell the name");
     }
+    const bool whole = uses.complete && !uses.more;
     if (told.empty()) {
-        return !uses.complete ? "unknown, " + cut_short(uses)
-                              : (uses.guessed ? "no other use found in the indexed files"
-                                              : "none found in the indexed files") +
-                                    looked_in(uses.languages);
+        return !whole ? "unknown, " + cut_short(uses)
+                      : (uses.guessed ? "no other use found in the indexed files"
+                                      : "none found in the indexed files") +
+                            looked_in(uses.languages);
     }
-    std::string out = open ? "" : uses.complete ? "none, but " : "unknown, but ";
+    std::string out = open ? "" : whole ? "none, but " : "unknown, but ";
     for (std::size_t i = 0; i < told.size(); ++i) {
         out += (i == 0 ? "" : "; ") + told[i];
     }
-    return uses.complete ? out : out + "; " + cut_short(uses);
+    const bool said = whole || (uses.complete && !uses.unexplained.empty()); // "at least"
+    return said ? out : out + "; " + cut_short(uses);
 }
 
 /// `Port.step (src/port.ts:3)`, and how many more it overrides.
@@ -153,6 +155,9 @@ std::string not_looked_for(std::size_t names, bool other) {
 }
 
 std::string cut_short(const indexer::NameUses& uses) {
+    if (uses.complete) {
+        return "the search for the name ended at its limit, with files left";
+    }
     if (uses.left) {
         return core::counted(uses.unread, "file") + " that may use the name " +
                core::plural(uses.unread, "was", "were") + " not read: `relations` reads all";

@@ -43,6 +43,7 @@ set(_suites
     type_rename
     unfinished
     verdicts
+    whole_answers
     write
     write_guard
     zero

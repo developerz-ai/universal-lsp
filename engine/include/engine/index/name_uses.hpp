@@ -116,9 +116,11 @@ struct NameUses {
     /// are indexed. Nothing is said of a use in another's (a class that JSON names).
     std::vector<std::string> languages;
 
-    /// Nothing in the code spells it that is not known to mean it or something else.
+    /// Nothing in the code spells it that is not known to mean it or something else. Not where
+    /// the limit ended the scan: of what it found some may be told as something else since
+    /// (drop_guessed), and what comes after it was never judged.
     bool unnamed() const noexcept {
-        return unexplained.empty() && aliases.empty() && elsewhere.empty();
+        return unexplained.empty() && aliases.empty() && elsewhere.empty() && !more;
     }
 
     /// Nor does a file take it that no edge tells of, nor may anything run it through a method it

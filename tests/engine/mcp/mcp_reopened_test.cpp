@@ -103,29 +103,6 @@ std::size_t lines_with(const ToolCall& answer, std::string_view what) {
     return lines;
 }
 
-// The module around a whole program is opened in every file of it.
-TEST_F(EngineMcpReopened, OfManyPlacesTheFirstAreListedAndTheRestCounted) {
-    for (int i = 100; i < 160; ++i) {
-        const auto n = std::to_string(i);
-        // The last place alone has a use that is proven to be of it.
-        spit(repo() / "shop/wide" / ("part" + n + ".rb"),
-             "module Wide\n  def self.part" + n + (i == 159 ? " = Wide" : " = 1") + "\nend\n");
-    }
-    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
-    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
-             {"symbol", R"({"handle":"Wide"})"},
-             {"relations", R"({"handle":"Wide"})"},
-             {"path", R"({"from":"Wide","to":"Desk"})"},
-             {"impact", R"({"handles":["Wide"]})"}}) {
-        const auto answer = call(tool, arguments);
-        EXPECT_TRUE(has(answer, "module Wide, opened in 60 places:\n")) << answer.text;
-        EXPECT_EQ(lines_with(answer, ".rb:1-3 #"), 20U) << answer.text;
-        EXPECT_TRUE(has(answer, "- +40 more\n")) << answer.text;
-    }
-    const auto impact = call("impact", R"({"handles":["Wide"]})");
-    EXPECT_FALSE(has(impact, "no proven dependents")) << impact.text;
-}
-
 // The place that is not the first: its own source, and never "nothing uses it".
 TEST_F(EngineMcpReopened, AHandleShowsItsPlaceAndTellsOfTheWholeClass) {
     const auto list = call("symbol", R"({"handle":"Till"})").text;
@@ -224,6 +201,36 @@ TEST_F(EngineMcpReopened, TheOtherMethodAnswersAndSaysSoAndIsNotWritten) {
         EXPECT_TRUE(has(refused, note)) << refused.text;
     }
     EXPECT_EQ(slurp(repo() / "shop/app/publish.rb"), before);
+}
+
+// The module around a whole program is opened in every file of it.
+class EngineMcpManyPlaces : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        for (int i = 100; i < 160; ++i) {
+            const auto n = std::to_string(i);
+            // The last place alone has a use that is proven to be of it.
+            spit(repo() / "shop/wide" / ("part" + n + ".rb"),
+                 "module Wide\n  def self.part" + n + (i == 159 ? " = Wide" : " = 1") + "\nend\n");
+        }
+        spit(repo() / "shop/desk.rb", "class Desk\nend\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpManyPlaces, TheFirstAreListedAndTheRestCounted) {
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"symbol", R"({"handle":"Wide"})"},
+             {"relations", R"({"handle":"Wide"})"},
+             {"path", R"({"from":"Wide","to":"Desk"})"},
+             {"impact", R"({"handles":["Wide"]})"}}) {
+        const auto answer = call(tool, arguments);
+        EXPECT_TRUE(has(answer, "module Wide, opened in 60 places:\n")) << answer.text;
+        EXPECT_EQ(lines_with(answer, ".rb:1-3 #"), 20U) << answer.text;
+        EXPECT_TRUE(has(answer, "- +40 more\n")) << answer.text;
+    }
+    const auto impact = call("impact", R"({"handles":["Wide"]})");
+    EXPECT_FALSE(has(impact, "no proven dependents")) << impact.text;
 }
 
 } // namespace

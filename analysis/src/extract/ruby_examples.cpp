@@ -6,12 +6,23 @@
 #include "collector.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <tuple>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
 constexpr std::string_view kSubject = "subject";
+
+/// An outer group before those in it.
+std::tuple<std::uint32_t, std::uint32_t> document_order(Span group) {
+    return {group.begin, ~group.end};
+}
+
+std::tuple<std::uint32_t, std::uint32_t> order_of(const Described& each) {
+    return document_order(each.group);
+}
 
 StrRef keep(FileFacts& facts, std::string_view text) {
     if (text.empty()) {
@@ -46,15 +57,20 @@ TSNode group_constant(TSNode call, std::string_view source) {
 
 } // namespace
 
-std::string_view described_at(const std::vector<Described>& groups, std::uint32_t at) {
-    std::string_view type;
-    for (const auto& [group, each] : groups) {
-        if (group.begin > at) {
-            break;
-        }
-        type = at < group.end ? std::string_view(each) : type; // an inner one comes after
-    }
-    return type;
+DescribedClasses::DescribedClasses(const std::vector<Described>& groups)
+    : groups_(groups), spans_([&] {
+          std::vector<Span> spans;
+          spans.reserve(groups.size());
+          std::ranges::transform(groups, std::back_inserter(spans), &Described::group);
+          return spans;
+      }()) {}
+
+std::string_view DescribedClasses::at(std::uint32_t at) {
+    const auto group = spans_.innermost(at, at + 1);
+    return group
+               ? std::string_view(
+                     std::ranges::lower_bound(groups_, document_order(*group), {}, order_of)->type)
+               : std::string_view{};
 }
 
 TSNode described_by(TSNode at, std::string_view source) {
@@ -66,8 +82,7 @@ TSNode described_by(TSNode at, std::string_view source) {
     return {};
 }
 
-std::string_view made_by_block(TSNode call, std::string_view source,
-                               const std::vector<Described>& groups) {
+std::string_view made_by_block(TSNode call, std::string_view source, DescribedClasses& described) {
     const auto block = is(call, "call") ? field(call, "block") : TSNode{};
     const auto body = ts_node_is_null(block) ? TSNode{} : field(block, "body");
     TSNode last{};
@@ -83,13 +98,14 @@ std::string_view made_by_block(TSNode call, std::string_view source,
     const auto type = field(last, "receiver");
     const auto text = parse::node_text(type, source);
     if (is(type, "identifier") && text == kDescribedClass) {
-        return described_at(groups, ts_node_start_byte(call));
+        return described.at(ts_node_start_byte(call));
     }
     return is(type, "constant") || is(type, "scope_resolution") ? text : std::string_view{};
 }
 
 void name_described(FileFacts& facts, const std::vector<Described>& groups) {
     auto& refs = facts.refs;
+    DescribedClasses described(groups);
     for (std::uint32_t r = 0; !groups.empty() && r < refs.size(); ++r) {
         const auto receiver = facts.str(refs.receiver[r]);
         const bool bare = receiver.empty() && facts.str(refs.name[r]) == kDescribedClass;
@@ -98,7 +114,7 @@ void name_described(FileFacts& facts, const std::vector<Described>& groups) {
                             receiver.substr(kDescribedClass.size()).starts_with("::"));
         const auto at = refs.range[r].bytes.begin;
         const std::string type((bare || on_it) && facts.quoted_at(at) == kNone
-                                   ? described_at(groups, at)
+                                   ? described.at(at)
                                    : std::string_view{});
         if (type.empty()) {
             continue;
@@ -110,7 +126,9 @@ void name_described(FileFacts& facts, const std::vector<Described>& groups) {
         }
         const auto cut = type.rfind("::");
         refs.name[r] = keep(facts, cut == std::string::npos ? type : type.substr(cut + 2));
-        refs.receiver[r] = keep(facts, cut == std::string::npos ? "" : type.substr(0, cut));
+        // Of `::Till` it is the `::`, as where the constant is written itself.
+        refs.receiver[r] =
+            keep(facts, cut == std::string::npos ? "" : type.substr(0, cut + (cut == 0 ? 2 : 0)));
         refs.receiver_is_path[r] = cut == std::string::npos ? 0 : 1;
         refs.context[r] = RefContext::constant;
     }
@@ -122,13 +140,14 @@ void type_subject(FileFacts& facts, const std::vector<Described>& groups) {
         return;
     }
     auto& refs = facts.refs;
+    DescribedClasses described(groups);
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         const auto hint = facts.str(refs.receiver_type[r]);
         const bool itself = refs.receiver_via[r] == TypeVia::call_result && hint == kSubject;
         const bool through = refs.receiver_via[r] == TypeVia::member_path &&
                              hint.starts_with(kSubject) &&
                              hint.substr(kSubject.size()).starts_with("() ");
-        const std::string type(itself || through ? described_at(groups, refs.range[r].bytes.begin)
+        const std::string type(itself || through ? described.at(refs.range[r].bytes.begin)
                                                  : std::string_view{});
         if (type.empty()) {
             continue;
@@ -146,13 +165,10 @@ std::vector<Described> Collector::described() const {
             !(is(t.name, "constant") || is(t.name, "scope_resolution"))) {
             continue;
         }
-        auto type = parse::node_text(t.name, source_);
-        type.remove_prefix(type.starts_with("::") ? 2 : 0);
         out.push_back({.group = {ts_node_start_byte(t.node), ts_node_end_byte(t.node)},
-                       .type = std::string(type)});
+                       .type = std::string(parse::node_text(t.name, source_))});
     }
-    std::ranges::sort(out, {},
-                      [](const Described& d) { return std::tuple(d.group.begin, ~d.group.end); });
+    std::ranges::sort(out, {}, order_of);
     return out;
 }
 

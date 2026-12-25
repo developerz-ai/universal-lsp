@@ -51,6 +51,7 @@ private:
         std::uint8_t least;
         std::uint8_t most;
         std::uint32_t parameters;
+        std::uint32_t bare = 0; // CppArity::bare, and `parameters` where no type has a path
     };
 
     SpaceAliases aliases_;

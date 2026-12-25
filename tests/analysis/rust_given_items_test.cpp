@@ -54,6 +54,9 @@ TEST(RustGivenItems, WhatACallHoldsIsDefinedWhereTheCallStands) {
               "struct S\n?method S::f\n?constant S::N\n");
     EXPECT_EQ(defined("trait T { cfg! { fn f(&self); } }\n"), "interface T\n?method T::f\n");
     EXPECT_EQ(defined("extern \"C\" { cfg! { fn f(); } }\n"), "?function f\n");
+    // And what such a block holds is the module's, so it is given with the block.
+    EXPECT_EQ(defined("cfg! { extern \"C\" { pub fn f(); static A: u8; } fn g() {} }\n"),
+              "?function f\n?constant A\n?function g\n");
     // A call in a call, and a module in one.
     EXPECT_EQ(defined("a! { b! { fn f() {} } mod m { c! { fn g() {} } fn h() {} } }\n"),
               "?function f\n?module m\n?function m::g\nfunction m::h\n");

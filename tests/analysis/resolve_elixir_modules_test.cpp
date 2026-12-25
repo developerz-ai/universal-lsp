@@ -47,7 +47,8 @@ TEST(ElixirModuleCalls, AModuleCallsItselfByItsName) {
           "apply(__MODULE__, :f, [1])", "apply(__MODULE__, :f, args)", "&Tele.f/1",
           "Task.start(__MODULE__, :f, [1])", "{__MODULE__, :f, [1]}", "apply(Tele, :f, [1])",
           "spawn_link(__MODULE__, :f, [1])", "Task.Supervisor.async(s, __MODULE__, :f, [1])",
-          ":timer.apply_interval(9, __MODULE__, :f, [1])"}) {
+          ":timer.apply_interval(9, __MODULE__, :f, [1])",
+          "Process.spawn(__MODULE__, :f, [1], [:link])"}) {
         EXPECT_EQ(called(body), "Tele.go>Tele.f") << body;
     }
     EXPECT_EQ(called("__MODULE__.Sub.f(1)"), "Tele.go>Tele.Sub.f");
@@ -60,7 +61,8 @@ TEST(ElixirModuleCalls, OnlyWhatTheModuleShows) {
     for (const std::string body :
          {"__MODULE__.hidden(1)", "&__MODULE__.hidden/1", "apply(__MODULE__, :none, [1])",
           "{:f, :f, [1]}", "[Tele, :f]", "{Tele, :f}", "GenServer.start_link(__MODULE__, :f, [])",
-          "start(__MODULE__, :f, [])"}) {
+          "start(__MODULE__, :f, [])", "Process.send(__MODULE__, :f, [])",
+          "Process.send(Tele, :f, [:noconnect])"}) {
         EXPECT_EQ(called(body), "") << body;
     }
 }

@@ -97,6 +97,14 @@ INSTANTIATE_TEST_SUITE_P(
                     "describe Till do\n  describe Door do\n  end\n\n"
                     "  it { described_class.open }\nend\n",
                     "open", "certain till.rb:5"},
+        ExampleCase{"one from the top level, beside a nearer one",
+                    "module Shop\n  class Till\n    def self.open\n    end\n  end\n\n"
+                    "  describe ::Till do\n    it { described_class.open }\n  end\nend\n",
+                    "open", "certain till.rb:5"},
+        ExampleCase{"that class itself",
+                    "module Shop\n  class Till\n  end\n\n"
+                    "  describe ::Till do\n    it { build(described_class) }\n  end\nend\n",
+                    "Till", "certain till.rb:1"},
         ExampleCase{"a group that describes no class",
                     "describe \"a till\" do\n  it { described_class.new.close }\nend\n", "close",
                     kGuess},

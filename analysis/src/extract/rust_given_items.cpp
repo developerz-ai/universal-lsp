@@ -200,7 +200,7 @@ private:
         const auto items = out_.items_.size();
         for (const TSNode node : parse::named_children(text)) {
             if (declares(node, place)) {
-                out_.items_.push_back({ts_node_start_byte(node), id});
+                add_item(node, id);
             } else if (!stands_by(node)) {
                 out_.items_.resize(items);
                 return true;
@@ -227,6 +227,17 @@ private:
         out_.blanks_.push_back({range->end_byte, ts_node_end_byte(call)});
         out_.texts_.push_back(std::move(tree));
         return true;
+    }
+
+    /// What an `extern` block holds is the module's around it, as if it were given itself.
+    void add_item(TSNode item, std::uint32_t call) {
+        out_.items_.push_back({ts_node_start_byte(item), call});
+        if (type_of(item) == "foreign_mod_item") {
+            for (const TSNode foreign :
+                 parse::named_children(ts_node_child_by_field_name(item, "body", 4))) {
+                out_.items_.push_back({ts_node_start_byte(foreign), call});
+            }
+        }
     }
 
     RustGivenItems& out_;

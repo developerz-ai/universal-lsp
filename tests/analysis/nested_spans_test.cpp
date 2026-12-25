@@ -1,9 +1,12 @@
 // NestedSpans: the innermost of properly nested spans that holds a position,
 // asked in source order, in work linear in spans and questions.
 #include "../../analysis/src/extract/nested_spans.hpp"
+#include "../../analysis/src/extract/ruby_examples.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <string>
 #include <vector>
 
 namespace {
@@ -47,6 +50,32 @@ TEST(NestedSpans, WorkIsLinearInSpansAndQuestions) {
         return nested.checks();
     };
     EXPECT_LE(checks(10'000), 4U * 10'000U);
+}
+
+// `described_class` in 10,000 example groups beside each other, and in as many each in the one
+// before it, where every group is asked again once those in it have ended.
+TEST(DescribedClasses, WorkIsLinearInGroupsAndQuestions) {
+    using ulsp::analysis::extract::detail::Described;
+    using ulsp::analysis::extract::detail::DescribedClasses;
+    constexpr std::uint32_t groups = 10'000;
+    std::vector<Described> beside;
+    std::vector<Described> nested;
+    for (std::uint32_t i = 0; i < groups; ++i) {
+        beside.push_back({{i * 10, i * 10 + 8}, std::to_string(i)});
+        nested.push_back({{i, 3 * groups - i}, std::to_string(i)});
+    }
+    DescribedClasses in_order(beside);
+    DescribedClasses inwards(nested);
+    for (std::uint32_t i = 0; i < groups; ++i) {
+        ASSERT_EQ(in_order.at(i * 10 + 2), std::to_string(i));
+        ASSERT_EQ(in_order.at(i * 10 + 9), "");
+        ASSERT_EQ(inwards.at(i), std::to_string(i));
+    }
+    for (std::uint32_t i = groups; i-- > 0;) {
+        ASSERT_EQ(inwards.at(3 * groups - i - 1), std::to_string(i));
+    }
+    EXPECT_LE(in_order.checks(), 4U * groups);
+    EXPECT_LE(inwards.checks(), 6U * groups);
 }
 
 TEST(Holders, EveryRegionAroundEachItemLowestFirst) {

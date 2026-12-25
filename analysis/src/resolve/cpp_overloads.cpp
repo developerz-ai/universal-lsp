@@ -18,7 +18,7 @@ using extract::DefKind;
 struct Takes {
     std::uint8_t least;
     std::uint8_t most;
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
 };
 
 /// Empty when the file's syntax does not say.
@@ -29,7 +29,7 @@ std::optional<Takes> takes(const extract::FileFacts& facts, std::uint32_t def) {
         return std::nullopt;
     }
     const auto row = static_cast<std::size_t>(at - arity.function.begin());
-    return Takes{arity.least[row], arity.most[row], arity.parameters[row]};
+    return Takes{arity.least[row], arity.most[row], arity.types(row)};
 }
 
 bool fits(Takes t, std::uint8_t passed) {
@@ -205,7 +205,7 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     }
     // Other kinds of name are never overloaded; a function with unknown
     // parameters is the same as no other.
-    using Declared = std::tuple<FileId, Sid, std::uint32_t>;
+    using Declared = std::tuple<FileId, Sid, extract::CppTypes>;
     std::map<Declared, std::size_t> declared;
     const auto key = [&](FileId file, SymRef t) -> std::optional<Declared> {
         const auto& record = rec(t.file);
@@ -214,7 +214,8 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
         if (!known && extract::callable(record.surface().defs.kind[t.def])) {
             return std::nullopt;
         }
-        return Declared{file, record.def_qname[t.def], taken ? taken->parameters : 0};
+        return Declared{file, record.def_qname[t.def],
+                        taken ? taken->parameters : extract::kUnknownParameters};
     };
     for (const auto t : targets) {
         if (const auto mine = key(t.file, t)) {

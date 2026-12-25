@@ -103,6 +103,9 @@ inline constexpr std::uint8_t body = 1;
 inline constexpr std::uint8_t internal = 2;
 } // namespace cpp_shape
 
+/// Both hashes of a CppArity row, the one of the bare names above: what CppArity::types() gives.
+using CppTypes = std::uint64_t;
+
 /// How many arguments calls pass and functions take. A row the syntax does not
 /// settle (a pack, an error between the parentheses) is absent: unknown.
 struct CppArity {
@@ -120,20 +123,31 @@ struct CppArity {
     /// and a template's head (no parameter names) and result: two functions of one name with other
     /// ones are overloads, or one spelled two ways: cpp_alike() tells.
     std::vector<std::uint32_t> parameters;
+    /// The same without the path in front of each type's name; 0 where none has one, as in
+    /// nearly every row: one byte in the cache.
+    std::vector<std::uint32_t> bare;
     /// cpp_shape bits.
     std::vector<std::uint8_t> shape;
+
+    /// What tells function `row` from its overloads: kUnknownParameters, or both hashes. Each has
+    /// all its bits: 300 overloads of one name are 45 000 pairs, of which 16 bits took two for one.
+    CppTypes types(std::size_t row) const {
+        const auto spelled = parameters[row];
+        const auto names = bare[row] == 0 ? spelled : bare[row];
+        return CppTypes{names} << 32U | spelled;
+    }
 };
 
-/// The half of a CppArity::parameters that leaves out the path in front of each type's name:
+/// Of a CppArity::types() the half that leaves out the path in front of each type's name:
 /// equal for `Row`, `shop::Row` and `bank::Row`.
-constexpr std::uint32_t cpp_bare(std::uint32_t parameters) noexcept {
-    return parameters >> 16U;
+constexpr std::uint32_t cpp_bare(CppTypes types) noexcept {
+    return static_cast<std::uint32_t>(types >> 32U);
 }
 
-/// Whether two CppArity::parameters may be one written two ways: the names are the same, and
+/// Whether two CppArity::types() may be one written two ways: the names are the same, and
 /// one side has no path in front of any. `shop::Row` and `bank::Row` are two types.
-constexpr bool cpp_alike(std::uint32_t a, std::uint32_t b) noexcept {
-    const auto no_path = [](std::uint32_t p) { return cpp_bare(p) == (p & 0xffffU); };
+constexpr bool cpp_alike(CppTypes a, CppTypes b) noexcept {
+    const auto no_path = [](CppTypes t) { return cpp_bare(t) == static_cast<std::uint32_t>(t); };
     return a == b || (cpp_bare(a) == cpp_bare(b) && (no_path(a) || no_path(b)));
 }
 

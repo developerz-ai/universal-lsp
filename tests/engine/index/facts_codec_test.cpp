@@ -117,7 +117,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
 TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     constexpr std::string_view source =
         "#pragma once\n#define LIMIT(a, b) a##b, NEXT(b)\n"
-        "namespace lib { inline namespace v1 { class X {}; int f(X); } enum Color { red }; }\n"
+        "namespace lib { inline namespace v1 { class X {}; int f(lib::X); } enum Color { red }; }\n"
         "using lib::f;\nusing Alias = int;\n#if LIMIT\nint extra;\n#endif\n"
         "int run() { lib::X x; return f(x) + g(extra); }\n";
     const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
@@ -130,6 +130,7 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     ASSERT_EQ(want.cpp->inline_namespaces.size(), 1U);
     ASSERT_EQ(want.cpp->argument_call.size(), 2U); // `f(x)`, and `g(extra)` of a type unknown
     ASSERT_FALSE(want.bindings.at.empty());
+    ASSERT_NE(want.cpp->arity.bare.at(0), 0U); // `lib::X` has a path, `X` has none
 
     for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
         const auto& got = *facts->cpp;
@@ -159,6 +160,7 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.arity.least, want.cpp->arity.least);
         EXPECT_EQ(got.arity.most, want.cpp->arity.most);
         EXPECT_EQ(got.arity.parameters, want.cpp->arity.parameters);
+        EXPECT_EQ(got.arity.bare, want.cpp->arity.bare);
         EXPECT_EQ(got.arity.shape, want.cpp->arity.shape);
         EXPECT_EQ(got.angled, want.cpp->angled);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);

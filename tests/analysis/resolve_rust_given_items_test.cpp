@@ -50,6 +50,8 @@ void check(const std::vector<Case>& cases) {
 
 const std::string kItems = "{\n pub fn connect() { helper() }\n}\n"
                            "fn helper() {}\npub fn dial() { connect() }\n";
+const std::string kForeign = "{\n extern \"C\" { pub fn connect(); }\n}\n"
+                             "pub fn dial() { unsafe { connect() } }\n";
 const std::string kInto = "src/lib.rs:dial -calls[resolved]-> src/lib.rs:connect";
 const std::string kIntoMaybe = "src/lib.rs:dial -calls_candidate[heuristic of 1]-> "
                                "src/lib.rs:connect";
@@ -65,6 +67,9 @@ TEST(RustGivenItemsResolved, AreCertainWhereTheMacroWritesThemInPlace) {
         {{{"src/lib.rs", kNet + "cfg_net! " + kItems}}, kIntoMaybe},
         {{{"src/lib.rs", kNet + "cfg_net! " + kItems}}, kOut},
         {{{"src/lib.rs", kOn + "#[cfg(unix)]\non! " + kItems}}, kIntoMaybe},
+        // What an `extern` block declares is an item of the module as well.
+        {{{"src/lib.rs", kOn + "on! " + kForeign}}, kInto},
+        {{{"src/lib.rs", kNet + "cfg_net! " + kForeign}}, kIntoMaybe},
         // Nobody here knows what becomes of them.
         {{{"src/lib.rs", "other! " + kItems}}, kIntoMaybe},
         {{{"src/lib.rs", "other! " + kItems}}, kOutMaybe},

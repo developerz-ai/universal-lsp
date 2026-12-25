@@ -25,7 +25,7 @@ struct Row {
     /// Of a class or an enum, declared any number of times too.
     bool type;
     /// kUnknownParameters when an `#if` or a C `f()` leaves them open.
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
     std::uint8_t shape;
 };
 
@@ -35,7 +35,7 @@ struct Key {
     FileId file;
     bool local;
     bool type;
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
 
     auto operator<=>(const Key&) const = default;
 };
@@ -132,7 +132,7 @@ private:
 
     std::vector<Member> rows_;
     /// The rows joined to a definition spelled another way, by the parameters of that.
-    std::map<std::pair<FileId, std::uint32_t>, std::uint32_t> joined_;
+    std::map<std::pair<FileId, std::uint32_t>, extract::CppTypes> joined_;
 };
 
 /// What may be declared here and defined elsewhere. `void ns::f() {}` is tagged a
@@ -165,7 +165,7 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
         return std::nullopt;
     }
     const auto i = static_cast<std::size_t>(at - arity.function.begin());
-    return Row{.type = false, .parameters = arity.parameters[i], .shape = arity.shape[i]};
+    return Row{.type = false, .parameters = arity.types(i), .shape = arity.shape[i]};
 }
 
 } // namespace

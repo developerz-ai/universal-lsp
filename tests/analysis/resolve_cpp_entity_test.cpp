@@ -4,6 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <set>
 #include <string>
 
 namespace {
@@ -62,6 +65,25 @@ TEST(CppEntity, AMemberDefinedOutOfLineIsItsDeclaration) {
                   std::string::npos)
             << found;
     }
+}
+
+// `to_json`, `operator<<`: a name may have more overloads than 16 bits of a hash tell apart. Of
+// these about ten pairs shared theirs, and the header's one led to the other's body.
+TEST(CppEntity, ManyOverloadsAreEachTheirOwn) {
+    constexpr std::size_t overloads = 1200;
+    std::string text;
+    for (std::size_t i = 0; i < overloads; ++i) {
+        text += "void to(Row" + std::to_string(i) + ");\n";
+    }
+    const auto facts = test::extract("cpp", text);
+    const auto& arity = facts.cpp->arity;
+    ASSERT_EQ(arity.function.size(), overloads);
+    std::set<std::uint32_t> names;
+    for (std::size_t row = 0; row < overloads; ++row) {
+        EXPECT_NE(arity.types(row), extract::kUnknownParameters);
+        names.insert(extract::cpp_bare(arity.types(row)));
+    }
+    EXPECT_EQ(names.size(), overloads);
 }
 
 TEST(CppEntity, OverloadsStaySeparate) {

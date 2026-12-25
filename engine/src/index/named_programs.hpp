@@ -40,10 +40,12 @@ public:
         /// It may be started from where no walk goes on: a build or a package's list of programs
         /// names it, or more places write the name than are looked at.
         bool open = false;
+        /// `expired` came before the last file: what else writes the name is not known.
+        bool unread = false;
     };
 
     /// What may start each of `files`, in one pass over the workspace. `expired` stops it, and
-    /// leaves them open.
+    /// leaves them unread.
     std::vector<Starts> starts_of(std::span<const std::uint32_t> files,
                                   const std::function<bool()>& expired) const;
 

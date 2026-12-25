@@ -269,6 +269,10 @@ private:
         }
         for (const Doubt& each : programs) {
             const auto& starts = named_from_.at(g_.ref(each.node).file);
+            if (starts.unread) { // no matter of who starts the program: nothing bounds it
+                doubts.push_back({.node = each.node, .kind = DoubtKind::unread_uses});
+                continue;
+            }
             if (starts.open) {
                 doubts.push_back(each);
                 continue;

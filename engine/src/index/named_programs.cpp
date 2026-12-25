@@ -176,7 +176,7 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
             continue;
         }
         if (expired && expired()) {
-            std::ranges::for_each(out, [](Starts& each) { each.open = true; });
+            std::ranges::for_each(out, [](Starts& each) { each.unread = true; });
             return out;
         }
         const FileText held({.root = root_}, record.path);

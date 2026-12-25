@@ -327,9 +327,9 @@ describe('release + image workflows', () => {
     for (const step of steps) expect(step.if).toBeUndefined();
   });
 
-  it('npm publishes the platform packages before the meta package, one command each', () => {
+  // In which order, and when: scripts/release/npm-publish.test.ts runs the step.
+  it('npm publishes what npm-packages built, one command each', () => {
     const run = release.npm?.steps.map((step) => step.run ?? '').join('\n') ?? '';
-    expect(run).toContain(`for tgz in "\${platforms[@]}" "\${meta[@]}"; do`);
     expect(run).toContain('npm publish "./$tgz" --access public --ignore-scripts');
     expect(needsOf(release.npm)).toContain('npm-packages');
   });
@@ -384,7 +384,8 @@ describe('release + image workflows', () => {
   });
 
   it('the promotion waits for nothing: a runner waiting is a runner the org lacks', async () => {
-    // Only release.yml's `verify` waits, for CI's verdict, and nothing is built before it.
+    // Two of release.yml wait. `verify` for CI's verdict, and nothing is built before it; `npm`
+    // for the registry to serve what it took, of which nothing tells us (#429), 20 minutes at most.
     const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
     const script = await Bun.file(`${REPO_ROOT}/scripts/release/promote-latest.sh`).text();
     const latest = await Bun.file(`${REPO_ROOT}/scripts/release/latest-image.ts`).text();
@@ -396,7 +397,7 @@ describe('release + image workflows', () => {
         .filter(([, job]) => job.steps.some((step) => polls.test(step.run ?? '')))
         .map(([id]) => `${file}:${id}`),
     );
-    expect(waiting).toEqual(['release.yml:verify']);
+    expect(waiting).toEqual(['release.yml:verify', 'release.yml:npm']);
   });
 
   it('builds the engine image at a release only, and the toolchain image when its file changes', () => {

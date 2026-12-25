@@ -256,7 +256,7 @@ Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t 
         ++ws_.candidates_examined;
         const auto& there = rec(e.ref.file).surface();
         const auto parent = there.defs.parent[e.ref.def];
-        if (e.family != self_.family || e.file_local ||
+        if (e.family != self_.family || ws_.file_local(e) ||
             is_member(rec(e.ref.file).surface(), e.ref.def) || !accepts(context, e.kind) ||
             (parent != extract::kNone && there.defs.kind[parent] != DefKind::module)) {
             continue; // a using of a namespace shows none of what a type in it holds

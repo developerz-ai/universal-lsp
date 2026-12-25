@@ -48,6 +48,15 @@ target_compile_definitions(engine_cli_verbs_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
+# A question right after a write, and what a shell is told to run next.
+ulsp_add_test(engine_cli_fresh_test
+    SOURCES cli_fresh_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_cli_fresh_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_cli_fresh_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
 ulsp_add_test(engine_cli_path_test
     SOURCES cli_path_test.cpp
     LINK    ulsp::index)

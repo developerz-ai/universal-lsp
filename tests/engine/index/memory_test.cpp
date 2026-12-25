@@ -249,6 +249,7 @@ TEST(EngineQueryGraphMemory, AdoptedEdgesStayMappedAndCandidateSetsShared) {
         in.push_back(v < half ? 0 : v + 1 - half);
     }
     const std::string records = indexer::EdgeRecords::pack(named);
+    sets.number();
     const auto packed = sets.finish();
     const indexer::QueryGraph::Columns columns{
         .ids = core::CowArray<std::uint32_t>::adopt(ids, {}),

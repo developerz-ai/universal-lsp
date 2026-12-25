@@ -34,8 +34,10 @@ struct Demand {
     std::vector<std::string> paths;
     /// Free text: symbol names, search words.
     std::string query;
+    /// Text with the frames of a stack trace: the files those are in, and no other word of it.
+    std::string trace{};
 
-    bool empty() const noexcept { return paths.empty() && query.empty(); }
+    bool empty() const noexcept { return paths.empty() && query.empty() && trace.empty(); }
 };
 
 struct DemandLimits {

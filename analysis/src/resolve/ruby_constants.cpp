@@ -30,7 +30,7 @@ bool class_like(DefKind kind) {
 
 } // namespace
 
-void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
+void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
     if (refs.size() < 2) {
         return;
     }

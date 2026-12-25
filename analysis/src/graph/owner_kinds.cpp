@@ -12,7 +12,7 @@ namespace {
 using extract::DefKind;
 
 std::optional<std::uint64_t> out_of_line_owner(const extract::FileFacts& facts, std::uint32_t def) {
-    if (facts.language != "cpp" || !extract::cpp_out_of_line(facts.defs, def)) {
+    if (!OwnerKinds::has_owners(facts.language) || !extract::cpp_out_of_line(facts.defs, def)) {
         return std::nullopt;
     }
     const auto name = facts.str(facts.defs.qualified_name[def]);
@@ -43,7 +43,7 @@ void OwnerKinds::replace(resolve::FileId file, const extract::FileFacts* facts) 
         }
         files_.erase(old);
     }
-    if (facts == nullptr || facts->language != "cpp") {
+    if (facts == nullptr || !has_owners(facts->language)) {
         return;
     }
     auto& mine = files_[file];

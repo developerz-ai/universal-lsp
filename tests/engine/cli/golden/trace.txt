@@ -10,4 +10,4 @@ frame 2 (trace line 3): src/main.ts:5 (matched `/ci/repo/src/main.ts` by its tra
     in function main (src/main.ts:4) #3fd5ab
     caller: function restart (src/log.ts:7) #8707a4
 
-next: explore {"query":"#ca17fc"}
+next: ulsp explore -- '#ca17fc'

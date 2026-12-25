@@ -97,8 +97,10 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
 /// `export { a } from` lists, every export of an `export * from` target
 /// (transitively). A lookup of one of them through this file depends on its
 /// re-export statements; the reverse index re-resolves those lookups by name.
+/// `but`: lines of reexports_of(), sorted, whose statements are left out.
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
-                      const extract::FileFacts& facts, FlatSet<Sid>& out);
+                      const extract::FileFacts& facts, FlatSet<Sid>& out,
+                      const std::vector<std::string>& but = {});
 
 } // namespace ulsp::analysis::resolve
 

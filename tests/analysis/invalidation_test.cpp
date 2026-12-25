@@ -1,120 +1,25 @@
 // One save each that once left the graph saying what the files no longer do: the
 // updated graph against a fresh one. random_saves_test found them; a row is what is
 // left of a random project when everything not needed is taken out.
-#include "fresh_graph.hpp"
-#include "restored.hpp"
+#include "one_save.hpp"
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
-#include <iterator>
-#include <memory>
-#include <ostream>
-#include <ranges>
-#include <set>
-#include <span>
-#include <string>
 #include <vector>
 
 namespace {
 
 using namespace ulsp::analysis;
-
-struct Save {
-    friend void PrintTo(const Save& save, std::ostream* out) { *out << save.name; }
-
-    std::string name;
-    test::Project before;
-    /// What the save writes; a file without text is gone.
-    test::Project written;
-    /// It changes what the other files wait for, and no answer of theirs yet.
-    bool only_waits = false;
-};
-
-/// What `files` say of the project: their edges, and what their names and imports came to. Of
-/// several definitions of one name in a file, which one is meant, not at what line.
-std::vector<std::string> says(const graph::CodeGraph& g, const test::Project& files) {
-    const auto& resolver = g.resolver();
-    const auto named = [&](resolve::SymRef at) {
-        std::string out(resolver.path(at.file));
-        if (at.def != extract::kNone) {
-            const auto& facts = resolver.surface(at.file);
-            const auto& names = facts.defs.qualified_name;
-            const auto name = facts.str(names[at.def]);
-            const auto nth = std::ranges::count(std::span(names).first(at.def), name,
-                                                [&](extract::StrRef n) { return facts.str(n); });
-            out += ":" + std::string(name) + "#" + std::to_string(nth);
-        }
-        return out;
-    };
-    std::vector<std::string> out;
-    for (const auto& [path, text] : files) {
-        const auto file = resolver.find(path);
-        if (!file) {
-            continue; // a build file
-        }
-        for (const auto& e : resolver.edges(*file)) {
-            out.push_back(named({*file, e.from_def}) + " -" +
-                          std::string(graph::to_string(e.kind)) + "/" +
-                          std::to_string(e.candidates) + "-> " + named(e.to));
-        }
-        const auto kept = resolver.resolution(*file);
-        out.push_back(path + " parked=" + std::to_string(kept.parked) +
-                      " external=" + std::to_string(kept.external));
-        for (const auto& import : kept.imports) {
-            for (const auto target : import.targets) {
-                out.push_back(path + " imports " + std::string(resolver.path(target)));
-            }
-        }
-    }
-    std::ranges::sort(out);
-    return out;
-}
+using test::Save;
 
 class Invalidation : public testing::TestWithParam<Save> {};
 
-void leaves_what_a_fresh_graph_says(const Save& save, test::Start start) {
-    auto files = save.before;
-    test::ExtractedFiles extracted;
-    auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-    test::load(*graph, files, extracted);
-    std::set<std::string> unlabelled;
-    if (start == test::Start::restored) {
-        graph = test::restored(*graph, files, extracted);
-        std::ranges::copy(files | std::views::keys, std::inserter(unlabelled, unlabelled.end()));
-    }
-    auto& updated = *graph;
-    auto others = files; // the save writes none of them
-    for (const auto& [path, text] : save.written) {
-        others.erase(path);
-    }
-    const auto told = [&] {
-        return save.only_waits ? test::waits(updated, others) : says(updated, others);
-    };
-    const auto before = told();
-    for (const auto& [path, text] : save.written) {
-        if (text.empty()) {
-            updated.remove(path);
-            files.erase(path);
-        } else {
-            files[path] = text;
-            test::feed(updated, path, text, extracted);
-        }
-    }
-    for (const auto file : updated.settle()) {
-        unlabelled.erase(std::string(updated.resolver().path(file)));
-    }
-    EXPECT_EQ(test::differs(updated, files, unlabelled, extracted), "");
-    EXPECT_NE(told(), before) << "the save changes nothing for the other files: this row can "
-                                 "find no stale answer";
-}
-
 TEST_P(Invalidation, LeavesWhatAFreshGraphSays) {
-    leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::extracted);
 }
 
 TEST_P(Invalidation, LeavesWhatAFreshGraphSaysOnceRestored) {
-    leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
+    test::leaves_what_a_fresh_graph_says(GetParam(), test::Start::restored);
 }
 
 const std::vector<Save> kSaves{
@@ -299,6 +204,45 @@ const std::vector<Save> kSaves{
       {"low.rb", "require_relative 'mid'\nclass Low < Mid\n  def go; hit; end\nend\n"},
       {"mid.rb", "require_relative 'x'\nclass Mid < Base\nend\n"}},
      {{"mid.rb", "require_relative 'y'\nclass Mid < Base\nend\n"}}},
+    // What a definition's type or base is called is looked up where the definition stands.
+    {"TypeScriptAReturnTypeIsImportedFromElsewhere",
+     {{"x.ts", "export class Item {\n  hit() {}\n}\n"},
+      {"y.ts", "export class Item {\n  hit() {}\n}\n"},
+      {"low.ts", "import { make } from './mid';\nmake().hit();\n"},
+      {"mid.ts", "import { Item } from './x';\nexport function make(): Item {\n  return new "
+                 "Item();\n}\n"}},
+     {{"mid.ts", "import { Item } from './y';\nexport function make(): Item {\n  return new "
+                 "Item();\n}\n"}}},
+    {"TypeScriptAFieldsTypeIsImportedFromElsewhere",
+     {{"x.ts", "export class Item {\n  hit() {}\n}\n"},
+      {"y.ts", "export class Item {\n  hit() {}\n}\n"},
+      {"low.ts", "import { Mid } from './mid';\nfunction go(m: Mid) {\n  m.held.hit();\n}\n"},
+      {"mid.ts", "import { Item } from './x';\nexport class Mid {\n  held: Item;\n}\n"}},
+     {{"mid.ts", "import { Item } from './y';\nexport class Mid {\n  held: Item;\n}\n"}}},
+    {"TypeScriptABaseIsImportedFromElsewhere",
+     {{"x.ts", "export class Base {\n  hit() {}\n}\n"},
+      {"y.ts", "export class Base {\n  hit() {}\n}\n"},
+      {"low.ts", "import { Mid } from './mid';\nnew Mid().hit();\n"},
+      {"mid.ts", "import { Base } from './x';\nexport class Mid extends Base {}\n"}},
+     {{"mid.ts", "import { Base } from './y';\nexport class Mid extends Base {}\n"}}},
+    {"TypeScriptABaseIsOfAnotherModule",
+     {{"x.ts", "export class Base {\n  hit() {}\n}\n"},
+      {"y.ts", "export class Base {\n  hit() {}\n}\n"},
+      {"low.ts", "import { Mid } from './mid';\nnew Mid().hit();\n"},
+      {"mid.ts", "import * as from from './x';\nexport class Mid extends from.Base {}\n"}},
+     {{"mid.ts", "import * as from from './y';\nexport class Mid extends from.Base {}\n"}}},
+    {"TypeScriptWhatItExportsIsImportedFromElsewhere",
+     {{"x.ts", "export function hit() {}\n"},
+      {"y.ts", "export function hit() {}\n"},
+      {"low.ts", "import { run } from './mid';\nrun();\n"},
+      {"mid.ts", "import { hit } from './x';\nexport { hit as run };\n"}},
+     {{"mid.ts", "import { hit } from './y';\nexport { hit as run };\n"}}},
+    {"TypeScriptTheTypeIsImportedAtLast",
+     {{"x.ts", "export class Item {\n  hit() {}\n}\n"},
+      {"low.ts", "import { make } from './mid';\nmake().hit();\n"},
+      {"mid.ts", "export function make(): Item {\n  return undefined;\n}\n"}},
+     {{"mid.ts", "import { Item } from './x';\nexport function make(): Item {\n  return "
+                 "undefined;\n}\n"}}},
     // A method written out of its class, in a file that includes nothing.
     {"CppASourceIncludesTheBaseNoMore",
      {{"x.hpp", "struct Base { void hit(); };\n"},

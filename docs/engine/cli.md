@@ -207,7 +207,7 @@ of what you asked, 48 at most. The rest are reported: `data.index.pending_files`
 text, at the end of `summary` with `--json`, on stderr where stdout is data. The commands that print
 an MCP tool's answer (`explore`, `map`, `sg`, `trace`, `changes`) then say `status: partial`, never
 `ok` or `not_found`: one of the files left out may have what was not found, or use what was. The
-first command they offer next is `ulsp sync`. The exit code is that of the answer.
+first command they offer next is `ulsp settle`. The exit code is that of the answer.
 
 Whatever a script acts on is about the index as it was saved, and compares it with the disk:
 `status`, `affected`, `impact --diff`, `export`, `cycles`, and the gates (`check-layers`,

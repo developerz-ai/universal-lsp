@@ -123,9 +123,9 @@ TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {
         EXPECT_NE(r.out.find("300 files not indexed yet"), std::string::npos) << r.out;
         const auto next = next_lines(r.out);
         ASSERT_FALSE(next.empty()) << r.out;
-        EXPECT_EQ(next.front(), "ulsp sync");
+        EXPECT_EQ(next.front(), "ulsp settle");
     }
-    ASSERT_EQ(run({"sync"}).exit, cli::Exit::ok);
+    ASSERT_EQ(run({"settle"}).exit, cli::Exit::ok); // what it offers helps
     const auto synced = run({"explore", "zqxGoneFn"});
     EXPECT_TRUE(synced.out.starts_with("status: not_found\n")) << synced.out;
     EXPECT_EQ(synced.exit, cli::Exit::verdict_false);
@@ -153,8 +153,8 @@ TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
                 EXPECT_NE(line.find(named), std::string::npos) << line;
             }
         }
-        if (r.out.starts_with("status: not_found")) { // everything is in it: no sync helps
-            EXPECT_EQ(r.out.find("next: ulsp sync"), std::string::npos) << r.out;
+        if (r.out.starts_with("status: not_found")) { // everything is in it
+            EXPECT_EQ(r.out.find("next: ulsp settle"), std::string::npos) << r.out;
         }
     }
     EXPECT_GE(offered, 7U);

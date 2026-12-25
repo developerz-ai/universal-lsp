@@ -56,10 +56,10 @@ std::vector<std::string> next_commands(const Session& s, render::Frame& frame,
     return out;
 }
 
-/// `asked`: the question, as a call of the tool that answers it.
+/// `asked`: the question, as a call of the tool that answers it; `about`, what it names.
 template <class F>
-Answer answer(Session& s, const render::Call& asked, F&& fn) {
-    auto snap = s.open_for_question().snapshot();
+Answer answer(Session& s, const render::Call& asked, const session::Demand& about, F&& fn) {
+    auto snap = s.open_for_question(about).snapshot();
     s.attach_index(*snap);
     const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
                            nullptr, nullptr,  s.cache_dir()};
@@ -74,6 +74,12 @@ Answer answer(Session& s, const render::Call& asked, F&& fn) {
     a.exit = found ? Exit::ok : Exit::verdict_false;
     s.doc().set(s.data(), "text", s.doc().string(a.text));
     return a;
+}
+
+/// The question is in the command's operands.
+template <class F>
+Answer answer(Session& s, const render::Call& asked, F&& fn) {
+    return answer(s, asked, s.operands(), std::forward<F>(fn));
 }
 
 std::optional<std::size_t> optional_number(const Session& s, std::string_view flag) {
@@ -189,7 +195,7 @@ Answer verb_sg(Session& s) {
 Answer verb_trace(Session& s) {
     const std::string input = s.args().positional.empty() ? "-" : s.args().positional.front();
     const std::string trace = s.read_input(input);
-    return answer(s, {"trace_to_symbols", {}},
+    return answer(s, {"trace_to_symbols", {}}, {.paths = {}, .query = {}, .trace = trace},
                   [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
 }
 

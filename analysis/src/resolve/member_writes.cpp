@@ -178,26 +178,26 @@ Member parted(std::string_view member) {
 /// Whether `count` files but `except` write `name` on an object of no class they tell. Of a saved
 /// workspace no more files are read than it takes: of a common name one or two.
 bool written_on_any(Workspace& ws, Sid name, Sid spoken, FileId except, std::size_t count) {
-    FlatSet<FileId> files;
-    const auto look = [&] {
-        for (const auto& w : ws.member_writes.writers(name)) {
-            if (w.on == MemberWrite::any && w.file != except &&
-                ws.records[w.file].speech == spoken) {
-                files.insert(w.file);
-            }
+    std::size_t files = 0; // MemberWrites has a write of no class once for each file
+    const auto enough = [&](FileId file, Sid on) {
+        if (on == MemberWrite::any && file != except && ws.records[file].speech == spoken) {
+            ++files;
         }
-        return files.size() >= count;
+        return files >= count;
     };
-    bool enough = look();
-    while (!enough) {
-        const auto file = ws.join_one_with(name);
-        if (!file) {
-            return false;
+    for (const auto& w : ws.member_writes.writers(name)) {
+        if (enough(w.file, w.on)) {
+            return true;
         }
-        const auto& writes = ws.records[*file].member_writes;
-        enough = std::ranges::binary_search(writes, MemberWrite{.member = name}) && look();
     }
-    return true;
+    while (const auto file = ws.join_one_with(name)) {
+        if (std::ranges::binary_search(ws.records[*file].member_writes,
+                                       MemberWrite{.member = name}) &&
+            enough(*file, MemberWrite::any)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>& asked) {

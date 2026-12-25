@@ -192,7 +192,8 @@ TEST(SavedFiles, AreTakenByAnEmptyGraphAlone) {
     graph::CodeGraph given(parse::LanguageRegistry::builtin());
     test::feed(given, "a.ts", "export const a = 1;\n");
     EXPECT_THROW(given.attach(opened.saved), ulsp::core::InvariantError);
-    EXPECT_THROW(given.attach(nullptr), ulsp::core::InvariantError);
+    graph::CodeGraph empty(parse::LanguageRegistry::builtin());
+    EXPECT_THROW(empty.attach(nullptr), ulsp::core::InvariantError);
 }
 
 } // namespace

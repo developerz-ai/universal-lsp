@@ -44,7 +44,7 @@ Query open(Session& s) {
 
 /// About the code as it is.
 Query ask(Session& s) {
-    return over(s, s.open_for_question());
+    return over(s, s.open_for_question(s.operands()));
 }
 
 Answer from(const render::Rendered& r, Exit exit = Exit::ok) {

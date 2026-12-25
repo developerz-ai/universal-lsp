@@ -27,8 +27,8 @@ using analysis::resolve::FileResolution;
 using analysis::resolve::kNoFile;
 
 std::shared_ptr<const cache::StoredResolutions> opened(const std::string& section) {
-    return std::make_shared<const cache::StoredResolutions>(
-        section, std::make_shared<const std::string>(section));
+    const auto bytes = std::make_shared<const std::string>(section);
+    return std::make_shared<const cache::StoredResolutions>(*bytes, bytes);
 }
 
 /// Files by name, each with a resolution that tells of others by name: a section's numbers

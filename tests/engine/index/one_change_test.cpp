@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -19,6 +20,11 @@ protected:
     OneChangeTest() {
         for (int i = 0; i < 30; ++i) {
             spit(repo() / module_path(i), module(i));
+        }
+        for (int i = 0; i < 6; ++i) {
+            for (const auto& [path, text] : by_package(i)) {
+                spit(repo() / path, text);
+            }
         }
         age(repo());
     }
@@ -38,6 +44,29 @@ protected:
                "(x: number): number {\n  return x;\n}\n\nexport class Box" + n +
                " {\n  value = 0;\n  read(other: any) {\n    return other.read(this.value);\n  "
                "}\n}\n";
+    }
+
+    /// Files of languages that see each other by package, namespace, class or `import *`.
+    static std::map<std::string, std::string> by_package(int i) {
+        const std::string n = std::to_string(i);
+        const std::string next = std::to_string((i + 1) % 6);
+        const std::string here = std::to_string(i % 2);
+        const std::string there = std::to_string((i + 1) % 2);
+        return {{"java/p" + here + "/J" + n + ".java",
+                 "package p" + here + ";\n\nimport p" + there + ".*;\n\npublic class J" + n +
+                     " {\n  int own" + n + "(J" + next + " other) {\n    return other.own" + next +
+                     "(null);\n  }\n}\n"},
+                {"cs/C" + n + ".cs", "using N" + there + ";\n\nnamespace N" + here +
+                                         ";\n\npublic class C" + n + "\n{\n    public int own" + n +
+                                         "(C" + next + " other)\n    {\n        return " +
+                                         "other.own" + next + "(null);\n    }\n}\n"},
+                {"go/q" + here + "/g" + n + ".go", "package q" + here + "\n\nfunc own" + n +
+                                                       "() int {\n\treturn own" +
+                                                       std::to_string((i + 2) % 6) + "()\n}\n"},
+                {"py/mod" + n + ".py", "from py.mod" + next + " import *\n\n\ndef own" + n +
+                                           "(x):\n    return own" + next + "(x)\n"},
+                {"rb/r" + n + ".rb",
+                 "class Box\n  def own" + n + "\n    own" + next + "\n  end\nend\n"}};
     }
 
     /// Every edge with the lines it joins and all it says of itself, every definition.
@@ -167,7 +196,7 @@ private:
 TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
     open()->settle(); // saved as it closes
     Edits edits(GetParam());
-    for (int round = 0; round < 30; ++round) {
+    for (int round = 0; round < 24; ++round) {
         std::string what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());
         for (std::size_t more = edits.below(8); more >= 6; --more) {
             what += ", " + edits.one(repo(), sources());
@@ -187,7 +216,7 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
     }
 }
 
-INSTANTIATE_TEST_SUITE_P(Seeds, OneChangeTest, testing::Values(1U, 2U, 3U, 4U));
+INSTANTIATE_TEST_SUITE_P(Seeds, OneChangeTest, testing::Values(1U, 2U, 3U, 4U, 5U));
 
 } // namespace
 } // namespace ulsp::test

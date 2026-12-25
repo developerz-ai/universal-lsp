@@ -51,6 +51,9 @@ session::Demand demand_of(const ToolArgs& args) {
     for (const std::string_view key : {"file", "paths", "files_ranges"}) {
         strings_of(call.field(key), demand.paths);
     }
+    if (call.field("trace").present()) {
+        demand.trace = call.field("trace").as_string();
+    }
     return demand;
 }
 

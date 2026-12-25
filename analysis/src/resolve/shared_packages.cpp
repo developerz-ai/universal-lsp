@@ -312,8 +312,16 @@ Outcome SharedPackages::of_file_class(std::string_view type, std::string_view na
 
 bool SharedPackages::holds_object(SymRef owner, std::string_view name) const {
     const auto& there = in_.rec(owner.file);
-    return shares_packages(reader(), there) &&
-           std::ranges::find(there.elsewhere->instances, name) != there.elsewhere->instances.end();
+    if (!shares_packages(reader(), there) ||
+        std::ranges::find(there.elsewhere->instances, name) == there.elsewhere->instances.end()) {
+        return false;
+    }
+    // `@JvmField val INSTANCE = Registry()` holds what it says. An enum's constant is one of it.
+    const auto& defs = there.surface().defs;
+    return std::ranges::none_of(there.by_name.find(in_.consult(name)), [&](std::uint32_t row) {
+        ++in_.ws_.candidates_examined;
+        return defs.parent[row] == owner.def && defs.kind[row] != DefKind::enum_member;
+    });
 }
 
 Outcome SharedPackages::member(std::string_view receiver, std::string_view name, RefContext context,

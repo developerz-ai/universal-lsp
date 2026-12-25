@@ -392,4 +392,21 @@ INSTANTIATE_TEST_SUITE_P(
                 "U.c -calls[resolved]-> q/util.kt:top", "U.d -calls[resolved]-> q/util.kt:Kay.make",
                 "U.e -calls[resolved]-> q/other.kt:top"}}));
 
+// `INSTANCE` is an object's by Kotlin's own rule. A property called so holds what it says.
+TEST(FieldsOfAnObject, APropertyOfTheNameIsNoObjectOfItsClass) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin(), test::kFixtureRoot};
+    test::load(g, {{"p/util.kt", "package p\nclass Registry { fun close() {} }\nclass Store {\n"
+                                 "  fun close() {}\n  companion object {\n"
+                                 "    @JvmField val INSTANCE: Registry = Registry()\n  }\n}\n"
+                                 "enum class Mode { INSTANCE; fun close() {} }\n"},
+                   {"p/U.java", "package p;\nclass U {\n  void f() { Store.INSTANCE.close(); }\n"
+                                "  void g() { Mode.INSTANCE.close(); }\n}\n"}});
+    const auto found = test::reference_edges(g);
+    EXPECT_EQ(found.find("U.f -calls[resolved]-> p/util.kt:Store.close\n"), std::string::npos)
+        << found;
+    EXPECT_NE(found.find("-> p/util.kt:Registry.close\n"), std::string::npos) << found;
+    EXPECT_NE(found.find("U.g -calls[resolved]-> p/util.kt:Mode.close\n"), std::string::npos)
+        << found;
+}
+
 } // namespace

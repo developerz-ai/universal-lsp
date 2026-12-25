@@ -56,7 +56,8 @@ public:
     std::vector<SymRef> of_file_classes(std::span<const FileId> files, std::string_view type,
                                         std::string_view name, extract::RefContext context);
 
-    /// `name` is the field of class `owner` that its one object is in.
+    /// `name` is the field of class `owner` that its one object is in, and no property of its
+    /// own, or of its companion, is called so.
     bool holds_object(SymRef owner, std::string_view name) const;
 
     /// Of `found`, what `name` is in class `owner` itself, what the reader sees; where that is

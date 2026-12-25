@@ -168,6 +168,9 @@ std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
         }
     }
     const auto functions = own_names(away);
+    for (const auto name : functions) {
+        at_.consult(name); // a file that brings none of them here may do so later
+    }
     for (const auto file : files) {
         const auto& facts = at_.rec(file).surface();
         const bool star = !at_.rec(file).wildcard_imports.empty();

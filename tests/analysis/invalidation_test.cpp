@@ -159,6 +159,12 @@ const std::vector<Save> kSaves{
       {"hub.py", "from a import f\n"},
       {"use.py", "from hub import f\n\nf()\n"}},
      {{"a.py", ""}, {"a/__init__.py", "def f():\n    pass\n"}}},
+    // What every test is handed: a file above it brings one that nobody here had asked for.
+    {"PythonAConftestImportsWhatEveryTestIsHanded",
+     {{"shop/fixtures.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"},
+      {"tests/conftest.py", "import pytest\n"},
+      {"tests/test_a.py", "def test_one(): ...\n"}},
+     {{"tests/conftest.py", "from shop.fixtures import clean\n"}}},
     // A macro that writes an item into the block may hide any name of it.
     {"RustAMacroWritesAnItem",
      {{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\n"},

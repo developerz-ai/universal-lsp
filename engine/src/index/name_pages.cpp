@@ -275,7 +275,7 @@ NameVerdict FileNames::class_or_id(const NameSubject& subject, std::uint32_t beg
     if (defined && (*defined != NameVerdict::explained || (element && !is_sheet(node.language)))) {
         return *defined;
     }
-    if (const auto ref = reference(subject, begin);
+    if (const auto ref = reference(subject.name, begin);
         ref && reach(subject, facts_->refs.enclosing[*ref]).subject) {
         return NameVerdict::known; // `var(--gap)` in the `<style>` that sets it
     }

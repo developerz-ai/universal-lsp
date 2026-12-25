@@ -96,6 +96,10 @@ public:
     /// files changed since, source left out. None when the index has everything.
     std::vector<std::string> unseen(bool left_out = true) const;
 
+    /// Shows a person who watches how far a search for names is (NameScan::reading). Null when
+    /// nobody does.
+    std::function<void(std::size_t, std::size_t)> show_reading();
+
     /// Prints `answer` (text, or the envelope) and returns its exit code.
     Exit emit(const Answer& answer);
 

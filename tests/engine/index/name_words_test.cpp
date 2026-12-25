@@ -102,6 +102,23 @@ TEST_F(NameWords, AWarmStartLeavesThemClosedToo) {
     EXPECT_LE(opened_by(scan).size(), 5U) << "loaded last";
 }
 
+// An agent asks between two saves, and `ulsp` after an edit nobody took in: one file is not known,
+// and the others are.
+TEST_F(NameWords, APendingFileIsOpenedAndNotAllOfThem) {
+    load_forty();
+    index_->checkpoint();
+    spit(repo() / "many/m7.py", of_one_size("def other():\n    return 2\n"));
+    index_ = open();
+    index_->load_answers();
+    index_->reconcile();
+    snap_ = index_->snapshot();
+    ASSERT_EQ(snap_->status().pending, 1U);
+    const auto opened = opened_by({.root = repo(), .limit = 50, .indexed_words = true});
+    EXPECT_TRUE(opened.contains("app/use.py"));
+    EXPECT_TRUE(opened.contains("many/m7.py"));
+    EXPECT_LE(opened.size(), 6U);
+}
+
 // What is written on the strength of the answer rests on no stat.
 TEST_F(NameWords, WhoWritesReadsEveryFile) {
     load_forty();

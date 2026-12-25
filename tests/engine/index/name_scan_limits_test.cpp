@@ -184,11 +184,15 @@ TEST_F(NameUses, AScanForManySymbolsGoesOnWhereItStopped) {
 // The first use of a name ends the search for it, and the files after that were judged for the
 // others alone. Gone from the file where it was, it is looked for in those again.
 TEST_F(NameUses, AUseThatIsGoneIsLookedForInTheFilesAlreadyJudged) {
-    load({{"app/a.py", "def f(x):\n    return x.error\n"},
-          {"app/b.py", "def f(x):\n    return x.error\n"},
+    load({{"app/a.py", ""},
+          {"app/b.py", ""},
           {"app/box.py", "class Box:\n    def error(self):\n        return 1\n\n"
                          "    def idle(self):\n        return 2\n"},
-          {"app/z.py", "def f(x):\n    return x.idle\n"}});
+          {"app/z.py", ""}});
+    // Written since: no edge tells of a use the index has not seen.
+    spit(repo() / "app/a.py", "def f(x):\n    return x.error\n");
+    spit(repo() / "app/b.py", "def f(x):\n    return x.error\n");
+    spit(repo() / "app/z.py", "def f(x):\n    return x.idle\n");
     const std::vector<std::uint32_t> nodes{node("Box.error"), node("Box.idle")};
     indexer::ScanProgress progress;
     indexer::NameScan scan{.root = repo(), .limit = 1, .progress = &progress};
@@ -232,7 +236,8 @@ TEST_F(NameUses, APageIsKnownForEachOfItsLanguages) {
 TEST_F(NameUses, AStringEndsTheSearchForWhoCountsIt) {
     load({{"app/a.py", "def run():\n    pass\n\n\ndef idle():\n    pass\n"},
           {"app/b.py", "HOOKS = ['run']\n"},
-          {"app/c.py", "def f(x):\n    return x.run\n"}});
+          {"app/c.py", ""}});
+    spit(repo() / "app/c.py", "def f(x):\n    return x.run\n"); // no edge tells of it
     const std::vector<std::uint32_t> nodes{node("run"), node("idle")};
     const auto asked = [&](bool strings_count) {
         return indexer::unexplained_uses(

@@ -100,6 +100,8 @@ public:
     Exit emit(const Answer& answer);
 
 private:
+    /// Throws VerbFailure for a directory no command indexes (cache::no_project_in).
+    void require_project() const;
     indexer::IndexOptions options(bool load_cache);
     /// Opens the cached checkpoint, answers not decoded yet. No usable one
     /// is a VerbFailure with Exit::unusable.

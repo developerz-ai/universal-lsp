@@ -198,5 +198,66 @@ TEST_F(CliRoot, ANamedRootIsTakenAsItIs) {
     EXPECT_NE(r.err.find("no index for " + real(sub())), std::string::npos) << r.err;
 }
 
+// Claude Code opened in `~` starts ulsp there. Nobody means all of it as a project.
+TEST_F(CliRoot, AHomeDirectoryIsIndexedOnlyWhenItSaysItIsAProject) {
+    fs::create_directories(home() / "notes");
+    spit(home() / "a.py", "def alpha():\n    pass\n");
+    spit(home() / "notes/b.py", "def beta():\n    pass\n");
+    for (const std::vector<std::string_view>& args :
+         {std::vector<std::string_view>{"init"}, {"sync"}, {"search", "alpha"}, {"status"}}) {
+        const auto refused = run(args, {}, home());
+        EXPECT_EQ(refused.exit, Exit::usage) << args[0] << refused.out;
+        EXPECT_NE(refused.err.find(real(home()) + " is your home directory, not a project"),
+                  std::string::npos)
+            << refused.err;
+        EXPECT_NE(refused.err.find("put an ulsp.toml there"), std::string::npos) << refused.err;
+    }
+    EXPECT_FALSE(fs::exists(cache::cache_dir_for(home(), cache_env()) / cache::index_file));
+    const auto named = run({"init", real(home())});
+    EXPECT_EQ(named.exit, Exit::usage) << "also when it is asked for by name";
+    const auto doctor = run({"doctor"}, {}, home());
+    EXPECT_EQ(doctor.exit, Exit::ok) << doctor.out;
+    EXPECT_NE(doctor.out.find("index: none: " + real(home()) + " is your home directory"),
+              std::string::npos)
+        << doctor.out;
+
+    EXPECT_EQ(run({"init"}, {}, home() / "notes").exit, Exit::ok) << "what is in it is no home";
+    spit(home() / "ulsp.toml", "");
+    EXPECT_EQ(run({"init"}, {}, home()).exit, Exit::ok);
+    EXPECT_NE(run({"search", "beta"}, {}, home()).out.find("notes/b.py"), std::string::npos);
+}
+
+TEST(CliRootPlaces, OnlyWhatHoldsAMachineOrAPersonIsNoProject) {
+    const TempDir scratch;
+    const fs::path home = fs::canonical(scratch.path());
+    const cache::CacheEnv env{std::nullopt, home.string(), (home / "AppData/Local").string()};
+    const auto refused = [&](const fs::path& dir) {
+        return cache::no_project_in(dir, env).has_value();
+    };
+    EXPECT_TRUE(refused(home.root_path()));
+    EXPECT_TRUE(refused(home));
+    for (const char* below : {"work", ".config", "work/repo"}) {
+        EXPECT_FALSE(refused(home / below)) << below;
+    }
+#if !defined(_WIN32)
+    for (const char* system : {"/usr", "/etc", "/home", "/var", "/usr/lib", "/tmp", "/Users"}) {
+        EXPECT_TRUE(refused(system)) << system;
+    }
+    // Where containers and servers keep the code.
+    for (const char* code : {"/app", "/src", "/work", "/workspace", "/code", "/usr/src/app",
+                             "/opt/app", "/srv", "/var/www/html", "/home/node/app", "/tmp/x"}) {
+        EXPECT_FALSE(refused(code)) << code;
+    }
+#endif
+    // Each of these says that it is one: dotfiles in git, a submodule's file, a configuration.
+    for (const char* marker :
+         {".git/HEAD", ".git", "ulsp.toml", ".ulsp/config.toml", ".ulsp/index.json"}) {
+        spit(home / marker, "");
+        EXPECT_FALSE(refused(home)) << marker;
+        fs::remove_all(home / *fs::path(marker).begin());
+        EXPECT_TRUE(refused(home)) << marker;
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

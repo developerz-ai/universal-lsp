@@ -4,6 +4,7 @@
 // is healthy: the first question an agent asks builds its index (ADR 0015).
 #include "cli/verbs.hpp"
 #include "engine/cache/marker.hpp"
+#include "engine/cache/workspace_root.hpp"
 #include "engine/core/environment.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/core/units.hpp"
@@ -314,6 +315,11 @@ struct Index {
 Index index_rows(Session& s, std::vector<Row>& rows) {
     Index out;
     std::error_code ec;
+    if (const auto refused = cache::no_project_in(s.root(), s.env().cache)) {
+        rows.push_back(
+            {"index", Status::ok, "none: " + refused->problem + "; " + refused->fix, {}});
+        return out;
+    }
     if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
         rows.push_back({"index",
                         Status::ok,

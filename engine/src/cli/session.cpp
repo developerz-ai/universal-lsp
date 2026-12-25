@@ -126,6 +126,12 @@ const std::shared_ptr<const analysis::parse::LanguageRegistry>& Session::languag
     return languages_;
 }
 
+void Session::require_project() const {
+    if (const auto refused = cache::no_project_in(root_, env_.cache)) {
+        throw VerbFailure(Exit::usage, refused->problem, refused->fix);
+    }
+}
+
 indexer::IndexOptions Session::options(bool load_cache) {
     cache::ensure_private_dir(cache_dir_);
     if (!log_) {
@@ -150,6 +156,7 @@ indexer::IndexOptions Session::options(bool load_cache) {
 }
 
 indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
+    require_project();
     auto o = options(!rebuild);
     if (env_.err_is_terminal && !json()) {
         progress_ = std::make_unique<ProgressLine>(env_.err, env_.clock);
@@ -170,6 +177,7 @@ indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
 }
 
 void Session::open_checkpoint() {
+    require_project(); // or it would be told to run `ulsp init` here
     std::error_code ec;
     const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
     if (!own && !cache::default_base_dir(root_, env_.cache)) {

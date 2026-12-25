@@ -104,8 +104,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         o.kind = Outcome::Kind::parked;
     } else if (member && o.kind == Outcome::Kind::resolved) {
         // A unique name behind an untyped receiver is still a guess.
-        o.kind = Outcome::Kind::candidates;
-        o.provenance = Provenance::heuristic;
+        o.demote();
     }
     return o;
 }

@@ -208,7 +208,7 @@ TEST_F(EngineMcpVerdicts, ACallOfAnyOverloadIsACaller) {
     EXPECT_TRUE(has(r, "  1 calls  function picks (gate/picks.ts:2) #")) << r.text;
     EXPECT_TRUE(has(r, " (any of its 3)  at line 3\n")) << r.text;
     EXPECT_TRUE(has(r, "any of its N: ")) << r.text;
-    EXPECT_FALSE(has(r, "unexplained")) << r.text;
+    EXPECT_TRUE(has(r, "unexplained: no other use found in the indexed files")) << r.text;
     // Of the first alone it may be: the name has it proven, not the handle.
     const auto one = call("relations", R"({"handle":"gate/pick.ts:pick","allow_heuristic":true})");
     EXPECT_TRUE(has(one, "1 certain")) << one.text;

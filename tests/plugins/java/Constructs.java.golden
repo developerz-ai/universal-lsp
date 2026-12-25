@@ -163,7 +163,7 @@ ref instantiate Runnable @116:29-116:37 in=Constructs.total
 ref decorate Override @117:14-117:22 in=Constructs.total.run
 ref write counter @119:17-119:24 in=Constructs.total.run
 ref type Shape @123:14-123:19 in=Constructs.total
-ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction
+ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction<Double>
 ref call twice @124:40-124:45 in=Constructs.total recv=local rtype=local:Constructs.total.Local
 ref call abs @124:46-124:49 in=Constructs.total
 ref call area @124:55-124:59 in=Constructs.total recv=item rtype=local:Constructs.Shape

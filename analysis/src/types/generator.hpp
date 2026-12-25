@@ -42,6 +42,7 @@ public:
 
 private:
     friend class Expected;
+    friend class MacroTokens;
     using Rows = RuleIndex::Rows;
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -321,6 +322,7 @@ private:
     Sym property_symbol(std::string_view name);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
+    void macro(TSNode n, const NodeRule& r, int depth); // macro_tokens.cpp
     TermId record(TSNode n, const NodeRule& r, int depth);
     TermId table(TSNode n, const NodeRule& r, int depth);
     TermId operation(TSNode n, int depth);
@@ -365,7 +367,6 @@ private:
     /// `d` makes no array or function of the type: `*p`, `(p)`.
     bool only_pointers(TSNode d) const;
     std::vector<TSNode> named(TSNode n);
-
     /// Every child of `n`, tokens included. ts_node_child(n, i) counts from the
     /// first one each time: a loop over it reads a wide node once per pair.
     std::vector<Child> all(TSNode n);

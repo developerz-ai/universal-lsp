@@ -251,7 +251,7 @@ TEST(RustReads, AFieldIsReadSetAndTakenApart) {
         {head + "fn run(c: u8) { let Conf { limit: l, .. } = c; l; }\n",
          "reads[resolved]-> Conf::limit\n" + conf},
         {head + "fn run(c: &Conf) { assert_eq!(c.limit, 1); }\n",
-         "reads[heuristic]-> Conf::limit\n" + conf},
+         "reads[resolved]-> Conf::limit\n" + conf},
         {head + "fn run() { vec![Conf { limit: 1 }]; }\n",
          made + "writes[resolved]-> Conf::limit\n"},
         // Of a value nobody types, each field this module sees may be meant.

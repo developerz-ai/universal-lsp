@@ -61,11 +61,11 @@ the behaviour changes, so that change updates it and this page.
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`, `PackagePaths`.
 
-- **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
-  stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
-  `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
-  `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
-  `DeclarationOrder`, `known()`.
+- **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
+  the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that
+  returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
+  `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
+  another class's. Pinned: `DeclarationOrder`, `known()`.
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
   prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
@@ -463,7 +463,11 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
   definition, so a use of it has no answer. In a macro the engine does not know, every use is a
   candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
-  are listed in `extract/rust_macro_names.cpp`.
+  are listed in `extract/rust_macro_names.cpp`. In those a variable has its type, so
+  `assert_eq!(row.near().grade(), 1)` is certain, but not where the tokens bind a name of their
+  own, declare anything (`let`, `fn`), or a chain goes on behind a turbofish or a `(..)`. A macro
+  of the workspace is not among them, though its rules may say `$row:expr`. Pinned:
+  `MacroTokens`.
 - **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
   call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
   `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It

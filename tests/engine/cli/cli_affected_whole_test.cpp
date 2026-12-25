@@ -289,7 +289,15 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
 TEST_F(CliAffectedWhole, AFixtureLeadsToTheTestsThatTakeIt) {
     Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
     files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
-    expect_whole(affected(files, "pkg/leaf.py"), "tests/conftest.py\ntests/test_one.py\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_one.py\n");
+}
+
+// It may be asked for by a name that is put together, or in a setting.
+TEST_F(CliAffectedWhole, AFixtureNobodyIsSeenToTakeLeadsToAllTheTestsBelowIt) {
+    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
+    files.emplace_back("tests/test_one.py", "def test_one(two):\n    assert two\n");
+    files.emplace_back("other/test_far.py", "def test_far():\n    assert 1\n");
+    expect_whole(affected(files, "pkg/leaf.py"), "tests/test_one.py\ntests/test_other.py\n");
 }
 
 // A framework may find the class by its place, and no plugin says for which tests.

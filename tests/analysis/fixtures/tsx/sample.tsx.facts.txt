@@ -15,6 +15,7 @@ def class Counter @24:1-35:2 name@24:7-24:14 sig="class Counter"
 ref import React @1:8-1:13
 ref import useState @1:17-1:25
 ref import Button @2:10-2:16
+ref read label @9:27-9:32 in=Counter recv=?{} rtype=Props
 ref type Props @9:36-9:41 in=Counter
 ref call useState @10:29-10:37 in=Counter
 ref call Button @11:11-11:17 in=Counter

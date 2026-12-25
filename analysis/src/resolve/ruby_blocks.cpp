@@ -58,8 +58,7 @@ Outcome RubyLookup::of_a_block(Sid name, std::uint32_t enclosing) {
                                                 [](const auto& r) { return r.bytes.begin; });
     const auto marker = after - tests.range.begin();
     const bool in_example =
-        marker != 0 &&
-        tests.kind[static_cast<std::size_t>(marker - 1)] == extract::TestKind::test &&
+        marker != 0 && extract::runs(tests.kind[static_cast<std::size_t>(marker - 1)]) &&
         lookup_.at_ < tests.range[static_cast<std::size_t>(marker - 1)].bytes.end;
     for (const auto d : free) {
         const auto scope = place(d);

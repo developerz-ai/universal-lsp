@@ -119,7 +119,7 @@ TEST_F(EngineMcpOverrides, ABaseNobodyCallsAddsNobody) {
 TEST_F(EngineMcpOverrides, AProvenOverrideIsNoUnexplainedUse) {
     for (const std::string handle : {"Port.halt", "Fake.halt", "Mover.Move", "Robot.Move"}) {
         const auto r = call("relations", R"({"handle":")" + handle + R"("})");
-        EXPECT_TRUE(has(r, "unexplained: none found in the indexed files\n")) << r.text;
+        EXPECT_TRUE(has(r, "unexplained: none found in the indexed files of ")) << r.text;
     }
 }
 

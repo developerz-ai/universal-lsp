@@ -150,6 +150,8 @@ published. Until then a bad one can be pulled, and nobody gets it unasked:
 gh release edit vX.Y.Z --prerelease                    # no `ulsp update` takes it any more
 gh release view --json tagName                         # `latest` is the one before: install.sh and .ps1
 npm dist-tag add @developerz.ai/ulsp@A.B.C latest      # the one before, for npx and npm i
+image=ghcr.io/developerz-ai/ulsp                       # and for docker
+docker buildx imagetools create -t $image:latest $image:vA.B.C
 ```
 
 Then fix it and cut the next patch. Do not move the tag: the signature names it, and somebody has it.
@@ -525,7 +527,9 @@ tags `sha-<commit>` and `src-<hash>`; they stay where they are, and no new ones 
 - **`vX.Y.Z` and `latest` follow the published release.** `release.yml`'s `image` job needs
   `publish`, so a release that stays a draft has neither. `latest` is the newest published stable
   release, never "this run's": run an old release's job again and it gets its version, and `latest`
-  stays. A version that is there is compared and never made again.
+  stays. A version that is there is compared and never made again. Of three `image` jobs at once
+  GitHub cancels the one that waits: run it again (`gh run rerun <run> --failed`), or its release
+  has no image.
 - **Rehearsed on a pull request.** `release-build.yml` runs the script on both CPUs against a
   registry that lives as long as the job. The same on your machine, from any release:
 

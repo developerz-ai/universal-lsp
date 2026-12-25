@@ -382,11 +382,27 @@ describe('release + image workflows', () => {
       });
   });
 
-  /** The arguments image.ts gets from release.yml's step at `tag`, with these releases out. */
-  async function placed(tag: string, published: string[]): Promise<string> {
+  /**
+   * The arguments image.ts gets from release.yml's step at `tag`, with these releases out. A draft
+   * and a release that was pulled (`gh release edit --prerelease`) are there too, newer than all:
+   * the `gh` here leaves them out only when it is asked to, as the real one.
+   */
+  async function placed(tag: string, published: string[], pulled = 'v8.0.0'): Promise<string> {
     using scratch = scratchDir('ulsp-place-image-');
     await Bun.write(`${scratch.dir}/published`, published.map((t) => `${t}\n`).join(''));
-    await Bun.write(`${scratch.dir}/gh`, `#!/bin/sh\ncat "${scratch.dir}/published"\n`);
+    await Bun.write(
+      `${scratch.dir}/gh`,
+      `#!/bin/sh
+case "$1 $2" in
+  'release list')
+    cat "${scratch.dir}/published"
+    case "$*" in *--exclude-drafts*) ;; *) echo v9.0.0 ;; esac
+    case "$*" in *--exclude-pre-releases*) ;; *) echo "${pulled}" ;; esac ;;
+  'release view') [ "$3" = "${pulled}" ] && echo true || echo false ;;
+  *) echo "unexpected: gh $*" >&2; exit 1 ;;
+esac
+`,
+    );
     await Bun.write(`${scratch.dir}/bun`, '#!/bin/sh\necho "$*"\n');
     for (const name of ['gh', 'bun']) chmodSync(`${scratch.dir}/${name}`, 0o755);
     const { code, stdout, stderr } = await run(['bash', '-c', placing], REPO_ROOT, {
@@ -407,6 +423,8 @@ describe('release + image workflows', () => {
     expect(await placed('v1.9.0', releases)).toBe(`${command} 1.9.0`);
     // GitHub's list may be behind the release that was published a moment ago.
     expect(await placed('v1.11.0', releases)).toBe(`${command} 1.11.0 --latest`);
+    // Pulled because it was bad, and its job is run again: the list does not have it on purpose.
+    expect(await placed('v1.11.0', releases, 'v1.11.0')).toBe(`${command} 1.11.0`);
   });
 
   it('no job waits: a runner waiting is a runner the org lacks', () => {

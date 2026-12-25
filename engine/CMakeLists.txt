@@ -241,6 +241,8 @@ add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
     src/install/config_publication.cpp
+    src/install/config_recovery.cpp
+    src/install/config_staging.cpp
     src/install/diff.cpp
     src/install/entry_update.cpp
     src/install/install_steps.cpp

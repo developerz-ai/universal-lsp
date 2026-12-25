@@ -1,5 +1,6 @@
 #include "engine/install/command.hpp"
 
+#include "config_recovery.hpp"
 #include "engine/cache/workspace_root.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/install/installer.hpp"
@@ -110,8 +111,14 @@ cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
     using State = cli::ClientSetup::State;
     const FileEdit& server = plan.edits.front(); // the MCP entry; the rest only helps
     cli::ClientSetup setup{plan.client, State::absent, server.file, {}};
+    for (const FileEdit& edit : plan.edits) {
+        if (const auto left = leftover_of(edit.file); left && setup.leftover.empty()) {
+            setup.leftover = *left;
+        }
+    }
     std::error_code error;
     if (!fs::exists(setup.file, error)) {
+        setup.state = leftover_of(setup.file) ? State::interrupted : State::absent;
         return setup;
     }
     const auto unreadable = [&setup](std::string problem) {
@@ -205,7 +212,9 @@ std::vector<cli::ClientSetup> client_setups(const Environment& env, const Launch
     };
     std::vector<cli::ClientSetup> out;
     for (const std::string_view name : client_names()) {
-        out.push_back(setup_of(plan_client(name, env, launch).value(), in(installed, name)));
+        // The hook's file too: an edit of it may have been killed.
+        out.push_back(setup_of(plan_client(name, env, launch, name == "claude").value(),
+                               in(installed, name)));
         if (in(outdated, name)) {
             out.back().state = cli::ClientSetup::State::outdated;
         }

@@ -95,6 +95,18 @@ void update_row(const Session& s, std::vector<Row>& rows) {
     }
 }
 
+/// What an edit of `file` that was killed left there: the command that wrote it puts
+/// it back, or clears it away.
+void leftover(Row& row, const fs::path& left, bool gone, const std::string& fix) {
+    if (left.empty()) {
+        return;
+    }
+    row.status = gone ? Status::fail : std::max(row.status, Status::warn);
+    row.detail += gone ? " is gone: an interrupted edit left it at " + left.string()
+                       : "; an interrupted edit left an earlier configuration at " + left.string();
+    row.fix = row.fix.empty() ? fix : row.fix;
+}
+
 /// A row for each client that is set up, and one for the others.
 void client_rows(const Session& s, std::vector<Row>& rows) {
     if (!s.env().outside.clients) {
@@ -106,8 +118,14 @@ void client_rows(const Session& s, std::vector<Row>& rows) {
         Row row{"client " + c.client, Status::ok, c.file.string(), {}};
         switch (c.state) {
         case State::absent:
-            absent += (absent.empty() ? "" : ", ") + c.client;
-            continue;
+            if (c.leftover.empty()) {
+                absent += (absent.empty() ? "" : ", ") + c.client;
+                continue;
+            }
+            row.detail += " has no ulsp entry";
+            break;
+        case State::interrupted:
+            break;
         case State::current:
             row.detail += " starts ulsp";
             break;
@@ -125,6 +143,8 @@ void client_rows(const Session& s, std::vector<Row>& rows) {
             row.fix = "repair the file, then ulsp install --client " + c.client;
             break;
         }
+        leftover(row, c.leftover, c.state == State::interrupted,
+                 "ulsp install --client " + c.client);
         rows.push_back(std::move(row));
     }
     if (!absent.empty()) {
@@ -177,7 +197,10 @@ void project_row(const Session& s, std::vector<Row>& rows) {
         row.detail += ": " + found.problem;
         row.fix = "repair the file, then " + fix;
         break;
+    case State::interrupted:
+        break;
     }
+    leftover(row, found.leftover, found.state == State::interrupted, fix);
     rows.push_back(std::move(row));
 }
 

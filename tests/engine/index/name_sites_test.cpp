@@ -73,7 +73,8 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
     EXPECT_EQ(renamed("src/price.ts:price", use, "import { "), "fee");
     EXPECT_EQ(renamed("src/price.ts:price", use, "table = { "), "price: fee");
     EXPECT_EQ(renamed("src/price.ts:price", use, "list = [\n  "), "fee");
-    EXPECT_EQ(renamed("src/price.ts:price", use, "late() {\n  const { "), "fee: price");
+    // An import statement, as the one above: the uses of the variable are renamed with it.
+    EXPECT_EQ(renamed("src/price.ts:price", use, "late() {\n  const { "), "fee");
     EXPECT_EQ(renamed("Item.cost", use, "Item) {\n  const { "), "fee: cost");
     EXPECT_EQ(renamed("failing", use, "run({ "), "failing: fee");
     // The pattern fills the variable: what it is read from keeps its name.

@@ -73,6 +73,7 @@ const std::vector<Case> cases{
                      "console.log(table.price, 'the price');\n"}},
      "src/price.ts:price",
      {"src/use.ts:1", "src/use.ts:2"}},
+    // Line 4 is an import under another name (NameUses::aliases), as `import { price as cost }` is.
     {"TypeScriptModuleLoadedInTheCode",
      {{"src/price.ts", "export function price(n: number) {\n  return n;\n}\n"},
       {"src/late.ts", "export async function late() {\n"
@@ -83,7 +84,7 @@ const std::vector<Case> cases{
                       "export const data = { price: 1 };\n"
                       "export const { price } = data;\n"}},
      "src/price.ts:price",
-     {"src/late.ts:3", "src/late.ts:4", "src/late.ts:5"}},
+     {"src/late.ts:3", "src/late.ts:5"}},
     // Line 4 of use.ts has a candidate edge: nothing says what `load` returns. Line 11 has
     // none, and a value of a type is refused what is private to another.
     {"TypeScriptPrivateMember",

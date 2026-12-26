@@ -248,7 +248,9 @@ TEST(PrefixMacros, FoundationEnumMacrosAreEnumsWithTheirMembers) {
          {"NS_ENUM", "NS_OPTIONS", "NS_CLOSED_ENUM", "NS_ERROR_ENUM"}) {
         SCOPED_TRACE(name);
         for (const std::string_view args :
-             {"(NSInteger, State)", " (NSInteger, State)", "(NSInteger,\nState)",
+             {"(NSInteger, State)", "(__typeof__(sizeof(struct { int x; })), State)",
+              "(__typeof__(sizeof(struct { int x[2]; struct { int y; } z; })), State)",
+              "(__typeof__((int[]){1, 2}), State)", " (NSInteger, State)", "(NSInteger,\nState)",
               "(\nNSInteger, State)", "/* open */ (NSInteger, /* name */ State /* close */ )",
               "(NSInteger, // name\n State\n)", "(\r\nNSInteger,\r\n State\r\n)"}) {
             SCOPED_TRACE(args);
@@ -299,15 +301,20 @@ TEST(PrefixMacros, MalformedEnumMacrosDoNotReadTheNextDeclaration) {
     for (const std::string_view broken :
          {"typedef NS_ENUM(int);", "typedef NS_ENUM(int;", "typedef NS_ENUM(int) ",
           "typedef NS_ENUM(int {", "typedef NS_ENUM(int }", "typedef NS_ENUM(int, 123)",
-          "typedef NS_ENUM(int, Two Words)", "typedef NS_ENUM(int, State, Extra)"}) {
+          "typedef NS_ENUM(int, Two Words)", "typedef NS_ENUM(int, State, Extra)",
+          "typedef NS_ENUM(__typeof__(int;", "typedef NS_ENUM(__typeof__(struct { int x; };",
+          "typedef NS_ENUM(__typeof__(int[2)), Broken) { Bad };",
+          "typedef NS_ENUM(__typeof__(struct { int x; )), Broken) { Bad };"}) {
         SCOPED_TRACE(broken);
         const std::string source =
             std::string(broken) + "\ntypedef NS_OPTIONS(int, Valid) { Value };\n";
-        for (const auto& span : parse::prefix_macros(source)) {
-            if (span.kind == parse::MacroSpan::Kind::enum_macro) {
-                EXPECT_EQ(source.substr(span.name_begin, span.name_end - span.name_begin), "Valid");
-            }
-        }
+        const auto spans = parse::prefix_macros(source);
+        ASSERT_EQ(
+            std::ranges::count(spans, parse::MacroSpan::Kind::enum_macro, &parse::MacroSpan::kind),
+            1);
+        const auto span =
+            std::ranges::find(spans, parse::MacroSpan::Kind::enum_macro, &parse::MacroSpan::kind);
+        EXPECT_EQ(source.substr(span->name_begin, span->name_end - span->name_begin), "Valid");
     }
     std::string repeated;
     for (int i = 0; i < 20000; ++i) {

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace ulsp::analysis::parse {
 
@@ -30,19 +31,29 @@ inline MacroSpan enum_macro(const Token& t, Text source) {
     if (rest.next().text != "(") {
         return {};
     }
-    int depth = 1;
+    std::vector<Text> closes{")"};
+    int braces = 0;
     bool type = false;
     for (auto arg = rest.next();; arg = rest.next()) {
-        if (arg.text.empty() || arg.first || arg.text == ";" || arg.text == "{" ||
-            arg.text == "}" || arg.text == "typedef") {
+        if (arg.text.empty() || arg.first || arg.text == "typedef" ||
+            (arg.text == ";" && braces == 0)) {
             return {}; // never search the next declaration for a missing comma
         }
-        if (arg.text == "," && depth == 1) {
+        if (arg.text == "," && closes.size() == 1) {
             break;
         }
-        depth += arg.text == "(" ? 1 : arg.text == ")" ? -1 : 0;
-        if (depth == 0) {
-            return {}; // this call closed without a name argument
+        if (arg.text == "(" || arg.text == "[" || arg.text == "{") {
+            if (arg.text == "{" && closes.size() == 1) {
+                return {}; // an enum body before the name is not a type argument
+            }
+            closes.push_back(arg.text == "(" ? ")" : arg.text == "[" ? "]" : "}");
+            braces += arg.text == "{" ? 1 : 0;
+        } else if (arg.text == ")" || arg.text == "]" || arg.text == "}") {
+            if (arg.text != closes.back() || closes.size() == 1) {
+                return {}; // mismatched delimiters, or a call with no name argument
+            }
+            closes.pop_back();
+            braces -= arg.text == "}" ? 1 : 0;
         }
         type = true;
     }

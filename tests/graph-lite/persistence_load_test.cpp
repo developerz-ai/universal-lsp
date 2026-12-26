@@ -131,6 +131,21 @@ TEST(GraphLitePersistenceV2, SharedStringOffsetsKeepOwnReferences) {
     }
 }
 
+// Two damaged entries in one long adjacency run: the earlier one is reported,
+// though a neighbour and an edge index are read at different times.
+TEST(GraphLitePersistenceV2, TheFirstOfTwoBadEntriesInALongRunIsNamed) {
+    const GraphPtr graph = sample();
+    for (int i = 0; i < 64; ++i)
+        add_edge(graph.get(), 1, 4, 1);
+    v2::Image image = v2::parse(saved(graph.get()));
+    image.at(v2::kOutEdge).set32(16, UINT32_MAX);
+    const Bytes later = v2::build(image);
+    expect_corrupt(later, v2::offset_of(later, v2::kOutEdge) + 16 * sizeof(uint32_t));
+    image.at(v2::kOutNbr).set32(0, UINT32_MAX);
+    const Bytes both = v2::build(image);
+    expect_corrupt(both, v2::offset_of(both, v2::kOutNbr));
+}
+
 // An owner's records ascend by key, whatever the keys have in common and
 // however long they are: twice the same one, and two the wrong way round, are
 // refused at the second record.

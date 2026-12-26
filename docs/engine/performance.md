@@ -368,11 +368,9 @@ What moved it:
 
 Still open, honestly:
 
-- **Fuzzy search at 1M symbols** measures 5.0 ms p99 on the runner against ≤ 5 ms: pinned
-  as a regression bound, not a target (`analysis/search`).
-- **django: 170 MB / 1M LOC live** (developerz.ai 120, ripgrep 141). Going live still
-  decodes every file's facts: the resolver reads them all at restore. The lever is the
-  resolver consuming facts lazily too.
+- **Fuzzy search at 1M symbols** measures 7.0 ms p99 on the runner against ≤ 5 ms: pinned
+  as a regression bound, not a target (`analysis/search`). Since 1.3 a few words that nothing is
+  called are asked as a question (3.5 ms before, and no answer); what has a name near it costs what it did.
 - **Cache ≤ 0.5× source** on the CI corpora (django 0.74, ripgrep 0.87).
 
 ### Lazy resolver facts and packed checkpoints (2026-12-09)

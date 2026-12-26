@@ -192,6 +192,49 @@ void CliJson::check_commands() {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("affected", {"affected", "gates/gate.py"});
     answers("check-layers", {"check-layers"}, Exit::verdict_false);
+    spit(repo() / "shop/Gemfile", "gem \"rails\"\n");
+    spit(repo() / "shop/app/models/order.rb",
+         "class Order\n  def self.unpaid\n    1\n  end\nend\n");
+    spit(repo() / "shop/app/controllers/orders_controller.rb",
+         "class OrdersController\n  def index\n    Order.unpaid\n  end\nend\n");
+    spit(repo() / "shop/config/routes.rb",
+         "Rails.application.routes.draw do\n  get '/orders', to: 'orders#index'\nend\n");
+    spit(repo() / "shop/test/order_test.rb", "class OrderTest < Minitest::Test\n  def "
+                                             "test_unpaid\n    assert Order.unpaid\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto bounded = run({"affected", "shop/app/models/order.rb", "--json"});
+    SCOPED_TRACE(bounded.err + bounded.out);
+    EXPECT_EQ(bounded.exit, Exit::ok);
+    const auto json = bounded.json();
+    const auto data = json.root().require("data");
+    hold("affected", data);
+    EXPECT_EQ(json.root().require("status").as_string(), "ok");
+    EXPECT_TRUE(json.root().require("summary").is_string());
+    EXPECT_TRUE(json.root().require("next").is_array());
+    EXPECT_FALSE(data.require("all").as_bool());
+    const auto paths = data.require("paths").elements();
+    ASSERT_EQ(paths.size(), 1U);
+    EXPECT_EQ(paths[0].as_string(), "shop/test/order_test.rb");
+    const auto unexplained = data.require("unexplained").elements();
+    ASSERT_EQ(unexplained.size(), 1U);
+    EXPECT_EQ(unexplained[0].require("name").as_string(), "GET /orders");
+    EXPECT_EQ(unexplained[0].require("why").as_string(), "entry_point");
+    EXPECT_TRUE(data.require("doubts").elements().empty());
+    // The optional guessed field has the same provenance as fallback-causing doubts.
+    spit(repo() / "shop/app/controllers/other.rb",
+         "class OrdersController\n  def index\n    1\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto ambiguous = run({"affected", "shop/app/models/order.rb", "--json"});
+    SCOPED_TRACE(ambiguous.err + ambiguous.out);
+    EXPECT_EQ(ambiguous.exit, Exit::ok);
+    const auto ambiguous_json = ambiguous.json();
+    const auto ambiguous_data = ambiguous_json.root().require("data");
+    hold("affected", ambiguous_data);
+    const auto routes = ambiguous_data.require("unexplained").elements();
+    ASSERT_EQ(routes.size(), 1U);
+    EXPECT_EQ(routes[0].require("name").as_string(), "GET /orders");
+    EXPECT_FALSE(routes[0].require("proven").as_bool());
+    EXPECT_EQ(routes[0].require("guessed").as_string(), "OrdersController::index");
 }
 
 void CliJson::data_commands() {

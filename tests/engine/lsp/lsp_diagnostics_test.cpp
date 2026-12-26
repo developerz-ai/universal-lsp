@@ -134,6 +134,9 @@ TEST_F(LspFirstLoad, AnOlderVersionIsNotPublishedAgain) {
     open(log_ts_, text, "typescript");
     EXPECT_EQ(codes(log_ts_, 1), std::vector<std::string>{});
     notify("textDocument/didChange", change(log_ts_, 2, text));
+    // Drain the document lane before the index can publish: notify only queues the edit.
+    (void)request("textDocument/documentSymbol",
+                  R"({"textDocument":{"uri":")" + log_ts_ + R"("}})");
     held_->open();
     settle_index();
     clock_.advance(std::chrono::milliseconds{150});

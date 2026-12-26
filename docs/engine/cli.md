@@ -75,9 +75,10 @@ After `ulsp init`, in a shell that stops at a failure (`bash -e`, as CI runs one
 through a file for that: of a failed `git diff` in a pipe only "nothing changed" is left.
 
 **What is printed is a list that is safe to run.** Where the code bounds what the change can
-break, it is those tests, and no other test here can reach the change; one that only may is listed.
-Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
-printed, on stderr either, and exit 0: no test here can break.
+break, it is those tests; one that only may is listed. Where nothing bounds it, it is every test
+file, with one line on stderr that says why. The Ruby model route exception below selects known
+dependencies without claiming completeness for request tests. Nothing printed, on stderr either,
+and exit 0: no test here can break.
 
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
@@ -107,17 +108,32 @@ test: a `def test_connection` outside of `test/`, in a class that is none of tes
 
 It is listed, and `all` of `--json` is true, when
 
-| Why                                                                                                                              | `--json`                       |
-| -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
-| nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
-| the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
-| over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
+| Why                                                                                                                                         | `--json`                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin            | `not_indexed`                  |
+| nothing indexed uses a changed file: a configuration, a template                                                                            | `doubts[].why`: `unused_file`  |
+| the change reaches what is started from outside the code: a route (except for Ruby model-only changes below), `main`, a class nothing names | `doubts[].why`: `entry_point`  |
+| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                                | `doubts[].why`: `test_support` |
+| over 200 places spell a name and may mean it, or a file took too long to read                                                               | `doubts[].why`: `unread_uses`  |
 
-The line on stderr has the first of these that holds, in this order, and how many others were met by
-then: the search ends with the first place where the program starts. A place that proven edges lead
-to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and the line then says
+**Ruby model-only changes keep selection bounded when they reach a route.** Every changed seed
+must be Ruby code under `app/models/`, including that directory in a nested project. A reached
+route start, or its route-file representation, goes in `unexplained` of `--json` with
+`why: entry_point`, not in fallback-causing `doubts`. A controller does not trigger fallback a
+second time just for owning that route's indexed handler. The search continues through constant
+uses and dependencies to its normal stopping point, selecting tests that use the model directly
+or transitively. Stderr names the reached route and says that request tests cannot be tied to it:
+tests that send requests are not mapped to model execution, so this is not a complete list of
+request tests. An unexplained route alone does not cause exit 1.
+
+Direct changes to `config/routes.rb` or initializers still select every recognised test file.
+Mixed model and route, initializer or unknown-path inputs retain full-suite fallback. Independent
+starts, unused files, unread uses and test support can still trigger fallback for model-only inputs.
+
+The fallback line on stderr has the first of these reasons that holds, in this order, and how many
+others were met by then: the search ends with the first non-exempt place where the program starts.
+A place that proven edges lead to comes before one of a guess: `x.empty?` may be the `empty?` of
+any class, and the line then says
 "may reach" and names what was guessed. `--json` stops at the same place, with the reasons found by
 then, and adds `sure`: the tests that proven edges alone tie to the change, the nearest first.
 Run those first, or alone where a quick answer is worth more than a whole one.

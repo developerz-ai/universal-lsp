@@ -270,30 +270,43 @@ Exit 1: a test may be missing from `paths` ([cli.md](cli.md#test-selection-in-ci
 true, `deeper` is and `all` is not, `tests_not_indexed` is not empty, `index.pending_files` is not 0,
 or `all` is true and `total` 0.
 
-| Field                 | Type              | Meaning                                                                                               |
-| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run, sorted, at most `--limit`                                                      |
-| `paths[]`             | string            | a path                                                                                                |
-| `total`               | integer           | how many there are                                                                                    |
-| `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is every test file the index knows       |
-| `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
-| `sure[]`              | string            | a path                                                                                                |
-| `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
-| `not_indexed`         | array             | files given that the index does not have                                                              |
-| `not_indexed[]`       | string            | a path                                                                                                |
-| `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
-| `tests_not_indexed[]` | string            | a path                                                                                                |
-| `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
-| `documents[]`         | string            | a path                                                                                                |
-| `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |
-| `doubts[]`            | [symbol](#symbol) | -                                                                                                     |
-| `doubts[].why`        | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                         |
-| `doubts[].proven`     | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route     |
-| `doubts[].guessed`    | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it    |
-| `no_test_rule`        | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path    |
-| `no_test_rule[]`      | string            | a language's id                                                                                       |
-| `index`               | [index](#index)   | the index the answer is from                                                                          |
+When every changed seed is Ruby code under `app/models/` (also in a nested project), reached
+route starts are advisory: `unexplained` reports them even when a separate doubt sets `all`.
+An indexed handler's controller does not count as a second start just for handling that route.
+Selection follows constant uses and dependencies, but request tests are not tied to model
+execution. Stderr names that limit; `unexplained` alone does not change the exit code. `doubts`
+and `not_indexed` still describe full-suite fallback, including direct route or initializer
+changes and mixed inputs.
+
+| Field                   | Type              | Meaning                                                                                                              |
+| ----------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `paths`                 | array             | the test files to run, sorted, at most `--limit`                                                                     |
+| `paths[]`               | string            | a path                                                                                                               |
+| `total`                 | integer           | how many there are                                                                                                   |
+| `truncated`             | boolean           | `--limit` cut `paths`                                                                                                |
+| `all`                   | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is every test file the index knows                      |
+| `sure`                  | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all`                |
+| `sure[]`                | string            | a path                                                                                                               |
+| `deeper`                | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true                      |
+| `not_indexed`           | array             | files given that the index does not have                                                                             |
+| `not_indexed[]`         | string            | a path                                                                                                               |
+| `tests_not_indexed`     | array             | those of them that are on disk and may be a test: none of them is in `paths`                                         |
+| `tests_not_indexed[]`   | string            | a path                                                                                                               |
+| `documents`             | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                                  |
+| `documents[]`           | string            | a path                                                                                                               |
+| `doubts`                | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure                 |
+| `doubts[]`              | [symbol](#symbol) | -                                                                                                                    |
+| `doubts[].why`          | string            | `entry_point`, `test_support`, `unused_file` or `unread_uses`                                                        |
+| `doubts[].proven`       | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                    |
+| `doubts[].guessed`      | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it                   |
+| `unexplained`           | array             | reached route starts for Ruby model-only changes, whose request tests cannot be tied to them; not triggers for `all` |
+| `unexplained[]`         | [symbol](#symbol) | the reached route start, or its file representation                                                                  |
+| `unexplained[].why`     | string            | `entry_point`                                                                                                        |
+| `unexplained[].proven`  | boolean           | certain edges alone lead from the change to it, or to the one function it names, if it is a route                    |
+| `unexplained[].guessed` | string?           | with `proven` false: the first symbol, or file, on the way there of which a guess says who uses it                   |
+| `no_test_rule`          | array             | languages with files here whose plugin does not say what a test is: theirs are known by their path                   |
+| `no_test_rule[]`        | string            | a language's id                                                                                                      |
+| `index`                 | [index](#index)   | the index the answer is from                                                                                         |
 
 ## `path`
 

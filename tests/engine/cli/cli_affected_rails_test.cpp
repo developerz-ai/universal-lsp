@@ -12,6 +12,10 @@ namespace {
 
 using cli::Exit;
 
+constexpr auto every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
+                       "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
+                       "test/services/billing_test.rb\ntest/test_helper.rb\n";
+
 class CliAffectedRails : public CliFixture {
 protected:
     void SetUp() override {
@@ -54,6 +58,8 @@ protected:
             {"test/integration/orders_test.rb",
              "require \"test_helper\"\n\nclass OrdersTest < ActionDispatch::IntegrationTest\n"
              "  test \"lists\" do\n    get \"/orders\"\n  end\nend\n"},
+            {"docs/order_test.md", "Order.unpaid and OrderReport.rows\n"},
+            {"app/services/order_probe.rb", "def order_probe\n  Order.unpaid\nend\n"},
         };
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
@@ -78,14 +84,86 @@ TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
     EXPECT_EQ(run({"affected", "app/services/billing.rb"}).out, "test/services/billing_test.rb\n");
 }
 
+TEST_F(CliAffectedRails, AModelReachedByARequestStillSelectsOnlyKnownTests) {
+    const auto r = run({"affected", "app/models/order.rb"});
+    const auto answer = run({"affected", "app/models/order.rb", "--json"});
+    SCOPED_TRACE(r.err + answer.out);
+    EXPECT_EQ(r.exit, Exit::ok);
+    EXPECT_EQ(r.out, "test/models/order_test.rb\n");
+    EXPECT_NE(r.err.find("GET /orders (config/routes.rb:2)"), std::string::npos);
+    EXPECT_NE(r.err.find("request tests cannot be tied to it"), std::string::npos);
+    EXPECT_EQ(r.err.find("every test file is listed"), std::string::npos);
+    EXPECT_EQ(answer.exit, Exit::ok);
+    const auto json = answer.json();
+    const auto data = json.root().require("data");
+    EXPECT_FALSE(data.require("all").as_bool());
+    const auto paths = data.require("paths").elements();
+    ASSERT_EQ(paths.size(), 1U);
+    EXPECT_EQ(paths[0].as_string(), "test/models/order_test.rb");
+    const auto unexplained = data.require("unexplained").elements();
+    ASSERT_EQ(unexplained.size(), 1U);
+    EXPECT_EQ(unexplained[0].require("why").as_string(), "entry_point");
+    EXPECT_EQ(unexplained[0].require("name").as_string(), "GET /orders");
+    EXPECT_EQ(unexplained[0].require("path").as_string(), "config/routes.rb");
+    EXPECT_TRUE(unexplained[0].require("proven").as_bool());
+    EXPECT_TRUE(data.require("doubts").elements().empty());
+}
+
+TEST_F(CliAffectedRails, ReachedRoutesDoNotStopTransitiveConstantUsersOrDiffInputs) {
+    spit(repo() / "app/services/order_batch.rb",
+         "class OrderBatch\n  def self.pending\n    Order.unpaid\n  end\nend\n");
+    spit(repo() / "app/services/order_report.rb",
+         "class OrderReport\n  def self.rows\n    OrderBatch.pending\n  end\nend\n");
+    spit(repo() / "test/services/order_report_test.rb", unit("OrderReport", "OrderReport.rows"));
+    spit(repo() / "test/models/direct_order_test.rb", unit("DirectOrder", "Order.new"));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const std::string expected = "test/models/direct_order_test.rb\ntest/models/order_test.rb\n"
+                                 "test/services/order_report_test.rb\n";
+    const auto r = run({"affected", "app/models/order.rb"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_EQ(r.out, expected) << r.err;
+    EXPECT_EQ(r.err.find("every test file is listed"), std::string::npos);
+    const auto diff = run({"affected", "--diff", "-"},
+                          "--- a/app/models/order.rb\n+++ b/app/models/order.rb\n"
+                          "@@ -5,1 +5,1 @@\n-    where(paid: true)\n+    where(paid: false)\n");
+    EXPECT_EQ(diff.exit, Exit::ok) << diff.err;
+    EXPECT_EQ(diff.out, expected) << diff.err;
+}
+
+TEST_F(CliAffectedRails, SeveralModelsStayBoundedButMixedChangesKeepFallback) {
+    const auto models = run({"affected", "app/models/order.rb", "app/models/invoice.rb"});
+    SCOPED_TRACE(models.err);
+    EXPECT_EQ(models.exit, Exit::ok);
+    EXPECT_EQ(models.out, "test/models/customer_test.rb\ntest/models/invoice_test.rb\n"
+                          "test/models/order_test.rb\ntest/services/billing_test.rb\n");
+    EXPECT_EQ(models.err.find("every test file is listed"), std::string::npos);
+    for (const std::string other :
+         {"config/routes.rb", "config/initializers/money.rb", "app/models/unknown.rb"}) {
+        const auto r = run({"affected", "app/models/order.rb", other});
+        EXPECT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_EQ(r.out, every) << other;
+        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: ")) << r.err;
+    }
+}
+
+TEST_F(CliAffectedRails, NestedProjectModelPathsAlsoKeepRouteDiagnosticsBounded) {
+    fs::create_directories(repo() / "shop");
+    fs::rename(repo() / "app", repo() / "shop/app");
+    fs::rename(repo() / "config", repo() / "shop/config");
+    fs::rename(repo() / "test", repo() / "shop/test");
+    fs::rename(repo() / "Gemfile", repo() / "shop/Gemfile");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"affected", "shop/app/models/order.rb"});
+    SCOPED_TRACE(r.err);
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_EQ(r.out, "shop/test/models/order_test.rb\n");
+    EXPECT_NE(r.err.find("GET /orders"), std::string::npos);
+    EXPECT_EQ(r.err.find("every test file is listed"), std::string::npos);
+}
+
 TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
-    const std::string every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
-                              "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
-                              "test/services/billing_test.rb\ntest/test_helper.rb\n";
     const std::string starts = ", which a request, a process or a framework may start";
     const std::vector<std::pair<std::string, std::string>> cases{
-        {"app/models/order.rb",
-         "the change reaches route GET /orders (config/routes.rb:2)" + starts},
         {"app/controllers/orders_controller.rb",
          "the change reaches route GET /orders (config/routes.rb:2)" + starts},
         {"config/routes.rb", "the change reaches route GET /orders (config/routes.rb:2)" + starts},
@@ -94,11 +172,52 @@ TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
     };
     for (const auto& [changed, reason] : cases) {
         const auto r = run({"affected", changed});
-        EXPECT_EQ(r.out, every) << changed;
-        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: " + reason))
-            << changed << ": " << r.err;
-        EXPECT_EQ(r.exit, Exit::ok) << changed;
+        const auto answer = run({"affected", changed, "--json"});
+        SCOPED_TRACE(changed + ": " + r.err + answer.out);
+        EXPECT_EQ(r.out, every);
+        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: " + reason));
+        EXPECT_EQ(r.exit, Exit::ok);
+        EXPECT_EQ(answer.exit, Exit::ok);
+        const auto json = answer.json();
+        const auto data = json.root().require("data");
+        EXPECT_TRUE(data.require("all").as_bool());
+        EXPECT_TRUE(data.require("unexplained").elements().empty());
+        const auto doubts = data.require("doubts").elements();
+        ASSERT_FALSE(doubts.empty());
+        const bool boot = changed == "config/initializers/money.rb";
+        EXPECT_EQ(doubts[0].require("why").as_string(), boot ? "unused_file" : "entry_point");
+        EXPECT_EQ(doubts[0].require("path").as_string(), boot ? changed : "config/routes.rb");
+        if (!boot) {
+            EXPECT_EQ(doubts[0].require("name").as_string(), "GET /orders");
+        }
     }
+}
+
+TEST_F(CliAffectedRails, ARouteDoesNotCoverAnIndependentStartInItsControllerFile) {
+    spit(repo() / "app/controllers/orders_controller.rb",
+         "class OrdersController < ApplicationController\n  def index\n"
+         "    @orders = Order.unpaid\n  end\nend\n"
+         "class AlternateController < ApplicationController\n  def show\n"
+         "    @orders = Order.unpaid\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"affected", "app/models/order.rb"});
+    const auto answer = run({"affected", "app/models/order.rb", "--json"});
+    SCOPED_TRACE(r.err + answer.out);
+    EXPECT_EQ(r.exit, Exit::ok);
+    EXPECT_EQ(r.out, every);
+    EXPECT_NE(r.err.find("request tests cannot be tied to it"), std::string::npos);
+    EXPECT_EQ(r.err.find("only known test dependencies are selected"), std::string::npos);
+    EXPECT_EQ(answer.exit, Exit::ok);
+    const auto json = answer.json();
+    const auto data = json.root().require("data");
+    EXPECT_TRUE(data.require("all").as_bool());
+    const auto doubts = data.require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("name").as_string(), "AlternateController");
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
+    const auto unexplained = data.require("unexplained").elements();
+    ASSERT_EQ(unexplained.size(), 1U);
+    EXPECT_EQ(unexplained[0].require("name").as_string(), "GET /orders");
 }
 
 // With a second class of that name nobody can say which of them the route is for.

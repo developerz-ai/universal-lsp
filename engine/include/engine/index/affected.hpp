@@ -1,6 +1,6 @@
 // Which test files to run for a change (`ulsp affected`). A pipeline runs these tests and no
-// other, so the list is always one that is safe to run: the tests that the change can break, or,
-// where nothing here bounds what it can, every test file the index knows (AffectedTests::all).
+// other. It lists known dependencies, or every indexed test where fallback-causing doubts remain
+// (AffectedTests::all). Model-only route uncertainty stays explicit in AffectedTests::unexplained.
 //
 // It starts at the change and at what overrides a changed method. A route from there to a test
 // is an edge, certain or guessed, a call of a method that one overrides, or one of these, where
@@ -15,8 +15,10 @@
 //   - the test file called after the file (`tests`).
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
 // that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
-// Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
-// on: that is a Doubt, and with one doubt the list is every test file.
+// Leaving the code normally forces every test file. For Ruby app/models changes alone, reached
+// routes instead remain unexplained: the indexed handler's owner does not count as a second start.
+// Known users are followed, but request tests are not tied to them. Independent doubts still
+// fall back.
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP
 #define ULSP_ENGINE_INDEX_AFFECTED_HPP
 
@@ -77,9 +79,13 @@ struct AffectedTests {
     std::vector<std::string> sure;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;
-    /// Why the change is not bounded, as far as the walk went: it stops at the first round that
-    /// finds a start of the program, for the list is every test file by then. By path, then line.
+    /// Fallback-causing uncertainty, stopping at the first round with an unbounded program start.
+    /// For model-only changes, excludes reached routes and their covered controller-owner doubts.
+    /// By path, then line.
     std::vector<Doubt> doubts;
+    /// Advisory reached routes for model-only changes, even if another doubt sets `all`.
+    /// By path, then line.
+    std::vector<Doubt> unexplained;
 };
 
 /// What to run when `changed` (dense nodes) did. A test file is one by its path, or one with a

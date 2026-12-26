@@ -1,7 +1,6 @@
-// `ulsp affected`: the test files to run for a change. What it prints is a list that is safe to
-// run (engine/index/affected.hpp), so a pipeline needs no case for "it does not know". Exit 1 says
-// that a test may be missing all the same. A test that reads a document is the one kind that no
-// code ties to the change: a line on stderr says so when a document is what changed.
+// `ulsp affected`: known test dependencies, or all indexed tests for fallback-causing doubts.
+// Model-only reached routes are diagnostics, not fallback or exit-code conditions. A test that
+// reads a changed document is also not tied to the change; stderr names that limit.
 #include "analysis/index/beside_code.hpp"
 #include "cli/changed_input.hpp"
 #include "cli/verbs.hpp"
@@ -105,6 +104,21 @@ rpc::MutVal strings(rpc::MutDoc& d, const std::vector<std::string>& all) {
     return arr;
 }
 
+rpc::MutVal diagnostics(rpc::MutDoc& d, const IndexSnapshot& snap,
+                        const std::vector<Doubt>& doubts) {
+    const auto arr = d.array();
+    for (const auto& doubt : doubts) {
+        const auto item = render::node_json(d, snap, doubt.node);
+        d.set(item, "why", d.string(indexer::to_string(doubt.kind)));
+        d.set(item, "proven", d.boolean(proven(doubt)));
+        if (const auto by = guessed(snap, doubt); !by.empty()) {
+            d.set(item, "guessed", d.string(by));
+        }
+        d.push(arr, item);
+    }
+    return arr;
+}
+
 /// The fields of `--json` beside those of the list.
 void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTests& tests,
                 const std::vector<std::string>& unknown, const std::vector<std::string>& unseen,
@@ -116,17 +130,8 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
     d.set(s.data(), "documents", strings(d, read));
-    const auto doubts = d.array();
-    for (const auto& doubt : tests.doubts) {
-        const auto item = render::node_json(d, snap, doubt.node);
-        d.set(item, "why", d.string(indexer::to_string(doubt.kind)));
-        d.set(item, "proven", d.boolean(proven(doubt)));
-        if (const auto by = guessed(snap, doubt); !by.empty()) {
-            d.set(item, "guessed", d.string(by));
-        }
-        d.push(doubts, item);
-    }
-    d.set(s.data(), "doubts", doubts);
+    d.set(s.data(), "doubts", diagnostics(d, snap, tests.doubts));
+    d.set(s.data(), "unexplained", diagnostics(d, snap, tests.unexplained));
     d.set(s.data(), "no_test_rule",
           strings(d, indexer::TestFiles(snap).languages_without_a_rule()));
 }
@@ -170,6 +175,13 @@ Answer verb_affected(Session& s) {
         const auto because = reason(*snap, unknown, tests.doubts);
         a.summary += ": " + because;
         err << "ulsp: every test file is listed: " << because << '\n';
+    }
+    for (const auto& route : tests.unexplained) {
+        err << "ulsp: " << why(*snap, route) << "; request tests cannot be tied to it";
+        if (!tests.all) {
+            err << "; only known test dependencies are selected";
+        }
+        err << '\n';
     }
     const auto read = documents(*snap, seeds);
     if (!tests.all && !read.empty()) {

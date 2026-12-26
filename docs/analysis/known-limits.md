@@ -127,8 +127,15 @@ a rename of one does not refuse for it:
 ## `affected`
 
 - **A test that starts the program or sends a request is not tied to what runs.** For a change that
-  reaches a route or `main` (`entry_point`) every test file is listed, not that test: nothing says
-  yet which they are.
+  reaches a route or `main` (`entry_point`) every test file is listed, not that test, except when
+  every changed seed is Ruby code under `app/models/` (including nested projects). For those
+  model-only changes, reached route starts and their route-file representations are reported as
+  `unexplained` with `why: entry_point`, and selection continues through known dependencies.
+  The diagnostic accounts for the indexed handler's controller, so that controller does not by
+  itself cause unrelated tests to be listed. Tests sending requests are not mapped to model
+  execution: stderr says they cannot be tied to the reached route. Direct route or initializer
+  changes, mixed inputs, independent starts such as `main` and other fallback reasons still select
+  every recognised test file. An unexplained route alone changes neither `all` nor the exit code.
 - **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
   every test file is listed, not those below its directory.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.

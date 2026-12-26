@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { UNKNOWN_BASE } from './affected.ts';
-import { REPO_ROOT } from './git.ts';
+import { computeAffected, UNKNOWN_BASE } from './affected.ts';
+import { REPO_ROOT, trackedFiles } from './git.ts';
 import { importClosure, relativeImports } from './script-imports.ts';
 import {
   enforcedChecks,
@@ -225,6 +225,15 @@ describe('tidyScope', () => {
     'bun.lock',
     'biome.json',
     '.bun-version',
+    // bench/code_only.ts linted all 1,353 sources for a page of the docs, 90 machine minutes.
+    'bench/code_only.ts',
+    'evals/tasks/rack.json',
+    'packages/npm/ulsp/package.json',
+    'docker/ci.Dockerfile',
+    'assets/logo.svg',
+    '.devcontainer/devcontainer.json',
+    'llms.txt',
+    'release-please-config.json',
   ])('selects nothing for %s: no clang-tidy process reads it', (path) => {
     // A full run over every source for a TypeScript-only change overran the
     // 45-minute job. Alone it lints nothing; beside a source it widens nothing.
@@ -232,12 +241,43 @@ describe('tidyScope', () => {
     expect(scope(['engine/src/core/arena.cpp', path]).files).toEqual(['engine/src/core/arena.cpp']);
   });
 
-  it.each(['.clang-format', '.gitignore', 'docker/ci.Dockerfile', 'scripts.cmake'])(
+  it.each(['.clang-format', '.gitignore', 'tools/gen.py', 'scripts.cmake'])(
     'still runs everything for %s: a path nobody classified is not inert',
     (path) => {
       expect(scope([path])).toMatchObject({ full: true, files: ALL });
     },
   );
+
+  it('lists every tracked file that runs everything, so a new folder is classified, not linted for', async () => {
+    const tree = await trackedFiles();
+    const top = (path: string) => path.replace(/^(cmake|tests\/support)\/.*/, '$1/');
+    const all = tree.filter((path) => tidyScope({ changed: [path], files: [path] }).full);
+    const driver = new Set([...TIDY_DRIVER, '.github/workflows/ci.yml']);
+    expect([...new Set(all.filter((path) => !driver.has(path)).map(top))].sort()).toEqual([
+      // What clang-tidy or the build reads, whatever it lints.
+      '.clang-format',
+      '.clang-tidy',
+      '.gitattributes',
+      '.gitignore',
+      'CMakeLists.txt',
+      'CMakePresets.json',
+      'bunfig.toml',
+      'cmake/',
+      // Of no one subsystem, and it is code.
+      'tests/CMakeLists.txt',
+      'tests/support/',
+      'third_party/manifest.json',
+    ]);
+  });
+
+  it('calls no folder inert that holds a header or a file of the build', async () => {
+    const read = /\.(?:h|hpp|inc|inl|def|ipp|cmake)$|(?:^|\/)CMakeLists\.txt$/;
+    const inert = (await trackedFiles()).filter((path) => {
+      const { full, files } = tidyScope({ changed: [path], files: [path] });
+      return read.test(path) && !full && files.length === 0;
+    });
+    expect(inert.filter((path) => computeAffected([path]).subsystems.length === 0)).toEqual([]);
+  });
 
   it('lists the driver as exactly scripts/tidy.ts and its imports', async () => {
     // An import added to the driver is code that decides what gets linted.

@@ -82,12 +82,24 @@ const REACHES_EVERYTHING = [
 /**
  * Paths no compiler and no clang-tidy process reads: prose, repo automation
  * (nothing under scripts/ or bin/ is run by the build — the driver, which is,
- * is matched first), the other workflows, agent config, the Bun toolchain.
+ * is matched first), the other workflows, benches and evals (TypeScript and data),
+ * packages and images, agent and editor config, the Bun toolchain.
  * Everything else no subsystem owns runs the full set: any extension (`.inl`,
- * `.def`, a generator's input) can be included.
+ * `.def`, a generator's input) can be included. Guard: tidy-scope.test.ts lists what of this
+ * repository does, so a folder nobody named here fails a test and does not lint everything.
  */
-const INERT =
-  /(?:^(?:docs|scripts|bin|\.github|\.claude)\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$|^(?:package\.json|bun\.lock|biome\.json|\.bun-version)$)/;
+const INERT = new RegExp(
+  [
+    '^(?:docs|scripts|bin|bench|evals|docker|packages|assets|tests/(?:corpus|qa))/',
+    '^packaging/(?:homebrew|mcp|nfpm|scoop|winget)/',
+    '^\\.(?:github|claude|devcontainer|vscode|dz)/',
+    '\\.(?:md|rst)$',
+    '(?:^|/)(?:LICENSE|NOTICE|COPYING)[^/]*$',
+    '^(?:package|biome|release-please-config|\\.release-please-manifest|\\.mcp)\\.json$',
+    '^(?:bun\\.lock|llms\\.txt|\\.bun-version|\\.clangd|\\.coderabbit\\.yaml)$',
+    '^\\.(?:dockerignore|editorconfig|env\\.example)$',
+  ].join('|'),
+);
 const vendored = (path: string) => path.includes('third_party/');
 /**
  * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they

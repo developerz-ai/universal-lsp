@@ -66,7 +66,20 @@ export function validateSuite(
     if (!Array.isArray(c.exact) || c.exact.length === 0)
       out.push(`${where}: needs at least one exact check`);
     for (const e of c.exact ?? []) {
+      if (typeof e !== 'object' || e === null || Array.isArray(e)) {
+        out.push(`${where}: exact check must be an object`);
+        continue;
+      }
+      const operators = ['contains', 'matches', 'notContains', 'equals', 'setEquals', 'includes'];
+      if (operators.filter((operator) => Object.hasOwn(e, operator)).length !== 1) {
+        out.push(`${where}: exact check needs exactly one operator: ${operators.join(' / ')}`);
+        continue;
+      }
       if ('matches' in e) {
+        if ('field' in e || typeof e.matches !== 'string') {
+          out.push(`${where}: matches needs a string regex and no field`);
+          continue;
+        }
         try {
           new RegExp(e.matches);
         } catch {
@@ -87,8 +100,12 @@ export function validateSuite(
           out.push(
             `${where}: field checks need a field and string equals / includes / contains or string-array setEquals`,
           );
-      } else if (!('contains' in e) && !('notContains' in e)) {
-        out.push(`${where}: exact check must be contains / matches / notContains / field`);
+      } else if (
+        !('contains' in e
+          ? typeof e.contains === 'string'
+          : 'notContains' in e && typeof e.notContains === 'string')
+      ) {
+        out.push(`${where}: text checks need string contains / matches / notContains`);
       }
     }
   }

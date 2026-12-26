@@ -19,6 +19,61 @@ const ARMS = ['grep-baseline', 'ulsp'] as const;
 
 describe('sidekiq answer contracts', () => {
   const suite = async () => (await loadSuites()).suites.find((s) => s.name === SUITE);
+  it('asks for every newly failing test under each explicit mutation, including indirect callers', async () => {
+    for (const [id, mutation] of [
+      ['tests-delay-for', 'delay = 4'],
+      ['tests-scheduled-enqueue', 'while false &&'],
+      ['tests-fetch-retrieve', 'queue, job = nil'],
+    ]) {
+      const c = (await suite())?.cases.find((c) => c.id === id);
+      if (!c) throw new Error(`missing ${id}`);
+      expect(c.question).toContain(mutation);
+      expect(c.question).toContain('all newly failing tests');
+      expect(c.question).toContain('including indirect callers');
+      expect(c.question).toContain('Exclude pre-existing baseline failures');
+      expect(c.question).not.toContain('directly call');
+    }
+  });
+  it('requires exactly one operator and a valid operand before grading', async () => {
+    const { corpus } = await loadSuites();
+    const s = await suite();
+    const c = s?.cases[0];
+    if (!s || !c) throw new Error('missing sidekiq');
+    const errors = (check: unknown) =>
+      validateSuite(
+        JSON.parse(JSON.stringify({ ...s, cases: [{ ...c, exact: [check] }] })),
+        corpus,
+        () => true,
+      );
+    const operators = ['contains', 'notContains', 'matches', 'equals', 'setEquals', 'includes'];
+    for (const first of operators) {
+      for (const second of operators) {
+        if (first === second) continue;
+        expect(
+          errors({ field: 'tests', [first]: first === 'setEquals' ? [] : 'x', [second]: 1 }).join(
+            ' ',
+          ),
+        ).toContain('exactly one operator');
+      }
+      for (const operand of [null, 1, {}, ['x', 1]]) {
+        expect(errors({ field: 'tests', [first]: operand }).length).toBeGreaterThan(0);
+        expect(errors({ [first]: operand }).length).toBeGreaterThan(0);
+      }
+    }
+    for (const check of [null, 1, [], {}, { field: 'tests' }])
+      expect(errors(check).length).toBeGreaterThan(0);
+    for (const check of [
+      { contains: 'x' },
+      { notContains: 'x' },
+      { matches: 'x' },
+      { field: 'tests', equals: 'x' },
+      { field: 'tests', contains: 'x' },
+      { field: 'tests', includes: 'x' },
+      { field: 'tests', setEquals: [] },
+      { field: 'tests', setEquals: ['x'] },
+    ])
+      expect(errors(check)).toEqual([]);
+  });
   it('rejects malformed structured answers and validates structured checks at load time', async () => {
     const checks = [{ field: 'tests', includes: 'retrieves' }];
     for (const answer of [

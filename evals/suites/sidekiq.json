@@ -4,7 +4,7 @@
   "cases": [
     {
       "id": "tests-delay-for",
-      "question": "In this Sidekiq checkout, which test files exercise `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "In this pinned Sidekiq checkout, replace `delay = (count**4) + 15` with `delay = 4` at lib/sidekiq/job_retry.rb:238 in `delay_for`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
@@ -23,7 +23,7 @@
     },
     {
       "id": "tests-scheduled-enqueue",
-      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "In this pinned Sidekiq checkout, replace `while !@done &&` with `while false &&` at lib/sidekiq/scheduled.rb:38 in `enqueue_jobs`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
@@ -42,7 +42,7 @@
     },
     {
       "id": "tests-fetch-retrieve",
-      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name every failing file and test case. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "In this pinned Sidekiq checkout, replace the Redis assignment at lib/sidekiq/fetch.rb:48 in `retrieve_work` with `queue, job = nil`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {

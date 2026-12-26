@@ -145,8 +145,8 @@ add_library(ulsp_analysis
     src/resolve/file_set.cpp
     src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
-    src/resolve/imported_names.cpp
     src/resolve/go_modules.cpp
+    src/resolve/imported_names.cpp
     src/resolve/accessors.cpp
     src/resolve/shared_packages.cpp
     src/resolve/imports.cpp

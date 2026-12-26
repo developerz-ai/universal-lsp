@@ -124,6 +124,15 @@ std::size_t checked_edges(const QueryGraph::Columns& c,
 
 } // namespace
 
+EdgeRecords QueryGraph::beside_sets(const Adj& a) const {
+    const EdgeRecords all = records(a);
+    std::size_t own = all.size(); // the sets come last
+    while (own != 0 && all[own - 1].kind == EdgeRecords::names_set) {
+        --own;
+    }
+    return all.subspan(0, own);
+}
+
 std::vector<std::uint32_t> QueryGraph::entity(std::uint32_t node) const {
     std::vector<std::uint32_t> out{node};
     if (!joined(node)) {
@@ -177,11 +186,11 @@ std::vector<QueryEdge> QueryGraph::entity_in(std::uint32_t node,
     std::vector<QueryEdges> lists;
     for (const auto n : entity(node)) {
         const EdgeRecords all = records(in_adj(n));
-        std::size_t own = all.size(); // the sets come last
-        for (; own != 0 && all[own - 1].kind == EdgeRecords::names_set; --own) {
-            sets.push_back(all[own - 1].node);
+        const EdgeRecords own = beside_sets(in_adj(n));
+        for (std::size_t i = all.size(); i != own.size(); --i) {
+            sets.push_back(all[i - 1].node);
         }
-        lists.emplace_back(all.subspan(0, own));
+        lists.emplace_back(own);
     }
     return merged(lists);
 }

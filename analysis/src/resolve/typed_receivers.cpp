@@ -24,7 +24,7 @@ bool marks_statics(std::string_view language) noexcept {
 }
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
+                               std::uint32_t enclosing, bool or_module) {
     if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
         const auto& from = self_.imports[*row];
         auto o = in_exports(from.targets, name, context);
@@ -60,10 +60,11 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
             Outcome::Kind::external) {
         return {};
     }
-    // `store.New()`, `conf.LIMIT`: no type, a module this file imports.
+    // `store.New()`, `conf.LIMIT`: no type, a module this file imports. `x: store` is no program,
+    // and says of `x` nothing for certain.
     if (sees_by_import()) {
         if (auto o = module_member(type, name, context, enclosing); o.certain()) {
-            return o;
+            return or_module ? o : Outcome{};
         }
     }
     if (InheritedTypes(*this).named(type, RefContext::type, enclosing).kind !=
@@ -216,7 +217,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     // Rust's `db::load`: what stands before the name may be a module.
     const bool path = in.itself && there.self_.language == "rust";
     auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
-                  : there.member_of_type(in.type, name, context, in.enclosing);
+                  : there.member_of_type(in.type, name, context, in.enclosing, true);
     if (auto p = Provenance::resolved;
         !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
         if (const auto read = getter_of(ws_, o.targets, in.itself)) {

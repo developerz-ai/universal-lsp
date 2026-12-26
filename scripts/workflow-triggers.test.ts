@@ -3,9 +3,9 @@ import { describe, expect, it } from 'bun:test';
 import { REPO_ROOT } from './lib/git.ts';
 
 /**
- * What may start a workflow, and how long it keeps what it made. A clock may start none: a scheduled run spends its minutes whether or
- * not anything changed, and a red one is read by nobody. What needs a slow run has a place
- * that a person or a change starts: `bin/check --deep` before a release (scripts/lib/deep.ts),
+ * What may start a workflow, and how long it keeps what it made. A clock may start none: a
+ * scheduled run spends its minutes whether or not anything changed, and a red one is read by
+ * nobody. What needs a slow run has a place that a person or a change starts: `bin/check --deep` before a release (scripts/lib/deep.ts),
  * a pull request's paths, or the release itself.
  */
 const dir = `${REPO_ROOT}/.github/workflows`;
@@ -43,6 +43,25 @@ const CANCELS_ON_PULLS: Record<string, string> = {
 const cancelsOnPulls = (value: boolean | string | undefined): boolean =>
   value === true || (typeof value === 'string' && value in CANCELS_ON_PULLS);
 
+/** Every file a release PR writes (release-please-config.json), of either product. */
+async function releaseFiles(): Promise<string[]> {
+  const { packages } = (await Bun.file(`${REPO_ROOT}/release-please-config.json`).json()) as {
+    packages: Record<string, { 'extra-files': string[] }>;
+  };
+  const written = Object.entries(packages).flatMap(([product, { 'extra-files': files }]) =>
+    ['CHANGELOG.md', ...files].map((file) => (product === '.' ? file : `${product}/${file}`)),
+  );
+  return ['.release-please-manifest.json', ...written];
+}
+
+/** Does a pull request that changes `files` start a workflow with this `on:`? */
+function startedBy(on: string | string[] | Record<string, unknown>, files: string[]): boolean {
+  if (!eventsOf(on).includes('pull_request')) return false;
+  const filter = typeof on === 'object' && !Array.isArray(on) ? on.pull_request : null;
+  const { paths } = (filter ?? {}) as { paths?: string[] };
+  return !paths || paths.some((path) => files.some((file) => new Bun.Glob(path).match(file)));
+}
+
 describe('workflow triggers', () => {
   it('reads every shape of `on:`', () => {
     for (const yaml of ['on: schedule', 'on: [push, schedule]', "on: {schedule: [{cron: '* *'}]}"])
@@ -61,6 +80,24 @@ describe('workflow triggers', () => {
     const main = workflows.find(({ file }) => file === 'ci.yml')?.concurrency;
     expect(main?.group).toContain("github.ref == 'refs/heads/main' && github.sha ||");
     expect(main?.['cancel-in-progress']).toContain("github.ref != 'refs/heads/main'");
+  });
+
+  // GITHUB_TOKEN opens a release PR, so GitHub holds each of its runs until one is approved, and
+  // release-please.yml approves those it expects. Micro was no such one: its `paths` named the
+  // CMakeLists.txt that a release bumped, and every release PR kept a red run with no job in it.
+  it('a release PR starts only the runs that release-please.yml approves', async () => {
+    const release = await Bun.file(`${dir}/release-please.yml`).text();
+    const expected = /^ +expected='([^']+)'$/m.exec(release)?.[1]?.split(' ') ?? [];
+    expect(expected).toContain('ci.yml');
+    const bumped = await releaseFiles();
+    expect(bumped).toContain('engine/include/engine/version.h');
+    const started = workflows.filter(({ on }) => startedBy(on, bumped)).map(({ file }) => file);
+    expect(started.sort()).toEqual(expected.sort());
+
+    expect(startedBy({ pull_request: { paths: ['engine/**'] } }, bumped)).toBe(true);
+    expect(startedBy({ pull_request: { paths: ['cmake/**'] } }, bumped)).toBe(false);
+    expect(startedBy(['pull_request'], bumped)).toBe(true);
+    expect(startedBy({ push: null }, bumped)).toBe(false);
   });
 
   it('a newer push to a pull request cancels the run it supersedes, in every workflow', () => {

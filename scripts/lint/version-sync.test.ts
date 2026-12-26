@@ -41,7 +41,6 @@ describe('version-sync', () => {
         /ULSP_VERSION_STRING "[^"]+"/,
         'ULSP_VERSION_STRING "9.9.9"',
       ],
-      ['CMakeLists.txt', /VERSION \d+\.\d+\.\d+ #/, 'VERSION 9.9.9 #'],
       ['graph-lite/include/graph-lite.h', /VERSION_MINOR \d+/, 'VERSION_MINOR 99'],
       [
         'graph-lite/CMakeLists.txt',
@@ -70,7 +69,6 @@ describe('version-sync', () => {
       files[MANIFEST] = JSON.stringify({ '.': '9.9.9', 'graph-lite': '9.9.9' });
     });
     expect(found.map((m) => m.split(':')[0]).sort()).toEqual([
-      'CMakeLists.txt',
       'engine/include/engine/version.h',
       'graph-lite/CMakeLists.txt',
       'graph-lite/CMakeLists.txt',

@@ -325,25 +325,31 @@ describe('judgeMain against the checked-in suites', () => {
     }
   });
 
-  it('rejects a successful run with no answer before the first judge call', async () => {
+  it('rejects invalid successful answers before any judge call or write', async () => {
     const dir = scratchDir('ulsp-judge-noanswer-').dir;
     try {
-      const broken = { ...(await row('codegraph')), record: { isError: false, answer: null } };
-      writeFileSync(join(dir, 'evals.json'), JSON.stringify([await row('ulsp'), broken]));
+      const original = await row('ulsp');
+      const other = await row('codegraph');
+      writeFileSync(join(dir, 'judged.json'), 'previous verdict\n');
       let calls = 0;
       const judge = async () => {
         calls++;
         return '{"score": 3, "why": "ok"}';
       };
-      await expect(
-        judgeMain(
-          [join(dir, 'evals.json')],
-          async () => true,
-          judge,
-          () => dir,
-        ),
-      ).rejects.toThrow(/no answer/);
-      expect(calls).toBe(0);
+      for (const answer of [undefined, null, 42, '', ' \t\r\n']) {
+        const broken = { ...other, record: { isError: false, answer } };
+        writeFileSync(join(dir, 'evals.json'), JSON.stringify([original, broken]));
+        await expect(
+          judgeMain(
+            [join(dir, 'evals.json')],
+            async () => true,
+            judge,
+            () => dir,
+          ),
+        ).rejects.toThrow(`${suite}/${c.id} (codegraph) records a successful run with no answer`);
+        expect(calls).toBe(0);
+        expect(readFileSync(join(dir, 'judged.json'), 'utf8')).toBe('previous verdict\n');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -482,7 +488,6 @@ describe('judgeMain against the checked-in suites', () => {
     }
   });
 });
-
 describe('the checked-in rubrics', () => {
   it('each states the scale the judge reads', async () => {
     const dir = `${import.meta.dir}/../../../evals/rubrics`;

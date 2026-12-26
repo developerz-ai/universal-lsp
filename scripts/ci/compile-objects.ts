@@ -5,18 +5,15 @@
  *
  *   bun run scripts/ci/compile-objects.ts <preset>
  */
-import { isAbsolute, relative } from 'node:path';
-
 import { cli } from '../lib/cli.ts';
 import { attach } from '../lib/cmd.ts';
+import { type CompileCommand, objectOf } from '../lib/compile-commands.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail } from '../lib/log.ts';
 
 /** The objects of a compile database, as ninja names them: relative to the build tree. */
-export function objectsOf(commands: Array<{ output?: string }>, tree: string): string[] {
-  const outputs = commands.flatMap(({ output }) => (output === undefined ? [] : [output]));
-  return [...new Set(outputs.map((o) => (isAbsolute(o) ? relative(tree, o) : o)))].sort();
-}
+export const objectsOf = (commands: readonly CompileCommand[]): string[] =>
+  [...new Set(commands.flatMap((command) => objectOf(command) ?? []))].sort();
 
 if (import.meta.main) {
   const { args } = cli({
@@ -27,7 +24,7 @@ if (import.meta.main) {
   const preset = args[0] as string;
   const tree = `${REPO_ROOT}/build/${preset}`;
   const database = Bun.file(`${tree}/compile_commands.json`);
-  const objects = (await database.exists()) ? objectsOf(await database.json(), tree) : [];
+  const objects = (await database.exists()) ? objectsOf(await database.json()) : [];
   if (objects.length === 0) {
     fail(`build/${preset} names no object to compile. Fix: cmake --preset ${preset}`);
     process.exit(1);

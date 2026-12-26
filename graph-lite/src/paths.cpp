@@ -2,9 +2,10 @@
 //
 // One search grows from the start along the requested direction, the other
 // from the target against it; each round expands the smaller frontier by one
-// whole level. The first level that meets yields the fewest-edge path: all
-// meets of that level are compared and the shortest kept, since a meet found
-// late in the level can be one hop shorter than the first one found.
+// level. The first node both have seen is on a fewest-edge path, so the search
+// ends there, in the middle of a level: before this round every node within a
+// hops of the start and b of the target was seen and none by both, so no path
+// has a + b edges or fewer; the one just closed has a + 1 + b.
 //
 // Admission is the walks' rule seen from both ends: an edge must pass the
 // edge filter, and the node it leads to (in the requested direction) the node
@@ -17,6 +18,7 @@
 #include "visited.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 namespace {
@@ -38,7 +40,6 @@ graph_lite_status guarded(Fn&& fn) {
 struct Step {
     uint32_t node;
     uint32_t parent; // index into the same side's steps; kNoIndex at the root
-    uint32_t depth;  // recorded at discovery: scoring a meet never walks the chain
 };
 
 // One side of the search: steps in discovery order, the current level's
@@ -46,22 +47,21 @@ struct Step {
 struct Side {
     Side(uint32_t slots, uint32_t root) : seen(slots, UINT64_MAX) {
         seen.insert(root, 0);
-        steps.push_back({root, kNoIndex, 0});
+        steps.push_back({root, kNoIndex});
     }
 
     Visited seen;
     std::vector<Step> steps;
     size_t level_begin = 0;
     size_t level_end = 1;
-    uint64_t depth = 0;
 
     [[nodiscard]] size_t frontier() const noexcept { return level_end - level_begin; }
 };
 
+// The node both sides have seen: its step index on each.
 struct Meet {
-    uint32_t forward = kNoIndex; // step indices on each side
-    uint32_t backward = kNoIndex;
-    uint64_t length = UINT64_MAX;
+    uint32_t forward;
+    uint32_t backward;
 };
 
 class PathSearch {
@@ -73,57 +73,50 @@ public:
 
     // Node ids start..target, or empty when no admissible route exists.
     std::vector<graph_lite_id> run() {
-        Meet best;
-        while (best.length == UINT64_MAX && forward_.frontier() > 0 && backward_.frontier() > 0) {
-            if (forward_.frontier() <= backward_.frontier())
-                expand(true, best);
-            else
-                expand(false, best);
-        }
         std::vector<graph_lite_id> path;
-        if (best.length == UINT64_MAX)
+        std::optional<Meet> meet;
+        while (!meet && forward_.frontier() > 0 && backward_.frontier() > 0)
+            meet = expand(forward_.frontier() <= backward_.frontier());
+        if (!meet)
             return path;
-        for (uint32_t at = best.forward; at != kNoIndex; at = forward_.steps[at].parent)
+        for (uint32_t at = meet->forward; at != kNoIndex; at = forward_.steps[at].parent)
             path.push_back(store_.node_id_at(forward_.steps[at].node));
         std::reverse(path.begin(), path.end());
-        for (uint32_t at = backward_.steps[best.backward].parent; at != kNoIndex;
+        for (uint32_t at = backward_.steps[meet->backward].parent; at != kNoIndex;
              at = backward_.steps[at].parent)
             path.push_back(store_.node_id_at(backward_.steps[at].node));
         return path;
     }
 
 private:
-    // Expands one whole level of one side, recording every meet.
-    void expand(bool forward, Meet& best) {
+    // Expands one level of one side, up to the first node the other has seen.
+    std::optional<Meet> expand(bool forward) {
         Side& side = forward ? forward_ : backward_;
         const Side& other = forward ? backward_ : forward_;
         const bool out = forward != reverse_; // forward search follows the requested direction
-        for (size_t i = side.level_begin; i < side.level_end; ++i) {
+        std::optional<Meet> meet;
+        for (size_t i = side.level_begin; i < side.level_end && !meet; ++i) {
             const uint32_t from = side.steps[i].node;
             const auto visit = [&](uint32_t next, uint32_t edge) {
                 if (!filter_.admits_edge(store_, edge))
-                    return;
+                    return true;
                 // The node the edge leads to in the requested direction: the
                 // one reached going forward, the one left going backward.
                 const uint32_t head = forward ? next : from;
                 if (head != origin_ && !filter_.admits_node(store_, head))
-                    return;
+                    return true;
                 // Going backward, `next` heads the edge it will be left by.
                 if (!forward && next != origin_ && !filter_.admits_node(store_, next))
-                    return;
+                    return true;
                 const auto index = static_cast<uint32_t>(side.steps.size());
                 if (!side.seen.insert(next, index))
-                    return;
-                side.steps.push_back({next, static_cast<uint32_t>(i), side.steps[i].depth + 1});
+                    return true;
+                side.steps.push_back({next, static_cast<uint32_t>(i)});
                 const uint32_t there = other.seen.find(next);
                 if (there == kNoIndex)
-                    return;
-                const uint64_t length = side.depth + 1 + uint64_t{other.steps[there].depth};
-                if (length < best.length) {
-                    best.length = length;
-                    best.forward = forward ? index : there;
-                    best.backward = forward ? there : index;
-                }
+                    return true;
+                meet = forward ? Meet{index, there} : Meet{there, index};
+                return false;
             };
             if (out)
                 store_.for_each_adjacent<true>(from, visit);
@@ -132,7 +125,7 @@ private:
         }
         side.level_begin = side.level_end;
         side.level_end = side.steps.size();
-        ++side.depth;
+        return meet;
     }
 
     const Store& store_;

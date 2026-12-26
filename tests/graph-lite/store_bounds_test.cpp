@@ -360,6 +360,32 @@ TEST(StoreBounds, WalkQueueDoesNotGrowForAnEdgeItRefuses) {
     EXPECT_LT(bytes, size_t{160} * 1024) << "the queue grew past the nodes it holds";
 }
 
+// The search for a path ends at the first node both of its sides have seen. The
+// rest of that level is not read: here one neighbour of the start is on the
+// path and a hundred thousand after it are not.
+TEST(StoreBounds, APathSearchEndsWhereItsSidesMeet) {
+    constexpr size_t kLeaves = 100000;
+    GraphPtr g = make_graph();
+    const graph_lite_id start = add_node(g.get());
+    const graph_lite_id middle = add_node(g.get());
+    const graph_lite_id target = add_node(g.get());
+    (void)add_edge(g.get(), start, middle);
+    (void)add_edge(g.get(), middle, target);
+    for (size_t i = 0; i < kLeaves; ++i)
+        (void)add_edge(g.get(), middle, add_node(g.get()));
+    g->compact();
+    uint64_t count = 0;
+    graph_lite_id path[3] = {};
+    EXPECT_LT(bytes_of([&] {
+                  EXPECT_EQ(graph_lite_shortest_path(g.get(), start, target,
+                                                     GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, path, 3,
+                                                     &count),
+                            GRAPH_LITE_OK);
+              }),
+              8192u);
+    EXPECT_EQ(Ids(path, path + 3), (Ids{start, middle, target}));
+}
+
 // What is left of a reservation after a batch consumed ids from it costs its
 // ranges, never the size of the batch: a bulk build that consumed every
 // reserved id (a warm start rebuilding millions of edges) kept a buffer of

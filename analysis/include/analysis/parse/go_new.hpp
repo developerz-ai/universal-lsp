@@ -14,7 +14,8 @@
 namespace ulsp::analysis::parse {
 
 /// Each `new` in `source` that is given what can be no type, ascending. `new(limit)` and
-/// `new(limits[i])` can be either, and are left. None where the text declares a `new` itself.
+/// `new(limits[i])` can be either, and are left, as is the name of a method. None where the text
+/// declares a function `new` itself.
 std::vector<MacroSpan> go_new_of_values(std::string_view source);
 
 } // namespace ulsp::analysis::parse

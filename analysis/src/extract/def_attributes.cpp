@@ -4,9 +4,11 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "doc_comments.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <ranges>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -195,6 +197,16 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
             }
             scan_head(wrapper, ts_node_start_byte(def), source, rules, out);
         }
+        if (!rules.annotations.empty()) {
+            for (const TSNode before : std::views::reverse(parse::siblings_before(def))) {
+                if (std::ranges::find(rules.annotations, ts_node_type(before)) !=
+                    rules.annotations.end()) {
+                    scan_head(before, ts_node_end_byte(before), source, rules, out);
+                } else if (!is_comment(before)) {
+                    break;
+                }
+            }
+        }
     }
     if (ruby_singleton(def)) {
         out.modifiers |= modifier::static_;
@@ -314,6 +326,29 @@ Range section_range(TSNode node) {
         range.end_col = point.column;
     }
     return range;
+}
+
+void with_macros(Range& at, std::span<const parse::MacroSpan> macros, std::string_view source) {
+    auto next = std::ranges::lower_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
+    while (next != macros.begin()) {
+        const auto macro = *--next;
+        if (macro.end > at.bytes.begin) {
+            return;
+        }
+        const auto between = source.substr(macro.end, at.bytes.begin - macro.end);
+        if (between.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+            return; // nearly always, at once: the macro may be the whole file away
+        }
+        const auto lines = std::ranges::count(between, '\n');
+        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
+            return;
+        }
+        const auto line = source.substr(0, macro.begin).rfind('\n');
+        at.bytes.begin = macro.begin;
+        at.start_line -= static_cast<std::uint32_t>(lines);
+        at.start_col =
+            macro.begin - static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
+    }
 }
 
 } // namespace ulsp::analysis::extract::detail

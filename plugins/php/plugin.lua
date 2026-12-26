@@ -38,6 +38,7 @@ return {
       { token = "abstract", modifiers = { "abstract" } },
       { token = "final", modifiers = { "final" } },
       { token = "readonly", modifiers = { "readonly" } },
+      { token = "Override", modifiers = { "override" } }, -- of `#[\Override]`
     },
   },
 

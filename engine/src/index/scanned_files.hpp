@@ -5,6 +5,7 @@
 #include "engine/index/name_uses.hpp"
 
 #include <algorithm>
+#include <compare>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -34,17 +35,27 @@ private:
     std::optional<std::span<const std::uint32_t>> only_;
 };
 
-/// Whether `file` can spell a name of the languages `group`.
-bool can_spell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group);
+/// The files one pass of a scan reads for the names of the languages `group`: those that share
+/// names with them or, `abroad`, the code of every other language, for the names that it can use
+/// bare (NameSubject::abroad).
+struct Pass {
+    std::string_view group;
+    bool abroad = false;
 
-/// Whether the code words of `file` say that it has no name of `group`: what stands in a
-/// string of a program is not among them.
-bool words_tell(const IndexSnapshot& snap, std::uint32_t file, std::string_view group);
+    friend auto operator<=>(const Pass&, const Pass&) = default;
+};
 
-/// The languages of the files in which a name of `group` was looked for; none where the workspace
-/// has files of no other.
+/// Whether `pass` reads `file`.
+bool can_spell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass);
+
+/// Whether the code words of `file` say that it has no name that `pass` reads it for: what stands
+/// in a string of a program is not among them.
+bool words_tell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass);
+
+/// The languages of the files in which a name of `pass` was looked for, before one `abroad` too;
+/// none where the workspace has files of no other.
 std::vector<std::string> languages_read(const IndexSnapshot& snap, const ScannedFiles& files,
-                                        std::string_view group);
+                                        const Pass& pass);
 
 } // namespace ulsp::indexer
 

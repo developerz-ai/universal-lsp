@@ -68,6 +68,9 @@ inline constexpr std::array<std::string_view, 1> instance_separator_names{"#"};
 inline constexpr std::array<std::string_view, 7> unseen_names_names{
     "candidates", "workspace", "linker", "module", "es_module", "package", "namespace"};
 
+/// `receivers.foreign_names` values; the rules store the index.
+inline constexpr std::array<std::string_view, 2> foreign_names_names{"linked", "global"};
+
 /// `reopened.kinds[]` values: the kinds of a definition that others are declared in.
 inline constexpr std::array<std::string_view, 5> reopened_kind_names{"module", "class", "struct",
                                                                      "interface", "enum"};
@@ -170,7 +173,8 @@ struct ReceiverTable {
     bool directory_package = false;
     bool members_only = false;
     bool callable_fields = false;
-    std::optional<std::uint8_t> unseen_names; // index into unseen_names_names
+    std::optional<std::uint8_t> unseen_names;  // index into unseen_names_names
+    std::optional<std::uint8_t> foreign_names; // index into foreign_names_names
     std::vector<std::string> globals;
     std::string family; // empty: the language alone
     Elsewhere elsewhere;
@@ -190,6 +194,7 @@ struct ExtractionTable {
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
+    std::vector<std::string> annotations;
     std::vector<std::string> provider_files;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };

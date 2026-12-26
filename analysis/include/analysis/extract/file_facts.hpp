@@ -213,10 +213,12 @@ struct Imports {
     std::vector<std::uint8_t> reexport;
     /// kConditional when an attribute may leave the statement out of the build (Rust
     /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
-    /// macro is given it (FileFacts::given), which may do so too.
+    /// macro is given it (FileFacts::given), which may do so too. kCalled of ECMAScript's
+    /// `import("bun")`: a call or a type, and no statement of the file.
     std::vector<std::uint8_t> conditional;
     static constexpr std::uint8_t kConditional = 1;
     static constexpr std::uint8_t kGiven = 2;
+    static constexpr std::uint8_t kCalled = 4;
     /// The module a restricted re-export shows its names in, as a Rust path:
     /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
     /// for any other statement, `pub(self) use` too (a private one).
@@ -360,12 +362,13 @@ struct FileFacts {
     }
 
     /// Imports and exports nothing. In TypeScript and JavaScript such a file is a script, and
-    /// what it declares every file sees; any other is a module.
-    bool is_script() const {
-        return imports.size() == 0 && namespace_aliases->size() == 0 &&
-               std::ranges::none_of(defs.modifiers,
-                                    [](Modifiers m) { return (m & modifier::exported) != 0; });
-    }
+    /// what it declares every file sees; any other is a module. What a `declare module "bun" { }`
+    /// or a namespace of it imports and exports is that one's, and `import("bun")` is a call.
+    bool is_script() const;
+
+    /// The `declare module "bun" { }` of TypeScript that `def` is, or stands in: no name of the
+    /// file, but of the module that an import calls so. kNone for none.
+    std::uint32_t ambient_module(std::uint32_t def) const;
 
     /// Defs::block of `def`: empty when the whole of its parent sees it.
     Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }

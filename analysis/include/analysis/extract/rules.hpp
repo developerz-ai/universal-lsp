@@ -345,6 +345,10 @@ enum class UnseenNames : std::uint8_t {
     namespace_
 };
 
+/// Which definitions code of any other language may use by their bare name;
+/// plugin::foreign_names_names says what each one is.
+enum class ForeignNames : std::uint8_t { none, linked, global };
+
 /// P1.5 receiver rules: the spellings lexical hints read to type `x` in
 /// `x.m()` without Tier 3 (extract/lexical_hints, resolve/receivers).
 struct ReceiverRules {
@@ -374,6 +378,8 @@ struct ReceiverRules {
     /// `x.f()` calls the function that the field `f` holds, where the type has no such method.
     bool callable_fields = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// No extraction reads it: questions do.
+    ForeignNames foreign_names = ForeignNames::none;
     /// What every file sees of the language and its runtime (`JSON`, `Array`): what a member is
     /// read of there is nothing of the workspace, unless something here declares the name.
     std::vector<std::string> globals;
@@ -426,6 +432,8 @@ struct ExtractionRules {
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).
     std::vector<std::string> wrappers;
+    /// Node types that stand beside a definition, before it, and are of its head (`annotation`).
+    std::vector<std::string> annotations;
     /// Base names of the files whose `@provider`s every file of their directory and below it
     /// is handed (`conftest.py`); of any other file, those that import them.
     std::vector<std::string> provider_files;

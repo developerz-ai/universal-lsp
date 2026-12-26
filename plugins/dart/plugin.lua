@@ -26,7 +26,11 @@ return {
   -- A bare `helper()` in a method is `this.helper()`.
   receivers = { constructors = { "@type" }, implicit_self = true, unseen_names = "candidates" },
 
-  extraction = { name_visibility = "underscore_is_private" },
+  extraction = {
+    keywords = { { token = "override", modifiers = { "override" } } }, -- of `@override`
+    annotations = { "annotation" },
+    name_visibility = "underscore_is_private",
+  },
 
   imports = {
     resolvers = {

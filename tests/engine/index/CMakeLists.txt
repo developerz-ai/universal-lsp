@@ -191,7 +191,8 @@ ulsp_add_test(engine_name_uses_test
         open_uses_test.cpp use_lines_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
-        framework_uses_test.cpp accessor_uses_test.cpp quoted_uses_test.cpp ruby_uses_test.cpp
+        framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
+        quoted_uses_test.cpp ruby_uses_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

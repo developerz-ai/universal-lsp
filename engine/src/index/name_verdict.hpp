@@ -217,6 +217,20 @@ private:
     std::optional<NameVerdict> in_markup(const NameSubject& subject, const Place& place,
                                          std::uint32_t begin, std::uint32_t end);
     bool imports_a_file_of(const NameSubject& subject) const;
+
+    // name_abroad.cpp
+    /// Whether the file is of another language than the subject, and its code may use that by its
+    /// bare name.
+    bool abroad(const NameSubject& subject) const {
+        return subject.abroad && apart(subject) &&
+               !uses_names_of(language_->id(), speech(subject.language));
+    }
+
+    /// by_facts() and by_syntax() of a place there.
+    std::optional<NameVerdict> abroad_by_facts(const NameSubject& subject, std::uint32_t begin);
+    NameVerdict abroad_by_syntax(std::uint32_t begin, std::uint32_t end);
+    /// Whether `row` has no code of its own, as what is only declared here has none.
+    bool stands_for_another(Row row) const;
     // name_attributes.cpp
     /// by_facts() and by_syntax() of a place that is_attribute().
     std::optional<NameVerdict> attribute_by_facts(const NameSubject& subject, std::uint32_t begin);

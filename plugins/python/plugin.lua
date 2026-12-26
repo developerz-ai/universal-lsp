@@ -38,6 +38,7 @@ return {
       { token = "abstractmethod", modifiers = { "abstract" } },
       { token = "property", modifiers = { "getter" } },
       { token = "cached_property", modifiers = { "getter" } },
+      { token = "override", modifiers = { "override" } }, -- of typing's `@override`
     },
     wrappers = { "decorated_definition" },
     -- pytest hands the fixtures of a conftest.py to every test below its directory.

@@ -70,6 +70,7 @@ return {
     members_only = true,
     unseen_names = "linker",
     family = "c",
+    foreign_names = "global",
   },
 
   -- A namespace is open. A CMakeLists.txt below another is a directory of the same build.

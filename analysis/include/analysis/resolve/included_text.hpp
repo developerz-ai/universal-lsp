@@ -21,6 +21,10 @@ struct IncludedText {
 /// Whether a file of `language` includes others as text.
 bool includes_text(std::string_view language) noexcept;
 
+/// Whether the file at `path` is a C or C++ header: whoever includes it has all that is in it,
+/// what is `static` too.
+bool is_header(std::string_view path) noexcept;
+
 /// What the file `facts` are of, at `path`, includes by a name in quotes. Nothing in a
 /// language whose imports name modules.
 std::vector<IncludedText> included_texts(std::string_view path, const extract::FileFacts& facts);

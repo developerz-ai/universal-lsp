@@ -351,6 +351,25 @@ TEST_F(CliAffectedWhole, APlainFunctionNothingNamesBreaksNoTest) {
                  "");
 }
 
+// No edge crosses from Swift to C: what writes the name there may use it, and is gone on from.
+TEST_F(CliAffectedWhole, CodeOfAnotherLanguageRunsWhatCLinks) {
+    const Files files{
+        {"Sources/CShim/include/shim.h", "int shim_open(int fd);\nint shim_two(int fd);\n"},
+        {"Sources/CShim/shim.c",
+         "#include \"shim.h\"\nint shim_open(int fd) { return shim_two(fd); }\n"},
+        {"Sources/CShim/other.c", "#include \"shim.h\"\nstatic int twice(int n) { return n * 2; }\n"
+                                  "int shim_two(int fd) { return twice(fd); }\n"},
+        {"Sources/App/a.swift", "import CShim\nfunc go() -> Int32 { return shim_open(3) }\n"},
+        {"Tests/AppTests/AppTests.swift",
+         "import XCTest\n@testable import App\nfinal class AppTests: XCTestCase {\n"
+         "    func testGo() { XCTAssertEqual(go(), 3) }\n}\n"},
+        {"Tests/AppTests/OtherTests.swift", "import XCTest\nfinal class OtherTests: XCTestCase {\n"
+                                            "    func testOne() { XCTAssertEqual(1, 1) }\n}\n"}};
+    expect_whole(affected(files, "Sources/CShim/other.c"), "Tests/AppTests/AppTests.swift\n");
+    const auto unused = run({"map", "--mode", "unreferenced"}).out;
+    EXPECT_EQ(unused.find("shim_"), std::string::npos) << unused;
+}
+
 // With every test on the list, none is missing.
 TEST_F(CliAffectedWhole, NothingIsInDoubtWhenEveryTestIsListed) {
     auto files = python("pkg/cli.py", "def main():\n    return leaf()\n");

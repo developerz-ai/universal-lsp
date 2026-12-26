@@ -92,6 +92,11 @@ the behaviour changes, so that change updates it and this page.
   returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
   `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
   another class's. Pinned: `DeclarationOrder`, `known()`.
+- **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
+  candidates in every file that writes them and imports nothing of the name.
+- **TypeScript: `import("./a").Item<T>` and `import("./a").Item["name"]` are not in the grammar.**
+  What stands behind them on the line may be lost. `import("./a").Item[]` is read
+  (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
   prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
@@ -219,8 +224,6 @@ A container that several files open is one symbol to a question by its name
 - **A type or a namespace of two packages**, also where one depends on the other: a Rails engine
   that opens the app's module, a C# namespace of two projects. Only the files that mark a package
   are read, not what it depends on.
-- **A TypeScript module's augmentation** (`declare module "express" { interface Request {} }`):
-  no fact says which module the block is of.
 - **A Perl `package`**: every script's is `main`. **A CSS class**: a page has all its sheets, but
   a CSS module's class is its file's alone.
 - **Kotlin's `expect class` with an `actual typealias`**: two kinds.
@@ -269,6 +272,18 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   (`parse/go_new.hpp`): where the text can be nothing else, `new(limit + 1)` or `new(max(a, b))`, it
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
+
+- **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
+  name of a C function is listed as a possible use, and one that writes it for something of its own
+  is too, but for what that file or its imports define. Not found: a name the other language makes
+  (JNI's `Java_shop_Till_open`, Swift's `NS_SWIFT_NAME`, one put together at run time), a C++ function
+  without `extern "C"`, and an Objective-C method, which is found through its class alone. Of Rust's
+  `#[no_mangle]`, Zig's `export` and Go's `//export` no plugin says that others see them. Pinned:
+  `NameAbroad`.
+- **A program in a string is told only by names no sentence has.** `run("stop()")` is no use of
+  `stop`, nor `"SELECT ..."` of `SELECT` or `"<h1>"` of `h1`: of 14 such names react, vscode and bun
+  have up to 7000 places each. A name right behind an escape (`"\nliveCounts()"`) is missed.
+  Pinned: `NameInPrograms`.
 
 ## `affected`
 

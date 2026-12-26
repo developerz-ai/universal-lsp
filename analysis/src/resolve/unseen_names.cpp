@@ -44,6 +44,10 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     if (visibility == Visibility::global) {
         return Reach::yes;
     }
+    if (self_.unseen_names == UnseenNames::es_module &&
+        facts.ambient_module(e.ref.def) != extract::kNone) {
+        return Reach::no; // of a module that is no file: by an import, or inside it
+    }
     if (e.ref.file == file_) {
         return Reach::yes; // declared here after all: an OCaml or Elm variant, a YAML anchor
     }

@@ -5,8 +5,10 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_DEF_ATTRIBUTES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 
 #include <memory_resource>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -45,6 +47,9 @@ std::string_view unquote(std::string_view text);
 Range range_of(TSNode node);
 /// What `cut` leaves of `node`; what it takes off the front is on its first line.
 Range range_of(TSNode node, std::string_view source, parse::Cut cut);
+/// `API void f();` starts at its `API`, which the tree has not: only what is on its line,
+/// or on the one before, is its own.
+void with_macros(Range& at, std::span<const parse::MacroSpan> macros, std::string_view source);
 
 /// `visibility` for every definition inside one of the `@scope.*` regions.
 /// `defs` is in document order; `scopes` is sorted and merged in place, so

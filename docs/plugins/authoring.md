@@ -433,6 +433,7 @@ extraction = {
     { token = "async", modifiers = { "async" } },
   },
   wrappers = { "export_statement" },                  -- parents whose head tokens count
+  annotations = { "annotation" },                     -- Dart: what stands beside it, before it
   name_visibility = "capitalized_is_public",          -- Go; "underscore_is_private": Python
 },
 ```
@@ -636,6 +637,21 @@ receivers = {
 A property they read by its getter is a `reads` edge to the property, one they set a `writes`; a
 getter read here as a property is a `calls` edge to the method. An `elsewhere` without a `family`
 is refused.
+
+### Names every language can write
+
+`foreign_names` says that a program of any other language may use a definition by its plain name:
+through the linker, a module map, an FFI. There is no edge for it. Who asks about such a function,
+constant or type is told of the places where code of another language writes the word, as uses that
+no edge explains, `affected` goes on from them, and a rename refuses.
+
+| `foreign_names` | Which definitions                                                  | Who has it     |
+| --------------- | ------------------------------------------------------------------ | -------------- |
+| `"linked"`      | what is outside a type and seen outside its file, all a header has | C, Objective-C |
+| `"global"`      | of these, what an `@scope.global` capture covers (`extern "C"`)    | C++            |
+
+What only declares a function for another language to define (`extern`, `[DllImport]`, `declare
+function`) is such a use too.
 
 A binding is a hint: the resolver acts on it only when the type resolves to a
 class-like definition, and the edge it gives is `heuristic`. Declare only what

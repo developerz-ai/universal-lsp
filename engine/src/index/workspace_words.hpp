@@ -31,6 +31,8 @@ public:
     /// `std::fmt`, `App\Models\User`. False when it may be the workspace's.
     bool outside(std::string_view spec, std::string_view language);
 
+    const std::filesystem::path& root() const noexcept { return root_; }
+
 private:
     /// Reads the paths and the config documents, once.
     void read();

@@ -56,65 +56,74 @@ constexpr const char* kDocAfterAnError =
 
 INSTANTIATE_TEST_SUITE_P(
     Languages, CodeWords,
-    testing::Values(Case{"python", "def open_till():\n    return drawer\n", "drawer", true},
-                    Case{"python", "def open_till():\n    return drawer\n", "open_till", true},
-                    Case{"python", "def open_till():\n    return drawer\n", "till", false},
-                    // Who is handed a `till` asks for the file by it.
-                    Case{"python", "@fixture(name='till')\ndef f(): ...\n", "till", true},
-                    // Said, not run: in a comment, a docstring, a message.
-                    Case{"python", "x = 1  # shuts the drawer\n", "drawer", false},
-                    Case{"python", "def f():\n    \"\"\"Shuts the drawer.\"\"\"\n", "drawer",
-                         false},
-                    Case{"python", "raise E('no drawer here')\n", "drawer", false},
-                    // Where the grammar lost count of the quotes, code stands in a string.
-                    Case{"bash", kLostQuotes, "open_till", true},
-                    Case{"bash", kInsideOut, "open_till", true},
-                    Case{"bash", "echo \"now open_till\"\n", "open_till", false},
-                    Case{"bash", "echo \"a\nnow open_till\"\n", "open_till", false},
-                    // An error alone loses none.
-                    Case{"bash", "if x; do\necho \"now open_till\"\n", "open_till", false},
-                    Case{"python", kDocAfterAnError, "drawer", false},
-                    // A word of a list is a name, and no sentence.
-                    Case{"ruby", "%i[open shut].each { |m| send(m) }\n", "shut", true},
-                    Case{"ruby", "%w[open shut].each { |m| send(m) }\n", "shut", true},
-                    Case{"ruby", "puts %q[open shut]\n", "shut", false},
-                    Case{"perl", "my @m = qw(open shut);\n", "shut", true},
-                    Case{"elixir", "x = ~w(open shut)a\n", "shut", true},
-                    Case{"elixir", "x = ~s(open shut)\n", "shut", false},
-                    // What a page binds, and what it calls, from a string of Ruby.
-                    Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "open", true},
-                    Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "shut", true},
-                    Case{"ruby", "x = \"see till#shut there\"\n", "shut", false},
-                    Case{"ruby", "x = { onclick: \"if (1) shut()\" }\n", "shut", true},
-                    // YAML quotes no string that needs none.
-                    Case{"yaml", "a:\n  class: Shop::Till\n", "Till", true},
-                    Case{"yaml", "a:\n  label: Open the Till\n", "Till", false},
-                    // A string that is a name, whatever else is around it.
-                    Case{"python", "HOOK = 'app.tasks.drawer'\n", "drawer", true},
-                    Case{"python", "HOOK = 'app.tasks.drawer'\n", "tasks", true},
-                    Case{"python", "HOOK = 'drawer'  # drawer\n", "drawer", true},
-                    // Code in a string.
-                    Case{"python", "s = f'no {drawer} here'\n", "drawer", true},
-                    Case{"typescript", "const s = `no ${drawer} here`;\n", "drawer", true},
-                    Case{"typescript", "const s = `no ${1} drawer here`;\n", "drawer", false},
-                    Case{"rust", "/// Shuts the drawer.\nfn f() {}\n", "drawer", false},
-                    Case{"rust", "fn f() { log!(\"{}\", drawer) }\n", "drawer", true},
-                    Case{"rust", "fn f() { log!(\"a {drawer:?} b\") }\n", "drawer", true},
-                    Case{"rust", "fn f() { log!(\"a {x:>drawer$} b\") }\n", "drawer", true},
-                    Case{"rust", "fn f() { log!(\"a drawer {x}\") }\n", "drawer", false},
-                    Case{"cpp", "/* the drawer */\n#define SHUT(x) drawer(x)\n", "drawer", true},
-                    // Another language's text is prose to this one's grammar alone.
-                    Case{"vue", "<script>\nconst a = drawer();\n</script>\n", "drawer", true},
-                    Case{"ruby", "Q = <<~SQL\n  select drawer from tills\nSQL\n", "drawer", true},
-                    // A key is a definition, and a string to the grammar.
-                    Case{"yaml", "drawer: 1\n", "drawer", true},
-                    // A name of several words, and one of none.
-                    Case{"ruby", "till.empty?\n", "empty?", true},
-                    Case{"ruby", "send('empty?')\n", "empty?", true},
-                    Case{"ruby", "till.full?\n", "empty?", false},
-                    Case{"css", ".my-drawer { color: red }\n", "my-drawer", true},
-                    Case{"css", ".my-drawer { color: red }\n", "my-box", false},
-                    Case{"cpp", "int a = b + c;\n", "+", true}));
+    testing::Values(
+        Case{"python", "def open_till():\n    return drawer\n", "drawer", true},
+        Case{"python", "def open_till():\n    return drawer\n", "open_till", true},
+        Case{"python", "def open_till():\n    return drawer\n", "till", false},
+        // Who is handed a `till` asks for the file by it.
+        Case{"python", "@fixture(name='till')\ndef f(): ...\n", "till", true},
+        // Said, not run: in a comment, a docstring, a message.
+        Case{"python", "x = 1  # shuts the drawer\n", "drawer", false},
+        Case{"python", "def f():\n    \"\"\"Shuts the drawer.\"\"\"\n", "drawer", false},
+        Case{"python", "raise E('no drawer here')\n", "drawer", false},
+        // Where the grammar lost count of the quotes, code stands in a string.
+        Case{"bash", kLostQuotes, "open_till", true}, Case{"bash", kInsideOut, "open_till", true},
+        Case{"bash", "echo \"now open_till\"\n", "open_till", false},
+        Case{"bash", "echo \"a\nnow open_till\"\n", "open_till", false},
+        // An error alone loses none.
+        Case{"bash", "if x; do\necho \"now open_till\"\n", "open_till", false},
+        Case{"python", kDocAfterAnError, "drawer", false},
+        // A word of a list is a name, and no sentence.
+        Case{"ruby", "%i[open shut].each { |m| send(m) }\n", "shut", true},
+        Case{"ruby", "%w[open shut].each { |m| send(m) }\n", "shut", true},
+        Case{"ruby", "puts %q[open shut]\n", "shut", false},
+        Case{"perl", "my @m = qw(open shut);\n", "shut", true},
+        Case{"elixir", "x = ~w(open shut)a\n", "shut", true},
+        Case{"elixir", "x = ~s(open shut)\n", "shut", false},
+        // What a page binds, and what it calls, from a string of Ruby.
+        Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "open", true},
+        Case{"ruby", "x = \"a->till#open b->till#shut:once\"\n", "shut", true},
+        Case{"ruby", "x = \"see till#shut there\"\n", "shut", false},
+        Case{"ruby", "x = { onclick: \"if (1) shut()\" }\n", "shut", true},
+        // A string that is a program, and a name that no sentence has by chance.
+        Case{"typescript", "run('import { shutTill } from \"./a\"; 1')\n", "shutTill", true},
+        Case{"typescript", "run(`const a = shut_till`)\n", "shut_till", true},
+        Case{"typescript", "run('shutTill(1)')\n", "shutTill", true},
+        Case{"python", "run('x = shut_till(1)')\n", "shut_till", true},
+        Case{"typescript", "run('const a = shut')\n", "shut", false},
+        Case{"typescript", "run('SELECT a = 1')\n", "SELECT", false},
+        Case{"typescript", "log('no shutTill()')\n", "shutTill", false},
+        Case{"typescript", "throw 'shutTill: no till'\n", "shutTill", false},
+        Case{"typescript", "/* a = shutTill; */ f()\n", "shutTill", false},
+        // YAML quotes no string that needs none.
+        Case{"yaml", "a:\n  class: Shop::Till\n", "Till", true},
+        Case{"yaml", "a:\n  label: Open the Till\n", "Till", false},
+        // A string that is a name, whatever else is around it.
+        Case{"python", "HOOK = 'app.tasks.drawer'\n", "drawer", true},
+        Case{"python", "HOOK = 'app.tasks.drawer'\n", "tasks", true},
+        Case{"python", "HOOK = 'drawer'  # drawer\n", "drawer", true},
+        // Code in a string.
+        Case{"python", "s = f'no {drawer} here'\n", "drawer", true},
+        Case{"typescript", "const s = `no ${drawer} here`;\n", "drawer", true},
+        Case{"typescript", "const s = `no ${1} drawer here`;\n", "drawer", false},
+        Case{"rust", "/// Shuts the drawer.\nfn f() {}\n", "drawer", false},
+        Case{"rust", "fn f() { log!(\"{}\", drawer) }\n", "drawer", true},
+        Case{"rust", "fn f() { log!(\"a {drawer:?} b\") }\n", "drawer", true},
+        Case{"rust", "fn f() { log!(\"a {x:>drawer$} b\") }\n", "drawer", true},
+        Case{"rust", "fn f() { log!(\"a drawer {x}\") }\n", "drawer", false},
+        Case{"cpp", "/* the drawer */\n#define SHUT(x) drawer(x)\n", "drawer", true},
+        // Another language's text is prose to this one's grammar alone.
+        Case{"vue", "<script>\nconst a = drawer();\n</script>\n", "drawer", true},
+        Case{"ruby", "Q = <<~SQL\n  select drawer from tills\nSQL\n", "drawer", true},
+        // A key is a definition, and a string to the grammar.
+        Case{"yaml", "drawer: 1\n", "drawer", true},
+        // A name of several words, and one of none.
+        Case{"ruby", "till.empty?\n", "empty?", true},
+        Case{"ruby", "send('empty?')\n", "empty?", true},
+        Case{"ruby", "till.full?\n", "empty?", false},
+        Case{"css", ".my-drawer { color: red }\n", "my-drawer", true},
+        Case{"css", ".my-drawer { color: red }\n", "my-box", false},
+        Case{"cpp", "int a = b + c;\n", "+", true}));
 
 TEST(CodeWords, OfAFileNobodyReadAreUnknown) {
     EXPECT_TRUE(extract::may_have({}, "drawer"));

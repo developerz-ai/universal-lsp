@@ -60,6 +60,7 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
         out.keywords.push_back(std::move(k));
     }
     out.wrappers = strings_at(*table, "wrappers");
+    out.annotations = strings_at(*table, "annotations");
     out.provider_files = strings_at(*table, "provider_files");
     for (std::size_t i = 0; i < out.provider_files.size(); ++i) {
         const std::string& name = out.provider_files[i];
@@ -183,6 +184,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     out.globals = strings_at(*table, "globals");
     if (const std::string* u = string_at(*table, "unseen_names")) {
         out.unseen_names = index_of(unseen_names_names, *u);
+    }
+    if (const std::string* n = string_at(*table, "foreign_names")) {
+        out.foreign_names = index_of(foreign_names_names, *n);
     }
     if (const std::string* f = string_at(*table, "family")) {
         out.family = *f;

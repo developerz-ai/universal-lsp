@@ -396,7 +396,7 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return NameVerdict::explained;
     }
     if (apart(subject)) {
-        return std::nullopt;
+        return abroad(subject) ? abroad_by_facts(subject, begin) : std::nullopt;
     }
     if (is_attribute(subject, begin)) {
         return attribute_by_facts(subject, begin);
@@ -417,7 +417,7 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
 NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
                                  std::uint32_t end) {
     if (apart(subject)) {
-        return by_page(subject, begin, end);
+        return abroad(subject) ? abroad_by_syntax(begin, end) : by_page(subject, begin, end);
     }
     if (is_attribute(subject, begin)) {
         return attribute_by_syntax(begin, end);

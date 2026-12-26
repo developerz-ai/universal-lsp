@@ -608,6 +608,8 @@
 (type_annotation (nested_type_identifier) @name) @reference.type
 (type_annotation (nested_type_identifier name: (type_identifier) @reference.skip))
 (internal_module name: (identifier) @name) @definition.module
+; `declare module "bun" { }`: what an import takes from "bun", in as many files as say so.
+(module name: (string (string_fragment) @name)) @definition.module
 ; `declare global { ... }`: every file sees these names without an import.
 (ambient_declaration "global" (statement_block) @scope.global)
 (ambient_declaration "global" (statement_block

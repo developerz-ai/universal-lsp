@@ -360,6 +360,7 @@ add_library(ulsp_index
     src/index/name_answers.cpp
     src/index/name_bodies.cpp
     src/index/name_exports.cpp
+    src/index/name_abroad.cpp
     src/index/name_pages.cpp
     src/index/handed_out.cpp
     src/index/module_objects.cpp

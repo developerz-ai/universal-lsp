@@ -347,8 +347,7 @@ private:
                         extract::RefContext context);
     /// Member `name` of what `value`, a variable of another module, holds; none: not proven.
     Outcome held_member(const Outcome& value, std::string_view name, extract::RefContext context);
-    /// The imports binding `name` that `enclosing` sees: those of the innermost
-    /// scope that has one, kept in `held`.
+    /// The imports of `name` in the innermost scope around `enclosing` that has one, in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
     /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
@@ -447,6 +446,7 @@ private:
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
+    friend class AmbientModules;
     friend class ClosedSets;
     friend class CppLookup;
     friend class KotlinLookup;

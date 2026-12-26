@@ -94,6 +94,15 @@ TEST_F(CliImpactTests, TheFieldsOfJsonTellPossibleFromProven) {
     EXPECT_EQ(near.root().require("data").require("risk").require("tests").as_int(), 1);
 }
 
+// A test in Lua calls what C defines through a table nothing here fills.
+TEST_F(CliImpactTests, ATestOfAnotherLanguageMayRunWhatCLinks) {
+    index({{"src/api.c", "int nvim_paths(int all) { return all; }\n"},
+           {"test/api_spec.lua", "local api = require('test.helpers').api\n"
+                                 "it('lists', function()\n  eq(1, api.nvim_paths(1))\nend)\n"}});
+    const auto r = run({"impact", "nvim_paths"});
+    EXPECT_NE(r.out.find("  possible: test/api_spec.lua:3\n"), std::string::npos) << r.out;
+}
+
 // `tests` empty and `risk.tests` 0 are "none found": `tests_known` says what that is worth.
 TEST_F(CliImpactTests, AnEmptyListSaysWhetherAnyoneKnows) {
     const auto known = [&] {

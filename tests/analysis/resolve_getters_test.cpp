@@ -83,4 +83,44 @@ TEST(GetterSaves, OneThatIsMadeAMethodIsNoMemberElsewhere) {
     EXPECT_FALSE(goes_through()) << test::reference_edges(g);
 }
 
+/// `Real` has accessors of the name that `Item` declares too.
+class Accessors : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(Accessors, AreWhatAReadAndAWriteOfThePropertyRun) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+EdgeCase used(const char* what, const std::string& members, const std::string& to,
+              const std::string& expected = "certain", const std::string& use = "r.flag = true") {
+    return {what,
+            {{"item.ts", "export interface Item { flag: boolean }\n"},
+             {"real.ts", "import { Item } from './item';\nexport class Real implements Item {\n  " +
+                             members + "\n}\n"},
+             {"use.ts", "import { Real } from './real';\n"
+                        "export function run() { const r = new Real(); " +
+                            use + "; }\n"}},
+            "use.ts:run",
+            to,
+            expected};
+}
+
+const std::string kBoth = "get flag() { return true; }\n  set flag(v: boolean) {}";
+const std::string kPython = "class Item:\n    flag = False\n\nclass Real(Item):\n    @property\n"
+                            "    def flag(self): ...\n    @flag.setter\n"
+                            "    def flag(self, v): ...\n\ndef run():\n    r = Real()\n"
+                            "    r.flag = True\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    Languages, Accessors,
+    ::testing::Values(
+        used("written: not the getter beside it", kBoth, "real.ts:Real.flag"),
+        used("nor what the interface says", kBoth, "item.ts:Item.flag", "none"),
+        used("read", kBoth, "real.ts:Real.flag", "certain", "return r.flag"),
+        used("read, and not the interface's", kBoth, "item.ts:Item.flag", "none", "return r.flag"),
+        used("one alone", "set flag(v: boolean) {}", "real.ts:Real.flag"),
+        used("a field", "flag = false;", "real.ts:Real.flag"),
+        used("nothing of its own", "other = 1;", "item.ts:Item.flag"),
+        EdgeCase{"python", {{"a.py", kPython}}, "a.py:run", "a.py:Item.flag", "none"},
+        EdgeCase{"python's own", {{"a.py", kPython}}, "a.py:run", "a.py:Real.flag", "certain"}));
+
 } // namespace

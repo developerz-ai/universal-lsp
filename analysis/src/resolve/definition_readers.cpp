@@ -173,6 +173,9 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     if (!extract::callable(kind) && !extract::holds_value(kind)) {
         return false; // what a type is called says more: who has it, what is below it
     }
+    if (facts.ambient_module(def) != kNone) {
+        return false; // an import of `bun` names no file
+    }
     const auto name = ws_.strings.intern(facts.str(defs.name[def]));
     const auto& there = others(name);
     if (extract::holds_value(kind) && !there.type_or_value) {

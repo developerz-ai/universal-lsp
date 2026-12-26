@@ -179,8 +179,9 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
 std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                                        std::span<const std::uint32_t> nodes, const NameScan& scan) {
     std::vector<NameUses> out(nodes.size());
-    // One pass per group of languages that share names.
-    std::map<std::string_view, std::vector<std::size_t>> groups;
+    // One pass per group of languages that share names, and one over the files of all others for
+    // the names they can use bare.
+    std::map<Pass, std::vector<std::size_t>> passes;
     std::vector<std::optional<NameSubject>> subjects(nodes.size());
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
     NamesakeLists lists;
@@ -193,7 +194,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     const auto files_of = [&](std::string_view group) {
         const auto [it, fresh] = all.try_emplace(group, 0);
         for (std::uint32_t at = 0; fresh && at < files.size(); ++at) {
-            it->second += can_spell(snap, files[at], group) ? 1U : 0U;
+            it->second += can_spell(snap, files[at], {group}) ? 1U : 0U;
         }
         return it->second;
     };
@@ -213,9 +214,14 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             continue;
         }
         first[i] = families.insert(&subjects[i]->parts()).second;
-        groups[group_of(*subjects[i])].push_back(i);
+        passes[{group_of(*subjects[i])}].push_back(i);
+        if (subjects[i]->abroad) {
+            passes[{group_of(*subjects[i]), true}].push_back(i);
+        }
     }
-    for (const auto& [group, members] : groups) {
+    for (auto& [pass, members] : passes) {
+        const auto group = pass.group;
+        std::erase_if(members, [&](std::size_t i) { return out[i].more; });
         resumed.begin(group);
         std::vector<AskedName> asked;
         std::unordered_map<std::string_view, std::size_t> words;
@@ -237,13 +243,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         const AskedWords written(spelled);
         KnownWords known(snap, scan, std::move(spelled));
         const auto may_have_one = [&](std::uint32_t file) {
-            return !words_tell(snap, file, group) || known.may_have_one(file);
+            return !words_tell(snap, file, pass) || known.may_have_one(file);
         };
         // The path of the one at `at`, where it is read.
         const auto reads = [&](std::uint32_t at) -> const std::string* {
             const auto file = files[at];
-            return can_spell(snap, file, group) && may_have_one(file) ? &snap.files()[file]->path
-                                                                      : nullptr;
+            return can_spell(snap, file, pass) && may_have_one(file) ? &snap.files()[file]->path
+                                                                     : nullptr;
         };
         std::size_t active = members.size();
         bool stopped = false;
@@ -266,7 +272,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         std::uint32_t at = 0;
         for (; at < files.size() && active != 0 && !stopped; ++at) {
             const auto file = files[at];
-            if (!can_spell(snap, file, group)) {
+            if (!can_spell(snap, file, pass)) {
                 continue;
             }
             if (expired()) {
@@ -369,7 +375,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             }
         }
         for (; stopped && at < files.size(); ++at) {
-            if (can_spell(snap, files[at], group)) { // not even asked of its words
+            if (can_spell(snap, files[at], pass)) { // not even asked of its words
                 misses.late(files[at]);
             }
         }
@@ -380,7 +386,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             const Row up = t.parent[snap.graph().ref(nodes[i]).row];
             const bool top =
                 up == analysis::index::SymbolTable::kNoRow || t.name(up) == module_function;
-            if (hands_out_otherwise(group) && !out[i].more && !subject.member && top) {
+            if (!pass.abroad && hands_out_otherwise(group) && !out[i].more && !subject.member &&
+                top) {
                 declared[subject.files.front()].push_back({i, &subject, &out[i]});
             }
         }
@@ -397,7 +404,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 misses.add(each.symbol, missed);
             }
         }
-        const auto looked_in = languages_read(snap, files, group);
+        const auto looked_in = languages_read(snap, files, pass);
         for (const auto i : members) {
             out[i].languages = looked_in;
             misses.tell(i, out[i]);

@@ -1,6 +1,7 @@
 // What an import binds in the file that writes it: the definition behind an
 // imported name, and behind a member of an imported module. Which files a
 // spec means is imports.cpp's.
+#include "ambient_modules.hpp"
 #include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -38,7 +39,11 @@ bool binds_once(const FileRecord& record) {
 /// What several imports of one name give together.
 class OneOf {
 public:
-    void external() { external_ = missed_ = true; }
+    /// Of an import that names no file here.
+    void add_from_outside(const Outcome& found) {
+        add(found);
+        external_ = external_ || !found.found();
+    }
 
     void add(const Outcome& found) {
         missed_ = missed_ || !found.certain();
@@ -194,6 +199,12 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             const auto& imp = self_.imports[i];
+            if (!imp.external && imp.targets.empty() && !exclusive) {
+                if (auto here = AmbientModules(*this).named(i, name, context, enclosing);
+                    here.found()) {
+                    return here; // `./store` is not indexed, and this file adds to it
+                }
+            }
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 named_static = true;
@@ -207,9 +218,13 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             if (imp.external) {
+                auto elsewhere = AmbientModules(*this).named(i, name, context, enclosing);
                 if (exclusive) {
-                    one_of.external();
+                    one_of.add_from_outside(elsewhere);
                     continue;
+                }
+                if (elsewhere.found()) {
+                    return elsewhere;
                 }
                 Outcome o;
                 o.kind = Outcome::Kind::external;
@@ -372,14 +387,18 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
     OneOf one_of;
     for (const auto row : rows) {
         const auto& imp = self_.imports[row];
-        if (imp.external && !exclusive) {
+        if (imp.external) {
+            auto elsewhere = AmbientModules(*this).member(row, receiver, name, context, enclosing);
+            if (exclusive) {
+                one_of.add_from_outside(elsewhere);
+                continue;
+            }
+            if (elsewhere.found()) {
+                return elsewhere;
+            }
             Outcome out;
             out.kind = Outcome::Kind::external;
             return out;
-        }
-        if (imp.external) {
-            one_of.external();
-            continue;
         }
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`

@@ -137,32 +137,6 @@ static bool is_directive(TSNode node) {
     return std::string_view(ts_node_type(node)).starts_with("preproc_");
 }
 
-/// `API void f();` starts at its `API`, which the tree has not: only what is on its line,
-/// or on the one before, is its own.
-static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
-                        std::string_view source) {
-    auto next = std::ranges::upper_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
-    while (next != macros.begin()) {
-        const auto macro = *--next;
-        if (macro.end > at.bytes.begin) {
-            return;
-        }
-        const auto between = source.substr(macro.end, at.bytes.begin - macro.end);
-        if (between.find_first_not_of(" \t\r\n") != std::string_view::npos) {
-            return; // nearly always, at once: the macro may be the whole file away
-        }
-        const auto lines = std::ranges::count(between, '\n');
-        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
-            return;
-        }
-        const auto line = source.substr(0, macro.begin).rfind('\n');
-        at.bytes.begin = macro.begin;
-        at.start_line -= static_cast<std::uint32_t>(lines);
-        at.start_col =
-            macro.begin - static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
-    }
-}
-
 /// By owner, c_item_block() of what stands in each node asked through: of nested `#if`s, once each.
 using ItemBlocks = std::unordered_map<const void*, std::unordered_map<const void*, Span>>;
 
@@ -392,6 +366,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 }
                 qualified = intern(core::one_line(std::move(full)));
             }
+            const bool script = f.language == "typescript" || f.language == "tsx";
             const auto key = definition_key(qualified, kind);
             if (d.member && !members.insert(key).second) {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
@@ -435,6 +410,13 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (d.handed) {
                 defs.modifiers.back() |= modifier::handed;
             }
+            if (script && kind == DefKind::module &&
+                std::string_view(ts_node_type(d.name)) == "string_fragment") {
+                defs.modifiers.back() |= modifier::partial; // `declare module "bun" { }`
+            } else if (script && parent != kNone && defs.kind[parent] == DefKind::module &&
+                       f.ambient_module(parent) != kNone) {
+                defs.modifiers.back() |= modifier::exported; // all that is in one is
+            }
             if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
                 c_typedef_name(d.node, name_text, source_)) {
                 defs.modifiers.back() |= modifier::typedef_;
@@ -454,7 +436,6 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            const bool script = f.language == "typescript" || f.language == "tsx";
             const bool kotlin =
                 f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
             auto called = kind == DefKind::method || script || kotlin

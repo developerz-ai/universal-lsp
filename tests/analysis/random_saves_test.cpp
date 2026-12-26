@@ -273,6 +273,29 @@ const test::Project kOpenImports{
     {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
     {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
 
+/// Names that no import of a file gives: of a module two files declare, of a script, of a
+/// namespace that has two, and an accessor's.
+const test::Project kAmbientModules{
+    {"types/serve.d.ts", "declare module \"bun\" {\n  import { Till } from \"till\";\n"
+                         "  function serve(o: ServeOptions): Server;\n"
+                         "  interface Server { stop(): void }\n"
+                         "  namespace Spawn { interface Readable { fd: number } }\n"
+                         "  export import SpawnOptions = Spawn;\n"
+                         "  function spawn(o: SpawnOptions.Readable): Till;\n}\n"},
+    {"types/more.d.ts", "declare module \"bun\" {\n  interface ServeOptions { port: number }\n"
+                        "  function stopAll(s: Server): void;\n}\n"
+                        "declare module \"till\" {\n  interface Till { stop(): void }\n}\n"},
+    {"types/globals.d.ts", "declare var Bun: typeof import(\"bun\");\n"
+                           "interface Done { at: number }\n"},
+    {"src/use.ts", "import { serve, type Server, Spawn as S } from \"bun\";\n"
+                   "import * as all from \"bun\";\n"
+                   "export function run(s: Server, d: Done) {\n  serve({ port: d.at });\n"
+                   "  s.stop();\n  all.serve();\n}\nexport function io(r: S.Readable) {}\n"},
+    {"src/box.ts", "export interface Item { flag: boolean }\nexport class Box implements Item {\n"
+                   "  get flag() { return true; }\n  set flag(v: boolean) {}\n}\n"},
+    {"src/open.ts", "import { Box } from './box';\nexport function open() {\n"
+                    "  const b = new Box();\n  b.flag = true;\n  return b.flag;\n}\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -297,6 +320,7 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
 
 const std::map<std::string, const test::Project*> kProjects{
     {"a_crate_of_scopes", &kScopedRust},
+    {"ambient_modules", &kAmbientModules},
     {"autoloads", &test::kAutoloads},
     {"confined", &test::kConfined},
     {"crates", &kRustCrates},
@@ -359,8 +383,9 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
 // What joins files that do not name each other: an autoloader, a test framework, a package, a
 // module between them; and what looks as if it did.
 INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("autoloads", "confined", "frameworks",
-                                                          "modules", "shared_packages"),
+                         testing::Combine(testing::Values("ambient_modules", "autoloads",
+                                                          "confined", "frameworks", "modules",
+                                                          "shared_packages"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -397,10 +422,10 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
 INSTANTIATE_TEST_SUITE_P(
     Projects, RandomBatches,
-    testing::Combine(testing::Values("a_crate_of_scopes", "autoloads", "confined", "crates",
-                                     "frameworks", "given_items", "headers", "macros", "modules",
-                                     "overrides", "php_scopes", "python_scopes", "routes",
-                                     "shared_packages"),
+    testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
+                                     "confined", "crates", "frameworks", "given_items", "headers",
+                                     "macros", "modules", "overrides", "php_scopes",
+                                     "python_scopes", "routes", "shared_packages"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

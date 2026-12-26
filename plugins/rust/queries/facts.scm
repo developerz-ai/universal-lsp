@@ -356,7 +356,8 @@
   arguments: (arguments
     . [(line_comment) (block_comment)]* . (string_literal) @route.path
     . [(line_comment) (block_comment)]* . (call_expression function: (identifier) @route.mounts))) @route.prefix
-; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function;
+; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to seven
+; other attributes between them (not `*`: see #[test] above);
 ; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
   (attribute
@@ -365,6 +366,7 @@
       (scoped_identifier name: (identifier) @route.method)
     ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (attribute_item)?
   . (attribute_item)? . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
 ; Actix: #[route("/x", method = "GET", method = "HEAD")]: each `method` is one.
@@ -375,6 +377,7 @@
       (scoped_identifier name: (identifier) @_r)
     ] (#eq? @_r "route")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (attribute_item)?
   . (attribute_item)? . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[route|:route (\"/"))
 (attribute_item

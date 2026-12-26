@@ -177,6 +177,19 @@ TEST(RouteForms, ActixQualifiedAttributes) {
               "GET /health -> src/main.rs:health\n");
 }
 
+TEST(RouteForms, ActixAttributesAmongOthers) {
+    for (const std::string attribute :
+         {"get(\"/health\")", "route(\"/health\", method = \"GET\")"}) {
+        std::string between; // what else is said of the handler
+        for (int i = 0; i < 7; ++i) {
+            between += "#[guard(" + std::to_string(i) + ")]\n";
+        }
+        EXPECT_EQ(served({{"src/main.rs",
+                           "#[" + attribute + "]\n" + between + "async fn health() {}\n"}}),
+                  "GET /health -> src/main.rs:health\n");
+    }
+}
+
 TEST(RouteForms, VaporClosuresAndPathsInPieces) {
     EXPECT_EQ(served({{"routes.swift", "func load() {}\n"
                                        "func routes(_ app: Application) {\n"

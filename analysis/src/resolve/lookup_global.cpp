@@ -1,5 +1,6 @@
 // The names that every file can see: which of the workspace's definitions one of them may mean.
 #include "constructors.hpp"
+#include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
@@ -99,6 +100,10 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     if (ruby_top) {
         ruby().prefer_home(ws_.strings.str(name), found);
         certain = certain && !ruby().library_may_have(ws_.strings.str(name), enclosing);
+    }
+    if (context == RefContext::call && self_.language != "cpp") {
+        std::vector<SymRef> others; // of another file: no use of theirs is in doubt for it
+        move_miscounted(ws_, found, passed_, others);
     }
     certain = cpp_entities(found) || certain;
     o = Outcome::of(std::move(found), Provenance::name_unique);

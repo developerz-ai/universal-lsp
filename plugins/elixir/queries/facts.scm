@@ -253,6 +253,14 @@
     operator: "/"
     right: (integer))) @reference.call
 
+; `~m(1 usd)` calls `sigil_m` (extraction puts the first half before the name).
+(sigil (sigil_name) @name) @reference.call
+
+; `exit({:noproc, {__MODULE__, :call, [x]}})` says what was called, and calls nothing.
+(call
+  target: (identifier) @_x (#eq? @_x "exit")
+  (arguments (tuple (tuple . (_) . (atom) @reference.skip . (list) .))))
+
 ; `__MODULE__.load(1)` and `&__MODULE__.load/1` call this module's own. `{Shop, :load, [1]}`
 ; names a module, its function and the arguments, and so do they for what is known to take
 ; the three: of `GenServer.start_link(Shop, :load, [])` the atom is an argument, and of

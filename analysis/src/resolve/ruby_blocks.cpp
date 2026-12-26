@@ -73,4 +73,25 @@ Outcome RubyLookup::of_a_block(Sid name, std::uint32_t enclosing) {
     return o;
 }
 
+bool RubyLookup::on_another(std::string_view given) {
+    while (!given.empty()) {
+        const auto method = given.substr(0, given.find(' '));
+        given.remove_prefix(std::min(given.size(), method.size() + 1));
+        if (method == extract::kOwnBlock) {
+            continue;
+        }
+        if (extract::ruby_evaluates(method)) {
+            return true;
+        }
+        for (const auto& e : ws_.names.by_name(lookup_.consult(method))) {
+            ws_.candidates_examined.step();
+            if (e.family == self_.family && (rec(e.ref.file).surface().defs.modifiers[e.ref.def] &
+                                             extract::modifier::rebinds) != 0) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace ulsp::analysis::resolve

@@ -10,11 +10,11 @@ L5 empty
 language heex
 def section orders @2:3-2:43 name@2:16-2:22 sig="<section id=\"orders\" class=\"order-list\">"
 def section totals @4:5-4:23 name@4:13-4:19 sig="<hr id=\"totals\" />"
-ref call app @1:10-1:13 recv=Layouts
+ref call app @1:10-1:13 recv=Layouts passes=1
 ref read flash @1:22-1:27
-ref call card @3:7-3:11
+ref call card @3:7-3:11 passes=1
 ref read orders @3:28-3:34
-ref call format_total @3:43-3:55
-ref call list @5:7-5:11
+ref call format_total @3:43-3:55 passes=1
+ref call list @5:7-5:11 passes=1
 
 ## edges

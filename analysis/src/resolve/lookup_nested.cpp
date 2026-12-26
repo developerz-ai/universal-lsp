@@ -1,5 +1,6 @@
 // A bare name in a type or a namespace: what the ones around it declare, from the inside out.
 #include "closed_sets.hpp"
+#include "counted_calls.hpp"
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
@@ -55,6 +56,9 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         }
         if (self_.language == "ruby") {
             ruby().prefer_home(q, found);
+        }
+        if (context == RefContext::call) {
+            move_miscounted(ws_, found, passed_, miscounted_);
         }
         if (auto o = Outcome::of(std::move(found), Provenance::resolved);
             o.kind != Outcome::Kind::none) {

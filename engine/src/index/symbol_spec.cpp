@@ -7,6 +7,7 @@
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
+#include "index/asked_arity.hpp"
 #include "index/method_side.hpp"
 #include "index/reopened.hpp"
 
@@ -246,6 +247,13 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         rows = by_handle(snap, spec);
         rank_rows(t, rows);
         return rows;
+    }
+    if (const auto asked = arity_written(spec)) {
+        rows = resolve_symbol(snap, asked->name);
+        keep_arity(snap, asked->count, rows);
+        if (!rows.empty()) {
+            return rows;
+        }
     }
     auto [file, written] = split_file(snap, spec);
     const bool whole_path = snap.file_index(file).has_value(); // and not the end of another

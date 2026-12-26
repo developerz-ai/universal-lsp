@@ -17,6 +17,7 @@
 
 #include "analysis/resolve/project_config.hpp"
 #include "asked.hpp"
+#include "cpp_kept.hpp"
 #include "cpp_names.hpp"
 #include "file_set.hpp"
 #include "keyword_args_fwd.hpp"
@@ -96,8 +97,6 @@ private:
     bool cpp_leads(std::uint32_t ref, SymRef target);
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
-    /// A name, the function around, what it is used as, what a call passes (kAnyArity: unknown).
-    using CppQuestion = std::tuple<Sid, std::uint32_t, extract::RefContext, std::uint8_t, bool>;
     Outcome cpp_bare(std::string_view text, extract::RefContext context, std::uint32_t enclosing,
                      std::uint32_t call);
     // cpp_bare.cpp
@@ -211,14 +210,9 @@ private:
     /// This file's answer depends on the files statement (file << 32 | import) names.
     void follow(std::uint64_t statement);
 
-    FlatMap<CppQuestion, Outcome> cpp_answers_;
-    FlatMap<std::uint32_t, bool> cpp_plain_;
-    /// cpp_makes(), by macro, argument and cpp_macro_stretch().
-    FlatMap<std::tuple<Sid, std::uint32_t, std::uint32_t>, std::optional<extract::MacroArgument>>
-        cpp_made_;
-    std::optional<std::vector<std::uint32_t>> cpp_macro_lines_;
+    CppKept cpp_kept_;
+    int member_depth_ = 0; // kept across a base type's named static imports
 
-    int member_depth_ = 0; // the inheritance limit, kept across a base type's static imports
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
     Outcome member(std::string_view receiver, bool path, std::string_view name,
@@ -331,6 +325,8 @@ private:
     bool sees_by_import() const;
     /// `target`, found by its qualified name alone, is another file's in such a language.
     bool unimported(SymRef target) const;
+    /// `path` leads through a name an import binds; yes: of nothing in the workspace.
+    Tri behind_import(std::string_view path, std::uint32_t enclosing) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
@@ -475,19 +471,18 @@ private:
     const FileRecord& self_;
     const extract::FileFacts& facts_;
     std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
-    /// What the C++ call being resolved passes; empty: no call, or unknown.
+    /// What the call being resolved passes, where that tells functions apart; empty: unknown.
     std::optional<std::uint8_t> passed_;
+    std::vector<SymRef> miscounted_; // the functions in its place that take more or fewer
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<KotlinLookup> kotlin_;
     std::unique_ptr<RubyLookup> ruby_;
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
-    /// Re-export statements (file << 32 | import) whose stems are in stems_.
-    FlatSet<std::uint64_t> stemmed_;
-    FlatSet<Sid> rust_stems_; // in stems_
-    /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
-    bool rust_value_ = false;
+    FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
+    FlatSet<Sid> rust_stems_;        // in stems_
+    bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle

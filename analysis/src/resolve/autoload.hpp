@@ -84,6 +84,10 @@ public:
     /// The same of the first name of `constant`.
     Library library(std::string_view constant);
 
+    /// Whether `file` is a test of a gem, below its `test/` or `spec/`, and `asking` is of another
+    /// gem of the workspace: no program loads both, whatever their classes are called.
+    bool in_anothers_tests(FileId file, FileId asking);
+
     /// `HttpRequest` with the project's own capitals: `HTTPRequest`.
     std::string with_acronyms(std::string_view constant) const;
 
@@ -102,6 +106,8 @@ private:
     /// The directory of the application around `path`; nullopt: none is.
     const std::optional<std::string>& application(std::string_view directory);
     bool owns_roots(std::string_view directory);
+    /// The directory of the gem around `directory`, which its `.gemspec` marks; nullopt: none is.
+    const std::optional<std::string>& gem(std::string_view directory);
     /// Some file is `directory` and then `glob`.
     bool has_file(std::string_view directory, std::string_view glob) const;
     bool same_program(std::string_view base, std::string_view asking);
@@ -126,6 +132,7 @@ private:
     FlatMap<FileId, std::optional<Place>> places_;
     StringMap<std::optional<std::string>> applications_;
     StringMap<bool> owns_roots_;
+    StringMap<std::optional<std::string>> gems_;
 };
 
 } // namespace ulsp::analysis::resolve

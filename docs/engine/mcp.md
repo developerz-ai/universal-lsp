@@ -290,6 +290,10 @@ only the other one, that one is answered for, and the answer says so first: `"Pu
 no method of an instance; this is the class's own, Publish.latest`. A write asks instead. Every other
 language's names are found whichever separator is typed ([`receivers.instance_separator`](../plugins/authoring.md#receivers)).
 
+In Elixir and Erlang how many arguments a function takes is part of its name, and may be asked for:
+`Path.join/2`. Where `Path.join` names several, the answer says so first and which it is about:
+`"Path.join" names Path.join/2 and Path.join/1; this is about Path.join/2`.
+
 Several symbols that fit alike, and a tool whose question is about one:
 
 - **One is the program's, the others are not** (`indexer::meant_symbol`): `symbol`, `relations`

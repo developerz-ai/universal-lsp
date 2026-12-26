@@ -2,6 +2,7 @@
 
 #include "closed_sets.hpp"
 #include "constructors.hpp"
+#include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
@@ -82,7 +83,8 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& arity = facts_.cpp->arity;
     const auto call = std::ranges::lower_bound(arity.call, ref);
-    passed_.reset();
+    passed_ = facts_.refs.passed(ref);
+    miscounted_.clear();
     if (call != arity.call.end() && *call == ref) {
         passed_ = arity.passed[static_cast<std::size_t>(call - arity.call.begin())];
     }
@@ -90,6 +92,14 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    if (!o.certain() && !o.closed && !miscounted_.empty()) {
+        // None takes that many: it is being written, or `import` brings another in.
+        std::erase_if(miscounted_,
+                      [&](SymRef t) { return std::ranges::find(o.targets, t) != o.targets.end(); });
+        o.targets.insert(o.targets.end(), miscounted_.begin(), miscounted_.end());
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+    }
     quoted.hide(ref, o);
     if (o.found() &&
         std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
@@ -116,8 +126,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             o.demote_if([&](SymRef t) { return !cpp_leads(ref, t); });
         }
     }
-    if (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o))) {
-        o.demote(); // a macro decides what becomes of the name
+    // A macro decides what becomes of the name; a function is a variable of its scope too. Of a
+    // base it says that the class may not have it, not what is meant.
+    if ((facts_.refs.guarded[ref] != 0 && facts_.refs.context[ref] != RefContext::inherit) ||
+        (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o)))) {
+        o.demote();
     }
     if (facts_.language == extract::kDocument) { // two documents are not one program
         o.demote_if([&](SymRef t) { return t.file != file_; });
@@ -216,15 +229,17 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         return member(text.substr(0, dot), false, text.substr(dot + 1), context, enclosing, {});
     }
     if (self_.language == "ruby" && context == RefContext::call) {
-        if (const auto owner = owner_of(enclosing)) {
-            const bool on_class = rec(file_).is_static(enclosing);
-            auto o = ruby().self_call(*owner, text, context, on_class);
-            if (o.kind == Outcome::Kind::none) {
-                o = by_name(text, context, enclosing);
+        const auto owner = owner_of(enclosing);
+        auto o = owner ? ruby().self_call(*owner, text, context, rec(file_).is_static(enclosing))
+                       : Outcome{};
+        if (o.kind == Outcome::Kind::none) {
+            o = by_name(text, context, enclosing);
+            if (owner) {
                 ruby().instance_call(o);
             }
-            return o;
         }
+        ruby().bare_call(o, facts_.str(refs.receiver_type[ref]));
+        return o;
     }
     if (c) {
         return cpp_bare(text, context, enclosing,
@@ -253,6 +268,9 @@ bool Lookup::same_language(SymRef target) const {
 }
 
 bool Lookup::reachable(const NameEntry& e) {
+    if (self_.language == "ruby" && ruby().unseen_test(e.ref.file)) {
+        return false;
+    }
     if (e.ref.file == file_ || !ws_.file_local(e)) {
         return true;
     }
@@ -407,6 +425,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         if (depth == best_depth) {
             best.push_back({file_, d});
         }
+    }
+    if (context == RefContext::call) {
+        move_miscounted(ws_, best, passed_, miscounted_);
     }
     auto o = Outcome::of(std::move(best), Provenance::resolved);
     ClosedSets(*this).of_scope(o, enclosing);

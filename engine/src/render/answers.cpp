@@ -120,8 +120,9 @@ std::string other_matches(const IndexSnapshot& snap, std::string_view spec,
         const auto node = snap.row_node(row);
         if (seen.insert(g.canonical(node)).second && seen.size() <= shown + about) {
             const NodeView v = view(snap, node);
-            lines += "- " + v.kind + " " + v.name + " (" + location(v) + ") " +
-                     indexer::symbol_handle(snap, row) + "\n";
+            const auto counted = indexer::arities(snap, std::span(&row, 1)); // `Path.join/1`
+            lines += "- " + v.kind + " " + (counted.empty() ? v.name : counted.front()) + " (" +
+                     location(v) + ") " + indexer::symbol_handle(snap, row) + "\n";
         }
     }
     const std::size_t others = seen.size() - about;

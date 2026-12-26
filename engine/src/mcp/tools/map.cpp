@@ -6,6 +6,7 @@
 //   file_tree     indexed files by directory with language and symbol counts
 //   unreferenced  definitions with no static references whose name the code
 //                 does not use either (never "dead": outside callers are invisible)
+#include "analysis/index/beside_code.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -230,6 +231,26 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
     return out;
 }
 
+/// Leaves of `rows` one for each name that style sheets define, however many rules it has, and
+/// tells how many definitions each of those left stands for.
+std::vector<std::size_t> one_for_each_class(const indexer::IndexSnapshot& snap,
+                                            std::vector<indexer::Row>& rows) {
+    const auto& t = snap.symbols();
+    std::map<std::pair<analysis::graph::NodeKind, std::string_view>, std::size_t> known;
+    std::vector<std::size_t> out;
+    std::erase_if(rows, [&](indexer::Row r) {
+        const bool first = !analysis::index::is_style_sheet(t.language(r)) ||
+                           known.try_emplace({t.kind[r], t.qualified_name(r)}, out.size()).second;
+        if (first) {
+            out.push_back(1);
+        } else {
+            ++out[known.at({t.kind[r], t.qualified_name(r)})];
+        }
+        return !first;
+    });
+    return out;
+}
+
 /// Definitions no edge reaches and whose name the code does not use either. One
 /// whose name has a use nothing explains, that a string spells or that is imported
 /// under another name is not shown unused: it is counted, never listed. That a name has no use
@@ -238,7 +259,8 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
 std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, std::size_t budget,
                          std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
-    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus.paths()});
+    auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus.paths()});
+    const auto rules = one_for_each_class(snap, rows);
     std::vector<std::uint32_t> nodes;
     nodes.reserve(rows.size());
     for (const auto r : rows) {
@@ -268,7 +290,10 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
         if (full) {
             continue;
         }
-        const std::string line = "- " + detail::node_line(snap, nodes[i]) + "\n";
+        const auto more = rules.at(i) - 1;
+        const std::string line =
+            "- " + detail::node_line(snap, nodes[i]) +
+            (more == 0 ? "" : ", and " + std::to_string(more) + " more rules") + "\n";
         full = out.size() + line.size() > budget;
         if (!full) {
             out += line;

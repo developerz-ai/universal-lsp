@@ -29,6 +29,13 @@ std::string passed_over(const indexer::IndexSnapshot& snap, std::string_view spe
 std::string other_side(const indexer::IndexSnapshot& snap, std::string_view spec,
                        const std::vector<indexer::Row>& rows);
 
+/// The line of an answer where `rows`, all named `spec`, are functions that differ in how many
+/// arguments they take: `"Path.join" names Path.join/2 and Path.join/1; this is about
+/// Path.join/2`, or `about` them all. Empty where they are one.
+enum class About : std::uint8_t { the_first, all };
+std::string which_arity(const indexer::IndexSnapshot& snap, std::string_view spec,
+                        const std::vector<indexer::Row>& rows, About about);
+
 /// What to choose from, a line each: kind, name, place, handle, how many places more it has, and
 /// how much it is used, which tells the one that matters from a namesake. At most `limit` of them,
 /// and how many are left.

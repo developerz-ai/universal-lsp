@@ -11,6 +11,7 @@
 #include "def_attributes.hpp"
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
+#include "function_arity.hpp"
 #include "interner.hpp"
 #include "ruby_visibility.hpp"
 #include "rust_attributes.hpp"
@@ -457,7 +458,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (called.empty()) {
                 called = f.language == "rust" && kind == DefKind::macro
                              ? std::string(rust_hands_on(d.node, source_))
-                             : arguments_told(f.language, kind, d.node);
+                         : counts_arguments(f.language)
+                             ? function_takes(f.language, kind, d.node, source_)
+                             : arguments_told(f.language, d.node);
             }
             defs.parameters.push_back(intern(called));
         };

@@ -8,6 +8,8 @@
 (super) @name @reference.call
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
+; `class Async < self` in the body of Report: extraction names that one.
+(class superclass: (superclass (self) @name)) @reference.inherit
 ; `include Comparable` as a statement of a class or module body: the includer
 ; has it. Anywhere else in the body (`include M if x`, an arm, a loop, a block,
 ; a rescue) it may not run: guarded, below. In a method, or outside any class,

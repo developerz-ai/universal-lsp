@@ -42,7 +42,8 @@ std::vector<RubyLookup::Mixins> RubyLookup::mixed_into(SymRef owner, bool single
         ++ws_.candidates_examined;
         const auto& there = rec(file);
         const auto base = there.base(row);
-        if (there.family != self_.family || extract::of_singleton_class(base.mixin) != singleton) {
+        if (there.family != self_.family || extract::of_singleton_class(base.mixin) != singleton ||
+            unseen_test(file)) {
             continue;
         }
         bool same = false;
@@ -190,7 +191,8 @@ std::vector<SymRef> RubyLookup::opened_again(SymRef owner, std::string_view name
     const auto qsid = ws_.strings.find(q);
     for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
         ++ws_.candidates_examined;
-        if (e.ref.file != owner.file && e.family == self_.family && e.kind == DefKind::method) {
+        if (e.ref.file != owner.file && e.family == self_.family && e.kind == DefKind::method &&
+            !unseen_test(e.ref.file)) {
             found.push_back(e.ref);
         }
     }

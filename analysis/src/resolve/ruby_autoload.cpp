@@ -48,6 +48,13 @@ void RubyLookup::prefer_home(std::string_view constant, std::vector<SymRef>& fou
     }
 }
 
+bool RubyLookup::unseen_test(FileId file) const {
+    return ws_.autoload.in_anothers_tests(file, lookup_.file_) &&
+           std::ranges::none_of(self_.imports, [&](const ImportResolution& each) {
+               return std::ranges::find(each.targets, file) != each.targets.end();
+           });
+}
+
 bool RubyLookup::in_library(std::uint32_t enclosing) {
     const auto& facts = lookup_.facts_;
     if (enclosing == extract::kNone) {

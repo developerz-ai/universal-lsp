@@ -163,6 +163,11 @@ the behaviour changes, so that change updates it and this page.
   its class. Not read: one said in a condition or a block (`included do`), `private(*NAMES)`, and
   `private_class_method`; nor a `public :total` in another file.
 - **Ruby: a member of a `Struct` has a reader alone.** `point.x = 1` has no edge.
+- **Ruby: a block keeps `self`, unless a method of the project that has its name hands it to
+  `instance_eval` or its like** (`extract/ruby_rebinds.hpp`). `get "/"` in `routes.draw do` is then
+  a guess. With a `draw` that only a gem has, it is a certain call of the `get` around it. So is
+  one in a `def` of a class without a name, `Class.new do def show; get 1; end; end`. Pinned:
+  `RubyDsl`.
 
 ## Bases
 
@@ -372,6 +377,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
   `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
   `@macrocallback` it answers. Pinned: `ElixirOverrides`.
+- **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
+  the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
+  which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
+  `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
 - **Lua: a module's table under another name is a guess**, but for a call of the only function
   of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
   `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,

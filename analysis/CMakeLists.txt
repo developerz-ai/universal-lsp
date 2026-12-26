@@ -44,10 +44,12 @@ add_library(ulsp_analysis
     src/extract/collector_routes.cpp
     src/extract/collector_tests.cpp
     src/extract/associations.cpp
+    src/extract/function_arity.cpp
     src/extract/global_paths.cpp
     src/extract/block_scopes.cpp
     src/extract/collector_snippets.cpp
     src/extract/ruby_examples.cpp
+    src/extract/ruby_rebinds.cpp
     src/extract/ruby_visibility.cpp
     src/extract/constructors.cpp
     src/extract/csharp_records.cpp
@@ -121,6 +123,7 @@ add_library(ulsp_analysis
     src/resolve/closed_sets.cpp
     src/resolve/autoload.cpp
     src/resolve/constructors.cpp
+    src/resolve/counted_calls.cpp
     src/resolve/cpp_declarations.cpp
     src/resolve/cpp_directives.cpp
     src/resolve/cpp_answers.cpp

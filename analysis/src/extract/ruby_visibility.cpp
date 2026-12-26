@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "ruby_functions.hpp"
+#include "ruby_rebinds.hpp"
 
 #include <unordered_map>
 #include <vector>
@@ -141,6 +142,12 @@ void RubyMethods::read(DefKind kind, TSNode node, bool on_class, bool alone, Hea
     const auto start = ts_node_start_byte(node);
     if (alone && other_self_.innermost(start, ts_node_end_byte(node))) {
         head.modifiers |= modifier::receiver;
+    }
+    if (kind == DefKind::method) {
+        if (!rebinding_) {
+            rebinding_ = ruby_rebinding(ts_tree_root_node(node.tree), source_, scratch_);
+        }
+        head.modifiers |= rebinding_->contains(start) ? modifier::rebinds : 0U;
     }
     if (kind == DefKind::method && private_.contains(start)) {
         head.visibility = Visibility::private_;

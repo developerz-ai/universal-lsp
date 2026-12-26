@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory_resource>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <unordered_set>
@@ -27,7 +28,8 @@ public:
     /// `other_self`: the blocks that run on another object than the class around.
     RubyMethods(std::string_view source, std::span<const Span> other_self,
                 std::pmr::memory_resource* scratch)
-        : source_(source), other_self_(other_self), exposed_(scratch), private_(scratch) {}
+        : source_(source), scratch_(scratch), other_self_(other_self), exposed_(scratch),
+          private_(scratch) {}
 
     /// Puts into `head` what is said of the definition `node`. `on_class`: its query says that the
     /// class itself has it; `alone`: no other definition is around it.
@@ -35,9 +37,12 @@ public:
 
 private:
     std::string_view source_;
+    std::pmr::memory_resource* scratch_;
     NestedSpans other_self_;
     std::pmr::unordered_set<std::uint32_t> exposed_; // where each `module_function` starts
     std::pmr::unordered_set<std::uint32_t> private_;
+    /// Where each starts that ruby_rebinding() finds; read at the first method.
+    std::optional<std::pmr::unordered_set<std::uint32_t>> rebinding_;
 };
 
 } // namespace ulsp::analysis::extract::detail

@@ -96,6 +96,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     if (rows.empty()) {
         return f;
     }
+    f.body += render::which_arity(snap, p.named(), rows, render::About::all);
     const auto places = indexer::places_of(snap, rows);
     rows.resize(total); // the source of what was named, a handle's one place
     if (rows.size() > max_overloads) {

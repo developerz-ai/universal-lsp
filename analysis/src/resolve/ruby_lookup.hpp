@@ -99,6 +99,8 @@ public:
     /// `constant`, of the top level, may be a library's, or hidden by one: `Money` where a gem
     /// is called that, `Customer` in a `module Stripe` that a gem has too.
     bool library_may_have(std::string_view constant, std::uint32_t enclosing);
+    /// `file` is of another gem's tests (Autoload), and nothing here requires it.
+    bool unseen_test(FileId file) const;
     /// `name` of `path`, as `::path.name` says it: from the top level, whatever is nearer.
     /// `is_path`: joined by a `::`. An empty path: `::name` itself.
     Outcome rooted(std::string_view path, bool is_path, std::string_view name,
@@ -116,6 +118,16 @@ public:
     /// the innermost example group around it, else of the file. Not certain where a nested
     /// group has another that may run instead, or where the call is in a class.
     Outcome of_a_block(Sid name, std::uint32_t enclosing);
+
+    /// `o`, what a bare call gave: a guess where the blocks around it, which are given to the
+    /// methods `given`, may run on another object, and in the body of a class where it is an
+    /// instance's method.
+    void bare_call(Outcome& o, std::string_view given);
+
+    /// Whether a bare call may run on another object than the method around it does, for one of
+    /// the methods `given`, which the blocks around it are given to, runs its block on one:
+    /// `get "/"` in `routes.draw do ... end`.
+    bool on_another(std::string_view given);
 
     /// `m` is private, and what is asked for is called on something: Ruby refuses it.
     bool refuses(SymRef m) const {

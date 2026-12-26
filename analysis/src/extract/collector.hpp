@@ -450,6 +450,7 @@ private:
     std::pmr::unordered_set<std::uint64_t> hidden_;          // span_key of the uses that are one
     std::pmr::unordered_set<std::uint64_t> hidden_reads_;    // of the reads that are one
     std::pmr::unordered_set<std::uint64_t> parameter_reads_; // of those, a parameter's
+    std::pmr::unordered_set<std::uint64_t> reassigned_;      // of a function that is a local too
     std::pmr::unordered_map<std::uint64_t, Span> doc_attributes_; // span_key -> DocContext
     CsharpRecords csharp_records_; // which record parameters are properties
 

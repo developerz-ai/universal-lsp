@@ -132,6 +132,17 @@ void RubyLookup::instance_call(Outcome& o) const {
     }
 }
 
+void RubyLookup::bare_call(Outcome& o, std::string_view given) {
+    if (!o.found()) {
+        return;
+    }
+    if (on_another(given)) {
+        o.demote();
+    } else if (on_class_ == true && given.find(extract::kOwnBlock) == std::string_view::npos) {
+        doubt_other_side(o); // `setup :x` in the body of a class whose base has a `def setup`
+    }
+}
+
 void RubyLookup::doubt_other_side(Outcome& o) const {
     o.demote_if([&](SymRef target) { // a module's may be exposed both ways (`module_function`)
         if (!other_side(target)) {

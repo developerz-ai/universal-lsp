@@ -7,6 +7,7 @@
 #include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "engine/core/error.hpp"
+#include "function_arity.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
 #include "jvm_receiver.hpp"
@@ -15,6 +16,7 @@
 #include "nested_spans.hpp"
 #include "python_super.hpp"
 #include "refs_rows.hpp"
+#include "ruby_rebinds.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -30,6 +32,9 @@
 
 namespace ulsp::analysis::extract::detail {
 namespace {
+
+constexpr std::string_view kSelf = "self";
+constexpr std::string_view kSigil = "sigil_name"; // `m` of Elixir's `~m(1 usd)`
 
 /// Where `text` starts in `source`, or `otherwise` when it is not a piece of it
 /// (`?`, empty).
@@ -323,6 +328,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             return cls == stack.rend() ? std::string_view{}
                                        : parse::node_text(rows.kept[*cls]->name, source_);
         };
+        // `class Async < self` is built on the class it is written in.
+        const bool on_outer =
+            ruby && r.context == RefContext::inherit && ts_node_type(r.name) == kSelf;
+        const auto outer = on_outer && !stack.empty() ? f.defs.parent[owning.first] : kNone;
+        if (on_outer && outer == kNone) {
+            continue;
+        }
         const bool past_class = super || (python && receiver.text == "?" &&
                                           of_python_super(r.name, class_around(), source_));
         if (super && (stack.size() < 2 || rows.kept[around]->kind != DefKind::method ||
@@ -334,7 +346,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto made =
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name = super               ? f.defs.name[owning.first]
+        const auto name = super      ? f.defs.name[owning.first]
+                          : on_outer ? f.defs.name[outer]
+                          : ts_node_type(r.name) == kSigil
+                              ? intern("sigil_" + std::string(parse::node_text(r.name, source_)))
                           : association       ? intern(named.name)
                           : made.name.empty() ? intern(parse::node_text(r.name, source_, r.cut))
                                               : intern(made.name);
@@ -399,6 +414,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool mixes = owned || singleton || !ts_node_is_null(into);
         const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
                                        ? ruby_mixin(r.name, source_, singleton)
+                                   : r.context == RefContext::call
+                                       ? arguments_passed(f.language, r.name, source_)
                                        : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));
@@ -407,8 +424,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // The type a pattern says the receiver has, or what Ruby's `C.include(M)` changes.
         const bool bound = !ts_node_is_null(r.type);
         const auto of = bound ? r.type : into;
-        const auto receiver_type =
-            ts_node_is_null(of) ? StrRef{} : intern(parse::node_text(of, source_));
+        const bool bare_call =
+            ruby && !super && r.context == RefContext::call && receiver.text.empty();
+        const auto receiver_type = bare_call ? intern(ruby_blocks_around(r.name, source_))
+                                   : ts_node_is_null(of) ? StrRef{}
+                                                         : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =
             f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&
@@ -433,7 +453,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_via.push_back(bound ? TypeVia::type : TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
-            f.refs.guarded.push_back(r.guarded && (!base || owned || singleton) ? 1 : 0);
+            f.refs.guarded.push_back(
+                (r.guarded && (!base || owned || singleton)) || reassigned_.contains(key) ? 1 : 0);
             f.refs.mixin.push_back(mixin);
             if (go && !hides && hidden_reads_.contains(span)) {
                 rows.of_locals.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));

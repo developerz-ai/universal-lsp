@@ -28,16 +28,16 @@ def function Shop.Describable.Shop.Accounts.describe @39:3-39:58 name@39:7-39:15
 def module Shop.AccountsTest @42:1-50:4 name@42:11-42:28 sig="defmodule Shop.AccountsTest do"
   def function Shop.AccountsTest.upcases the name @46:5-48:8 name@46:11-46:27 sig="test \"upcases the name\" do"
 ref import Shop.Repo @4:9-4:18 in=Shop.Accounts
-ref call get_env @12:12-12:19 in=Shop.Accounts.region recv=System
+ref call get_env @12:12-12:19 in=Shop.Accounts.region recv=System passes=1
 ref read default_region @12:39-12:53 in=Shop.Accounts.region
-ref call is_integer @15:20-15:30 in=Shop.Accounts.get
-ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo
-ref call display_name @21:8-21:20 in=Shop.Accounts.greet
-ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String
+ref call is_integer @15:20-15:30 in=Shop.Accounts.get passes=1
+ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo passes=2
+ref call display_name @21:8-21:20 in=Shop.Accounts.greet passes=1
+ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String passes=1
 ref inherit Shop.Describable @38:9-38:25
-ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts
-ref call assert @47:7-47:13 in=Shop.AccountsTest.upcases the name
-ref call greet @47:28-47:33 in=Shop.AccountsTest.upcases the name recv=Shop.Accounts
+ref call greet @39:44-39:49 in=Shop.Describable.Shop.Accounts.describe recv=Shop.Accounts passes=1
+ref call assert @47:7-47:13 in=Shop.AccountsTest.upcases the name passes=1
+ref call greet @47:28-47:33 in=Shop.AccountsTest.upcases the name recv=Shop.Accounts passes=1
 import "Shop.Repo" @4:3-4:18 names=Repo in @75-545
 import "Ecto.Query" @5:3-5:37 in @93-545
 import "ExUnit.Case" @43:3-43:18 in @750-897

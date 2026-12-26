@@ -313,7 +313,8 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             }
         }
         for (const auto& rows : symbols) {
-            several += render::other_side(snap, h, rows);
+            several += render::other_side(snap, h, rows) +
+                       render::which_arity(snap, h, rows, render::About::all);
         }
         std::set<std::uint32_t> declared; // a C++ declaration and its definition are one
         for (const auto& rows : symbols) {

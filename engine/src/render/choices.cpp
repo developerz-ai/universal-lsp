@@ -82,6 +82,19 @@ std::string other_side(const IndexSnapshot& snap, std::string_view spec,
            as + "\n";
 }
 
+std::string which_arity(const IndexSnapshot& snap, std::string_view spec,
+                        const std::vector<indexer::Row>& rows, About about) {
+    const auto names = indexer::arities(snap, rows);
+    if (names.size() < 2) {
+        return {};
+    }
+    std::string out = "\"" + std::string(spec) + "\" names " + names.front();
+    for (std::size_t i = 1; i < names.size(); ++i) {
+        out += (i + 1 == names.size() ? " and " : ", ") + names[i];
+    }
+    return out + "; this is about " + (about == About::all ? "them all" : names.front()) + "\n";
+}
+
 std::string candidates(const IndexSnapshot& snap, const Symbols& symbols, std::size_t limit) {
     std::string out;
     for (const auto& symbol : symbols | std::views::take(static_cast<std::ptrdiff_t>(limit))) {

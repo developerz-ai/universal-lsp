@@ -34,6 +34,27 @@ protected:
     }
 };
 
+// A sheet has a rule for each state of a class: a row each would hide the code behind them.
+TEST_F(CliLeftOut, MapUnreferencedListsTheCodeBeforeTheSheets) {
+    spit(repo() / "a/look.css", ".old-card { color: red }\n.old-card:hover { color: blue }\n");
+    spit(repo() / "b/wide.css", "@media print { .old-card { margin: 0 } }\n.gone { margin: 0 }\n");
+    spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n");
+    spit(repo() / "shop/tests.py", "import unittest\n\n\nclass TillCase(unittest.TestCase):\n"
+                                   "    def test_sum(self):\n        assert 1\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"map", "--mode", "unreferenced"});
+    const auto helper = r.out.find("- function helper (pkg/unused.py:1)");
+    const auto card = r.out.find("- class old-card (a/look.css:1)");
+    ASSERT_NE(helper, std::string::npos) << r.out;
+    ASSERT_NE(card, std::string::npos) << r.out;
+    EXPECT_LT(helper, card);
+    const auto line = r.out.substr(card, r.out.find('\n', card) - card);
+    EXPECT_TRUE(line.ends_with(", and 2 more rules")) << line;
+    EXPECT_EQ(r.out.find("- class old-card", card + 1), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("- class gone (b/wide.css:2)"), std::string::npos) << r.out;
+    EXPECT_EQ(r.out.find("tests.py"), std::string::npos) << r.out;
+}
+
 TEST_F(CliLeftOut, ACallerInADirectoryNamedDepsIsFound) {
     repository("src/deps/b.ts", "../a");
     const auto init = run({"init"});

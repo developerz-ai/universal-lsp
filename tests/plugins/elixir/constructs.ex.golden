@@ -89,7 +89,7 @@ def module Shop.Lookup @135:1-138:4 name@135:11-135:22 sig="defmodule Shop.Looku
   def function Shop.Lookup.expand @137:3-137:56 name@137:18-137:24 sig="@macrocallback expand(ast) :: ast when ast: Macro.t()"
 ref inherit Shop.Area @21:9-21:18
 ref read side @22:14-22:18 in=Shop.Area.Shop.Shape.area
-ref read side @23:43-23:47 in=Shop.Area.Shop.Shape.scale
+ref read side @23:43-23:47 in=Shop.Area.Shop.Shape.scale recv=shape
 ref read side @23:55-23:59 in=Shop.Area.Shop.Shape.scale recv=shape
 ref read message @30:40-30:47 in=Shop.Error.exception
 ref call get @30:57-30:60 in=Shop.Error.exception recv=Keyword
@@ -114,7 +114,7 @@ ref call map @102:13-102:16 in=Shop.Store.total recv=Enum
 ref call reduce @103:13-103:19 in=Shop.Store.total recv=Enum
 ref call fetch @107:26-107:31 in=Shop.Store.load
 ref type Entry @108:11-108:16 in=Shop.Store.load
-ref read shape @108:17-108:22 in=Shop.Store.load
+ref read shape @108:17-108:22 in=Shop.Store.load recv=Entry rtype=Entry
 ref call unless_nil @109:7-109:17 in=Shop.Store.load
 ref call info @110:16-110:20 in=Shop.Store.load recv=Logger
 ref type Err @113:23-113:26 in=Shop.Store.load
@@ -138,6 +138,7 @@ constructs.ex:Shop.Store -extends[resolved]-> constructs.ex:Shop.Shape
 constructs.ex:Shop.Store.fetch -references[resolved]-> constructs.ex:Shop.Store.Entry
 constructs.ex:Shop.Store.load -calls[name_unique]-> constructs.ex:Shop.Macros.unless_nil
 constructs.ex:Shop.Store.load -calls[resolved]-> constructs.ex:Shop.Store.fetch
+constructs.ex:Shop.Store.load -reads[resolved]-> constructs.ex:Shop.Store.Entry.shape
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Error
 constructs.ex:Shop.Store.load -references[resolved]-> constructs.ex:Shop.Store.Entry
 constructs.ex:Shop.Store.names -reads[resolved]-> constructs.ex:Shop.Store.names

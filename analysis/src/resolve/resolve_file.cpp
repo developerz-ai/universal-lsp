@@ -89,76 +89,6 @@ std::optional<SymRef> elixir_field(Workspace& ws, std::string_view type, std::st
     return field;
 }
 
-/// `u.age`: the receiver names a variable bound by `%User{} = u`. The bind is a
-/// type reference in the source whose range precedes the `=`; only that exact
-/// spelling is used, so an unrelated `u` stays a candidate instead of a read.
-std::optional<SymRef> elixir_bound_field(Workspace& ws, const extract::FileFacts& facts,
-                                         Lookup& lookup, std::uint32_t ref,
-                                         FlatSet<Sid>& consulted) {
-    const auto& refs = facts.refs;
-    const auto at = refs.range[ref].bytes.begin;
-    const auto enclosing = refs.enclosing[ref];
-    std::optional<std::string_view> type;
-    std::uint32_t selected_end = 0;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (r == ref || refs.enclosing[r] != enclosing ||
-            refs.context[r] != extract::RefContext::type) {
-            continue;
-        }
-        const auto name = facts.str(refs.name[r]);
-        if (name.empty() || name.front() < 'A' || name.front() > 'Z') {
-            continue;
-        }
-        const auto end = refs.range[r].bytes.end;
-        if (end < at && (!type || end > selected_end)) {
-            type = name;
-            selected_end = end;
-        }
-    }
-    if (!type) {
-        return std::nullopt;
-    }
-    return elixir_field(ws, *type, facts.str(refs.name[ref]), enclosing, lookup, consulted);
-}
-
-/// A struct literal (`%User{name: n}`) and an update (`%{u | age: ...}`) both
-/// name fields of one module. The literal spells the module; the update uses
-/// a variable bound by `%User{} = u` earlier in the same function. Only a
-/// label with such a proven struct in scope becomes a field read; an ordinary
-/// keyword label still binds a parameter through `keyword_argument`.
-std::optional<SymRef> elixir_struct_field(Workspace& ws, const extract::FileFacts& facts,
-                                          Lookup& lookup, std::uint32_t label,
-                                          FlatSet<Sid>& consulted) {
-    const auto& refs = facts.refs;
-    const auto at = refs.range[label].bytes.begin;
-    const auto enclosing = refs.enclosing[label];
-    std::optional<std::string_view> type;
-    std::uint32_t type_at = 0;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (r == label || refs.enclosing[r] != enclosing ||
-            refs.context[r] != extract::RefContext::type) {
-            continue;
-        }
-        const auto name = facts.str(refs.name[r]);
-        if (name.empty() || name.front() < 'A' || name.front() > 'Z') {
-            continue;
-        }
-        const auto begin = refs.range[r].bytes.begin;
-        if (begin < at && (!type || begin > type_at)) {
-            type = name;
-            type_at = begin;
-        }
-    }
-    // `%{u | age: ...}` has no type of its own: the struct whose fields it
-    // updates was bound by `%User{} = u` in the parameter pattern. That type
-    // reference is emitted before the label in the same function body; use it
-    // only when a struct literal and a dot read of the same field prove it.
-    if (!type) {
-        return std::nullopt;
-    }
-    return elixir_field(ws, *type, facts.str(refs.name[label]), enclosing, lookup, consulted);
-}
-
 void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                   std::vector<ResolvedEdge>& edges) {
     auto& rec = ws.records[file];
@@ -242,15 +172,6 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
-                // A struct literal's key names a field of the struct's module,
-                // not a parameter of the call that owns the keyword list.
-                if (rec.language == "elixir") {
-                    if (const auto field = elixir_struct_field(ws, facts, lookup, r, consulted)) {
-                        take(facts.refs.enclosing[r], EdgeKind::reads,
-                             Outcome::of({*field}, Provenance::resolved));
-                        continue;
-                    }
-                }
                 // A label binds a parameter, which is no graph node: no edge.
                 if (const auto target = keyword_argument(lookup, r)) {
                     rec.keyword_targets.push_back(*target);
@@ -270,9 +191,12 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 continue;
             }
             if (rec.language == "elixir" && kind == EdgeKind::reads &&
-                !facts.str(facts.refs.receiver[r]).empty()) {
+                facts.refs.receiver_via[r] == extract::TypeVia::type &&
+                !facts.str(facts.refs.receiver_type[r]).empty()) {
                 // `u.age` is a struct field read when `u` was bound by `%User{} = u`.
-                if (const auto field = elixir_bound_field(ws, facts, lookup, r, consulted)) {
+                if (const auto field = elixir_field(ws, facts.str(facts.refs.receiver_type[r]),
+                                                    facts.str(facts.refs.name[r]),
+                                                    facts.refs.enclosing[r], lookup, consulted)) {
                     take(facts.refs.enclosing[r], EdgeKind::reads,
                          Outcome::of({*field}, Provenance::resolved));
                     continue;

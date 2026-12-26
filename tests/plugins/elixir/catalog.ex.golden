@@ -41,7 +41,7 @@ ref call plug @16:3-16:7 in=Shop.Catalog
 ref type Shop.Auth @16:8-16:17 in=Shop.Catalog
 ref read Shop.Store @18:32-18:42 in=Shop.Catalog.lookup
 ref type Shop.Item @20:14-20:23 in=Shop.Catalog.price
-ref read price @20:24-20:29 in=Shop.Catalog.price
+ref read price @20:24-20:29 in=Shop.Catalog.price recv=Shop.Item rtype=Shop.Item
 ref call map @26:13-26:16 in=Shop.Catalog.list recv=Enum
 ref call label @26:18-26:23 in=Shop.Catalog.list
 ref call map @27:13-27:16 in=Shop.Catalog.list recv=Enum
@@ -51,7 +51,7 @@ ref read price @28:25-28:30 in=Shop.Catalog.list recv=?
 ref call child_spec @31:34-31:44 in=Shop.Catalog.child_spec recv=Supervisor
 ref type Shop.Store @31:45-31:55 in=Shop.Catalog.child_spec
 ref type Shop.Item @35:22-35:31 in=Shop.Store.get
-ref read sku @35:32-35:35 in=Shop.Store.get
+ref read sku @35:32-35:35 in=Shop.Store.get recv=Shop.Item rtype=Shop.Item
 
 ## edges
 catalog.ex:Shop.Catalog -extends[resolved]-> catalog.ex:Shop.Pricer
@@ -63,5 +63,7 @@ catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 3]-> catalog.ex:Shop.
 catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 3]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.list -reads_candidate[heuristic of 3]-> catalog.ex:Shop.Pricer.price
 catalog.ex:Shop.Catalog.lookup -reads[resolved]-> catalog.ex:Shop.Store
+catalog.ex:Shop.Catalog.price -reads[resolved]-> catalog.ex:Shop.Item.price
 catalog.ex:Shop.Catalog.price -references[resolved]-> catalog.ex:Shop.Item
+catalog.ex:Shop.Store.get -reads[resolved]-> catalog.ex:Shop.Item.sku
 catalog.ex:Shop.Store.get -references[resolved]-> catalog.ex:Shop.Item

@@ -218,7 +218,14 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   no type written. Pinned: `LoopElements`.
 - **Elixir: the keys of `defstruct` and `defexception` are `field` definitions.** `defstruct
   name: "", age: 0` defines `name` and `age` under its module, as `defexception [:message, :code]`
-  defines `message` and `code`; `user.age`, `%User{age: 1}` and `%{user | age: 1}` resolve to them.
+  defines `message` and `code`. Literal keys (`%User{age: 1}`) resolve against
+  the explicit module. Dot reads (`user.age`) and update keys (`%{user | age: 1}`)
+  resolve when a function parameter binds that exact receiver with `%User{} = user`
+  (or `user = %User{}`). Another parameter's pattern or a nearby literal is not
+  proof. Body rebinding and anonymous-function shadowing conservatively leave
+  these receivers unproven; arbitrary data flow is not inferred. Isolated reads,
+  updates, literals and two distinct parameter types are pinned in
+  `tests/plugins/elixir/structs.ex` and its resolved-edge golden.
 - **Lua: a module's table under another name is a guess.** After `local data =
 require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
   `return d`, which would say that the table is `d`. Under its own name it is

@@ -1,49 +1,157 @@
 ## outline
 L1 defmodule User
 L4 def older
-L6 def new
-L9 defmodule Failure
-L12 def raises
-L15 defmodule Invalid
-L18 def invalid
-L21 defmodule Mixed
+L5 def age
+L6 def first
+L7 def second
+L8 def update_first
+L9 def unknown
+L10 def unrelated
+L11 def reversed
+L12 def guarded
+L13 def rebound
+L17 def shadowed
+L18 def nested
+L19 def conflicting
+L21 def new
+L22 def both
+L25 defmodule Failure
+L28 def raises
+L31 defmodule Invalid
+L34 def invalid
+L37 defmodule Mixed
 
 ## facts
 language elixir
-def module User @1:1-7:4 name@1:11-1:15 sig="defmodule User do"
+def module User @1:1-23:4 name@1:11-1:15 sig="defmodule User do"
   def field User.name @2:3-2:29 name@2:13-2:17 sig="defstruct name: \"\", age: 0"
   def field User.age @2:3-2:29 name@2:23-2:26 sig="defstruct name: \"\", age: 0"
-  def function User.older @4:3-4:52 name@4:7-4:12 sig="def older(%User{} = u), do: %{u | age: u.age + 1}"
-  def function User.new @6:3-6:33 name@6:7-6:10 sig="def new(n), do: %User{name: n}"
-def module Failure @9:1-13:4 name@9:11-9:18 sig="defmodule Failure do"
-  def field Failure.message @10:3-10:33 name@10:18-10:25 sig="defexception [:message, :code]"
-  def field Failure.code @10:3-10:33 name@10:28-10:32 sig="defexception [:message, :code]"
-  def function Failure.raises @12:3-12:64 name@12:7-12:13 sig="def raises(code), do: %Failure{message: \"failed\", code: co..."
-def module Invalid @15:1-19:4 name@15:11-15:18 sig="defmodule Invalid do"
-  def field Invalid.message @16:3-16:46 name@16:16-16:23 sig="defexception message: \"invalid\", field: nil"
-  def field Invalid.field @16:3-16:46 name@16:36-16:41 sig="defexception message: \"invalid\", field: nil"
-  def function Invalid.invalid @18:3-18:65 name@18:7-18:14 sig="def invalid(field), do: %Invalid{message: \"bad\", field: fi..."
-def module Mixed @21:1-24:4 name@21:11-21:16 sig="defmodule Mixed do"
-  def field Mixed.id @22:3-22:36 name@22:15-22:17 sig="defstruct [:id, name: \"\", age: 0]"
-  def field Mixed.name @22:3-22:36 name@22:19-22:23 sig="defstruct [:id, name: \"\", age: 0]"
-  def field Mixed.age @22:3-22:36 name@22:29-22:32 sig="defstruct [:id, name: \"\", age: 0]"
-  def field Mixed.message @23:3-23:35 name@23:18-23:25 sig="defexception [:message, code: 1]"
-  def field Mixed.code @23:3-23:35 name@23:27-23:31 sig="defexception [:message, code: 1]"
+  def function User.older @4:3-4:44 name@4:7-4:12 sig="def older(%User{} = u), do: %{u | age: 1}"
+  def function User.age @5:3-5:34 name@5:7-5:10 sig="def age(%User{} = u), do: u.age"
+  def function User.first @6:3-6:50 name@6:7-6:12 sig="def first(%User{} = u, %Mixed{} = o), do: u.age"
+  def function User.second @7:3-7:51 name@7:7-7:13 sig="def second(%User{} = u, %Mixed{} = o), do: o.age"
+  def function User.update_first @8:3-8:65 name@8:7-8:19 sig="def update_first(%User{} = u, %Mixed{} = o), do: %{u | age: 1..."
+  def function User.unknown @9:3-9:50 name@9:7-9:14 sig="def unknown(u, %Mixed{} = o), do: %{u | age: 1}"
+  def function User.unrelated @10:3-10:42 name@10:7-10:16 sig="def unrelated(u), do: {%Mixed{}, u.age}"
+  def function User.reversed @11:3-11:39 name@11:7-11:15 sig="def reversed(u = %User{}), do: u.age"
+  def function User.guarded @12:3-12:61 name@12:7-12:14 sig="def guarded(%User{} = u) when is_map(u), do: %{u | age: 1}"
+  def function User.rebound @13:3-16:6 name@13:7-13:14 sig="def rebound(%User{} = u) do"
+  def function User.shadowed @17:3-17:65 name@17:7-17:15 sig="def shadowed(%User{} = u), do: Enum.map([], fn u -> u.age en..."
+  def function User.nested @18:3-18:45 name@18:7-18:13 sig="def nested(n), do: %User{name: %{name: n}}"
+  def function User.conflicting @19:3-19:68 name@19:7-19:18 sig="def conflicting(%User{} = u, %{__struct__: Mixed} = u), do: u..."
+  def function User.new @21:3-21:33 name@21:7-21:10 sig="def new(n), do: %User{name: n}"
+  def function User.both @22:3-22:53 name@22:7-22:11 sig="def both(n), do: {%User{name: n}, %Mixed{name: n}}"
+def module Failure @25:1-29:4 name@25:11-25:18 sig="defmodule Failure do"
+  def field Failure.message @26:3-26:33 name@26:18-26:25 sig="defexception [:message, :code]"
+  def field Failure.code @26:3-26:33 name@26:28-26:32 sig="defexception [:message, :code]"
+  def function Failure.raises @28:3-28:64 name@28:7-28:13 sig="def raises(code), do: %Failure{message: \"failed\", code: co..."
+def module Invalid @31:1-35:4 name@31:11-31:18 sig="defmodule Invalid do"
+  def field Invalid.message @32:3-32:46 name@32:16-32:23 sig="defexception message: \"invalid\", field: nil"
+  def field Invalid.field @32:3-32:46 name@32:36-32:41 sig="defexception message: \"invalid\", field: nil"
+  def function Invalid.invalid @34:3-34:65 name@34:7-34:14 sig="def invalid(field), do: %Invalid{message: \"bad\", field: fi..."
+def module Mixed @37:1-40:4 name@37:11-37:16 sig="defmodule Mixed do"
+  def field Mixed.id @38:3-38:36 name@38:15-38:17 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.name @38:3-38:36 name@38:19-38:23 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.age @38:3-38:36 name@38:29-38:32 sig="defstruct [:id, name: \"\", age: 0]"
+  def field Mixed.message @39:3-39:35 name@39:18-39:25 sig="defexception [:message, code: 1]"
+  def field Mixed.code @39:3-39:35 name@39:27-39:31 sig="defexception [:message, code: 1]"
 ref type User @4:14-4:18 in=User.older
-ref read age @4:37-4:40 in=User.older
-ref read age @4:44-4:47 in=User.older recv=u
-ref type User @6:20-6:24 in=User.new
-ref read name @6:25-6:29 in=User.new
-ref type Failure @12:26-12:33 in=Failure.raises
-ref read message @12:34-12:41 in=Failure.raises
-ref read code @12:53-12:57 in=Failure.raises
-ref type Invalid @18:28-18:35 in=Invalid.invalid
-ref read message @18:36-18:43 in=Invalid.invalid
-ref read field @18:52-18:57 in=Invalid.invalid
+ref read age @4:37-4:40 in=User.older recv=u rtype=User
+ref type User @5:12-5:16 in=User.age
+ref read age @5:31-5:34 in=User.age recv=u rtype=User
+ref type User @6:14-6:18 in=User.first
+ref type Mixed @6:27-6:32 in=User.first
+ref read age @6:47-6:50 in=User.first recv=u rtype=User
+ref type User @7:15-7:19 in=User.second
+ref type Mixed @7:28-7:33 in=User.second
+ref read age @7:48-7:51 in=User.second recv=o rtype=Mixed
+ref type User @8:21-8:25 in=User.update_first
+ref type Mixed @8:34-8:39 in=User.update_first
+ref read age @8:58-8:61 in=User.update_first recv=u rtype=User
+ref type Mixed @9:19-9:24 in=User.unknown
+ref read age @9:43-9:46 in=User.unknown recv=u
+ref type Mixed @10:27-10:32 in=User.unrelated
+ref read age @10:38-10:41 in=User.unrelated recv=u
+ref type User @11:21-11:25 in=User.reversed
+ref read age @11:36-11:39 in=User.reversed recv=u rtype=User
+ref type User @12:16-12:20 in=User.guarded
+ref call is_map @12:33-12:39 in=User.guarded
+ref read age @12:54-12:57 in=User.guarded recv=u rtype=User
+ref type User @13:16-13:20 in=User.rebound
+ref type Mixed @14:10-14:15 in=User.rebound
+ref read age @15:7-15:10 in=User.rebound recv=u
+ref type User @17:17-17:21 in=User.shadowed
+ref call map @17:39-17:42 in=User.shadowed recv=Enum
+ref read age @17:57-17:60 in=User.shadowed recv=u
+ref type User @18:23-18:27 in=User.nested
+ref read name @18:28-18:32 in=User.nested recv=User rtype=User
+ref read name @18:36-18:40 in=User.nested
+ref type User @19:20-19:24 in=User.conflicting
+ref read __struct__ @19:34-19:44 in=User.conflicting
+ref read age @19:65-19:68 in=User.conflicting recv=u
+ref type User @21:20-21:24 in=User.new
+ref read name @21:25-21:29 in=User.new recv=User rtype=User
+ref type User @22:22-22:26 in=User.both
+ref read name @22:27-22:31 in=User.both recv=User rtype=User
+ref type Mixed @22:38-22:43 in=User.both
+ref read name @22:44-22:48 in=User.both recv=Mixed rtype=Mixed
+ref type Failure @28:26-28:33 in=Failure.raises
+ref read message @28:34-28:41 in=Failure.raises recv=Failure rtype=Failure
+ref read code @28:53-28:57 in=Failure.raises recv=Failure rtype=Failure
+ref type Invalid @34:28-34:35 in=Invalid.invalid
+ref read message @34:36-34:43 in=Invalid.invalid recv=Invalid rtype=Invalid
+ref read field @34:52-34:57 in=Invalid.invalid recv=Invalid rtype=Invalid
 
 ## edges
+structs.ex:Failure.raises -reads[resolved]-> structs.ex:Failure.code
+structs.ex:Failure.raises -reads[resolved]-> structs.ex:Failure.message
 structs.ex:Failure.raises -references[resolved]-> structs.ex:Failure
+structs.ex:Invalid.invalid -reads[resolved]-> structs.ex:Invalid.field
+structs.ex:Invalid.invalid -reads[resolved]-> structs.ex:Invalid.message
 structs.ex:Invalid.invalid -references[resolved]-> structs.ex:Invalid
+structs.ex:User.age -reads[resolved]-> structs.ex:User.age
+structs.ex:User.age -references[resolved]-> structs.ex:User
+structs.ex:User.both -reads[resolved]-> structs.ex:Mixed.name
+structs.ex:User.both -reads[resolved]-> structs.ex:User.name
+structs.ex:User.both -references[resolved]-> structs.ex:Mixed
+structs.ex:User.both -references[resolved]-> structs.ex:User
+structs.ex:User.conflicting -reads_candidate[heuristic of 3]-> structs.ex:Mixed.age
+structs.ex:User.conflicting -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.conflicting -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.conflicting -references[resolved]-> structs.ex:User
+structs.ex:User.first -reads[resolved]-> structs.ex:User.age
+structs.ex:User.first -references[resolved]-> structs.ex:Mixed
+structs.ex:User.first -references[resolved]-> structs.ex:User
+structs.ex:User.guarded -reads[resolved]-> structs.ex:User.age
+structs.ex:User.guarded -references[resolved]-> structs.ex:User
+structs.ex:User.nested -reads[resolved]-> structs.ex:User.name
+structs.ex:User.nested -references[resolved]-> structs.ex:User
+structs.ex:User.new -reads[resolved]-> structs.ex:User.name
 structs.ex:User.new -references[resolved]-> structs.ex:User
 structs.ex:User.older -reads[resolved]-> structs.ex:User.age
 structs.ex:User.older -references[resolved]-> structs.ex:User
+structs.ex:User.rebound -reads_candidate[heuristic of 3]-> structs.ex:Mixed.age
+structs.ex:User.rebound -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.rebound -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.rebound -references[resolved]-> structs.ex:Mixed
+structs.ex:User.rebound -references[resolved]-> structs.ex:User
+structs.ex:User.reversed -reads[resolved]-> structs.ex:User.age
+structs.ex:User.reversed -references[resolved]-> structs.ex:User
+structs.ex:User.second -reads[resolved]-> structs.ex:Mixed.age
+structs.ex:User.second -references[resolved]-> structs.ex:Mixed
+structs.ex:User.second -references[resolved]-> structs.ex:User
+structs.ex:User.shadowed -reads_candidate[heuristic of 3]-> structs.ex:Mixed.age
+structs.ex:User.shadowed -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.shadowed -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.shadowed -references[resolved]-> structs.ex:User
+structs.ex:User.unknown -reads_candidate[heuristic of 3]-> structs.ex:Mixed.age
+structs.ex:User.unknown -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.unknown -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.unknown -references[resolved]-> structs.ex:Mixed
+structs.ex:User.unrelated -reads_candidate[heuristic of 3]-> structs.ex:Mixed.age
+structs.ex:User.unrelated -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.unrelated -reads_candidate[heuristic of 3]-> structs.ex:User.age
+structs.ex:User.unrelated -references[resolved]-> structs.ex:Mixed
+structs.ex:User.update_first -reads[resolved]-> structs.ex:User.age
+structs.ex:User.update_first -references[resolved]-> structs.ex:Mixed
+structs.ex:User.update_first -references[resolved]-> structs.ex:User

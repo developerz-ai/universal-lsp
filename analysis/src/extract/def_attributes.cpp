@@ -4,9 +4,14 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "analysis/support/strings.hpp"
+#include "interner.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <map>
+#include <string>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -265,11 +270,17 @@ Range range_of(TSNode node, std::uint32_t skip, std::uint32_t keep, std::string_
     auto end_byte = ts_node_end_byte(node);
     if (keep != 0 && !source.empty()) {
         end_byte = std::min(end_byte, ts_node_start_byte(node) + skip + keep);
-        // A trimmed name is one token (a keyword key): recompute its end point
-        // from the source, never from the untrimmed node's end.
-        const auto line_start = source.rfind('\n', end_byte - 1);
-        end.column = static_cast<std::uint32_t>(
-            end_byte - (line_start == std::string_view::npos ? 0 : line_start + 1));
+        // Walk only the retained prefix, never the source before this node.
+        end = start;
+        for (const char byte :
+             source.substr(ts_node_start_byte(node), end_byte - ts_node_start_byte(node))) {
+            if (byte == '\n') {
+                ++end.row;
+                end.column = 0;
+            } else {
+                ++end.column;
+            }
+        }
     }
     return {.bytes = {ts_node_start_byte(node) + skip, end_byte},
             .start_line = start.row,
@@ -297,6 +308,176 @@ Range section_range(TSNode node) {
         range.end_col = point.column;
     }
     return range;
+}
+
+namespace {
+
+TSNode elixir_child(TSNode node, std::string_view type) {
+    if (!ts_node_is_null(node)) {
+        for (const TSNode child : parse::named_children(node)) {
+            if (is(child, type)) {
+                return child;
+            }
+        }
+    }
+    return {};
+}
+
+TSNode elixir_first(TSNode node) {
+    return ts_node_is_null(node) ? TSNode{} : ts_node_named_child(node, 0);
+}
+
+std::string_view elixir_operator(TSNode node, std::string_view source) {
+    return parse::node_text(ts_node_child_by_field_name(node, "operator", 8), source);
+}
+
+using ElixirParameters = StringMap<std::string_view>;
+
+ElixirParameters elixir_parameters(TSNode function, std::string_view source) {
+    ElixirParameters types;
+    auto head = elixir_first(elixir_child(function, "arguments"));
+    if (is(head, "binary_operator") && elixir_operator(head, source) == "when") {
+        head = ts_node_child_by_field_name(head, "left", 4);
+    }
+    const auto parameters = elixir_child(head, "arguments");
+    if (ts_node_is_null(parameters)) {
+        return types;
+    }
+    for (const TSNode parameter : parse::named_children(parameters)) {
+        if (!is(parameter, "binary_operator") || elixir_operator(parameter, source) != "=") {
+            continue;
+        }
+        auto value = ts_node_child_by_field_name(parameter, "left", 4);
+        auto name = ts_node_child_by_field_name(parameter, "right", 5);
+        if (is(value, "identifier")) {
+            std::swap(value, name);
+        }
+        if (!is(name, "identifier") || !is(value, "map")) {
+            continue;
+        }
+        const auto module = elixir_first(elixir_child(value, "struct"));
+        if (!is(module, "alias")) {
+            continue;
+        }
+        const auto [entry, added] = types.try_emplace(std::string(parse::node_text(name, source)),
+                                                      parse::node_text(module, source));
+        if (!added) {
+            entry->second = {}; // two patterns for one name are not one proof
+        }
+    }
+    if (types.empty()) {
+        return types;
+    }
+    // A second occurrence in the head can bind the same name without the
+    // struct proof. Do not let the recognized pattern hide that occurrence.
+    StringMap<std::uint32_t> occurrences;
+    std::vector<TSNode> head_nodes{parameters};
+    while (!head_nodes.empty()) {
+        const auto node = head_nodes.back();
+        head_nodes.pop_back();
+        if (is(node, "identifier")) {
+            ++occurrences[std::string(parse::node_text(node, source))];
+        }
+        for (const TSNode child : parse::named_children(node)) {
+            head_nodes.push_back(child);
+        }
+    }
+    for (auto& [name, type] : types) {
+        if (occurrences[name] != 1) {
+            type = {};
+        }
+    }
+    // One walk per function, not per field read. Reject binding patterns in
+    // the body, including case/with/for patterns and anonymous-function scopes.
+    std::vector<std::pair<TSNode, bool>> pending{{function, false}};
+    while (!pending.empty()) {
+        const auto [node, binding] = pending.back();
+        pending.pop_back();
+        if (ts_node_eq(node, head)) {
+            continue;
+        }
+        if (is(node, "anonymous_function")) {
+            return {}; // fn parameters can shadow names in their body
+        }
+        if (binding && is(node, "identifier")) {
+            if (const auto found = types.find(parse::node_text(node, source));
+                found != types.end()) {
+                found->second = {};
+            }
+        }
+        const bool binary = is(node, "binary_operator");
+        const auto op = binary ? elixir_operator(node, source) : std::string_view{};
+        const bool assigns = (binary && (op == "=" || op == "<-")) || is(node, "stab_clause");
+        const auto left = assigns ? ts_node_child_by_field_name(node, "left", 4) : TSNode{};
+        for (const TSNode child : parse::named_children(node)) {
+            pending.emplace_back(child,
+                                 binding || (!ts_node_is_null(left) && ts_node_eq(child, left)));
+        }
+    }
+    return types;
+}
+
+bool elixir_literal_owner(TSNode name, std::string_view receiver, std::string_view source) {
+    auto around = parse::parent_of(name);
+    if (is(around, "dot")) {
+        const auto left = ts_node_child_by_field_name(around, "left", 4);
+        return is(left, "alias") && parse::node_text(left, source) == receiver;
+    }
+    // Stop at the nearest map: an outer struct cannot type an inner map's key.
+    for (int depth = 0; depth < 5 && !ts_node_is_null(around); ++depth) {
+        if (is(around, "map")) {
+            const auto module = elixir_first(elixir_child(around, "struct"));
+            return is(module, "alias") && parse::node_text(module, source) == receiver;
+        }
+        around = parse::parent_of(around);
+    }
+    return false;
+}
+
+} // namespace
+
+void elixir_receiver_types(FileFacts& facts, std::span<const TSNode> defs,
+                           std::span<const TSNode> refs, std::string_view source,
+                           Interner& intern) {
+    if (facts.language != "elixir") {
+        return;
+    }
+    std::vector<std::uint32_t> functions(facts.defs.size(), kNone);
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        functions[d] = facts.defs.kind[d] == DefKind::function ? d
+                       : facts.defs.parent[d] == kNone         ? kNone
+                                                               : functions[facts.defs.parent[d]];
+    }
+    std::map<std::uint32_t, ElixirParameters> parameters;
+    for (std::size_t r = 0; r < refs.size(); ++r) {
+        if (facts.refs.context[r] != RefContext::read) {
+            continue;
+        }
+        facts.refs.receiver_type[r] = {};
+        facts.refs.receiver_via[r] = TypeVia::none;
+        // Interner may grow facts.strings, so retain no view of its bytes.
+        const std::string receiver(facts.str(facts.refs.receiver[r]));
+        std::string_view type;
+        if (receiver.empty()) {
+            continue;
+        }
+        if (elixir_literal_owner(refs[r], receiver, source)) {
+            type = receiver;
+        } else if (const auto enclosing = facts.refs.enclosing[r]; enclosing != kNone) {
+            const auto function = functions[enclosing];
+            if (function != kNone) {
+                const auto [entry, added] = parameters.try_emplace(function);
+                if (added) {
+                    entry->second = elixir_parameters(defs[function], source);
+                }
+                if (const auto found = entry->second.find(receiver); found != entry->second.end()) {
+                    type = found->second;
+                }
+            }
+        }
+        facts.refs.receiver_type[r] = type.empty() ? StrRef{} : intern(type);
+        facts.refs.receiver_via[r] = type.empty() ? TypeVia::none : TypeVia::type;
+    }
 }
 
 } // namespace ulsp::analysis::extract::detail

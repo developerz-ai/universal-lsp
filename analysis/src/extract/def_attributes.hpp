@@ -7,10 +7,17 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include <memory_resource>
+#include <span>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
+
+class Interner;
+
+/// Elixir field owners: literal modules or unmodified struct-pattern parameters.
+void elixir_receiver_types(FileFacts& facts, std::span<const TSNode> defs,
+                           std::span<const TSNode> refs, std::string_view source, Interner& intern);
 
 /// The head of a definition: from its start to its body (`body` field, or the
 /// body of its `value`) or to a comment between name and body, trailing

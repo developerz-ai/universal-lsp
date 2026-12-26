@@ -183,6 +183,17 @@
 ; @reference.read + @qualifier), and a struct literal or map update names
 ; fields of the struct's module. A keyword key uses @name.tail too.
 (dot left: (_) @qualifier right: (identifier) @name) @reference.read
+(map
+  (struct (alias) @qualifier)
+  (map_content (keywords (pair key: (keyword) @name @name.tail)))) @reference.read
+(map
+  (map_content
+    (binary_operator
+      left: (identifier) @qualifier
+      operator: "|"
+      right: (keywords (pair key: (keyword) @name @name.tail))))) @reference.read
+; Keep unknown map keys visible too, without inventing an owner. The owned
+; patterns above win when both capture the same key.
 ((keywords (pair key: (keyword) @name @name.tail))
  @reference.read
  (#has-ancestor? @name map))

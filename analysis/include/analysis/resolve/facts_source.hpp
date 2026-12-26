@@ -31,11 +31,15 @@ public:
 };
 
 /// Leaves of `facts` what a source that keeps them encoded has to give as its surface: no
-/// literals, code spans or doc comments, and of the references only the `inherit` ones, a class's
+/// code spans or doc comments, of the literals those that set where constants are autoloaded
+/// from, for every file (Autoload), and of the references only the `inherit` ones, a class's
 /// bases, which another file's member lookup walks, and the writes of members, which say that
 /// another file's `api` may hold something else. In order, every column, so a row of theirs is
 /// not the row it was. Parameters stay: another file's keyword label binds one.
 void reduce_to_surface(extract::FileFacts& facts);
+
+/// Whether a literal of `facts`, whole or a surface, says where constants are autoloaded from.
+bool sets_autoload(const extract::FileFacts& facts);
 
 /// Facts already in memory: surface and full are the facts themselves.
 std::shared_ptr<const FactsSource> in_memory(std::shared_ptr<const extract::FileFacts> facts);

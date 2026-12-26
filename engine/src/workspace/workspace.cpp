@@ -1,12 +1,11 @@
 #include "engine/workspace/workspace.hpp"
 
-#include "engine/core/beneath.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/one_line.hpp"
-#include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
+#include "workspace/stored_names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -56,18 +55,6 @@ std::string mebibytes(std::uint64_t bytes) {
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10) + " MiB";
 }
 
-/// What the path is now; nullopt when it is gone, also when a directory on the
-/// way became a link: an event can still name what was below it, and its layer of
-/// ignore rules is still there, but the path leads to somebody else's file.
-core::Result<std::optional<detail::PathInfo>> stat_beneath(const fs::path& root,
-                                                           const std::string& path) {
-    const fs::path relative = core::path_from_utf8(path);
-    if (!core::stays_beneath(root, relative)) {
-        return std::optional<detail::PathInfo>();
-    }
-    return detail::stat_path(root / relative);
-}
-
 /// Of directories with their trailing '/', those that are below no other; sorted.
 void keep_outermost(std::vector<std::string>& dirs) {
     std::ranges::sort(dirs);
@@ -105,6 +92,7 @@ struct Workspace::Scan {
     /// A file below one of these is a candidate, or gone. Sorted, none below another,
     /// once the walk begins.
     std::vector<std::string> subtrees;
+    detail::StoredNames names;
 };
 
 Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const core::Clock& clock,
@@ -118,10 +106,12 @@ Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const cor
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");
     }
+    follow_clock();
     commit(watch::Batch{{}, {}, {""}, 0});
 }
 
 void Workspace::pump(std::chrono::milliseconds max_wait) {
+    follow_clock();
     const auto now = clock_.now();
     if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
         look_at_unwatched();
@@ -145,6 +135,7 @@ void Workspace::pump(std::chrono::milliseconds max_wait) {
 SettleResult Workspace::settle(std::optional<Epoch> since) {
     const Epoch from = since.value_or(log_.current());
     static_cast<void>(log_.since(from)); // validates a client-supplied epoch first
+    follow_clock();
     watcher_->flush();
     events_.clear();
     watcher_->poll(std::chrono::milliseconds(0), events_);
@@ -218,6 +209,14 @@ void Workspace::commit(const watch::Batch& batch) {
             }
         }
     }
+    if (!full) {
+        for (const std::string& dir : batch.subtrees) {
+            static_cast<void>(scan.names.stat(root_, dir.substr(0, dir.size() - 1)));
+        }
+        const std::set<std::string>& elsewhere = scan.names.elsewhere();
+        scan.subtrees.insert(scan.subtrees.end(), elsewhere.begin(), elsewhere.end());
+        full = elsewhere.contains("");
+    }
     if (full) {
         rebuild_ignores();
         scan = Scan{};
@@ -229,7 +228,7 @@ void Workspace::commit(const watch::Batch& batch) {
         std::vector<WalkStart> starts;
         for (const std::string& dir : scan.subtrees) {
             const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
-            const auto info = stat_beneath(root_, dir.substr(0, dir.size() - 1));
+            const auto info = scan.names.stat(root_, dir.substr(0, dir.size() - 1));
             const bool present = parent != nullptr && info && info.value() &&
                                  info.value()->kind == detail::EntryKind::directory;
             const std::string path = dir.substr(0, dir.size() - 1);
@@ -263,7 +262,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (const auto& [path, stat] : scan.candidates) {
         scan.gone.erase(path);
         const auto id = table_.find(path);
-        if (depth_for_size(stat.size) == IndexDepth::skip) {
+        if (stat.size > max_index_bytes) {
             skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
             continue;
         }
@@ -271,11 +270,11 @@ void Workspace::commit(const watch::Batch& batch) {
         const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
                                   std::ranges::binary_search(batch.background, path);
         // The binary it was is not read again on every rescan — under git's
-        // racy-clean rule, as for an indexed file: a record made within the
-        // racy window of the mtime cannot tell a same-size rewrite apart.
+        // racy-clean rule, as for an indexed file: a record made within moments
+        // of the last write cannot tell a same-size rewrite apart.
         const auto skipped = skipped_.find(path);
         if (!watched_path && skipped != skipped_.end() && skipped->second.stat == stat &&
-            stat.mtime_ns + FileTable::racy_window_ns < skipped->second.verified_ns) {
+            proves(stat, skipped->second.verified_ns)) {
             continue;
         }
         if (watched_path || !id || !table_.unchanged(*id, stat) ||
@@ -291,7 +290,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
-            const auto info = stat_beneath(root_, path);
+            const auto info = scan.names.stat(root_, path);
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
@@ -309,7 +308,7 @@ void Workspace::commit(const watch::Batch& batch) {
             drop_skip(it);
         }
         std::uint8_t flags = 0;
-        if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->minified) {
+        if (reads[i].content->minified) {
             flags |= file_node_only;
         }
         observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});
@@ -341,7 +340,7 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
-    const auto info = stat_beneath(root_, path);
+    const auto info = scan.names.stat(root_, path);
     if (!info) {
         report({{path, info.error().problem()}});
         return;

@@ -40,6 +40,13 @@ public:
     }
 
     bool may_have(FileId file, std::string_view name) const override;
+
+    bool sets_autoload(FileId file) const override {
+        return record(file).extracted->summary().sets_autoload;
+    }
+
+    bool provides(FileId file) const override { return record(file).extracted->summary().provides; }
+
     void add_named(std::string_view name, std::vector<Def>& out) const override;
     void add_qualified(std::string_view name, std::vector<Def>& out) const override;
     void add_consulting(std::string_view name, std::vector<FileId>& out) const override;

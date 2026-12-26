@@ -136,15 +136,24 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                     }
                     const auto now =
                         until ? static_cast<std::uint64_t>(*until) : env.snap->status().epoch;
-                    if (const auto pending = env.snap->status().pending; !until && pending != 0) {
+                    const auto unknown = [&](std::uint64_t epoch) {
+                        return env.session != nullptr && !env.session->knows_epoch(env.root, epoch);
+                    };
+                    if (const bool from = unknown(since); from || (until && unknown(now))) {
+                        render::Frame f;
+                        f.status = "not_found";
+                        f.summary = "no change history for epoch " +
+                                    std::to_string(from ? since : now) +
+                                    ": it is of the daemon before this one";
+                        f.next.push_back({"settle", {{"timeout_ms", "8000"}}});
+                        return f;
+                    }
+                    if (!until && env.snap->status().pending != 0) {
                         // A partial snapshot is no endpoint: its edits land in the
                         // next complete epoch, and would read as "no change" now.
                         render::Frame f;
                         f.status = "partial";
-                        f.retry_after_s = 1;
-                        f.summary = "the index is integrating " + std::to_string(pending) +
-                                    " changed files; changes are answered between complete epochs";
-                        f.next.push_back({"settle", {{"timeout_ms", "8000"}}});
+                        f.summary = "changes are answered between complete epochs";
                         return f;
                     }
                     if (const auto reached = env.snap->status().epoch;

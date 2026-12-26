@@ -251,6 +251,63 @@ member_value(std::string_view text, std::span<const std::string> path, std::stri
         text.substr(it->value_begin, it->value_end - it->value_begin));
 }
 
+namespace {
+
+/// The comma between two members, or after the last: not one in a comment.
+std::optional<std::size_t> comma_in(std::string_view text, std::size_t from, std::size_t to) {
+    for (std::size_t at = from; at < to; ++at) {
+        if (text[at] == ',') {
+            return at;
+        }
+        if (text.substr(at, 2) == "//") {
+            at = std::min(text.find('\n', at), to);
+        } else if (text.substr(at, 2) == "/*") {
+            at = std::min(text.find("*/", at + 2), to) + 1;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `text` without `members[i]` and one comma: the comments on both sides are the user's.
+std::string without_member(std::string_view text, const Object& target, std::size_t i) {
+    const auto& members = target.members;
+    const Member& gone = members[i];
+    const std::size_t before = i > 0 ? members[i - 1].value_end : target.open + 1;
+    const std::size_t after = i + 1 < members.size() ? members[i + 1].key_begin : target.close;
+    const bool alone_before = blank(text.substr(before, gone.key_begin - before));
+    const bool alone_after = blank(text.substr(gone.value_end, after - gone.value_end));
+    const auto next_comma = comma_in(text, gone.value_end, after);
+    std::string out(text);
+    if (alone_before && (i > 0 || (members.size() == 1 && !alone_after && !next_comma))) {
+        return out.erase(before, gone.value_end - before); // what insert_value put there
+    }
+    if (alone_after && i + 1 < members.size()) {
+        return out.erase(gone.key_begin, after - gone.key_begin);
+    }
+    if (alone_before && alone_after) {
+        return out.erase(before, after - before);
+    }
+    if (next_comma) {
+        out.erase(*next_comma, 1);
+    }
+    std::size_t begin = gone.key_begin;
+    std::size_t end = std::min(out.find_first_not_of(" \t", gone.value_end), out.size());
+    const auto indent = line_indent(out, begin);
+    if (indent && (out.compare(end, 1, "\n") == 0 || out.compare(end, 2, "\r\n") == 0)) {
+        begin -= indent->size(); // its line goes with it
+        end = out.find('\n', end) + 1;
+    }
+    out.erase(begin, end - begin);
+    const auto last_comma =
+        next_comma ? std::nullopt : comma_in(text, before, gone.key_begin); // now a trailing one
+    if (last_comma) {
+        out.erase(*last_comma, 1);
+    }
+    return out;
+}
+
+} // namespace
+
 core::Result<std::string> remove_member(std::string_view text, std::span<const std::string> path,
                                         std::string_view name) {
     if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
@@ -269,25 +326,7 @@ core::Result<std::string> remove_member(std::string_view text, std::span<const s
     if (it == target.members.end()) {
         return std::string(text);
     }
-    const auto i = static_cast<std::size_t>(it - target.members.begin());
-    std::string out(text);
-    if (i > 0) {
-        const std::size_t from = target.members[i - 1].value_end;
-        out.erase(from, it->value_end - from);
-    } else if (target.members.size() > 1) {
-        out.erase(it->key_begin, target.members[1].key_begin - it->key_begin);
-    } else if (blank(text.substr(target.open + 1, it->key_begin - target.open - 1)) &&
-               blank(text.substr(it->value_end, target.close - it->value_end))) {
-        out.erase(target.open + 1, target.close - target.open - 1);
-    } else {
-        std::size_t end = it->value_end;
-        const std::size_t next = text.find_first_not_of(" \t\r\n", end);
-        if (next != std::string_view::npos && text[next] == ',') {
-            end = next + 1;
-        }
-        out.erase(it->key_begin, end - it->key_begin);
-    }
-    return out;
+    return without_member(text, target, static_cast<std::size_t>(it - target.members.begin()));
 }
 
 core::Result<bool> has_member(std::string_view text, std::span<const std::string> path,

@@ -72,7 +72,7 @@ TEST(Injections, ATemplateInASigilIsFound) {
                       std::string(facts.str(facts.refs.receiver[i])) + ") ";
         }
     }
-    EXPECT_EQ(called, "b() ") << "a `~s` is a string";
+    EXPECT_EQ(called, "sigil_H() b() sigil_s() ") << "what is in a `~s` is a string";
 }
 
 TEST(Injections, GuestDefinitionsCarryHostOffsets) {

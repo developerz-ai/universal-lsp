@@ -44,6 +44,9 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
     } else {
         extract();
     }
+    if (facts_) { // else the time was up
+        titles_ = analysis::extract::titled_tests(*facts_);
+    }
 }
 
 NameSyntax& FileNames::syntax() {
@@ -124,8 +127,8 @@ const FileNames::Spelled& FileNames::references(const std::string& name) {
     return it->second;
 }
 
-std::optional<std::uint32_t> FileNames::reference(const NameSubject& subject, std::uint32_t begin) {
-    const auto& at = references(subject.name).at;
+std::optional<std::uint32_t> FileNames::reference(const std::string& name, std::uint32_t begin) {
+    const auto& at = references(name).at;
     const auto it = at.find(begin);
     return it == at.end() ? std::nullopt : std::optional(it->second);
 }
@@ -166,36 +169,45 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
     }
     out.others = others.size();
     out.proven = out.others + (mine ? 1 : 0);
-    std::set<WrittenWay> ways;
-    const auto& refs = facts_->refs;
-    const auto& in = references(subject.name).in;
-    const auto here = in.find(scope);
-    for (const auto i : here == in.end() ? std::vector<std::uint32_t>{} : here->second) {
-        if (refs.keyword_owner(i) == nullptr && refs.context[i] != RefContext::import) {
-            ways.insert(written_way(*facts_, i, out.guessed || subject.crowded));
-        }
-    }
-    out.ways = ways.size();
+    out.ways = ways(subject.name, scope, out.guessed || subject.crowded);
     return out;
 }
 
-/// `export const { run } = till;` defines `run` and reads the member: only the syntax tells
-/// it from `run` after a comma of another kind.
-bool FileNames::may_take_a_member(const NameSubject& subject, std::uint32_t begin) const {
-    if (!subject.member || speech(language_->id()) != speech("javascript")) {
+/// `export const { run } = till;` defines `run` and reads the member, or what a module that is
+/// loaded there exports: only the syntax tells it from `run` after a comma of another kind.
+bool FileNames::may_take_a_member(std::uint32_t begin) const {
+    if (speech(language_->id()) != speech("javascript")) {
         return false;
     }
     const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
     return before != std::string_view::npos && (text_[before] == '{' || text_[before] == ',');
 }
 
+/// `{ tick() {} }`, `new Source() { void tick() {} }`: a method of an object no type names,
+/// which may be given as the type that declares the other of the two. Two of them are neither's.
+bool FileNames::of_unnamed_object(const NameSubject& subject, std::uint32_t def) {
+    if (!subject.member || rows_[def] == kNoIndex) {
+        return false;
+    }
+    if (!subject.confined.empty() && enforces_private(language_->id())) {
+        return false; // no object written out has the type of a class with a private member
+    }
+    const bool ours = std::ranges::any_of(
+        subject.nodes, [&](std::uint32_t node) { return of_any_type(snap_, node); });
+    if (of_any_type(snap_, node_of(def))) {
+        if (ours) {
+            return false;
+        }
+        const auto as = analysis::extract::untagged(facts_->receiver_of(def));
+        return as.find_first_of(" (") != std::string_view::npos || !excludes(as, subject);
+    }
+    const auto kind = snap_.symbols().kind[rows_[def]];
+    return ours && (kind == NodeKind::method || kind == NodeKind::field);
+}
+
 std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
                                                     std::uint32_t begin) {
-    if (!names_) {
-        const auto& defs = facts_->defs;
-        names_.emplace(defs.size(), [&](std::uint32_t d) { return defs.name_range[d].bytes; });
-    }
-    if (const auto named = names_->at(begin); !named.empty()) {
+    if (const auto named = named_at(begin); !named.empty()) {
         const auto d = named.front();
         const auto node = node_of(d);
         if (node == kNoIndex) {
@@ -218,35 +230,37 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
             facts_->str(facts_->defs.name[d]) == subject.name + "=") {
             return NameVerdict::open;
         }
-        // An override answers for the method it overrides, and the other way round; not
-        // every language's are edges.
+        // An override answers for the method it overrides, and the other way round, and every
+        // answer tells of a proven one by its edge. Not every language's are edges.
+        bool guessed = false;
         const auto overrides = [&](std::uint32_t from, auto&& to) {
             return std::ranges::any_of(snap_.graph().out(from), [&](const QueryEdge& e) {
-                return e.kind == EdgeKind::overrides && to(e.node);
+                const bool one = e.kind == EdgeKind::overrides && to(e.node);
+                guessed = guessed || (one && !certain(e));
+                return one && certain(e);
             });
         };
-        auto others = subject.namesakes();
-        const auto owner = std::ranges::find(others, rows_[d], &Namesake::first);
-        const bool inherits = subject.member && owner != others.end() && !owner->second.empty() &&
-                              owner->second != subject.owner && related(owner->second, subject);
-        const bool linked =
-            inherits || overrides(node, [&](std::uint32_t to) { return subject.has_node(to); }) ||
+        const bool proven =
+            overrides(node, [&](std::uint32_t to) { return subject.has_node(to); }) ||
             std::ranges::any_of(subject.nodes, [&](std::uint32_t from) {
                 return overrides(from, [&](std::uint32_t to) { return to == node; });
             });
+        if (proven) {
+            return NameVerdict::explained;
+        }
+        const auto* other = subject.namesake(rows_[d]);
+        const bool inherits = subject.member && other != nullptr && !other->second.empty() &&
+                              other->second != subject.owner && related(other->second, subject);
+        const bool linked = inherits || guessed;
         // The method in `class Till { shut() {} }` stands behind a `{` too.
         const auto kind = facts_->defs.kind[d];
         if (!linked && (kind == DefKind::constant || kind == DefKind::variable) &&
-            may_take_a_member(subject, begin)) {
+            may_take_a_member(begin)) {
             return std::nullopt;
         }
-        return linked ? NameVerdict::open : NameVerdict::explained;
+        return linked || of_unnamed_object(subject, d) ? NameVerdict::open : NameVerdict::explained;
     }
-    if (!parameters_) {
-        parameters_.emplace(facts_->params.size(),
-                            [&](std::uint32_t p) { return facts_->params.span[p]; });
-    }
-    return parameters_->at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
+    return parameters_at(begin).empty() ? std::nullopt : std::optional(NameVerdict::explained);
 }
 
 std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, std::uint32_t ref) {
@@ -294,6 +308,9 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     if (scope.subject) {
         return NameVerdict::known;
     }
+    if (const auto told = elixir_meaning(subject, ref)) {
+        return *told == SiteMeaning::other ? NameVerdict::explained : NameVerdict::open;
+    }
     if ((scope.along || scope.again) && scope.others == 0 &&
         (refs.receiver[ref].length == 0 || scope.ways <= 1)) {
         return scope.again ? NameVerdict::again : NameVerdict::along;
@@ -309,16 +326,41 @@ std::optional<NameVerdict> FileNames::by_reference(const NameSubject& subject, s
     return std::nullopt;
 }
 
-bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) const {
-    if (subject.enclosing == analysis::index::SymbolTable::kNoRow) {
+bool FileNames::out_of_group(const NameSubject& subject, std::uint32_t begin) {
+    if (!blocks_) {
+        blocks_.emplace(*facts_);
+    }
+    const auto here = blocks_->at(begin);
+    if (blocks_->shared(here)) {
+        return false; // a shared example runs with the methods of who includes it
+    }
+    const auto def = std::ranges::find(rows_, subject.grouped) - rows_.begin();
+    if (static_cast<std::size_t>(def) == rows_.size()) {
+        return !subject.in_file(file_); // else renamed since it was indexed
+    }
+    const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+    return !blocks_->within(here, blocks_->at(name.begin));
+}
+
+bool FileNames::out_of_scope(const NameSubject& subject, std::uint32_t begin) {
+    if (subject.grouped != analysis::index::SymbolTable::kNoRow) {
+        return out_of_group(subject, begin);
+    }
+    const bool quoted = subject.quoted != analysis::index::SymbolTable::kNoRow;
+    if (!quoted && subject.enclosing == analysis::index::SymbolTable::kNoRow) {
         return false;
     }
     if (!subject.in_file(file_)) {
         return true;
     }
-    const auto def = std::ranges::find(rows_, subject.enclosing) - rows_.begin();
+    const auto def =
+        std::ranges::find(rows_, quoted ? subject.quoted : subject.enclosing) - rows_.begin();
     if (static_cast<std::size_t>(def) == rows_.size()) {
         return false; // renamed since it was indexed
+    }
+    if (quoted) {
+        const auto name = facts_->defs.name_range[static_cast<std::size_t>(def)].bytes;
+        return facts_->quoted_at(begin) != facts_->quoted_at(name.begin);
     }
     const auto span = facts_->defs.range[static_cast<std::size_t>(def)].bytes;
     return begin < span.begin || begin >= span.end;
@@ -354,22 +396,31 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return NameVerdict::explained;
     }
     if (apart(subject)) {
-        return std::nullopt;
+        return abroad(subject) ? abroad_by_facts(subject, begin) : std::nullopt;
+    }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_facts(subject, begin);
     }
     if (const auto verdict = by_head(subject, begin)) {
+        return verdict;
+    }
+    if (const auto verdict = by_provided(subject, begin)) {
         return verdict;
     }
     if (const auto verdict = by_definition(subject, begin)) {
         return verdict;
     }
-    const auto ref = reference(subject, begin);
+    const auto ref = reference(subject.name, begin);
     return ref ? by_reference(subject, *ref) : std::nullopt;
 }
 
 NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin,
                                  std::uint32_t end) {
     if (apart(subject)) {
-        return by_page(subject, begin, end);
+        return abroad(subject) ? abroad_by_syntax(begin, end) : by_page(subject, begin, end);
+    }
+    if (is_attribute(subject, begin)) {
+        return attribute_by_syntax(begin, end);
     }
     const auto place = syntax().at(begin, end);
     if (const auto verdict = in_markup(subject, place, begin, end)) {
@@ -378,7 +429,16 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
     if (out_of_reach(subject, place, begin)) {
         return NameVerdict::explained;
     }
+    // `const { run } = m` of `import * as m from './run'` reads `m.run`, and no edge says so.
+    const bool pattern = place.kind == Place::Kind::key || place.shorthand;
+    if (!subject.member && !subject.nested && pattern && !place.receiver.empty() &&
+        proves(subject, {.kind = Place::Kind::member, .receiver = place.receiver}, begin)) {
+        return NameVerdict::taken;
+    }
     const auto verdict = by_place(subject, place, begin, end);
+    if (verdict == NameVerdict::open && takes(subject, place, begin, end)) {
+        return NameVerdict::taken;
+    }
     return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
                    in_own_body(subject, begin)
                ? NameVerdict::along
@@ -401,53 +461,6 @@ std::string FileNames::renamed(const NameSubject& subject, std::uint32_t begin,
     });
     // An import's binding is renamed wherever it is used; any other variable keeps its name.
     return !subject.member && import ? new_name : new_name + ": " + subject.name;
-}
-
-std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
-    const auto rows = binding(subject.name, begin);
-    if (rows.empty()) {
-        return std::nullopt;
-    }
-    // `try: from other import run`, `except ImportError: def run()`: it is either.
-    const bool defined = !subject.member && !subject.nested && subject.in_file(file_);
-    return std::ranges::any_of(rows, [&](std::uint32_t row) {
-        return brings(subject, row) ||
-               (defined && enclosing(facts_->imports.range[row].bytes.begin) == kNone);
-    });
-}
-
-std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
-                                              bool certain, ParseBudget& budget) {
-    const auto& refs = facts_->refs;
-    const auto ref = reference(subject, begin);
-    if (ref) {
-        const bool import = refs.context[*ref] == RefContext::import;
-        // `from os import run` in this function: the name is not ours here, whatever
-        // the edge says.
-        if (import || refs.receiver[*ref].length == 0) {
-            if (!imported(subject, begin).value_or(true)) {
-                return SiteMeaning::other;
-            }
-        }
-        if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
-            return SiteMeaning::listed;
-        }
-        if (const auto type = proven_type(subject, *ref); !type.empty() && subject.member) {
-            return last_part(type) == subject.owner ? SiteMeaning::subject
-                   : excludes(type, subject)        ? SiteMeaning::other
-                                                    : SiteMeaning::open;
-        }
-    }
-    if (!may_ask(begin, budget)) {
-        return std::nullopt;
-    }
-    const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
-    const auto place = syntax().at(begin, end);
-    const auto verdict = by_place(subject, place, begin, end);
-    if (verdict == NameVerdict::explained || verdict == NameVerdict::quoted) {
-        return SiteMeaning::other;
-    }
-    return proves(subject, place, begin) ? SiteMeaning::subject : SiteMeaning::open;
 }
 
 } // namespace ulsp::indexer

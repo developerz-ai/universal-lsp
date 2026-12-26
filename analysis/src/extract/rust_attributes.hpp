@@ -14,11 +14,18 @@
 
 namespace ulsp::analysis::extract::detail {
 
-/// `item` may be left out of the build: an attribute written before it, or an inner
-/// one at the head of its body, is `#[cfg(..)]`, a `#[cfg_attr(..)]` that can apply
-/// one (anywhere in its list, nested ones too), or a `#[test]`/`#[bench]` that only
-/// `cfg(test)` builds. An attribute macro is taken to keep its item.
+/// `item` may be left out of the build: an attribute written before it or before the `extern`
+/// block it is in, or an inner one at the head of its body or of that block's, is `#[cfg(..)]`, a
+/// `#[cfg_attr(..)]` that can apply one (anywhere in its list, nested ones too), or a
+/// `#[test]`/`#[bench]` that only `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
+
+/// `attribute_item` is one of those.
+bool rust_removes(TSNode attribute_item, std::string_view source);
+
+/// The same of an attribute a macro writes, its brackets and what is in them as tokens. One
+/// that is not told, `#[$meta]`, may be.
+bool rust_token_removes(TSNode brackets, std::string_view source);
 
 /// `#[macro_export]` or `#[macro_use]` is on `item`, a macro or a module: its macros are
 /// shown outside of it.

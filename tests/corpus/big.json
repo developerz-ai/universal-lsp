@@ -1,0 +1,203 @@
+{
+  "comment": "The large public projects of `bin/qa big` (docs/engine/real-projects.md): one commit each, two symbols, a file and a question that somebody who works on it would ask. A symbol is named as its language does.",
+  "projects": [
+    {
+      "name": "rails",
+      "language": "Ruby",
+      "url": "https://github.com/rails/rails",
+      "commit": "24b33779f469e9271d594c8460f24876a6f910c1",
+      "symbols": ["ActiveRecord::Persistence#save", "ActiveSupport::Notifications.instrument"],
+      "file": "activerecord/lib/active_record/persistence.rb",
+      "question": "how does has_many build its association methods"
+    },
+    {
+      "name": "django",
+      "language": "Python",
+      "url": "https://github.com/django/django",
+      "commit": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "symbols": ["QuerySet.filter", "Model.save"],
+      "file": "django/db/models/query.py",
+      "question": "how does QuerySet.filter build the SQL WHERE clause"
+    },
+    {
+      "name": "laravel",
+      "language": "PHP",
+      "url": "https://github.com/laravel/framework",
+      "commit": "140cabc12ca4dacf61c87e63390694dafa89ff8f",
+      "symbols": ["Illuminate\\Container\\Container", "Illuminate\\Database\\Eloquent\\Builder"],
+      "file": "src/Illuminate/Container/Container.php",
+      "question": "how does the container resolve a dependency"
+    },
+    {
+      "name": "elixir",
+      "language": "Elixir",
+      "url": "https://github.com/elixir-lang/elixir",
+      "commit": "3e5c396f9fba18a9d7fc9d1871951a2fe1062c8d",
+      "symbols": ["GenServer.call", "Enum.reduce"],
+      "file": "lib/elixir/lib/gen_server.ex",
+      "question": "how does GenServer.call wait for a reply"
+    },
+    {
+      "name": "ktor",
+      "language": "Kotlin",
+      "url": "https://github.com/ktorio/ktor",
+      "commit": "9e23fdd59899757c87b2c282f31adc4b849e7512",
+      "symbols": ["HttpClientConfig", "ApplicationCall"],
+      "file": "ktor-client/ktor-client-core/common/src/io/ktor/client/HttpClient.kt",
+      "question": "how does the client pipeline send a request"
+    },
+    {
+      "name": "spring-boot",
+      "language": "Java",
+      "url": "https://github.com/spring-projects/spring-boot",
+      "commit": "f92bec5ab820fa1a8792bcae369f93748d67206e",
+      "symbols": ["SpringApplication.run", "AutoConfigurationImportSelector"],
+      "file": "core/spring-boot/src/main/java/org/springframework/boot/SpringApplication.java",
+      "question": "how does auto configuration decide which beans to create"
+    },
+    {
+      "name": "aspnetcore",
+      "language": "C#",
+      "url": "https://github.com/dotnet/aspnetcore",
+      "commit": "62f6ef6d113884f6d3362c15f1270e97d99f4667",
+      "symbols": ["WebApplication", "Microsoft.AspNetCore.Http.HttpContext"],
+      "file": "src/DefaultBuilder/src/WebApplication.cs",
+      "question": "how does routing match an endpoint"
+    },
+    {
+      "name": "kubernetes",
+      "language": "Go",
+      "url": "https://github.com/kubernetes/kubernetes",
+      "commit": "f8fc52c04da30d6a4862554adf53178bdba72402",
+      "symbols": ["Scheduler.ScheduleOne", "Kubelet.SyncPod"],
+      "file": "pkg/scheduler/schedule_one.go",
+      "question": "how does the scheduler pick a node for a pod"
+    },
+    {
+      "name": "rust-analyzer",
+      "language": "Rust",
+      "url": "https://github.com/rust-lang/rust-analyzer",
+      "commit": "7a25ec2e3a7927483fe7a61937c6dbc4c47ed87c",
+      "symbols": ["AnalysisHost", "InferenceContext"],
+      "file": "crates/ide/src/lib.rs",
+      "question": "how does goto definition resolve a name"
+    },
+    {
+      "name": "godot",
+      "language": "C++",
+      "url": "https://github.com/godotengine/godot",
+      "commit": "1d0a6fe97e8e19781f4915dafa6f745f795ce73e",
+      "symbols": ["Node::add_child", "SceneTree"],
+      "file": "scene/main/node.cpp",
+      "question": "how does add_child notify the tree"
+    },
+    {
+      "name": "vscode",
+      "language": "TypeScript",
+      "url": "https://github.com/microsoft/vscode",
+      "commit": "bec937b615796a34883bad40427d3127aabb484d",
+      "symbols": ["TextModel.getValueInRange", "TextModel.getLineContent"],
+      "file": "src/vs/platform/instantiation/common/instantiationService.ts",
+      "question": "how does the extension host activate an extension"
+    },
+    {
+      "name": "bun",
+      "language": "Rust, C++, TypeScript",
+      "url": "https://github.com/oven-sh/bun",
+      "commit": "f4d77acea0cafb126149762d7b155707ac7d99ec",
+      "symbols": ["enqueue_dependency_with_main", "createInternalModuleRegistry"],
+      "file": "src/js/node/fs.ts",
+      "question": "how does Bun.serve handle a request"
+    },
+    {
+      "name": "redis",
+      "language": "C",
+      "url": "https://github.com/redis/redis",
+      "commit": "a69622cf98a9dc4a18629b7603360e4e1cab0ed8",
+      "symbols": ["lookupKeyReadWithFlags", "processCommand"],
+      "file": "src/dict.c",
+      "question": "how are expired keys removed from the database"
+    },
+    {
+      "name": "neovim",
+      "language": "C, Lua",
+      "url": "https://github.com/neovim/neovim",
+      "commit": "fcdf812a063b5e0a827587a0ef82ad69da2164c5",
+      "symbols": ["nvim_buf_set_lines", "lsp.start"],
+      "file": "src/nvim/buffer.c",
+      "question": "how does the LSP client attach to a buffer"
+    },
+    {
+      "name": "swift-nio",
+      "language": "Swift",
+      "url": "https://github.com/apple/swift-nio",
+      "commit": "f033a1d0689152221d207c59d6be15ba88f18d9d",
+      "symbols": ["ByteBuffer.writeInteger", "EventLoopFuture.whenComplete"],
+      "file": "Sources/NIOCore/ByteBuffer-int.swift",
+      "question": "how does the event loop run a scheduled task"
+    },
+    {
+      "name": "flutter",
+      "language": "Dart",
+      "url": "https://github.com/flutter/flutter",
+      "commit": "df2f99c347cf048153998a8066f9884c18d8ab36",
+      "symbols": ["RenderObject.markNeedsLayout", "Navigator.pushNamed"],
+      "file": "packages/flutter/lib/src/rendering/object.dart",
+      "question": "how does setState schedule a rebuild"
+    },
+    {
+      "name": "symfony",
+      "language": "PHP",
+      "url": "https://github.com/symfony/symfony",
+      "commit": "8acd3be956c0a662446e0813f3f7080db20b173e",
+      "symbols": ["HttpKernel.handle", "ContainerBuilder.compile"],
+      "file": "src/Symfony/Component/HttpKernel/HttpKernel.php",
+      "question": "how does the router match a request to a controller"
+    },
+    {
+      "name": "react",
+      "language": "JavaScript with Flow",
+      "url": "https://github.com/facebook/react",
+      "commit": "599f5cd016e136d27f191af4312be13d20284397",
+      "symbols": ["flushSyncWorkOnAllRoots", "commitRoot"],
+      "file": "packages/react-reconciler/src/ReactFiberWorkLoop.js",
+      "question": "how do effects run after a commit"
+    },
+    {
+      "name": "tokio",
+      "language": "Rust",
+      "url": "https://github.com/tokio-rs/tokio",
+      "commit": "5b726c6fd0b058af3664fbbfd5fa20a75ebb73be",
+      "symbols": ["Runtime::block_on", "JoinHandle::abort"],
+      "file": "tokio/src/runtime/runtime.rs",
+      "question": "how is a task woken when its timer fires"
+    },
+    {
+      "name": "spark",
+      "language": "Scala",
+      "url": "https://github.com/apache/spark",
+      "commit": "e946d51d6f205ee3a0bb21790752955ee93eecd9",
+      "symbols": ["DAGScheduler.submitJob", "TaskSchedulerImpl.resourceOffers"],
+      "file": "core/src/main/scala/org/apache/spark/rdd/RDD.scala",
+      "question": "how does the scheduler retry a failed task"
+    },
+    {
+      "name": "home-assistant",
+      "language": "Python",
+      "url": "https://github.com/home-assistant/core",
+      "commit": "7181639c4a69a7b44ee4665ba05ee55777b72b87",
+      "symbols": ["HomeAssistant.async_create_task", "Entity.async_write_ha_state"],
+      "file": "homeassistant/helpers/entity.py",
+      "question": "how does a state change trigger an automation"
+    },
+    {
+      "name": "typescript",
+      "language": "Go, TypeScript",
+      "url": "https://github.com/microsoft/TypeScript",
+      "commit": "89f33179f4362995cc4a9d523e49493f52127b31",
+      "symbols": ["Checker.checkSourceFile", "Checker.getTypeOfExpression"],
+      "file": "tsc/internal/compiler/program.go",
+      "question": "how does the checker infer the type arguments of a call"
+    }
+  ]
+}

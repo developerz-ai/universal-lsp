@@ -76,10 +76,10 @@ Attribute standalone(TSNode attribute_item, Text source) {
 }
 
 /// The attributes `cfg_attr(pred, a, b::c(..), ..)` applies, read from its token
-/// list: each path as the tokens spell it (`a`, `::` and on), then its list.
-std::vector<Attribute> applied(TSNode list, Text source) {
+/// list: each path as the tokens spell it (`a`, `::` and on), then its list. `segment`: 1
+/// for the brackets of `#[a(..)]`, which have no predicate.
+std::vector<Attribute> applied(TSNode list, Text source, int segment = 0) {
     std::vector<Attribute> out;
-    int segment = 0;
     bool path_ends = false; // past the path of this segment's attribute
     const auto count = ts_node_child_count(list);
     std::uint32_t i = 0;
@@ -150,12 +150,19 @@ bool any_attribute(TSNode item, Fn&& fn) {
 }
 
 /// `#[cfg]`, or a `#[test]`/`#[bench]` only `cfg(test)` builds.
-bool removes(TSNode attribute_item, Text source) {
-    static constexpr std::array names{Text{"cfg"}, Text{"test"}, Text{"bench"}};
-    return applies(standalone(attribute_item, source), source, names, 0);
-}
+constexpr std::array kRemoving{Text{"cfg"}, Text{"test"}, Text{"bench"}};
 
 } // namespace
+
+bool rust_removes(TSNode attribute_item, std::string_view source) {
+    return applies(standalone(attribute_item, source), source, kRemoving, 0);
+}
+
+bool rust_token_removes(TSNode brackets, std::string_view source) {
+    return std::ranges::any_of(applied(brackets, source, 1), [&](const Attribute& attribute) {
+        return attribute.path.empty() || applies(attribute, source, kRemoving, 0);
+    });
+}
 
 bool rust_exported(TSNode item, std::string_view source) {
     static constexpr std::array names{Text{"macro_export"}, Text{"macro_use"}};
@@ -191,16 +198,17 @@ std::string_view rust_aliased(TSNode item, std::string_view source) {
     return path.find_first_of("<> \t\r\n/") == std::string_view::npos ? path : std::string_view{};
 }
 
-bool rust_conditional(TSNode item, std::string_view source) {
-    if (any_attribute(item,
-                      [&](TSNode attribute_item) { return removes(attribute_item, source); })) {
+/// `item` may be left out by what is written before it or at the head of its body.
+static bool may_be_left_out(TSNode item, std::string_view source) {
+    if (any_attribute(
+            item, [&](TSNode attribute_item) { return rust_removes(attribute_item, source); })) {
         return true;
     }
     // `mod a { #![cfg(windows)] ... }`: an inner attribute at the head of its body.
     const auto body = ts_node_child_by_field_name(item, "body", 4);
     for (const TSNode child : parse::named_children(body)) {
         if (type_of(child) == "inner_attribute_item") {
-            if (removes(child, source)) {
+            if (rust_removes(child, source)) {
                 return true;
             }
         } else if (!comment(type_of(child))) {
@@ -208,6 +216,12 @@ bool rust_conditional(TSNode item, std::string_view source) {
         }
     }
     return false;
+}
+
+bool rust_conditional(TSNode item, std::string_view source) {
+    const auto block = parse::parent_of(parse::parent_of(item)); // past the list of its items
+    return may_be_left_out(item, source) ||
+           (type_of(block) == "foreign_mod_item" && may_be_left_out(block, source));
 }
 
 std::optional<std::string> rust_relocated(TSNode item, std::string_view source) {

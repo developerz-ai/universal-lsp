@@ -79,6 +79,13 @@ describe('the flags of a linted file the tree does not build', () => {
       ['graph-lite/tests/standalone_smoke_test.cpp', 'graph-lite/src/store.cpp'],
     ] as const)
       expect({ file, from: standIn(file, sources) }).toEqual({ file, from });
+    // Of two targets in one directory, the one whose sources begin as it does.
+    expect(
+      standIn('engine/src/cli/doctor_rows.hpp', [
+        'engine/src/cli/answer.cpp',
+        'engine/src/cli/doctor_entries.cpp',
+      ]),
+    ).toBe('engine/src/cli/doctor_entries.cpp');
     // Of no subsystem that is built: a scratch file somebody left. It is linted by some flags,
     // where it stopped the lint of every other file.
     expect(standIn('notes/scratch.cpp', sources)).toBe('engine/src/version.cpp');

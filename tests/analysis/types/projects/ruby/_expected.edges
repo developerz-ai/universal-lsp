@@ -115,6 +115,7 @@ lib/shop/base.rb:Shop::Base::audit -instantiates[resolved]-> lib/shop/cache.rb:S
 lib/shop/base.rb:Shop::Base::call -calls[resolved]-> lib/shop/base.rb:Shop::Base::call
 lib/shop/cache.rb:Shop::Cache::spill -calls[resolved]-> lib/store.rb:Store::put
 lib/shop/cache.rb:Shop::Cache::spill -calls_candidate[heuristic of 1]-> lib/shop/pool.rb:Shop::Pool::new
+lib/shop/cache.rb:Shop::Cache::spill -instantiates[resolved]-> lib/store.rb:Store
 lib/shop/pool.rb:Shop::Pool::new -instantiates[resolved]-> lib/shop/cache.rb:Shop::Cache
 lib/shop/repo.rb:Shop::Repo::cache -instantiates[resolved]-> lib/shop/cache.rb:Shop::Cache
 lib/shop/repo.rb:Shop::Repo::clock -reads[resolved]-> lib/shop/repo.rb:Shop::Repo::@clock

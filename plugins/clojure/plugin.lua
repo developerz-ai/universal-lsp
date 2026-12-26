@@ -45,4 +45,6 @@ return {
       },
     },
   },
+
+  tests = { files = { "*_test.clj", "*_test.cljs", "*_test.cljc" } },
 }

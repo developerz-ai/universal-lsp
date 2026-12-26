@@ -10,7 +10,7 @@ public class App {
     // A static factory from another file, then a member of what it returns.
     var made = Repo.create();
     made.cached().put("k");
-    // Unknown stays unknown: candidates only.
+    // What a map holds.
     var entry = byName.get("a");
     entry.put("k");
   }

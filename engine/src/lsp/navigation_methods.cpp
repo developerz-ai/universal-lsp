@@ -150,10 +150,6 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             }
         } else {
             for_same_name_rows(*ctx.snap, type, facts.language, keep);
-            if (symbols.size() < kMaxGuesses && jvm(facts.language)) {
-                for_same_name_rows(*ctx.snap, type, facts.language == "java" ? "kotlin" : "java",
-                                   keep);
-            }
         }
     }
     return locations(context.out(), places, symbols, service.encoding(), context.stop());

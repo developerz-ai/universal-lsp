@@ -39,4 +39,6 @@ return {
       { kind = "rooted", roots = { "", "node_modules/" }, suffixes = { ".sol" } },
     },
   },
+
+  tests = { files = { "*.t.sol" } },
 }

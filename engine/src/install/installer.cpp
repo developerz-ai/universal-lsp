@@ -1,6 +1,7 @@
 #include "engine/install/installer.hpp"
 
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/update/verify.hpp"
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <optional>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::install {
 namespace fs = std::filesystem;
@@ -61,29 +63,31 @@ core::Result<ClientPlan> as_recorded(const ClientPlan& plan, const fs::path& dir
     return out;
 }
 
-} // namespace
-
-core::Result<std::string> install_client(const ClientPlan& requested, const fs::path& records,
-                                         bool dry_run, const InstallObserver& at) try {
-    const ClientInstallLock lease(records.parent_path() / (records.filename().string() + "-locks") /
-                                      requested.client,
-                                  dry_run);
-    const fs::path dir = records / requested.client;
-    core::Result<ClientPlan> resolved = as_recorded(requested, dir);
-    if (!resolved) {
-        return core::fail(resolved.error());
-    }
-    const ClientPlan& plan = resolved.value();
-    std::error_code error;
-    if (fs::exists(dir / "record.json", error)) {
-        return update_entries(plan, dir, records.parent_path() / "recoveries", dry_run, at);
-    }
-    const auto operation = config_operation_id();
+/// Edits planned for the first time, side by side: what the record says of each, the file as
+/// it is and as it will be.
+struct Additions {
     std::vector<RecordEntry> entries;
     std::vector<std::optional<ConfigFile>> originals;
     std::vector<std::string> results;
-    std::string report;
-    for (const FileEdit& edit : plan.edits) {
+    std::string diffs;
+    /// What was put back of an edit that was killed, a line each.
+    std::string recovered;
+};
+
+/// `retention`: where what a killed edit took goes; nullptr for a dry run, which moves nothing.
+core::Result<Additions> plan_additions(const std::vector<FileEdit>& edits,
+                                       const fs::path* retention, const InstallObserver& at) {
+    const auto operation = config_operation_id();
+    Additions out;
+    for (const FileEdit& edit : edits) {
+        if (retention != nullptr) {
+            // An install whose record is gone may have been killed with the config taken.
+            auto put_back = recover_leftovers(edit.file, *retention);
+            if (!put_back) {
+                return core::fail(put_back.error());
+            }
+            out.recovered += put_back.value();
+        }
         core::Result<std::optional<ConfigFile>> read = open_config(edit.file, at);
         if (!read) {
             return core::fail(read.error());
@@ -100,7 +104,7 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         if (!had_container) {
             return core::fail(had_container.error());
         }
-        report += unified_diff(edit.file.string(), before, after.value());
+        out.diffs += unified_diff(edit.file.string(), before, after.value());
         const auto found = entry_text(edit, after.value());
         if (!found) {
             return core::fail(io_error(edit.file, found.error().problem()));
@@ -116,13 +120,19 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         entry.created_container = !had_container.value();
         entry.entry_sha256 = entry_digest(edit, *written);
         entry.operation = operation;
-        entries.push_back(std::move(entry));
-        originals.push_back(std::move(config));
-        results.push_back(std::move(after).value());
+        out.entries.push_back(std::move(entry));
+        out.originals.push_back(std::move(config));
+        out.results.push_back(std::move(after).value());
     }
-    if (dry_run) {
-        return report + "dry run: nothing written\n";
-    }
+    return out;
+}
+
+/// Writes `added` after `entries`, what the record in `dir` holds already. Returns the report.
+core::Result<std::string> write_additions(std::string_view client, Additions added,
+                                          std::vector<RecordEntry> entries, const fs::path& dir,
+                                          const fs::path& recoveries, const InstallObserver& at) {
+    const std::size_t first = entries.size();
+    entries.insert(entries.end(), added.entries.begin(), added.entries.end());
     if (const auto failed = core::create_private_directories(dir)) {
         return core::fail(
             io_error(dir, "cannot create the install record directory (" + failed.message() + ")"));
@@ -132,9 +142,9 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         return core::fail(ok.error());
     }
     notify(at, InstallStep::recorded, record);
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        if (const auto& original = originals[i]) {
-            const fs::path saved = original_path(dir, i);
+    for (std::size_t i = 0; i < added.originals.size(); ++i) {
+        if (const auto& original = added.originals[i]) {
+            const fs::path saved = original_path(dir, first + i);
             if (auto ok = write_file(saved, original->bytes); !ok) {
                 return core::fail(ok.error());
             }
@@ -142,10 +152,10 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
     }
     notify(at, InstallStep::saved, dir);
     std::string done;
-    for (std::size_t i = 0; i < entries.size(); ++i) {
-        const auto retry =
-            "run `ulsp uninstall --client " + plan.client + "` to undo the files already written";
-        error = create_dirs(entries[i]);
+    for (std::size_t i = first; i < entries.size(); ++i) {
+        const auto retry = "run `ulsp uninstall --client " + std::string(client) +
+                           "` to undo the files already written";
+        const std::error_code error = create_dirs(entries[i]);
         if (!entries[i].created_dirs.empty()) {
             if (auto ok = write_file(record, record_json(entries)); !ok) {
                 return core::fail(core::IoError("install", ok.error().problem(), retry));
@@ -159,8 +169,8 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
                                             retry));
         }
         try {
-            if (auto ok = publish_entry(entries, i, results[i], originals[i], record,
-                                        records.parent_path() / "recoveries", done, at);
+            if (auto ok = publish_entry(entries, i, added.results[i - first],
+                                        added.originals[i - first], record, recoveries, done, at);
                 !ok) {
                 return core::fail(core::IoError("install", ok.error().problem(), retry));
             }
@@ -171,7 +181,88 @@ core::Result<std::string> install_client(const ClientPlan& requested, const fs::
         notify(at, InstallStep::settled, entries[i].file);
         done += "wrote " + entries[i].file.string() + "\n";
     }
-    return done + "next: " + plan.next_steps + "\n";
+    return done;
+}
+
+/// What `plan` writes and `recorded` does not have: `--hooks` after an install without, or a
+/// file that this version is the first to write.
+std::vector<FileEdit> not_recorded(const ClientPlan& plan,
+                                   const std::vector<RecordEntry>& recorded) {
+    std::vector<FileEdit> out;
+    for (const FileEdit& edit : plan.edits) {
+        if (std::ranges::find(recorded, edit.file, &RecordEntry::file) == recorded.end()) {
+            out.push_back(edit);
+        }
+    }
+    return out;
+}
+
+} // namespace
+
+core::Result<std::string> install_client(const ClientPlan& requested, const fs::path& records,
+                                         bool dry_run, const InstallObserver& at) try {
+    const ClientInstallLock lease(records.parent_path() / (records.filename().string() + "-locks") /
+                                      requested.client,
+                                  dry_run);
+    const fs::path dir = records / requested.client;
+    const fs::path recoveries = records.parent_path() / "recoveries";
+    core::Result<ClientPlan> resolved = as_recorded(requested, dir);
+    if (!resolved) {
+        return core::fail(resolved.error());
+    }
+    const ClientPlan& plan = resolved.value();
+    std::error_code error;
+    const bool installed = fs::exists(dir / "record.json", error);
+    std::vector<RecordEntry> recorded;
+    if (installed) {
+        auto loaded = load_record(dir);
+        if (!loaded) {
+            return core::fail(loaded.error());
+        }
+        recorded = std::move(loaded).value();
+    }
+    // Planned before anything is written: a file that cannot take its entry stops it all.
+    auto added = plan_additions(not_recorded(plan, recorded), dry_run ? nullptr : &recoveries, at);
+    if (!added) {
+        return core::fail(added.error());
+    }
+    const bool adds = !added.value().entries.empty();
+    std::string report = std::move(added.value().recovered);
+    bool changed = adds;
+    if (installed) {
+        auto updated = update_entries(plan, dir, recoveries, dry_run, at);
+        if (!updated) {
+            return core::fail(updated.error());
+        }
+        report += updated.value().report;
+        if (updated.value().unfinished) {
+            return report;
+        }
+        changed = changed || updated.value().changed;
+    }
+    if (dry_run) {
+        return report + added.value().diffs + "dry run: nothing written\n";
+    }
+    if (adds) {
+        if (installed) { // as the update left it
+            auto settled = load_record(dir);
+            if (!settled) {
+                return core::fail(settled.error());
+            }
+            recorded = std::move(settled).value();
+        }
+        auto written = write_additions(plan.client, std::move(added).value(), std::move(recorded),
+                                       dir, recoveries, at);
+        if (!written) {
+            return core::fail(written.error());
+        }
+        report += written.value();
+    }
+    if (changed) {
+        return report + "next: " + plan.next_steps + "\n";
+    }
+    return report + "ulsp is already installed for " + plan.client + " (record: " + dir.string() +
+           "); `ulsp uninstall --client " + plan.client + "` first to reinstall\n";
 } catch (const core::IoError& error) {
 
     return core::fail(error);

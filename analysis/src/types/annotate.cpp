@@ -139,7 +139,7 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, Comments& comm
         }
     }
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto type = facts.str(refs.receiver_type[r]);
+        const auto type = extract::wrapped(facts.str(refs.receiver_type[r])).type;
         if (refs.context[r] != extract::RefContext::call ||
             refs.receiver_via[r] != extract::TypeVia::type || shadowed.contains(type) ||
             !changes_in_place(types.rules(), type, facts.str(refs.name[r]))) {
@@ -256,15 +256,17 @@ public:
     /// `at`: the file's (kFileType) where one of these has the name. In a class that has a
     /// type of the name, and a file that has none, kUndecided: another file's, or this one.
     std::string seen_from(std::uint32_t at, std::string hint) const {
-        const auto name = std::string_view(hint).substr(0, hint.find(' '));
-        const auto hides = hides_.find(name);
-        bool hidden = false;
-        if (hides != hides_.end()) {
-            const auto after =
-                std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
-            hidden = after != hides->second.begin() && at < std::prev(after)->end;
+        const auto whole = std::string_view(hint).substr(0, hint.find(' '));
+        const auto name = extract::wrapped(whole).type;
+        // `Option<Row>`: what is around the argument is lost where `Row` is one of these.
+        for (auto given = extract::wrapped(whole).argument; !given.empty();
+             given = extract::wrapped(given).argument) {
+            given = given.substr(0, extract::first_step(given));
+            if (hidden(at, extract::wrapped(given).type)) {
+                return std::string(extract::kUndecided);
+            }
         }
-        if (!hidden) {
+        if (!hidden(at, name)) {
             return hint;
         }
         return in_classes_ && !top_.contains(name) ? std::string(extract::kUndecided)
@@ -273,6 +275,15 @@ public:
 
 private:
     static constexpr extract::Span kEverywhere{.begin = 0, .end = extract::kNone};
+
+    bool hidden(std::uint32_t at, std::string_view name) const {
+        const auto hides = hides_.find(name);
+        if (hides == hides_.end()) {
+            return false;
+        }
+        const auto after = std::ranges::upper_bound(hides->second, at, {}, &extract::Span::begin);
+        return after != hides->second.begin() && at < std::prev(after)->end;
+    }
 
     /// Definitions come in document order, one inside another or after it: the outermost stay.
     void hide(const std::string& name, extract::Span around) {
@@ -288,6 +299,48 @@ private:
     std::set<std::string, std::less<>> top_; // the types of the file or of a namespace in it
     bool in_classes_;
 };
+
+/// The type a hint says a value of `type` has: its name, or a path that leads there.
+std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId type,
+                    std::uint32_t at) {
+    if (auto name = types.hint(type); !name.empty()) {
+        return locals.seen_from(at, std::move(name));
+    }
+    if (auto local = locals.hint(types, type); !local.empty()) {
+        return local;
+    }
+    if (const auto callee = types.external_callee(type); !callee.empty()) {
+        return std::string(callee) + "()";
+    }
+    auto path = types.foreign_path(type, true);
+    return path.empty() ? path : locals.seen_from(at, std::move(path));
+}
+
+/// Defs::receiver of each method in an object literal: the type the literal is written for.
+void implemented(const FileTypes& types, const LocalTypes& locals, extract::FileFacts& facts,
+                 const std::function<extract::StrRef(std::string_view)>& add) {
+    if (types.implemented().empty()) {
+        return;
+    }
+    FlatMap<std::uint64_t, std::uint32_t> methods;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == extract::DefKind::method) {
+            methods.emplace(key(facts.defs.name_range[d].bytes), d);
+        }
+    }
+    for (const auto& each : types.implemented()) {
+        const auto method = methods.find(key(each.name));
+        if (method == methods.end()) {
+            continue;
+        }
+        const auto hint = hint_of(types, locals, each.type, each.name.begin);
+        if (hint.empty() || hint == extract::kUndecided) {
+            continue;
+        }
+        facts.defs.receiver.resize(facts.defs.size());
+        facts.defs.receiver[method->second] = add(hint);
+    }
+}
 
 } // namespace
 
@@ -347,8 +400,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             refs.receiver_via[r] = via;
         };
         const auto type = it->second->type;
-        if (auto name = types.nominal_name(type); !name.empty()) {
-            say(locals.seen_from(at, std::move(name)), extract::TypeVia::type);
+        if (!types.nominal_name(type).empty()) {
+            const auto hint = types.hint(type); // `run(0)`, what `run` takes: a path of one step
+            say(locals.seen_from(at, hint), extract::taken(hint).callee.empty()
+                                                ? extract::TypeVia::type
+                                                : extract::TypeVia::member_path);
         } else if (const auto local = locals.hint(types, type); !local.empty()) {
             say(local, extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
@@ -359,6 +415,13 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
+    std::vector<std::uint32_t> providers;
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (extract::provides(facts.tests.kind[t])) {
+            providers.push_back(facts.tests.def[t]);
+        }
+    }
+    std::ranges::sort(providers);
     for (std::uint32_t i = 0; i < d.size(); ++i) {
         const auto it = defs.find(key(d.name_range[i].bytes));
         if (it == defs.end() || types.null_answers(it->second->type)) {
@@ -379,16 +442,21 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         };
         if (types.is_self(type) && !once) {
             d.type[i] = add(extract::kSelfType);
-        } else if (auto name = types.nominal_name(type); !name.empty()) {
+        } else if (auto name = types.hint(type); !name.empty()) {
             say(i, *it->second, seen(std::move(name)));
         } else if (const auto local = c ? std::string{} : locals.hint(types, type);
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
+        } else if (const auto callee = types.external_callee(type);
+                   !callee.empty() && std::ranges::binary_search(providers, i)) {
+            // `return Store()`: nobody calls a provider, so only it can be asked.
+            d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (auto path = types.foreign_path(type); !path.empty()) {
             // Another file's members: the resolver walks them.
             say(i, *it->second, seen(std::move(path)));
         }
     }
+    implemented(types, locals, facts, add);
     const auto shadowed = shadowed_values(types.rules(), facts);
     Comments comments(root);
     mutations(types, facts, comments, source, shadowed);

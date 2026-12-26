@@ -122,7 +122,7 @@ std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, c
 inline constexpr std::size_t kMaxGuesses = 50;
 
 /// Visits the live indexed rows named `name` that a `language` source can mean:
-/// those of its family (analysis::resolve::family) only, never a config key or
+/// those of its family (LanguageRegistry::family) only, never a config key or
 /// a Markdown heading for code, until `visit` returns false — so a caller that
 /// needs a few never walks a bucket of thousands. Every same-name guess goes
 /// through here.

@@ -171,3 +171,21 @@ export async function snapshotIdentity(root: string, files: readonly string[]): 
   }
   return hash.digest('hex');
 }
+
+/** The digest of each file of a private copy: `files`, and whatever else a walk finds there. */
+export async function fileDigests(root: string, files: string[]): Promise<Map<string, string>> {
+  const digests = new Map<string, string>();
+  for (const rel of new Set([...files, ...(await listFiles(root))])) {
+    const file = Bun.file(join(root, rel));
+    if (!(await file.exists())) continue;
+    digests.set(rel, new Bun.CryptoHasher('sha256').update(await file.arrayBuffer()).digest('hex'));
+  }
+  return digests;
+}
+
+/** The files that `now` has otherwise than `before`: changed, new or gone. */
+export function changedFiles(before: Map<string, string>, now: Map<string, string>): string[] {
+  return [...new Set([...before.keys(), ...now.keys()])]
+    .filter((rel) => before.get(rel) !== now.get(rel))
+    .sort();
+}

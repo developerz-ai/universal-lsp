@@ -121,6 +121,21 @@ TEST_P(InstallTest, ARunnerEntryMovesToTheDaemon) {
     EXPECT_EQ(snapshot(env_.home), before);
 }
 
+// "restored" of a file that is gone afterwards reads as if it were still there.
+TEST_P(InstallTest, UninstallSaysWhatItDidWithEachFile) {
+    const auto config = env_.home / ".claude.json";
+    const auto words = env_.home / ".claude" / "CLAUDE.md";
+    spit(config, "{\"mine\": 1}\n");
+    install("claude");
+    const auto report = uninstall("claude");
+    EXPECT_NE(report.find("\nrestored " + config.string() + "\n"), std::string::npos) << report;
+    EXPECT_NE(report.find("\nremoved " + words.string() + ": install had made it\n"),
+              std::string::npos)
+        << report;
+    EXPECT_EQ(report.find("restored " + words.string()), std::string::npos) << report;
+    EXPECT_FALSE(fs::exists(words));
+}
+
 TEST_P(InstallTest, UninstallWithoutAnInstallIsANoOp) {
     spit(env_.home / ".cursor" / "mcp.json", "{\"mcpServers\": {}}");
     const auto before = snapshot(env_.home);
@@ -355,6 +370,37 @@ TEST(EngineInstallCommand, TheCommandLineOffersEveryClientAndNoOther) {
     }
 }
 
+// `[mcp_servers.ulsp]` appended to any of these makes a file Codex cannot read.
+TEST_P(InstallTest, ACodexConfigThatCannotTakeTheTableIsLeftAsItIs) {
+    const auto file = env_.codex_home / "config.toml";
+    const auto refused = [&](const std::string& text) {
+        spit(file, text);
+        const auto done = ulsp::install::install_client(plan("codex"), records_, false);
+        EXPECT_FALSE(done) << text;
+        EXPECT_EQ(slurp(file), text);
+        EXPECT_FALSE(fs::exists(records_ / "codex")) << text;
+        return done ? std::string() : std::string(done.error().what());
+    };
+    for (const std::string has_it :
+         {"[mcp_servers]\nulsp = { command = \"mine\" }\n", "mcp_servers.ulsp.command = \"mine\"\n",
+          "[ mcp_servers . \"ulsp\" ]\ncommand = \"mine\"\n"}) {
+        EXPECT_NE(refused(has_it).find("already configured"), std::string::npos) << has_it;
+    }
+    const auto closed = refused("a = 1\nmcp_servers = { docs = { command = \"d\" } }\n");
+    EXPECT_NE(closed.find("line 2"), std::string::npos) << closed;
+    EXPECT_NE(closed.find("ulsp = { command = \"/opt/ulsp/bin/ulsp\", args = [\"serve\", "
+                          "\"--mcp\"] }"),
+              std::string::npos)
+        << closed;
+    EXPECT_NE(refused("a = \"no end\n").find("line 1"), std::string::npos);
+
+    spit(file, "mcp_servers.docs.command = \"d\"\n");
+    install("codex");
+    EXPECT_NE(slurp(file).find("[mcp_servers.ulsp]"), std::string::npos);
+    uninstall("codex");
+    EXPECT_EQ(slurp(file), "mcp_servers.docs.command = \"d\"\n");
+}
+
 // What `ulsp doctor` says of each client.
 TEST_P(InstallTest, AClientsSetupIsReadFromItsOwnFile) {
     using State = ulsp::cli::ClientSetup::State;
@@ -393,6 +439,13 @@ TEST_P(InstallTest, AClientsSetupIsReadFromItsOwnFile) {
     EXPECT_EQ(state_of("codex", launch_), State::absent) << "recorded, and gone from the file";
     spit(env_.home / ".cursor" / "mcp.json", R"({"mcpServers":{"ulsp":{"command":"mine"}}})");
     EXPECT_EQ(state_of("cursor", launch_), State::by_hand);
+    spit(env_.codex_home / "config.toml", "mcp_servers.ulsp.command = \"mine\"\n");
+    EXPECT_EQ(state_of("codex", launch_), State::by_hand);
+    // What 1.2.0 made of an inline table.
+    spit(env_.codex_home / "config.toml",
+         "mcp_servers = {}\n\n# >>> ulsp (remove with `ulsp uninstall --client codex`) >>>\n"
+         "[mcp_servers.ulsp]\n# <<< ulsp <<<\n");
+    EXPECT_EQ(state_of("codex", launch_), State::unreadable);
     spit(env_.config / "zed" / "settings.json", "{ not json");
     EXPECT_EQ(state_of("zed", launch_), State::unreadable);
 }

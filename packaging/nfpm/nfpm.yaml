@@ -6,7 +6,8 @@
 #
 # and the binary itself is ./ulsp in the working directory (nfpm does not expand
 # the environment in `contents`): run it beside the extracted bin/ulsp of the
-# matching release tarball.
+# matching release tarball, and what `ulsp completions bash|zsh|fish` prints, as
+# ./completions/ulsp.bash, .zsh and .fish.
 #
 #   cd stage && nfpm package --config <repo>/packaging/nfpm/nfpm.yaml \
 #     --packager deb --target ../dist/ulsp_X.Y.Z_amd64.deb
@@ -30,3 +31,22 @@ contents:
     dst: /usr/bin/ulsp
     file_info:
       mode: 0755
+  # Where each shell looks by itself: nothing to source, nothing to install.
+  - src: ./completions/ulsp.bash
+    dst: /usr/share/bash-completion/completions/ulsp
+    file_info:
+      mode: 0644
+  - src: ./completions/ulsp.fish
+    dst: /usr/share/fish/vendor_completions.d/ulsp.fish
+    file_info:
+      mode: 0644
+  - src: ./completions/ulsp.zsh
+    dst: /usr/share/zsh/vendor-completions/_ulsp
+    file_info:
+      mode: 0644
+    packager: deb
+  - src: ./completions/ulsp.zsh
+    dst: /usr/share/zsh/site-functions/_ulsp
+    file_info:
+      mode: 0644
+    packager: rpm

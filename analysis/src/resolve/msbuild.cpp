@@ -175,6 +175,13 @@ private:
     }
 
     void item(const XmlElement& item, bool certain, bool in_target) {
+        if (same_name(item.name, "PackageReference") || same_name(item.name, "Reference")) {
+            for (auto& name : msbuild_list(item.attr("Include"))) {
+                name.erase(std::min(name.find(','), name.size())); // `Lib, Version=1.0.0.0`
+                doc_.packages.push_back(std::move(name));
+            }
+            return;
+        }
         auto* into = ops(item.name);
         if (into == nullptr) {
             return;

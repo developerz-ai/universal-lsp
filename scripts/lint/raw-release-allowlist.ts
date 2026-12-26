@@ -83,11 +83,6 @@ export const ALLOWLIST: Allowed[] = [
   },
   {
     file: 'engine/src/core/handles.cpp',
-    code: '::FindClose(handle);',
-    reason: "The deleter behind core's FindFirstFileExW search-handle owner.",
-  },
-  {
-    file: 'engine/src/core/handles.cpp',
     code: '(void)::close(fd_);',
     reason: "UniqueFd's release.",
   },
@@ -166,11 +161,6 @@ export const ALLOWLIST: Allowed[] = [
     file: 'engine/src/update/socket.cpp',
     code: 'void operator()(addrinfo* list) const noexcept { ::freeaddrinfo(list); }',
     reason: 'The unique_ptr deleter for a getaddrinfo list.',
-  },
-  {
-    file: 'engine/src/workspace/dir_reader_win.cpp',
-    code: 'FindClose(find);',
-    reason: "DirReader::State's destructor.",
   },
   {
     file: 'graph-lite/src/batch.cpp',

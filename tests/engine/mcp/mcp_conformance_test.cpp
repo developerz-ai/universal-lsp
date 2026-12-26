@@ -33,6 +33,13 @@ TEST_F(EngineMcpConformance, ListsTheAdr0012ToolsWithHonestAnnotations) {
         EXPECT_EQ(ann.require("readOnlyHint").as_bool(), !writes) << name;
         EXPECT_EQ(ann.require("destructiveHint").as_bool(), writes) << name;
         EXPECT_FALSE(ann.require("openWorldHint").as_bool()) << name;
+        // By `apply` alone the shim knows a call that it must not make twice when the daemon
+        // dies under it (engine/src/daemon/relay.cpp).
+        const auto apply = tool.require("inputSchema").require("properties").field("apply");
+        ASSERT_EQ(apply.present(), writes) << name;
+        if (writes) {
+            EXPECT_FALSE(apply.require("default").as_bool()) << name;
+        }
         if (name == "explore") {
             EXPECT_TRUE(tool.require("_meta").require("anthropic/alwaysLoad").as_bool());
         }

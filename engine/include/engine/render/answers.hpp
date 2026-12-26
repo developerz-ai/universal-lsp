@@ -15,6 +15,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,22 +35,38 @@ struct JsonOut {
     rpc::MutVal data;
 };
 
-/// What an edge is short of proven by, ` (candidate 1 of 3)` or ` (heuristic)`;
-/// empty for a resolved one.
+/// What an edge is short of proven by, ` (candidate 1 of 3)` or ` (heuristic)`; whole_set() of one
+/// that is proven by a whole set; empty for a resolved one.
 std::string provenance(const indexer::QueryEdge& edge);
+
+/// ` (any of its 3)` after a use that is proven because all it can mean was asked about
+/// (index/whole_sets.hpp); "" for 0.
+std::string whole_set(std::size_t candidates);
+
+/// Whether `e` is proven for that: it can mean several definitions, all asked about.
+bool by_whole_set(const indexer::QueryEdge& e);
+
+/// What the words above mean, for an answer about one of several definitions.
+inline constexpr std::string_view whole_group_note =
+    "any of its N: the use can mean each of the N definitions of the name, and nothing else\n";
+
+/// The line that says what that means, "" where no dependent is proven so.
+std::string whole_set_note(const indexer::Impact& impact);
 
 /// The symbols beside the first of `rows` that `spec` names as well, a line each
 /// under a line that says so; empty when it names one symbol. An answer about one
-/// of several says which others it is not about.
+/// of several says which others it is not about: none of `places`, which it is.
 std::string other_matches(const indexer::IndexSnapshot& snap, std::string_view spec,
-                          const std::vector<indexer::Row>& rows);
+                          const std::vector<indexer::Row>& rows,
+                          std::span<const indexer::Row> places = {});
 
 /// A node as JSON: {path, kind, name, line, end_line, handle}.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node);
 /// The same of a node seen before, `handle` being its symbol's.
 rpc::MutVal node_json(rpc::MutDoc& doc, const indexer::NodeView& view, std::string_view handle);
 
-/// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}.
+/// The node at the other end of `edge`, with what the edge is: {edge, provenance, candidates}, and
+/// `proven_by` where a whole set proves it.
 rpc::MutVal edge_json(rpc::MutDoc& doc, const indexer::IndexSnapshot& snap, std::uint32_t node,
                       const indexer::QueryEdge& edge);
 
@@ -59,14 +76,21 @@ Rendered search(const indexer::IndexSnapshot& snap, std::string_view query,
 
 /// The first `limit` of `rows`, the total said when that cuts them.
 /// `root` is read for signatures when the file is unchanged since indexing.
-/// `history` (may be null): piped-in blame, profile and co-change lines.
+/// `history` (may be null): piped-in blame, profile and co-change lines. `places`: every one of
+/// the container `rows` are places of, or none.
 Rendered symbols(const indexer::IndexSnapshot& snap, const std::filesystem::path& root,
                  std::string_view spec, std::vector<indexer::Row> rows, std::size_t limit,
-                 JsonOut out, const indexer::History* history = nullptr);
+                 JsonOut out, const indexer::History* history = nullptr,
+                 std::span<const indexer::Row> places = {});
 
-/// At most `limit` edges each way; the totals count every one.
+/// `  at lines 9, 14`: where the user of a listed edge uses the other end (indexer::use_lines), in
+/// the user's file, which `of_the_subject` is the subject's; "" for none.
+std::string use_lines(const std::vector<std::uint32_t>& lines, bool of_the_subject);
+
+/// At most `limit` edges each way; the totals count every one. `places`: all of the
+/// subject's, where several files open it.
 Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations& rel,
-                   std::size_t limit, JsonOut out);
+                   std::size_t limit, JsonOut out, std::span<const indexer::Row> places = {});
 
 /// The first `limit` dependents; the total, the files and the tests are of them all.
 Rendered impact(const indexer::IndexSnapshot& snap, const indexer::Impact& impact,

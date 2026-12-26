@@ -33,6 +33,7 @@ protected:
         start(std::string("[\"") + GetParam().name + "\"]");
         doc_ = uri("pkg/table.py");
         open(doc_, text, "python");
+        settle_index(); // references are all there are, so not before that
     }
 
     std::vector<std::pair<std::uint32_t, std::uint32_t>> starts(const Reply& r) {

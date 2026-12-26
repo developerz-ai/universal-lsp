@@ -13,6 +13,7 @@ Outcome Lookup::action(std::string_view controller, std::string_view action,
                        std::uint32_t enclosing) {
     if (self_.language == "elixir") {
         consult(action);
+        passed_ = 2; // the connection and its parameters
         return elixir_named(std::string(controller) + "." + std::string(action), RefContext::call);
     }
     // The controller, from the root where it is written so (Ruby `::Api::Users`,

@@ -17,6 +17,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::search {
@@ -28,11 +29,16 @@ std::string root(std::string_view stemmed);
 /// other (allocator / allocate, connection / conn), 0 otherwise.
 float same_word(std::string_view asked, std::string_view word) noexcept;
 
+/// The words of the lists in a question (`Node, Deno or Bun`), stemmed, each with how many
+/// things its list has. They are examples of one thing, and count as one word together.
+std::vector<std::pair<std::string, std::size_t>> listed(std::string_view query);
+
 class Question {
 public:
-    /// `terms`: ParsedQuery::terms. `index`: of the rows searched, which are `table`'s.
-    Question(const std::vector<std::string>& terms, std::span<const Bm25Index::Part> index,
-             const index::SymbolTable& table);
+    /// `terms`: ParsedQuery::terms of `query`. `index`: of the rows searched, which are
+    /// `table`'s.
+    Question(std::string_view query, const std::vector<std::string>& terms,
+             std::span<const Bm25Index::Part> index, const index::SymbolTable& table);
 
     /// The roots asked for, each once: what a candidate's name may contain.
     const std::vector<std::string>& roots() const noexcept { return roots_; }

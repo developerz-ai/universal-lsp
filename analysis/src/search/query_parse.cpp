@@ -77,6 +77,36 @@ bool has_extension(std::string_view token) {
     return std::ranges::find(kExt, ext) != kExt.end();
 }
 
+/// `function` of `which function opens it`: what is looked for, not what it is about.
+bool kind_asked_for(std::string_view before, std::string_view word) {
+    constexpr std::array<std::string_view, 11> kinds{"function", "method", "class",   "struct",
+                                                     "type",     "file",   "module",  "interface",
+                                                     "constant", "field",  "variable"};
+    return (before == "which" || before == "what") && std::ranges::find(kinds, word) != kinds.end();
+}
+
+/// `POST`, and as a route's name has it: `PUT|PATCH`, `ANY`.
+bool http_method(std::string_view token) {
+    constexpr std::array<std::string_view, 10> methods{
+        "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "CONNECT", "ANY"};
+    const auto end = std::min(token.find('|'), token.size());
+    return std::ranges::find(methods, token.substr(0, end)) != methods.end() &&
+           (end == token.size() || http_method(token.substr(end + 1)));
+}
+
+/// `(Node` and `Workers)` of a remark in brackets, without them; `run()` and Go's
+/// `(*Store).Get` are written so.
+std::string_view without_brackets(std::string_view token) {
+    while (token.size() > 1 && token.front() == '(' && token[1] != '*') {
+        token.remove_prefix(1);
+    }
+    while (token.ends_with(')') &&
+           std::ranges::count(token, ')') > std::ranges::count(token, '(')) {
+        token.remove_suffix(1);
+    }
+    return token;
+}
+
 void add_terms(std::string_view text, std::vector<std::string>& terms) {
     for (const auto& w : split_identifier(text)) {
         if (!stopword(w)) {
@@ -248,10 +278,16 @@ ParsedQuery parse_query(std::string_view query) {
     std::vector<std::vector<std::string>> runs(1);
     std::vector<std::string> spoken;
     bool words_only = true;
-    for (auto token : tokens) {
+    for (std::size_t at = 0; at < tokens.size(); ++at) {
+        auto token = tokens[at];
+        if (http_method(token) && at + 1 < tokens.size() && tokens[at + 1].starts_with('/')) {
+            q.method = std::string(token);
+            continue;
+        }
         while (!token.empty() && (token.back() == '.' || (token.back() == '!' && !one_word))) {
             token.remove_suffix(1);
         }
+        token = without_brackets(token);
         if (token.empty()) {
             continue;
         }
@@ -280,7 +316,9 @@ ParsedQuery parse_query(std::string_view query) {
         if (!code_shaped) {
             spoken.push_back(low);
         }
-        if (!code_shaped && !names_only && stopword(low)) {
+        const bool kind =
+            at != 0 && at + 1 < tokens.size() && kind_asked_for(normalize(tokens[at - 1]), low);
+        if (!code_shaped && !names_only && (stopword(low) || kind)) {
             ++plain_words;
             runs.emplace_back();
             continue;
@@ -299,6 +337,8 @@ ParsedQuery parse_query(std::string_view query) {
     }
     std::erase_if(runs, [](const auto& run) { return run.empty(); });
     q.joined = joined_names(runs, words_only ? spoken : std::vector<std::string>{});
+    q.tests =
+        std::ranges::any_of(q.terms, [](const auto& term) { return term.starts_with("test"); });
     q.question = plain_words >= 3 || (!one_word && query.find('?') != std::string_view::npos);
     return q;
 }

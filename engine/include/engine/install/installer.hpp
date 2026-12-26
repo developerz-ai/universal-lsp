@@ -67,7 +67,7 @@ enum class InstallStep : std::uint8_t {
     saved,     // every original is saved
     staged,    // the new contents wait in a staging directory beside the config
     journaled, // record.json names them: from here they may be published
-    captured,  // the config it replaces was moved into the staging directory
+    captured,  // the config it replaces is the one expected; one it removes was moved away
     published, // the config's name holds the new contents
     confirmed, // record.json says so
     settled,   // the staging directory is gone

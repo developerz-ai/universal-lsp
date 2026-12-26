@@ -1,16 +1,22 @@
 // Which symbols a spec names: a `#handle`, a name, a qualified name in any
 // language's spelling, the end of one, or one led by the module it stands in; and
 // which of the rows it names are one symbol.
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/queries.hpp"
+#include "index/asked_arity.hpp"
+#include "index/method_side.hpp"
+#include "index/reopened.hpp"
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <map>
 #include <numeric>
+#include <set>
 #include <tuple>
 #include <utility>
 
@@ -54,6 +60,22 @@ void rank_rows(const analysis::index::SymbolTable& t, std::vector<Row>& rows) {
                std::make_tuple(-t.pr_score[b], t.path(b), t.start_line[b]);
     });
     rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+}
+
+/// `Order.Order`, `Wheel::Wheel`: a constructor, called what its type is.
+bool constructs(const analysis::index::SymbolTable& t, Row row) {
+    const auto name = t.name(row);
+    auto around = t.qualified_name(row);
+    if (!around.ends_with(name)) {
+        return false;
+    }
+    around.remove_suffix(name.size());
+    while (around.ends_with('.') || around.ends_with(':')) {
+        around.remove_suffix(1);
+    }
+    return around.ends_with(name) &&
+           (around.size() == name.size() ||
+            !analysis::extract::name_byte(around[around.size() - name.size() - 1]));
 }
 
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
@@ -226,6 +248,13 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         rank_rows(t, rows);
         return rows;
     }
+    if (const auto asked = arity_written(spec)) {
+        rows = resolve_symbol(snap, asked->name);
+        keep_arity(snap, asked->count, rows);
+        if (!rows.empty()) {
+            return rows;
+        }
+    }
     auto [file, written] = split_file(snap, spec);
     const bool whole_path = snap.file_index(file).has_value(); // and not the end of another
     const bool globally_qualified = written.starts_with("::");
@@ -323,7 +352,10 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         std::ranges::replace(respelled, ':', '.');
         return resolve_symbol(snap, file.empty() ? respelled : std::string(file) + ":" + respelled);
     }
+    keep_side(snap, written, rows);
     rank_rows(t, rows);
+    // `Order` is the class before it is the constructor in it, however often that is called.
+    std::ranges::stable_partition(rows, [&](Row r) { return !constructs(t, r); });
     return rows;
 }
 
@@ -361,6 +393,13 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
             join(i, it->second);
         }
     }
+    if (!spec.starts_with('#')) { // two that share a handle are two, whatever they are
+        for (const auto& places : reopened(snap, rows)) {
+            for (const std::size_t place : places) {
+                join(places.front(), place);
+            }
+        }
+    }
     std::vector<std::vector<Row>> symbols;
     std::map<std::size_t, std::size_t> place;
     for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -370,7 +409,60 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
         }
         symbols[at->second].push_back(rows[i]);
     }
+    for (auto& symbol : symbols) { // a class that a test opens too is the program's
+        std::ranges::stable_partition(
+            symbol, [&](Row r) { return (t.flags[r] & analysis::index::symbol_flags::test) == 0; });
+    }
     return symbols;
+}
+
+std::vector<Row> whole_symbol(const IndexSnapshot& snap, std::vector<Row> symbol) {
+    const auto& t = snap.symbols();
+    const auto known = std::ranges::find_if(symbol, [&](Row r) {
+        const auto kind = analysis::graph::def_kind(t.kind[r]);
+        return kind && analysis::extract::owns_members(*kind);
+    });
+    if (known == symbol.end()) {
+        return symbol;
+    }
+    std::vector<Row> called;
+    std::ranges::copy_if(snap.exact(t.name(*known)), std::back_inserter(called),
+                         [&](Row r) { return t.qname_sid[r] == t.qname_sid[*known]; });
+    rank_rows(t, called);
+    for (const auto& places : reopened(snap, called)) {
+        if (std::ranges::none_of(places, [&](std::size_t at) { return called[at] == *known; })) {
+            continue;
+        }
+        const std::set<Row> named(symbol.begin(), symbol.end());
+        for (const bool test : {false, true}) {
+            for (const std::size_t at : places) {
+                const Row row = called[at];
+                if (((t.flags[row] & analysis::index::symbol_flags::test) != 0) == test &&
+                    !named.contains(row)) {
+                    symbol.push_back(row);
+                }
+            }
+        }
+        break;
+    }
+    return symbol;
+}
+
+std::vector<Row> places_of(const IndexSnapshot& snap, const std::vector<Row>& symbol) {
+    std::vector<Row> out;
+    if (symbol.size() > 1) {
+        std::ranges::copy_if(symbol, std::back_inserter(out),
+                             [&](Row row) { return may_reopen(snap, row); });
+    }
+    return out.size() > 1 ? out : std::vector<Row>{};
+}
+
+std::vector<std::uint32_t> nodes_of(const IndexSnapshot& snap, std::span<const Row> rows) {
+    std::vector<std::uint32_t> out;
+    out.reserve(rows.size());
+    std::ranges::transform(rows, std::back_inserter(out),
+                           [&](Row row) { return snap.row_node(row); });
+    return out;
 }
 
 } // namespace ulsp::indexer

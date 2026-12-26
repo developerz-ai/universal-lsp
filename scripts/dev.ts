@@ -416,7 +416,8 @@ export const COMMANDS: Command[] = [
 export const commandName = ({ usage }: Command) => usage.split(' ')[1] ?? '';
 
 if (import.meta.main) {
-  const [name = 'build', ...argv] = process.argv.slice(2);
+  // Alone it lists the commands: a build is asked for by name.
+  const [name = 'help', ...argv] = process.argv.slice(2);
   if (wantsHelp([name])) await script('help', []);
   const command = COMMANDS.find((c) => commandName(c) === name);
   if (command === undefined)

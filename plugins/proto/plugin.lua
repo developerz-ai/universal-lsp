@@ -24,6 +24,9 @@ return {
 
   receivers = { unseen_names = "candidates" },
 
+  -- `package shop.v1;`
+  reopened = { kinds = { "module" }, package_files = { "buf.yaml" } },
+
   -- import "a/b.proto" is a path from a proto root (protoc -I), not from the
   -- importing file.
   imports = {

@@ -26,8 +26,8 @@ struct Workspace;
 
 class DefinitionReaders {
 public:
-    /// Whether the rules here hold of files of `language`.
-    static bool of(std::string_view language);
+    /// Whether the rules here hold of files of `language`: ECMAScript's.
+    static bool of(const Workspace& ws, std::string_view language);
 
     /// `file` goes from `before` to `after`, one of them null when it is new or goes.
     DefinitionReaders(Workspace& ws, FileId file, const extract::FileFacts* before,

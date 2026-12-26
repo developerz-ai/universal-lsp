@@ -1,0 +1,28 @@
+// Why `ulsp affected` and `impact` with `list: "tests"` name the tests they name, in the same
+// words for both.
+#ifndef ULSP_ENGINE_RENDER_AFFECTED_HPP
+#define ULSP_ENGINE_RENDER_AFFECTED_HPP
+
+#include "engine/index/affected.hpp"
+#include "engine/index/index_snapshot.hpp"
+
+#include <string>
+#include <vector>
+
+namespace ulsp::render {
+
+/// Whether certain edges alone lead there.
+bool proven(const indexer::Doubt& doubt);
+
+/// Doubt::guessed by its name, a file by its path; empty where nothing was guessed.
+std::string guessed(const indexer::IndexSnapshot& snap, const indexer::Doubt& doubt);
+
+/// Why the list is every test file: the reason that says most, and how many others were met.
+/// `unknown`: the changed paths that are in no index. `bounded`: AffectedAsk::outside was given.
+std::string why_every_test(const indexer::IndexSnapshot& snap,
+                           const std::vector<std::string>& unknown,
+                           const std::vector<indexer::Doubt>& doubts, bool bounded);
+
+} // namespace ulsp::render
+
+#endif // ULSP_ENGINE_RENDER_AFFECTED_HPP

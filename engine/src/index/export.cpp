@@ -86,7 +86,7 @@ std::string escaped(std::string_view name) {
         return std::string(name);
     }
     std::string out = "`";
-    for (const char c : name) {
+    for (const char c : core::utf8::repaired(name)) { // protobuf has no other text
         out += c == '`' ? "``" : std::string(1, c);
     }
     return out + "`";
@@ -196,7 +196,9 @@ ExportCounts export_jsonl(const IndexSnapshot& snap, std::ostream& out) {
     each_edge(snap, [&](std::uint32_t from, const QueryEdge& e) {
         out << "{\"type\":\"edge\",\"from\":" << from << ",\"to\":" << e.node
             << ",\"kind\":" << render::quote(analysis::graph::to_string(e.kind))
-            << ",\"provenance\":" << render::quote(analysis::graph::to_string(e.provenance))
+            << ",\"provenance\":"
+            << render::quote(analysis::graph::to_string(
+                   analysis::graph::told_provenance(e.kind, e.provenance)))
             << ",\"candidates\":" << e.candidates
             << ",\"certain\":" << (certain(e) ? "true" : "false") << "}\n";
         ++counts.edges;
@@ -246,7 +248,8 @@ ExportCounts export_graphml(const IndexSnapshot& snap, std::ostream& out) {
     each_edge(snap, [&](std::uint32_t from, const QueryEdge& e) {
         out << "    <edge source=\"n" << from << "\" target=\"n" << e.node
             << "\"><data key=\"ekind\">" << analysis::graph::to_string(e.kind)
-            << "</data><data key=\"provenance\">" << analysis::graph::to_string(e.provenance)
+            << "</data><data key=\"provenance\">"
+            << analysis::graph::to_string(analysis::graph::told_provenance(e.kind, e.provenance))
             << "</data><data key=\"candidates\">" << e.candidates << "</data><data key=\"certain\">"
             << (certain(e) ? "true" : "false") << "</data></edge>\n";
         ++counts.edges;

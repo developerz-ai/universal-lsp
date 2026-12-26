@@ -15,6 +15,6 @@ src/
   log.ts  typescript  2 symbols
   main.ts  typescript  1 symbols
 test/
-  config.test.ts  typescript  0 symbols
+  config.test.ts  typescript  1 symbols
 tests/
   test_service.py  python  1 symbols

@@ -23,4 +23,15 @@ TEST(TestNames, OnlyATestIsCalledAfterWhatItTests) {
     EXPECT_EQ(edges_of("lib/runs.rb"), "");
 }
 
+// The languages of one program: `cart.test.tsx` is a test of `cart.ts`.
+TEST(TestNames, ATestFileIsOfTheFileOfItsNameInAnyJavaScript) {
+    for (const std::string test : {"src/cart.test.tsx", "src/cart.test.js", "src/cart.test.ts"}) {
+        SCOPED_TRACE(test);
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{"src/cart.ts", "export function total() {}\n"},
+                       {test, "it(\"adds\", () => {});\n"}});
+        EXPECT_EQ(test::reference_edges(g), test + " -tests[synthesized]-> src/cart.ts\n");
+    }
+}
+
 } // namespace

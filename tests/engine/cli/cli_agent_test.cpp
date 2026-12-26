@@ -370,11 +370,14 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
     ASSERT_EQ(cold.exit, Exit::ok) << cold.err;
     const auto profile = run({"ingest-profile"}, "serve;open_store 9\n");
     EXPECT_EQ(profile.exit, Exit::ok) << profile.err;
-    // The map ranks around the profile: the hot definition moves up.
+    // The map ranks around the profile: the hot definition is the first, which `next:` names.
     const auto hot = run({"map"});
     ASSERT_EQ(hot.exit, Exit::ok) << hot.err;
-    ASSERT_NE(hot.out.find("open_store"), std::string::npos) << hot.out;
-    EXPECT_LT(hot.out.find("open_store"), cold.out.find("open_store")) << cold.out << hot.out;
+    const auto line = hot.out.find("def open_store():  #");
+    ASSERT_NE(line, std::string::npos) << hot.out;
+    const auto first = "\nnext: ulsp symbol '" + hot.out.substr(hot.out.find('#', line), 7) + "'\n";
+    EXPECT_NE(hot.out.find(first), std::string::npos) << hot.out;
+    EXPECT_EQ(cold.out.find(first), std::string::npos) << cold.out;
 
     const auto r = run({"symbol", "open_store"});
     EXPECT_EQ(r.exit, Exit::ok) << r.err;

@@ -63,17 +63,11 @@ private:
     std::optional<FileNames> names_;
 };
 
-/// The places of one symbol.
-struct Asked {
-    std::uint32_t node = 0;
-    std::span<const SitePlace> places;
-};
-
 /// `visit(subject, names, a, i)` for every place `i` of `asked[a]` in a file that is there,
 /// file by file: one that several symbols are asked about in is read once. `skip(a, i)` for
 /// those in the files `scan.expired` leaves unread.
 template <class Visit, class Skip>
-void each_file(const IndexSnapshot& snap, std::span<const Asked> asked, const NameScan& scan,
+void each_file(const IndexSnapshot& snap, std::span<const SymbolPlaces> asked, const NameScan& scan,
                Visit visit, Skip skip) {
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
@@ -144,12 +138,11 @@ bool brought_from_outside(const IndexSnapshot& snap, std::uint32_t file, std::st
 
 } // namespace
 
-namespace {
-
-std::vector<std::vector<SiteMeaning>>
-meanings_of(const IndexSnapshot& snap, std::span<const Asked> asked, const NameScan& scan) {
+std::vector<std::vector<SiteMeaning>> site_meanings(const IndexSnapshot& snap,
+                                                    std::span<const SymbolPlaces> asked,
+                                                    const NameScan& scan) {
     std::vector<std::vector<SiteMeaning>> out;
-    for (const Asked& each : asked) {
+    for (const SymbolPlaces& each : asked) {
         out.emplace_back(each.places.size(), SiteMeaning::listed);
     }
     ParseBudget budget(scan.most_parsed);
@@ -167,11 +160,9 @@ meanings_of(const IndexSnapshot& snap, std::span<const Asked> asked, const NameS
     return out;
 }
 
-} // namespace
-
 std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t node,
                                        std::span<const SitePlace> places, const NameScan& scan) {
-    return std::move(meanings_of(snap, std::array{Asked{node, places}}, scan).front());
+    return std::move(site_meanings(snap, std::array{SymbolPlaces{node, places}}, scan).front());
 }
 
 std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
@@ -188,7 +179,7 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
                                    "(keep) and rename there by hand");
     };
     each_file(
-        snap, std::array{Asked{node, places}}, scan,
+        snap, std::array{SymbolPlaces{node, places}}, scan,
         [&](const NameSubject& subject, Names& names, auto /*a*/, auto i) {
             if (!may_be_shorthand(names.text(), places[i].begin, subject.name.size())) {
                 return;
@@ -229,7 +220,7 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
-            if ((site.import && !shadowed) || (!site.certain && !guesses)) {
+            if ((site.import && !shadowed) || (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
             const NodeRef& source = snap.graph().ref(site.source);
@@ -256,18 +247,20 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
 
 std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
                                                       std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses) {
+                                                      const NameScan& scan, bool guesses,
+                                                      std::span<const SymbolNodes> together) {
     std::vector<std::vector<ReferenceSite>> out;
     std::vector<InDoubt> doubts;
-    std::vector<Asked> asked;
-    for (const auto node : nodes) {
-        out.push_back(reference_sites(snap, node));
-        doubts.push_back(in_doubt(snap, node, out.back(), scan, guesses));
+    std::vector<SymbolPlaces> asked;
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        out.push_back(
+            reference_sites(snap, nodes[n], together.empty() ? SymbolNodes{} : together[n]));
+        doubts.push_back(in_doubt(snap, nodes[n], out.back(), scan, guesses));
     }
     for (std::size_t n = 0; n < nodes.size(); ++n) {
         asked.push_back({nodes[n], doubts[n].places});
     }
-    const auto meanings = meanings_of(snap, asked, scan);
+    const auto meanings = site_meanings(snap, asked, scan);
     for (std::size_t n = 0; n < nodes.size(); ++n) {
         std::vector<ReferenceSite> kept;
         std::size_t k = 0;

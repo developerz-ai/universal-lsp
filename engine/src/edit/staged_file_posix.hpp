@@ -220,8 +220,10 @@ public:
             cannot("preserve the owner and access rules of", target_, errno,
                    "edit it by hand, or run as its owner");
         }
-        // A network filesystem may report a lost write only here.
-        if (!file.close()) {
+        // Before the swap: it takes the old text's last name away, and a machine that stops
+        // later must find the new one, not an empty file. A network filesystem may report a
+        // lost write only in the close.
+        if (::fsync(file.get()) != 0 || !file.close()) {
             cannot("write", path(), errno, space_fix);
         }
     }
@@ -241,11 +243,13 @@ public:
 #if defined(__linux__)
         if (::syscall(SYS_renameat2, here.dir.get(), name_.c_str(), here.parent.get(),
                       name_.c_str(), RENAME_EXCHANGE) == 0) {
+            settle(here.parent.get());
             return Swap::done;
         }
 #elif defined(__APPLE__)
         if (::renameatx_np(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str(),
                            RENAME_SWAP) == 0) {
+            settle(here.parent.get());
             return Swap::done;
         }
 #else
@@ -262,6 +266,7 @@ public:
         if (::renameat(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str()) != 0) {
             cannot("replace", target_, errno, replace_fix);
         }
+        settle(here.parent.get());
     }
 
     /// Whether what is held here is the target as it was staged for, with `text`.
@@ -312,6 +317,10 @@ public:
     void keep() noexcept { dir_.keep(); }
 
 private:
+    /// Brings the names of a directory to the disk, before the old text loses its last one. The
+    /// new file is in place and whole by now, whatever this comes to: no reason to say it failed.
+    static void settle(int directory) { static_cast<void>(::fsync(directory)); }
+
     StagingDir::Open open() const {
         auto here = dir_.open();
         if (!here.dir.valid()) {

@@ -68,6 +68,21 @@ describe('the CodeGraph bench', () => {
     const page = codeOnly('<a href="http://b">plain() {real(c)} text</a>', 'a.tsx');
     expect(page.replace(/\s+/g, ' ')).toBe('<a href= > {real(c)} </a>');
   });
+  it.each([
+    ['obj.fixedZone(1)', 'otherZone'],
+    ['obj.fixedZone`1`', 'otherZone'],
+    ["obj['fixedZone'](1)", 'otherZone'],
+    ['(0, obj.fixedZone)(1)', 'otherZone'],
+    ['fixedZone(1)', 'fixedZone'],
+  ])('asks about a free function before a member with more callers: %s', (source, name) => {
+    const sources = new Map([
+      ['a.ts', 'function fixedZone() {}\nfunction otherZone() {}'],
+      ['b.ts', source],
+      ['c.ts', source],
+      ['d.ts', 'otherZone(1)'],
+    ]);
+    expect(pickQuestion(sources).name).toBe(name);
+  });
   /** Does `source` call `fixedZone`, by the text search? */
   const calls = (ext: string, source: string) => {
     const define = { py: 'def fixedZone(x): pass', rs: 'fn fixedZone() {}' }[ext];

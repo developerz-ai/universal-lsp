@@ -19,6 +19,7 @@ constexpr std::array kRefContexts{
     std::pair{RefContext::decorate, std::string_view{"decorate"}},
     std::pair{RefContext::constant, std::string_view{"constant"}},
     std::pair{RefContext::macro, std::string_view{"macro"}},
+    std::pair{RefContext::association, std::string_view{"association"}},
 };
 
 constexpr std::array kModifiers{
@@ -31,13 +32,28 @@ constexpr std::array kModifiers{
     std::pair{modifier::virtual_, std::string_view{"virtual"}},
     std::pair{modifier::final_, std::string_view{"final"}},
     std::pair{modifier::readonly_, std::string_view{"readonly"}},
+    std::pair{modifier::partial, std::string_view{"partial"}},
+    std::pair{modifier::getter, std::string_view{"getter"}},
     std::pair{modifier::conditional, std::string_view{"cfg"}},
     std::pair{modifier::relocated, std::string_view{"path"}},
     std::pair{modifier::receiver, std::string_view{"receiver"}},
     std::pair{modifier::inert, std::string_view{"inert"}},
     std::pair{modifier::handed, std::string_view{"handed"}},
     std::pair{modifier::typedef_, std::string_view{"typedef"}},
+    std::pair{modifier::given, std::string_view{"given"}},
+    std::pair{modifier::rebinds, std::string_view{"rebinds"}},
+    std::pair{modifier::mixin, std::string_view{"mixin"}},
 };
+/// Each bit once and none left out: two branches that both add "the next one" meet here.
+static_assert(kModifiers.size() == modifier::last + 1U);
+static_assert([] {
+    for (std::size_t bit = 0; bit < kModifiers.size(); ++bit) {
+        if (kModifiers[bit].first != Modifiers{1} << bit) {
+            return false;
+        }
+    }
+    return true;
+}());
 
 } // namespace
 
@@ -108,11 +124,17 @@ std::string_view to_string(TestKind kind) noexcept {
         return "suite";
     case TestKind::named:
         return "named";
+    case TestKind::provider:
+        return "provider";
+    case TestKind::everywhere:
+        return "everywhere";
+    case TestKind::titled:
+        return "titled";
     }
     return "";
 }
 
-std::string_view modifier_name(std::uint16_t bit) noexcept {
+std::string_view modifier_name(Modifiers bit) noexcept {
     for (const auto& [b, name] : kModifiers) {
         if (b == bit) {
             return name;
@@ -138,7 +160,10 @@ std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
             break;
         }
     }
-    if (suffix == "method.setter") {
+    if (suffix == "section.title") {
+        return DefKind::section;
+    }
+    if (suffix == "method.setter" || suffix == "method.static") {
         return DefKind::method;
     }
     return def_kind_named(suffix);
@@ -152,14 +177,20 @@ std::optional<RefContext> ref_context_from_capture(std::string_view suffix) noex
         suffix == "inherit.singleton" || suffix == "inherit.singleton.guarded") {
         return RefContext::inherit;
     }
-    if (suffix == "send") {
+    if (suffix == "send" || suffix == "provided") {
         return RefContext::call;
     }
     if (suffix == "parameter_read") {
         return RefContext::read;
     }
-    if (suffix == "write.also") {
+    if (suffix == "write.also" || suffix == "write.key") {
         return RefContext::write;
+    }
+    if (suffix == "association.many") {
+        return RefContext::association;
+    }
+    if (suffix == "read.key") {
+        return RefContext::read;
     }
     for (const auto& [c, name] : kRefContexts) {
         if (name == suffix) {
@@ -175,6 +206,7 @@ int ref_context_rank(RefContext context) noexcept {
     case RefContext::inherit:
     case RefContext::instantiate:
     case RefContext::decorate:
+    case RefContext::association:
         return 4;
     case RefContext::write: // an assignment's target is written, not called
     case RefContext::macro:

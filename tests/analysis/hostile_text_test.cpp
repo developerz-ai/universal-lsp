@@ -192,7 +192,7 @@ TEST(HostileTextCorpus, ABlankStartDoesNotCostAScanPerDefinition) {
 TEST_P(HostileText, LargeFile) {
     {
         // Past the default limit the file is not parsed at all ...
-        const auto big = repeated(sample(), ((std::size_t{1} << 20) / sample().size()) + 1);
+        const auto big = repeated(sample(), ((std::size_t{4} << 20) / sample().size()) + 1);
         const ulsp::core::ArenaScope scope;
         const auto skipped = extract::extract_file_facts(
             language(), big,

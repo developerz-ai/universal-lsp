@@ -5,8 +5,10 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_DEF_ATTRIBUTES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 
 #include <memory_resource>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -19,7 +21,7 @@ Span signature_span(TSNode def, TSNode name, std::string_view source);
 
 struct HeadAttributes {
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    Modifiers modifiers = 0;
 };
 
 /// A section definition's range: from its header to the next header of the
@@ -33,6 +35,8 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 
 /// Refs::mixin of the base `name` of a Ruby class. `extended`: of its singleton class.
 std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended);
+/// The same of a PHP class: `use Loggable;` in its body mixes that in.
+std::uint8_t php_mixin(TSNode name);
 /// `C`, a constant, of `C.include(name)`, `C.prepend(name)`, `C.extend(name)` and
 /// `C.send(:include, name)`; a null node for any other call.
 TSNode ruby_mixed_into(TSNode name, std::string_view source);
@@ -40,8 +44,12 @@ TSNode ruby_mixed_into(TSNode name, std::string_view source);
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);
 
-/// `skip`: bytes left out at the front, all on its first line.
-Range range_of(TSNode node, std::uint32_t skip = 0);
+Range range_of(TSNode node);
+/// What `cut` leaves of `node`; what it takes off the front is on its first line.
+Range range_of(TSNode node, std::string_view source, parse::Cut cut);
+/// `API void f();` starts at its `API`, which the tree has not: only what is on its line,
+/// or on the one before, is its own.
+void with_macros(Range& at, std::span<const parse::MacroSpan> macros, std::string_view source);
 
 /// `visibility` for every definition inside one of the `@scope.*` regions.
 /// `defs` is in document order; `scopes` is sorted and merged in place, so

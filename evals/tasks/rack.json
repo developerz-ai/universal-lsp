@@ -1,0 +1,206 @@
+{
+  "name": "rack",
+  "repo": "rack@0eabeb73b3fb",
+  "tests": {
+    "files": "test/spec_*.rb",
+    "prepare": [
+      [
+        "gem",
+        "install",
+        "--no-document",
+        "minitest:5.27.0",
+        "minitest-global_expectations:1.0.2",
+        "webrick:1.9.2",
+        "cgi:0.5.2",
+        "rake:13.4.2"
+      ]
+    ],
+    "env": {
+      "GEM_HOME": "{scratch}/gems"
+    },
+    "run": ["ruby", "-Ilib", "-Itest", "{file}"],
+    "failingBefore": ["test/spec_headers.rb"],
+    "break": "raise 'broken on purpose'",
+    "record": "caller_locations(1, 1).each { |l| File.write('{log}', \"#{l.path}:#{l.lineno}\\n\", mode: 'a') }"
+  },
+  "tasks": [
+    {
+      "id": "tests-clean-path-info",
+      "kind": "tests",
+      "question": "Suppose `Rack::Utils.clean_path_info` (lib/rack/utils.rb) is broken so that every call of it raises. Which test files then have at least one failing test? The test files are test/spec_*.rb and each runs on its own, as `ruby -Ilib -Itest <file>`. Name them all, also those that reach the method through other code, and none that would still pass.",
+      "method": {
+        "file": "lib/rack/utils.rb",
+        "line": 609,
+        "name": "clean_path_info"
+      },
+      "truth": [
+        "test/spec_cascade.rb",
+        "test/spec_files.rb",
+        "test/spec_static.rb",
+        "test/spec_utils.rb"
+      ]
+    },
+    {
+      "id": "tests-media-type-params",
+      "kind": "tests",
+      "question": "Suppose `Rack::MediaType.params` (lib/rack/media_type.rb) is broken so that every call of it raises. Which test files then have at least one failing test? The test files are test/spec_*.rb and each runs on its own, as `ruby -Ilib -Itest <file>`. Name them all, also those that reach the method through other code, and none that would still pass.",
+      "method": {
+        "file": "lib/rack/media_type.rb",
+        "line": 30,
+        "name": "params"
+      },
+      "truth": ["test/spec_media_type.rb", "test/spec_request.rb", "test/spec_response.rb"]
+    },
+    {
+      "id": "tests-body-proxy-close",
+      "kind": "tests",
+      "question": "Suppose `Rack::BodyProxy#close` (lib/rack/body_proxy.rb) is broken so that every call of it raises. Which test files then have at least one failing test? The test files are test/spec_*.rb and each runs on its own, as `ruby -Ilib -Itest <file>`. Name them all, also those that reach the method through other code, and none that would still pass.",
+      "method": {
+        "file": "lib/rack/body_proxy.rb",
+        "line": 28,
+        "name": "close"
+      },
+      "truth": [
+        "test/spec_body_proxy.rb",
+        "test/spec_common_logger.rb",
+        "test/spec_conditional_get.rb",
+        "test/spec_deflater.rb",
+        "test/spec_directory.rb",
+        "test/spec_events.rb",
+        "test/spec_files.rb",
+        "test/spec_head.rb",
+        "test/spec_lock.rb",
+        "test/spec_mock_request.rb",
+        "test/spec_sendfile.rb",
+        "test/spec_show_status.rb",
+        "test/spec_tempfile_reaper.rb"
+      ]
+    },
+    {
+      "id": "callers-request-set-header",
+      "kind": "callers",
+      "question": "I want to change the signature of `set_header` of `Rack::Request` (defined in the module `Rack::Request::Env`, lib/rack/request.rb). List every line under lib/ that calls it. `Rack::Response` has methods of the same name: calls of those do not count.",
+      "method": {
+        "file": "lib/rack/request.rb",
+        "line": 116,
+        "name": "set_header"
+      },
+      "scope": "^lib/",
+      "truth": [
+        "lib/rack/request.rb:133",
+        "lib/rack/request.rb:135",
+        "lib/rack/request.rb:192",
+        "lib/rack/request.rb:195",
+        "lib/rack/request.rb:209",
+        "lib/rack/request.rb:215",
+        "lib/rack/request.rb:295",
+        "lib/rack/request.rb:302",
+        "lib/rack/request.rb:494",
+        "lib/rack/request.rb:495",
+        "lib/rack/request.rb:524",
+        "lib/rack/request.rb:525",
+        "lib/rack/request.rb:528",
+        "lib/rack/request.rb:529",
+        "lib/rack/request.rb:537",
+        "lib/rack/request.rb:538",
+        "lib/rack/request.rb:541",
+        "lib/rack/request.rb:544",
+        "lib/rack/request.rb:545",
+        "lib/rack/request.rb:548"
+      ]
+    },
+    {
+      "id": "callers-request-get-header",
+      "kind": "callers",
+      "question": "I want to change the signature of `get_header` of `Rack::Request` (defined in the module `Rack::Request::Env`, lib/rack/request.rb). List every line under lib/ that calls it, outside lib/rack/request.rb itself. `Rack::Response` has methods of the same name: calls of those do not count.",
+      "method": {
+        "file": "lib/rack/request.rb",
+        "line": 100,
+        "name": "get_header"
+      },
+      "scope": "^lib/(?!rack/request\\.rb:)",
+      "truth": [
+        "lib/rack/common_logger.rb:58",
+        "lib/rack/common_logger.rb:64",
+        "lib/rack/common_logger.rb:71",
+        "lib/rack/files.rb:73",
+        "lib/rack/files.rb:85",
+        "lib/rack/method_override.rb:51",
+        "lib/rack/method_override.rb:53"
+      ]
+    },
+    {
+      "id": "callers-utils-parse-query",
+      "kind": "callers",
+      "question": "List every line in lib/ and test/ that calls `parse_query` of the module `Rack::Utils` (lib/rack/utils.rb). `Rack::QueryParser` and `Rack::Request` have methods of the same name: calls of those do not count.",
+      "method": {
+        "file": "lib/rack/utils.rb",
+        "line": 102,
+        "name": "parse_query"
+      },
+      "truth": [
+        "test/spec_utils.rb:40",
+        "test/spec_utils.rb:94",
+        "test/spec_utils.rb:96",
+        "test/spec_utils.rb:98",
+        "test/spec_utils.rb:100",
+        "test/spec_utils.rb:102",
+        "test/spec_utils.rb:104",
+        "test/spec_utils.rb:105",
+        "test/spec_utils.rb:106",
+        "test/spec_utils.rb:107",
+        "test/spec_utils.rb:108",
+        "test/spec_utils.rb:109",
+        "test/spec_utils.rb:110",
+        "test/spec_utils.rb:111",
+        "test/spec_utils.rb:112",
+        "test/spec_utils.rb:116",
+        "test/spec_utils.rb:117",
+        "test/spec_utils.rb:118",
+        "test/spec_utils.rb:282",
+        "test/spec_utils.rb:396"
+      ]
+    },
+    {
+      "id": "def-client-copy-still-good",
+      "kind": "definition",
+      "question": "A browser asks for something it already has a copy of. Which method decides, from what the request says about that copy and from the headers of the response, whether the copy is still good, so that the middleware can answer without a body? Name the method that decides, not the one that then builds the answer.",
+      "truth": ["lib/rack/conditional_get.rb:51"]
+    },
+    {
+      "id": "def-too-many-uploads",
+      "kind": "definition",
+      "question": "Which method refuses a form upload because it holds too many files?",
+      "truth": ["lib/rack/multipart/parser.rb:178"]
+    },
+    {
+      "id": "unused-auth-request",
+      "kind": "unused",
+      "question": "Is the method `request` of `Rack::Auth::AbstractRequest` (lib/rack/auth/abstract/request.rb) used by anything in this repository, tests included?",
+      "method": {
+        "file": "lib/rack/auth/abstract/request.rb",
+        "line": 13,
+        "name": "request"
+      },
+      "truth": []
+    },
+    {
+      "id": "unused-show-status-h",
+      "kind": "unused",
+      "question": "Is the method `h` of `Rack::ShowStatus` (lib/rack/show_status.rb) used by anything in this repository, tests included?",
+      "method": {
+        "file": "lib/rack/show_status.rb",
+        "line": 54,
+        "name": "h"
+      },
+      "truth": [
+        "lib/rack/show_status.rb:74",
+        "lib/rack/show_status.rb:96",
+        "lib/rack/show_status.rb:100",
+        "lib/rack/show_status.rb:104",
+        "lib/rack/show_status.rb:109"
+      ],
+      "note": "Its only uses are in the ERB template at the end of the file, so no caller is seen running at a line of this file."
+    }
+  ]
+}

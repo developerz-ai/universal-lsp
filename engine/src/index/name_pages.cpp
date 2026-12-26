@@ -105,13 +105,18 @@ bool uses_names_of(std::string_view language, std::string_view group) {
         return !is_data(language);
     }
     if (group == speech("typescript")) {
-        return is_page(language) || language == "elixir"; // a `~H` in it
+        // A `~H` in it; `data: { action: "click->chat#send" }`, `onclick: "go()"`.
+        return is_page(language) || language == "elixir" || language == "ruby";
+    }
+    if (language == "yaml") {
+        return group == speech("ruby"); // `class: SweepJob`
     }
     return language == "html" && fills_templates(group);
 }
 
-bool words_are_whole(std::string_view language) {
-    return is_page(language) && language != "php";
+bool words_are_whole(std::string_view language, std::string_view group) {
+    return (is_page(language) && language != "php") || language == "yaml" ||
+           (language == "ruby" && group == speech("typescript"));
 }
 
 bool in_template_code(std::string_view text, std::size_t at, bool in_script) {
@@ -254,6 +259,12 @@ NameVerdict FileNames::by_page(const NameSubject& subject, std::uint32_t begin, 
     if (subject.page_name != PageName::none) {
         return class_or_id(subject, begin, end);
     }
+    if (language_->id() == "yaml") {
+        return by_setting(subject, begin, end);
+    }
+    if (const auto bound = by_binding(subject, begin, end)) {
+        return *bound;
+    }
     // Hundreds of methods have one name, and each asks it of the same place.
     if (!guest_ || guest_->begin != begin || guest_->end != end ||
         guest_->language != subject.language) {
@@ -275,7 +286,7 @@ NameVerdict FileNames::class_or_id(const NameSubject& subject, std::uint32_t beg
     if (defined && (*defined != NameVerdict::explained || (element && !is_sheet(node.language)))) {
         return *defined;
     }
-    if (const auto ref = reference(subject, begin);
+    if (const auto ref = reference(subject.name, begin);
         ref && reach(subject, facts_->refs.enclosing[*ref]).subject) {
         return NameVerdict::known; // `var(--gap)` in the `<style>` that sets it
     }
@@ -355,8 +366,11 @@ NameVerdict FileNames::guest(std::string_view language, std::uint32_t begin, std
     const bool called = end < text_.size() && text_[end] == '(';
     const bool markup = is_page(node.language) && (here != "php" || node.type == "text");
     if (!markup) {
-        // The page's own program: `link_to "Go", "#", onclick: "go()"`.
-        return called && is_string(node.type) ? NameVerdict::open : spelled();
+        // The page's own program: `link_to "Go", "#", onclick: "go()"`. A string of a program
+        // that makes no page itself (`"send"`) names a method of its own language.
+        return called && is_string(node.type) ? NameVerdict::open
+               : here == "ruby"               ? NameVerdict::explained
+                                              : spelled();
     }
     if (in_script_element(text_, begin) || in_template_code(text_, begin, false)) {
         return NameVerdict::open;

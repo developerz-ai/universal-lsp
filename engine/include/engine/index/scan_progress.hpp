@@ -1,24 +1,34 @@
-// How far the scan for one symbol came (engine/index/name_uses.hpp), for the same question
-// asked again. A name that is a common word stands in thousands of files, and to parse them
-// takes longer than an answer may: without this, each call reads the same first files.
+// How far a scan came (engine/index/name_uses.hpp), for the same question asked again. A name
+// that is a common word stands in thousands of files, and all that nothing uses in a repository
+// (`map`) are as many names: to parse the files takes longer than an answer may. Without this,
+// each call reads the same first ones.
 #ifndef ULSP_ENGINE_INDEX_SCAN_PROGRESS_HPP
 #define ULSP_ENGINE_INDEX_SCAN_PROGRESS_HPP
 
 #include "engine/core/hash.hpp"
 #include "engine/index/name_uses.hpp"
 
-#include <array>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::indexer {
+
+/// One place that a file added to the answer about `symbol`, an index into those asked about.
+struct FoundUse {
+    std::size_t symbol = 0;
+    std::vector<NameUse> NameUses::*list = nullptr;
+    NameUse use;
+};
 
 /// Thread-safe. Keeps the files of the question asked last.
 class ScanProgress {
@@ -26,54 +36,89 @@ public:
     struct Question {
         std::filesystem::path root;
         std::uint64_t epoch = 0;
-        std::uint32_t node = 0;
+        core::Hash128 nodes; // of the symbols asked about, in their order
         std::size_t limit = 0;
         bool again = false;
         bool imports_told = false;
+        bool strings_count = false;
 
         friend bool operator==(const Question&, const Question&) = default;
     };
 
-    /// What `file` added to the answer, when it still holds what was judged.
-    std::optional<NameUses> of(const Question& question, std::uint32_t file,
-                               std::string_view text) const;
-    void add(const Question& question, std::uint32_t file, std::string_view text, NameUses found);
+    /// One reading of a file: a page is read for the names of a script, and again for a sheet's.
+    struct Reading {
+        std::uint32_t file = 0;
+        std::uint64_t group = 0; // of languages that share names
 
-    /// The files judged for the question asked last.
+        friend auto operator<=>(const Reading&, const Reading&) = default;
+    };
+
+    /// What one reading added to the answer.
+    struct Judged {
+        std::vector<FoundUse> found;
+        /// The symbols that reached the limit in it: what is after that was not judged for them.
+        std::vector<std::size_t> ended;
+    };
+
+    /// The same of `reading`, when the file still holds what was judged and the scan was done with
+    /// the same symbols before it (`done`): no place was judged for those.
+    std::optional<Judged> of(const Question& question, const Reading& reading,
+                             std::string_view text, std::uint64_t done) const;
+    void add(const Question& question, const Reading& reading, std::string_view text,
+             std::uint64_t done, Judged judged);
+
+    /// How often a file was read for the question asked last.
     std::size_t files() const;
 
 private:
-    struct Judged {
+    struct Kept {
         core::Hash128 text;
-        NameUses found;
+        std::uint64_t done = 0;
+        Judged judged;
     };
 
     mutable std::mutex mutex_;
     Question last_;
-    std::map<std::uint32_t, Judged> files_;
+    std::map<Reading, Kept> files_;
 };
 
-/// The part of a scan for one symbol that goes on where the last one stopped. Does nothing
-/// for a scan that has no `NameScan::progress`, asks for several, or leaves files or places out:
-/// what it did not judge would be missing from the answer to who wants all of it.
+/// The part of a scan that goes on where the last one stopped. Does nothing for a scan that has
+/// no `NameScan::progress`, or leaves files or places out: what it did not judge would be missing
+/// from the answer to who wants all of it.
 class ResumedScan {
 public:
     ResumedScan(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                 const NameScan& scan);
 
-    /// Adds what is known of `file` to `out`; false when nothing is.
-    bool knows(std::uint32_t file, std::string_view text, NameUses& out) const;
+    /// What follows is about the names of the languages `group`.
+    void begin(std::string_view group);
 
-    /// Before a file is judged: `out` has what those before it added.
-    void enter(const NameUses& out);
+    /// Whether `use` is one of those NameScan::limit is for.
+    bool counts(const FoundUse& use) const;
 
-    /// `file` was judged to its end.
-    void leave(std::uint32_t file, std::string_view text, const NameUses& out) const;
+    /// What `file` is known to add; nothing when it has to be judged, which this begins.
+    /// `so_far`: how many places that count a symbol has from the files before it.
+    std::optional<std::vector<FoundUse>>
+    enter(std::uint32_t file, std::string_view text,
+          const std::function<std::size_t(std::size_t symbol)>& so_far);
+
+    /// The file entered last adds `use`.
+    void found(FoundUse use);
+
+    /// Nothing more is looked for of `symbol`, which reached the limit.
+    void done_with(std::size_t symbol);
+
+    /// The file entered last was judged to its end.
+    void leave(std::uint32_t file, std::string_view text);
 
 private:
     ScanProgress* progress_;
     ScanProgress::Question question_;
-    std::array<std::size_t, 4> had_{}; // of each list a file adds to
+    std::uint64_t group_ = 0;
+    /// Of the symbols the scan is done with, in whatever order: now, and before the file.
+    std::uint64_t done_ = 0;
+    std::uint64_t entered_ = 0;
+    ScanProgress::Judged judged_; // in the file
 };
 
 } // namespace ulsp::indexer

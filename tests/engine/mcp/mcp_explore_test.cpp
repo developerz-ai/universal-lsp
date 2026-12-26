@@ -83,6 +83,9 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
         EXPECT_TRUE(leads_or_stands_alone(r, "- `SessionManager` (app/session_manager.py:1)",
                                           "- `Request"));
         EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
+        // The source comes in the order of the list, however often the fields are matched.
+        EXPECT_TRUE(leads_or_stands_alone(r, "\n**`app/session_manager.py`** — ",
+                                          "\n**`app/request.py`** — "));
     }
     EXPECT_TRUE(leads(call("explore", R"({"query":"worker pool"})"), "- `worker_pool` (",
                       "**Source Code**"));

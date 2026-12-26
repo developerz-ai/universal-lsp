@@ -71,6 +71,10 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
+   After a change to extraction or resolving also `bin/qa big --against <the last release>`, about
+   two hours on a machine that does nothing else, and read each `lost.txt`
+   ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
+   Rails, and found 14 functions of a Redis header gone, with every suite green.
 4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
    `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
    check never joins the PR's own (seen on #235, which became mergeable only once
@@ -497,13 +501,16 @@ docker pull ghcr.io/developerz-ai/ulsp:vX.Y.Z
 docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z
 ```
 
-`scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. The
-entrypoint is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
+`scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. Without
+arguments it is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
 the working directory, the process exits on stdin EOF. It needs no network, so
-run it with `--network none`. There is no shell in the image; for anything other
-than serving, override the entrypoint:
+run it with `--network none`. There is no shell in the image; what stands after it
+is a command line of ulsp's
+([with a cache to keep](distribution.md#channels)). Up to 1.2.0 the whole of `serve` was the
+entry point, and a command needs `--entrypoint /ulsp`, which works with every version:
 
 ```bash
+docker run --rm ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
 docker run --rm --entrypoint /ulsp ghcr.io/developerz-ai/ulsp:vX.Y.Z --version
 ```
 
@@ -522,8 +529,8 @@ tags `sha-<commit>` and `src-<hash>`; they stay where they are, and no new ones 
   16 to 30 minutes on two machines, to the same bytes.
 - **By one script, `scripts/release/image.ts`.** It pushes the image under its digest alone, reads it
   back from the registry, compares the binary of each platform with the tarball's by SHA-256 and
-  starts it (`docker/smoke.sh`: `--version`, then an MCP `initialize` and a `status` call with the
-  network removed). Only then does it get a name.
+  starts it (`docker/smoke.sh`, the network removed: `--version`, an MCP `initialize` and a `status`
+  call, then `init` and `search` on a read-only checkout). Only then does it get a name.
 - **`vX.Y.Z` and `latest` follow the published release.** `release.yml`'s `image` job needs
   `publish`, so a release that stays a draft has neither. `latest` is the newest published stable
   release, never "this run's": run an old release's job again and it gets its version, and `latest`

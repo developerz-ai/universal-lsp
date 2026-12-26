@@ -65,6 +65,28 @@ const std::vector<Case> cases{
       {"app/use.py", "from app.other import view\n\nview(1)\n"}},
      "app/views.py:first.view",
      {"app/views.py:4"}},
+    {"KotlinPrivateOfItsFile",
+     {{"shop/Nonce.kt", "package shop\nprivate val logger = 1\nfun near() = logger\n"},
+      {"shop/Use.kt", "package shop\nclass Config { var logger = 0 }\n"
+                      "fun install(block: Config.() -> Unit) {}\n"
+                      "fun setup() = install { logger = 2 }\n"
+                      "fun other() = open { logger = 3 }\n"}},
+     "shop/Nonce.kt:logger",
+     {"shop/Nonce.kt:3"}},
+    {"KotlinMemberInALambdaOfItsClass",
+     {{"shop/Box.kt", "package shop\nclass Box { fun put(name: String) {} }\nclass Headers\n"
+                      "fun Headers.put(name: String, value: Int) {}\n"
+                      "fun box(block: Box.() -> Unit) {}\n"},
+      {"shop/Use.kt", "package shop\nfun use() = box { put(\"x\") }\n"}},
+     "Box.put",
+     {"shop/Use.kt:2"}},
+    {"KotlinExtensionNotCalledInALambda",
+     {{"shop/Box.kt", "package shop\nclass Box { fun put(name: String) {} }\nclass Headers\n"
+                      "fun Headers.put(name: String, value: Int) {}\n"
+                      "fun box(block: Box.() -> Unit) {}\n"},
+      {"shop/Use.kt", "package shop\nfun use() = box { put(\"x\") }\n"}},
+     "Headers.put",
+     {}},
     {"TypeScriptFunctionAsAValue",
      {{"src/price.ts", "export function price(n: number) {\n  return n;\n}\n"},
       {"src/use.ts", "import { price } from './price';\n"
@@ -73,6 +95,7 @@ const std::vector<Case> cases{
                      "console.log(table.price, 'the price');\n"}},
      "src/price.ts:price",
      {"src/use.ts:1", "src/use.ts:2"}},
+    // Line 4 is an import under another name (NameUses::aliases), as `import { price as cost }` is.
     {"TypeScriptModuleLoadedInTheCode",
      {{"src/price.ts", "export function price(n: number) {\n  return n;\n}\n"},
       {"src/late.ts", "export async function late() {\n"
@@ -83,7 +106,7 @@ const std::vector<Case> cases{
                       "export const data = { price: 1 };\n"
                       "export const { price } = data;\n"}},
      "src/price.ts:price",
-     {"src/late.ts:3", "src/late.ts:4", "src/late.ts:5"}},
+     {"src/late.ts:3", "src/late.ts:5"}},
     // Line 4 of use.ts has a candidate edge: nothing says what `load` returns. Line 11 has
     // none, and a value of a type is refused what is private to another.
     {"TypeScriptPrivateMember",
@@ -214,6 +237,14 @@ const std::vector<Case> cases{
                       "        link_all();\n    }\n}\n"}},
      "src/lib.rs:link_all",
      {"src/till.rs:2"}},
+    {"TypeScriptGlobalOfADeclaredModule",
+     {{"types/bun.d.ts",
+       "declare module \"bun\" {\n  interface Server {\n    stop(): void;\n  }\n}\n"},
+      {"src/a.ts", "export function run(s: Bun.Server) {\n  s.stop();\n}\n"},
+      {"src/b.ts", "import * as http from \"node:http\";\n"
+                   "export function run(s: http.Server, t: Deno.Server, u: Server) {}\n"}},
+     "types/bun.d.ts:Server",
+     {"src/a.ts:1"}},
     {"PythonImportInAnotherFunction",
      {{"app/till.py", "def link_all():\n    return 1\n\n\n"
                       "def a():\n    from os import link_all\n    return link_all()\n\n\n"

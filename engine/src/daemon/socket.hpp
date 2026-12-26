@@ -29,8 +29,10 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
+#include <thread>
 
 namespace ulsp::daemon {
 
@@ -110,18 +112,46 @@ bool write_all(NativeHandle stream, std::string_view bytes);
 
 /// From now on a read or a write on `stream` that waits longer than `patience`
 /// fails: a socket timeout on POSIX; on Windows the overlapped operation is
-/// cancelled and drained, and the call fails with ERROR_TIMEOUT.
-void limit_waits(NativeHandle stream, std::chrono::milliseconds patience);
+/// cancelled and drained, and the call fails with ERROR_TIMEOUT. Nullopt: it
+/// waits as long as it takes, as at first.
+void limit_waits(NativeHandle stream, std::optional<std::chrono::milliseconds> patience);
 
 /// Ends the write half: the peer reads end-of-input while this side can still
 /// read its answers.
 void close_write(NativeHandle stream);
 
-/// The shim's pump: stdin -> stream (then `close_write`), stream -> stdout,
-/// until the daemon ends the session. The exit code: the one it ended it with
-/// (`SessionEnd`), 1 when the client is gone first; nullopt when the daemon closed
-/// without one.
-std::optional<int> forward_stdio(NativeHandle stream);
+/// Ends what another thread is in the middle of on `stream`, a read or a write. It
+/// stays open: that is its owner's.
+void break_off(NativeHandle stream);
+
+/// Ends and joins `worker`, which may be in a read of `ClientEnds` with its stop
+/// token, or, where that is not `no_handle`, in a write to `stream`.
+void stop_worker(std::jthread& worker, NativeHandle stream);
+
+/// The client's side of a shim: the two ends it was started with. `read` and
+/// `write` may run at once, on two threads.
+class ClientEnds {
+public:
+    /// This process's stdin and stdout.
+    ClientEnds();
+    /// Borrowed: they are the caller's to close, after this.
+    ClientEnds(NativeHandle in, NativeHandle out);
+    ~ClientEnds();
+    ClientEnds(const ClientEnds&) = delete;
+    ClientEnds& operator=(const ClientEnds&) = delete;
+    ClientEnds(ClientEnds&&) = delete;
+    ClientEnds& operator=(ClientEnds&&) = delete;
+
+    /// Bytes read; 0 at the end of the input, on an error, or once `stop` is asked for.
+    std::size_t read(std::span<char> buffer, const std::stop_token& stop);
+
+    /// Writes all of `bytes`; false when the client does not take them any more.
+    bool write(std::string_view bytes);
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 /// Pure: the Windows pipe name for the rendezvous `path` of user `user` (a
 /// SID string): `ulsp-<16 hex digits>`, a stable hash of both, so a shim and

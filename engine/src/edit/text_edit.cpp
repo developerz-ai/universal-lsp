@@ -162,8 +162,12 @@ std::size_t syntax_error_count(const analysis::parse::Language& language, std::s
                                    std::string("parsing failed: ") + tree.error().what(),
                                    "report it: a parse with no stop token cannot fail");
     }
+    return syntax_error_count(tree.value().get());
+}
+
+std::size_t syntax_error_count(const TSTree* tree) {
     std::size_t errors = 0;
-    analysis::parse::TreeCursor cursor(ts_tree_root_node(tree.value().get()));
+    analysis::parse::TreeCursor cursor(ts_tree_root_node(tree));
     for (;;) {
         const TSNode node = cursor.node();
         if (ts_node_is_error(node) || ts_node_is_missing(node)) {

@@ -5,11 +5,13 @@
 #define ULSP_TESTS_ENGINE_INDEX_INDEX_FIXTURE_HPP
 
 #include "../core/temp_dir.hpp"
+#include "engine/core/clock.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/workspace_index.hpp"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -38,16 +40,30 @@ inline void spit(const fs::path& file, const std::string& text) {
     std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
 }
 
-/// Makes every file below `dir` an hour old, as those of a checkout are. A file changed in
-/// the seconds before it is indexed is one whose stat proves nothing (FileTable).
-inline void age(const fs::path& dir) {
-    const auto then = fs::file_time_type::clock::now() - std::chrono::hours{1};
-    for (const auto& entry : fs::recursive_directory_iterator(dir)) {
-        if (entry.is_regular_file()) {
-            fs::last_write_time(entry.path(), then);
-        }
+/// The system's, and `pass` lets time go by at once. A file changed in the seconds before it
+/// is indexed is one whose stat proves nothing (FileTable), and no program can make its change
+/// time older: `clock_.pass(1h)` makes the files of a test as old as those of a checkout.
+class PassingClock final : public core::Clock {
+public:
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        return system_.now() + passed();
     }
-}
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override {
+        return system_.wall_now() +
+               std::chrono::duration_cast<std::chrono::system_clock::duration>(passed());
+    }
+
+    void pass(std::chrono::nanoseconds time) noexcept { passed_ns_ += time.count(); }
+
+private:
+    std::chrono::nanoseconds passed() const noexcept {
+        return std::chrono::nanoseconds{passed_ns_.load()};
+    }
+
+    core::SystemClock system_;
+    std::atomic<std::chrono::nanoseconds::rep> passed_ns_{0};
+};
 
 class IndexFixture : public testing::Test {
 protected:
@@ -125,7 +141,7 @@ protected:
 
     std::shared_ptr<const analysis::parse::LanguageRegistry> registry_ =
         analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
-    core::SystemClock clock_;
+    PassingClock clock_;
     TempDir scratch_;
     core::BackgroundPool pool_{2};
 };

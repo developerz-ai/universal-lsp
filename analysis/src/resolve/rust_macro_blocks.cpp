@@ -67,36 +67,60 @@ std::optional<std::uint32_t> RustOpaqueBlocks::around(std::uint32_t at) const {
 
 std::optional<std::uint32_t> Lookup::rust_macro_block(std::uint32_t at) {
     ++ws_.candidates_examined;
-    if (!rust_opaque_) {
-        // Once a file: which blocks may have items written into them, and the modules
-        // that start a scope of their own inside one.
-        std::vector<std::pair<Sid, bool>> renamed; // asked already
-        const auto is_renamed = [&](Sid name) {
-            const auto seen = std::ranges::find(renamed, name, &std::pair<Sid, bool>::first);
-            if (seen != renamed.end()) {
-                return seen->second;
-            }
-            return renamed.emplace_back(name, rust_macro_renamed(name)).second;
-        };
-        std::vector<extract::Span> blocks;
-        std::vector<bool> opaque;
-        for (const auto& block : self_.macro_blocks) {
-            blocks.push_back(block.span);
-            opaque.push_back(block.opaque || std::ranges::any_of(block.calls, [&](Sid name) {
-                                 return extract::rust_known_macro(ws_.strings.str(name))
-                                            ? is_renamed(name)
-                                            : !rust_macro_inert(name, block.span.end - 1);
-                             }));
+    if (rust_opaque_ == nullptr) {
+        // Once a file and batch: a type is followed into its file by a Lookup of its own.
+        auto at_file = ws_.rust_opaque.find(file_);
+        if (at_file == ws_.rust_opaque.end()) {
+            FlatSet<Sid> consulted;
+            std::vector<std::string> stems;
+            auto blocks = Lookup(ws_, file_, facts_, consulted, stems).rust_opaque_blocks();
+            at_file = ws_.rust_opaque
+                          .emplace(file_, std::make_shared<RustOpaque>(RustOpaque{
+                                              .blocks = std::move(blocks),
+                                              .consulted = {consulted.begin(), consulted.end()},
+                                              .stems = std::move(stems)}))
+                          .first;
         }
-        std::vector<extract::Span> modules;
-        for (std::uint32_t row = 0; row < facts_.defs.size(); ++row) {
-            if (facts_.defs.kind[row] == DefKind::module) {
-                modules.push_back(facts_.defs.range[row].bytes);
+        const auto& known = at_file->second;
+        consulted_.insert(known->consulted.begin(), known->consulted.end());
+        for (const auto& stem : known->stems) {
+            if (rust_stems_.insert(ws_.strings.intern(stem)).second) {
+                stems_.push_back(stem);
             }
         }
-        rust_opaque_.emplace(blocks, opaque, modules);
+        rust_opaque_ = &known->blocks;
     }
     return rust_opaque_->around(at);
+}
+
+/// Which blocks may have items written into them, and the modules that start a scope of their
+/// own inside one.
+RustOpaqueBlocks Lookup::rust_opaque_blocks() {
+    std::vector<std::pair<Sid, bool>> renamed; // asked already
+    const auto is_renamed = [&](Sid name) {
+        const auto seen = std::ranges::find(renamed, name, &std::pair<Sid, bool>::first);
+        if (seen != renamed.end()) {
+            return seen->second;
+        }
+        return renamed.emplace_back(name, rust_macro_renamed(name)).second;
+    };
+    std::vector<extract::Span> blocks;
+    std::vector<bool> opaque;
+    for (const auto& block : self_.macro_blocks) {
+        blocks.push_back(block.span);
+        opaque.push_back(block.opaque || std::ranges::any_of(block.calls, [&](Sid name) {
+                             return extract::rust_known_macro(ws_.strings.str(name))
+                                        ? is_renamed(name)
+                                        : !rust_macro_inert(name, block.span.end - 1);
+                         }));
+    }
+    std::vector<extract::Span> modules;
+    for (std::uint32_t row = 0; row < facts_.defs.size(); ++row) {
+        if (facts_.defs.kind[row] == DefKind::module) {
+            modules.push_back(facts_.defs.range[row].bytes);
+        }
+    }
+    return {blocks, opaque, modules};
 }
 
 bool Lookup::rust_macro_inert(Sid name, std::uint32_t at) {

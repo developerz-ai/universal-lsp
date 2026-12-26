@@ -4,11 +4,13 @@
 #ifndef ULSP_ENGINE_CACHE_WORKSPACE_ROOT_HPP
 #define ULSP_ENGINE_CACHE_WORKSPACE_ROOT_HPP
 
+#include "engine/cache/location.hpp"
 #include "engine/core/private_dir.hpp"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string>
 
 namespace ulsp::cache {
@@ -35,6 +37,19 @@ struct WorkspaceRoot {
 WorkspaceRoot workspace_root_of(
     const std::filesystem::path& dir,
     const std::function<bool(const std::filesystem::path&)>& owned = core::owned_by_user);
+
+/// Why ulsp does not index a directory, and what to do instead.
+struct NoProject {
+    std::string problem;
+    std::string fix;
+};
+
+/// `dir` (canonical) holds a machine or a person's files, not a project: the filesystem's
+/// root, a home directory, `/usr` and their like. A client that starts there, as an agent
+/// opened in `~` does, asks for no index of it, and one would read everything below.
+/// nullopt for every other directory, and for one of these that says it is a project: with
+/// a git repository (dotfiles), an ulsp configuration or an index marker in it.
+std::optional<NoProject> no_project_in(const std::filesystem::path& dir, const CacheEnv& env);
 
 } // namespace ulsp::cache
 

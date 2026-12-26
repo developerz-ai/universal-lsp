@@ -27,6 +27,8 @@ struct FrontEndContext {
     /// How long a tool call may take, demand indexing included (ADR 0012:
     /// never block on indexing; under dz's 10 s call timeout).
     std::chrono::milliseconds answer_deadline = mcp::default_deadline;
+    /// The session began at another daemon, which is gone.
+    bool resumed = false;
 };
 
 /// The interactive pool's queue for the workspace `root` names (ADR 0023): the

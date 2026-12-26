@@ -138,11 +138,10 @@ bool Comparison::imports(const extract::Imports& a, const extract::Imports& b) {
 
 bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
     const auto& [usings, hidden, macro, macro_at, macro_form, macro_def, macro_makes, handed,
-                 conditionals, condition, inline_namespaces, argument_call, argument_type, arity,
-                 given, angled, include_once] = a;
+                 conditionals, condition, inline_namespaces, argument_call, argument_type, given,
+                 angled, include_once] = a;
     const auto& [handing, handed_argument, handed_to, handed_index] = handed;
     const auto& [given_ref, given_to, given_index] = given;
-    const auto& [call, passed, function, least, most, parameters, shape] = arity;
     const auto& [path, statement, scope, scope_kind, enumerators] = usings;
     const auto& [hidden_name, hidden_at, hidden_scope, hidden_kind, hidden_type] = hidden;
     return same(path, b.usings.path) && same(scope_kind, b.usings.scope_kind) &&
@@ -158,10 +157,7 @@ bool Comparison::cpp(const extract::CppFacts& a, const extract::CppFacts& b) {
            same(given_index, b.given.index) && moved(conditionals, b.conditionals) &&
            same(condition, b.condition) && same(inline_namespaces, b.inline_namespaces) &&
            same(argument_call, b.argument_call) && same(argument_type, b.argument_type) &&
-           same(call, b.arity.call) && same(passed, b.arity.passed) &&
-           same(function, b.arity.function) && same(least, b.arity.least) &&
-           same(most, b.arity.most) && same(parameters, b.arity.parameters) &&
-           same(shape, b.arity.shape) && same(angled, b.angled) && include_once == b.include_once;
+           same(angled, b.angled) && include_once == b.include_once;
 }
 
 bool Comparison::bindings(const extract::Bindings& a, const extract::Bindings& b) {
@@ -174,9 +170,9 @@ bool Comparison::files() {
     const auto& a = before_;
     const auto& b = after_;
     const auto& [language, package, strings, defs_a, refs_a, params, imports_a, directives, aliases,
-                 cpp_a, literals, tests, routes, bindings_a, code_spans, macro_blocks, macro_names,
-                 snippets, snippet_languages, partial, syntax_errors, unparsed, preproc_sensitive,
-                 skip] = a;
+                 cpp_a, arity, literals, tests, routes, bindings_a, code_spans, macro_blocks,
+                 macro_names, given, snippets, snippet_languages, partial, syntax_errors, unparsed,
+                 preproc_sensitive, skip] = a;
     // Literals and Markdown code spans are searched, never resolved.
     static_cast<void>(strings); // through every StrRef
     static_cast<void>(literals);
@@ -186,15 +182,23 @@ bool Comparison::files() {
     const auto& [alias, target, alias_statement, alias_scope, alias_kind] = *aliases;
     const auto& [test_kind, test_name, test_range, test_def] = tests;
     const auto& [route_def, handler, controller, action, exact] = *routes;
+    const auto& [given_text, given_macro, given_outer] = *given;
+    const auto& [call, passed, function, least, most, taken, bare, shape] = *arity;
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
            moved(macro_blocks, b.macro_blocks) && same(macro_names, b.macro_names) &&
-           moved(snippets, b.snippets) && same(snippet_languages, b.snippet_languages) &&
-           refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
-           bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
-           same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
-           moved(param_span, b.params.span) && same(directive, b.namespace_directives->name) &&
+           moved(given_text, b.given->text) && same(given_macro, b.given->macro) &&
+           same(given_outer, b.given->outer) && moved(snippets, b.snippets) &&
+           same(snippet_languages, b.snippet_languages) && refs(refs_a, b.refs) &&
+           imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) && same(call, b.arity->call) &&
+           same(passed, b.arity->passed) && same(function, b.arity->function) &&
+           same(least, b.arity->least) && same(most, b.arity->most) &&
+           same(taken, b.arity->parameters) && same(bare, b.arity->bare) &&
+           same(shape, b.arity->shape) && bindings(bindings_a, b.bindings) &&
+           same(owner, b.params.owner) && same(param_name, b.params.name) &&
+           same(keyword, b.params.keyword) && moved(param_span, b.params.span) &&
+           same(directive, b.namespace_directives->name) &&
            same(scope_kind, b.namespace_directives->scope_kind) &&
            moved(statement, b.namespace_directives->statement) &&
            moved(scope, b.namespace_directives->scope) && same(alias, b.namespace_aliases->name) &&

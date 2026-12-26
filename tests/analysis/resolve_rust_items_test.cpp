@@ -167,6 +167,24 @@ TEST(RustCfg, AnImportBesideADeclarationIsAnAlternative) {
     expect(found, "src/lib.rs:user::go -calls_candidate[heuristic of 2]-> src/win.rs:f");
 }
 
+// An `extern` block under one leaves out all it declares; one of two is no block's but its own.
+TEST(RustCfg, WhatAnExternBlockDeclaresIsAsConditionalAsTheBlock) {
+    const auto called = [](const std::string& block) {
+        return edges({{"src/lib.rs", block + "\nfn run() { unsafe { tick() } }\n"}});
+    };
+    const std::string sure = "src/lib.rs:run -calls[resolved]-> src/lib.rs:tick";
+    const std::string maybe = "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:tick";
+    expect(called("extern \"C\" { fn tick(); }"), sure);
+    expect(called("#[link(name = \"m\")]\nextern \"C\" { fn tick(); }"), sure);
+    expect(called("extern \"C\" { #[cfg(unix)] fn tock(); fn tick(); }"), sure);
+    for (const std::string block : {"#[cfg(unix)]\nextern \"C\" { fn tick(); }",
+                                    "#[cfg(unix)]\n// why\nextern \"C\" { fn tock(); fn tick(); }",
+                                    "extern \"C\" { #![cfg(unix)] fn tick(); }",
+                                    "extern \"C\" { #[cfg(unix)] fn tick(); }"}) {
+        expect(called(block), maybe);
+    }
+}
+
 // An item under `#[cfg]` may not be built: what it hides stays an answer beside it,
 // in a block as in a module, and alone it is a candidate, never certain.
 TEST(RustCfg, AConditionalItemHidesNothingForCertain) {

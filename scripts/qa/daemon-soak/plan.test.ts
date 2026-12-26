@@ -152,12 +152,12 @@ describe('a run the soak cannot measure', () => {
   });
 });
 
-describe('a lost session', () => {
-  it('is explained only by a kill after its last answered call was sent', () => {
+describe('the first answer after a kill', () => {
+  it('is the first to a call sent after the last answered one, with a kill in between', () => {
     // Kills at 100 s and 200 s; the session last got an answer to a call sent at 150 s.
     expect(killBetween([100_000, 200_000], 150_000, 201_000)).toBe(true);
     expect(killBetween([100_000, 200_000], 150_000, 190_000)).toBe(false);
-    // Answered after the second kill: whatever ended it later, no kill did.
+    // Answered after the second kill: this one is an answer like any other.
     expect(killBetween([100_000, 200_000], 210_000, 500_000)).toBe(false);
     // A call sent before the kill and answered just before the daemon died.
     expect(killBetween([100_000], 100_000, 100_500)).toBe(true);

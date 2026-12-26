@@ -12,6 +12,7 @@
 #ifndef ULSP_ENGINE_DAEMON_SOCKET_ACTIVATION_HPP
 #define ULSP_ENGINE_DAEMON_SOCKET_ACTIVATION_HPP
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -19,6 +20,12 @@
 #include <string_view>
 
 namespace ulsp::daemon {
+
+/// A daemon that a manager started makes no way for another version's client before this is
+/// over: the manager starts the same binary again, at once, and systemd gives a unit up, with
+/// its socket, that starts more than five times in ten seconds. It covers no failure: those
+/// the unit paces itself (RestartSec).
+inline constexpr std::chrono::seconds activated_rest{3};
 
 /// The first inherited descriptor under systemd's protocol.
 inline constexpr int listen_fds_start = 3;

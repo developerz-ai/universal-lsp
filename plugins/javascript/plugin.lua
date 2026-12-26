@@ -33,11 +33,25 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
+  receivers = {
+    constructors = { "constructor" },
+    unseen_names = "es_module",
+    family = "javascript",
+    callable_fields = true,
+    globals = {
+      "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
+      "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",
+      "Proxy", "RangeError", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Reflect", "RegExp",
+      "Set", "String", "Symbol", "TypeError", "URL", "URLSearchParams", "WeakMap", "WeakRef",
+      "WeakSet", "console", "crypto", "document", "localStorage", "navigator", "performance",
+      "process", "sessionStorage",
+    },
+  },
 
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
+      { token = "get", modifiers = { "getter" } },
       { token = "static", modifiers = { "static" } },
       { token = "export", modifiers = { "export" } },
       { token = "const", modifiers = { "const" } },
@@ -54,6 +68,28 @@ return {
       "app/**/layout.js", "app/**/layout.jsx", "middleware.js",
     },
     functions = { "main", "handler" },
+    named = { files = { "**/examples/*.js" } },
+  },
+
+  tests = {
+    files = {
+      "*.test.js", "*.spec.js", "*.cy.js", "*-test.js", "*_test.js", "**/test/**/test-*.js",
+      "**/__tests__/**/*.js", "*.test.jsx", "*.spec.jsx", "*.cy.jsx", "*-test.jsx", "*_test.jsx",
+      "**/test/**/test-*.jsx", "**/__tests__/**/*.jsx", "*.test.mjs", "*.spec.mjs", "*.cy.mjs",
+      "*-test.mjs", "*_test.mjs", "**/test/**/test-*.mjs", "**/__tests__/**/*.mjs", "*.test.cjs",
+      "*.spec.cjs", "*.cy.cjs", "*-test.cjs", "*_test.cjs", "**/test/**/test-*.cjs",
+      "**/__tests__/**/*.cjs",
+    },
+    given = {
+      {
+        files = {
+          -- Mocha loads each file of `test/` into one process, with the hooks at its top.
+          "**/test/*.js", "**/test/*.mjs", "**/test/*.cjs",
+          "**/__mocks__/**", "jest.setup.js", "vitest.setup.js", "setupTests.js",
+        },
+        to = "all",
+      },
+    },
   },
 
   completion = {
@@ -81,6 +117,42 @@ return {
     nullish = { "undefined", "null" },
     array_type = "Array",
     promise_type = "Promise",
+    -- What the standard library's types hand on. Not `find()` and `filter()`: a function
+    -- `(r): r is Sub` given to one makes it a list of another type.
+    wrappers = {
+      { types = { "Promise", "PromiseLike" }, gives = { "await" }, keeps = { "catch()", "finally()" }, passes = { "then" } },
+      {
+        types = { "Array", "ReadonlyArray" },
+        gives = { "[]", "for", "at()", "pop()", "shift()" },
+        keeps = { "slice()", "concat()", "reverse()", "sort()", "toSorted()", "toReversed()", "splice()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = {
+          "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every",
+          "flatMap", "sort", "toSorted",
+        },
+      },
+      {
+        types = { "Set", "ReadonlySet" },
+        gives = { "for" },
+        makes = { { type = "Iterable", by = { "values()", "keys()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = { "Map", "ReadonlyMap", "WeakMap" },
+        argument = 2,
+        gives = { "get()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = {
+          "Iterable", "Iterator", "IterableIterator", "MapIterator", "SetIterator", "ArrayIterator",
+          "Generator", "AsyncIterable", "AsyncGenerator", "AsyncIterableIterator",
+        },
+        gives = { "for" },
+      },
+      { types = { "WeakRef" }, gives = { "deref()" } },
+    },
     static_receivers = true,
     doc_types = true, -- `/** @param {Repo} repo */`
     nodes = {

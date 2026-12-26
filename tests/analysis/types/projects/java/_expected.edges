@@ -5,8 +5,7 @@ src/shop/App.java:App.run -calls[resolved]-> src/shop/Repo.java:Repo.cached
 src/shop/App.java:App.run -calls[resolved]-> src/shop/Repo.java:Repo.create
 src/shop/App.java:App.run -calls[resolved]-> src/shop/Repo.java:Repo.find
 src/shop/App.java:App.run -calls[resolved]-> src/shop/Store.java:Store.get
-src/shop/App.java:App.run -calls_candidate[heuristic of 2]-> src/shop/Cache.java:Cache.put
-src/shop/App.java:App.run -calls_candidate[heuristic of 2]-> src/shop/Store.java:Store.put
+src/shop/App.java:App.run -calls[resolved]-> src/shop/Store.java:Store.put
 src/shop/App.java:App.run -reads[resolved]-> src/shop/App.java:App.repo
 src/shop/App.java:App.run -references[resolved]-> src/shop/Repo.java:Repo
 src/shop/App.java:App.run -references[resolved]-> src/shop/Store.java:Store

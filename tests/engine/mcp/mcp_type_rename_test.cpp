@@ -171,4 +171,25 @@ TEST_F(EngineMcpSymbolParts, ADeleteOfOneSaysWhichStay) {
     EXPECT_EQ(preview("lib/a.rb:Till.a").find("defined elsewhere"), std::string::npos);
 }
 
+/// `body=` is called by an assignment, which writes `body`.
+class EngineMcpSetter : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "lib/note.rb", note_);
+        spit(repo() / "lib/use.rb", use_);
+        start();
+    }
+
+    std::string note_ = "class Note\n  def body=(v)\n    @body = v\n  end\nend\n";
+    std::string use_ = "note = Note.new\nnote.body = 1\n";
+};
+
+TEST_F(EngineMcpSetter, IsNotRenamedByTheNameItIsDefinedBy) {
+    const auto r = call("rename", R"({"handle":"Note#body=","new_name":"text","apply":true})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("body= is what an assignment calls (`x.body = 1`)"), std::string::npos)
+        << r.text;
+    EXPECT_EQ(slurp(repo() / "lib/note.rb"), note_);
+}
+
 } // namespace

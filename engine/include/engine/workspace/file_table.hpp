@@ -1,11 +1,11 @@
-// Every indexed file, column-wise (SoA): path, stat triple, XXH3-128 content
+// Every indexed file, column-wise (SoA): path, stat, XXH3-128 content
 // hash, language override, flags. `FileId` is the row; ids are never reused —
 // a removed file leaves a tombstone — and a rename keeps its id.
 //
-// Change detection is git's: a stat fast path (size, mtime, inode equal ⇒
-// unchanged) guarded by the racy-clean rule, then the content hash. mtime is
-// never trusted on its own — a touch that changes nothing is not a change,
-// and a same-size rewrite inside one timestamp tick is.
+// Change detection is git's: a stat fast path (size, mtime, change time, inode
+// equal ⇒ unchanged) guarded by the racy-clean rule, then the content hash. A
+// stat is never trusted on its own — a touch that changes nothing is not a
+// change, and a same-size rewrite inside one timestamp tick is.
 //
 // Owned by one thread (the workspace's driver); not synchronised.
 #ifndef ULSP_ENGINE_WORKSPACE_FILE_TABLE_HPP
@@ -19,12 +19,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <optional>
+#include <set>
 #include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::workspace {
@@ -100,13 +103,17 @@ struct TableDelta {
 /// A stat as one number, never 0: equal for equal stats.
 std::uint64_t signature_of(const FileStat& stat);
 
+/// `verified_ns` of a file no stat proves anything about.
+inline constexpr std::int64_t never_verified = std::numeric_limits<std::int64_t>::min();
+
+/// Whether a file with `stat` is what it was when that stat was first taken, after
+/// `verified_ns` by the wall clock: every write since has got another time. False for one
+/// touched less than 2 s before ("racily clean"), which is what coarse kernel timestamps and
+/// file systems that count in steps of 1 or 2 s need.
+bool proves(const FileStat& stat, std::int64_t verified_ns);
+
 class FileTable {
 public:
-    /// Files modified this close to their verification are "racily clean": the
-    /// stat triple cannot prove them unchanged, so the next check rehashes.
-    /// Covers coarse kernel timestamps and 1–2 s filesystem granularity.
-    static constexpr std::int64_t racy_window_ns = 2'000'000'000;
-
     /// A table holding exactly `rows`, ids in row order. A duplicate path or a
     /// tombstone row is an `InvariantError`: the cache wrote something it
     /// never could have read from a table.
@@ -114,13 +121,30 @@ public:
 
     std::optional<core::FileId> find(std::string_view path) const;
 
-    /// The stat fast path: true only when `stat` equals the recorded triple AND
-    /// the entry was verified comfortably after its mtime.
+    /// The stat fast path: true only when `stat` equals the recorded one AND the
+    /// entry was verified comfortably after it (`proves`).
     bool unchanged(core::FileId file, const FileStat& stat) const;
 
     /// What signature_of() a later stat has to equal for `unchanged` to hold of it; 0 when no
     /// stat can show that. For who has a snapshot and not this table.
     std::uint64_t signature(core::FileId file) const;
+
+    /// The files whose stat proves nothing because they were read within moments of being
+    /// saved, and those moments are over at `now_ns`: longest ago first, at most `files`, no
+    /// more once they hold `bytes`. Each is handed out once: for whoever reads it again, and
+    /// calls `confirm` when it is what was recorded.
+    std::vector<core::FileId> take_due(std::int64_t now_ns, std::size_t files, std::uint64_t bytes);
+
+    /// `file` had its recorded stat, and then its recorded bytes, after `now_ns`.
+    void confirm(core::FileId file, std::int64_t now_ns);
+
+    /// The wall clock was set back, to `to_ns` or later: a write since then can have got the
+    /// very time a file has that was touched after it, by the clock before. No stat proves
+    /// anything of those until they are read again. Whether there are any.
+    bool doubt(std::int64_t to_ns);
+
+    /// The latest `verified_ns`; `never_verified` of an empty table.
+    std::int64_t last_verified() const;
 
     /// Commits one batch. `present`: files seen with their content; `gone`:
     /// paths seen missing. A gone path and a new path with equal content in the
@@ -170,12 +194,15 @@ private:
     };
 
     void store(core::FileId f, ObservedFile&& file, std::int64_t verified_ns);
+    /// Of a live row: when it was verified, and with it whether it waits for a second look.
+    void set_verified(core::FileId f, std::int64_t verified_ns);
     std::uint16_t language_index(std::string_view language);
 
     std::vector<std::string> paths_;
     std::vector<FileStat> stats_;
     std::vector<core::Hash128> hashes_;
     std::vector<std::int64_t> verified_ns_;
+    std::set<std::pair<std::int64_t, core::FileId>> waiting_; // `take_due`: by when touched
     std::vector<std::uint16_t> language_;
     std::vector<std::uint8_t> flags_;
     std::vector<std::string> languages_{""}; // index 0: no override

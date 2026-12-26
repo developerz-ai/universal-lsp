@@ -90,6 +90,7 @@ TEST_F(EngineMcpNext, EveryCallOfferedIsAcceptedAndNamesItsCheckout) {
              {"relations", R"("handle":"open_store","direction":"references","limit":1)"},
              {"relations", R"("handle":"open_stor")"},
              {"impact", R"("handles":["open_store"],"limit":1)"},
+             {"impact", R"("handles":["open_stor","serve"])"},
              {"impact", R"("limit":1,"diff":")" + diff + '"'},
              {"path", R"("from":"open_store","to":"serve")"},
              {"path", R"("from":"serv","to":"open_store")"},

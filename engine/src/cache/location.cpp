@@ -3,6 +3,7 @@
 #include "engine/cache/ulix.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -156,6 +157,25 @@ void ensure_private_dir(const fs::path& dir) {
                                 "chmod 700 it yourself");
     }
 #endif
+}
+
+void require_writable(const fs::path& dir) {
+    std::error_code ec;
+    fs::path there = dir;
+    while (!fs::exists(there, ec) && there.has_relative_path()) {
+        there = there.parent_path();
+    }
+    const std::error_code refused = fs::is_directory(there, ec)
+                                        ? core::writing_refused(there)
+                                        : std::make_error_code(std::errc::not_a_directory);
+    if (refused) {
+        throw core::ConfigError(
+            "cache::require_writable",
+            (there == dir ? "cannot write to" : "cannot create") +
+                std::string(" cache directory '") + dir.string() +
+                "': " + (there == dir ? "" : "'" + there.string() + "': ") + refused.message(),
+            "make '" + there.string() + "' writable, or set XDG_CACHE_HOME to a directory that is");
+    }
 }
 
 } // namespace ulsp::cache

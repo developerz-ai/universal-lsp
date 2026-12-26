@@ -1,5 +1,6 @@
 #include "engine/install/command.hpp"
 
+#include "config_recovery.hpp"
 #include "engine/cache/workspace_root.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/install/installer.hpp"
@@ -75,6 +76,74 @@ bool for_project(const cli::Parsed& parsed) {
     return project;
 }
 
+/// What the client's file says about ulsp; `recorded`: `ulsp install` wrote it.
+cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
+    using State = cli::ClientSetup::State;
+    const FileEdit& server = plan.edits.front(); // the MCP entry; the rest only helps
+    cli::ClientSetup setup{plan.client, State::absent, server.file, {}};
+    for (const FileEdit& edit : plan.edits) {
+        if (const auto left = leftover_of(edit.file); left && setup.leftover.empty()) {
+            setup.leftover = left->previous;
+        }
+    }
+    std::error_code error;
+    if (!fs::exists(setup.file, error)) {
+        const auto left = leftover_of(setup.file);
+        setup.state = left && !left->finished ? State::interrupted : State::absent;
+        return setup;
+    }
+    const auto unreadable = [&setup](std::string problem) {
+        setup.state = State::unreadable;
+        setup.problem = std::move(problem);
+        return setup;
+    };
+    const auto text = core::read_file(setup.file);
+    if (!text) {
+        return unreadable("it cannot be read");
+    }
+    const auto entry = entry_text(server, *text);
+    if (!entry) {
+        return unreadable(entry.error().problem());
+    }
+    if (const auto* block = std::get_if<BlockEdit>(&server.edit)) {
+        const auto rest = remove_block(*text, block->markers);
+        const auto found = rest ? detail::place_for_table(rest.value(), block->table)
+                                : core::Result<detail::TomlPlace>(core::fail(rest.error()));
+        if (!found) {
+            return unreadable(found.error().problem());
+        }
+        using Place = detail::TomlPlace::State;
+        const auto& [state, line] = found.value();
+        if (entry.value() && state != Place::open) { // up to 1.2.0 the block went in all the same
+            return unreadable("line " + std::to_string(line) +
+                              " is in the way of its ulsp block, so the file cannot be read");
+        }
+        if (state == Place::defined) {
+            setup.state = State::by_hand; // the same table, outside a block of ours
+            return setup;
+        }
+    }
+    if (const std::optional<std::string>& own = entry.value()) {
+        setup.state = recorded ? State::current : State::by_hand;
+        if (plan.client == "claude") { // the one that reads .mcp.json too
+            setup.starts = command_line_of(*own);
+        }
+    }
+    return setup;
+}
+
+/// What to say under an install that leaves Claude Code with two ulsp entries in `root`.
+std::string note_two_entries(const fs::path& root) {
+    const auto env = environment();
+    const auto self = update::current_executable();
+    if (!env || !self) {
+        return {};
+    }
+    const auto plan = plan_client("claude", env.value(), launch_command(self.value()));
+    const auto two = cli::two_entries(setup_of(plan.value(), true), project_entry(root));
+    return two ? "note: " + two->problem + "; " + two->advice + "\n" : "";
+}
+
 cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cli::Output& out) {
     const bool uninstall = parsed.command->verb == "uninstall";
     const bool dry_run = parsed.has("--dry-run");
@@ -93,6 +162,9 @@ cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cl
     cli::Answer answer;
     answer.text = uninstall ? uninstall_project(root, recoveries, dry_run).value()
                             : install_project(root, recoveries, dry_run).value();
+    if (!uninstall && !dry_run) {
+        answer.text += note_two_entries(root);
+    }
     answer.summary = std::string(dry_run ? "dry run: " : "") +
                      (uninstall ? "uninstalled from " : "installed for ") + root.string();
     auto& doc = out.doc;
@@ -103,40 +175,6 @@ cli::Answer run_for_project(const cli::Parsed& parsed, const fs::path& state, cl
     doc.set(out.data, "clients", doc.array());
     doc.set(out.data, "project", project);
     return answer;
-}
-
-/// What the client's file says about ulsp; `recorded`: `ulsp install` wrote it.
-cli::ClientSetup setup_of(const ClientPlan& plan, bool recorded) {
-    using State = cli::ClientSetup::State;
-    const FileEdit& server = plan.edits.front(); // the MCP entry; the rest only helps
-    cli::ClientSetup setup{plan.client, State::absent, server.file, {}};
-    std::error_code error;
-    if (!fs::exists(setup.file, error)) {
-        return setup;
-    }
-    const auto unreadable = [&setup](std::string problem) {
-        setup.state = State::unreadable;
-        setup.problem = std::move(problem);
-        return setup;
-    };
-    const auto text = core::read_file(setup.file);
-    if (!text) {
-        return unreadable("it cannot be read");
-    }
-    const auto entry = entry_text(server, *text);
-    if (!entry) {
-        return unreadable(entry.error().problem());
-    }
-    if (entry.value()) {
-        setup.state = recorded ? State::current : State::by_hand;
-        return setup;
-    }
-    const auto* block = std::get_if<BlockEdit>(&server.edit);
-    if (block != nullptr && !block->conflict.empty() &&
-        text->find(block->conflict) != std::string::npos) {
-        setup.state = State::by_hand; // the same table, outside a block of ours
-    }
-    return setup;
 }
 
 } // namespace
@@ -193,7 +231,9 @@ std::vector<cli::ClientSetup> client_setups(const Environment& env, const Launch
     };
     std::vector<cli::ClientSetup> out;
     for (const std::string_view name : client_names()) {
-        out.push_back(setup_of(plan_client(name, env, launch).value(), in(installed, name)));
+        // The hook's file too: an edit of it may have been killed.
+        out.push_back(setup_of(plan_client(name, env, launch, name == "claude").value(),
+                               in(installed, name)));
         if (in(outdated, name)) {
             out.back().state = cli::ClientSetup::State::outdated;
         }
@@ -227,8 +267,12 @@ cli::Answer run_install(const cli::Parsed& parsed, cli::Output& out) {
         const ClientPlan plan =
             uninstall ? plan_client(client, env, launch, client == "claude").value()
                       : plan_install(client, env, launch, parsed.has("--hooks")).value();
-        const std::string report = uninstall ? uninstall_client(plan, records, dry_run).value()
-                                             : install_client(plan, records, dry_run).value();
+        std::string report = uninstall ? uninstall_client(plan, records, dry_run).value()
+                                       : install_client(plan, records, dry_run).value();
+        if (client == "claude" && !uninstall && !dry_run) {
+            std::error_code ec;
+            report += note_two_entries(cache::workspace_root_of(fs::current_path(ec)).root);
+        }
         const auto item = doc.object();
         const auto files = doc.array();
         for (const FileEdit& edit : plan.edits) {

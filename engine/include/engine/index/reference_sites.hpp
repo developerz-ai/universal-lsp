@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,8 @@ struct ReferenceSite {
     std::string as{};
     /// Not `certain` for want of a look alone (settled_sites): nothing speaks against its edge.
     bool unread = false;
+    /// Not `certain` though its edge is: the source reaches another symbol of the name as well.
+    bool shared = false;
 };
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover
@@ -64,8 +67,10 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
                      bool certain, std::vector<ReferenceSite>& out);
 
 /// Every reference site of dense node `node` (its definition excluded),
-/// sorted by file then offset, one per offset.
-std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node);
+/// sorted by file then offset, one per offset. `together`: nodes that the answer is about as
+/// well (NameFamily::together), so that a site which means one of them, whichever, is certain.
+std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
+                                           std::span<const std::uint32_t> together = {});
 
 } // namespace ulsp::indexer
 

@@ -22,6 +22,8 @@ return {
 
   grammar = { official = "dockerfile" },
 
+  extraction = { wrappers = { "env_instruction" } }, -- there for its one variable
+
   queries = {
     tags = "queries/tags.scm",
     facts = "queries/facts.scm",

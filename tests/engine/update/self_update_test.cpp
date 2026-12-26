@@ -230,7 +230,8 @@ TEST_F(UpdateFlow, GoodUpdateReplacesThenRollbackRestores) {
     EXPECT_EQ(slurp(ulsp::update::previous_path(target_)), "OLD-BINARY");
     EXPECT_NE(log_.str().find("signature ok (ulsp v0.0.2 SHA256SUMS)"), std::string::npos);
 
-    ASSERT_TRUE(ulsp::update::rollback_binary(target_));
+    ASSERT_TRUE(ulsp::update::rollback_binary(
+        target_, [](const fs::path&) -> ulsp::core::Result<std::monostate> { return {{}}; }));
     EXPECT_EQ(slurp(target_), "OLD-BINARY");
 }
 

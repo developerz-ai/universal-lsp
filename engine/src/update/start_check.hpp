@@ -18,6 +18,11 @@ namespace ulsp::update {
 core::Result<std::monostate> starts_as(const std::filesystem::path& binary, const Version& release,
                                        std::chrono::milliseconds limit);
 
+/// The same for the binary `ulsp update --rollback` is about to put back: a file ulsp left
+/// beside itself, of a version nobody noted. It has to print one.
+core::Result<std::monostate> starts(const std::filesystem::path& binary,
+                                    std::chrono::milliseconds limit);
+
 } // namespace ulsp::update
 
 #endif // ULSP_ENGINE_SRC_UPDATE_START_CHECK_HPP

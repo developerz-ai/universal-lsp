@@ -4,6 +4,7 @@
 #ifndef ULSP_TESTS_ANALYSIS_RESTORED_HPP
 #define ULSP_TESTS_ANALYSIS_RESTORED_HPP
 
+#include "analysis/extract/block_scopes.hpp"
 #include "project.hpp"
 
 #include <algorithm>
@@ -41,7 +42,7 @@ private:
 
 /// What a cache keeps of a graph, as a warm start has it (indexer::SavedIndex): sources in path
 /// order, their ids rewritten to that order.
-class SavedProject final : public graph::SavedGraph {
+class SavedProject : public graph::SavedGraph {
 public:
     using FileId = resolve::FileId;
     using SymRef = resolve::SymRef;
@@ -93,6 +94,14 @@ public:
         };
         return has(facts->defs.name) || has(facts->refs.name) || has(facts->refs.receiver_type) ||
                has(facts->imports.bound_names) || has(facts->imports.exported_names);
+    }
+
+    bool sets_autoload(FileId file) const override {
+        return resolve::sets_autoload(files_.at(file).facts->surface());
+    }
+
+    bool provides(FileId file) const override {
+        return std::ranges::any_of(files_.at(file).facts->surface().tests.kind, extract::provides);
     }
 
     void add_named(std::string_view name, std::vector<Def>& out) const override {
@@ -212,7 +221,11 @@ private:
             }
             edges_ += g.sink().out_edges(nodes[n]).size();
         }
+        const auto confined = extract::confined(facts->surface());
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (std::ranges::binary_search(confined, d)) {
+                continue;
+            }
             const Def def{.ref = {id, d}, .kind = defs.kind[d], .global = !in_a_body(defs, d)};
             named_[std::string(facts->surface().str(defs.name[d]))].push_back(def);
             qualified_[std::string(facts->surface().str(defs.qualified_name[d]))].push_back(def);

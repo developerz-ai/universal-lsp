@@ -195,6 +195,9 @@ void limit_bindings(FileFacts& f, std::span<const TSNode> defs, std::span<const 
             std::swap(region, unknown);
             b.type[i] = {}; // hides the name around it and types nothing
         }
+        if (region.empty() && !f.snippets.empty()) { // of no variable around the string it is in
+            region = f.quote_around(ts_node_start_byte(name));
+        }
         (region.empty() ? assigned : declared).push_back(i);
         regions.push_back(region);
         if (!unknown.empty()) {

@@ -47,20 +47,10 @@ inline constexpr std::size_t max_copied_files = 200;
 /// engine never runs git.
 std::vector<std::string> gitattributes_excludes(std::string_view text);
 
-/// Files up to this size are parsed.
-inline constexpr std::uint64_t max_parse_bytes = std::uint64_t{1} << 20;
-/// Larger than `max_parse_bytes`, up to this: a file node only, never parsed.
-/// Larger still: not indexed and not hashed at all.
+/// A larger file is not indexed and not hashed at all: data, or a bundle (extract::SkipPolicy has
+/// the same limit). The largest files people write are about 2.5 MiB: a test suite of VS Code,
+/// TypeScript's checker.
 inline constexpr std::uint64_t max_index_bytes = std::uint64_t{4} << 20;
-
-enum class IndexDepth : std::uint8_t {
-    parse,     // full extraction
-    file_only, // a file node: too large
-    skip,      // over max_index_bytes
-};
-
-/// From size alone — cheap, before any read.
-IndexDepth depth_for_size(std::uint64_t size) noexcept;
 
 /// git's heuristic (`buffer_is_binary`): a NUL byte in the first 8000 bytes.
 /// UTF-16 text reads as binary, as it does to git.

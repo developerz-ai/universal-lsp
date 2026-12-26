@@ -1,5 +1,6 @@
 // Reverses an install (engine/install/installer.hpp says by which rules).
 #include "config_publication.hpp"
+#include "config_recovery.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/install/installer.hpp"
@@ -163,11 +164,11 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
             return core::fail(ok.error());
         }
         notify(at, InstallStep::settled, entry.file);
-        if (removal.partial) {
-            done += entry.file.string() + " changed since install: removed only the ulsp entry\n";
-        }
-        done += "kept the previous " + entry.file.string() + " at " +
-                publication.backup().string() + "\nrestored " + entry.file.string() + "\n";
+        const std::string file = entry.file.string();
+        done += "kept the previous " + file + " at " + publication.backup().string() + "\n" +
+                (removal.remove    ? "removed " + file + ": install had made it\n"
+                 : removal.partial ? file + " changed since install: removed only the ulsp entry\n"
+                                   : "restored " + file + "\n");
     }
     if (dry_run) {
         return report + notes + "dry run: nothing written\n";

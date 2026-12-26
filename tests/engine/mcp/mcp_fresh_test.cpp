@@ -26,7 +26,7 @@ TEST_F(McpFresh, TheFirstExploreAfterAWriteShowsIt) {
     EXPECT_NE(callers.text.find("justWritten"), std::string::npos) << callers.text;
 }
 
-TEST_F(McpFresh, ANameThatAPendingFileMayHaveIsPartialNotOk) {
+TEST_F(McpFresh, WhatPendingFilesMayHaveMakesTheAnswerPartial) {
     start();
     // More than a request takes in at once, and nobody else gets to the rest meanwhile.
     const auto slots = registry_->options().host.slots;
@@ -39,7 +39,7 @@ TEST_F(McpFresh, ANameThatAPendingFileMayHaveIsPartialNotOk) {
     }
     events_->add(repo(), "burst/", watch::WatchEvent::Kind::subtree);
     const auto there = call("explore", R"({"query":"burstFn217"})");
-    EXPECT_TRUE(there.text.starts_with("status: ok\n")) << there.text;
+    EXPECT_TRUE(there.text.starts_with("status: partial\n")) << there.text;
     EXPECT_NE(there.text.find("return 217;"), std::string::npos) << there.text;
     const std::string outside = "/elsewhere/gone.ts:3:1";
     auto checkout = repo();
@@ -60,18 +60,17 @@ TEST_F(McpFresh, ANameThatAPendingFileMayHaveIsPartialNotOk) {
         const auto missing = call(tool, arguments);
         const auto of = tool + " " + arguments + "\n" + missing.text;
         EXPECT_TRUE(missing.text.starts_with("status: partial\n")) << of;
-        EXPECT_NE(missing.text.find("changed on disk since the index was made may have it"),
-                  std::string::npos)
-            << of;
+        EXPECT_NE(missing.text.find("files not indexed yet"), std::string::npos) << of;
         ASSERT_FALSE(missing.next().empty()) << of;
         EXPECT_EQ(missing.next().front().tool, "settle") << of;
     }
-    // Nothing is missing of these: one is found, the other is no file of this workspace.
-    EXPECT_TRUE(call("impact", R"({"handles":["parseConfig"]})").text.starts_with("status: ok\n"));
+    // Of what is found the pending ones may be a user: no tool says `ok` before they are read.
+    const auto found = call("impact", R"({"handles":["parseConfig"]})");
+    EXPECT_TRUE(found.text.starts_with("status: partial\n")) << found.text;
     const auto traced = call("trace_to_symbols", R"({"trace":"    at f ()" +
                                                      (repo() / "burst/b9.ts").generic_string() +
                                                      R"(:2:3)\n    at g ()" + outside + R"()\n"})");
-    EXPECT_TRUE(traced.text.starts_with("status: ok\n")) << traced.text;
+    EXPECT_TRUE(traced.text.starts_with("status: partial\n")) << traced.text;
     EXPECT_NE(traced.text.find("burstFn9"), std::string::npos) << traced.text;
 }
 

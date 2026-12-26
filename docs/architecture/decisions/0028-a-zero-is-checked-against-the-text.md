@@ -33,9 +33,10 @@
 - It runs when asked, over the files on disk. What is stored is a filter per file, one byte
   for each word its code has (`analysis/include/analysis/extract/code_words.hpp`, in the
   FACTS entry): an answer leaves a file closed whose filter has none of the names, **and**
-  whose size, mtime and inode are still those it was indexed with. That the index calls
-  itself complete is not enough: the watcher may not have told of a save yet. A file changed
-  within two seconds of being indexed is always read, as git does it.
+  whose size, mtime, change time and inode are still those it was indexed with. That the index
+  calls itself complete is not enough: the watcher may not have told of a save yet. A file
+  changed within two seconds of being indexed is read until it was looked at once more, as git
+  does it.
 - What is written on the strength of the scan (`rename`, `edit_symbol`) reads every file.
 - `explore` is about more than the zero. It parses 64 KiB of files for it, says how many it
   did not read, and never calls that a zero; `relations` has no such bound.

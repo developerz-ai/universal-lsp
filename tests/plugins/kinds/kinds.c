@@ -44,6 +44,10 @@ typedef enum { // and so is this one
     SMALL // defs: enum_member size_kind.SMALL
 } size_kind; // defs: enum size_kind
 
+typedef NS_ENUM(long, OrderState) { // defs: enum OrderState
+    OrderStateOpen // defs: enum_member OrderState.OrderStateOpen
+};
+
 extern int shop_count; // defs: variable shop_count
 int shop_count = 0; // defs: variable shop_count
 static const double PI = 3.14; // defs: constant PI

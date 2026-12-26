@@ -130,11 +130,12 @@ TEST(Resolve, CSharpConflictingLocalReceiverTypesStillHideTheAlias) {
 
 TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    test::load(g, {{"first.cs", "namespace Shapes { class Circle { static void Run() {} } }"},
-                   {"second.cs", "namespace Shapes { class Circle { void Run() {} } }"},
-                   {"program.cs", "using T = Shapes.Circle; class Program { "
-                                  "void Use() => T.Run(); void Missing() => T.Unknown(); }"},
-                   {"unrelated.cs", "class Other { static void Unknown() {} }"}});
+    test::load(g,
+               {{"first.cs", "namespace Shapes { class Circle { internal static void Run() {} } }"},
+                {"second.cs", "namespace Shapes { class Circle { internal void Run() {} } }"},
+                {"program.cs", "using T = Shapes.Circle; class Program { "
+                               "void Use() => T.Run(); void Missing() => T.Unknown(); }"},
+                {"unrelated.cs", "class Other { static void Unknown() {} }"}});
     EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls_candidate[heuristic of 1]-> "
                             "first.cs:Shapes.Circle.Run"))
         << test::reference_edges(g);
@@ -148,13 +149,13 @@ TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
 
 TEST(Resolve, CSharpAliasCallsRefreshWhenStaticModifierChanges) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    const auto with_static = "namespace Shapes { class Circle { static void Run() {} } }";
+    const auto with_static = "namespace Shapes { class Circle { public static void Run() {} } }";
     test::load(
         g, {{"shapes.cs", with_static},
             {"program.cs", "using T = Shapes.Circle; class Program { void Use() => T.Run(); }"}});
     const auto call = "program.cs:Program.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run";
     EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
-    test::load(g, {{"shapes.cs", "namespace Shapes { class Circle { void Run() {} } }"}});
+    test::load(g, {{"shapes.cs", "namespace Shapes { class Circle { public void Run() {} } }"}});
     EXPECT_FALSE(has_edge(g, call)) << test::reference_edges(g);
     test::load(g, {{"shapes.cs", with_static}});
     EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
@@ -209,7 +210,7 @@ TEST(Resolve, JavaStaticImportsFindInheritedMembers) {
     }
 }
 
-TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
+TEST(Resolve, JavaStaticImportGivesTheInheritedOverloadThatTakesTheCall) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);
         CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
@@ -220,12 +221,12 @@ TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
                 {"src/app/Main.java", std::string("package app; import static p.Child.") +
                                           imported + "; class Main { void go() { run(); } }"}});
         const auto edges = g.dump_edges();
-        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> "
                                 "src/p/Base.java:Base.run"))
             << ::testing::PrintToString(edges);
-        EXPECT_FALSE(has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> "
-                                 "src/p/Child.java:Child.run"))
-            << ::testing::PrintToString(edges);
+        EXPECT_TRUE(std::ranges::none_of(edges, [](const std::string& e) {
+            return e.find("-calls") != std::string::npos && e.ends_with("Child.run");
+        })) << ::testing::PrintToString(edges);
     }
 }
 

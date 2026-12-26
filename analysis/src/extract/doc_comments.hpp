@@ -17,6 +17,9 @@ namespace ulsp::analysis::extract::detail {
 /// Whether a node is a comment, in any grammar.
 bool is_comment(TSNode node);
 
+/// Whether a node is an attribute, an annotation or a decorator, in any grammar.
+bool is_attribute(TSNode node);
+
 /// Where a file's text begins, a `#!` or `<?php` line aside: a comment there may be its licence.
 std::size_t first_text(std::string_view source);
 

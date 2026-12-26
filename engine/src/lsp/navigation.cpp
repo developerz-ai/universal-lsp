@@ -1,6 +1,5 @@
 #include "lsp/navigation.hpp"
 
-#include "analysis/resolve/family.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
@@ -217,14 +216,14 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 
 void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
                         std::string_view language, const std::function<bool(Row)>& visit) {
-    const std::string_view want = analysis::resolve::family(language);
+    const auto& languages = snap.languages();
+    const std::string_view want = languages.family(language);
     for (const Row row : snap.exact(name)) {
         if (!snap.symbols().live(row) || snap.symbols().name(row) != name) {
             continue;
         }
         const auto& file = snap.files()[snap.row_file(row)];
-        if (file->is_config() ||
-            analysis::resolve::family(file->extracted->summary().language) != want ||
+        if (file->is_config() || languages.family(file->extracted->summary().language) != want ||
             (want != "markdown" &&
              snap.symbols().kind[row] == analysis::graph::NodeKind::section)) {
             continue;

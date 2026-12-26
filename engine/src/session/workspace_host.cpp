@@ -387,7 +387,8 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
     // Seeds come from the pending files only: an integrated file already answers
     // through the index, and the content scan shrinks as indexing proceeds.
     const std::vector<std::string> pending(index.pending().begin(), index.pending().end());
-    const PathSet seed = select_seed(pending, root_, demand, options_.demand, *loaded_->pool, stop);
+    const PathSet seed = select_seed(pending, root_, demand, options_.demand, *loaded_->languages,
+                                     *loaded_->pool, stop);
     const auto& live = live_paths();
     integrate(seed);
     PathSet all = seed;
@@ -475,6 +476,9 @@ bool WorkspaceHost::background_step() {
             return true;
         }
         slot_.reset();
+        if (index.look_again()) {
+            return true;
+        }
         if (index.tend_checkpoint()) { // when no request waits, and none waits for it
             publish_status();
         }

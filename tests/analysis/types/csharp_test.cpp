@@ -96,7 +96,8 @@ TEST(TypesCSharp, WhatNothingProvesIsUnknown) {
     EXPECT_EQ(in_method("var q = from _store in all select _store; foreach (var _cache in all) "
                         "{ var x = _cache; }",
                         "x ="),
-              "<none>");
+              "Store")
+        << "what the list holds, not the field";
 }
 
 TEST(TypesCSharp, ANameEachSwitchSectionDeclaresIsThatSections) {

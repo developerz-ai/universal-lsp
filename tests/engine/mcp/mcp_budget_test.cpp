@@ -4,6 +4,7 @@
 #include "engine/render/budget.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/text_frame.hpp"
+#include "mcp/tools/explore_source.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -56,6 +57,63 @@ TEST(EngineMcpBudget, GreedyFillPrefersDensityAndNeverOverfills) {
         }
         EXPECT_LE(used, cap);
     }
+}
+
+TEST(EngineMcpBudget, BestFillTakesTheBestWhateverItIsAndThenWhatFits) {
+    const std::vector<Candidate> items{{1, 50}, {9, 400}, {10, 1000}, {8, 200}};
+    EXPECT_EQ(best_fill(items, 1250), (std::vector<std::size_t>{0, 2, 3}));
+    EXPECT_EQ(best_fill(items, 100), std::vector<std::size_t>{2});
+    EXPECT_EQ(best_fill(items, 0), std::vector<std::size_t>{2});
+    EXPECT_TRUE(best_fill({}, 100).empty());
+}
+
+// An agent that does not read whether a list of uses is whole searches the text for them again:
+// that line outlives the places above it, and never says of a cut list that it is all.
+TEST(EngineMcpBudget, UsesKeepTheirLastLineAndItStaysTrue) {
+    using ulsp::mcp::detail::fit_uses;
+    std::string places;
+    for (int i = 10; i < 30; ++i) {
+        places += "- app/desk.py:" + std::to_string(i) + " in `desk`: `return open_till(1)`\n";
+    }
+    const std::string till = "**Uses of `open_till`** (20)\n\n" + places +
+                             "- that is all 20; unexplained: 1 use of the name: app/x.py:3\n\n";
+    const std::string shut = "**Uses of `shut`** at lib/a.py (2; 1 in tests)\n\n- lib/b.py:3,9\n"
+                             "- tests: tests/b_test.py:4\n- that is all 2; unexplained: none\n\n";
+    const std::string plain = "**Uses of `lift`** (1)\n\n- lib/c.py:3 in `up`: `lift()`\n\n";
+    const std::string late = "The deadline stopped the uses of the symbols that follow.\n\n";
+    const std::string all = till + shut + plain + late;
+    EXPECT_EQ(fit_uses(all, all.size()), all);
+    for (std::size_t room = 0; room < all.size(); ++room) {
+        SCOPED_TRACE(room);
+        const std::string cut = fit_uses(all, room);
+        const auto has = [&](std::string_view text) { return cut.find(text) != std::string::npos; };
+        EXPECT_TRUE(cut.starts_with("**Uses of `open_till`** (20)\n\n- ")) << cut;
+        EXPECT_TRUE(has("; unexplained: 1 use of the name: app/x.py:3\n\n")) << cut;
+        EXPECT_TRUE(cut.ends_with(late)) << cut;
+        EXPECT_EQ(has("- that is all 20;"), has("- app/desk.py:29 in")) << cut;
+        EXPECT_NE(has("- that is all 20;"),
+                  has("- cut to the budget: `relations` with direction references has all 20;"))
+            << cut;
+        EXPECT_EQ(has("- that is all 2;"), has("- tests: tests/b_test.py:4\n")) << cut;
+        EXPECT_TRUE(has("**Uses of `shut`**") || has("The budget leaves out the uses of `shut`"))
+            << cut;
+        EXPECT_TRUE(has("`lift`")) << cut;
+        if (room > 600) { // the two lines of the first, the names of the others, the last line
+            EXPECT_LE(cut.size(), room + 200) << cut;
+        }
+    }
+    EXPECT_EQ(fit_uses("", 0), "");
+    EXPECT_EQ(fit_uses(late, 0), late);
+}
+
+TEST(EngineMcpBudget, TheBlastRadiusKeepsItsFirstLineAndCountsTheRest) {
+    using ulsp::mcp::detail::fit_blast;
+    const std::string head = "**Blast radius**\n\n- `a` (a.py:1) — 1 caller\n";
+    const std::string rest = "- `b` (b.py:1) — 1 caller\n- `c` (c.py:1) — 1 caller\n";
+    EXPECT_EQ(fit_blast(head + rest, 1000), head + rest);
+    EXPECT_EQ(fit_blast(head + rest, 0), head + "- +2 more\n");
+    EXPECT_EQ(fit_blast(head + rest, head.size() + rest.size() - 1),
+              head + rest.substr(0, rest.size() / 2) + "- +1 more\n");
 }
 
 TEST(EngineMcpBudget, EnforceCapNeverExceedsAndMarksTheCut) {

@@ -4,6 +4,7 @@
 // under load and a sanitizer build crossed any ratio a test could hold.
 #include "../allocations.hpp"
 #include "../tree_reads.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -86,6 +87,37 @@ TEST(TypesWork, AParameterOfManyTypesMeetsEachOnce) {
     EXPECT_LE(many.solver_steps, 5 * few.solver_steps + 100)
         << few.solver_steps << " solver steps at " << kFew << " overloads, " << many.solver_steps
         << " at " << 4 * kFew;
+}
+
+// Each object a call is given asks which parameter takes it (Expected::taken_by). Counted from
+// the first argument every time, a file of 20,000 rows was 200 million steps.
+TEST(TypesWork, AnArgumentKnowsItsPlace) {
+    const auto steps = [](std::size_t objects) {
+        std::string text = "seed(";
+        for (std::size_t i = 0; i < objects; ++i) {
+            text += "{ id: 1 }, ";
+        }
+        text += "0);\n";
+        const auto& language = test::language("typescript");
+        const auto tree = parse::parse({.language = language.ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {})
+                              .value();
+        const parse::ParentCache parents; // as during an extraction
+        test::reset_tree_reads();
+        const auto found =
+            types::infer(*types::builtin_rule_index("typescript"), ts_tree_root_node(tree.get()),
+                         text, {.budget = types::kDefaultBudget, .stop = {}});
+        EXPECT_FALSE(found->exhausted());
+        return test::tree_reads().steps();
+    };
+    constexpr std::size_t kFew = 1000;
+    const auto few = steps(kFew);
+    const auto many = steps(4 * kFew);
+    EXPECT_LE(many, 5 * few + 100)
+        << few << " tree steps at " << kFew << " objects, " << many << " at " << 4 * kFew;
 }
 
 TEST(TypesWork, TypesInTypesCostNoMoreThanTheWalk) {

@@ -32,6 +32,25 @@ pub(crate) async fn load(map: &HashMap<String, Circle>) -> io::Result<f64> {
     Ok(total)
 }
 
+cfg_net! {
+    /// Opens a socket.
+    pub fn connect(addr: &str) -> Socket {
+        Socket { fd: addr.len() }
+    }
+
+    pub struct Socket {
+        fd: usize,
+    }
+
+    cfg_unix! {
+        impl Socket {
+            pub fn raw(&self) -> usize {
+                self.fd
+            }
+        }
+    }
+}
+
 mod tests {
     use super::*;
 

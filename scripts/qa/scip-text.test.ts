@@ -47,3 +47,15 @@ it('reads nodes and edges from the JSONL export', () => {
   expect(g.edges).toHaveLength(1);
   expect([shortName('A::b'), shortName('A.b'), shortName('b')]).toEqual(['b', 'b', 'b']);
 });
+
+it('tells a title from a name, by the quote it stands in', () => {
+  const text = 'it("adds", () => {});\nfunction adds() {}\nit(`a b`);\n';
+  const idx = { documents: [{ path: 'a:b.ts', encoding: 'utf-16' as const, occurrences: [] }] };
+  const scip = new ScipText(idx, 'utf-16', new Map([['a:b.ts', text]]));
+  const titles = ['a:b.ts:0:3', 'a:b.ts:0:4', 'a:b.ts:1:9', 'a:b.ts:2:4', 'a:b.ts:9:0', 'odd'];
+  expect(titles.filter((place) => scip.isTitle(place))).toEqual([
+    'a:b.ts:0:3',
+    'a:b.ts:0:4',
+    'a:b.ts:2:4',
+  ]);
+});

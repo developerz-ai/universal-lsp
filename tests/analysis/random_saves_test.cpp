@@ -4,6 +4,7 @@
 // the edit and the first answers that differ. Each run is made twice, on a graph extracted
 // and settled in place, and on one restored from what a cache kept (restored.hpp): the
 // state every daemon and every CLI init begins in.
+#include "joined_projects.hpp"
 #include "random_saves.hpp"
 
 #include <gtest/gtest.h>
@@ -146,6 +147,23 @@ const test::Project kRustCrates{
     {"app/src/lib.rs", "use my_core::{step, Kind};\nuse my_core::kind as make;\npub fn go() {\n"
                        "    step(); make(); f(Kind::Bare);\n    my_core::seq::step();\n}\n"},
     {"app/tests/it.rs", "use app::go;\nuse my_core::*;\nfn it() { go(); step(); show!(); }\n"}};
+// Items that a macro is given: a macro in the file, in another one and by a `use`, that hands
+// them on, that hides them behind an `#[cfg]`, that drops them, and one nobody has.
+const test::Project kGivenRust{
+    {"src/lib.rs", "#[macro_use]\nmod rules;\nmod net;\nuse net::{dial, Socket};\n"
+                   "macro_rules! near { ($($t:tt)*) => { $($t)* } }\n"
+                   "near! {\n    mod user;\n    fn close() { dial(); }\n}\n"
+                   "fn run(s: &Socket) { s.send(); close(); dial(); user::go(); }\n"},
+    {"src/rules.rs", "macro_rules! on { ($($i:item)*) => { $($i)* } }\n"
+                     "macro_rules! when { ($($i:item)*) => { $( #[cfg(unix)] $i )* } }\n"
+                     "macro_rules! off { ($($i:item)*) => {} }\npub(crate) use on as given;\n"},
+    {"src/net.rs", "use crate::rules::given;\non! {\n    pub struct Socket { pub fd: u8 }\n"
+                   "    pub fn dial() { helper(); }\n}\n"
+                   "when! {\n    impl Socket { pub fn send(&self) { helper(); } }\n}\n"
+                   "given! {\n    fn helper() {}\n    other! { fn more() { helper(); } }\n}\n"
+                   "off! { fn helper() {} }\n"},
+    {"src/user.rs", "use crate::net::*;\npub fn go() { dial(); let s = Socket { fd: 1 }; "
+                    "s.send(); s.fd; crate::close(); }\n"}};
 const test::Project kScopedPython{
     {"a.py", "def f(): ...\nclass T:\n    def go(self): ...\n"},
     {"b.py", "from a import f as g\nfrom a import T\ndef f(): ...\ndef make() -> T: ...\n"},
@@ -255,6 +273,29 @@ const test::Project kOpenImports{
     {"y/Base.kt", "package y\n\nopen class Base {\n    fun hit() {}\n    open fun step() {}\n}\n"},
     {"y/store/s.go", "package store\n\ntype Item struct{}\n\nfunc (i Item) Hit() {}\n"}};
 
+/// Names that no import of a file gives: of a module two files declare, of a script, of a
+/// namespace that has two, and an accessor's.
+const test::Project kAmbientModules{
+    {"types/serve.d.ts", "declare module \"bun\" {\n  import { Till } from \"till\";\n"
+                         "  function serve(o: ServeOptions): Server;\n"
+                         "  interface Server { stop(): void }\n"
+                         "  namespace Spawn { interface Readable { fd: number } }\n"
+                         "  export import SpawnOptions = Spawn;\n"
+                         "  function spawn(o: SpawnOptions.Readable): Till;\n}\n"},
+    {"types/more.d.ts", "declare module \"bun\" {\n  interface ServeOptions { port: number }\n"
+                        "  function stopAll(s: Server): void;\n}\n"
+                        "declare module \"till\" {\n  interface Till { stop(): void }\n}\n"},
+    {"types/globals.d.ts", "declare var Bun: typeof import(\"bun\");\n"
+                           "interface Done { at: number }\n"},
+    {"src/use.ts", "import { serve, type Server, Spawn as S } from \"bun\";\n"
+                   "import * as all from \"bun\";\n"
+                   "export function run(s: Server, d: Done) {\n  serve({ port: d.at });\n"
+                   "  s.stop();\n  all.serve();\n}\nexport function io(r: S.Readable) {}\n"},
+    {"src/box.ts", "export interface Item { flag: boolean }\nexport class Box implements Item {\n"
+                   "  get flag() { return true; }\n  set flag(v: boolean) {}\n}\n"},
+    {"src/open.ts", "import { Box } from './box';\nexport function open() {\n"
+                    "  const b = new Box();\n  b.flag = true;\n  return b.flag;\n}\n"}};
+
 std::vector<std::string> languages() {
     std::vector<std::string> out;
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
@@ -277,15 +318,23 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomSaves,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
-const std::map<std::string, const test::Project*> kProjects{{"a_crate_of_scopes", &kScopedRust},
-                                                            {"crates", &kRustCrates},
-                                                            {"headers", &kHeaders},
-                                                            {"macros", &kMacros},
-                                                            {"open_imports", &kOpenImports},
-                                                            {"overrides", &kOverrides},
-                                                            {"php_scopes", &kScopedPhp},
-                                                            {"python_scopes", &kScopedPython},
-                                                            {"routes", &kRoutes}};
+const std::map<std::string, const test::Project*> kProjects{
+    {"a_crate_of_scopes", &kScopedRust},
+    {"ambient_modules", &kAmbientModules},
+    {"autoloads", &test::kAutoloads},
+    {"confined", &test::kConfined},
+    {"crates", &kRustCrates},
+    {"given_items", &kGivenRust},
+    {"frameworks", &test::kFrameworks},
+    {"headers", &kHeaders},
+    {"macros", &kMacros},
+    {"modules", &test::kModules},
+    {"open_imports", &kOpenImports},
+    {"overrides", &kOverrides},
+    {"php_scopes", &kScopedPhp},
+    {"python_scopes", &kScopedPython},
+    {"routes", &kRoutes},
+    {"shared_packages", &test::kSharedPackages}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.
@@ -313,6 +362,12 @@ INSTANTIATE_TEST_SUITE_P(Crates, RandomSavesOfProjects,
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
 
+INSTANTIATE_TEST_SUITE_P(GivenItems, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("given_items"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
 INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
                          testing::Combine(testing::Values("overrides"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
@@ -321,6 +376,16 @@ INSTANTIATE_TEST_SUITE_P(Overrides, RandomSavesOfProjects,
 
 INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
                          testing::Combine(testing::Values("open_imports"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
+
+// What joins files that do not name each other: an autoloader, a test framework, a package, a
+// module between them; and what looks as if it did.
+INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("ambient_modules", "autoloads",
+                                                          "confined", "frameworks", "modules",
+                                                          "shared_packages"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -355,13 +420,14 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
                          name_seed_start);
 
 // By their names, which scripts/lib/test-targets.ts reads: those of kProjects.
-INSTANTIATE_TEST_SUITE_P(Projects, RandomBatches,
-                         testing::Combine(testing::Values("a_crate_of_scopes", "crates", "headers",
-                                                          "macros", "overrides", "php_scopes",
-                                                          "python_scopes", "routes"),
-                                          testing::Values(1U, 2U, 3U),
-                                          testing::Values("extracted", "restored")),
-                         name_seed_start);
+INSTANTIATE_TEST_SUITE_P(
+    Projects, RandomBatches,
+    testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
+                                     "confined", "crates", "frameworks", "given_items", "headers",
+                                     "macros", "modules", "overrides", "php_scopes",
+                                     "python_scopes", "routes", "shared_packages"),
+                     testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
+    name_seed_start);
 
 // Each failed before an entry held what is around a definition. What takes hundreds of
 // seeds to meet has a row in invalidation_test instead.

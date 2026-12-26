@@ -1,7 +1,9 @@
 // What of a base a method can override, by language, and whether two methods of one name
 // take the same parameters. An answer is `yes` only where the two files name the same types.
 #include "analysis/parse/language_registry.hpp"
+#include "override_types.hpp"
 #include "overrides.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,7 +27,7 @@ OverrideRule rule_of(std::string_view language) {
         std::string_view{"javascript"}, std::string_view{"typescript"}, std::string_view{"tsx"},
         std::string_view{"vue"},        std::string_view{"svelte"},     std::string_view{"astro"}};
     if (std::ranges::find(kByName, language) != kByName.end()) {
-        return {.by = By::name, .fields = true, .statics = true};
+        return {.by = By::name, .fields = true, .statics = true, .objects = true};
     }
     if (language == "python" || language == "php" || language == "ruby" || language == "dart" ||
         language == "gdscript") {
@@ -67,11 +69,6 @@ bool hides_private(std::string_view language) {
     return language != "python" && language != "cpp" && language != "ruby";
 }
 
-bool word(char c) {
-    const auto byte = static_cast<unsigned char>(c);
-    return c == '_' || c == '.' || byte >= 0x80 || std::isalnum(byte) != 0;
-}
-
 /// Types of C#, Kotlin and Swift that no file defines.
 bool built_in(std::string_view type) {
     static constexpr auto kTypes = std::to_array<std::string_view>(
@@ -91,32 +88,6 @@ bool type_parameter(std::string_view name) {
     return upper(0) && (name.size() == 1 || (name[0] == 'T' && upper(1)));
 }
 
-/// The next of `(int,Map<K,V>)` without its parentheses, cut from `list`.
-std::string_view take(std::string_view& list) {
-    int depth = 0;
-    std::size_t i = 0;
-    for (; i < list.size() && (depth != 0 || list[i] != ','); ++i) {
-        const char c = list[i];
-        if (c == '(' || c == '[' || c == '{' || c == '<') {
-            ++depth;
-        } else if (c == ')' || c == ']' || c == '}' ||
-                   (c == '>' && (i == 0 || list[i - 1] != '-'))) {
-            depth = std::max(depth - 1, 0); // broken code closes what it did not open
-        }
-    }
-    const auto first = list.substr(0, i);
-    list.remove_prefix(std::min(i + 1, list.size()));
-    return first;
-}
-
-std::size_t count(std::string_view list) {
-    std::size_t out = 0;
-    for (; !list.empty(); ++out) {
-        (void)take(list);
-    }
-    return out;
-}
-
 /// What has to be the same word for word: C#'s `ref`, Kotlin's `vararg`, Swift's label.
 std::pair<std::string_view, std::string_view> manner(std::string_view language,
                                                      std::string_view parameter) {
@@ -133,6 +104,36 @@ std::pair<std::string_view, std::string_view> manner(std::string_view language,
 }
 
 } // namespace
+
+bool type_word(char c) {
+    const auto byte = static_cast<unsigned char>(c);
+    return c == '_' || c == '.' || byte >= 0x80 || std::isalnum(byte) != 0;
+}
+
+std::string_view take_type(std::string_view& list) {
+    int depth = 0;
+    std::size_t i = 0;
+    for (; i < list.size() && (depth != 0 || list[i] != ','); ++i) {
+        const char c = list[i];
+        if (c == '(' || c == '[' || c == '{' || c == '<') {
+            ++depth;
+        } else if (c == ')' || c == ']' || c == '}' ||
+                   (c == '>' && (i == 0 || list[i - 1] != '-'))) {
+            depth = std::max(depth - 1, 0); // broken code closes what it did not open
+        }
+    }
+    const auto first = list.substr(0, i);
+    list.remove_prefix(std::min(i + 1, list.size()));
+    return first;
+}
+
+std::size_t count_types(std::string_view list) {
+    std::size_t out = 0;
+    for (; !list.empty(); ++out) {
+        (void)take_type(list);
+    }
+    return out;
+}
 
 Overrides::Overrides(Workspace& ws, FileId file, Lookup& lookup, std::vector<ResolvedEdge>& out)
     : ws_(ws), file_(file), lookup_(lookup), self_(ws.records[file]), facts_(self_.surface()),
@@ -178,8 +179,7 @@ bool Overrides::may_be_overridden(SymRef own, SymRef base) const {
         return false;
     }
     const bool asked = defs.kind[defs.parent[base.def]] == DefKind::interface;
-    if (self_.language == "java" && !asked && visibility == Visibility::unspecified &&
-        there.package != self_.package) {
+    if (package_only(there, base.def) && there.package != self_.package) {
         return false; // its package's alone
     }
     // C#: `public`, or `void IPort.Step()`, which says no visibility.
@@ -200,6 +200,9 @@ Tri Overrides::same(SymRef own, SymRef base) {
         return Tri::yes; // a property takes nothing
     }
     ws_.candidates_examined.step(); // of every two
+    if (shares_packages(self_, rec(base.file))) {
+        return same_across(own, base);
+    }
     if (self_.language == "cpp") {
         return cpp_same_parameters(facts_, own.def, rec(base.file).surface(), base.def);
     }
@@ -215,20 +218,20 @@ Tri Overrides::same_parameters(SymRef own, SymRef base) {
     }
     left = left.substr(1, left.size() - 2);
     right = right.substr(1, right.size() - 2);
-    if (count(left) != count(right)) {
+    if (count_types(left) != count_types(right)) {
         return Tri::no;
     }
     auto same = Tri::yes;
     while (!left.empty() && same != Tri::no) {
-        const auto [how, type] = manner(self_.language, take(left));
-        const auto [its_how, its_type] = manner(self_.language, take(right));
+        const auto [how, type] = manner(self_.language, take_type(left));
+        const auto [its_how, its_type] = manner(self_.language, take_type(right));
         same = how == its_how ? tri_min(same, same_type(own, type, base, its_type)) : Tri::no;
     }
     return same;
 }
 
 Tri Overrides::same_type(SymRef own, std::string_view a, SymRef base, std::string_view b) {
-    const auto plain = [](std::string_view type) { return std::ranges::all_of(type, word); };
+    const auto plain = [](std::string_view type) { return std::ranges::all_of(type, type_word); };
     if (a != b) {
         if (built_in(a) && built_in(b)) {
             return Tri::no;
@@ -253,7 +256,7 @@ Tri Overrides::same_type(SymRef own, std::string_view a, SymRef base, std::strin
     auto same = Tri::yes;
     for (std::size_t i = 0; i < a.size() && same != Tri::no; ++i) {
         const auto from = i;
-        while (i < a.size() && word(a[i])) {
+        while (i < a.size() && type_word(a[i])) {
             ++i;
         }
         if (from < i) {

@@ -180,6 +180,32 @@ TEST_F(EngineMcpDzFormatLive, ZeroCallersReadsAsDzExpects) {
     EXPECT_TRUE(parse_explore(r.text).callers.empty());
 }
 
+// `Shape` is made and named, `Mode` named alone, `Alone` neither.
+TEST_F(EngineMcpDzFormatLive, TheReferencesOfATypeReadAsDzExpects) {
+    write_file("paint/shape.py", "class Shape:\n    pass\n\n\nclass Mode:\n    pass\n\n\n"
+                                 "class Alone:\n    pass\n");
+    write_file("paint/make.py", "from paint.shape import Shape\n\n\n"
+                                "def make():\n    return Shape()\n");
+    write_file("paint/typed.py", "from paint.shape import Mode, Shape\n\n\n"
+                                 "def typed(s: Shape, m: Mode):\n    return s\n");
+    (void)call("settle", R"({"timeout_ms":8000})");
+    const auto line = [&](const std::string& name, std::string_view starts) {
+        const auto r = call("explore", R"({"query":")" + name + R"("})");
+        const auto at = r.text.find("- `" + name + "` (paint/shape.py:");
+        EXPECT_NE(at, std::string::npos) << r.text;
+        const auto one = r.text.substr(at, r.text.find('\n', at) - at);
+        EXPECT_NE(one.find(") — " + std::string(starts)), std::string::npos) << one;
+        const auto p = parse_explore(one);
+        EXPECT_TRUE(p.definitions.contains(name)) << one;
+        return p.callers;
+    };
+    using Files = std::vector<std::string>;
+    EXPECT_EQ(line("Shape", "1 caller in `paint/make.py`, 1 reference in `paint/typed.py`"),
+              (Files{"paint/make.py", "paint/typed.py"}));
+    EXPECT_EQ(line("Mode", "1 reference in `paint/typed.py`"), Files{});
+    EXPECT_EQ(line("Alone", "0 references proven, unexplained: "), Files{});
+}
+
 TEST_F(EngineMcpDzFormatLive, RepoQaFindsCitations) {
     const auto r = call("explore", R"({"query":"how is the configuration parsed?"})");
     const auto refs = citations(r.text);

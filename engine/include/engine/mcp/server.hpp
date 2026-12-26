@@ -40,6 +40,9 @@ struct ToolResult {
 std::string error_text(const core::Error& error,
                        std::optional<std::chrono::seconds> retry = std::nullopt);
 
+/// The `result` of a `tools/call` that came to `outcome`.
+rpc::MutVal result_of(rpc::MutDoc& doc, const ToolResult& outcome);
+
 /// Runs on an interactive worker, `args` already checked against the tool's
 /// declaration. `context.stop()` fires on cancellation; `context.progress()` reports to
 /// a client that asked for it.
@@ -82,7 +85,9 @@ private:
 class McpServer {
 public:
     /// Registers the MCP methods on `dispatcher`, which must speak `Protocol::mcp`.
-    McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools);
+    /// `initialized` runs on a worker once the client has said so, before any tool call.
+    McpServer(rpc::Dispatcher& dispatcher, ToolRegistry tools,
+              std::function<void()> initialized = {});
     /// Drains the dispatcher: its queued handlers point into this object.
     ~McpServer();
     McpServer(const McpServer&) = delete;

@@ -41,6 +41,8 @@ public:
     RustFound macros_of_crates(FileId file, std::string_view name);
     RustFound crate_named(const RustSpace& from, std::string_view name);
 
+    RustHands hands(FileId file, std::uint32_t call);
+
     /// Keeps the answers for later questions; not those a cycle or the limit cut
     /// short, which are this question's alone.
     void keep();
@@ -85,6 +87,15 @@ private:
     void declared(const RustSpace& in, std::string_view name, RustNeed need, const Asker& asker,
                   bool& conditional, RustFound& out);
 
+    // rust_given.cpp
+    /// Whether the build may leave `row` of `file` out: FileRecord::rust_conditional, with
+    /// the macro asked where it is given to one.
+    bool conditional(FileId file, std::uint32_t row);
+    bool conditional(FileId file, const RustUse& use);
+    /// hands() of the macro `call` names alone.
+    RustHands hands_alone(FileId file, std::uint32_t call);
+    RustHands asked(FileId file, std::uint32_t call);
+
     // rust_macros.cpp
     /// One walk along the `mod`s between files: each place it read, once, whichever files
     /// name each other, and how many files it is in.
@@ -115,6 +126,7 @@ private:
     Workspace& ws_;
     RustTrace* trace_; // of the innermost question being answered
     std::map<Key, Open> open_;
+    std::set<std::pair<FileId, std::uint32_t>> calls_; // whose macro is being asked
     int depth_ = 0;
     bool cut_ = false;
 };

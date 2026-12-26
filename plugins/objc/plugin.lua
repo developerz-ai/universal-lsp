@@ -24,7 +24,15 @@ return {
     outline = "queries/outline.scm",
   },
 
-  receivers = { unseen_names = "linker" },
+  receivers = { unseen_names = "linker", foreign_names = "linked" },
+
+  -- `@implementation Till` and each `@implementation Till (Cash)`. Two apps of one repository
+  -- each have an `AppDelegate`, with the same methods.
+  reopened = {
+    kinds = { "class" },
+    apart_by = { "method" },
+    package_files = { "CMakeLists.txt", "Package.swift" },
+  },
 
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },

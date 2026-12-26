@@ -119,4 +119,32 @@ TEST(TypeQualifiers, ACSharpTypeQualifierIsAReferenceNotARead) {
     expect_no(found, "-reads[resolved]-> a.cs:Item\n");
 }
 
+// `app.Run()` of a value nobody tells the type of may be of any class of the workspace, but not
+// what a class in another file keeps to itself.
+TEST(PrivateMembers, OfAnotherFileAreNoCandidates) {
+    const auto shown = edges({{"p.cs", "public class P { public void Run() { } }\n"},
+                              {"q.cs", "public class Q { private void Run() { } }\n"},
+                              {"r.cs", "public class R { void Run() { } }\n"},
+                              {"i.cs", "public interface I { void Run(); }\n"},
+                              {"use.cs", "class U { void Go() { Pick().Run(); } }\n"}});
+    expect(shown, "use.cs:U.Go -calls_candidate[heuristic of 2]-> i.cs:I.Run");
+    expect(shown, "use.cs:U.Go -calls_candidate[heuristic of 2]-> p.cs:P.Run");
+    expect_no(shown, "-> q.cs:Q.Run");
+    expect_no(shown, "-> r.cs:R.Run");
+    expect_no(edges({{"Q.java", "class Q { private void run() {} }\n"},
+                     {"U.java", "class U { void go() { pick().run(); } }\n"}}),
+              "-> Q.java:Q.run");
+    expect_no(edges({{"q.kt", "class Q { private fun run() {} }\n"},
+                     {"u.kt", "class U { fun go() { pick().run() } }\n"}}),
+              "-> q.kt:Q.run");
+    // TypeScript's `any` has it all.
+    expect(edges({{"q.ts", "export class Q { private run() {} }\n"},
+                  {"u.ts", "function go(x: any) { x.run(); }\n"}}),
+           "u.ts:go -calls_candidate[heuristic of 1]-> q.ts:Q.run");
+    // Another part of the class is in reach.
+    expect(edges({{"a.cs", "partial class Q { private void Run() { } }\n"},
+                  {"b.cs", "partial class Q { void Go() { Pick().Run(); } }\n"}}),
+           "b.cs:Q.Go -calls_candidate[heuristic of 1]-> a.cs:Q.Run");
+}
+
 } // namespace

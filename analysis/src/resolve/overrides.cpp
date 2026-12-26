@@ -3,6 +3,7 @@
 #include "analysis/parse/time_limit.hpp"
 #include "asked.hpp"
 #include "ruby_lookup.hpp"
+#include "wrappers.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -18,8 +19,6 @@ namespace modifier = extract::modifier;
 
 namespace {
 
-/// Methods of one name in one class whose bases are asked together: a bit each.
-constexpr std::size_t kMostOverloads = 64;
 /// Methods one overrides. Nobody writes more; a generated file might.
 constexpr std::size_t kMostOverridden = 64;
 
@@ -28,15 +27,24 @@ constexpr std::size_t kMostOverridden = 64;
 void Overrides::add() {
     const auto& defs = facts_.defs;
     lookup_.at_ = kNone; // of no reference
-    const bool by_type = self_.language == "rust" || self_.language == "go";
+    const bool by_type =
+        self_.language == "rust" || self_.language == "go" || self_.language == "elixir";
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         parse::TimeLimit::check();
         if (self_.language == "rust") {
             rust(d);
         } else if (self_.language == "go") {
             go(d);
+        } else if (self_.language == "elixir") {
+            elixir(d);
+        } else if (self_.language == "kotlin") {
+            expected(d);
         }
-        if (by_type || !may_override(d)) {
+        if (rule_.objects && !facts_.receiver_of(d).empty()) {
+            object(d);
+            continue;
+        }
+        if (by_type || !may_override(d) || self_.is_quoted(d)) {
             continue;
         }
         auto cls = SymRef{file_, defs.parent[d]};
@@ -69,6 +77,9 @@ void Overrides::add() {
             std::erase_if(own, [&](std::uint32_t each) { return !may_override(each); });
             of_name(cls, name, std::move(own));
         }
+    }
+    if (self_.language == "ruby" || self_.language == "php") {
+        of_mixins();
     }
 }
 
@@ -127,6 +138,7 @@ std::vector<std::uint32_t> Overrides::members(SymRef cls, Sid name) const {
 
 void Overrides::of_name(SymRef cls, Sid name, std::vector<std::uint32_t> own) {
     lookup_.consulted_.insert(name);
+    of_properties(cls, name, own);
     if (ws_.names.by_name(name).size() <= own.size() || own.size() > kMostOverloads) {
         return; // nothing else is called that
     }
@@ -204,10 +216,11 @@ std::uint64_t Overrides::at(Asking& asking, SymRef base, std::uint64_t own) {
         for (std::uint32_t i = 0; i < asking.own.size(); ++i) {
             const auto bit = std::uint64_t{1} << i;
             const SymRef mine{file_, asking.own[i]};
-            if ((own & bit) == 0 || !may_be_overridden(mine, there)) {
+            if ((own & bit) == 0 ||
+                !(asking.of ? accesses(there) : may_be_overridden(mine, there))) {
                 continue;
             }
-            auto alike = same(mine, there);
+            auto alike = asking.of ? Tri::yes : same(mine, there);
             if (self_.language == "cpp" && alike != Tri::no) {
                 const auto called = virtually(there);
                 if (alike == Tri::yes && called == Tri::no) {
@@ -342,6 +355,36 @@ void Overrides::rust(std::uint32_t def) {
             if (rec(to.file).surface().defs.kind[row] == kind) {
                 edge(def, {to.file, row}, o.certain() && o.provenance == Provenance::resolved);
             }
+        }
+    }
+}
+
+void Overrides::object(std::uint32_t def) {
+    const auto& defs = facts_.defs;
+    lookup_.consulted_.insert(self_.def_name[def]);
+    if (ws_.names.by_name(self_.def_name[def]).size() < 2) {
+        return;
+    }
+    lookup_.at_ = defs.name_range[def].bytes.begin;
+    const auto name = facts_.str(defs.name[def]);
+    const TypeIn here{.type = {}, .file = file_, .enclosing = defs.parent[def], .at = lookup_.at_};
+    auto at = lookup_.follow(facts_.receiver_of(def), here, false);
+    at = at ? Wrappers(lookup_).holder(*at, name, false) : std::nullopt; // `Partial<Deps>`
+    lookup_.at_ = kNone;
+    if (!at) {
+        return;
+    }
+    Lookup there(ws_, at->file, rec(at->file).surface(), lookup_.consulted_, lookup_.stems_);
+    there.at_ = at->at;
+    auto proven = Provenance::resolved;
+    const auto type = there.type_named(at->type, at->enclosing, proven);
+    if (!type || proven != Provenance::resolved) {
+        return;
+    }
+    const auto found = lookup_.find_member(*type, name, extract::RefContext::read, 0);
+    for (const auto to : found.value_or(std::vector<SymRef>{})) {
+        if (!rec(to.file).is_static(to.def)) {
+            edge(def, to, true);
         }
     }
 }

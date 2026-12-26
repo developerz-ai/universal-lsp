@@ -63,9 +63,9 @@ public:
     /// VerbFailure with Exit::usage: without it every file would be parsed.
     indexer::WorkspaceIndex& open_for_update(bool rebuild);
 
-    /// Opens the index for query verbs and reconciles with the disk: it stays as it was saved,
-    /// and what changed since is pending. No usable checkpoint is a VerbFailure with
-    /// Exit::unusable.
+    /// Opens the index for query verbs and reconciles with the disk, after
+    /// `build_after_an_update`: it stays as it was saved, and what changed since is pending.
+    /// No usable checkpoint is a VerbFailure with Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
 
     /// The same for a question about the code as it is: takes in what changed on disk, for this
@@ -76,7 +76,16 @@ public:
     /// What the command's operands ask about: paths, and words of a path or a text.
     session::Demand operands() const;
 
-    /// `open_for_query` without the answers: what the workspace says of itself
+    /// Builds this version's index where an update left one of another version alone
+    /// (cache::index_before_update), and says so on stderr: updates come by themselves, and
+    /// must not send anybody to `ulsp init`. The other index stays: the sweep takes it
+    /// (docs/engine/cache.md, "Hygiene"). While another process builds, waits for that.
+    void build_after_an_update();
+
+    /// `open_for_query` for what is about the index, not the code: it builds none.
+    indexer::WorkspaceIndex& open_as_it_is();
+
+    /// `open_as_it_is` without the answers: what the workspace says of itself
     /// (its status, what it leaves out), without decoding the index.
     indexer::WorkspaceIndex& open_for_status();
 
@@ -109,11 +118,19 @@ public:
     /// files changed since, source left out. None when the index has everything.
     std::vector<std::string> unseen(bool left_out = true) const;
 
+    /// Shows a person who watches how far a search for names is (NameScan::reading). Null when
+    /// nobody does.
+    std::function<void(std::size_t, std::size_t)> show_reading();
+
     /// Prints `answer` (text, or the envelope) and returns its exit code.
     Exit emit(const Answer& answer);
 
 private:
+    /// Throws VerbFailure for a directory no command indexes (cache::no_project_in).
+    void require_project() const;
     indexer::IndexOptions options(bool load_cache);
+    /// `options`, showing on a terminal how far the index is.
+    indexer::IndexOptions options_to_build(bool load_cache);
     /// Opens the cached checkpoint, answers not decoded yet. No usable one
     /// is a VerbFailure with Exit::unusable.
     void open_checkpoint();

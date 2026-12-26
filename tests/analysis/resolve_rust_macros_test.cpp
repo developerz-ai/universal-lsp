@@ -1,6 +1,9 @@
 // Rust: which `macro_rules!` a `name!` is, by textual scope, by path and across
-// crates, and what a macro's own body names.
+// crates, what a macro's own body names, and the items a call passes through.
+#include "analysis/index/symbol_table.hpp"
+#include "analysis/search/symbol_search.hpp"
 #include "project.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -173,6 +176,51 @@ TEST(RustMacros, OneThatWritesNoItemLeavesTheBlockCertain) {
     }
 }
 
+TEST(RustMacros, ItemsPassedThroughAreDefinitionsAndACallResolvesToThem) {
+    const std::string source =
+        "macro_rules! cfg_net { ($($item:item)*) => { $( #[cfg(feature = \"net\")] $item )* } }\n"
+        "cfg_net! {\n"
+        "    /// Opens a socket.\n"
+        "    pub fn connect(addr: &str) -> u32 { addr.len() as u32 }\n"
+        "    pub struct Socket { pub fd: u32 }\n"
+        "}\n"
+        "pub fn dial() -> u32 { connect(\"a\") }\n";
+    const auto facts = test::extract("rust", source);
+    EXPECT_NE(test::find_def(facts, "connect"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Socket"), extract::kNone);
+    index::SymbolTable table;
+    table.add_file("src/lib.rs", facts, source);
+    search::SymbolSearch search(table);
+    for (const auto name : {"connect", "Socket"}) {
+        const auto hits = search.search(name);
+        ASSERT_FALSE(hits.empty());
+        EXPECT_EQ(table.name(hits.front().row), name);
+    }
+    check({{{{"src/lib.rs", source}},
+            "src/lib.rs:dial -calls_candidate[heuristic of 1]-> src/lib.rs:connect"}});
+}
+
+// known-limits.md, "An item a macro is given": a call in a function's body may stand for
+// statements or for a value, and what it holds is no definition.
+TEST(RustMacros, PinnedItemsPassedInsideABlockAreNoDefinitions) {
+    const std::string source = "macro_rules! cfg_net { ($($item:item)*) => { $($item)* } }\n"
+                               "fn run() { cfg_net! { fn inner() {} } inner(); }\n";
+    check({{{{"src/lib.rs", source}}, "!-> src/lib.rs:run::inner"}});
+}
+
+TEST(RustMacros, ItemShapedTextInAnUnknownMacroYieldsCandidates) {
+    const std::string source = "unknown! {\n"
+                               "    pub fn hidden() -> u32 { 1 }\n"
+                               "    pub struct Kind { pub fd: u32 }\n"
+                               "}\n"
+                               "pub fn dial() -> u32 { hidden() }\n";
+    const auto facts = test::extract("rust", source);
+    EXPECT_NE(test::find_def(facts, "hidden"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Kind"), extract::kNone);
+    check({{{{"src/lib.rs", source}},
+            "src/lib.rs:dial -calls_candidate[heuristic of 1]-> src/lib.rs:hidden"}});
+}
+
 TEST(RustMacros, DeepAndLongArgumentsAreReadInTime) {
     const std::string head = "fn f() {}\nfn run() { f(); ";
     const int many = 100'000;
@@ -188,6 +236,195 @@ TEST(RustMacros, DeepAndLongArgumentsAreReadInTime) {
         EXPECT_NE(found.find("src/lib.rs:run -calls[resolved]-> src/lib.rs:f\n"),
                   std::string::npos);
     }
+}
+
+TEST(RustMacros, PassThroughUsesTheBindingAtTheCall) {
+    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\n";
+    const std::string discard = "macro_rules! m { ($i:item) => {} }\n";
+    const std::string call = "m! { fn f() {} }\nfn run() { f(); }\n";
+    check({
+        {{{"src/lib.rs", discard + pass + call}}, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f"},
+        {{{"src/lib.rs", pass + "mod a;\n"}, {"src/a.rs", call}},
+         "src/a.rs:run -calls[resolved]-> src/a.rs:f"},
+        {{{"src/lib.rs", "mod a;\n" + pass}, {"src/a.rs", call}},
+         "src/a.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f"},
+        {{{"src/lib.rs", pass + "mod a;\nfn run() { a::f(); }\n"},
+          {"src/a.rs", "m! { pub fn f() {} }\n"}},
+         "src/lib.rs:run -calls[resolved]-> src/a.rs:f"},
+    });
+}
+
+TEST(RustMacros, NestedMacroArgumentsAreNotDirectlyEmittedItems) {
+    const std::string source = "macro_rules! discard { ($i:item) => {} }\n"
+                               "macro_rules! wrapper { ($i:item) => { discard!($i); } }\n"
+                               "wrapper! { fn f() {} }\nfn run() { f(); }\n";
+    EXPECT_EQ(edges({{"src/lib.rs", source}}).find("run -calls[resolved]-> src/lib.rs:f"),
+              std::string::npos);
+}
+
+TEST(RustMacros, KnownCallsHaveNoUncertainRangesToScan) {
+    std::string source = "macro_rules! m { ($i:item) => { $i } }\n";
+    for (int i = 0; i < 1000; ++i) {
+        source += "m! { fn f" + std::to_string(i) + "() {} }\n";
+    }
+    const auto facts = test::extract("rust", source);
+    EXPECT_EQ(facts.defs.size(), 1001U);
+}
+
+TEST(RustMacros, ParentMacroEditsInvalidatePassedItemLookups) {
+    graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+    test::load(graph, {{"src/lib.rs", "macro_rules! m { ($i:item) => { $i } }\nmod a;\n"},
+                       {"src/a.rs", "m! { fn f() {} }\nfn run() { f(); }\n"}});
+    const std::string resolved = "src/a.rs:run -calls[resolved]-> src/a.rs:f";
+    shows(test::reference_edges(graph), resolved);
+    test::feed(graph, "src/lib.rs", "macro_rules! m { ($i:item) => {} }\nmod a;\n");
+    graph.settle();
+    EXPECT_EQ(test::reference_edges(graph).find(resolved), std::string::npos);
+    test::feed(graph, "src/lib.rs", "macro_rules! m { ($i:item) => { $i } }\nmod a;\n");
+    graph.settle();
+    shows(test::reference_edges(graph), resolved);
+}
+
+TEST(RustMacros, UnknownItemPayloadsHaveNoDelimiterDependency) {
+    for (const auto& call : {"m!(fn f() {});", "m![fn f() {}];", "m!{fn f() {}}"}) {
+        check({{{{"src/lib.rs", std::string(call) + "\nfn run() { f(); }\n"}},
+                "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
+    }
+}
+
+TEST(RustMacros, CalledDefinitionsWithDeepTokenGroupsDoNotUseTheNativeStack) {
+    constexpr int depth = 20000;
+    std::string left;
+    std::string right;
+    for (int i = 0; i < depth; ++i) {
+        left += "(\n";
+        right += ")\n";
+    }
+    const auto facts =
+        test::extract("rust", "macro_rules! m { (" + left + "\n$i:item\n" + right + ") => { " +
+                                  left + "\n$i\n" + right + " }; }\nm! { fn f() {} }\n");
+    EXPECT_NE(test::find_def(facts, "m"), extract::kNone);
+}
+
+// Nor is one of the file's own certain, where such a call may have written another.
+TEST(RustMacros, PayloadsInABlockHideWhatIsOutsideOfIt) {
+    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\nfn f() {}\n";
+    const std::string outside = "run -calls[resolved]-> src/lib.rs:f";
+    check({{{{"src/lib.rs", pass + "fn run() { { m! { fn f() {} } f(); } }"}}, "!" + outside},
+           {{{"src/lib.rs", pass + "fn run() { { m! { fn f() {} } } f(); }"}}, outside}});
+}
+
+TEST(RustMacros, EveryMatchingArmMustForwardAllItems) {
+    for (const auto* rules :
+         {"($i:item) => {}; ($i:item $j:item) => { $i $j }", "($i:item $j:item) => { $i }"}) {
+        check({{{{"src/lib.rs", std::string("macro_rules! m { ") + rules +
+                                    " }\nm! { fn f() {} } fn run() { f(); }"}},
+                "!run -calls[resolved]-> src/lib.rs:f"}});
+    }
+}
+
+TEST(RustMacros, QualifiedAndImportedForwardersProvePayloads) {
+    const std::string pass = "#[macro_export] macro_rules! m { ($i:item) => { $i } }\n";
+    check({{{{"src/lib.rs", pass + "crate::m! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:f"},
+           {{{"src/lib.rs", pass + "mod a;"},
+             {"src/a.rs", "use crate::m as imported; imported! { fn f() {} } fn run() { f(); }"}},
+            "src/a.rs:run -calls[resolved]-> src/a.rs:f"}});
+}
+
+TEST(RustMacros, UnknownPayloadCannotProveAnotherPayload) {
+    check({{{{"src/lib.rs", "unknown! { fn marker() {} macro_rules! m { ($i:item) => { $i } } }"
+                            "m! { fn f() {} } fn run() { f(); }"}},
+            "!run -calls[resolved]-> src/lib.rs:f"}});
+    const auto facts = test::extract("rust", "unknown! { macro_rules! inner { () => {} } }");
+    EXPECT_NE(test::find_def(facts, "inner"), extract::kNone);
+}
+
+TEST(RustMacros, SiblingPayloadLookupsOnlyVisitEnclosingSpans) {
+    const auto examined = [](int count) {
+        std::string source;
+        std::string calls = "fn run() { ";
+        for (int i = 0; i < count; ++i) {
+            const auto name = "f" + std::to_string(i);
+            source += "unknown! { fn " + name + "() {} }\n";
+            calls += name + "(); ";
+        }
+        graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+        test::load(graph, {{"Cargo.toml", kApp}, {"src/lib.rs", source + calls + "}"}});
+        return graph.resolver().stats().candidates_examined;
+    };
+    EXPECT_LT(examined(160) - examined(80), 80U * 20U);
+}
+
+TEST(RustMacros, RedefinitionsUseOnlyTheVisiblePredecessor) {
+    std::string source;
+    for (int i = 0; i < 500; ++i) {
+        source += "macro_rules! m { ($i:item) => { $i } }\n";
+        source += "m! { fn f" + std::to_string(i) + "() {} }\n";
+        source += "macro_rules! m { ($i:item) => {} }\n";
+        source += "m! { fn absent" + std::to_string(i) + "() {} }\n";
+    }
+    // What a macro drops is a definition as written, and nothing about it is certain.
+    source += "fn run() { f0(); f499(); absent0(); absent499(); }\n";
+    const std::string certain = "src/lib.rs:run -calls[resolved]-> src/lib.rs:";
+    const auto found = edges({{"Cargo.toml", kApp}, {"src/lib.rs", source}});
+    shows(found, certain + "f0");
+    shows(found, certain + "f499");
+    EXPECT_EQ(found.find(certain + "absent"), std::string::npos) << found;
+}
+
+TEST(RustMacros, InvocationGuardsSurviveNestedPayloads) {
+    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\n";
+    for (const auto* call :
+         {"#[cfg(any())] m! { fn f() {} }", "#[cfg_attr(unix, cfg(any()))] m! { fn f() {} }",
+          "#[cfg(any())] m! { m! { fn f() {} } }"}) {
+        check({{{{"src/lib.rs", pass + call + "\nfn run() { f(); }"}},
+                "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
+    }
+}
+
+TEST(RustMacros, PayloadLookupUsesInvocationSyntaxAndScope) {
+    const std::string pass = "#[macro_export] macro_rules! m { ($i:item) => { $i } }\n";
+    // A path with more in it than names is not read (rust_given.cpp, segments()): a guess.
+    check({{{{"src/lib.rs", pass + "crate /* path */ :: m! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"},
+           {{{"src/lib.rs", "#[macro_export] macro_rules! println { ($i:item) => { $i } }\n"
+                            "crate::println! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:f"},
+           {{{"src/lib.rs", "macro_rules! m { ($i:item) => { $i } } pub(crate) use m;\n"
+                            "self::m!{mod child { pub fn f() {} }} fn run() { child::f(); }"}},
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:child::f"}});
+}
+
+TEST(RustMacros, AGuardedLocalKnownNameDoesNotHideItsPayload) {
+    check({{{{"src/lib.rs", "macro_rules! println { ($i:item) => { #[cfg(any())] $i } }\n"
+                            "println! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
+}
+
+TEST(RustMacros, QualifiedTranscriberGuardsKeepPayloadsUncertain) {
+    check({{{{"src/lib.rs", "#[macro_export] macro_rules! m { ($i:item) => { #[cfg(any())] $i } }\n"
+                            "crate::m! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
+}
+
+TEST(RustMacros, OutOfLinePayloadModulesStayCandidates) {
+    check({{{{"src/lib.rs", "unknown! { mod a; } fn run() { a::f(); }"},
+             {"src/a.rs", "pub fn f() {}"}},
+            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f"}});
+}
+
+TEST(RustMacros, ColdPayloadProofDepthIsBoundedAcrossQueries) {
+    // Ask for the last payload before resolving any predecessor invocation.
+    std::string source = "fn run() { f(); }\n"
+                         "#[macro_export] macro_rules! m0 { ($i:item) => { $i } }\n";
+    for (int i = 1; i <= 100; ++i) {
+        source += "crate::m" + std::to_string(i - 1) + "! { #[macro_export] macro_rules! m" +
+                  std::to_string(i) + " { ($i:item) => { $i } } }\n";
+    }
+    source += "crate::m100! { fn f() {} }";
+    check({{{{"src/lib.rs", source}},
+            "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
 }
 
 } // namespace

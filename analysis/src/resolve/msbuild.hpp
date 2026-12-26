@@ -61,6 +61,8 @@ struct MsBuildDoc {
     /// ProjectReference items, and the updates of their ReferenceOutputAssembly or
     /// Aliases (`does`: an assembly not referenced, or under an extern alias).
     std::vector<ItemOp> references;
+    /// What a PackageReference or a Reference includes: packages and assemblies, by name.
+    std::vector<std::string> packages;
 };
 
 /// No property, item or metadata reference (or property function) in `s`: it means

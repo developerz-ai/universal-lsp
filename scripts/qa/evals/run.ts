@@ -24,6 +24,7 @@ import { QaError } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
 import { ulsp } from '../lib/ulsp.ts';
 import { copyFiles, snapshotIdentity, snapshotTree } from '../lib/workspace.ts';
+import { armProblem, armSetup, sessionArgv, sessionEnv } from './session.ts';
 import {
   ARMS,
   type Arm,
@@ -38,45 +39,7 @@ import {
 } from './suite.ts';
 
 const EVALS = join(REPO_ROOT, 'evals');
-const BUILTIN_READ_TOOLS = ['Read', 'Grep', 'Glob'];
 const CALL_TIMEOUT_MS = 10 * 60_000;
-
-export interface ArmSetup {
-  /** `--mcp-config` JSON. */
-  config: {
-    mcpServers: Record<string, { command: string; args: string[]; env?: Record<string, string> }>;
-  };
-  allowedTools: string[];
-  /** Tool-name prefix of this arm's MCP server, for the adoption rate. */
-  mcpPrefix: string | null;
-}
-
-export function armSetup(arm: Arm, ulspBinPath: string, cacheHome: string): ArmSetup {
-  switch (arm) {
-    case 'grep-baseline':
-      return { config: { mcpServers: {} }, allowedTools: BUILTIN_READ_TOOLS, mcpPrefix: null };
-    case 'codegraph':
-      return {
-        config: { mcpServers: { codegraph: { command: 'codegraph', args: ['serve', '--mcp'] } } },
-        allowedTools: [...BUILTIN_READ_TOOLS, 'mcp__codegraph'],
-        mcpPrefix: 'mcp__codegraph__',
-      };
-    case 'ulsp':
-      return {
-        config: {
-          mcpServers: {
-            ulsp: {
-              command: ulspBinPath,
-              args: ['serve', '--mcp', '--no-daemon'],
-              env: { XDG_CACHE_HOME: cacheHome },
-            },
-          },
-        },
-        allowedTools: [...BUILTIN_READ_TOOLS, 'mcp__ulsp'],
-        mcpPrefix: 'mcp__ulsp__',
-      };
-  }
-}
 
 export async function loadSuites(): Promise<{
   suites: Suite[];
@@ -214,27 +177,16 @@ export async function evalsMain(args: string[]): Promise<number> {
       writeFileSync(cfg, JSON.stringify(setup.config));
       for (const c of suite.cases.slice(0, limit)) {
         step(`${suite.name}/${c.id} — ${a}`);
-        const argv = [
-          'claude',
-          '-p',
-          c.question,
-          '--output-format',
-          'stream-json',
-          '--verbose',
-          '--strict-mcp-config',
-          '--mcp-config',
-          cfg,
-          '--allowedTools',
-          setup.allowedTools.join(','),
-          '--no-session-persistence',
-        ];
-        if (p.values['--model']) argv.push('--model', p.values['--model']);
+        const argv = sessionArgv(setup, cfg, c.question, { model: p.values['--model'] });
         const t = await timed(argv, {
           cwd: root,
+          env: sessionEnv(process.env),
           scratch: scratch.dir,
           timeoutMs: CALL_TIMEOUT_MS,
         });
         const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
+        const wrongArm = armProblem(a, record);
+        if (wrongArm) throw new QaError(`${suite.name}/${c.id} (${a}): ${wrongArm}`);
         const grading = inputs.get(c);
         if (grading === undefined)
           throw new QaError(`missing grading inputs for ${suite.name}/${c.id}`);

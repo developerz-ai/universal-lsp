@@ -1,6 +1,5 @@
 #include "definition_readers.hpp"
 
-#include "analysis/resolve/family.hpp"
 #include "imports.hpp"
 #include "invalidation.hpp"
 #include "records.hpp"
@@ -60,6 +59,8 @@ void pass_on(Workspace& ws, FileId importer, std::optional<FileId> file, PassedO
     const auto& facts = record.surface();
     const auto& im = facts.imports;
     const bool known = file && record.imports.size() == im.size();
+    const auto holders = module_holders(facts);
+    out.all = out.all || (!known && !holders.empty());
     std::vector<std::string_view> bound;
     std::vector<std::uint32_t> places;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
@@ -68,6 +69,9 @@ void pass_on(Workspace& ws, FileId importer, std::optional<FileId> file, PassedO
             continue;
         }
         out.all = out.all || (exports_import(facts, i) && exports_all(facts, i));
+        out.all = out.all || std::ranges::any_of(holders, [&](std::uint32_t d) {
+                      return hands_on_module(facts, d, facts.str(im.spec[i]));
+                  });
         for (std::uint32_t k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
             places.push_back(k);
             bound.push_back(facts.str(im.bound_names[k]));
@@ -81,7 +85,8 @@ void pass_on(Workspace& ws, FileId importer, std::optional<FileId> file, PassedO
     for (std::size_t b = 0; b < bound.size(); ++b) {
         if (seen[b]) {
             const auto there = facts.str(im.exported_names[places[b]]);
-            out.all = out.all || there.empty(); // `* as api`
+            // `* as api`, and what does not say what of the module it is.
+            out.all = out.all || there.empty() || there == extract::kWholeModule;
             out.names.insert(ws.strings.intern(there));
             out.names.insert(ws.strings.intern(bound[b])); // what its default is called, likely
         }
@@ -97,8 +102,8 @@ const PassedOn& EditedFiles::passed_on(Workspace& ws) {
     return passed_on_;
 }
 
-bool DefinitionReaders::of(std::string_view language) {
-    return family(language) == "js";
+bool DefinitionReaders::of(const Workspace& ws, std::string_view language) {
+    return ws.languages.family(language) == "javascript";
 }
 
 DefinitionReaders::Others& DefinitionReaders::others(Sid name) {
@@ -167,6 +172,9 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     const auto kind = defs.kind[def];
     if (!extract::callable(kind) && !extract::holds_value(kind)) {
         return false; // what a type is called says more: who has it, what is below it
+    }
+    if (facts.ambient_module(def) != kNone) {
+        return false; // an import of `bun` names no file
     }
     const auto name = ws_.strings.intern(facts.str(defs.name[def]));
     const auto& there = others(name);

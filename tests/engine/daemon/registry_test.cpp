@@ -96,6 +96,20 @@ TEST_F(RegistryTest, WorkspacesAreKeyedByRealpathAndCreatedLazily) {
 
 // Its constructor reads the disk, which may not answer: the daemon's I/O thread and
 // every other session take the registry's lock meanwhile.
+TEST_F(RegistryTest, AHomeDirectoryIsNoWorkspaceUntilItSaysSo) {
+    test::make_chain_repo(repo("home/project"), "alpha", 1);
+    auto o = options();
+    o.host.cache_env.home = repo("home").string();
+    session::WorkspaceRegistry registry(o);
+    for (const fs::path& root : {repo("home"), repo("home").root_path()}) {
+        EXPECT_THROW(static_cast<void>(registry.acquire(root)), core::ConfigError) << root;
+    }
+    EXPECT_TRUE(registry.hosts().empty());
+    EXPECT_TRUE(registry.acquire(repo("home/project")));
+    fs::create_directory(repo("home") / ".git");
+    EXPECT_TRUE(registry.acquire(repo("home")));
+}
+
 TEST_F(RegistryTest, AWorkspaceBeingMadeHoldsUpNobodyElse) {
     test::make_chain_repo(repo("a"), "alpha", 3);
     test::HoldingClock clock;

@@ -87,11 +87,78 @@ render::Frame unfinished(const WriteRequest& request, const std::vector<std::str
     return f;
 }
 
+/// Whether the edit of one file would break it: its syntax, or a definition the edit is not
+/// about. `f` says so then.
+bool refuses(const ToolEnv& env, const WriteRequest& request, const FilePlan& plan,
+             std::string_view after_text, render::Frame& f) {
+    const auto& languages = env.snap->languages();
+    const auto& language = language_of(*env.snap, plan.file);
+    const auto& path = env.snap->files()[plan.file]->path;
+    const auto stop = env.deadline.stop();
+    const auto before =
+        edit::read_definitions(languages, language, plan.before, plan.aim.row, stop);
+    const auto after =
+        edit::read_definitions(languages, language, after_text, analysis::extract::kNone, stop);
+    std::string why;
+    if (after.syntax_errors > before.syntax_errors) {
+        why = "parse_errors";
+        f.summary = "the edit would add " +
+                    std::to_string(after.syntax_errors - before.syntax_errors) +
+                    " parse errors to " + path + "; nothing was written";
+        f.body = "\nfix: write a text that parses, then make the call again\n";
+    } else if (const auto harmed = edit::harm(before, plan.edits, after, plan.aim);
+               !harmed.empty()) {
+        why = "other_definitions";
+        f.summary = request.target + ": it would change " + std::to_string(harmed.size()) +
+                    (harmed.size() == 1 ? " other definition" : " other definitions") + " of " +
+                    path + "; nothing was written";
+        f.body = "\nother definitions it would change (" + std::to_string(harmed.size()) + "):\n";
+        constexpr std::size_t listed = 20;
+        for (std::size_t i = 0; i < std::min(harmed.size(), listed); ++i) {
+            f.body += definition_line(before, path, harmed[i].row) + "  " +
+                      (harmed[i].change.empty() ? "would be gone" : harmed[i].change) + "\n";
+        }
+        if (harmed.size() > listed) {
+            f.body += "- +" + std::to_string(harmed.size() - listed) + " more\n";
+        }
+        f.body += "fix: write a text that leaves them as they are, or edit the file by hand\n";
+    } else {
+        return false;
+    }
+    f.status = "refused";
+    f.body = core::visible(edit::unified_diff(path, plan.before, plan.edits)) + f.body;
+    if (env.host != nullptr) {
+        env.host->audit("tool=" + request.tool + " target=" + request.target +
+                        " apply=" + (request.apply ? "true" : "false") + " result=refused_" + why +
+                        " file=" + path);
+    }
+    return true;
+}
+
 } // namespace
+
+const analysis::parse::Language& language_of(const indexer::IndexSnapshot& snap,
+                                             std::uint32_t file) {
+    const auto& rec = *snap.files()[file];
+    const auto& name = rec.extracted->summary().language;
+    if (const auto* language = snap.languages().find(name)) {
+        return *language;
+    }
+    throw core::InvariantError("mcp::language_of",
+                               rec.path + " is indexed as '" + name +
+                                   "', a language this snapshot has not",
+                               "report it: a snapshot holds the languages it was read with");
+}
+
+std::string definition_line(const edit::Definitions& in, std::string_view path, std::uint32_t row) {
+    const auto& defs = in.facts.defs;
+    return "- " + std::string(analysis::extract::to_string(defs.kind[row])) + " " +
+           std::string(in.facts.str(defs.qualified_name[row])) + " (" + std::string(path) + ":" +
+           std::to_string(defs.name_range[row].start_line + 1) + ")";
+}
 
 render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
-    const auto& registry = snap.languages();
     render::Frame f;
     std::string diff;
     std::vector<std::string> paths;
@@ -103,23 +170,8 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         files.push_back({env.root / core::path_from_utf8(rec.path), plan.before,
                          edit::apply_edits(plan.before, plan.edits)});
         edits += plan.edits.size();
-        const auto* language = registry.find(rec.extracted->summary().language);
-        if (language != nullptr) {
-            const auto was = edit::syntax_error_count(*language, plan.before);
-            const auto now = edit::syntax_error_count(*language, files.back().after);
-            if (now > was) {
-                f.status = "refused";
-                f.summary = "the edit would add " + std::to_string(now - was) +
-                            " parse errors to " + rec.path + "; nothing was written";
-                f.body = core::visible(edit::unified_diff(rec.path, plan.before, plan.edits)) +
-                         "\nfix: write a text that parses, then make the call again\n";
-                if (env.host != nullptr) {
-                    env.host->audit("tool=" + request.tool + " target=" + request.target +
-                                    " apply=" + (request.apply ? "true" : "false") +
-                                    " result=refused_parse_errors file=" + rec.path);
-                }
-                return f;
-            }
+        if (refuses(env, request, plan, files.back().after, f)) {
+            return f;
         }
         diff += core::visible(edit::unified_diff(rec.path, plan.before, plan.edits));
     }

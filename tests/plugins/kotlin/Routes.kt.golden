@@ -14,9 +14,9 @@ language kotlin
 def class UserRepo @7:1-9:2 name@7:7-7:15 sig="class UserRepo {"
   def method UserRepo.find @8:5-8:40 name@8:9-8:13 type=User sig="fun find(id: Long): User = User(id)"
 def class User @11:1-11:30 name@11:12-11:16 sig="data class User(val id: Long)"
-  def field User.id @11:17-11:29 name@11:21-11:23 sig="val id: Long"
+  def field User.id @11:17-11:29 name@11:21-11:23 mods=readonly sig="val id: Long"
 def class UserController @13:1-28:2 name@15:7-15:21 sig="@RestController"
-  def field UserController.repo @15:22-15:48 name@15:34-15:38 vis=private type=UserRepo sig="private val repo: UserRepo"
+  def field UserController.repo @15:22-15:48 name@15:34-15:38 vis=private mods=readonly type=UserRepo sig="private val repo: UserRepo"
   def method UserController.show @16:5-21:6 name@17:9-17:13 type=User sig="@GetMapping(\"/{id}\")"
   def route GET /users/{id} @16:5-16:25 name@16:17-16:24 sig="@GetMapping(\"/{id}\")"
   def method UserController.audit @23:5-27:6 name@23:9-23:14 sig="fun audit(user: User) {"
@@ -63,6 +63,10 @@ bind user: User in=UserController.audit
 import "io.ktor.server.application.Application" @3:1-3:46 names=Application
 import "io.ktor.server.routing.*" @4:1-4:32
 import "org.springframework.web.bind.annotation.GetMapping" @5:1-5:58 names=GetMapping
+runs on routing @631-798
+runs on get @656-678
+runs on route @701-792
+runs on post @730-782
 
 ## edges
 Routes.kt:GET /users/{id} -calls[resolved]-> Routes.kt:UserController.show

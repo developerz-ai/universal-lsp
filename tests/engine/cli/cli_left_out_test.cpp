@@ -34,6 +34,27 @@ protected:
     }
 };
 
+// A sheet has a rule for each state of a class: a row each would hide the code behind them.
+TEST_F(CliLeftOut, MapUnreferencedListsTheCodeBeforeTheSheets) {
+    spit(repo() / "a/look.css", ".old-card { color: red }\n.old-card:hover { color: blue }\n");
+    spit(repo() / "b/wide.css", "@media print { .old-card { margin: 0 } }\n.gone { margin: 0 }\n");
+    spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n");
+    spit(repo() / "shop/tests.py", "import unittest\n\n\nclass TillCase(unittest.TestCase):\n"
+                                   "    def test_sum(self):\n        assert 1\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"map", "--mode", "unreferenced"});
+    const auto helper = r.out.find("- function helper (pkg/unused.py:1)");
+    const auto card = r.out.find("- class old-card (a/look.css:1)");
+    ASSERT_NE(helper, std::string::npos) << r.out;
+    ASSERT_NE(card, std::string::npos) << r.out;
+    EXPECT_LT(helper, card);
+    const auto line = r.out.substr(card, r.out.find('\n', card) - card);
+    EXPECT_TRUE(line.ends_with(", and 2 more rules")) << line;
+    EXPECT_EQ(r.out.find("- class old-card", card + 1), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("- class gone (b/wide.css:2)"), std::string::npos) << r.out;
+    EXPECT_EQ(r.out.find("tests.py"), std::string::npos) << r.out;
+}
+
 TEST_F(CliLeftOut, ACallerInADirectoryNamedDepsIsFound) {
     repository("src/deps/b.ts", "../a");
     const auto init = run({"init"});
@@ -58,14 +79,15 @@ TEST_F(CliLeftOut, AZeroSaysHowMuchSourceItIsNotAbout) {
 
     const auto relations = run({"relations", "helper"});
     EXPECT_NE(relations.out.find("incoming (0)"), std::string::npos) << relations.out;
-    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files; 1 source file git "
-                                 "tracks is not indexed: node_modules/\n"),
+    EXPECT_NE(relations.out.find("unexplained: none found in the indexed files\n"),
               std::string::npos)
         << relations.out;
     EXPECT_TRUE(
         relations.out.ends_with("note: 1 source file git tracks is not indexed: node_modules/ "
                                 "(`ulsp status` says why)\n"))
         << relations.out;
+    EXPECT_EQ(relations.out.find("git tracks"), relations.out.rfind("git tracks"))
+        << "said once: " << relations.out;
     const auto status = run({"status"});
     EXPECT_NE(status.out.find("  node_modules/ (1 tracked file, 1 source): exclude = "),
               std::string::npos)
@@ -129,6 +151,36 @@ TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
         << r.err;
     spit(repo() / "src/c.ts", "export function added() {}\n");
     EXPECT_EQ(run({"impact", "added"}).exit, Exit::ok) << "one of them has the word";
+}
+
+// A program reads `summary` and `status`: "0 callers" of an index that lacks files says so there.
+TEST_F(CliLeftOut, WhatIsAnsweredFromAnIndexThatLacksFilesSaysSoInItsSummary) {
+    repository("src/b.ts", "./a");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const std::string note = "300 files changed on disk since the last sync (run `ulsp sync`)";
+    const std::vector<std::vector<std::string_view>> questions{{"search", "helper"},
+                                                               {"symbol", "helper"},
+                                                               {"relations", "helper"},
+                                                               {"impact", "helper"},
+                                                               {"cycles"},
+                                                               {"explore", "helper"},
+                                                               {"map"}};
+    const auto summary = [&](std::vector<std::string_view> question) {
+        question.push_back("--json");
+        return std::string(run(question).json().root().require("summary").as_string());
+    };
+    for (const auto& question : questions) {
+        EXPECT_EQ(summary(question).find("changed on disk"), std::string::npos);
+    }
+    // More than a question takes in at once; no word of it leads to one of them.
+    for (int i = 0; i < 300; ++i) {
+        spit(repo() / ("src/more" + std::to_string(i) + ".ts"), "export function other() {}\n");
+    }
+    for (const auto& question : questions) {
+        EXPECT_NE(summary(question).find(note), std::string::npos)
+            << question.front() << ": " << summary(question);
+    }
+    EXPECT_EQ(run({"explore", "helper"}).out.find("status: partial\n"), 0U);
 }
 
 TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {

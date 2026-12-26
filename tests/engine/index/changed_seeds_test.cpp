@@ -132,6 +132,25 @@ TEST_F(ChangedSeeds, ALineIsTheInnermostDefinitionAroundIt) {
     EXPECT_EQ(changed(11, 14), (Names{"Pool.shrink", "app/pool.py"}));
 }
 
+// A class is what all its files make it. A module that each file of a library opens is around what
+// changed, and who names it depends on none of that.
+TEST_F(ChangedSeeds, AnotherPlaceOfAClassIsChangedWithItAndOfAModuleNot) {
+    spit(repo() / "Gemfile", "source 'https://rubygems.org'\n");
+    spit(repo() / "lib/till.rb", "module Shop\n  class Till\n    def open; end\n  end\nend\n");
+    spit(repo() / "lib/till/cash.rb",
+         "module Shop\n  class Till\n    def count; end\n  end\nend\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    std::vector<std::string> unknown;
+    const auto seeds = [&](std::uint32_t line) {
+        return indexer::with_every_place(
+            *snap_, indexer::seeds_for_changes(*snap_, {{"lib/till.rb", {{line, line}}}}, unknown));
+    };
+    EXPECT_EQ(names(seeds(2)), (Names{"Shop::Till", "Shop::Till"}));
+    EXPECT_EQ(names(seeds(1)), Names{"Shop"});
+    EXPECT_EQ(names(seeds(3)), Names{"Shop::Till::open"});
+}
+
 TEST_F(ChangedSeeds, AChangeNoEdgeLeadsToIsTestedByWhoImportsOrNamesIt) {
     std::vector<std::string> unknown;
     const auto seeds = indexer::seeds_for_changes(*snap_, {{"app/pool.py", {{1, 1}}}}, unknown);

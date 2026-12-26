@@ -28,25 +28,39 @@ std::size_t estimate_tokens(std::size_t bytes) noexcept {
     return (bytes * 5 + 17) / 18;
 }
 
-std::vector<std::size_t> greedy_fill(const std::vector<Candidate>& items, std::size_t capacity) {
+namespace {
+
+/// Those of `items`, best `worth(i)` first, that still fit; `first` whatever it takes.
+template <class Worth>
+std::vector<std::size_t> fill(const std::vector<Candidate>& items, std::size_t capacity, bool first,
+                              const Worth& worth) {
     std::vector<std::size_t> order(items.size());
     std::iota(order.begin(), order.end(), std::size_t{0});
-    const auto density = [&](std::size_t i) {
-        return items[i].score / static_cast<double>(std::max<std::size_t>(
-                                    estimate_tokens(items[i].chars), std::size_t{1}));
-    };
     std::stable_sort(order.begin(), order.end(),
-                     [&](std::size_t a, std::size_t b) { return density(a) > density(b); });
+                     [&](std::size_t a, std::size_t b) { return worth(a) > worth(b); });
     std::vector<std::size_t> chosen;
     std::size_t used = 0;
     for (const std::size_t i : order) {
-        if (used + items[i].chars <= capacity) {
+        if (used + items[i].chars <= capacity || (first && chosen.empty())) {
             used += items[i].chars;
             chosen.push_back(i);
         }
     }
     std::sort(chosen.begin(), chosen.end());
     return chosen;
+}
+
+} // namespace
+
+std::vector<std::size_t> greedy_fill(const std::vector<Candidate>& items, std::size_t capacity) {
+    return fill(items, capacity, false, [&](std::size_t i) {
+        return items[i].score / static_cast<double>(std::max<std::size_t>(
+                                    estimate_tokens(items[i].chars), std::size_t{1}));
+    });
+}
+
+std::vector<std::size_t> best_fill(const std::vector<Candidate>& items, std::size_t capacity) {
+    return fill(items, capacity, true, [&](std::size_t i) { return items[i].score; });
 }
 
 std::string enforce_cap(std::string text, std::size_t cap) {

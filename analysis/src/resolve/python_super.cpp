@@ -126,8 +126,7 @@ const PythonSuper::Selves& PythonSuper::selves(SymRef cls) {
         const auto above = open[i];
         const auto& facts = lookup_.rec(above.file).surface();
         const auto name = lookup_.consult(facts.str(facts.defs.name[above.def]));
-        ws_.join_those_with(name);
-        const auto uses = ws_.names.included(lookup_.self_.family, name);
+        const auto uses = ws_.included(lookup_.self_.family, name);
         if (uses.size() > kMostSubclasses || open.size() > kMostSubclasses) {
             out.every = false;
             return out;

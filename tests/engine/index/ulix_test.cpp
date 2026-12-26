@@ -76,20 +76,17 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
     using analysis::extract::Range;
     using analysis::extract::StrRef;
     const std::vector<std::uint32_t> ids{0, kNone, 7, 0xfffffffeU};
-    const std::vector<std::uint16_t> mods{0, 0xffff, 3};
     const std::vector<StrRef> refs{{100, 3}, {4, 0}, {0xffffffffU, 0xffffffffU}, {0, 1}};
     const std::vector<Range> ranges{{{50, 40}, 9, 2, 3, 1}, // a span that ends before it begins
                                     {{0, 0xffffffffU}, 0, 0, 0xffffffffU, 0xffffffffU},
                                     {{10, 20}, 1, 0, 1, 10}};
     cache::ByteWriter w;
     cache::columns::put_column(w, ids);
-    cache::columns::put_column(w, mods);
     cache::columns::put_column(w, refs);
     cache::columns::put_column(w, ranges);
     const std::string bytes = w.take();
     cache::ByteReader r(bytes, "C");
     EXPECT_EQ(cache::columns::get_column<std::uint32_t>(r), ids);
-    EXPECT_EQ(cache::columns::get_column<std::uint16_t>(r), mods);
     const auto refs_back = cache::columns::get_column<StrRef>(r);
     ASSERT_EQ(refs_back.size(), refs.size());
     for (std::size_t i = 0; i < refs.size(); ++i) {
@@ -110,10 +107,10 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
 
     cache::ByteWriter bad;
     bad.varint(1);
-    bad.varint(0x10001); // a u16 column value of 0x10000
+    bad.varint(0x100000000ULL); // no 32 bits hold it
     const std::string b = bad.take();
     cache::ByteReader too_wide(b, "C");
-    EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint16_t>(too_wide)),
+    EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint32_t>(too_wide)),
                  cache::CacheRejected);
     cache::ByteWriter negative;
     negative.varint(1);
@@ -217,20 +214,25 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     }
 }
 
-// An answer that says there is no test asks this of every file.
-TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
+// An answer that says there is no test asks this of every file, and a start from a cache whether
+// the file has a part in what no name of it leads to (resolve::Saved).
+TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhatIsInIt) {
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
 
     struct Source {
         const char* language;
         std::string text;
         bool tests;
-        bool named; // what only its name calls a test
+        bool named = false; // what only its name calls a test
+        bool provides = false;
+        bool sets_autoload = false;
     };
 
-    for (const auto& [language, text, tests, named] :
-         {Source{"rust", "fn doubles() {}\n", false, false},
-          Source{"rust", "#[test]\nfn doubles() {}\n", true, false},
+    for (const auto& [language, text, tests, named, provides, sets_autoload] :
+         {Source{"rust", "fn doubles() {}\n", false},
+          Source{"rust", "#[test]\nfn doubles() {}\n", true},
+          Source{"python", "@pytest.fixture\ndef till(): ...\n", false, false, true},
+          Source{"ruby", "config.autoload_paths << 'extras'\n", false, false, false, true},
           Source{"ruby", "class Probe\n  def test_it\n  end\nend\n", false, true}}) {
         SCOPED_TRACE(text);
         const auto* spec = registry.find(language);
@@ -249,6 +251,8 @@ TEST(EngineFactsCodec, ALazyEntrySaysWithoutDecodingWhetherATestIsInIt) {
         const auto back = cache::decode_extracted(r, bytes);
         EXPECT_EQ(back->summary().tests, tests);
         EXPECT_EQ(back->summary().named_tests, named);
+        EXPECT_EQ(back->summary().provides, provides);
+        EXPECT_EQ(back->summary().sets_autoload, sets_autoload);
         EXPECT_FALSE(back->decoded());
     }
 }

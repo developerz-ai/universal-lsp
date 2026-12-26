@@ -47,4 +47,17 @@ bool FileNames::import_writes(std::string_view name, const NameSubject& subject)
     return false;
 }
 
+std::string_view taken_from(std::string_view spec, std::string_view bound) {
+    constexpr std::string_view renames = " as ";
+    for (auto at = spec.find(renames); at != std::string_view::npos;
+         at = spec.find(renames, at + 1)) {
+        const auto rest = spec.substr(at + renames.size());
+        if (rest.starts_with(bound) && whole_word(rest, 0, bound.size())) {
+            return last_part(spec.substr(0, at).substr(spec.substr(0, at).find_last_of("{, ") +
+                                                       1)); // npos + 1 is 0
+        }
+    }
+    return spec.find('{') == std::string_view::npos ? last_part(spec) : bound;
+}
+
 } // namespace ulsp::indexer

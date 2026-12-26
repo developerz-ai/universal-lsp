@@ -1,0 +1,76 @@
+// What is asked of each name in a text costs the text, not the text a name, in steps (steps.hpp):
+// a string of one long path, brackets nobody shuts, one name in every function of a file.
+#include "analysis/extract/code_words.hpp"
+#include "analysis/parse/go_new.hpp"
+#include "steps.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <functional>
+#include <string>
+#include <string_view>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+std::string repeated(int n, std::string_view one) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        for (const char c : one) {
+            out += c == '%' ? std::to_string(i) : std::string(1, c);
+        }
+    }
+    return out;
+}
+
+TEST(TextSteps, AGoNewLooksForItsBracketOnce) {
+    for (const std::string one : {"new(a[", "new(a[new(5)", "new(a[b])\n", "func(", "interface{"}) {
+        const auto cost = [&](int n) {
+            const auto text = repeated(n, one);
+            return ulsp::test::steps_of([&] { (void)parse::go_new_of_values(text); });
+        };
+        EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear) << one;
+    }
+}
+
+/// `"fooBar.fooBar. ..."`: each is asked, as a question about `fooBar` does.
+TEST(TextSteps, AStringOfOneLongPathIsWalkedForItsLastName) {
+    using Asks = std::function<bool(std::string_view, std::size_t)>;
+    constexpr std::size_t length = 6;
+    const Asks names = [](std::string_view text, std::size_t at) {
+        return extract::names_it(text, at, length);
+    };
+    const Asks runs = [](std::string_view text, std::size_t at) {
+        const extract::Span all{0, static_cast<std::uint32_t>(text.size())};
+        return extract::in_a_program(text, all, at, length);
+    };
+    for (const auto& [asks, end] : {std::pair{names, "\""}, std::pair{runs, "(1)\""}}) {
+        const auto cost = [&](int n) {
+            const auto text = "\"" + repeated(n, "fooBar.") + "fooBar" + end;
+            return ulsp::test::steps_of([&] {
+                for (std::size_t at = 1; at < text.size(); at += length + 1) {
+                    const bool last = text.find('.', at) == std::string::npos;
+                    if (text.compare(at, length, "fooBar") == 0) {
+                        EXPECT_EQ(asks(text, at), last) << at;
+                    }
+                }
+            });
+        };
+        EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear);
+    }
+}
+
+TEST(TextSteps, OneNameInEveryFunctionIsLookedForInItsOwn) {
+    const auto cost = [](int n) {
+        const auto text = "package a\n" + repeated(n, "func f%(s T) { s.Go() }\n");
+        return ulsp::test::steps_of([&] {
+            const auto facts = test::extract("go", text);
+            EXPECT_EQ(facts.str(facts.refs.receiver[facts.refs.size() - 1]), "s");
+        });
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 500), ulsp::test::linear);
+}
+
+} // namespace

@@ -21,9 +21,13 @@ bool is_data(std::string_view language);
 /// group than its own: a page a script's, any code a class of a style sheet.
 bool uses_names_of(std::string_view language, std::string_view group);
 
-/// Whether every word of a file of `language` is in its set of code words
-/// (analysis/extract/code_words.hpp), those in attributes and strings too.
-bool words_are_whole(std::string_view language);
+/// Whether every word by which a file of `language` can use a name of `group` is in its set of
+/// code words (analysis/extract/code_words.hpp), those in attributes and strings too.
+bool words_are_whole(std::string_view language, std::string_view group);
+
+/// Whether Stimulus' controller `id` is the one in the file at `path`: `chat` that in
+/// chat_controller.js.
+bool names_controller(std::string_view id, std::string_view path);
 
 /// Whether `at` is in code a template has in its text: `{{ total }}`, `{% if total %}`,
 /// `<%= total %>`, and outside a script `${total}` and `@if (total)`. No comment (`{# total #}`).

@@ -106,6 +106,38 @@ TEST(EnginePluginManifest, ExtractionTableCompilesToIndexesAndBits) {
     EXPECT_TRUE(p.rules.imports.wildcard);
 }
 
+TEST(EnginePluginManifest, TestsSayWhichFilesTheyAreAndWhatTheyAreGiven) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  entrypoints = { named = { files = { 'examples/*.x' }, marks = { '__main__' } } },\n"
+             "  tests = { files = { '*_test.x' },\n"
+             "    given = { { files = { 'setup.x' }, to = 'below' },\n"
+             "              { functions = { 'TestMain' }, to = 'suite' } } },\n"));
+    EXPECT_EQ(p.rules.entrypoints.named_files, (std::vector<std::string>{"examples/*.x"}));
+    EXPECT_EQ(p.rules.entrypoints.named_marks, (std::vector<std::string>{"__main__"}));
+    EXPECT_EQ(p.rules.tests.files, (std::vector<std::string>{"*_test.x"}));
+    ASSERT_EQ(p.rules.tests.given.size(), 2U);
+    EXPECT_EQ(p.rules.tests.given[0].to, GivenTo::below);
+    EXPECT_EQ(p.rules.tests.given[1].functions, (std::vector<std::string>{"TestMain"}));
+    EXPECT_EQ(p.rules.tests.given[1].to, GivenTo::suite);
+    const auto files = [](const std::string& body) {
+        return test::from_source(test::manifest("x", body)).rules.tests.files;
+    };
+    EXPECT_FALSE(files("").has_value()) << "the plugin says nothing";
+    EXPECT_TRUE(files("  tests = { files = {} },\n")->empty()) << "it says that none is";
+}
+
+TEST(EnginePluginManifest, AGivenRuleThatNamesNothingIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  tests = { given = { { to = 'below' } } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("tests.given[1]' names neither files nor functions"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
 TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
     try {
         (void)test::from_source(
@@ -120,11 +152,12 @@ TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
 
 TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     const Plugin p = test::from_source(test::manifest(
-        "x", "  receivers = { member_access = { 'colon' },\n"
-             "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
-             "    constructors = { 'init', '@type' },\n"
-             "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
-             "    unseen_names = 'module' },\n"));
+        "x",
+        "  receivers = { member_access = { 'colon' },\n"
+        "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
+        "    constructors = { 'init', '@type' },\n"
+        "    declarations = 'name_type', implicit_self = true, directory_package = true,\n"
+        "    callable_fields = true, globals = { 'JSON', 'Math' }, unseen_names = 'module' },\n"));
     const ReceiverTable& r = p.rules.receivers;
     EXPECT_EQ(r.member_access, 0b10U);   // colon = bit 1
     EXPECT_EQ(r.constructions, 0b1110U); // literal, any_case_literal, new_method = bits 1-3
@@ -132,6 +165,8 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_EQ(r.declarations, 1U);
     EXPECT_TRUE(r.implicit_self);
     EXPECT_TRUE(r.directory_package);
+    EXPECT_TRUE(r.callable_fields);
+    EXPECT_EQ(r.globals, (std::vector<std::string>{"JSON", "Math"}));
     EXPECT_EQ(unseen_names_names.at(r.unseen_names.value()), "module");
 
     const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
@@ -141,7 +176,55 @@ TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
     EXPECT_FALSE(none.declarations.has_value());
     EXPECT_FALSE(none.implicit_self);
     EXPECT_FALSE(none.directory_package);
+    EXPECT_FALSE(none.callable_fields);
+    EXPECT_TRUE(none.globals.empty());
     EXPECT_FALSE(none.unseen_names.has_value());
+}
+
+TEST(EnginePluginManifest, AFamilySaysWhatItsOthersSee) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  receivers = { family = 'jvm', unseen_names = 'package',\n"
+             "    elsewhere = { file_class = 'Kt', accessors = true, instances = { 'INSTANCE' },\n"
+             "      types = { { name = 'Int', names = { 'int', 'Integer' } } } } },\n"));
+    const ReceiverTable& r = p.rules.receivers;
+    EXPECT_EQ(r.family, "jvm");
+    EXPECT_EQ(r.elsewhere.file_class, "Kt");
+    EXPECT_TRUE(r.elsewhere.accessors);
+    EXPECT_EQ(r.elsewhere.instances, std::vector<std::string>{"INSTANCE"});
+    ASSERT_EQ(r.elsewhere.types.size(), 1U);
+    EXPECT_EQ(r.elsewhere.types[0].name, "Int");
+    EXPECT_EQ(r.elsewhere.types[0].names, (std::vector<std::string>{"int", "Integer"}));
+
+    const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
+    EXPECT_TRUE(none.family.empty());
+    EXPECT_FALSE(none.elsewhere.file_class.has_value());
+}
+
+TEST(EnginePluginManifest, WhatOthersSeeWithoutAFamilyIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  receivers = { elsewhere = { accessors = true } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("receivers.elsewhere"), std::string::npos) << e.what();
+    }
+}
+
+TEST(EnginePluginManifest, APackageFileIsANameOrTheEndOfOne) {
+    const auto reopened = [](const std::string& file) {
+        return test::from_source(
+                   test::manifest("x", "  reopened = { package_files = { '" + file + "' } },\n"))
+            .rules.reopened;
+    };
+    EXPECT_EQ(reopened("Gemfile").package_files, std::vector<std::string>{"Gemfile"});
+    EXPECT_EQ(reopened("*.gemspec").package_files, std::vector<std::string>{"*.gemspec"});
+    for (const std::string wrong : {"", "*", "app/Gemfile", "a*.gemspec", "*.gem*"}) {
+        EXPECT_THROW((void)reopened(wrong), core::PluginError) << wrong;
+    }
+    // What holds no definition cannot be opened again.
+    EXPECT_THROW(
+        (void)test::from_source(test::manifest("x", "  reopened = { kinds = { 'method' } },\n")),
+        core::PluginError);
 }
 
 TEST(EnginePluginManifest, AnyCaseLiteralWithoutLiteralIsRefused) {
@@ -160,6 +243,42 @@ TEST(EnginePluginManifest, AnUnknownReceiverSpellingIsRefused) {
     EXPECT_THROW((void)test::from_source(
                      test::manifest("x", "  receivers = { member_access = { 'dot' } },\n")),
                  core::PluginError);
+}
+
+TEST(EnginePluginManifest, AutoloadAndAssociationTablesCompile) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  autoload = { suffix = '.rb', application = 'config/application.rb',\n"
+             "    parts = { '*.gemspec' }, roots = { 'app/*' }, load_path = { 'lib' } },\n"
+             "  associations = { models = { 'Record' }, singular = {\n"
+             "    { many = 'news', one = 'news' }, { many = 's', one = '' } } },\n"));
+    const AutoloadRules& a = p.rules.autoload;
+    EXPECT_EQ(a.suffix, ".rb");
+    EXPECT_EQ(a.application, "config/application.rb");
+    EXPECT_EQ(a.parts, (std::vector<std::string>{"*.gemspec"}));
+    EXPECT_EQ(a.roots, (std::vector<std::string>{"app/*"}));
+    EXPECT_EQ(a.load_path, (std::vector<std::string>{"lib"}));
+    EXPECT_EQ(p.rules.associations.models, (std::vector<std::string>{"Record"}));
+    ASSERT_EQ(p.rules.associations.singular.size(), 2U);
+    EXPECT_EQ(p.rules.associations.singular[0].one, "news");
+    EXPECT_EQ(p.rules.associations.singular[1].one, "");
+
+    const Rules none = test::from_source(test::manifest("x", "")).rules;
+    EXPECT_TRUE(none.autoload.suffix.empty());
+    EXPECT_TRUE(none.associations.models.empty());
+}
+
+TEST(EnginePluginManifest, AnEndingThatAnEarlierOneAlwaysTakesIsRefused) {
+    try {
+        (void)test::from_source(test::manifest(
+            "x", "  associations = { models = { 'Record' }, singular = {\n"
+                 "    { many = 's', one = '' }, { many = 'ies', one = 'y' } } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("associations.singular[2].many' is \"ies\", which "
+                                             "\"s\" before it always takes"),
+                  std::string::npos)
+            << e.what();
+    }
 }
 
 TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
@@ -256,6 +375,8 @@ TEST(EnginePluginManifest, PluginCheckNamesWhatIsProvisional) {
                     "  types = { style = 'lua', nodes = {} },\n"),
               (std::vector<std::string_view>{"queries.folds", "receivers", "types",
                                              route_captures_note}));
+    EXPECT_EQ(check("  queries = { facts = '(a (b) @binding (c) @binding.type)' },\n"),
+              std::vector<std::string_view>{value_captures_note});
 }
 
 TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {

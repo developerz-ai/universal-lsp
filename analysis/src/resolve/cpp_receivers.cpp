@@ -1,6 +1,7 @@
 // C++ receivers: the class a member is called on, from the expression in front
 // of it (extract/cpp_types.hpp has its form). Every name in one is looked up
 // like any other; a step that is not certain leaves the whole unknown.
+#include "closed_sets.hpp"
 #include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
@@ -370,6 +371,8 @@ Outcome Lookup::cpp_typed(std::string_view expression, std::string_view name, Re
         auto members = cpp_members(*cls, name, context, doubt);
         merge_cpp_entities(ws_, file_, members);
         out = Outcome::of(std::move(members), Provenance::resolved);
+        out.closed =
+            out.kind == Outcome::Kind::candidates && ClosedSets::one_name(*this, out.targets);
         if (doubt) {
             out.demote();
         }

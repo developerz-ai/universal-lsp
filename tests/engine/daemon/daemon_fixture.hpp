@@ -154,7 +154,8 @@ protected:
         return pid.empty() ? 0 : static_cast<ProcessId>(std::stoll(pid));
     }
 
-    /// Running, not a zombie waiting for a reaper (the daemon is re-parented).
+    /// Running, not a zombie waiting for a reaper (the daemon is re-parented). One whose other
+    /// threads are still on their way out is not gone: they hold its files, and so its lock.
     static bool alive(ProcessId pid) {
 #if defined(_WIN32)
         const daemon::OwnedHandle process(::OpenProcess(SYNCHRONIZE, FALSE, pid));
@@ -168,7 +169,13 @@ protected:
         std::string comm;
         char state = '?';
         stat >> pid_field >> comm >> state;
-        return state != 'Z';
+        std::string field;
+        for (int i = 4; i < 20; ++i) { // proc_pid_stat(5) counts from 1
+            stat >> field;
+        }
+        int threads = 0; // the 20th
+        stat >> threads;
+        return state != 'Z' || threads > 1;
 #endif
     }
 

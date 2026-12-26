@@ -29,6 +29,16 @@
 
 namespace ulsp::cache {
 
+/// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
+///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
+///     each file (workspace::FileStat::change_ns). modifier::partial and modifier::getter,
+///     which move every bit behind them: 18 bits, in a column that holds 32. A number is stored in
+///     as many bytes as it needs, so the width costs none. arity.bare, which was the upper
+///     half of cpp.arity.parameters: the arity columns stand before the C++ ones, and Java,
+///     Kotlin, C# and Scala have the first five.
+///     A FACTS entry's summary says whether the file sets where constants are autoloaded from,
+///     and whether a framework hands on what a function of it gives; a row's flags that no other
+///     file has a name for it (symbol_flags::confined).
 /// 33: that summary also says whether something stands there that only its name calls a test
 ///     (TestKind::named, one more kind in FACTS entries).
 /// 32: a FACTS entry's summary says whether a test stands in the file.
@@ -77,7 +87,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 33;
+inline constexpr std::uint32_t ulix_format = 34;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

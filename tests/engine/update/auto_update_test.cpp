@@ -8,6 +8,7 @@
 #include "engine/update/replace.hpp"
 #include "environment.hpp"
 #include "fake_github.hpp"
+#include "release_builder.hpp"
 
 #include <gtest/gtest.h>
 
@@ -52,6 +53,14 @@ protected:
     }
 
     fs::path binary() const { return scratch_.path() / "bin" / "ulsp"; }
+
+    /// The installed one as a program that starts, for the tests that go back to it.
+    std::string starts_before() const {
+        const std::string program = ulsp::test::starting_program(released());
+        spit(binary(), program);
+        fs::permissions(binary(), fs::perms::owner_all);
+        return program;
+    }
 
     fs::path state_dir() const { return scratch_.path() / "state"; }
 
@@ -309,6 +318,7 @@ TEST_F(AutoUpdate, ABinaryInstalledWhileItDownloadsIsNotReplaced) {
 }
 
 TEST_F(AutoUpdate, WhatAPersonRolledBackFromDoesNotComeBack) {
+    const std::string before = starts_before();
     publish("1.0.2");
     ASSERT_EQ(run(here()), "updated");
     const Ran back = type({"--rollback"}, here("1.0.2"));
@@ -316,9 +326,9 @@ TEST_F(AutoUpdate, WhatAPersonRolledBackFromDoesNotComeBack) {
     EXPECT_NE(back.text.find("\nautomatic updates skip 1.0.2 and wait for a newer one\n"),
               std::string::npos)
         << back.text;
-    EXPECT_EQ(slurp(binary()), "ulsp 1.0.1");
+    EXPECT_EQ(slurp(binary()), before);
     EXPECT_EQ(run(here(), 24h), "up_to_date");
-    EXPECT_EQ(slurp(binary()), "ulsp 1.0.1");
+    EXPECT_EQ(slurp(binary()), before);
     {
         const Variable stub("ULSP_STUB", "1.0.3");
         publish("1.0.3");
@@ -328,6 +338,7 @@ TEST_F(AutoUpdate, WhatAPersonRolledBackFromDoesNotComeBack) {
 }
 
 TEST_F(AutoUpdate, ARollbackThatIsUndoneSkipsNothing) {
+    starts_before();
     publish("1.0.2");
     ASSERT_EQ(run(here()), "updated");
     type({"--rollback"}, here("1.0.2"));
@@ -335,6 +346,20 @@ TEST_F(AutoUpdate, ARollbackThatIsUndoneSkipsNothing) {
     EXPECT_TRUE(slurp(binary()) == released());
     EXPECT_FALSE(state().skipped);
     EXPECT_EQ(again.text.find("skip"), std::string::npos) << again.text;
+}
+
+TEST_F(AutoUpdate, WhatDoesNotStartIsNotRolledBackTo) {
+    publish("1.0.2");
+    ASSERT_EQ(run(here()), "updated"); // over a file that is no program
+    try {
+        type({"--rollback"}, here("1.0.2"));
+        ADD_FAILURE() << "it replaced a ulsp that works";
+    } catch (const ulsp::core::Error& e) {
+        EXPECT_NE(e.problem().find("no ulsp that runs here"), std::string::npos) << e.what();
+    }
+    EXPECT_TRUE(slurp(binary()) == released());
+    EXPECT_EQ(slurp(ulsp::update::previous_path(binary())), "ulsp 1.0.1");
+    EXPECT_FALSE(state().skipped);
 }
 
 TEST_F(AutoUpdate, ARollbackThatFailsIsNoChoice) {
@@ -432,12 +457,13 @@ TEST_F(AutoUpdate, WithAStateNobodyCanReadItLeavesTheBinaryAlone) {
     expect_untouched();
 
     // A person still updates and goes back, and is told.
+    const std::string before = starts_before();
     const Ran updated = type({}, here());
     EXPECT_EQ(outcome(updated), "updated");
     EXPECT_NE(updated.text.find("automatic updates do not know of it: "), std::string::npos)
         << updated.text;
     EXPECT_EQ(outcome(type({"--rollback"}, here("1.0.2"))), "rolled_back");
-    EXPECT_EQ(slurp(binary()), "ulsp 1.0.1");
+    EXPECT_EQ(slurp(binary()), before);
 }
 
 TEST_F(AutoUpdate, WithoutAPlaceForItsStateAPersonStillUpdates) {

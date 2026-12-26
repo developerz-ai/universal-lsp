@@ -4,7 +4,7 @@
 #if !defined(_WIN32)
 #include "daemon/socket.hpp"
 #include "engine/core/error.hpp"
-#include "engine/daemon/protocol.hpp"
+#include "engine/core/handles.hpp"
 
 #include <asio/local/stream_protocol.hpp>
 #include <asio/steady_timer.hpp>
@@ -229,12 +229,13 @@ bool write_all(NativeHandle stream, std::string_view bytes) {
     return true;
 }
 
-void limit_waits(NativeHandle stream, std::chrono::milliseconds patience) {
-    const auto seconds = std::chrono::floor<std::chrono::seconds>(patience);
+void limit_waits(NativeHandle stream, std::optional<std::chrono::milliseconds> patience) {
+    const auto wait = patience.value_or(std::chrono::milliseconds{0}); // 0: no limit
+    const auto seconds = std::chrono::floor<std::chrono::seconds>(wait);
     timeval limit{};
     limit.tv_sec = static_cast<decltype(limit.tv_sec)>(seconds.count());
     limit.tv_usec =
-        static_cast<decltype(limit.tv_usec)>(std::chrono::microseconds(patience - seconds).count());
+        static_cast<decltype(limit.tv_usec)>(std::chrono::microseconds(wait - seconds).count());
     ::setsockopt(stream, SOL_SOCKET, SO_RCVTIMEO, &limit, sizeof(limit));
     ::setsockopt(stream, SOL_SOCKET, SO_SNDTIMEO, &limit, sizeof(limit));
 }
@@ -243,47 +244,61 @@ void close_write(NativeHandle stream) {
     ::shutdown(stream, SHUT_WR);
 }
 
-std::optional<int> forward_stdio(NativeHandle stream) {
-    std::array<char, transport::read_chunk> buffer{};
-    SessionEnd end;
-    bool input_open = true;
-    for (;;) {
-        std::array<pollfd, 2> fds{{{stream, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}}};
-        const int ready = ::poll(fds.data(), input_open ? 2 : 1, -1);
-        if (ready < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return 1;
+void break_off(NativeHandle stream) {
+    ::shutdown(stream, SHUT_RDWR);
+}
+
+void stop_worker(std::jthread& worker, NativeHandle stream) {
+    worker.request_stop(); // ends a read of the client
+    if (stream != no_handle) {
+        break_off(stream);
+    }
+    worker.join();
+}
+
+struct ClientEnds::Impl {
+    Impl(NativeHandle input, NativeHandle output) : in(input), out(output) {
+        std::array<int, 2> ends{-1, -1};
+        if (::pipe(ends.data()) != 0) {
+            throw core::IoError("daemon::ClientEnds", "pipe() failed: " + os_error(),
+                                "raise the descriptor limit");
         }
-        if ((fds[0].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const ssize_t got = ::read(stream, buffer.data(), buffer.size());
-            if (got < 0 && errno == EINTR) {
-                continue;
+        woken = core::UniqueFd(ends[0]);
+        wake = core::UniqueFd(ends[1]);
+        for (const int end : ends) { // macOS has no pipe2; the shim starts a daemon
+            if (::fcntl(end, F_SETFD, FD_CLOEXEC) != 0) {
+                throw core::IoError("daemon::ClientEnds", "fcntl(FD_CLOEXEC) failed: " + os_error(),
+                                    "report the platform");
             }
-            if (got <= 0) {
-                return end.exit_code();
-            }
-            if (!write_all(STDOUT_FILENO, end.take(std::string_view(
-                                              buffer.data(), static_cast<std::size_t>(got))))) {
-                return 1; // the client is gone
-            }
-        }
-        if (input_open && (fds[1].revents & (POLLIN | POLLHUP | POLLERR)) != 0) {
-            const ssize_t got = ::read(STDIN_FILENO, buffer.data(), buffer.size());
-            if (got < 0 && errno == EINTR) {
-                continue;
-            }
-            if (got <= 0) {
-                input_open = false;
-                close_write(stream); // EOF: the daemon answers what is in flight, then closes
-                continue;
-            }
-            // A daemon that closed takes nothing; what it said last is still to be read.
-            input_open =
-                write_all(stream, std::string_view(buffer.data(), static_cast<std::size_t>(got)));
         }
     }
+
+    NativeHandle in;
+    NativeHandle out;
+    core::UniqueFd woken; // readable once a read of the client is to end
+    core::UniqueFd wake;
+};
+
+ClientEnds::ClientEnds() : ClientEnds(STDIN_FILENO, STDOUT_FILENO) {}
+
+ClientEnds::ClientEnds(NativeHandle in, NativeHandle out)
+    : impl_(std::make_unique<Impl>(in, out)) {}
+
+ClientEnds::~ClientEnds() = default;
+
+std::size_t ClientEnds::read(std::span<char> buffer, const std::stop_token& stop) {
+    const std::stop_callback ends(stop, [this] { write_all(impl_->wake.get(), "x"); });
+    std::array<pollfd, 2> fds{{{impl_->in, POLLIN, 0}, {impl_->woken.get(), POLLIN, 0}}};
+    while (::poll(fds.data(), fds.size(), -1) < 0) {
+        if (errno != EINTR) {
+            return 0;
+        }
+    }
+    return fds[1].revents != 0 ? 0 : read_some(impl_->in, buffer);
+}
+
+bool ClientEnds::write(std::string_view bytes) {
+    return write_all(impl_->out, bytes);
 }
 
 } // namespace ulsp::daemon

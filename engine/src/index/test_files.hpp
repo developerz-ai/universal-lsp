@@ -5,11 +5,14 @@
 
 #include "analysis/index/beside_code.hpp"
 #include "engine/index/index_snapshot.hpp"
+#include "engine/workspace/gitignore.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,12 +21,13 @@ namespace ulsp::indexer {
 
 class TestFiles {
 public:
-    explicit TestFiles(const IndexSnapshot& snap) : snap_(snap) {}
+    explicit TestFiles(const IndexSnapshot& snap)
+        : snap_(snap), by_path_(snap.files().size(), Known::unasked) {}
 
-    /// `tests/`, `_test.go`: a test, or what helps one.
-    static bool by_path(std::string_view path);
-
-    bool by_path(std::uint32_t file) const { return by_path(snap_.files()[file]->path); }
+    /// Whether its path says that it is a test, or helps one: it is in `tests/`, or it is called as
+    /// the plugin of its language says that a test is (`tests.files`). `test_send.rb` in `app/` is
+    /// a file of the program. Where the plugin says nothing, `_test.x` and the like are enough.
+    bool by_path(std::uint32_t file) const;
 
     /// Whether `fn` holds for a test in the file: its node, or kNoIndex where nothing says
     /// which definition it is (`it("reads", () => ...)`).
@@ -37,10 +41,24 @@ public:
         const bool named = by_path(file); // of what only its name calls one
         for (std::size_t i = 0; i < tests.size(); ++i) {
             const auto def = tests.def[i];
+            if (analysis::extract::provides(tests.kind[i])) {
+                continue; // it helps the tests, and is none
+            }
             if ((named || tests.kind[i] != analysis::extract::TestKind::named) &&
                 fn(def == analysis::extract::kNone
                        ? kNoIndex
                        : snap_.row_node(snap_.rows_of_file(file)[def]))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether `row` is what a test framework hands to those that ask for it (`@pytest.fixture`).
+    bool provides(analysis::index::Row row) const {
+        const auto& tests = snap_.files()[snap_.row_file(row)]->extracted->surface().tests;
+        for (std::size_t i = 0; i < tests.size(); ++i) {
+            if (tests.def[i] == snap_.row_def(row) && analysis::extract::provides(tests.kind[i])) {
                 return true;
             }
         }
@@ -58,11 +76,20 @@ public:
         return in.tests || (in.named_tests && by_path(file));
     }
 
+    /// Whether a runner is given it, by what its plugin says: a test is in it, or its path is one
+    /// of `tests.files`. A runner starts what is in such a file.
+    bool is_test(std::uint32_t file) const { return has(file) || declared(file).value_or(false); }
+
+    /// Whether the plugin of its language says which files are tests, and so what its frameworks
+    /// load beside them (index/given_tests.hpp).
+    bool declares(std::uint32_t file) const { return declared(file).has_value(); }
+
     /// A test, or what helps one.
     bool either(std::uint32_t file) const { return by_path(file) || has(file); }
 
-    /// Whether a runner may be given it: a test is in it, or its path says so and its language
-    /// can have one. `tests/users.yml` is none, nor is `tests/app/Gemfile`: a runner stops at it.
+    /// Whether a runner may be given it: `is_test`, or, where its plugin does not say which files
+    /// are, its path says so and its language can have one. `tests/users.yml` is none, nor is
+    /// `tests/app/Gemfile`: a runner stops at it.
     bool runs(std::uint32_t file) const;
 
     /// The half of it that the path tells.
@@ -88,6 +115,13 @@ public:
     /// Whether there is one.
     bool any_runs() const;
 
+    /// `Gemfile`, `Rakefile`: a file its whole name makes what it is, a tool's and no runner's.
+    bool built_with(std::uint32_t file) const;
+
+    /// Every file beside the tests that `runs` is false of, and that `fn` holds for: of a language
+    /// that can have a test. By path.
+    std::vector<std::string> others(const std::function<bool(std::uint32_t)>& fn) const;
+
     /// The languages with files here that may have tests, and whose plugin has no rule for one:
     /// theirs are known by their path alone. By name.
     std::vector<std::string> languages_without_a_rule() const;
@@ -102,11 +136,16 @@ private:
 
     Rule rule(std::string_view language) const;
 
-    /// `Gemfile`, `Rakefile`: a file its whole name makes what it is, a tool's and no runner's.
-    bool built_with(std::string_view language, std::string_view path) const;
+    /// Whether `tests.files` of the plugin covers it; nullopt where that is absent.
+    std::optional<bool> declared(std::uint32_t file) const;
 
     const IndexSnapshot& snap_;
+    enum class Known : std::uint8_t { unasked, no, yes };
+
     mutable std::map<std::string, Rule, std::less<>> rules_;
+    /// By language: `tests.files`, compiled.
+    mutable std::map<std::string, std::optional<workspace::IgnoreRules>, std::less<>> declared_;
+    mutable std::vector<Known> by_path_; // by file: asked of each edge of a walk
 };
 
 } // namespace ulsp::indexer

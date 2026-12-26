@@ -54,6 +54,13 @@ indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);
 /// The rows a `handle | name [file]` spec names, best first; empty: not found.
 std::vector<indexer::Row> lookup(const indexer::IndexSnapshot& snap, std::string_view spec);
 
+/// How many near misses an answer lists.
+inline constexpr std::size_t nearest_shown = 8;
+
+/// Each of indexer::nearest_symbols on a line.
+std::string nearest_lines(const indexer::IndexSnapshot& snap,
+                          const std::vector<indexer::Row>& nearest);
+
 /// The answer for a spec that names nothing: the nearest matches, and next `again` with
 /// the first of them as its `argument`. A normal result, not an error (ADR 0012).
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
@@ -67,13 +74,18 @@ std::vector<std::vector<indexer::Row>> named(const indexer::IndexSnapshot& snap,
 /// indexer::meant_symbol of a spec as an agent copies it out of prose or code.
 indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec);
 
-/// The rows (its overloads, best first) of the symbol a question's spec means, or none after
-/// filling `frame`: with not_found, or with the symbols to choose from when several may be
-/// meant, for an answer about one of them would read as the answer about the one that was.
-/// `spec` is the call's `argument`. Symbols passed over open the frame's body, which the
-/// answer goes on from.
-std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
-                                      render::Frame& frame, std::string_view argument);
+/// The symbol a question's spec means, or one without rows after filling `frame`: with
+/// not_found, or with the symbols to choose from when several may be meant, for an answer about
+/// one of them would read as the answer about the one that was. `spec` is the call's `argument`.
+/// Symbols passed over open the frame's body, then every place of a container that several files
+/// open (indexer::places_of): the answer goes on from there, about them all.
+indexer::Meant one_symbol(const ToolEnv& env, std::string_view spec, render::Frame& frame,
+                          std::string_view argument);
+
+/// Whether `spec`, as it is written, says another method than `rows` (indexer::other_side), which
+/// an answer may be about and a write may not: `frame` then asks.
+bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
+                         const std::vector<indexer::Row>& rows, render::Frame& frame);
 
 /// The one definition a call that writes is about, its `handle`. It takes nothing for
 /// granted: a second symbol of the name, a test's too, or an overload has it ask.

@@ -6,6 +6,7 @@
 #include "engine/update/notice.hpp"
 #include "engine/update/replace.hpp"
 #include "engine/update/self_update.hpp"
+#include "update/start_check.hpp"
 
 #include <chrono>
 #include <functional>
@@ -142,7 +143,10 @@ cli::Answer roll_back(const Installed& here, cli::Output& out, const UpdateHooks
         }
     });
     const bool automatic = hold_now(here) == Hold::none;
-    static_cast<void>(rollback_binary(self).value());
+    const Accept ready = [&](const std::filesystem::path& previous) {
+        return starts(previous, here.request.start_limit);
+    };
+    static_cast<void>(rollback_binary(self, ready).value());
     set(out, "outcome", "rolled_back");
     set(out, "path", self.string());
     answer.summary = "rolled back " + self.string() + " (run again to undo)";

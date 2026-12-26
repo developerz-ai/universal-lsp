@@ -76,7 +76,7 @@ private:
 
 std::string index_text(Session& s, const report::Redactor* names) {
     try {
-        const auto snap = s.open_for_query().snapshot();
+        const auto snap = s.open_as_it_is().snapshot();
         const auto stats = indexer::index_stats(*snap, snap->languages());
         return report::index_section(stats, render::freshness(snap->status()), names);
     } catch (const VerbFailure& e) {

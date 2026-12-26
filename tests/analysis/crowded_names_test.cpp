@@ -37,6 +37,7 @@ test::Project among(test::Project files) {
 }
 
 const std::string kItems = "export class Item {\n  run() {}\n}\n";
+const std::string kDeps = "export interface Deps {\n  held: number;\n  run(): void;\n}\n";
 /// JavaScript declares no field: what `this.held` is rests on who else may write one.
 const std::string kHolder =
     "import { Item } from './item';\nclass Box {\n  constructor() {\n"
@@ -114,6 +115,48 @@ const std::vector<test::Save> kReached{
     {"ByTheLastNameOfAChain",
      among({{"src/use.ts", "function f(p: any) {\n  p.depot.run();\n}\n"}}),
      {{"src/new.ts", "export const depot = { run() {} };\n"}}},
+    // What an object is written for is named in the file of the function that takes it.
+    {"ByWhatAParameterTakesInAScopeWhoseImportMoves",
+     among({{"src/deps.ts", kDeps},
+            {"src/other.ts", kDeps},
+            {"src/give.ts", "import { Deps } from './deps';\n"
+                            "export function boot(name: string, deps: Deps) {}\n"},
+            {"src/use.ts", "import { boot } from './give';\nboot('', { held: 1, run() {} });\n"}}),
+     {{"src/give.ts", "import { Deps } from './other';\n"
+                      "export function boot(name: string, deps: Deps) {}\n"}}},
+    {"ThroughAModuleHandedOnWhole",
+     among({{"src/item.ts", kItems},
+            {"src/all.ts", "export * as api from './item';\n"},
+            {"src/use.ts", "import { api } from './all';\napi.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAValueThatIsAModule",
+     among({{"src/item.ts", kItems},
+            {"src/held.ts", "export const api = await import('./item');\n"},
+            {"src/use.ts", "import { api } from './held';\napi.run();\n"}}),
+     {{"src/item.ts", kItems + "export function run() {}\n"}}},
+    {"ThroughAValueThatIsAModuleWhichIsAnotherFileNow",
+     among({{"src/shape/index.ts", "export function run() {}\n"},
+            {"src/held.ts", "export const api = await import('./shape');\n"},
+            {"src/use.ts", "import { api } from './held';\napi.run();\n"}}),
+     {{"src/shape.ts", "export function run() {}\n"}}},
+    {"AsAKeyOfWhatIsTakenApart",
+     among({{"src/deps.ts", "export interface Deps {\n  held: number;\n}\n"
+                            "export function make(): Deps {\n  throw 0;\n}\n"},
+            {"src/use.ts", "import { make } from './deps';\nconst { run } = make();\nrun();\n"}}),
+     {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
+                      "export function make(): Deps {\n  throw 0;\n}\n"}}},
+    {"AsAMethodOfALiteralWrittenForIt",
+     among({{"src/deps.ts", "export interface Deps {\n  held: number;\n}\n"
+                            "export function boot(name: string, deps: Deps) {}\n"},
+            {"src/use.ts", "import { boot } from './deps';\nboot('', { held: 1, run() {} });\n"}}),
+     {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
+                      "export function boot(name: string, deps: Deps) {}\n"}}},
+    // Which of two a name means is one of these alone while no other `Item` may have it too.
+    {"AsASecondPlaceOfTheClassAround",
+     among({{"src/item.ts", "function run(n: number): void;\nfunction run(s: string): void;\n"
+                            "function run(a: any) {}\nexport class Lone {\n  go() {\n"
+                            "    run(1);\n  }\n}\n"}}),
+     {{"src/new.ts", "export class Lone {}\n"}}},
 };
 
 class CrowdedNamesReached : public testing::TestWithParam<test::Save> {};
@@ -197,13 +240,34 @@ test::Project project() {
     };
 }
 
+/// The same, and modules that a file hands on whole. Through them others may look for any name, so
+/// an edit of a crowded one concerns whoever asked for it.
+test::Project project_of_whole_modules() {
+    auto files = project();
+    files.insert({
+        {"src/whole.ts", "import { Item } from './item';\nexport * as api from './other';\n"
+                         "export const loaded = await import('./item');\n"
+                         "export function each(then: (item: Item) => void) {}\n"
+                         "export interface Deps {\n  get(): Item;\n  held: Item;\n"
+                         "  run: (item: Item) => void;\n}\n"
+                         "export function deps(): Deps {\n  throw 0;\n}\n"},
+        {"src/wholly.ts", "import { api, loaded, each, deps, type Deps } from './whole';\n"
+                          "api.run();\nnew api.Item().get();\nloaded.run();\n"
+                          "loaded.state.get();\nnew loaded.Item().run().id;\n"
+                          "each((item) => item.run());\nconst { get, held } = deps();\n"
+                          "get().id;\nheld.run();\n"
+                          "const own: Deps = { get, held, run(item) {\n  item.run();\n} };\n"},
+    });
+    return files;
+}
+
 using SeedStart = std::tuple<std::uint32_t, std::string>;
 
 class CrowdedNames : public testing::TestWithParam<SeedStart> {};
 
 TEST_P(CrowdedNames, LeaveWhatAFreshGraphSays) {
     const auto& [seed, start] = GetParam();
-    test::RandomSaves saves(project(), seed,
+    test::RandomSaves saves(seed % 2 == 0 ? project() : project_of_whole_modules(), seed,
                             start == "restored" ? test::Start::restored : test::Start::extracted);
     for (int edit = 0; edit < 30; ++edit) {
         // Sometimes several files at once: who imports one of them may be another of them.

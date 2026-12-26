@@ -57,6 +57,7 @@ inline std::vector<std::string> says(const graph::CodeGraph& g, const Project& f
         for (const auto& e : resolver.edges(*file)) {
             out.push_back(named({*file, e.from_def}) + " -" +
                           std::string(graph::to_string(e.kind)) + "/" +
+                          std::to_string(static_cast<int>(e.provenance)) + "/" +
                           std::to_string(e.candidates) + "-> " + named(e.to));
         }
         const auto kept = resolver.resolution(*file);

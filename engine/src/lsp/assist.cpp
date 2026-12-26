@@ -85,8 +85,8 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
                 continue; // a local, a parameter: no definition to show
             }
             const std::string language = at->facts->language;
-            const std::string doc = analysis::extract::doc_text(
-                span_text(*at, at->facts->defs.doc[at->def]), at->facts->language);
+            const std::string doc =
+                analysis::extract::doc_text(span_text(*at, at->facts->defs.doc[at->def]));
             std::string value;
             if (markdown) {
                 value = "```" + language + "\n" + signature_of(*at) + "\n```";
@@ -221,8 +221,8 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
         rpc::MutVal signature = out.object();
         out.set(signature, "label", out.string(label));
         out.set(signature, "parameters", params);
-        if (const std::string doc = analysis::extract::doc_text(
-                span_text(*at, at->facts->defs.doc[at->def]), at->facts->language);
+        if (const std::string doc =
+                analysis::extract::doc_text(span_text(*at, at->facts->defs.doc[at->def]));
             !doc.empty()) {
             out.set(signature, "documentation", out.string(doc));
         }

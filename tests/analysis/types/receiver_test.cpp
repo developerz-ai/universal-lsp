@@ -172,7 +172,7 @@ TEST_P(ScipChecked, EveryTier3EdgeIsConfirmedBySCIP) {
 // on what it returns (#360), and the `get()` of `repo.find("a").get()`. That
 // `repo.find` needs no type: the field says it.
 INSTANTIATE_TEST_SUITE_P(Projects, ScipChecked,
-                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 3}),
+                         ::testing::Values(Truth{"typescript", 10}, Truth{"java", 4}),
                          [](const auto& param_info) { return param_info.param.language; });
 
 TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {

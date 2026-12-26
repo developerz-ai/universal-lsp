@@ -17,7 +17,7 @@ def module app @6:1-26:2 name@6:11-6:14 sig="namespace app"
     def field app::Store::count_ @14:5-14:20 name@14:9-14:15 vis=private sig="int count_ = 0;"
   def method app::Store::size#1 @17:1-19:2 name@17:12-17:16 sig="int Store::size() const"
   def method app::Store::open#1 @21:1-24:2 name@21:14-21:18 type=Store sig="Store Store::open(const std::string& path)"
-def function TEST @28:1-31:2 name@28:1-28:5 sig="TEST(StoreTest, OpensEmpty)"
+def function StoreTest.OpensEmpty @28:1-31:2 name@28:17-28:27 sig="TEST(StoreTest, OpensEmpty)"
 ref inherit Base @8:22-8:26 in=app::Store
 ref type Store @11:12-11:17 in=app::Store
 ref type string @11:34-11:40 in=app::Store::open recv=std
@@ -28,23 +28,24 @@ ref type Store @21:7-21:12 in=app::Store::open
 ref type string @21:30-21:36 in=app::Store::open recv=std
 ref call getenv @22:28-22:34 in=app::Store::open recv=std
 ref type Store @23:12-23:17 in=app::Store::open
-ref type app @29:14-29:17 in=TEST
-ref type Store @29:19-29:24 in=TEST recv=app
-ref call open @29:26-29:30 in=TEST recv=app::Store
-ref call EXPECT_EQ @30:5-30:14 in=TEST
-ref call size @30:17-30:21 in=TEST recv=s rpath=app::Store::open()
+ref read TEST @28:1-28:5 in=StoreTest.OpensEmpty
+ref type app @29:14-29:17 in=StoreTest.OpensEmpty
+ref type Store @29:19-29:24 in=StoreTest.OpensEmpty recv=app
+ref call open @29:26-29:30 in=StoreTest.OpensEmpty recv=app::Store
+ref call EXPECT_EQ @30:5-30:14 in=StoreTest.OpensEmpty
+ref call size @30:17-30:21 in=StoreTest.OpensEmpty recv=s rpath=app::Store::open()
 bind path: std::string in=app::Store::open
 bind path: std::string in=app::Store::open
 import "store.hpp" @1:1-2:1
 import "cstdlib" @3:1-4:1
 import "string" @4:1-5:1
-test test "(StoreTest, OpensEmpty)" @28:1-31:2 def=TEST
+test titled "StoreTest.OpensEmpty" @28:1-31:2 def=StoreTest.OpensEmpty
 literal env_var "STORE_DIR" @22:35-22:46
 
 ## edges
-store.cpp:TEST -calls[resolved]-> store.cpp:app::Store::open
-store.cpp:TEST -calls[resolved]-> store.cpp:app::Store::size
-store.cpp:TEST -references[resolved]-> store.cpp:app::Store
+store.cpp:StoreTest.OpensEmpty -calls[resolved]-> store.cpp:app::Store::open
+store.cpp:StoreTest.OpensEmpty -calls[resolved]-> store.cpp:app::Store::size
+store.cpp:StoreTest.OpensEmpty -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store -references[resolved]-> store.cpp:app::Store
 store.cpp:app::Store::open -defines[resolved]-> store.cpp:app::Store::open
 store.cpp:app::Store::open -references[resolved]-> store.cpp:app::Store

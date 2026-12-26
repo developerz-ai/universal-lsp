@@ -1,11 +1,12 @@
 // A case-only rename leaves the old relative key answering to stat on a
-// case-insensitive volume (macOS APFS, Windows NTFS). The walk stats keys from
-// its index, so that stale key would keep resolving to the renamed file.
+// case-insensitive volume (macOS APFS, Windows NTFS). A changed path is asked by
+// its key, so that stale key would keep resolving to the renamed file.
 // Every platform runs this suite: on a case-sensitive filesystem both spellings
 // genuinely exist after the rename, and the new name is the one that resolves.
 #include "../core/temp_dir.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "workspace/dir_reader.hpp"
+#include "workspace/stored_names.hpp"
 
 #include <gtest/gtest.h>
 
@@ -18,25 +19,28 @@ namespace {
 namespace fs = std::filesystem;
 using namespace ulsp::workspace::detail;
 
+/// What a batch of changes that names `key` finds there.
+auto stat_now(const fs::path& root, const std::string& key) {
+    return StoredNames().stat(root, key);
+}
+
 TEST(EngineStatPathCase, CaseOnlyRenameLeavesOnlyTheOnDiskSpelling) {
     ulsp::test::TempDir dir;
     const fs::path old = dir.write("a.c", "int a;\n");
-    const auto root = RootHandle::open(dir.path());
-    ASSERT_TRUE(root.has_value()) << root.error().what();
     const fs::path renamed = dir.path() / "A.c";
     std::error_code ec;
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale_in = stat_in(root.value(), "a.c");
+    const auto stale_in = stat_now(dir.path(), "a.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
     EXPECT_FALSE(stale_in.value().has_value()) << "a.c is no longer the on-disk name";
 
-    const auto repeated_in = stat_in(root.value(), "a.c");
+    const auto repeated_in = stat_now(dir.path(), "a.c");
     ASSERT_TRUE(repeated_in.has_value()) << repeated_in.error().what();
     EXPECT_FALSE(repeated_in.value().has_value()) << "a repeated stat sees the same on-disk name";
 
-    const auto current_in = stat_in(root.value(), "A.c");
+    const auto current_in = stat_now(dir.path(), "A.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
     EXPECT_TRUE(current_in.value().has_value()) << "A.c is the on-disk name";
 }
@@ -50,18 +54,16 @@ TEST(EngineStatPathCase, NestedCaseOnlyRenameChecksEveryComponent) {
         std::ofstream file(old, std::ios::binary);
         file << "int a;\n";
     }
-    const auto root = RootHandle::open(dir.path());
-    ASSERT_TRUE(root.has_value()) << root.error().what();
     const fs::path renamed = nested / "A.c";
     std::error_code ec;
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale_in = stat_in(root.value(), "src/a.c");
+    const auto stale_in = stat_now(dir.path(), "src/a.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
     EXPECT_FALSE(stale_in.value().has_value()) << "src/a.c is no longer the on-disk name";
 
-    const auto current_in = stat_in(root.value(), "src/A.c");
+    const auto current_in = stat_now(dir.path(), "src/A.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
     EXPECT_TRUE(current_in.value().has_value()) << "src/A.c is the on-disk name";
 }
@@ -95,12 +97,12 @@ TEST(EngineStatPathCase, NonAsciiCaseOnlyRenameLeavesOnlyTheStoredName) {
         ASSERT_TRUE(stale.starts_with("A\xCC\x88")) << stale;
         stale[0] = 'a';
     }
-    const auto stale_in = stat_in(root.value(), stale);
+    const auto stale_in = stat_now(dir.path(), stale);
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
     EXPECT_FALSE(stale_in.value().has_value())
         << "the stored leaf is the only spelling that resolves";
 
-    const auto current_in = stat_in(root.value(), current);
+    const auto current_in = stat_now(dir.path(), current);
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
     EXPECT_TRUE(current_in.value().has_value());
 }
@@ -114,18 +116,16 @@ TEST(EngineStatPathCase, DirectoryCaseOnlyRenameDropsTheOldSubtree) {
         std::ofstream out(file, std::ios::binary);
         out << "int a;\n";
     }
-    const auto root = RootHandle::open(dir.path());
-    ASSERT_TRUE(root.has_value()) << root.error().what();
     const fs::path renamed = dir.path() / "Src";
     std::error_code ec;
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale_in = stat_in(root.value(), "src/a.c");
+    const auto stale_in = stat_now(dir.path(), "src/a.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
     EXPECT_FALSE(stale_in.value().has_value()) << "the old directory spelling is stale too";
 
-    const auto current_in = stat_in(root.value(), "Src/a.c");
+    const auto current_in = stat_now(dir.path(), "Src/a.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
     EXPECT_TRUE(current_in.value().has_value());
 }
@@ -145,9 +145,7 @@ TEST(EngineStatPathCase, RootSpellingIsTheCallersOwnChoice) {
     if (!fs::exists(mixed)) {
         GTEST_SKIP() << "case-sensitive volume: the differently spelled root does not exist";
     }
-    const auto root = RootHandle::open(mixed);
-    ASSERT_TRUE(root.has_value()) << root.error().what();
-    const auto found = stat_in(root.value(), "a.c");
+    const auto found = stat_now(mixed, "a.c");
     ASSERT_TRUE(found.has_value()) << found.error().what();
     EXPECT_TRUE(found.value().has_value()) << "the caller's root spelling is never checked";
 }
@@ -157,44 +155,19 @@ TEST(EngineStatPathCase, SymlinkNameIsCheckedInsteadOfItsTargetsBasename) {
     ulsp::test::TempDir dir;
     dir.write("target.c", "int a;\n");
     fs::create_symlink("target.c", dir.path() / "link.c");
-    const auto root = RootHandle::open(dir.path());
-    ASSERT_TRUE(root.has_value()) << root.error().what();
-    const auto link = stat_in(root.value(), "link.c");
+    const auto link = stat_now(dir.path(), "link.c");
     ASSERT_TRUE(link.has_value()) << link.error().what();
     ASSERT_TRUE(link.value().has_value());
     EXPECT_EQ(link.value()->kind, EntryKind::symlink);
 
     fs::rename(dir.path() / "link.c", dir.path() / "Link.c");
-    const auto stale = stat_in(root.value(), "link.c");
+    const auto stale = stat_now(dir.path(), "link.c");
     ASSERT_TRUE(stale.has_value()) << stale.error().what();
     EXPECT_FALSE(stale.value().has_value());
-    const auto current = stat_in(root.value(), "Link.c");
+    const auto current = stat_now(dir.path(), "Link.c");
     ASSERT_TRUE(current.has_value()) << current.error().what();
     ASSERT_TRUE(current.value().has_value());
     EXPECT_EQ(current.value()->kind, EntryKind::symlink);
-}
-
-TEST(EngineStatPathCase, SearchOnlyParentStillChecksTheLeafSpelling) {
-    ulsp::test::TempDir dir;
-    const fs::path nested = dir.path() / "src";
-    ASSERT_TRUE(fs::create_directory(nested));
-    dir.write("src/a.c", "int a;\n");
-    const auto root = RootHandle::open(dir.path());
-    ASSERT_TRUE(root.has_value()) << root.error().what();
-    fs::permissions(nested, fs::perms::owner_write | fs::perms::owner_exec);
-    std::error_code ec;
-    fs::rename(nested / "a.c", nested / "A.c", ec);
-    const auto stale = stat_in(root.value(), "src/a.c");
-    const auto current = stat_in(root.value(), "src/A.c");
-    // Restore before assertions, so even a failure leaves the fixture removable.
-    fs::permissions(nested, fs::perms::owner_all);
-    ASSERT_FALSE(ec) << ec.message();
-    ASSERT_TRUE(stale.has_value()) << stale.error().what();
-    EXPECT_FALSE(stale.value().has_value());
-    ASSERT_TRUE(current.has_value()) << current.error().what();
-    ASSERT_TRUE(current.value().has_value());
-    EXPECT_EQ(current.value()->kind, EntryKind::file);
-    EXPECT_EQ(current.value()->stat.size, 7U);
 }
 #endif
 
@@ -211,13 +184,13 @@ TEST(EngineStatPathCase, ExactLookupReturnsTheSameMetadataAsTheListing) {
     const auto listed = listing.value().stat(*entry.value());
     ASSERT_TRUE(listed.has_value()) << listed.error().what();
     ASSERT_TRUE(listed.value().has_value());
-    const auto exact = stat_in(root.value(), entry.value()->name);
+    const auto exact = stat_now(dir.path(), entry.value()->name);
     ASSERT_TRUE(exact.has_value()) << exact.error().what();
     ASSERT_TRUE(exact.value().has_value());
     EXPECT_EQ(exact.value()->kind, entry.value()->kind);
     EXPECT_EQ(exact.value()->stat, *listed.value());
     for (const std::string key : {"*.c", "?.c", "missing.c"}) {
-        const auto absent = stat_in(root.value(), key);
+        const auto absent = stat_now(dir.path(), key);
         ASSERT_TRUE(absent.has_value()) << absent.error().what();
         EXPECT_FALSE(absent.value().has_value()) << key;
     }

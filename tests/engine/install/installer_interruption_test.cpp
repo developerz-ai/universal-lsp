@@ -118,6 +118,23 @@ TEST_P(InstallInterruptionTest, AnInstallKilledAtAnyStepIsUndone) {
     }
 }
 
+// Killed at any moment, a config holds what it held before or what install writes: its
+// name is never vacant.
+TEST_P(InstallInterruptionTest, AConfigIsThereWithAllItHeldAtEveryStep) {
+    start(true);
+    int seen = 0;
+    const InstallObserver at = [&](InstallStep step, const fs::path& file) {
+        if (file.extension() == ".json" && file.filename() != "record.json") {
+            ++seen;
+            EXPECT_NE(slurp(file).find(file == config() ? "starts" : "model"), std::string::npos)
+                << file << " at step " << static_cast<int>(step);
+        }
+    };
+    ASSERT_TRUE(installing()(at));
+    ASSERT_TRUE(uninstalling()(at));
+    EXPECT_GE(seen, 24);
+}
+
 TEST_P(InstallInterruptionTest, AClientSavingAfterAKilledInstallKeepsItsChange) {
     for (int kill = 0;; ++kill) {
         start(true);

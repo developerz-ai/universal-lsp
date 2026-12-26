@@ -194,19 +194,21 @@
     (field_identifier) @name
     (shorthand_field_identifier) @name])) @reference.read
 
-; #[test] fn x() and the conventional `mod tests`.
+; #[test] fn x() and the conventional `mod tests`. Other attributes may stand between, up to
+; three: #[tokio::test] #[serial] async fn x(). With `(attribute_item)*` each attribute of a long
+; run would begin a match that stays open to its end, whatever its name is.
 ((attribute_item (attribute (identifier) @_t (#eq? @_t "test")))
-  .
-  (function_item name: (identifier) @name) @test)
+  . (attribute_item)? . (attribute_item)? . (attribute_item)?
+  . (function_item name: (identifier) @name) @test)
 ((mod_item name: (identifier) @name) @test.suite (#eq? @name "tests"))
 
 ; More test attributes: #[tokio::test], #[async_std::test], #[rstest], #[bench].
 ((attribute_item (attribute (scoped_identifier name: (identifier) @_t (#eq? @_t "test"))))
-  .
-  (function_item name: (identifier) @name) @test)
+  . (attribute_item)? . (attribute_item)? . (attribute_item)?
+  . (function_item name: (identifier) @name) @test)
 ((attribute_item (attribute (identifier) @_t (#any-of? @_t "rstest" "bench")))
-  .
-  (function_item name: (identifier) @name) @test)
+  . (attribute_item)? . (attribute_item)? . (attribute_item)?
+  . (function_item name: (identifier) @name) @test)
 
 ; Environment variables: std::env::var("X"), env::var("X"), env!("X").
 (call_expression
@@ -354,7 +356,8 @@
   arguments: (arguments
     . [(line_comment) (block_comment)]* . (string_literal) @route.path
     . [(line_comment) (block_comment)]* . (call_expression function: (identifier) @route.mounts))) @route.prefix
-; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function;
+; Actix, Rocket: #[get("/users/{id}")] or #[actix_web::get(...)] on a function, with up to seven
+; other attributes between them (not `*`: see #[test] above);
 ; Actix's .route("/x", web::get().to(show)), web::resource("/x").route(web::get().to(show)).
 ((attribute_item
   (attribute
@@ -363,7 +366,8 @@
       (scoped_identifier name: (identifier) @route.method)
     ] (#any-of? @route.method "get" "post" "put" "patch" "delete" "head" "options" "any")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
-  . (attribute_item)* . (function_item) @route.handler
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (attribute_item)?
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[get|[post|[put|[patch|[delete|[head|[options|[any|:get|:post|:put|:patch|:delete|:head|:options|:any (\"/"))
 ; Actix: #[route("/x", method = "GET", method = "HEAD")]: each `method` is one.
 ((attribute_item
@@ -373,7 +377,8 @@
       (scoped_identifier name: (identifier) @_r)
     ] (#eq? @_r "route")
     arguments: (token_tree . [(line_comment) (block_comment)]* . (string_literal) @route.path))) @definition.route
-  . (attribute_item)* . (function_item) @route.handler
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (attribute_item)?
+  . (attribute_item)? . (attribute_item)? . (attribute_item)? . (function_item) @route.handler
   (#set! route.text "[route|:route (\"/"))
 (attribute_item
   (attribute

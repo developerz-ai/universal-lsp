@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
@@ -44,6 +45,11 @@ public:
     void read(TSNode tree, Reads reads) {
         bind(tree, 0);
         names(tree, reads, {}, 0);
+    }
+
+    std::unordered_set<Text> bindings(TSNode tree) {
+        bind(tree, 0);
+        return std::move(bound_);
     }
 
 private:
@@ -246,6 +252,11 @@ private:
 };
 
 } // namespace
+
+std::unordered_set<Text> rust_token_bindings(TSNode tree, Text source) {
+    const std::function<void(const RustTokenRef&)> none;
+    return Reader(source, none).bindings(tree);
+}
 
 void rust_token_refs(TSNode tree, std::string_view source,
                      const std::function<void(const RustTokenRef&)>& use) {

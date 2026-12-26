@@ -50,9 +50,25 @@ struct Site {
     TermId type = 0;
 };
 
+/// What a framework calls and hands on (extract::kProvided), by where the names begin, sorted.
+struct Provided {
+    /// The parameters without a type that it fills.
+    std::vector<std::uint32_t> parameters;
+    /// The functions whose result it hands on.
+    std::vector<std::uint32_t> providers;
+};
+
+/// A method in an object literal, `tick` of `{ tick() {} }`, and what the code around the literal
+/// says its type is (expected.cpp).
+struct Implemented {
+    extract::Span name;
+    TermId type = 0;
+};
+
 struct InferOptions {
     std::uint64_t budget = kDefaultBudget;
     std::stop_token stop;
+    Provided provided{};
 };
 
 /// One step of a type's explanation.
@@ -99,6 +115,8 @@ public:
     /// Sites in span order (begin asc, then end desc).
     std::span<const Site> sites() const noexcept { return sites_; }
 
+    std::span<const Implemented> implemented() const noexcept { return implemented_; }
+
     /// Nothing is known: unknown, or a variable nothing constrained.
     bool known(TermId type) const;
     /// `type` spelled the way the language's hovers spell it.
@@ -110,6 +128,11 @@ public:
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;
+    /// The path of a type that another file says, `makeRepo()` too, as an argument has it.
+    std::string argument_path(TermId type) const;
+    /// That name with what a library type hands on (extract::wrapped): `Option<Row>`, and
+    /// `[]<Row>` for an array, which has no name of its own.
+    std::string hint(TermId type, int depth = 0) const;
     /// Where the name of a type stands that nominal_name() has no answer for, being
     /// declared in a function or a block; kNoId for any other type.
     std::uint32_t declared_at(TermId type) const;
@@ -121,8 +144,9 @@ public:
     std::string_view external_callee(TermId type) const;
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
-    /// when called, space-separated: `Repo find()`. Empty for any other type.
-    std::string foreign_path(TermId type) const;
+    /// when called, space-separated: `Repo find()`. Empty for any other type, and
+    /// for a class itself (`Repo .`) unless `itself`.
+    std::string foreign_path(TermId type, bool itself = false) const;
     /// The members with no declared type that `type` rests on, which code of another file
     /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
     std::string rests_on(TermId type) const;
@@ -166,6 +190,7 @@ private:
     TypeStore store_;
     Solver solver_;
     std::vector<Site> sites_;
+    std::vector<Implemented> implemented_;
     std::vector<TypeDiagnostic> diagnostics_;
     bool cancelled_ = false;
 };

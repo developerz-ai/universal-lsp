@@ -10,6 +10,7 @@
 #include "cpp_arity.hpp"
 #include "cpp_declarators.hpp"
 #include "cpp_locals.hpp"
+#include "cpp_macro_use.hpp"
 #include "cpp_preprocessor.hpp"
 #include "cpp_receivers.hpp"
 #include "cpp_type_defaults.hpp"
@@ -236,6 +237,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
             aliases.statement.push_back(span_of(node));
             aliases.scope.push_back(scopes_.back().span);
             aliases.scope_kind.push_back(scopes_.back().kind);
+            arities_.space_alias(text(name), text(target));
         }
         break;
     case Act::using_:
@@ -394,7 +396,11 @@ void Walk::declare(TSNode node, std::uint32_t at) {
                 variable = true;
             });
             if (!variable && one.function && scopes_.back().kind == CppScope::block) {
-                const auto after = ts_node_end_byte(one.name); // or `S s(x);`
+                const auto after = ts_node_end_byte(one.name);
+                if (!c_ && cpp_object(one.name)) {
+                    hide(one.name, after, type, std::move(one.type), one.at);
+                    continue;
+                }
                 locals_.add(CppLocals::Name{.text = text(one.name),
                                             .at = after,
                                             .scope = scopes_.back().span,

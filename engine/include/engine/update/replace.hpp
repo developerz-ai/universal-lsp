@@ -31,8 +31,10 @@ using Accept = std::function<core::Result<std::monostate>(const std::filesystem:
 core::Result<std::monostate> replace_binary(const std::filesystem::path& target,
                                             std::string_view bytes, const Accept& accept);
 
-/// Swaps `target` and its previous binary; a second rollback undoes the first.
-core::Result<std::monostate> rollback_binary(const std::filesystem::path& target);
+/// Swaps `target` and its previous binary, if `accept` takes that one; a second rollback
+/// undoes the first.
+core::Result<std::monostate> rollback_binary(const std::filesystem::path& target,
+                                             const Accept& accept);
 
 } // namespace ulsp::update
 

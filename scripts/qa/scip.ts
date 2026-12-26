@@ -10,6 +10,8 @@
  *   certain edges the graph edges ulsp calls certain that SCIP confirms, raw and
  *                 adjusted (scip-edges.ts has the rules): the >= 0.95 target. C++ is
  *                 held to >= 0.99 of those SCIP has an opinion on
+ *   uses          SCIP's references, by whether a certain edge covers them (scip-uses.ts);
+ *                 printed, not gated
  *   references    ulsp's `textDocument/definition` at each reference's start lands
  *                 on a SCIP definition site of that symbol, or of another one the index
  *                 has at that place (path, line, column)
@@ -63,6 +65,7 @@ import {
   score,
 } from './scip-score.ts';
 import { parseGraph, ScipText } from './scip-text.ts';
+import { scoreUses, type UseScore, useRows } from './scip-uses.ts';
 
 /**
  * The index held against the pinned sources: `omitted` were never indexed, `extra`
@@ -116,7 +119,7 @@ async function exportGraph(root: string, scratch: Scratch) {
 /** The certain-edge lines: raw, adjusted, and what every rule moved. */
 function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
   const { raw, adjusted, outsideMacros, opinion, adjustments } = e.certain;
-  const { unseen, macroBody, macroConfirmed, silent, noAnswer, unjudged } = e.certain;
+  const { unseen, macroBody, macroConfirmed, silent, noAnswer, unjudged, literalKeys } = e.certain;
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const rules = Object.entries(adjustments).map(
     ([k, n]) => `  ${n} ${k}: ${ADJUSTMENTS[k as keyof typeof ADJUSTMENTS].rule}`,
@@ -161,6 +164,7 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
       (r) => `    ${r.count} to ${r.cause}, such as ${r.examples.join(', ')}`,
     ),
     `Not judged, SCIP defines nothing at the target: ${unjudged}`,
+    `Not judged, the key of an object literal, which SCIP ties to no member (TypeScript): ${literalKeys}`,
     `Target ${pct(CERTAIN_TARGET)} (adjusted): ${adjusted.precision >= CERTAIN_TARGET ? 'met' : 'missed'}`,
     ...(opinion
       ? [
@@ -183,6 +187,7 @@ export interface ScipReport {
   askMs: number;
   scores: Scores;
   edges: EdgeScores;
+  uses: UseScore[];
   wrongEdges: Unconfirmed[];
   noAnswerEdges: WrongEdge[];
   gate: string[];
@@ -222,9 +227,12 @@ export async function scipMain(argv: string[]): Promise<number> {
   for (const { path } of idx.documents)
     source.set(path, await Bun.file(join(tree.root, path)).text());
   const scip = new ScipText(idx, answers.encoding, source);
-  const scores = score(truth, answers, scip);
+  const all = answers.definitions.length;
+  const named = answers.definitions.filter((place) => !scip.isTitle(place));
+  const scores = score(truth, { ...answers, definitions: named }, scip);
   const graph = await exportGraph(tree.root, scratch);
   const edges = scoreEdges(graph, scip);
+  const uses = scoreUses(graph, scip);
 
   const baselines = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<
     string,
@@ -242,6 +250,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     askMs,
     scores,
     edges: edges.scores,
+    uses,
     wrongEdges: edges.wrong,
     noAnswerEdges: edges.noAnswer,
     gate: gate(scores, edges.scores, coverage, base ?? null),
@@ -266,12 +275,15 @@ export async function scipMain(argv: string[]): Promise<number> {
       ) +
       `\n\n${scores.byPlace} of the references are right by another symbol SCIP has at the place\n` +
       `${truth.leftOut} of all in the index are left out: SCIP has a definition there and none elsewhere` +
+      `\n${all - named.length} definitions are left out: tests by their title, for which SCIP has no symbol` +
       '\n\nBy symbol kind (definition recall; reference recall / precision):\n\n' +
       markdownTable(
         ['kind', 'defs', 'def recall', 'refs', 'ref recall', 'ref precision'],
         kindRows(scores),
       ) +
-      `\n${edgeLines(edges.scores, edges.noAnswer)}`,
+      `\n${edgeLines(edges.scores, edges.noAnswer)}` +
+      '\n\nUses that SCIP has, by the edge that covers them (not gated):\n\n' +
+      markdownTable(['uses of a', 'uses', 'certain', 'candidate', 'no edge'], useRows(uses)),
   );
   if (p.switches.has('--explain')) console.log(explain(truth, answers, graph, edges));
   console.log(

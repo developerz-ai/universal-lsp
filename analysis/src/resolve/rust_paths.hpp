@@ -25,6 +25,10 @@ namespace ulsp::analysis::resolve {
 
 struct Workspace;
 
+/// What a macro makes of the items a call gives it (FileFacts::given): writes each where the
+/// call stands, always or under an `#[cfg]`; or that is not known.
+enum class RustHands : std::uint8_t { unknown, conditional, on };
+
 struct RustFound {
     /// Definitions; with def == kNone, the module a file is.
     std::vector<SymRef> refs;
@@ -94,6 +98,9 @@ public:
     RustFound crate_named(const RustSpace& from, std::string_view name, RustTrace& trace);
     /// The files `use` goes through: the last module it names.
     RustFound files(FileId file, const RustUse& use, RustTrace& trace);
+    /// What becomes of the items of `call`, a row of FileFacts::given of `file`, where that
+    /// is one of another's items after both macros.
+    RustHands hands(FileId file, std::uint32_t call, RustTrace& trace);
     /// `mod name` stands in `in`.
     bool declares(const RustSpace& in, std::string_view name) const;
 
@@ -122,7 +129,7 @@ private:
     };
 
     template <class Ask>
-    RustFound asked(RustTrace& trace, const Ask& ask);
+    auto asked(RustTrace& trace, const Ask& ask);
     /// The row of `mod name` in `in`.
     std::optional<std::uint32_t> module_row(const RustSpace& in, std::string_view name) const;
     /// The files of `mod name;` in `in`: the one its layout has, or its `#[path]` names;
@@ -157,6 +164,8 @@ private:
     std::optional<Elsewhere> elsewhere_;
     FlatMap<FileId, std::shared_ptr<const RustUses>> uses_;
     std::map<Key, Answer> answers_;
+    /// hands(), the call alone: worked out once.
+    std::map<std::pair<FileId, std::uint32_t>, std::pair<RustHands, RustTrace>> hands_;
 };
 
 } // namespace ulsp::analysis::resolve

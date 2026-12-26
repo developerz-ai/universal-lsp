@@ -49,6 +49,30 @@ std::string outline(const ToolEnv& env, std::uint32_t file, detail::SourceCache&
     return out;
 }
 
+/// `callers: 3 (+2 uncertain), callees: 1, other relations: 4`. Callers and callees are call
+/// edges; everything else (a type named, a trait implemented) is counted apart, never as a
+/// caller.
+std::string use_counts(const indexer::Relations& rel) {
+    const auto calls = [](const std::vector<indexer::Related>& all) {
+        const auto sure = std::ranges::count_if(all, [](const auto& r) {
+            return analysis::graph::is_call(r.edge.kind) && indexer::certain(r.edge);
+        });
+        const auto any = std::ranges::count_if(
+            all, [](const auto& r) { return analysis::graph::is_call(r.edge.kind); });
+        return std::pair(static_cast<std::size_t>(sure), static_cast<std::size_t>(any));
+    };
+    const auto [n_callers, all_callers] = calls(rel.incoming);
+    const auto [n_callees, all_callees] = calls(rel.outgoing);
+    const auto uncertain = [](std::size_t sure, std::size_t any) {
+        return any == sure ? std::string() : " (+" + std::to_string(any - sure) + " uncertain)";
+    };
+    return "callers: " + std::to_string(n_callers) + (n_callers == 0 ? " proven" : "") +
+           uncertain(n_callers, all_callers) + ", callees: " + std::to_string(n_callees) +
+           uncertain(n_callees, all_callees) + ", other relations: " +
+           std::to_string(rel.incoming.size() + rel.outgoing.size() - all_callers - all_callees) +
+           "\n";
+}
+
 render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     const auto& snap = *env.snap;
     const auto& t = snap.symbols();
@@ -59,7 +83,6 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         const auto file = snap.file_index(p.file);
         if (!file) {
             f.status = "not_found";
-            f.missing = true;
             f.summary = "no indexed file \"" + p.file + "\"";
             f.next.push_back({"map", {{"mode", "\"file_tree\""}}});
             return f;
@@ -69,11 +92,13 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.body = outline(env, *file, sources);
         return f;
     }
-    auto rows = detail::rows_of_one(env, p.named(), f, "handle");
+    auto [rows, total, others] = detail::one_symbol(env, p.named(), f, "handle");
     if (rows.empty()) {
         return f;
     }
-    const std::size_t total = rows.size();
+    f.body += render::which_arity(snap, p.named(), rows, render::About::all);
+    const auto places = indexer::places_of(snap, rows);
+    rows.resize(total); // the source of what was named, a handle's one place
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
     }
@@ -85,14 +110,36 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         f.status = "partial";
         f.retry_after_s = 1;
     }
+    // What uses a container uses it wherever it is opened, so that is told once, for them all.
+    const auto place = [&](indexer::Row row) {
+        return std::ranges::find(places, row) != places.end();
+    };
     std::vector<std::uint32_t> nodes;
     nodes.reserve(rows.size());
     for (const auto row : rows) {
-        nodes.push_back(snap.row_node(row));
+        if (!place(row)) {
+            nodes.push_back(snap.row_node(row));
+        }
     }
     constexpr std::size_t uses_wanted = 20;
-    const auto open = indexer::open_uses(snap, nodes, true, detail::name_scan(env, uses_wanted),
-                                         indexer::beside_parses);
+    const auto scan = detail::name_scan(env, uses_wanted);
+    const auto open = indexer::open_uses(snap, nodes, true, scan, indexer::beside_parses);
+    const auto told = [&](const std::vector<indexer::Unproven>& all, std::uint32_t node) {
+        const auto uses = std::ranges::find(all, node, &indexer::Unproven::node);
+        const auto lines =
+            uses == all.end()
+                ? std::string()
+                : render::open_lines(snap, *uses, {.guesses = render::guesses_shown(all)});
+        remaining -= std::min(remaining, lines.size()); // the source is what gives way
+        return lines;
+    };
+    if (!places.empty()) {
+        const auto all = indexer::nodes_of(snap, places);
+        f.body += use_counts(indexer::relations(snap, all, true)) +
+                  told(indexer::open_uses_of_one(snap, all, true, scan, indexer::beside_parses),
+                       all.front()) +
+                  "\n";
+    }
     analysis::index::DocReader doc_heads(snap.symbols());
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto row = rows[i];
@@ -105,33 +152,8 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             f.body += "doc: " + core::one_line(std::string(doc)) + "\n";
         }
         const auto rel = indexer::relations(snap, node, true);
-        // Callers and callees are call edges; everything else (a type named,
-        // a trait implemented) is counted apart, never as a caller.
-        const auto calls = [](const std::vector<indexer::Related>& all) {
-            const auto sure = std::ranges::count_if(all, [](const auto& r) {
-                return analysis::graph::is_call(r.edge.kind) && indexer::certain(r.edge);
-            });
-            const auto any = std::ranges::count_if(
-                all, [](const auto& r) { return analysis::graph::is_call(r.edge.kind); });
-            return std::pair(static_cast<std::size_t>(sure), static_cast<std::size_t>(any));
-        };
-        const auto [n_callers, all_callers] = calls(rel.incoming);
-        const auto [n_callees, all_callees] = calls(rel.outgoing);
-        const auto uncertain = [](std::size_t sure, std::size_t any) {
-            return any == sure ? std::string() : " (+" + std::to_string(any - sure) + " uncertain)";
-        };
-        f.body +=
-            "callers: " + std::to_string(n_callers) + (n_callers == 0 ? " proven" : "") +
-            uncertain(n_callers, all_callers) + ", callees: " + std::to_string(n_callees) +
-            uncertain(n_callees, all_callees) + ", other relations: " +
-            std::to_string(rel.incoming.size() + rel.outgoing.size() - all_callers - all_callees) +
-            "\n";
-        if (const auto uses = std::ranges::find(open, node, &indexer::Unproven::node);
-            uses != open.end()) {
-            const auto lines =
-                render::open_lines(snap, *uses, {.guesses = render::guesses_shown(open)});
-            f.body += lines;
-            remaining -= std::min(remaining, lines.size()); // the source is what gives way
+        if (!place(row)) {
+            f.body += use_counts(rel) + told(open, node);
         }
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
         f.body += indexer::describe_mentions(docs.rows[i], "");
@@ -189,12 +211,16 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         }
         f.body += "\n";
     }
-    f.summary = std::to_string(total) + (total == 1 ? " symbol" : " symbols") + " named \"" +
-                p.spec + "\"" +
-                (total > rows.size() ? ", first " + std::to_string(rows.size()) : "");
+    f.summary = places.empty() ? std::to_string(total) + (total == 1 ? " symbol" : " symbols") +
+                                     " named \"" + p.spec + "\""
+                               : render::opened_in(snap, places);
+    f.summary += total > rows.size() ? ", first " + std::to_string(rows.size())
+                 : !places.empty() && total < places.size()
+                     ? ", " + std::to_string(total) + " shown"
+                     : "";
     f.next.push_back({"relations",
                       {{"handle", render::quote(indexer::symbol_handle(snap, rows.front()))},
-                       {"direction", "\"callers\""}}});
+                       {"direction", places.empty() ? "\"callers\"" : "\"references\""}}});
     if (env.session != nullptr) {
         env.session->note_focus({std::string(t.path(rows.front()))});
     }

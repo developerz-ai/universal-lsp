@@ -10,6 +10,8 @@
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_LEXICAL_HINTS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_LEXICAL_HINTS_HPP
 
+#include "global_paths.hpp"
+
 #include <tree_sitter/api.h>
 
 #include <cstdint>
@@ -27,8 +29,8 @@ struct MemberSyntax {
     bool type_call = false;
     /// `Acme\area()` (PHP), `\area()` from the global namespace.
     bool backslash = false;
-    /// `::f()`, `::a::g()` from the global namespace (C++).
-    bool global = false;
+    /// `::f()`, `::a::g()` from the global namespace.
+    GlobalPath global = GlobalPath::none;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.

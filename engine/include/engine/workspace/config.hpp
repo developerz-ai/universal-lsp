@@ -36,6 +36,13 @@ struct Layer {
     std::vector<std::string> may_use;
 };
 
+/// One entry of `[affected] outside`, with what an error says of it.
+struct OutsidePattern {
+    PathPattern pattern;
+    std::string text;
+    std::string where; // `/repo/ulsp.toml:12`
+};
+
 /// What the index does with an entry of a directory it enters.
 enum class Verdict : std::uint8_t {
     take,
@@ -105,6 +112,12 @@ public:
     /// `[index] extensions` (when set).
     bool wants_file(std::string_view path) const;
 
+    /// `[index] rank_lower` covers it: indexed like the rest, and after it in what a search
+    /// finds. `path` is WORKSPACE-relative, as layer_of's.
+    bool ranks_lower(std::string_view path) const;
+
+    bool ranks_any_lower() const noexcept { return !rank_lower_.empty(); }
+
     /// The `[languages]` override for `path`, or "" (the plugin registry decides).
     std::string_view language(std::string_view path) const;
 
@@ -116,6 +129,10 @@ public:
     /// The first declared layer covering `path` — WORKSPACE-relative, unlike
     /// the other path arguments: layers classify indexed files. Null: none.
     const Layer* layer_of(std::string_view path) const;
+
+    /// `[affected] outside`: the tests that start the program from outside, WORKSPACE-relative
+    /// as layers are. nullopt: nobody said which. Empty: none does.
+    const std::optional<std::vector<OutsidePattern>>& outside() const noexcept { return outside_; }
 
 private:
     /// A `.gitattributes` line that speaks of vendored or generated files.
@@ -138,9 +155,11 @@ private:
     std::vector<Declared> declared_;
     std::vector<PathPattern> include_;
     std::vector<std::string> extensions_;
+    std::vector<PathPattern> rank_lower_;
     std::vector<std::pair<PathPattern, std::string>> languages_;
     DebounceConfig debounce_;
     std::vector<Layer> layers_;
+    std::optional<std::vector<OutsidePattern>> outside_;
     std::string root_prefix_;
 };
 

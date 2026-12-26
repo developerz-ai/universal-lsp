@@ -19,7 +19,7 @@ return {
     {
       id = "elixir",
       extensions = { ".ex", ".exs" },
-      filenames = { "mix.lock" },
+      filenames = { "mix.lock", "mix.exs" },
       shebangs = { "elixir" },
       aliases = { "ex", "exs" },
     },
@@ -45,10 +45,16 @@ return {
       { token = "defnp", visibility = "private" },
       { token = "defmacrop", visibility = "private" },
       { token = "defguardp", visibility = "private" },
+      { token = "callback", modifiers = { "abstract" } },
     },
   },
 
   entrypoints = { files = { "mix.exs", "lib/**/application.ex" } },
+
+  tests = {
+    files = { "*_test.exs" },
+    given = { { files = { "test_helper.exs", "**/test/support/**" }, to = "suite" } },
+  },
 
   completion = {
     keywords = {

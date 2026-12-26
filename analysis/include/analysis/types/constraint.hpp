@@ -41,8 +41,10 @@ enum class ConstraintKind : std::uint8_t {
     construct,
     /// b = a awaited according to the language's promise or coroutine rules.
     await_,
-    /// b = the element type of the array a.
+    /// b = the element type of the array a, read by `member` (`'[]`, `'for`).
     element,
+    /// b = what the library type a hands on by the syntax `member` (extract::kSyntaxStep).
+    unwrap,
     /// b = the one type every value in [first, first + count) has, the
     /// null-like ones aside; unknown when two differ or one is not known. A
     /// value never learns its type from the others.
@@ -74,6 +76,9 @@ enum class Narrow : std::uint8_t {
     /// else unknown: C# `a == b`, which a user type's `operator ==` may give
     /// another result.
     built_in,
+    /// a, not null, unless the value at `first`, which stands in for a null, is an object that may
+    /// be of another class: `{ store = new Store() }`.
+    or_default,
 };
 
 struct Constraint {

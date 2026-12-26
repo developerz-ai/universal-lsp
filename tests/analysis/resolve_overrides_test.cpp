@@ -281,7 +281,7 @@ TEST(Overrides, RubyAsksItsAncestors) {
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n"
                    "  def step; end\nend\nclass Fake < Port\n"
                    "  include Loud\n  def step; end\nend\n"}},
-         "Fake::step>Loud::step"},
+         "Fake::step>Loud::step Loud::step>Port::step"},
         {"one that is not here does not come between",
          {{"a.rb", "class Port\n  def step; end\nend\nclass Fake < Port\n  include Gone\n"
                    "  def step; end\nend\n"}},
@@ -293,7 +293,7 @@ TEST(Overrides, RubyAsksItsAncestors) {
         {"under a condition, and what is behind it",
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n  def step; end\nend\n"
                    "class Fake < Port\n  include Loud if ENV['x']\n  def step; end\nend\n"}},
-         "Fake::step>Loud::step? Fake::step>Port::step"},
+         "Fake::step>Loud::step? Fake::step>Port::step Loud::step>Port::step"},
         {"a class that another file opens again",
          {{"a.rb", "class Port\n  def step; end\nend\nclass Fake < Port\nend\n"},
           {"b.rb", "class Fake\n  def step; end\nend\n"}},
@@ -390,7 +390,14 @@ TEST(Overrides, ASaveOfTheBaseReachesTheOverrider) {
     const Files go{{"go.mod", "module m\n"},
                    {"p/a.go", "package p\n\ntype A interface {\n\tF()\n}\n"},
                    {"p/t.go", "package p\n\ntype T struct{}\n\nfunc (t T) F() {}\n"}};
+    const Files elixir{{"port.ex", "defmodule Port do\n  @callback step(x) :: x\nend\n"},
+                       {"fake.ex", "defmodule Fake do\n  @behaviour Port\n"
+                                   "  def step(x), do: x\nend\n"}};
     for (const auto& s : std::vector<Saved>{
+             {"other arguments", elixir, "port.ex",
+              "defmodule Port do\n  @callback step(x, y) :: x\nend\n", "Fake.step>Port.step", ""},
+             {"no callback", elixir, "port.ex", "defmodule Port do\n  def step(x), do: x\nend\n",
+              "Fake.step>Port.step", ""},
              {"another overload", java, "p/Port.java",
               "package p;\nclass Port { void step(long n) {} }\n", "Fake.step>Port.step", ""},
              {"final", java, "p/Port.java",

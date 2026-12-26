@@ -4,10 +4,15 @@
 #include "engine/core/error.hpp"
 #include "engine/core/private_dir.hpp"
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+
+namespace ulsp::edit::detail {
+class StagedFile;
+} // namespace ulsp::edit::detail
 
 namespace ulsp::install {
 
@@ -24,37 +29,24 @@ private:
 
 std::string config_operation_id();
 
-/// Whether the file with `identity`, staged in `staging`, reached its config's
-/// name: publication is the only step that takes it out of that directory.
-/// False also when the directory is gone and nothing can tell.
-bool was_published(const std::filesystem::path& staging, std::string_view identity);
-
-/// Removes the staging directories `operation` left in `dir`. A configuration
-/// captured in one moves to `retention`, or stays when a conflict was already
-/// reported at its path. Returns the paths kept, one line each.
-std::string clear_staging(const std::filesystem::path& dir, std::string_view operation,
-                          const std::filesystem::path& retention);
-
-/// Recover a recorded capture when the live name is vacant. An active
-/// capture and a competing save both take precedence over recovery.
-core::Result<std::monostate> recover_config(const std::filesystem::path& file,
-                                            std::string_view installed_sha256,
-                                            const std::filesystem::path& original,
-                                            std::string_view operation);
-
-/// A staged config change. Capturing moves the actual destination into recovery
-/// storage before checking its contents. Publication only creates a vacant
-/// name, so a save by the editor during that interval always wins the name.
+/// A staged config change. A replacement swaps names with the config, as the write
+/// tools do (engine/src/edit/staged_file_*.hpp): whenever this process ends, the name
+/// holds all of the old contents or all of the new. What the swap takes out is held
+/// against what the edit was planned on, so a save by the editor meanwhile goes back.
+/// A new config and a removal only ever create, or take, the name.
 class ConfigPublication {
 public:
+    /// `bytes`: nullopt removes the config.
     ConfigPublication(const std::filesystem::path& file, std::optional<std::string_view> bytes,
                       std::filesystem::path retention = {}, std::string_view operation = {});
     ~ConfigPublication();
 
-    /// `identity`: also refuse another file that holds the expected bytes.
+    /// Only for a config that is there: that it is the one expected. A removal moves it
+    /// away here. `identity`: also refuse another file that holds the expected bytes.
     core::Result<std::monostate> capture(std::string_view expected, std::string_view identity = {});
     /// Gives the config's name to the new contents. A failure changed nothing.
-    core::Result<std::monostate> publish();
+    /// `before_swap` runs between the last check and the swap (tests).
+    core::Result<std::monostate> publish(const std::function<void()>& before_swap = {});
     /// After publish: retains the captured file and retires the journal.
     core::Result<std::monostate> settle();
     core::Result<std::monostate> finish();
@@ -65,23 +57,35 @@ public:
     const std::filesystem::path& staging() const noexcept { return staging_.path(); }
 
     /// Leave the staging directory for uninstall: the record could not be saved.
-    void keep_staging() noexcept { staging_.keep_contents(true); }
+    void keep_staging();
 
+    /// Where the config from before is, once it was replaced or removed.
     const std::filesystem::path& backup() const noexcept { return backup_; }
 
 private:
+    void mark(std::string_view name, std::string_view text) const;
+    /// Whether `path` holds the config the edit was planned on.
+    bool holds_expected(const std::filesystem::path& path) const;
+    core::Result<std::monostate> remove_captured();
+    core::Result<std::monostate> replace_captured(const std::function<void()>& before_swap);
+    core::Result<std::monostate> replace_without_swap();
+    void keep_taken_out();
+    core::Result<std::monostate> put_back();
     core::Result<std::monostate> rollback(core::IoError failure);
+    core::Result<std::monostate> conflict(core::IoError failure);
+    void retain_capture();
 
     std::filesystem::path file_;
     core::PrivateDir staging_;
     std::filesystem::path backup_;
-    std::filesystem::path replacement_;
     std::filesystem::path retention_;
     std::string operation_;
     std::string identity_;
-    bool captured_ = false;
-
-    void retain_capture();
+    std::string expected_;
+    std::string expected_identity_;
+    bool capturing_ = false;                           // capture() took a config that is there
+    bool captured_ = false;                            // `backup_` holds it
+    std::unique_ptr<edit::detail::StagedFile> staged_; // null for a removal
     std::unique_ptr<ConfigLease> lease_;
 };
 

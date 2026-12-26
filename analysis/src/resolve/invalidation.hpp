@@ -8,6 +8,7 @@
 #include "records.hpp"
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -30,6 +31,8 @@ struct FileSurface {
     std::vector<std::string_view> project_usings;
     std::vector<MemberWrite> member_writes;
     std::vector<ClassBase> class_bases;
+    std::vector<Sid> mixins; // the names its classes have a base under (FileRecord::mixins), sorted
+    std::optional<Sid> file_class;
 };
 
 FileSurface surface_of(Workspace& ws, const FileRecord& record);
@@ -59,6 +62,14 @@ void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
 /// may ask for it, which a definition here has in its type or among its bases.
 std::vector<bool> seen_from_outside(const extract::FileFacts& facts,
                                     std::span<const std::string_view> names);
+
+/// The definitions of `facts` with a module in their type: who has one of them has all that the
+/// module exports, which no name is bound to (extract::kModuleType).
+std::vector<std::uint32_t> module_holders(const extract::FileFacts& facts);
+
+/// Whether the module in the type of `def`, one of the module_holders() of `facts`, is `spec`, or
+/// may be.
+bool hands_on_module(const extract::FileFacts& facts, std::uint32_t def, std::string_view spec);
 
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.

@@ -1,6 +1,7 @@
 // The pure parts of slice 16: demand selection, the memory budget, the
 // daemon handshake, federation's manifest and import matching.
 #include "../core/temp_dir.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/session/demand.hpp"
@@ -34,14 +35,16 @@ TEST(EngineDaemonUnits, SeedTakesNamedPathsThenFileNamesThenContents) {
     const std::vector<std::string> live = {"lib/named.ts", "src/config.ts", "src/none.ts",
                                            "src/other.ts"};
     core::BackgroundPool pool(2);
+    const auto& languages = analysis::parse::LanguageRegistry::builtin();
     const session::Demand demand{{"named.ts:12"}, "Config ParseConfig"};
-    const auto seed =
-        session::select_seed(live, dir.path(), demand, session::DemandLimits{}, pool, {});
+    const auto seed = session::select_seed(live, dir.path(), demand, session::DemandLimits{},
+                                           languages, pool, {});
     EXPECT_EQ(seed, (session::PathSet{"lib/named.ts", "src/config.ts", "src/other.ts"}));
 
     session::DemandLimits one;
     one.max_files = 1;
-    const auto capped = session::select_seed(live, dir.path(), {{}, "config"}, one, pool, {});
+    const auto capped =
+        session::select_seed(live, dir.path(), {{}, "config"}, one, languages, pool, {});
     EXPECT_EQ(capped.size(), 1U);
 }
 
@@ -54,7 +57,8 @@ TEST(EngineDaemonUnits, SeedOfATraceIsTheFilesItsFramesAreIn) {
     const auto seed = [&](const std::string& path) {
         const session::Demand demand{
             .paths = {}, .query = {}, .trace = "Error: x\n    at f (" + path + ":2:3)\n"};
-        return session::select_seed(live, root, demand, {}, pool, {});
+        return session::select_seed(live, root, demand, {},
+                                    analysis::parse::LanguageRegistry::builtin(), pool, {});
     };
     using session::PathSet;
     EXPECT_EQ(seed(core::path_to_utf8(root / "b/src/main.ts")), PathSet{"b/src/main.ts"});
@@ -156,6 +160,7 @@ TEST(EngineDaemonUnits, HandshakeLinesRoundTrip) {
     EXPECT_EQ(parsed.value().version, "1.2.3");
     EXPECT_EQ(parsed.value().kind, daemon::ClientKind::lsp);
     EXPECT_EQ(parsed.value().cwd, cwd);
+    EXPECT_FALSE(parsed.value().resumes);
 
     const std::string reply = daemon::encode(daemon::Reply{false, "0.9", 42});
     const auto back = daemon::parse_reply(std::string_view(reply).substr(0, reply.size() - 1));
@@ -163,6 +168,22 @@ TEST(EngineDaemonUnits, HandshakeLinesRoundTrip) {
     EXPECT_FALSE(back.value().ok);
     EXPECT_EQ(back.value().version, "0.9");
     EXPECT_EQ(back.value().pid, 42);
+}
+
+// After an update the shim is a released binary and the daemon a later one: what the first says
+// and reads is fixed, byte for byte, from the release that has it on.
+TEST(EngineDaemonUnits, WhatIsSaidBetweenTwoVersionsStays) {
+    const auto cwd = fs::current_path();
+    const std::string line = "ulsp/1 resume 1.2.3 mcp " + core::path_text(cwd);
+    EXPECT_EQ(daemon::encode(daemon::Hello{"1.2.3", daemon::ClientKind::mcp, cwd, true}),
+              line + "\n");
+    const auto parsed = daemon::parse_hello(line);
+    ASSERT_TRUE(parsed);
+    EXPECT_TRUE(parsed.value().resumes);
+    EXPECT_EQ(parsed.value().version, "1.2.3");
+    EXPECT_EQ(parsed.value().cwd, cwd);
+    EXPECT_EQ(daemon::encode(daemon::Reply{true, "1.3.0", 42}), "ulsp/1 ok 1.3.0 42\n");
+    EXPECT_EQ(daemon::encode_ending(0), (std::string{'\0', '0', '\n'}));
 }
 
 // Its bytes come in whatever pieces the socket gives them.

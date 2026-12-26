@@ -12,7 +12,46 @@ ulsp_add_test(engine_mcp_server_test
 # McpServer. Goldens live in fixtures/ (ULSP_UPDATE_GOLDEN=1 rewrites them).
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-foreach(suite guesses tools explore conformance budget write write_guard type_rename qualified_rename zero memory agent federation next naming impact overrides paging dedup hostile root known_places fresh)
+# One a line, by name: what two branches add meets in no line.
+set(_suites
+    agent
+    budget
+    call_sites
+    conformance
+    dedup
+    edit_extent
+    elixir_modules
+    explore
+    explore_order
+    federation
+    framework_rename
+    fresh
+    guesses
+    handed_out_rename
+    hostile
+    impact
+    known_places
+    memory
+    naming
+    next
+    overrides
+    paging
+    qualified_rename
+    rails_rename
+    rank_lower
+    reopened
+    root
+    struct_key_rename
+    tools
+    type_rename
+    unfinished
+    verdicts
+    whole_answers
+    write
+    write_guard
+    zero
+)
+foreach(suite IN LISTS _suites)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
         LINK    ulsp::index
@@ -21,6 +60,9 @@ foreach(suite guesses tools explore conformance budget write write_guard type_re
         ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 endforeach()
 target_include_directories(engine_mcp_write_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_budget_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_mcp_qualified_rename_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/engine/src)
 
 # ADR 0023 end to end: sessions built by the daemon's own front-end, so each
 # call is queued under the workspace it names.
@@ -29,6 +71,14 @@ ulsp_add_test(engine_mcp_fairness_test
     LINK    ulsp::daemon
     LABELS  concurrency)
 target_compile_definitions(engine_mcp_fairness_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
+
+# What a session starts by itself, before its first question.
+ulsp_add_test(engine_mcp_update_test
+    SOURCES mcp_update_test.cpp
+    LINK    ulsp::daemon
+    LABELS  concurrency)
+target_compile_definitions(engine_mcp_update_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}" ULSP_CLI_GOLDEN="${_goldens}")
 
 ulsp_add_test(engine_mcp_dz_format_test

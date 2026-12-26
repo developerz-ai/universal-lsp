@@ -142,6 +142,40 @@ TEST(TypeParameters, PythonTypeAlias) {
     expect(found, "u.py:Same -references[resolved]-> t.py:T");
 }
 
+// What an alias is made of are the bases it has, and one of its own parameters is none of them:
+// `Props` in it is not the interface beside it.
+TEST(TypeParameters, WhatATypeIsMadeOf) {
+    const std::string props = "export interface Props { title: string }\n"
+                              "export interface Named { name: string }\n";
+    for (const std::string alias :
+         {"type Row<Props> = Props;", "type Row<Props> = Props & { key: string };",
+          "type Row<Props> = { key: string } & Props;", "type Row<Props> = Partial<Props>;",
+          "type Row<Props> = Omit<Props, 'key'> & { key: string };",
+          "interface Row<Props> extends Partial<Props> {}"}) {
+        const auto here = edges({{"a.ts", props + alias + "\n"}});
+        EXPECT_EQ(here.find("-> a.ts:Props\n"), std::string::npos) << alias << "\n" << here;
+        const auto there = edges(
+            {{"props.ts", props}, {"a.ts", "import { Props } from './props';\n" + alias + "\n"}});
+        EXPECT_EQ(there.find("a.ts:Row -"), std::string::npos) << alias << "\n" << there;
+    }
+    // What stands beside a parameter is a base, and after the alias the name is the interface.
+    const auto beside = edges({{"a.ts", props + "type Row<Props> = Props & Named;\n"
+                                                "type Own = Props & Named;\n"}});
+    expect(beside, "a.ts:Row -extends[resolved]-> a.ts:Named");
+    expect(beside, "a.ts:Own -extends[resolved]-> a.ts:Props");
+    // A class extends a value, and no parameter of it is one.
+    expect(edges({{"a.ts", "class Base {}\nclass Row<Base> extends Base {}\n"}}),
+           "a.ts:Row -extends[resolved]-> a.ts:Base");
+}
+
+// Every type has the trait: the struct that is called as the parameter no more than another.
+TEST(TypeParameters, ATraitForEveryType) {
+    const auto found = edges({{"src/lib.rs", "pub trait Shop {}\npub struct T;\npub struct Till;\n"
+                                             "impl<T> Shop for T {}\nimpl Shop for Till {}\n"}});
+    EXPECT_EQ(found.find("src/lib.rs:T -"), std::string::npos) << found;
+    expect(found, "src/lib.rs:Till -extends[resolved]-> src/lib.rs:Shop");
+}
+
 /// The bound of a parameter is a type like any other.
 TEST(TypeParameters, ABoundIsStillRead) {
     expect(edges({{"a.swift", "protocol Shape {}\nclass Box<T: Shape> { var item: T? }\n"}}),

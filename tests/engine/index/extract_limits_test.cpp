@@ -7,9 +7,11 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ulsp::test {
@@ -57,6 +59,47 @@ TEST(EngineExtractLimits, OneThatIsStoppedByAnExceptionIsAFailedFileToo) {
         }
         throw core::Cancelled("parse::parse", "stop requested during parse", "none");
     }));
+}
+
+// TypeScript's checker is 1.5 MiB, a test suite of VS Code 2.5: written by people, and asked about.
+// Several of them take turns on a pool that has a thread for each.
+TEST(EngineExtractLimits, LargeFilesAreParsedInTurn) {
+    const TempDir repo;
+    std::string text;
+    while (text.size() < (std::size_t{3} << 19)) {
+        text += "// what a line of a long file says, and nothing else\n";
+    }
+    std::vector<indexer::ExtractRequest> requests(4);
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        requests[i].path = "large" + std::to_string(i) + ".go";
+        repo.write(requests[i].path, "package large\n" + text + "func last() {}\n");
+    }
+    core::BackgroundPool pool(4);
+    indexer::ExtractCounters counters;
+    const auto nothing_cached = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    // Whoever comes to its parse lets the others run, so that one that did not wait comes too.
+    std::atomic<int> parsing{0};
+    std::atomic<int> most{0};
+    const auto beside_another = [&](const std::string&) {
+        const int now = ++parsing;
+        for (int before = most; before < now && !most.compare_exchange_weak(before, now);) {
+        }
+        for (int turn = 0; turn < 100'000 && most == 1; ++turn) {
+            std::this_thread::yield();
+        }
+        --parsing;
+    };
+    const auto all = indexer::run_extract_jobs(
+        repo.path(), requests, analysis::parse::LanguageRegistry::builtin(), nothing_cached, pool,
+        counters, nullptr, beside_another);
+    EXPECT_EQ(most, 1);
+    for (const auto& out : all) {
+        ASSERT_EQ(out.kind, indexer::ExtractOutcome::Kind::source);
+        EXPECT_FALSE(out.record->extracted->facts().unparsed);
+        EXPECT_EQ(out.record->extracted->facts().defs.size(), 1U);
+    }
 }
 
 } // namespace

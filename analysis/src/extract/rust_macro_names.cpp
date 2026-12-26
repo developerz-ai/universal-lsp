@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <utility>
 
 namespace ulsp::analysis::extract {
 
@@ -75,6 +76,16 @@ bool rust_macro_crate(std::string_view name) noexcept {
     static constexpr auto names = std::to_array<std::string_view>(
         {"alloc", "anyhow", "core", "futures", "log", "serde_json", "std", "tokio", "tracing"});
     return std::ranges::find(names, name) != names.end();
+}
+
+bool rust_hands_on_macro(std::string_view crate, std::string_view name) noexcept {
+    static constexpr auto known = std::to_array<std::pair<std::string_view, std::string_view>>(
+        {{"lazy_static", "lazy_static"},
+         {"pin_project", "pin_project_lite"},
+         {"thread_local", "std"}});
+    return std::ranges::any_of(known, [&](const auto& each) {
+        return name == each.first && (crate.empty() || crate == each.second);
+    });
 }
 
 } // namespace ulsp::analysis::extract

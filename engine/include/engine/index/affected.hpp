@@ -16,14 +16,21 @@
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
 // that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
-// on: that is a Doubt, and with one doubt the list is every test file.
+// on: that is a Doubt, and with one doubt the list is every test file. Two things bound one:
+//   - what a test framework loads, by the plugin of its language (index/given_tests.hpp), leads to
+//     the tests that get it;
+//   - a program that is started by its name (index/named_programs.hpp) to who writes that name.
+// And the repository says which tests start the rest, a route or a `main`: AffectedAsk::outside.
 #ifndef ULSP_ENGINE_INDEX_AFFECTED_HPP
 #define ULSP_ENGINE_INDEX_AFFECTED_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/workspace/config.hpp"
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,6 +62,9 @@ struct Doubt {
     /// What was used by a guess on the way there, the first of them: `empty?` of the changed class,
     /// called on something nobody knows the type of. kNoIndex: nothing was.
     std::uint32_t guessed = kNoIndex;
+    /// Whoever runs the program starts it, so AffectedAsk::outside bounds it. False of what a
+    /// build or a tool may load for every test: `CMakeLists.txt`, `vite.config.ts`.
+    bool from_outside = false;
 };
 
 inline constexpr std::uint32_t kAnyDepth = 0xffffffff;
@@ -64,23 +74,37 @@ struct AffectedAsk {
     std::uint32_t depth = kAnyDepth;
     /// A changed path is in no index: the list is every test file, whatever the others reach.
     bool unknown = false;
-    /// AffectedTests::sure is wanted, and doubts where `unknown` alone decides the list.
-    bool reasons = false;
+    /// The test files that start the program from outside (outside_tests()): those are added where
+    /// a Doubt is `from_outside`, and it bounds the list then. nullopt: nobody said which.
+    std::optional<std::vector<std::uint32_t>> outside{};
+    /// Polled where files are read; true ends the walk, with every test file for its answer. Null:
+    /// to the end, however long it takes.
+    std::function<bool()> expired{};
 };
 
 struct AffectedTests {
-    /// The test files to run, sorted.
+    /// The test files to run: `sure`, then the others by path.
     std::vector<std::string> files;
     /// `files` is every test file the index knows, for `doubts` or AffectedAsk::unknown.
     bool all = false;
-    /// Those that proven edges alone tie to the change, the nearest first (AffectedAsk::reasons).
+    /// Those of them that proven edges alone tie to the change, the nearest first. A test may
+    /// break that is not among them.
     std::vector<std::string> sure;
+    /// Programs beside the tests that the change may break, or any where `all`, and that are no
+    /// test file by their plugin: `tests/run.sh`. `files` does not have them. By path.
+    std::vector<std::string> unlisted;
     /// More depends on the change, further away than the depth asked for.
     bool deeper = false;
     /// Why the change is not bounded, as far as the walk went: it stops at the first round that
     /// finds a start of the program, for the list is every test file by then. By path, then line.
     std::vector<Doubt> doubts;
 };
+
+/// The test files that `[affected] outside` names, ascending; nullopt without that key. Throws
+/// `ConfigError` for an entry that covers none: a typo there would drop a test from every list.
+/// While the index is not whole that is no typo yet: nullopt, so nothing bounds the list.
+std::optional<std::vector<std::uint32_t>> outside_tests(const IndexSnapshot& snap,
+                                                        const workspace::Config& config);
 
 /// What to run when `changed` (dense nodes) did. A test file is one by its path, or one with a
 /// test in it (Rust's `mod tests`, `size_unittest.cc`). Reads files below `root`, as

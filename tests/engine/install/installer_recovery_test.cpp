@@ -1,6 +1,8 @@
 #include "install/config_publication.hpp"
 #include "installer_fixture.hpp"
 
+#include <optional>
+
 namespace {
 
 using namespace ulsp::test::install_fixture;
@@ -28,7 +30,7 @@ TEST_P(InstallRecoveryTest, UninstallDoesNotRecoverAnActiveCapture) {
     const auto installed = slurp(file);
     const auto id = operation(records_ / "claude" / "record.json");
     ASSERT_FALSE(id.empty());
-    ulsp::install::ConfigPublication change(file, "{}\n", {}, id);
+    ulsp::install::ConfigPublication change(file, std::nullopt, {}, id);
     ASSERT_TRUE(change.capture(installed));
 
     const auto undo = ulsp::install::uninstall_client(hooked, records_, false);
@@ -49,7 +51,7 @@ TEST_P(InstallRecoveryTest, UninstallRestoresAnInterruptedConfigCapture) {
     ASSERT_FALSE(id.empty());
     fs::path backup;
     {
-        ulsp::install::ConfigPublication change(file, original, {}, id);
+        ulsp::install::ConfigPublication change(file, std::nullopt, {}, id);
         ASSERT_TRUE(change.capture(installed));
         backup = change.backup();
     }
@@ -93,7 +95,7 @@ TEST_P(InstallRecoveryTest, UninstallResumesAnInterruptedCaptureOfEditedSettings
     edited.replace(edited.find("opus"), 4, "sonnet");
     spit(file, edited);
     {
-        ulsp::install::ConfigPublication change(file, "{\"model\":\"sonnet\"}\n", {}, id);
+        ulsp::install::ConfigPublication change(file, std::nullopt, {}, id);
         ASSERT_TRUE(change.capture(edited));
     }
     ASSERT_FALSE(fs::exists(file));
@@ -137,7 +139,7 @@ TEST_P(InstallRecoveryTest, APreviousInstallCaptureCannotReappearDuringALaterUni
     fs::path previous;
     {
         const auto installed = slurp(file);
-        ulsp::install::ConfigPublication edit(file, "replacement", {}, first);
+        ulsp::install::ConfigPublication edit(file, std::nullopt, {}, first);
         ASSERT_TRUE(edit.capture(installed));
         spit(file, "{\"model\":\"new\"}\n");
         ASSERT_FALSE(edit.finish());
@@ -173,7 +175,7 @@ TEST_P(InstallRecoveryTest, AConflictBackupDoesNotInterfereWithAnInterruptedRetr
         previous = removal.backup();
     }
     {
-        ulsp::install::ConfigPublication retry(file, "{\"model\":\"new\"}\n", {}, id);
+        ulsp::install::ConfigPublication retry(file, std::nullopt, {}, id);
         ASSERT_TRUE(retry.capture(edited));
     }
     EXPECT_FALSE(fs::exists(file));

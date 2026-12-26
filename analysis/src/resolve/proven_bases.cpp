@@ -96,9 +96,10 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         // A base is named from the scope around the class: in C++, looked up inside it, finding
         // the base would need the base; in the others what a class inherits is not seen in its
         // own head.
-        const bool outside = enclosing != extract::kNone &&
-                             (self_.language == "cpp" || self_.language == "java" ||
-                              self_.language == "kotlin" || self_.language == "csharp");
+        const bool outside =
+            enclosing != extract::kNone &&
+            (self_.language == "cpp" || self_.language == "java" || self_.language == "kotlin" ||
+             self_.language == "csharp" || self_.language == "scala");
         const auto base =
             type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
         // A Ruby constant is one name in the whole program: the only class
@@ -115,7 +116,7 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
     if (self_.language == "csharp") {
         // `Lib.Base(0)`: each enclosing namespace outward, as a short name is.
         at_ = ref.begin;
-        const auto o = detail::csharp_visible_type(ws_, self_,
+        const auto o = detail::csharp_visible_type(ws_, file_,
                                                    std::string(qualifier) + "." + std::string(name),
                                                    extract::RefContext::type, enclosing);
         return o.certain() && o.provenance == graph::Provenance::resolved
@@ -141,10 +142,7 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         return std::nullopt;
     }
     const auto base = imported_member(receiver, name, extract::RefContext::type, scope);
-    if (!base.certain() || base.provenance != graph::Provenance::resolved) {
-        return std::nullopt;
-    }
-    return base.targets.front();
+    return base.provenance == graph::Provenance::resolved ? base.definition() : std::nullopt;
 }
 
 } // namespace ulsp::analysis::resolve

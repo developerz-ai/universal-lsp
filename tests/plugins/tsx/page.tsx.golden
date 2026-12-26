@@ -12,8 +12,10 @@ def type Props @4:1-4:32 name@4:6-4:11 sig="type Props = { title: string };"
   def field Props.title @4:16-4:29 name@4:16-4:21 sig="title: string"
 def function UserCard @6:8-9:2 name@6:17-6:25 mods=export sig="function UserCard({ title }: Props)"
 def function Page @11:16-14:2 name@11:25-11:29 mods=export sig="function Page()"
+def function renders @17:3-17:48 name@17:6-17:15 sig="it(\"renders\", () => UserCard({ title: \"x\" }))"
 ref import useState @1:10-1:18
 ref import Button @2:10-2:16
+ref read title @6:28-6:33 in=UserCard recv=?{} rtype=Props
 ref type Props @6:37-6:42 in=UserCard
 ref call useState @7:27-7:35 in=UserCard
 ref call Button @8:11-8:17 in=UserCard
@@ -23,15 +25,18 @@ ref read env @12:23-12:26 in=Page recv=process
 ref read NEXT_PUBLIC_API_URL @12:27-12:46 in=Page recv=process.env rpath=process . env
 ref call UserCard @13:11-13:19 in=Page
 ref call describe @16:1-16:9
-ref call it @17:3-17:5
-ref call UserCard @17:23-17:31
+ref call it @17:3-17:5 in=renders
+ref call UserCard @17:23-17:31 in=renders
+ref write title @17:34-17:39 in=renders recv=?{} rpath=UserCard(0)
 import "react" @1:1-1:34 names=useState
 import "./button" @2:1-2:35 names=Button
 test suite "UserCard" @16:1-18:3
-test test "renders" @17:3-17:48
+test titled "renders" @17:3-17:48 def=renders
 literal env_var "NEXT_PUBLIC_API_URL" @12:27-12:46
 
 ## edges
-page.tsx -calls[resolved]-> page.tsx:UserCard
 page.tsx:Page -calls[resolved]-> page.tsx:UserCard
+page.tsx:UserCard -reads[resolved]-> page.tsx:Props.title
 page.tsx:UserCard -references[resolved]-> page.tsx:Props
+page.tsx:renders -calls[resolved]-> page.tsx:UserCard
+page.tsx:renders -writes[resolved]-> page.tsx:Props.title

@@ -49,6 +49,9 @@ struct PlacedEntry {
 /// By entry.
 std::vector<PlacedEntry> entries(const FileRecord& r);
 
+/// The name by which a file with tests asks for what every test is handed (TestKind::everywhere).
+inline constexpr std::string_view kEverywhere = "?everywhere";
+
 /// Rust: an item of an `impl` or a trait. No bare name and no module path
 /// reaches it, only its type's (`Self::Error`, `Line::new`).
 bool rust_associated(const FileRecord& r, std::uint32_t def);
@@ -58,6 +61,9 @@ bool rust_associated(const FileRecord& r, std::uint32_t def);
 /// of its own (`mod a\n;`) reads as inline: such a module finds no file, never a
 /// wrong one.
 bool rust_out_of_line(const FileRecord& r, std::uint32_t def);
+
+/// Gives `ws` the autoload rules of the first file whose language has some.
+void learn_autoload(Workspace& ws, std::string_view language);
 
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
@@ -86,7 +92,8 @@ std::vector<FileId> module_exporters(const FileSet& files, std::string_view lang
 inline constexpr std::string_view kDefaultExport = "default";
 
 /// What the module calls the name import `i` of `r` binds as `bound`; empty when it is the
-/// module itself, or not told. kDefaultExport for its default, whatever that is named.
+/// module itself, or not told. kDefaultExport for its default, whatever that is named, and
+/// extract::kWholeModule where the statement says that it is the module.
 std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 
 /// The import that place `at` of Imports::bound_names is of.

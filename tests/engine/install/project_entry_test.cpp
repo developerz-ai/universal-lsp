@@ -180,6 +180,17 @@ TEST_F(ProjectEntryTest, AnEntryThatStartsSomethingElseIsLeftAlone) {
     }
 }
 
+TEST_F(ProjectEntryTest, SaysTheCommandLineOfAnEntry) {
+    using ulsp::install::command_line_of;
+    EXPECT_EQ(command_line_of(R"({ "command": "/opt/my bin/ulsp", "args": ["serve", "--mcp"] })"),
+              "'/opt/my bin/ulsp' serve --mcp");
+    EXPECT_EQ(command_line_of(R"({ "type": "http", "url": "https://ulsp.example" })"), "");
+    EXPECT_EQ(project_entry(repo()).starts, "");
+    install();
+    EXPECT_TRUE(project_entry(repo()).starts.starts_with("sh -c 'command -v ulsp"))
+        << project_entry(repo()).starts;
+}
+
 TEST_F(ProjectEntryTest, ABrokenFileIsNamedAndNotTouched) {
     spit(file(), "{ \"mcpServers\": { \"docs\" } }\n");
     const auto found = project_entry(repo());

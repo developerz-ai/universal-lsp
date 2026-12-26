@@ -330,6 +330,13 @@ INSTANTIATE_TEST_SUITE_P(
         lua("another file's local table is not in sight", "d.go()", "d.go", "candidate"),
         lua("through require it is", "local d = require 'a'\n  d.go()", "d.go", "certain"),
         lua("under another name, a guess", "data.go()", "d.go", "candidate"),
+        lua("so is its only field of a name", "return data.names", "d.names", "candidate"),
+        EdgeCase{"its only function of a name is certain",
+                 {{"a.lua", "local d = {}\nfunction d.go() end\nreturn d\n"},
+                  {"b.lua", "local data = require 'a'\nfunction run() data.go() end\n"}},
+                 "b.lua:run",
+                 "a.lua:d.go",
+                 "certain"},
         lua("a global table is", "g.go()", "g.go", "certain")));
 
 EdgeCase elixir(const char* what, const std::string& body, const std::string& to,

@@ -45,13 +45,21 @@ return {
   receivers = {
     constructors = { "init" },
     constructions = { "type_call" }, implicit_self = true, unseen_names = "candidates",
+    callable_fields = true,
   },
 
   -- `@main` types run their static `main`.
   entrypoints = {
     files = { "main.swift", "Sources/*/main.swift" },
     functions = { "main" },
+    private_decorators = {
+      "available", "discardableResult", "inlinable", "inline", "usableFromInline", "frozen",
+      "MainActor", "Sendable", "preconcurrency", "dynamicMemberLookup", "dynamicCallable",
+      "propertyWrapper", "resultBuilder",
+    },
   },
+
+  tests = { files = { "*Test.swift", "*Tests.swift" } },
 
   completion = {
     keywords = {
@@ -82,6 +90,20 @@ return {
     style = "swift",
     nullish = { "nil" },
     array_type = "Array",
+    self_type = "Self",
+    wrappers = {
+      {
+        types = { "Array", "ArraySlice", "ContiguousArray", "Set" },
+        gives = {
+          "for", "first", "last", "first()", "last()", "randomElement()", "popLast()", "popFirst()",
+          "removeFirst()", "removeLast()", "min()", "max()",
+        },
+        keeps = { "filter()", "sorted()", "reversed()", "dropFirst()", "dropLast()", "prefix()", "suffix()", "shuffled()" },
+        passes = { "forEach", "map", "compactMap", "flatMap", "filter", "first", "last", "contains", "allSatisfy", "firstIndex" },
+      },
+      { types = { "Result" }, gives = { "get()" } },
+      { types = { "Task" }, gives = { "value" } },
+    },
     open_classes = true,
     static_receivers = true,
     bare_members = true,
@@ -195,6 +217,7 @@ return {
         body = "body",
         extends = "inheritance_specifier",
         type_parameters = "type_parameters",
+        operators = { "struct", "enum" },
       },
       { node = "protocol_declaration", role = "class", name = "name", body = "body", extends = "inheritance_specifier" },
 

@@ -4,15 +4,26 @@
 #include "engine/workspace/file_table.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <utility>
 
 namespace ulsp::indexer {
+
+namespace {
+
+/// Past so many names nearly every file has to be opened: of each word that it does not have its
+/// code words say "maybe" once in fifty times. Asking them of 10,000 names for each of 10,000
+/// files takes longer than reading those.
+constexpr std::size_t most_names = 256;
+
+} // namespace
 
 KnownWords::KnownWords(const IndexSnapshot& snap, const NameScan& scan,
                        std::vector<std::string_view> names)
     : snap_(snap), names_(std::move(names)) {
     // An editor's buffer is what the file holds, whatever the disk says.
-    if (!scan.indexed_words || scan.buffer || snap.status().signatures == nullptr) {
+    if (!scan.indexed_words || scan.buffer || names_.size() > most_names ||
+        snap.status().signatures == nullptr) {
         return;
     }
     if (auto root = workspace::detail::RootHandle::open(scan.root)) {

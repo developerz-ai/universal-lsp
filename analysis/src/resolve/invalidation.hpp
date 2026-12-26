@@ -31,6 +31,7 @@ struct FileSurface {
     std::vector<std::string_view> project_usings;
     std::vector<MemberWrite> member_writes;
     std::vector<ClassBase> class_bases;
+    std::vector<Sid> mixins; // the names its classes have a base under (FileRecord::mixins), sorted
     std::optional<Sid> file_class;
 };
 

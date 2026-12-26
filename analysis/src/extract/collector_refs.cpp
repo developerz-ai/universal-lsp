@@ -354,11 +354,12 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               ? ruby_mixed_into(r.name, source_)
                               : TSNode{};
         const bool mixes = owned || singleton || !ts_node_is_null(into);
-        const std::uint8_t mixin = ruby && mixes && r.context == RefContext::inherit
-                                       ? ruby_mixin(r.name, source_, singleton)
-                                   : r.context == RefContext::call
-                                       ? arguments_passed(f.language, r.name, source_)
-                                       : std::uint8_t{0};
+        const std::uint8_t mixin =
+            ruby && mixes && r.context == RefContext::inherit
+                ? ruby_mixin(r.name, source_, singleton)
+            : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
+            : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
+                                            : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {
             const auto row = rows.by_node_span.find(span_key(on));
             owner = row == rows.by_node_span.end() ? owner : rows.emitted[row->second];

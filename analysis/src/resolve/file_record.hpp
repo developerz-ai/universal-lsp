@@ -321,8 +321,8 @@ struct FileRecord : Resolved {
     /// Ruby: the definition around a base of its singleton class (Refs::mixin:
     /// `extend M` in a class's body) -> those references in declared order.
     RowsOf<BaseRow> extends;
-    /// Ruby, Python: what its classes inherit or include, name -> reference row. One
-    /// with no enclosing definition has an includer nobody can name.
+    /// Ruby, Python, PHP: what its classes inherit or include, by its last name -> reference
+    /// row. One with no enclosing definition has an includer nobody can name.
     std::vector<std::pair<Sid, BaseRow>> mixins;
     /// Ruby: the same rows by the last name of the class or module that has each, for its
     /// other bodies: a class is opened again in any file, `C.prepend(M)` anywhere.

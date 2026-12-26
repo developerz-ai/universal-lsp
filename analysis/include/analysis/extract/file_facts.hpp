@@ -84,9 +84,10 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
 
-/// How a Ruby class has a base: as its superclass (and any other language's base), or a
-/// module by one of the calls that add one. The last two are its singleton class's: `extend
-/// M`, and `prepend M` in `class << self`, which is asked before the class's own methods.
+/// How a class has a base: as its superclass (and any other language's base), or in Ruby a
+/// module by one of the calls that add one; a PHP trait is `included`. The last two are its
+/// singleton class's: `extend M`, and `prepend M` in `class << self`, which is asked before the
+/// class's own methods.
 enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
 

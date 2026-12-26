@@ -78,6 +78,9 @@ void Overrides::add() {
             of_name(cls, name, std::move(own));
         }
     }
+    if (self_.language == "ruby" || self_.language == "php") {
+        of_mixins();
+    }
 }
 
 bool Overrides::first(std::uint32_t def) const {

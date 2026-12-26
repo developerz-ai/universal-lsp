@@ -29,3 +29,24 @@ describe('the suites that write expected files', () => {
     expect(golden).toEqual({ writes_test: true, reads_test: false });
   });
 });
+
+describe('the suites of a compile database', () => {
+  it('are found however CMake names an object: 4 writes its whole path, and older ones none', () => {
+    using scratch = scratchDir('suites-');
+    const file = join(scratch.dir, 'open_test.cpp');
+    writeFileSync(file, 'TEST(Shop, Opens) {}\n');
+    const object = 'tests/engine/CMakeFiles/open_test.dir/open_test.cpp.o';
+    const database = join(scratch.dir, 'compile_commands.json');
+    for (const named of [
+      { output: object },
+      { output: join(scratch.dir, object) },
+      { command: `c++ -o ${object} -c ${file}` },
+    ]) {
+      writeFileSync(database, JSON.stringify([{ directory: scratch.dir, file, ...named }]));
+      expect({ named, found: suitesOf(database).map((s) => s.target) }).toEqual({
+        named,
+        found: ['open_test'],
+      });
+    }
+  });
+});

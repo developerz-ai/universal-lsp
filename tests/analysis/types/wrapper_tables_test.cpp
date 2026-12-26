@@ -95,8 +95,13 @@ TEST_P(WrapperTables, EveryUseIsCertain) {
             const auto code = text.substr(bytes.begin, bytes.end - bytes.begin);
             const std::string type = code.find("Small") == std::string::npos ? "Row" : "Small";
             const auto& leads = found[caller];
+            // Of the target the class, which its file is called after: `Row.cs:Row.Grade`.
+            const auto of_type = [&](const std::string& lead) {
+                return lead.find(":" + type + ".") != std::string::npos ||
+                       lead.find(":" + type + "::") != std::string::npos;
+            };
             EXPECT_TRUE(leads.size() == 1 && leads.begin()->starts_with("-calls[resolved]-> ") &&
-                        leads.begin()->find(type) != std::string::npos)
+                        of_type(*leads.begin()))
                 << caller << " " << ::testing::PrintToString(leads) << "\n"
                 << code;
         }

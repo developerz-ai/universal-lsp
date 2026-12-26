@@ -70,6 +70,12 @@ std::string under(std::string_view dir, std::string_view name) {
     return dir.empty() ? std::string(name) : std::string(dir) + "/" + std::string(name);
 }
 
+/// Before the others. Not by `insert`, in which GCC 13 sees a null pointer that is not there.
+void add_above(std::vector<std::string>& below, std::string_view folder) {
+    below.emplace_back(folder);
+    std::ranges::rotate(below, below.end() - 1);
+}
+
 void add_roots(std::vector<FileId>& to, const std::vector<FileId>& more) {
     for (const auto root : more) {
         if (std::ranges::find(to, root) == to.end()) {
@@ -153,7 +159,7 @@ bool RustLayout::owned(FileId file, bool& asked) {
                 folder == "benches") {
                 break;
             }
-            below.insert(below.begin(), std::string(folder));
+            add_above(below, folder);
             dir = paths::dirname(dir);
             const auto roots = roots_in(dir, found.asked);
             if (!roots.empty()) {
@@ -186,7 +192,7 @@ std::optional<RustCrate> RustLayout::targets_of(FileId file) {
         if (declared || dir.empty()) {
             return nearest;
         }
-        below.insert(below.begin(), std::string(paths::basename(dir)));
+        add_above(below, paths::basename(dir));
     }
 }
 

@@ -400,12 +400,12 @@ void Relay::resumed() {
     up_ = true;
     const std::deque<MessagePtr> arrived = std::exchange(queue_, {}); // while there was none
     waiting_ = 0;
-    std::vector<MessagePtr> first = owed_;
+    std::deque<MessagePtr> first(owed_.begin(), owed_.end());
     if (!protocol_version_.empty()) {
         auto replay = std::make_shared<Message>();
         replay->text = R"({"jsonrpc":"2.0","id":")" + std::string(resume_id) +
                        R"(","method":"initialize","params":)" + initialize_params_ + "}\n";
-        first.insert(first.begin(), std::move(replay));
+        first.push_front(std::move(replay));
     }
     if (initialized_ && !first.empty()) { // behind the `initialize`, the relay's or the client's
         auto line = std::make_shared<Message>();

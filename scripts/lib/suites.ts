@@ -3,23 +3,17 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { Glob } from 'bun';
 
+import { type CompileCommand, objectOf } from './compile-commands.ts';
 import { REPO_ROOT } from './git.ts';
 import type { Params, Suite } from './test-targets.ts';
 
 /** Every gtest binary the tree builds, with its sources, from its compile database. */
 export function suitesOf(database: string): Suite[] {
-  const commands = JSON.parse(readFileSync(database, 'utf8')) as Array<{
-    directory: string;
-    file: string;
-    output?: string;
-    command?: string;
-  }>;
+  const commands = JSON.parse(readFileSync(database, 'utf8')) as CompileCommand[];
   const suites = new Map<string, Suite>();
-  for (const { directory, file, output, command = '' } of commands) {
-    // Older CMakes leave `output` out; the compile command names the same object.
-    const object = output ?? / -o (\S+)/.exec(command)?.[1] ?? '';
-    const target = /^tests\/.*CMakeFiles\/([^/]+)\.dir\//.exec(object)?.[1];
-    const path = resolve(directory, file);
+  for (const entry of commands) {
+    const target = /^tests\/.*CMakeFiles\/([^/]+)\.dir\//.exec(objectOf(entry) ?? '')?.[1];
+    const path = resolve(entry.directory, entry.file);
     // A generated source (the precompiled header's stub) is written by the build.
     if (target === undefined || !existsSync(path)) continue;
     const text = readFileSync(path, 'utf8');

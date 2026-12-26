@@ -161,7 +161,7 @@ describe('narrowToChange', () => {
 
   it('knows every script test that looks through the product', async () => {
     const looks =
-      /'git',[^\]]{0,80}'grep'|\['grep', |\['ls-files', '-z'\]|new Glob\('tests\/[^']*\.cpp'\)/s;
+      /'git',[^\]]{0,80}'grep'|\['grep', |\['ls-files', '-z'\]|Glob\('(?:tests|plugins)\/[^']*\.(?:cpp|lua)'\)|readdirSync\(`\$\{REPO_ROOT\}\/(?:plugins|engine|analysis|tests)\b/s;
     for (const file of READS_PRODUCT)
       expect({ file, there: await Bun.file(`${REPO_ROOT}/${file}`).exists() }).toEqual({
         file,

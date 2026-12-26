@@ -29,8 +29,11 @@ breaking change. So is what refuses a caller who was fine: a new limit or list o
 argument, another order of operands, exit 1 from a command that never had it.
 `tests/engine/contract/recorded.cpp` holds the MCP tools and the command line to this.
 
-One kind of refusal can come in a minor release: of what would harm the machine or the other clients
-of the shared daemon. There are three so far, each answered with what to do: a home or system directory
+Two kinds of refusal can come in a minor release. The first is of an answer that is read as all there
+is while the index is known to lack files: an editor's `references`, `implementation`, `rename`,
+hierarchies and `ulsp/impact` then get `RequestFailed`, with the way out
+([lsp.md](lsp.md#while-the-index-is-not-complete)). The second is of what would harm the machine or the
+other clients of the shared daemon. There are three so far, each answered with what to do: a home or system directory
 without a sign of a project is not indexed ([which](cli.md#which-repository)), a JSON-RPC batch of over
 256 messages is not run ([mcp.md](mcp.md#transport)), and a client that does not read its answers is
 not read on ([daemon.md](daemon.md#a-client-that-does-not-read)). What marks a directory as a project
@@ -58,11 +61,11 @@ May change in any release, a patch included:
 `engine = ">=M.N"` in `plugin.lua` means minor N **or later of major M**. ulsp 2.0 refuses a
 plugin written for 1.x and says so; it never runs one on a guess.
 
-| Part                                                                                                                                                                                                              | Promise                        |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion`                                                         | stable                         |
-| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                                                                                  | stable, but for the next row   |
-| `types`, `receivers`, `reopened`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`, `@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver` and `@receiver.interface` | provisional: any minor release |
+| Part                                                                                                                                                                                                                                                                                                                                             | Promise                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
+| identity, `languages`, `grammar`, `queries` (`tags`, `facts`, `locals`, `highlights`, `injections`), `extraction`, `imports`, `entrypoints`, `completion`                                                                                                                                                                                        | stable                         |
+| the capture vocabulary of those queries ([authoring.md](../plugins/authoring.md#tier-1-queries))                                                                                                                                                                                                                                                 | stable, but for the next row   |
+| `types`, `receivers`, `reopened`, `autoload`, `associations`, `tests`, `queries.folds`, `queries.outline`, `@definition.route` and `@route.*`, `@reference.association*`, `@literal.autoload_*`, `@literal.library`, `@literal.acronym`, `@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver` and `@receiver.interface` | provisional: any minor release |
 
 [schema.md](../plugins/schema.md) marks each key. `ulsp plugin check <dir>` lists what a plugin
 uses that is provisional: run it after each minor release.

@@ -115,15 +115,17 @@ const PRODUCT =
 
 /**
  * The script tests that look through the product's sources. Guard: narrow.test.ts finds each
- * test that greps the tree or globs tests/ and asks for it here.
+ * test that greps the tree, globs tests/ or lists a directory of the product, and asks for it here.
  */
 export const READS_PRODUCT = [
   'scripts/ci-portability.test.ts',
   'scripts/dz-cutover.test.ts',
   'scripts/lib/test-targets.test.ts',
+  'scripts/perf/micro.test.ts',
   'scripts/project-build.test.ts',
   'scripts/public-tree.test.ts',
   'scripts/qa/evals/offline.test.ts',
+  'scripts/readme.test.ts',
   'scripts/release/npm.test.ts',
   'scripts/release/platforms.test.ts',
   'scripts/shared-entry.test.ts',

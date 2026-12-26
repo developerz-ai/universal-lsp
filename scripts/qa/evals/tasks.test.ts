@@ -231,6 +231,17 @@ it('runs a pool with no more jobs than it may, and stops at the first failure', 
   expect(started).toEqual([1]);
 });
 
+it('ends after a failure only when the runs that had begun are done: they are paid for', async () => {
+  const done: number[] = [];
+  const failing = pool([1, 2, 3], 2, async (n) => {
+    if (n === 1) throw new Error('no');
+    await Bun.sleep(20);
+    done.push(n);
+  });
+  await expect(failing).rejects.toThrow('no');
+  expect(done).toEqual([2]);
+});
+
 it('takes no answer from a copy that an agent changed, and names the file', async () => {
   using scratch = scratchDir('agent-eval-test-');
   const root = scratch.dir;
@@ -348,5 +359,7 @@ it('sums up per group and arm: right answers, means of lists and of costs', () =
     wallMs: 1000,
     costUsd: 0.5,
   });
-  expect(grep).toMatchObject({ arm: 'grep-baseline', runs: 1, calls: 4, asked: 0 });
+  expect(grep).toMatchObject({ arm: 'grep-baseline', runs: 1, calls: 4, asked: 0, costUsd: null });
+  const cut = [row({ costUsd: 0.5 }), row({ run: 2, ended: 'timeout', costUsd: null })];
+  expect(summarizeTasks(cut, (r) => r.set)[0]?.costUsd).toBe(0.5);
 });

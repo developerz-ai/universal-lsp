@@ -190,6 +190,9 @@ export function localMember({
   );
 }
 
+/** What stands behind a name that is assigned to: `= 1`, `+= 1`, `??= 1`; not `== 1`, `<= 1` or `=>`. */
+const ASSIGNED = /^\s*(?:\*\*|<<|>>>?|&&|\|\||\?\?|[-+*/%&|^])?=(?![=>])/;
+
 /**
  * Whether SCIP has no opinion on what an edge writes: in the source its name is the key of an
  * object literal, which scip-typescript declares as a thing of its own (`status0:`) or calls a
@@ -210,5 +213,5 @@ export function literalKey({
     (o.def
       ? o.symbol.endsWith(':') // `status0:`, no member's `#status.`
       : o.symbol.startsWith(`${o.path} local `) && !scip.defs.has(o.symbol));
-  return uses.some(isKey) && !uses.some((o) => /^\s*=[^=>]/.test(after(o)));
+  return uses.some(isKey) && !uses.some((o) => ASSIGNED.test(after(o)));
 }

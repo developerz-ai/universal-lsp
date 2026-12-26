@@ -126,6 +126,14 @@ describe('the report', () => {
     expect(table).toContain('3/4 → 4/4');
   });
 
+  it('has the column of a question that the first project never came to', () => {
+    const stopped = ran(9, 'crashed: SIG11', 4);
+    const first = { ...stopped, project: 'stand', steps: stopped.steps.slice(0, 1) };
+    const table = report([first, ran(100, null, 4)], []);
+    expect(table).toContain('| relations |');
+    expect(table).toContain('100 ms');
+  });
+
   it('has one version alone where no other ran', () => {
     expect(report([ran(100, null, 4)], [])).not.toContain('→');
   });

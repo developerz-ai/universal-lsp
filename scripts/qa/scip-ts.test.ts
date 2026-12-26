@@ -186,7 +186,8 @@ it('does not judge what an object literal writes by its keys, and judges an assi
       'function make(): Row {\n  return { status: 1 }\n}\n' +
         'function brief(status) {\n  save({ status })\n}\n' +
         'function set(row) {\n  row.status = 2\n}\n' +
-        'function both(row) {\n  save({ status: 1 })\n  row.status = 2\n}\n',
+        'function both(row) {\n  save({ status: 1 })\n  row.status = 2\n}\n' +
+        'function more(row) {\n  save({ status: 1 })\n  row.status ??= 2\n}\n',
     ],
   ]);
   const other = 'ts p `types.ts`/Other#status.';
@@ -200,6 +201,8 @@ it('does not judge what an object literal writes by its keys, and judges an assi
         occ(7, 6, other, 0, 12),
         occ(10, 9, 'ts p `use.ts`/status1:', 1, 15),
         occ(11, 6, other, 0, 12),
+        occ(14, 9, 'ts p `use.ts`/status2:', 1, 15),
+        occ(15, 6, other, 0, 12),
       ]),
     ],
   };
@@ -210,19 +213,21 @@ it('does not judge what an object literal writes by its keys, and judges an assi
     node(2, 'function', 'brief', 'use.ts', 4, 6),
     node(3, 'function', 'set', 'use.ts', 7, 9),
     node(4, 'function', 'both', 'use.ts', 10, 13),
+    node(5, 'function', 'more', 'use.ts', 14, 17),
   ];
   const { scores, wrong } = scoreEdges(
     {
       nodes: new Map(nodes.map((n) => [n.id, n])),
-      edges: [writes(1), writes(2), writes(3), writes(4), reads(1, 0)],
+      edges: [writes(1), writes(2), writes(3), writes(4), writes(5), reads(1, 0)],
     },
     new ScipText(idx, 'utf-16', source),
   );
   expect(scores.certain.literalKeys).toBe(2);
-  expect(scores.certain.raw.judged).toBe(3);
+  expect(scores.certain.raw.judged).toBe(4);
   expect(wrong.map((w) => w.example)).toEqual([
     expect.stringContaining('set -> Row.status'),
     expect.stringContaining('both -> Row.status'),
+    expect.stringContaining('more -> Row.status'),
     expect.stringContaining('make -> Row.status'),
   ]);
 });

@@ -67,7 +67,7 @@ changed the same way, for its own answer
 ([cli.md](cli.md#a-question-and-the-files-on-disk), `cli_fresh_test.cpp`).
 
 While files are still pending, one of those may have what it did not find, or use what it did: the
-answer is `partial`, not `ok` or `not_found`, and offers `settle` (`ulsp sync` on the shell) first
+answer is `partial`, not `ok` or `not_found`, and offers `settle` (`ulsp settle` on the shell) first
 (`render::qualify`, which every tool's answer passes).
 
 "Queued" is a fact on Linux: inotify queues an event inside the writing syscall. FSEvents

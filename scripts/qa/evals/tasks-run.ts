@@ -84,7 +84,10 @@ export async function loadTaskSets(names: string[] = []): Promise<TaskSet[]> {
   return sets;
 }
 
-/** Runs `fn` over `items`, at most `jobs` at a time; the first failure stops the rest. */
+/**
+ * Runs `fn` over `items`, at most `jobs` at a time. After the first failure none begins, and it is
+ * thrown when those that had begun are done.
+ */
 export async function pool<T>(items: T[], jobs: number, fn: (item: T) => Promise<void>) {
   const queue = [...items];
   const worker = async () => {
@@ -97,7 +100,9 @@ export async function pool<T>(items: T[], jobs: number, fn: (item: T) => Promise
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(jobs, items.length) }, worker));
+  const workers = Array.from({ length: Math.min(jobs, items.length) }, worker);
+  const failed = (await Promise.allSettled(workers)).find((w) => w.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 /** The tree an arm works in, and what was in it before the first run. */
@@ -143,7 +148,7 @@ export function printReport(report: TaskReport): void {
           s.calls.toFixed(1),
           Math.round(s.contextTokens),
           Math.round(s.outputTokens),
-          `${(s.costUsd * 100).toFixed(2)} ¢`,
+          s.costUsd === null ? null : `${(s.costUsd * 100).toFixed(2)} ¢`,
           ms(s.wallMs),
         ]),
       )}`,

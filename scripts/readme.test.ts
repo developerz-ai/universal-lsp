@@ -214,6 +214,19 @@ describe('the page on real projects', () => {
   });
 });
 
+it('docs/engine/stability.md names every part of a plugin that the schema calls provisional', async () => {
+  const [schema, stability] = await Promise.all(
+    ['docs/plugins/schema.md', 'docs/engine/stability.md'].map((p) =>
+      Bun.file(`${REPO_ROOT}/${p}`).text(),
+    ),
+  );
+  const top = schema?.match(/## Top level\n([\s\S]*?)\n## /)?.[1] ?? '';
+  const keys = [...top.matchAll(/^\| `(\w+)` .*\| provisional \|/gm)].map((m) => m[1]);
+  expect(keys).toContain('types');
+  const row = stability?.match(/^\| (.*?) +\| provisional: any minor release \|$/m)?.[1] ?? '';
+  expect(keys.filter((key) => !row.includes(`\`${key}\``))).toEqual([]);
+});
+
 describe('README', () => {
   it('states the number of languages the binary actually ships', async () => {
     const shipped = readdirSync(`${REPO_ROOT}/plugins`).filter((dir) =>

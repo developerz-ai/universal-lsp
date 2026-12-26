@@ -223,7 +223,8 @@ export interface TaskSummary {
   calls: number;
   contextTokens: number;
   outputTokens: number;
-  costUsd: number;
+  /** Of the runs that told it: one that was cut off did not cost nothing. */
+  costUsd: number | null;
   wallMs: number;
 }
 
@@ -250,7 +251,7 @@ export function summarizeTasks(rows: TaskRow[], groupOf: (r: TaskRow) => string)
         calls: mean(rs.map(callCount)),
         contextTokens: mean(rs.map(contextTokens)),
         outputTokens: mean(rs.map((r) => r.outputTokens)),
-        costUsd: mean(rs.map((r) => r.costUsd ?? 0)),
+        costUsd: meanOf(rs.map((r) => r.costUsd)),
         wallMs: mean(rs.map((r) => r.wallMs)),
       };
     }),

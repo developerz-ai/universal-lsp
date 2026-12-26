@@ -236,7 +236,7 @@ async function runProject(
 
 /** One row a project: the older binary's time before the arrow, where there is one. */
 export function report(now: ProjectRun[], before: ProjectRun[]): string {
-  const names = now[0]?.steps.map((s) => s.name) ?? [];
+  const names = [...new Set(now.flatMap((r) => r.steps.map((s) => s.name)))];
   const both = (project: string, show: (r: ProjectRun) => string) => {
     const [a, b] = [before, now].map((runs) => runs.find((r) => r.project === project));
     return [a, b]

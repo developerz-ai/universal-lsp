@@ -394,19 +394,20 @@ Cut CompiledQuery::cut(std::uint32_t pattern, std::uint32_t capture, std::string
         if (p.op != PredicateOp::strip || p.capture != capture || !p.regex) {
             continue;
         }
+        // One pattern may take both ends off: `^"|"$`.
+        std::uint32_t front = 0;
+        std::uint32_t back = 0;
         for (Matches match(text.begin(), text.end(), *p.regex); match != Matches{}; ++match) {
             const auto length = static_cast<std::uint32_t>(match->length());
             if (match->position() == 0) {
-                out.front += length;
-                text.remove_prefix(length);
-                break;
-            }
-            if (match->suffix().length() == 0) {
-                out.back += length;
-                text.remove_suffix(length);
-                break;
+                front = length;
+            } else if (match->suffix().length() == 0) {
+                back = length;
             }
         }
+        text = text.substr(front, text.size() - front - back);
+        out.front += front;
+        out.back += back;
     }
     return out;
 }

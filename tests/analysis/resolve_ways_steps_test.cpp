@@ -169,6 +169,39 @@ TEST(ResolveWays, OneNameDefinedOverAndOver) {
     EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
 }
 
+// `client` of a plugin, which no import here shows, and which many test files have one of for
+// themselves.
+TEST(ResolveWays, FixturesOfANameThatManyTestsTake) {
+    const auto cost = [](int n) {
+        const std::string own = "import pytest\n\n\n@pytest.fixture\ndef client(): ...\n\n\n"
+                                "def test_own(client): ...\n";
+        Files files{{"apart/test_all.py", repeated(n, [](int i) {
+                         return "def test_" + std::to_string(i) + "(client): ...\n";
+                     })}};
+        for (int i = 0; i < n; ++i) {
+            files["own" + std::to_string(i) + "/test_a.py"] = own;
+        }
+        return steps_to_resolve("python", files);
+    };
+    EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
+}
+
+// Whether a `run` runs its block on another object is asked of all that are called so.
+TEST(ResolveWays, BlocksGivenToAMethodThatManyClassesHave) {
+    const auto cost = [](int n) {
+        Files files{{"use.rb", "class Use\n  def get(n)\n  end\n" + repeated(n, [](int i) {
+                                   return "  def use" + std::to_string(i) +
+                                          "\n    all.run { get 1 }\n  end\n";
+                               }) + "end\n"}};
+        for (int i = 0; i < n; ++i) {
+            const auto name = std::to_string(i);
+            files["c" + name + ".rb"] = "class C" + name + "\n  def run\n    yield\n  end\nend\n";
+        }
+        return steps_to_resolve("ruby", files);
+    };
+    EXPECT_LE(ulsp::test::growth(cost, kFew), ulsp::test::linear);
+}
+
 // Two bases a class, each a class of both of the layer above: twice the ways up a layer, and a
 // layer more is two classes more. Who has the member is asked, and what the method overrides.
 TEST(ResolveWays, BasesInLayersThatShareTheLayerAbove) {

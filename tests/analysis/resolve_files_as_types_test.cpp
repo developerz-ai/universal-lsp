@@ -64,7 +64,11 @@ TEST_P(ModulesAsTypes, HaveNoMembersAndAreNoBase) {
                               {"pkg/__init__.py", ""},
                               {"index.ts", "export * as mod from './pkg/mod';\n"},
                               {"use" + c.file.substr(dot), c.uses}});
-    EXPECT_NE(found.find(":sure -calls[resolved]-> " + c.file + ":go"), std::string::npos) << found;
+    const auto certain = " -calls[resolved]-> " + c.file + ":go";
+    EXPECT_NE(found.find(":sure" + certain), std::string::npos) << found;
+    for (const std::string caller : {":A.run", ":B.run", ":f"}) {
+        EXPECT_EQ(found.find(caller + certain), std::string::npos) << caller << "\n" << found;
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(

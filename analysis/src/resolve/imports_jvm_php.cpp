@@ -22,7 +22,7 @@ using extract::RefContext;
 
 // `package shop` is one in src/test/kotlin/shop and src/main/java/shop, whatever the
 // directories: a test names what it tests without importing it.
-Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
+Outcome Lookup::jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages) {
     const auto entries = ws_.names.by_name(name);
     if (entries.size() > std::size_t{4} * kCandidateCap) {
         return {}; // global() reports it over the cap; bounded work either way
@@ -32,7 +32,8 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
         ++ws_.candidates_examined;
         const auto& there = rec(e.ref.file);
         const auto& defs = there.surface().defs;
-        if (e.ref.file != file_ && there.live && there.package == self_.package &&
+        if (e.ref.file != file_ && there.live &&
+            std::ranges::find(packages, there.package) != packages.end() &&
             e.family == self_.family && defs.parent[e.ref.def] == extract::kNone &&
             there.def_qname[e.ref.def] == name && !is_member(there.surface(), e.ref.def) &&
             accepts(context, e.kind) && seen_bare(self_, there, e.ref.def) &&

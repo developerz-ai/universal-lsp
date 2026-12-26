@@ -73,6 +73,20 @@ TEST(ResolveScala, AnImportSaysWhichOfTwoClassesOfAName) {
     }
 }
 
+// `import shop._` in a module that has files of the package too: what they lack, another module's
+// may have, and the nearest that has the name is meant.
+TEST(ResolveScala, AnImportOfAPackageReachesItsOtherModules) {
+    Files files{{"core/src/main/scala/shop/Till.scala", "package shop\nclass Till(n: Int)\n"},
+                {"sql/src/main/scala/shop/Beside.scala", "package shop\nclass Beside\n"},
+                {"sql/src/main/scala/shop/sql/Use.scala",
+                 "package shop.sql\nimport shop._\nclass Use { val till = new Till(1) }\n"}};
+    const auto last = [&] { return out_of(files, "sql/src/main/scala/shop/sql/Use.scala").back(); };
+    const std::string head = "Use.till -instantiates[resolved]-> ";
+    EXPECT_EQ(last(), head + "core/src/main/scala/shop/Till.scala:Till");
+    files["sql/src/main/scala/shop/Beside.scala"] += "class Till(n: Int)\n";
+    EXPECT_EQ(last(), head + "sql/src/main/scala/shop/Beside.scala:Till");
+}
+
 TEST(ResolveScala, AnImportOfACompanionGivesItsMembers) {
     const Files files{
         {"a.scala", "package shop\nclass Till {\n  import Till._\n  def run(): Int = open(1)\n}\n"
@@ -81,6 +95,31 @@ TEST(ResolveScala, AnImportOfACompanionGivesItsMembers) {
     EXPECT_EQ(out_of(files, "a.scala"), Lines{"Till.run -calls[resolved]-> a.scala:Till.open"});
     EXPECT_EQ(out_of(files, "b.scala"), (Lines{" -imports[resolved]-> a.scala",
                                                "Use.run -calls[resolved]-> a.scala:Till.open"}));
+}
+
+// What a use does not mean of the two leaves the other as sure as it is alone: found by its name
+// only, in the package above, or in a file of no package in another directory.
+TEST(ResolveScala, ACompanionLeftOutMakesTheOtherNoSurer) {
+    const std::string use = "class Use { def run() = new Till(1) }\n";
+    const std::string till = "class Till(n: Int)\n";
+    const std::string object = "object Till { val size = 1 }\n";
+    const auto uses = [&](const std::string& package, const std::string& beside,
+                          const std::string& below) {
+        const auto edges =
+            out_of({{"a/till.scala", (package.empty() ? "" : "package shop\n") + till + beside},
+                    {"b/till.scala", below},
+                    {"c/use.scala", package + use}},
+                   "c/use.scala");
+        return edges.size() == 1 ? edges.front() : std::to_string(edges.size()) + " edges";
+    };
+    const std::string in = "package shop.front.desk\n";
+    const auto guess = uses(in, "", "");
+    EXPECT_EQ(guess, "Use.run -instantiates_candidate[heuristic of 1]-> a/till.scala:Till");
+    EXPECT_EQ(uses(in, object, ""), guess);
+    EXPECT_EQ(uses(in, "", "package shop.front\n" + object), guess) << "of another package";
+    const auto unique = uses("", "", "");
+    EXPECT_EQ(unique, "Use.run -instantiates[name_unique]-> a/till.scala:Till");
+    EXPECT_EQ(uses("", object, ""), unique);
 }
 
 // An import in a body holds from there to the end of the body.

@@ -431,7 +431,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/invalidation.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp
         src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
         src/resolve/override_rules.cpp src/resolve/overrides.cpp
-        src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
+        src/resolve/proven_bases.cpp src/resolve/providers.cpp src/resolve/python_super.cpp
+        src/resolve/qualified_names.cpp src/resolve/ruby_blocks.cpp src/resolve/ruby_methods.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp

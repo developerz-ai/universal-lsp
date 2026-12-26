@@ -143,8 +143,8 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     }
     certain = cpp_entities(found) || certain;
     o = Outcome::of(std::move(found), Provenance::name_unique);
-    if (!certain && o.certain()) {
-        o.demote();
+    if (!certain) {
+        o.demote(); // several too: the one that is left of them later is no surer
     }
     if (o.kind == Outcome::Kind::none) {
         o.kind = Outcome::Kind::parked;

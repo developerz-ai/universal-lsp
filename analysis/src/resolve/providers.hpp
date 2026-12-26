@@ -28,7 +28,11 @@ private:
     /// The files here whose providers this one is handed, the nearest first.
     std::vector<FileId> shared_files() const;
     /// Workspace::providers of the family of the file, which asks for them by this.
-    const ProvidedAs& provided(std::string_view name);
+    ProvidedAs& provided(std::string_view name);
+    /// Those of `given` that no import has to show: a setting or a package's metadata loads the
+    /// plugin they are of. What stands beside tests, or in another directory's file for its own,
+    /// is handed to nobody here.
+    const std::vector<SymRef>& of_plugins(ProvidedAs& given) const;
     /// Those of `providers` that the module `file` imports as `name`.
     std::vector<SymRef> imported(FileId file, const ProvidedAs& providers, std::string_view name);
     /// The name `provider` is handed by.

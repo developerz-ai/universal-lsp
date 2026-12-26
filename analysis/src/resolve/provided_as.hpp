@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -23,6 +24,9 @@ struct ProvidedAs {
     FlatMap<FileId, std::vector<SymRef>> by_file;
     /// What the functions are called themselves, whatever they are handed as.
     std::set<std::string_view> names;
+    /// Of `all`, those that a plugin may hand to files which import nothing of theirs
+    /// (Providers::of_plugins); empty: nobody asked yet.
+    std::optional<std::vector<SymRef>> of_plugins;
 
     std::span<const SymRef> of(FileId file) const {
         const auto at = by_file.find(file);

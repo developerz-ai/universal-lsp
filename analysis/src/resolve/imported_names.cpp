@@ -310,6 +310,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         !extract::names_type(
             rec(own.targets.front().file).surface().defs.kind[own.targets.front().def]);
     std::vector<FileId> wild;
+    std::vector<Sid> packages; // Scala: one spans the modules of a build
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
         if (const auto seen = self_.surface().imports.visible[i];
@@ -361,6 +362,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             }
         } else if (!named_static) {
             wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
+            if (const auto package = ws_.strings.find(spec.substr(0, spec.rfind('.')));
+                package && self_.language == "scala") {
+                packages.push_back(*package);
+            }
         }
     }
     if (named_static || external_static) {
@@ -368,6 +373,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return static_import_outcome(std::move(members), external_static, missing);
     }
     auto exported = in_exports(wild, text, context);
+    if (exported.kind == Outcome::Kind::none && !packages.empty()) {
+        // `wild` has the files of the nearest module alone, which may lack what another's have.
+        exported = jvm_package(name, context, packages);
+    }
     if ((members.empty() && !(overloads && exported.found())) ||
         exported.kind == Outcome::Kind::over_cap) {
         return exported;

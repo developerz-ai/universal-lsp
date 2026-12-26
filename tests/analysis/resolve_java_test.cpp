@@ -389,6 +389,8 @@ TEST(Resolve, JavaALocalIsNoTypeOfItsName) {
                   edge.starts_with("Use.java:Use.meant -calls"))
             << edge;
     }
+    EXPECT_TRUE(has_edge(g, "Use.java:Use.meant -calls[resolved]-> tools.java:tools.pick"))
+        << test::reference_edges(g);
 }
 
 } // namespace

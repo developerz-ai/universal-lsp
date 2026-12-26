@@ -164,8 +164,8 @@ private:
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
-    /// Java, Kotlin: what this file's package has of the name, in the source sets it sees.
-    Outcome jvm_package(Sid name, extract::RefContext context);
+    /// Java, Kotlin, Scala: what `packages` have of the name, in the source sets this file sees.
+    Outcome jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages);
     /// PHP: what `Curl\Util` stands for at `enclosing`, whole, and the definition of it.
     std::string php_whole(std::string_view text, std::uint32_t enclosing);
     Outcome php_named(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
@@ -273,8 +273,10 @@ private:
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
+    /// `or_module`: `type` may be a module instead, which the first step of a path starts from.
     Outcome member_of_type(std::string_view type, std::string_view name,
-                           extract::RefContext context, std::uint32_t enclosing);
+                           extract::RefContext context, std::uint32_t enclosing,
+                           bool or_module = false);
     /// A C typedef as the struct it names: the one it defines, or the one its definition column
     /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);

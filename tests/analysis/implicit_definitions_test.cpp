@@ -223,4 +223,81 @@ TEST(CppImplicitDefinitions, ADeclarationAndItsDefinitionAreOne) {
               (Targets{"16-17", "2-11", "3-12", "6-13", "7-14", "9-15"}));
 }
 
+/// A conversion is called what it makes, and uses that.
+TEST(ImplicitDefinitions, AConversionUsesItsType) {
+    EXPECT_EQ(
+        test::targets({{"a.cs", "class Row { }\nclass Till {\n"
+                                "  public static explicit operator Row(Till t) => null;\n}\n"}},
+                      "a.cs:Till.operator Row"),
+        (Targets{"a.cs:1", "a.cs:2"}));
+    EXPECT_EQ(targets_in("struct Row {};\nstruct Till {\n  operator Row*() const;\n};\n",
+                         "main.cpp:Till::operator Row*"),
+              Targets{"main.cpp:1"});
+}
+
+TEST(ImplicitDefinitions, OfTheOtherLanguages) {
+    EXPECT_EQ(implicit("csharp", "class Till {\n  int this[int i] { get { return i; } }\n"
+                                 "  public static Till operator +(Till a, Till b) => a;\n"
+                                 "  public static explicit operator bool(Till a) => true;\n"
+                                 "  public static implicit operator Shop.Row(Till a) => null;\n"
+                                 "  ~Till() { Shut(); }\n  void Shut() {}\n}\n"),
+              (Names{"method Till.this", "method Till.+", "method Till.operator bool",
+                     "method Till.operator Shop.Row", "method Till.~Till"}));
+    EXPECT_EQ(implicit("dart", "abstract class Till {\n  int operator [](int i) => i;\n"
+                               "  void operator []=(int i, int v) {}\n"
+                               "  bool operator ==(Object other);\n  Till operator -() => this;\n"
+                               "  int operator ~() => 1;\n  void open() {}\n}\n"),
+              (Names{"method Till.[]", "method Till.[]=", "method Till.==", "method Till.-",
+                     "method Till.~"}));
+    EXPECT_EQ(implicit("swift",
+                       "class Till {\n  static func == (a: Till, b: Till) -> Bool { true }\n"
+                       "  static prefix func - (a: Till) -> Till { a }\n"
+                       "  subscript(i: Int) -> Int { i }\n  deinit { }\n"
+                       "  func open() {}\n}\n"
+                       "extension Till { static func < (a: Till, b: Till) -> Bool { true } }\n"
+                       "protocol Same { static func ~= (a: Self, b: Self) -> Bool }\n"
+                       "func +++ (a: Till, b: Till) -> Till { a }\n"),
+              (Names{"method Till.==", "method Till.-", "method Till.subscript",
+                     "method Till.deinit", "method Till.<", "method Same.~=", "function +++"}));
+    EXPECT_EQ(
+        implicit("scala", "class Till {\n  def +(o: Till): Till = o\n  def ::(i: Int): Till\n"
+                          "  def apply(i: Int): Int = i\n  def unary_- : Till = this\n"
+                          "  def open(): Unit = {}\n}\n"),
+        (Names{"method Till.+", "method Till.::", "method Till.apply", "method Till.unary_-"}));
+    EXPECT_EQ(implicit("kotlin", "class Till {\n  operator fun get(i: Int): Int = i\n"
+                                 "  private inline operator fun plus(o: Till) = o\n"
+                                 "  fun open() {}\n}\noperator fun Till.minus(o: Till) = o\n"),
+              (Names{"method Till.get", "method Till.plus", "function Till.minus"}));
+    EXPECT_EQ(implicit("ruby", "class Till\n  def [](i)\n  end\n  def ==(o)\n  end\n"
+                               "  def -@\n  end\n  def self.[](i)\n  end\n  def method_missing(n)\n"
+                               "  end\n  def open\n  end\nend\n"),
+              (Names{"method Till::[]", "method Till::==", "method Till::-@", "method Till::[]",
+                     "method Till::method_missing"}));
+    EXPECT_EQ(implicit("python", "class Till:\n    def __init__(self):\n        pass\n"
+                                 "    def __getitem__(self, i):\n        return i\n"
+                                 "    def __private(self):\n        pass\n"),
+              Names{"method Till.__getitem__"});
+    EXPECT_EQ(implicit("php", "<?php\nclass Till {\n  function __construct() {}\n"
+                              "  function __destruct() {}\n  function __get($n) {}\n"
+                              "  function open() {}\n}\n"),
+              (Names{"method Till::__destruct", "method Till::__get"}));
+    EXPECT_EQ(implicit("lua", "local Till = {}\nfunction Till:__add(o) end\n"
+                              "Till.__call = function() end\nfunction Till:open() end\n"
+                              "return setmetatable({}, { __index = function() end })\n"),
+              (Names{"method Till.__add", "function Till.__call", "method __index"}));
+    EXPECT_EQ(implicit("typescript", "class Till {\n  toString() { return '' }\n  open() {}\n}\n"),
+              Names{"method Till.toString"});
+    EXPECT_EQ(implicit("haskell", "module A where\n(<+>) :: Int -> Int -> Int\na <+> b = a\n"
+                                  "(|>) a f = f a\nopen = 1\n"),
+              (Names{"function <+>", "function |>"}));
+    EXPECT_EQ(implicit("elixir",
+                       "defmodule Till do\n  def a <~> b, do: a\n"
+                       "  defp a +++ b when is_list(a) do\n    a\n  end\n"
+                       "  defmacro a ~> b, do: a\n  def open(x \\\\ 1), do: x + 1\nend\n"),
+              (Names{"function Till.<~>", "function Till.+++", "macro Till.~>"}));
+    EXPECT_EQ(implicit("julia", "module Shop\nBase.getindex(t, i) = i\nBase.:+(a, b) = a\n"
+                                "Other.open(t) = 1\nend\n"),
+              (Names{"function Shop.getindex", "function Shop.+"}));
+}
+
 } // namespace

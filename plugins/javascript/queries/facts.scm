@@ -477,6 +477,10 @@
 (for_in_statement left: (member_expression
   property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
 
+; `"" + till` and `JSON.stringify(till)` run these.
+((method_definition name: (property_identifier) @definition.implicit)
+  (#any-of? @definition.implicit "toString" "valueOf" "toJSON"))
+
 ; JavaScript only.
 (field_definition
   property: [(property_identifier) (private_property_identifier)] @name) @definition.field

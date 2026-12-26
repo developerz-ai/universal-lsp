@@ -64,6 +64,15 @@
       name: (variable) @name)
   ] @definition.method)
 
+; An operator: `a <+> b = ...` and `(<+>) a b = ...`. No use of one is read (facts.scm).
+([(declarations (function (infix operator: (operator) @name)) @definition.function)
+  (declarations (function name: (prefix_id (operator) @name)) @definition.function)
+  (declarations (bind name: (prefix_id (operator) @name)) @definition.function)
+  (class_declarations (signature name: (prefix_id (operator) @name)) @definition.method)
+  (instance_declarations (function (infix operator: (operator) @name)) @definition.method)
+  (instance_declarations (function name: (prefix_id (operator) @name)) @definition.method)
+  (instance_declarations (bind name: (prefix_id (operator) @name)) @definition.method)])
+
 ; Applications: f x and M.f x.
 (apply
   function: (variable) @name) @reference.call

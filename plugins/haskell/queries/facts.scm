@@ -20,3 +20,7 @@
 (apply
   function: (variable) @_f (#any-of? @_f "getEnv" "lookupEnv")
   argument: (literal (string) @literal.env_var))
+
+; `a <+> b` is no use of `<+>` here (tags.scm).
+(function (infix operator: (operator) @definition.implicit))
+(_ name: (prefix_id (operator) @definition.implicit))

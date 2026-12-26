@@ -34,9 +34,6 @@ public:
 
     std::string_view text() const noexcept { return text_; }
 
-    /// Made of name bytes alone: a word a tokenizer finds (`empty?` is not).
-    bool word() const noexcept { return word_; }
-
     /// More definitions than an uncertain reference has candidates (NameSubject::crowded).
     bool crowded() const noexcept { return crowded_; }
 
@@ -56,7 +53,6 @@ private:
 
     const IndexSnapshot& snap_;
     std::string_view text_;
-    bool word_;
     bool crowded_ = false;
     /// One is a case of a template, or named as a page names things: other rules hold.
     bool special_ = false;

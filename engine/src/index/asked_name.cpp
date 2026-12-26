@@ -1,6 +1,5 @@
 #include "index/asked_name.hpp"
 
-#include "analysis/extract/code_words.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 
@@ -31,8 +30,7 @@ void add_found(const Map& map, const Key& key, std::vector<std::size_t>& out) {
 
 } // namespace
 
-AskedName::AskedName(const IndexSnapshot& snap, std::string_view text)
-    : snap_(snap), text_(text), word_(std::ranges::all_of(text, analysis::extract::name_byte)) {}
+AskedName::AskedName(const IndexSnapshot& snap, std::string_view text) : snap_(snap), text_(text) {}
 
 void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     symbols_.push_back(symbol);

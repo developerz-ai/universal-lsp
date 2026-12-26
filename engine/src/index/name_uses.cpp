@@ -9,6 +9,7 @@
 #include "engine/index/scan_progress.hpp"
 #include "index/accessor_uses.hpp"
 #include "index/asked_name.hpp"
+#include "index/asked_words.hpp"
 #include "index/file_text.hpp"
 #include "index/files_ahead.hpp"
 #include "index/known_words.hpp"
@@ -29,48 +30,6 @@ namespace ulsp::indexer {
 namespace {
 
 constexpr std::size_t shown_bytes = 160;
-
-/// Calls `fn(name, begin)`, a place in `asked`, for each whole-word occurrence of a name. A few
-/// names are searched one by one, many at once by reading every word. False when the time
-/// of the file ran out first.
-template <class Fn>
-bool occurrences(std::string_view text, const std::vector<AskedName>& asked,
-                 const std::unordered_map<std::string_view, std::size_t>& words, Fn&& fn) {
-    constexpr std::size_t few = 4;
-    const bool one_by_one = asked.size() <= few;
-    for (std::size_t w = 0; w < asked.size(); ++w) {
-        if (!one_by_one && asked[w].word()) {
-            continue;
-        }
-        if (analysis::parse::TimeLimit::reached()) {
-            return false;
-        }
-        const auto name = asked[w].text();
-        for (auto at = text.find(name); at != std::string_view::npos;
-             at = text.find(name, at + 1)) {
-            if (whole_word(text, at, at + name.size())) {
-                fn(w, static_cast<std::uint32_t>(at));
-            }
-        }
-    }
-    if (one_by_one) {
-        return true;
-    }
-    for (std::size_t i = 0; i < text.size();) {
-        if (!name_byte(text[i])) {
-            ++i;
-            continue;
-        }
-        const std::size_t begin = i;
-        while (i < text.size() && name_byte(text[i])) {
-            ++i;
-        }
-        if (const auto it = words.find(text.substr(begin, i - begin)); it != words.end()) {
-            fn(it->second, static_cast<std::uint32_t>(begin));
-        }
-    }
-    return true;
-}
 
 /// The lines of a text, for places that mostly come in order: each is found once.
 class Lines {
@@ -275,6 +234,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         }
         std::vector<std::string_view> spelled;
         std::ranges::transform(asked, std::back_inserter(spelled), &AskedName::text);
+        const AskedWords written(spelled);
         KnownWords known(snap, scan, std::move(spelled));
         const auto may_have_one = [&](std::uint32_t file) {
             return !words_tell(snap, file, group) || known.may_have_one(file);
@@ -402,7 +362,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                     return out[i].more;
                 });
             };
-            if (!occurrences(text, asked, words, found) || stopped) {
+            if (!written.in(text, found) || stopped) {
                 misses.late(file);
             } else if (active != 0 && !analysis::parse::TimeLimit::reached()) {
                 resumed.leave(file, text);

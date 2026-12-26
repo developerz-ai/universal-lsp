@@ -88,12 +88,13 @@ TEST_F(NameSteps, APlaceInAPageIsReadOnceForAllOfAName) {
 /// has a `perform`, which itself calls, and a method of a name nobody else has.
 class ManyUnused : public IndexFixture {
 protected:
-    void load(int classes) {
+    /// `mark`: what the names of their own end in.
+    void load(int classes, const std::string& mark = "") {
         fs::remove_all(repo());
         for (int i = 0; i < classes; ++i) {
             const auto n = std::to_string(i);
             spit(repo() / "lib" / ("job" + n + ".rb"),
-                 "class Job" + n + "\n  def perform\n    1\n  end\n\n  def again" + n +
+                 "class Job" + n + "\n  def perform\n    1\n  end\n\n  def again" + n + mark +
                      "\n    perform\n  end\nend\n");
         }
         index_ = open(options(scratch_.path() / ("many" + std::to_string(classes))));
@@ -119,6 +120,22 @@ TEST_F(ManyUnused, NobodyAsksAboutTheDefinitionOfAnother) {
         const auto taken = steps_of([&] {
             uses = indexer::unexplained_uses(*snap_, nodes_,
                                              {.root = repo(), .limit = 1, .indexed_words = true});
+        });
+        EXPECT_TRUE(std::ranges::all_of(
+            uses, [](const auto& each) { return each.none() && each.complete; }));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 30), linear);
+}
+
+// Of a name that is no single word (`full?`, `"editor.fontSize"`) each was searched for on its own
+// in every file: VS Code has 19,800 files and thousands of them, and no answer came in 90 s.
+TEST_F(ManyUnused, NamesThatAreNoSingleWordAreFoundInOnePass) {
+    const auto cost = [&](int classes) {
+        load(classes, "?");
+        std::vector<indexer::NameUses> uses;
+        const auto taken = steps_of([&] {
+            uses = indexer::unexplained_uses(*snap_, nodes_, {.root = repo(), .limit = 1});
         });
         EXPECT_TRUE(std::ranges::all_of(
             uses, [](const auto& each) { return each.none() && each.complete; }));

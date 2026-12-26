@@ -185,7 +185,7 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
-    SOURCES asked_name_test.cpp name_guesses_test.cpp name_members_test.cpp
+    SOURCES asked_name_test.cpp asked_words_test.cpp name_guesses_test.cpp name_members_test.cpp
         name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
         open_uses_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp

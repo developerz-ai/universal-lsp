@@ -31,7 +31,8 @@ public:
     /// They were found by a path (`Shop::Till`, `Till.run`): the same, or what one type has.
     void of_path(Outcome& o) const;
 
-    /// Whether the candidates are of one language and called the same, with what holds them.
+    /// Whether the candidates are of one language and called the same, with what holds them. Of
+    /// `join/1` and `join/2` a use means one: they are no places of one thing (counted_calls.hpp).
     static bool one_name(const Lookup& lookup, std::span<const SymRef> targets);
 
 private:

@@ -48,43 +48,40 @@ def module Shop.Ship @38:1-53:4 name@38:11-38:20 sig="defmodule Shop.Ship do"
   def function Shop.Ship.attach @44:3-50:6 name@44:7-44:13 sig="def attach do"
   def function Shop.Ship.on_event @52:3-52:36 name@52:7-52:15 sig="def on_event(_, _, _, _), do: :ok"
 ref inherit Shop.Size @16:9-16:18
-ref call count @17:27-17:32 in=Shop.Size.List.of recv=Enum
-ref call count @17:27-17:32 in=Shop.Size.Map.of recv=Enum
-ref call count @18:34-18:39 in=Shop.Size.List.of recv=Enum
-ref call count @18:34-18:39 in=Shop.Size.Map.of recv=Enum
+ref call count @17:27-17:32 in=Shop.Size.List.of recv=Enum passes=1
+ref call count @17:27-17:32 in=Shop.Size.Map.of recv=Enum passes=1
+ref call count @18:34-18:39 in=Shop.Size.List.of recv=Enum passes=1
+ref call count @18:34-18:39 in=Shop.Size.Map.of recv=Enum passes=1
 ref inherit Shop.Step @22:14-22:23 in=Shop.Pack
-ref call is_list @27:29-27:36 in=Shop.Pack.run
-ref call of @27:64-27:66 in=Shop.Pack.run recv=Shop.Size
-ref call run @35:35-35:38 in=Shop.Pack.run
+ref call is_list @27:29-27:36 in=Shop.Pack.run passes=1
+ref call of @27:64-27:66 in=Shop.Pack.run recv=Shop.Size passes=1
+ref call run @35:35-35:38 in=Shop.Pack.run passes=2
 ref import Shop.Pack @40:9-40:18 in=Shop.Ship
-ref call attach @45:16-45:22 in=Shop.Ship.attach recv=telemetry
-ref call on_event @45:52-45:60 in=Shop.Ship.attach recv=__MODULE__
-ref call start @46:10-46:15 in=Shop.Ship.attach recv=Task
-ref call run @46:29-46:32 in=Shop.Ship.attach recv=__MODULE__
-ref call apply @47:5-47:10 in=Shop.Ship.attach
+ref call attach @45:16-45:22 in=Shop.Ship.attach recv=telemetry passes=4
+ref call on_event @45:52-45:60 in=Shop.Ship.attach recv=__MODULE__ passes=4
+ref call start @46:10-46:15 in=Shop.Ship.attach recv=Task passes=3
+ref call run @46:29-46:32 in=Shop.Ship.attach recv=__MODULE__ passes=2
+ref call apply @47:5-47:10 in=Shop.Ship.attach passes=3
 ref type Pack @47:11-47:15 in=Shop.Ship.attach
-ref call name @47:18-47:22 in=Shop.Ship.attach recv=Pack
+ref call name @47:18-47:22 in=Shop.Ship.attach recv=Pack passes=0
 ref call run @48:13-48:16 in=Shop.Ship.attach recv=Pack
-ref call on_event @49:16-49:24 in=Shop.Ship.attach recv=__MODULE__
+ref call on_event @49:16-49:24 in=Shop.Ship.attach recv=__MODULE__ passes=4
 import "Shop.Step" @39:3-39:16 in @924-1259
 import "Shop.Pack" @40:3-40:18 names=Pack in @940-1259
 
 ## edges
 callbacks.ex:Shop.Pack -extends[resolved]-> callbacks.ex:Shop.Step
 callbacks.ex:Shop.Pack.name -overrides[resolved]-> callbacks.ex:Shop.Step.name
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 2]-> callbacks.ex:Shop.Size.of
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 2]-> callbacks.ex:Shop.Size.of
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
-callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -calls[resolved]-> callbacks.ex:Shop.Size.of
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
 callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Pack.name
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.on_event
 callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.run
-callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 1]-> callbacks.ex:Shop.Ship.attach
 callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
 callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
 callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run

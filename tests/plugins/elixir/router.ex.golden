@@ -70,13 +70,13 @@ def module Shop.ReportTest @78:1-90:4 name@78:11-78:26 sig="defmodule Shop.Repor
   def function Shop.ReportTest.with context @83:3-83:36 name@83:9-83:21 sig="test \"with context\", ctx, do: ctx"
   def function Shop.ReportTest.with a map @85:3-85:45 name@85:9-85:19 sig="test \"with a map\", %{user: user}, do: user"
   def function Shop.ReportTest.on the next line @87:3-89:10 name@87:9-87:25 sig="test \"on the next line\","
-ref call scope @4:3-4:8 in=ShopWeb.Router
+ref call scope @4:3-4:8 in=ShopWeb.Router passes=3
 ref type ShopWeb @4:17-4:24 in=ShopWeb.Router
-ref call get @5:5-5:8 in=ShopWeb.Router
+ref call get @5:5-5:8 in=ShopWeb.Router passes=3
 ref type UserController @5:23-5:37 in=GET /api/users/:id
-ref call post @6:5-6:9 in=ShopWeb.Router
+ref call post @6:5-6:9 in=ShopWeb.Router passes=3
 ref type UserController @6:20-6:34 in=POST /api/users
-ref call resources @7:5-7:14 in=ShopWeb.Router
+ref call resources @7:5-7:14 in=ShopWeb.Router passes=2
 ref type OrderController @7:26-7:41 in=GET /api/orders
 ref type OrderController @7:26-7:41 in=POST /api/orders
 ref type OrderController @7:26-7:41 in=GET /api/orders/new
@@ -84,28 +84,28 @@ ref type OrderController @7:26-7:41 in=GET /api/orders/:id/edit
 ref type OrderController @7:26-7:41 in=GET /api/orders/:id
 ref type OrderController @7:26-7:41 in=PATCH|PUT /api/orders/:id
 ref type OrderController @7:26-7:41 in=DELETE /api/orders/:id
-ref call schema @14:3-14:9 in=Shop.User
-ref call field @15:5-15:10 in=Shop.User
-ref call load @23:12-23:16 in=ShopWeb.UserController.show
-ref call json @24:5-24:9 in=ShopWeb.UserController.show
-ref call describe @24:16-24:24 in=ShopWeb.UserController.show
-ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo
+ref call schema @14:3-14:9 in=Shop.User passes=2
+ref call field @15:5-15:10 in=Shop.User passes=2
+ref call load @23:12-23:16 in=ShopWeb.UserController.show passes=1
+ref call json @24:5-24:9 in=ShopWeb.UserController.show passes=2
+ref call describe @24:16-24:24 in=ShopWeb.UserController.show passes=1
+ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo passes=2
 ref type Shop.User @27:36-27:45 in=ShopWeb.UserController.load
 ref read name @29:33-29:37 in=ShopWeb.UserController.describe recv=user
 ref inherit String.Chars @32:9-32:21
 ref read name @33:33-33:37 in=String.Chars.Shop.User.to_string recv=user
 ref inherit String.Chars @36:9-36:21
 ref read id @37:35-37:37 in=String.Chars.Shop.Order.to_string recv=order
-ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
-ref call describe @43:16-43:24 in=Shop.Report.run
+ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang passes=0
+ref call describe @43:16-43:24 in=Shop.Report.run passes=1
 ref inherit String.Chars @49:11-49:23 in=Helpers
 ref read host @50:33-50:37 in=String.Chars.URI.to_string recv=uri
 ref inherit Inspect @53:11-53:18 in=Helpers
 ref inherit Enumerable @57:11-57:21 in=Helpers
 ref inherit Enumerable @62:13-62:23 in=Helpers.Nested
-ref call describe @67:28-67:36 in=Helpers.label
-ref call describe @69:19-69:27 in=Helpers.quoted
-ref call setup @71:18-71:23 in=Helpers.empty
+ref call describe @67:28-67:36 in=Helpers.label passes=1
+ref call describe @69:19-69:27 in=Helpers.quoted passes=1
+ref call setup @71:18-71:23 in=Helpers.empty passes=0
 import "Phoenix.Router" @2:3-2:21 in @30-214
 import "Ecto.Schema" @12:3-12:18 in @241-312
 import "Phoenix.Controller" @20:3-20:25 in @352-560

@@ -2,6 +2,7 @@
 // `alias Shop.Repo`, and `Totals` is `Shop.Orders.Totals` only where that
 // module is nested in this file. `String` is never `Shop.Orders.String`.
 #include "closed_sets.hpp"
+#include "counted_calls.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 
@@ -190,6 +191,9 @@ Outcome Lookup::elixir_named(const std::string& qualified, RefContext context) {
                 found.push_back(e.ref);
             }
         }
+    }
+    if (context == RefContext::call) {
+        move_miscounted(ws_, found, passed_, miscounted_);
     }
     auto o = Outcome::of(std::move(found), Provenance::resolved);
     ClosedSets(*this).of_module(o);

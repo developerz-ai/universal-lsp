@@ -10,13 +10,13 @@ def module Example.Shapes.CircleTest @22:1-31:4 name@22:11-22:36 sig="defmodule 
 ref import Example.Shapes.Shape @4:9-4:29 in=Example.Shapes.Circle
 ref inherit Shape @8:14-8:19 in=Example.Shapes.Circle
 ref read radius @11:24-11:30 in=Example.Shapes.Circle.area recv=__MODULE__
-ref call pi @11:47-11:49 in=Example.Shapes.Circle.area recv=math
-ref call map @14:10-14:13 in=Example.Shapes.Circle.many recv=Enum
-ref call new @14:34-14:37 in=Example.Shapes.Circle.many
+ref call pi @11:47-11:49 in=Example.Shapes.Circle.area recv=math passes=0
+ref call map @14:10-14:13 in=Example.Shapes.Circle.many recv=Enum passes=2
+ref call new @14:34-14:37 in=Example.Shapes.Circle.many passes=1
 ref write radius @17:52-17:58 in=Example.Shapes.Circle.new recv=__MODULE__
-ref call new @27:33-27:36 in=Example.Shapes.CircleTest.is positive recv=Example.Shapes.Circle
-ref call assert @28:7-28:13 in=Example.Shapes.CircleTest.is positive
-ref call area @28:36-28:40 in=Example.Shapes.CircleTest.is positive recv=Example.Shapes.Circle
+ref call new @27:33-27:36 in=Example.Shapes.CircleTest.is positive recv=Example.Shapes.Circle passes=1
+ref call assert @28:7-28:13 in=Example.Shapes.CircleTest.is positive passes=1
+ref call area @28:36-28:40 in=Example.Shapes.CircleTest.is positive recv=Example.Shapes.Circle passes=1
 import "Example.Shapes.Shape" @4:3-4:29 names=Shape in @63-379
 import "ExUnit.Case" @23:3-23:18 in @422-593
 test suite "area/1" @25:3-30:6

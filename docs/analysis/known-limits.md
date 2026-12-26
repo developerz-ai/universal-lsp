@@ -340,6 +340,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
   `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
   `@macrocallback` it answers. Pinned: `ElixirOverrides`.
+- **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
+  the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
+  which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
+  `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
 - **Lua: a module's table under another name is a guess**, but for a call of the only function
   of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
   `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,

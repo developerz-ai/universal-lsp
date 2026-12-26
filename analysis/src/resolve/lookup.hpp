@@ -216,8 +216,7 @@ private:
         cpp_made_;
     std::optional<std::vector<std::uint32_t>> cpp_macro_lines_;
 
-    // Preserve the inheritance limit across a base type's named static imports.
-    int member_depth_ = 0;
+    int member_depth_ = 0; // kept across a base type's named static imports
 
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
@@ -476,18 +475,17 @@ private:
     const FileRecord& self_;
     const extract::FileFacts& facts_;
     std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
-    /// What the C++ call being resolved passes; empty: no call, or unknown.
+    /// What the call being resolved passes, where that tells functions apart; empty: unknown.
     std::optional<std::uint8_t> passed_;
+    std::vector<SymRef> miscounted_; // the functions in its place that take more or fewer
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<RubyLookup> ruby_;
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
-    /// Re-export statements (file << 32 | import) whose stems are in stems_.
-    FlatSet<std::uint64_t> stemmed_;
-    FlatSet<Sid> rust_stems_; // in stems_
-    /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
-    bool rust_value_ = false;
+    FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
+    FlatSet<Sid> rust_stems_;        // in stems_
+    bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
     std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle

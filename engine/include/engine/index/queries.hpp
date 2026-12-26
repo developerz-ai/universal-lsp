@@ -37,6 +37,8 @@ std::string symbol_handle(const IndexSnapshot& snap, std::string_view path, std:
 ///                          own, where it has both
 ///   `N\A::b` `A:b`         (PHP, Lua); else what ends in it (`app.A.b`); else `b` in the
 ///                          module or package `A` (`store.New`, `app.Repo`)
+///   `A.b/2`                of these the functions that take 2 arguments, in a language where
+///                          that is part of the name (Elixir)
 ///   `path/to/file.ts:A.b`  any of these in one file, or in the files whose path ends so
 /// Every row of the best of those that fits, so more than one is an ambiguous spec
 /// (a C/C++ declaration and its definition are two rows of one symbol). Empty when
@@ -51,6 +53,10 @@ bool other_side(const IndexSnapshot& snap, std::string_view spec, Row row);
 
 /// Method `row` as that notation has it: `Publish#call`.
 std::string method_notation(const IndexSnapshot& snap, Row row);
+
+/// The functions among `rows` with how many arguments each takes, `Path.join/2`, in the order of
+/// `rows`: where that is part of the name, several under one name are several functions.
+std::vector<std::string> arities(const IndexSnapshot& snap, std::span<const Row> rows);
 
 /// The rows of `resolve_symbol` as the symbols they are, best ranked first, each with
 /// its rows best first. One symbol: the overloads of a name in one file (whatever that

@@ -4,11 +4,6 @@
 #include "overrides.hpp"
 
 #include <algorithm>
-#include <charconv>
-#include <optional>
-#include <string_view>
-#include <system_error>
-#include <utility>
 
 namespace ulsp::analysis::resolve {
 
@@ -18,30 +13,14 @@ using extract::Visibility;
 using graph::Provenance;
 namespace modifier = extract::modifier;
 
-namespace {
-
-/// `1-2` (FileFacts::arguments_of); nullopt when the file does not say it plainly.
-std::optional<std::pair<unsigned, unsigned>> range(std::string_view text) {
-    std::pair<unsigned, unsigned> out;
-    const char* const end = text.data() + text.size();
-    const auto least = std::from_chars(text.data(), end, out.first);
-    if (least.ec != std::errc{} || least.ptr == end || *least.ptr != '-') {
-        return std::nullopt;
-    }
-    const auto most = std::from_chars(least.ptr + 1, end, out.second);
-    return most.ec == std::errc{} ? std::optional(out) : std::nullopt;
-}
-
-} // namespace
-
 Tri Overrides::takes_as_many(std::uint32_t own, SymRef asked) const {
-    const auto mine = range(facts_.arguments_of(own));
-    const auto its = range(rec(asked.file).surface().arguments_of(asked.def));
+    const auto mine = extract::arity_of(facts_, own);
+    const auto its = extract::arity_of(rec(asked.file).surface(), asked.def);
     if (!mine || !its) {
         return Tri::maybe;
     }
     // `def step(x, by \\ 1)` is `step/1` and `step/2`.
-    return mine->first <= its->second && its->first <= mine->second ? Tri::yes : Tri::no;
+    return mine->least <= its->most && its->least <= mine->most ? Tri::yes : Tri::no;
 }
 
 const std::vector<SymRef>& Overrides::used(std::uint32_t module) {

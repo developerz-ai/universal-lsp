@@ -2,6 +2,7 @@
 
 #include "closed_sets.hpp"
 #include "constructors.hpp"
+#include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
@@ -74,7 +75,8 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& arity = facts_.cpp->arity;
     const auto call = std::ranges::lower_bound(arity.call, ref);
-    passed_.reset();
+    passed_ = facts_.refs.passed(ref);
+    miscounted_.clear();
     if (call != arity.call.end() && *call == ref) {
         passed_ = arity.passed[static_cast<std::size_t>(call - arity.call.begin())];
     }
@@ -82,6 +84,14 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
+    if (!o.certain() && !o.closed && !miscounted_.empty()) {
+        // None takes that many: it is being written, or `import` brings another in.
+        std::erase_if(miscounted_,
+                      [&](SymRef t) { return std::ranges::find(o.targets, t) != o.targets.end(); });
+        o.targets.insert(o.targets.end(), miscounted_.begin(), miscounted_.end());
+        o = Outcome::of(std::move(o.targets), Provenance::heuristic);
+        o.demote();
+    }
     quoted.hide(ref, o);
     if (o.found() &&
         std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
@@ -390,6 +400,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         if (depth == best_depth) {
             best.push_back({file_, d});
         }
+    }
+    if (context == RefContext::call) {
+        move_miscounted(ws_, best, passed_, miscounted_);
     }
     auto o = Outcome::of(std::move(best), Provenance::resolved);
     ClosedSets(*this).of_scope(o, enclosing);

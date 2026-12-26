@@ -345,6 +345,7 @@ add_library(ulsp_index
     src/index/history.cpp
     src/index/history_parse.cpp
     src/index/accessor_uses.cpp
+    src/index/asked_arity.cpp
     src/index/callers.cpp
     src/index/impact.cpp
     src/index/graph_packing.cpp

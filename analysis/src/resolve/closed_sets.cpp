@@ -1,5 +1,6 @@
 #include "closed_sets.hpp"
 
+#include "counted_calls.hpp"
 #include "records.hpp"
 
 #include <algorithm>
@@ -35,7 +36,8 @@ bool ClosedSets::one_name(const Lookup& lookup, std::span<const SymRef> targets)
     const auto whole = [&](SymRef t) { return lookup.rec(t.file).def_qname[t.def]; };
     return std::ranges::all_of(targets, [&](SymRef t) {
         return t.def != extract::kNone && whole(t) == whole(targets.front()) &&
-               lookup.rec(t.file).language == lookup.rec(targets.front().file).language;
+               lookup.rec(t.file).language == lookup.rec(targets.front().file).language &&
+               same_function(lookup.ws_, t, targets.front());
     });
 }
 

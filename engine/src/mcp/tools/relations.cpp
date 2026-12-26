@@ -185,6 +185,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (!not_meant.empty()) { // after what was asked about
         f.body.erase(f.body.find(not_meant), not_meant.size());
     }
+    f.body += render::which_arity(snap, p.spec, rows, render::About::the_first);
     // Every place of a container; of overloads the first, and the others are named below.
     const auto places = indexer::places_of(snap, rows);
     auto start = indexer::nodes_of(snap, places.empty() ? std::span(rows).first(1) : places);

@@ -66,7 +66,7 @@ So `ulsp init` in `services/api` indexes the whole repository. For an index of t
 
 What the MCP tools take ([mcp.md](mcp.md#naming-a-symbol)): a handle (`#a1b2c3`,
 [ADR 0009](../architecture/decisions/0009-symbol-key-and-wire-identity.md)), a name, a qualified
-name or the end of one (`Repo.find`, `A::b`, `A#b`), one led by its module or package
+name or the end of one (`Repo.find`, `A::b`, `A#b`; Elixir's `Path.join/2`), one led by its module or package
 (`store.New`), each also as `path:name`. Lookups never guess: an unknown name is exit 1, with the
 names that are a slip or two away and, in `next`, the same question about each. Of a name that
 several symbols have, `symbol`, `relations` and `path` take the only one that is outside tests and

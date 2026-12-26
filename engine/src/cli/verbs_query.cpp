@@ -263,8 +263,9 @@ Answer verb_symbol(Session& s) {
             ? indexer::open_uses(*q.snap, listed, true, scan, indexer::beside_parses)
             : indexer::open_uses_of_one(*q.snap, listed, true, scan, indexer::beside_parses),
         q.out);
-    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
-             r.text;
+    r.text = render::other_side(*q.snap, spec, rows) +
+             render::which_arity(*q.snap, spec, rows, render::About::all) +
+             render::passed_over(*q.snap, spec, others) + r.text;
     set_read_as(s, *q.snap, spec, rows, "read_as");
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     Answer a = from(r, rows.empty() ? Exit::verdict_false : Exit::ok);
@@ -305,10 +306,15 @@ Answer verb_relations(Session& s) {
     // Edges are one definition's, or those of every place of a container: the other overloads of
     // the name are named beside it.
     const auto& spec = s.args().positional.front();
-    r.text = render::other_side(*q.snap, spec, rows) + render::passed_over(*q.snap, spec, others) +
-             r.text + render::other_matches(*q.snap, spec, rows, places);
+    r.text = render::other_side(*q.snap, spec, rows) +
+             render::which_arity(*q.snap, spec, rows, render::About::the_first) +
+             render::passed_over(*q.snap, spec, others) + r.text +
+             render::other_matches(*q.snap, spec, rows, places);
     s.doc().set(s.data(), "passed_over", render::symbols_json(s.doc(), *q.snap, others));
     set_read_as(s, *q.snap, spec, rows, "read_as");
+    if (const auto names = indexer::arities(*q.snap, rows); names.size() > 1) {
+        s.doc().set(s.data(), "read_as", s.doc().string(names.front()));
+    }
     const auto overloads = s.doc().array();
     std::set<std::uint32_t> named;
     for (const auto node : nodes) {
@@ -348,7 +354,8 @@ Answer verb_impact(Session& s) {
             throw no_symbol(s, *q.snap, at);
         }
         for (const auto& symbol : symbols) {
-            several += render::other_side(*q.snap, spec, symbol);
+            several += render::other_side(*q.snap, spec, symbol) +
+                       render::which_arity(*q.snap, spec, symbol, render::About::all);
             for (const auto row : indexer::whole_symbol(*q.snap, symbol)) {
                 seeds.push_back(q.snap->graph().canonical(q.snap->row_node(row)));
             }

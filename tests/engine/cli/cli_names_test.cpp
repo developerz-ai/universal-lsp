@@ -242,6 +242,38 @@ TEST_F(CliNames, OverloadsAreOneSymbol) {
     EXPECT_EQ(data.require("overloads").elements().size(), 1U);
 }
 
+// `join/1` and `join/2` are two functions, and an answer about one of them says which.
+TEST_F(CliNames, AFunctionOfAnotherNumberOfArgumentsIsAnother) {
+    spit(repo() / "lib/way.ex", "defmodule Way do\n  def join([a | _]), do: a\n"
+                                "  def join([]), do: nil\n  def join(a, b), do: {a, b}\nend\n");
+    spit(repo() / "lib/use.ex", "defmodule Use do\n  def one, do: Way.join([1])\n"
+                                "  def two, do: Way.join(1, 2)\n  def three, do: 1 |> Way.join(2)\n"
+                                "end\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto text = run({"relations", "Way.join"});
+    EXPECT_NE(text.out.find("\"Way.join\" names Way.join/2 and Way.join/1; this is about "
+                            "Way.join/2\n"),
+              std::string::npos)
+        << text.out;
+    EXPECT_NE(text.out.find("- function Way.join/1 (lib/way.ex:2)"), std::string::npos) << text.out;
+    const auto incoming = [&](const std::string& spec) {
+        const auto data = run({"relations", spec, "--json"}).json().root().require("data");
+        std::string out;
+        for (const auto& each : data.require("incoming").elements()) {
+            out += std::string(each.require("name").as_string()) + " ";
+        }
+        return out;
+    };
+    EXPECT_EQ(incoming("Way.join"), "Use.two Use.three ");
+    EXPECT_EQ(incoming("Way.join/2"), "Use.two Use.three ");
+    EXPECT_EQ(incoming("Way.join/1"), "Use.one ");
+    const auto both = run({"relations", "Way.join", "--json"}).json().root().require("data");
+    EXPECT_EQ(both.require("read_as").as_string(), "Way.join/2");
+    EXPECT_EQ(run({"relations", "Way.join/2"}).out.find("names"), std::string::npos);
+    const auto impact = run({"impact", "Way.join"});
+    EXPECT_NE(impact.out.find("this is about them all"), std::string::npos) << impact.out;
+}
+
 // #161: a C++ name spelled with its own `::` qualifier names the symbol.
 TEST_F(CliNames, ImpactTakesACppQualifiedName) {
     spit(repo() / "native/plugin.hpp", "namespace ulsp::plugin {\nstruct Plugin {\n    int id = "

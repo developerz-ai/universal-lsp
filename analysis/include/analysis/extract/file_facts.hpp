@@ -56,8 +56,8 @@ struct Defs {
     /// of a Rust macro what it makes of the items it is given (extract/rust_macro_names.hpp).
     /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
     /// most), of a type the same of the one its head declares, of a Java enum's constant how
-    /// many it passes. In Elixir, of a function how many it takes. Empty when that is not
-    /// plainly said; absent when it is for all.
+    /// many it passes. In Elixir and Erlang, of a function how many it takes. Empty when that is
+    /// not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
@@ -126,12 +126,20 @@ struct Refs {
     /// call names another module after it. A base of the singleton class of the class
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
+    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
+
+    /// How many arguments call `row` passes, in the languages where that says which function of
+    /// the name is meant (counts_arguments); nullopt where it is not told.
+    std::optional<std::uint8_t> passed(std::uint32_t row) const {
+        const bool told = context[row] == RefContext::call && mixin[row] != 0;
+        return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+    }
 
     std::size_t size() const noexcept { return context.size(); }
 };
@@ -373,7 +381,8 @@ struct FileFacts {
         return said.starts_with('(') ? said : std::string_view{};
     }
 
-    /// How many arguments a constructor or an Elixir function takes, or an enum's constant passes.
+    /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
+    /// counts_arguments() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
         return said.starts_with('(') ? std::string_view{} : said;
@@ -403,6 +412,16 @@ struct FileFacts {
 
 /// The innermost definition around byte `at`, or kNone.
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
+
+/// The least and the most arguments a function takes.
+struct Arity {
+    unsigned least = 0;
+    unsigned most = 0;
+};
+
+/// How many `def` takes, where that is part of its name (counts_arguments); nullopt where the
+/// file does not say it plainly, and for what is no function.
+std::optional<Arity> arity_of(const FileFacts& facts, std::uint32_t def);
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);

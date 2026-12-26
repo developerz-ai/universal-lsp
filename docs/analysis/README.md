@@ -293,8 +293,11 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   top-level constant in Ruby. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
-  Matching is by name only: no arity or signature, so overloads and Elixir's
-  `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+  Matching is by name only: no signature, so overloads share one name (several of them ⇒
+  candidates). C++ counts, and so do Elixir and Erlang, where `join/1` and `join/2` are two
+  functions (`extract/function_arity.cpp`, `resolve/counted_calls.cpp`): a call that says how many
+  arguments it passes (a pipe adds one, `&join/2` says it, a default takes one less) goes to the
+  function that takes them, and is a guess where none here does.
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each

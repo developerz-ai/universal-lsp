@@ -244,6 +244,27 @@ TEST_F(SymbolSpec, OverloadsADeclarationAndAConstructorAreOneSymbol) {
               (Symbols{{"java/com/acme/Till.java:5", "java/com/acme/Till.java:6"}}));
 }
 
+// `cut/1` and `cut/2` of one module are two functions, and Elixir's people say which.
+TEST_F(SymbolSpec, ANameWithTheNumberOfItsArguments) {
+    spit(repo() / "lib/text.ex", "defmodule Text do\n  def cut([a | _]), do: a\n"
+                                 "  def cut([]), do: nil\n  def cut(a, b), do: {a, b}\n"
+                                 "  def fit(a, by \\\\ 1)\n  def fit(a, 1), do: a\n"
+                                 "  def fit(a, by), do: {a, by}\n  def a / b, do: {a, b}\nend\n");
+    spit(repo() / "test/text_test.exs", "defmodule TextTest do\n  use ExUnit.Case\n"
+                                        "  describe \"cut/2\" do\n  end\nend\n");
+    reopen();
+    EXPECT_EQ(named("Text.cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("text.ex:cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("Text.cut/1"), (Places{"lib/text.ex:2", "lib/text.ex:3"}));
+    EXPECT_EQ(named("Text.cut/3"), Places{});
+    EXPECT_EQ(named("Text.fit/1"), (Places{"lib/text.ex:5", "lib/text.ex:6", "lib/text.ex:7"}))
+        << "a default is that of every clause";
+    EXPECT_EQ(named("Text.fit/1"), named("Text.fit/2"));
+    EXPECT_EQ(named("Text.cut/x"), Places{});
+    EXPECT_EQ(named("Repo.find/1"), Places{}) << "no part of a name in Python";
+}
+
 // The best ranked one first, as in resolve_symbol: a list shows it on top.
 TEST_F(SymbolSpec, TheSymbolsKeepTheOrderOfTheirBestRow) {
     const auto rows = indexer::resolve_symbol(*snap_, "New");

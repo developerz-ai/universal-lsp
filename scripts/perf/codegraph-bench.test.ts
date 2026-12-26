@@ -93,7 +93,7 @@ describe('the CodeGraph bench', () => {
     ['ts', 'fixedZone?.(1)'],
     ['ts', 'x.split(/`/); fixedZone(1)'],
     ['tsx', '`${a ? `${fixedZone({ x: 1 })}` : "}"} px`'],
-  ])('counts the call in %s: %s', (ext, source) => {
+  ])('counts the call in %s, case %#', (ext, source) => {
     expect(calls(ext, source)).toBe(true);
   });
   it.each([
@@ -111,7 +111,7 @@ describe('the CodeGraph bench', () => {
     ['ts', "'fixedZone(1)'"],
     ['ts', '`fixedZone(1) ${x}`'],
     ['ts', '`\\${fixedZone(1)}`'],
-  ])('counts no call in %s: %s', (ext, source) => {
+  ])('counts no call in %s, case %#', (ext, source) => {
     expect(calls(ext, source)).toBe(false);
   });
   it('gives a speed only where both answers are whole, and one answer for all rounds', () => {

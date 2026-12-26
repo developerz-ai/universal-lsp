@@ -290,7 +290,7 @@ INSTANTIATE_TEST_SUITE_P(
         Use{"C#: written by its path, in another file",
             {{"A.cs", "class A {\n  public class Store { public int Grow() { return 1; } }\n}\n"},
              {"B.cs", "class B { int Run(A.Store s) { return s.Grow(); } }\n"}},
-            "B.cs:B.Run -calls[heuristic]-> A.cs:A.Store.Grow"},
+            "B.cs:B.Run -calls[resolved]-> A.cs:A.Store.Grow"},
         Use{"Kotlin",
             {{"A.kt", "class A {\n  class Store { fun grow(): Int { return 1 } }\n"
                       "  fun run(s: Store): Int { return s.grow() }\n}\n"},

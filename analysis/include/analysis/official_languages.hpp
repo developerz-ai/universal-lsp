@@ -31,6 +31,12 @@ struct OfficialRow {
     std::span<const std::string_view> aliases;
     /// Its `receivers.constructors`.
     std::span<const std::string_view> constructors;
+    /// Its `receivers.family`; empty: the language alone.
+    std::string_view family;
+    /// Its `receivers.instance_separator`; empty: none.
+    std::string_view instance_separator;
+    /// Its `receivers.foreign_names`.
+    extract::ForeignNames foreign_names;
     /// Query files, relative to the plugin dir; empty: the plugin has none.
     std::string_view tags;
     std::string_view facts;

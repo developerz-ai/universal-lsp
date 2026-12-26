@@ -135,6 +135,22 @@ TEST_F(DocMentionScan, APhpNameIsWrittenWithItsNamespace) {
 }
 
 // The first save parses the file whole, the later ones against its kept tree.
+// A span is about the method its `#` or `.` names, and about the other where that is all there is.
+TEST_F(DocMentionScan, ARubySpanMentionsTheMethodOfItsSide) {
+    spit(repo() / "publish.rb", "class Publish\n  def self.call\n  end\n\n  def call\n  end\n\n"
+                                "  def flush\n  end\nend\n");
+    spit(repo() / "docs/ruby.md", "# Ruby\n\n`Publish.call`\n\n`Publish#call()`\n\n"
+                                  "`Publish::call`\n\n`Publish.flush`\n");
+    const auto& snap = index();
+    const auto mentions = [&](std::string_view spec) {
+        return lines(indexer::doc_mentions(snap, rows(spec), 5).rows.at(0));
+    };
+    using Lines = std::vector<std::string>;
+    EXPECT_EQ(mentions("Publish.call"), (Lines{"docs/ruby.md:3@# Ruby", "docs/ruby.md:7@# Ruby"}));
+    EXPECT_EQ(mentions("Publish#call"), Lines{"docs/ruby.md:5@# Ruby"});
+    EXPECT_EQ(mentions("Publish#flush"), Lines{"docs/ruby.md:9@# Ruby"});
+}
+
 TEST_F(DocMentionScan, AnswersFollowEverySaveOfADoc) {
     const std::string tail = "\n\n| a | `Store.get` |\n| - | - |\n| `log` | b |\n";
     spit(repo() / "docs/guide.md", "# One\n\nCall `parseConfig()`." + tail);

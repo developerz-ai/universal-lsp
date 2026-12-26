@@ -4,12 +4,14 @@
 
 #include <algorithm>
 #include <compare>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <span>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -23,7 +25,7 @@ struct Row {
     /// Of a class or an enum, declared any number of times too.
     bool type;
     /// kUnknownParameters when an `#if` or a C `f()` leaves them open.
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
     std::uint8_t shape;
 };
 
@@ -33,7 +35,7 @@ struct Key {
     FileId file;
     bool local;
     bool type;
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
 
     auto operator<=>(const Key&) const = default;
 };
@@ -43,6 +45,93 @@ struct Member {
     /// Not defined here.
     bool declared;
     SymRef ref;
+};
+
+/// The rows of one name, those of one function side by side.
+class Members {
+public:
+    void add(Member member) { rows_.push_back(member); }
+
+    void group(Workspace& ws) {
+        if (rows_.size() > 1) {
+            join_spellings(ws);
+        }
+        std::ranges::stable_sort(rows_, {},
+                                 [](const Member& m) { return std::tuple{m.key, m.declared}; });
+    }
+
+    std::span<const Member> rows() const noexcept { return rows_; }
+
+    /// Those of `ref`, whose own key is `key`, the definition first; empty when it has none,
+    /// or two.
+    std::span<const Member> defined_once(SymRef ref, Key key) const {
+        if (const auto at = joined_.find({ref.file, ref.def}); at != joined_.end()) {
+            key.parameters = at->second;
+        }
+        const auto same = std::ranges::equal_range(rows_, key, {}, &Member::key);
+        if (same.empty() || same[0].declared || (same.size() > 1 && !same[1].declared)) {
+            return {};
+        }
+        return same;
+    }
+
+private:
+    /// The rows that differ only in what stands in front of the types' names, and are of a
+    /// function with no other half as they are written.
+    struct Halves {
+        std::vector<Member*> declared;
+        std::vector<Member*> bodies;
+    };
+
+    /// `void put(shop::Row);` and `void put(Row) {}`. Which type `Row` is here is not looked up: a
+    /// definition has a declaration, and this is the only one left that it may have
+    /// (cpp_alike). Of two on either side nothing is known.
+    void join_spellings(Workspace& ws) {
+        std::map<Key, std::pair<bool, bool>> halves; // declared, and written out
+        for (const auto& m : rows_) {
+            (m.declared ? halves[m.key].first : halves[m.key].second) = true;
+        }
+        std::map<Key, Halves> alone; // by the types' names
+        for (auto& m : rows_) {
+            if (const auto& [declared, body] = halves[m.key]; !m.key.type && declared != body) {
+                auto names = m.key;
+                names.parameters = extract::cpp_bare(m.key.parameters);
+                (m.declared ? alone[names].declared : alone[names].bodies).push_back(&m);
+            }
+        }
+        for (const auto& [names, of] : alone) {
+            if (of.bodies.size() != 1 || of.declared.empty() ||
+                !of_one(ws, *of.bodies.front(), of.declared)) {
+                continue;
+            }
+            for (auto* const m : of.declared) {
+                m->key.parameters = of.bodies.front()->key.parameters;
+                joined_[{m->ref.file, m->ref.def}] = m->key.parameters;
+            }
+        }
+    }
+
+    /// Whether `body` has to have a declaration elsewhere, and `declared` are all of one that it
+    /// may be: in its class, or, of a function, in a file other than its own. Written in a class
+    /// or a header, it needs none.
+    static bool of_one(Workspace& ws, const Member& defined, const std::vector<Member*>& declared) {
+        const auto body = defined.ref;
+        const auto parameters = defined.key.parameters;
+        const auto member = [&](SymRef ref) {
+            return in_class(ws.records[ref.file].surface(), ref.def);
+        };
+        const bool of_class = member(declared.front()->ref);
+        return !member(body) && (of_class || !ws.records[body.file].header) &&
+               extract::cpp_alike(parameters, declared.front()->key.parameters) &&
+               std::ranges::all_of(declared, [&](const Member* m) {
+                   return m->key.parameters == declared.front()->key.parameters &&
+                          member(m->ref) == of_class && (of_class || m->ref.file != body.file);
+               });
+    }
+
+    std::vector<Member> rows_;
+    /// The rows joined to a definition spelled another way, by the parameters of that.
+    std::map<std::pair<FileId, std::uint32_t>, extract::CppTypes> joined_;
 };
 
 /// What may be declared here and defined elsewhere. `void ns::f() {}` is tagged a
@@ -69,13 +158,13 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
                    .parameters = extract::kUnknownParameters + 1,
                    .shape = written_out(facts, ref.def) ? shape::body : std::uint8_t{0}};
     }
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     const auto at = std::ranges::lower_bound(arity.function, ref.def);
     if (at == arity.function.end() || *at != ref.def) {
         return std::nullopt;
     }
     const auto i = static_cast<std::size_t>(at - arity.function.begin());
-    return Row{.type = false, .parameters = arity.parameters[i], .shape = arity.shape[i]};
+    return Row{.type = false, .parameters = arity.types(i), .shape = arity.shape[i]};
 }
 
 } // namespace
@@ -96,13 +185,12 @@ public:
                 open_in_.insert(e.ref.file);
             } else if (row->parameters != extract::kUnknownParameters) {
                 const bool local = ws.file_local(e);
-                members_.push_back({key(*row, e.ref, local), !body, e.ref});
-                in_file_.push_back({{e.ref.file, local, row->type, row->parameters}, !body, e.ref});
+                members_.add({key(*row, e.ref, local), !body, e.ref});
+                in_file_.add({{e.ref.file, local, row->type, row->parameters}, !body, e.ref});
             }
         }
-        const auto grouped = [](const Member& m) { return std::tuple{m.key, m.declared}; };
-        std::ranges::stable_sort(members_, {}, grouped);
-        std::ranges::stable_sort(in_file_, {}, grouped);
+        members_.group(ws);
+        in_file_.group(ws);
     }
 
     /// The function `ref` is, definition first; empty when the rows do not
@@ -115,7 +203,8 @@ public:
             return {};
         }
         if (!open_.contains(local ? ref.file : anywhere)) {
-            if (const auto same = defined_once(members_, key(*row, ref, local)); !same.empty()) {
+            if (const auto same = members_.defined_once(ref, key(*row, ref, local));
+                !same.empty()) {
                 return same;
             }
         }
@@ -123,13 +212,13 @@ public:
         // one of them both declares and defines is still one function there.
         return open_in_.contains(ref.file)
                    ? std::span<const Member>{}
-                   : defined_once(in_file_, {ref.file, local, row->type, row->parameters});
+                   : in_file_.defined_once(ref, {ref.file, local, row->type, row->parameters});
     }
 
     /// The types written out that `ref` sees, by whatever file.
     std::vector<SymRef> written(SymRef ref) const {
         std::vector<SymRef> out;
-        for (const auto& m : members_) {
+        for (const auto& m : members_.rows()) {
             if (m.key.type && !m.declared && (m.key.file == anywhere || m.key.file == ref.file)) {
                 out.push_back(m.ref);
             }
@@ -140,25 +229,15 @@ public:
 private:
     static constexpr FileId anywhere = extract::kNone;
 
-    /// The members of `key`, the definition first; empty when it has none, or two.
-    static std::span<const Member> defined_once(const std::vector<Member>& members,
-                                                const Key& key) {
-        const auto same = std::ranges::equal_range(members, key, {}, &Member::key);
-        if (same.empty() || same[0].declared || (same.size() > 1 && !same[1].declared)) {
-            return {};
-        }
-        return same;
-    }
-
     static Key key(Row row, SymRef ref, bool local) {
         const bool internal = (row.shape & shape::internal) != 0;
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
 
     Workspace& ws_;
-    std::vector<Member> members_;
+    Members members_;
     /// The same, each keyed by the file it is in.
-    std::vector<Member> in_file_;
+    Members in_file_;
     /// Where a row may be a second definition of any of them: its file, or
     /// `anywhere`.
     FlatSet<FileId> open_;
@@ -210,6 +289,11 @@ void merge_cpp_entities(Workspace& ws, FileId root, std::vector<SymRef>& targets
     });
 }
 
+bool cpp_one_function(Workspace& ws, SymRef a, SymRef b) {
+    return std::ranges::any_of(functions_of(ws, a).of(a),
+                               [&](const Member& m) { return m.ref == b; });
+}
+
 std::vector<SymRef> cpp_written_out(Workspace& ws, SymRef declared) {
     const auto& facts = ws.records[declared.file].surface();
     return tagged(facts.defs.kind[declared.def]) && !written_out(facts, declared.def)
@@ -256,8 +340,8 @@ void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
             }
         }
     };
-    const auto& arity = facts.cpp->arity;
-    for (std::size_t i = 0; i < arity.function.size(); ++i) {
+    const auto& arity = *facts.arity;
+    for (std::size_t i = 0; i < arity.shape.size(); ++i) { // none in other languages
         if ((arity.shape[i] & shape::body) != 0) {
             declared({file, arity.function[i]});
         }

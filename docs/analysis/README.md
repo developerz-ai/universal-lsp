@@ -27,34 +27,34 @@ include, rather than in `engine/core/handles.hpp`.
 
 ## Layout
 
-| Path                                  | Job                                                                                                                          |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                    |
-| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile            |
-| `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use    |
-| `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster |
-| `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns           |
-| `parse/extractor_version`             | What a file's cached facts are keyed by beside its bytes: queries, rules, grammar, engine version                            |
-| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                              |
-| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |
-| `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save |
-| `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                    |
-| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                   |
-| `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                            |
-| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                             |
-| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
-| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                    |
-| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                     |
-| `extract/skip_policy`                 | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                                       |
-| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                         |
-| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                   |
-| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                          |
-| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                                        |
-| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                           |
-| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                                   |
-| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                                     |
-| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                                     |
-| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                            |
+| Path                                  | Job                                                                                                                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                                                                                                         |
+| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline; a file none of them tells, `#include "x.def"` of a C or C++ file does: `resolve/included_text`); lazy query compile |
+| `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use                                                                                         |
+| `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster                                                                                      |
+| `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns                                                                                                |
+| `parse/extractor_version`             | What a file's cached facts are keyed by beside its bytes: queries, rules, grammar, engine version                                                                                                                 |
+| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                                                                                                                   |
+| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                                                                                                             |
+| `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save                                                                                      |
+| `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                                                                                                         |
+| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                                                                                                        |
+| `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                                                                                                                 |
+| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                                                                                                                  |
+| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                                                                                                        |
+| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                                                                                                         |
+| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                                                                                                          |
+| `extract/skip_policy`                 | > 4 MiB, minified or binary ⇒ `unparsed` with a reason                                                                                                                                                            |
+| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                                                                                                              |
+| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                                                                                                        |
+| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                                                                                                               |
+| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                                                                                                                             |
+| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                                                                                                                |
+| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                                                                                                                        |
+| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                                                                                                                          |
+| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                                                                                                                          |
+| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                                                                                                                 |
 
 ## Extraction rules
 
@@ -217,7 +217,7 @@ soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended v
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod, Cargo.toml, composer.json,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, go.work, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
 
@@ -235,7 +235,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the names nearer to it.
   A condition, a `$(property)`, an `<Import>`, a target, alias or static `<Using>`
   metadata, an SDK whose implicit usings are not listed, a file in no project, or a
-  reference not modelled (a package, a transitive one): a candidate. With no project
+  reference not modelled (a package, a transitive one): a candidate.
+  How near two projects are (`resolve/csharp_kin.cpp`) needs less than that proof: a reference is
+  followed whatever `$(Property)` its path starts with, by the name of a package or an assembly,
+  and through other projects. Where several projects have that name, or a `Compile` item is
+  `$(Shared)test/**/*.cs`, the path says not which is meant: a candidate. Of the types a name may be in one scope the nearest project's are
+  meant. Where no reference leads, nothing of the other project is: none of its members, its
+  extensions, nor a type of its global namespace, which else would have its name everywhere. A
+  project file that imports another may reference any: a candidate. With no project
   file at all, every file sees every other's, and a global using is a candidate. A changed project file re-resolves
   every file; an unreadable one is kept as a project of unknown content.
 
@@ -264,36 +271,79 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
-  where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go `go.mod`
-  module path → package directory (no `_test.go`), bound under the name its package clause says
+  where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go: the
+  module with the longest path that starts the import's (`resolve/go_modules.hpp`): the importer's
+  own, one a `replace` with a local path leads to, or any other of the repository, also where
+  neither a go.work nor a `replace` says so; of two with one path, the one a go.work uses. In it the
+  package's directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
-  `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
+  `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
+  Kotlin file whose class that is (_Languages that share packages_ below). The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix), else the files declaring that class;
   `use function A\f` and `use const A\F` → the files declaring it; Ruby
-  `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
-  constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
+  `require_relative`, `require` over `lib/`, `app/`, root (a constant that no file requires:
+  _Ruby constants by their place_ below); C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
-  directory named `include`, unless it is vendored or the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  directory named `include`, unless the system has a header of that name, or it is of a library
+  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java
   and Kotlin the package's own names stand before the wildcard's) → same
   module (Go's package directory; the declared package in Java and Kotlin, in the source sets
   the file sees: `src/test` sees `src/main`, `jvmTest` sees `jvmMain` and `commonMain`,
-  `resolve/imports_jvm_php.cpp`) → enclosing qualified scopes → what
+  `resolve/jvm_source_roots.cpp`) → enclosing qualified scopes → what
   the language lets an undeclared name mean in another file
   (`resolve/unseen_names.cpp`, from the plugin's `receivers.unseen_names`):
   nothing in Python or a TypeScript module, a linked function in C, any
   top-level constant in Ruby. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
-  Matching is by name only: no arity or signature, so overloads and Elixir's
-  `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+  Matching is by name only: no signature, so overloads share one name (several of them ⇒
+  candidates). C++, Java, Kotlin, C# and Scala count the arguments of a call
+  ([below](#overloads-over-a-hierarchy)), and so do Elixir and Erlang, where `join/1` and `join/2`
+  are two functions (`extract/function_arity.cpp`, `resolve/counted_calls.cpp`): a call that says how many
+  arguments it passes (a pipe adds one, `&join/2` says it, a default takes one less) goes to the
+  function that takes them, and is a guess where none here does.
+- <a id="kotlin-receivers"></a>**What a bare name of Kotlin is called on**
+  (`resolve/kotlin_lookup.cpp`): the objects that the lambdas around it run on, the innermost
+  first, before the file's and the package's names. Whose object that is, the last parameter of the
+  function given the lambda says (`fun box(block: Box.() -> Unit)`, or an alias of such a type),
+  and with `x.apply { }` and `x.run { }` the type of `x`. An extension called bare
+  (`append("x")` of `fun Headers.append()`) is certain where one of those objects, the receiver of
+  the function around it or a class around it is of its type; anywhere else it is a candidate, and
+  so it is behind a block that runs on an object not known (`with(x) { }`, `types.library_self`),
+  which may have one of the name. A `val` is written by its own class alone.
+- <a id="kotlin-source-sets"></a>**What one Kotlin file sees of another**: not what is `private` at
+  the top of another file, nor what is compiled for other platforms only. A source set is told by
+  the path, `src/jvmMain/kotlin` or `jvm/src`, and its platforms by its name (`common`, `jvm`,
+  `jvmAndPosix`, `nonJvm`, `iosArm64`): it sees the sets that are compiled for each of its own.
+  A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing. An `actual` function,
+  property or member has an `overrides` edge to its `expect` one, where the parameters are the same,
+  and so is used where that is (`resolve/overrides_expected.cpp`).
+- **Scala's names** (`extract/scala_imports.cpp`, `resolve/companions.cpp`): a file is in the package
+  that its clauses name together, and sees that one's names and what it imports, renamed or by
+  `_`, from there to the end of the block. A package is one over all the modules of a build. Of a
+  class and the object beside it a type means the class, and a receiver (`Till.open()`) the object.
+- <a id="languages-that-share-packages"></a>**Languages that share packages**
+  (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
+  a Kotlin file of one package see each other's types without an import, in the source sets each
+  sees. The rest of what one has the other sees as the class file has it. Kotlin's `fun run()` of
+  `util.kt` is Java's `UtilKt.run()`, or `Tools.run()` under `@file:JvmName("Tools")`; its property
+  `size` is `getSize()` and `setSize(v)` (a `reads` and a `writes` edge to the property), and
+  `isOpen` is `isOpen()` and `setOpen(v)`; a companion's member is `Cart.make()` and
+  `Cart.Companion.make()`, an object's `One.INSTANCE.go()`. Java's `getName()` and `setName(v)` are
+  Kotlin's `user.name` (a `calls` edge to the method) where no field of the name is in sight. By
+  what a value may be alone, each is a candidate. Private members, a bare function of a Kotlin file,
+  an alias and an extension as a method are not seen from Java. A method overrides one of the other
+  language where the parameters are the same types by the names `elsewhere.types` gives, and
+  Java's `getSize()` overrides the property `size`. A workspace with files of one of the languages
+  only asks none of this (`QualifiedNames::mixed`).
 - **Reads of a name** (`@reference.read` with `@reference.local`): a constant, a module's
   variable, an enum's member, a class's attribute or a function used as a value resolves as any
   other name does, by the scopes and imports around it, in every deep language. A parameter or a
@@ -306,7 +356,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
-  attribute as last set above, never `def limit`. A call of a variable that holds a function
+  attribute as last set above, never `def limit`; `user.age` is a key of a struct, never `def
+  age(user)`. A call of a variable that holds a function
   (`isIP(host)` after
   `const isIP = require("net").isIP`) calls the variable, never a function of the name elsewhere.
 - **What an imported module gives** (`resolve/module_names.cpp`): `store.Finder` after Go's
@@ -353,8 +404,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   function declares a type called as one of the file, Tier 3 says which it is
   (`local:run.node`, `file:struct:node`: `extract/type_hints.hpp`).
   A function called that no include shows is still the workspace's one function of the
-  name (the linker's rule); anything else unseen, a function that is only read too, is a
-  candidate.
+  name (the linker's rule), unless a header that is not in the workspace may declare another:
+  `luaL_error` behind `<lauxlib.h>` is not proven to be a stub of that name in `tools/`. It is
+  certain where such a header is called as a file that has the function (`<hiredis.h>` with
+  `deps/hiredis/hiredis.c`, `"buffer.h.generated.h"` with `buffer.c`). Anything else unseen, a
+  function that is only read too, is a candidate, and so is a `static` one of a header here that
+  an include which found no file may mean.
 - **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
   in the standard's order: block scopes, class scopes with their bases, the
   enclosing namespaces outward with the using-directives in effect, then
@@ -389,16 +444,27 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
-  counted (`CppArity`); one left is certain. Types are not compared: two that
+  counted (`Arity`); one left is certain. Types are not compared: two that
   both take the call are candidates, and so is one that cannot take it. A count
   the syntax does not settle (a pack, an `#if` between the parentheses) excludes
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
-  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template. Where the template
+  has no body, `Conv<T>` has those written out as candidates.
+- <a id="overloads-over-a-hierarchy"></a>**Overloads over a hierarchy** (`resolve/overloads.cpp`:
+  Java, Kotlin, C#, Scala): a class's method that cannot take as many arguments as a call passes,
+  or that is private to another class, hides nothing: the one of a base or of the scope around it
+  that takes the call is meant. Where none does, the method that does not fit is a candidate: its parameters
+  may have just been changed, or the call means a base's that is a library's.
+  Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
+  syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
+  method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a
+  function of one tuple. Types are not compared.
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
-  there. `rename` lists a friend declaration as a place it cannot prove.
+  there. `rename` lists a friend declaration as a place it cannot prove. In a body
+  `Lock lock(mutex);` makes an object, where each thing in the parentheses can be a value.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by
@@ -429,8 +495,23 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   call is certain and lands on what its file has: its own definition, else the
   declaration. The definition's file owns a `defines` edge to each declaration,
   and the engine merges the two ends' edges (`QueryGraph::entity`), so either
-  lists every caller once. Two definitions, a parameter list the syntax does not
-  settle or a type spelled two ways (`Error`, `core::Error`) join nothing.
+  lists every caller once. `fs::path` is `std::filesystem::path` below the file's own
+  `namespace fs = …;` (`extract/cpp_spelling.hpp`). `Row` may be `shop::Row` (`cpp_alike`): they
+  are one where the definition has no declaration as it is written and one alone is left for it,
+  in the class of a member, or in another file for a function defined in a `.cpp`. Two
+  definitions, two declarations left, two paths (`shop::Row`, `bank::Row`) or a parameter list the
+  syntax does not settle join nothing.
+- **The body of a C++ test** (`resolve/cpp_fixtures.cpp`) is a member function of a class derived
+  from its fixture: after the block scopes a bare name is looked up in the class that `TEST_F`
+  names, resolved where the test stands, and its bases. The plugin says which argument of which
+  macro that is (`@test.fixture`), and `Defs::receiver` of the test holds it.
+- **What a test framework hands by name** (`resolve/providers.cpp`): `def test_total(store)` is a
+  `calls` of the pytest fixture `store`: the one of the class around, else of the file, what that
+  imports too, else of the nearest `conftest.py` above (`extraction.provider_files`). A fixture
+  that takes its own name means the one further out. Of two of one name in one file neither is
+  certain. One for every test (`autouse=True`) is called by each file with a test that sees it: of
+  one name the nearest alone, also one that is not for every test. Tier 3 gives the parameter the
+  type of what the fixture returns or yields (`types/provided.cpp`).
 - **Ruby's order of ancestors** (`resolve/ruby_ancestors.cpp`): what a class prepends (the last
   first), the class, what it includes (the last first; of `include A, B`, A first), then its
   superclass's. A module comes with what it prepends and includes; one there already keeps its
@@ -453,17 +534,27 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
   most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
   proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
-  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  each as its own file names it (`Defs::parameters`, C++'s `Arity`): other types are no
   override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
   every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
   one that it overrides is; below a base that is not here, that is a guess. A Rust
   method overrides the item of the trait its `impl` is of. A Go type overrides an interface's methods where it has all of them, embedded ones
-  too, with the same types by package (`resolve/go_interfaces.cpp`). Private, `final` and static
+  too, with the same types by package (`resolve/go_interfaces.cpp`). An Elixir function answers for the
+  `@callback` of a behaviour its module names, and one of a `defimpl` for its protocol's, where both
+  take as many arguments (`resolve/elixir_callbacks.cpp`); with `use Port` alone, whose macro may
+  say `@behaviour Port`, that is a guess. Private, `final` and static
   methods and constructors override nothing where the language says so. Of any other language the
   edge is `heuristic`, but where the word `override` proves it.
 - **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
   written in that has `f`, in Python's order (C3), of that class and of every class built on it with
   several bases: one method from all of them is certain, two are candidates.
+- **`import { serve } from "bun"`** (`resolve/ambient_modules.cpp`) is, where the path names no file,
+  what the `declare module "bun" { }` blocks declare, in as many files as have one. Nobody else sees
+  those names bare, and such a block makes no module of its file: a `.d.ts` that has nothing beside
+  it which imports or exports is a script, whose `interface Done {}` is every file's. `import A = B.C`
+  is `B.C` where it stands.
+- **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
+  it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare
@@ -478,6 +569,30 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   certain answer. No certain answer has a guarded base either
   (an `include` that is no statement of the class body, `@reference.inherit.guarded`): its answer and the one without it are candidates, and the lookup goes on past the class only where nothing else in it answers; what a guarded `extend` (`@reference.inherit.singleton.guarded`) gives the class itself is a candidate. The type engine leaves such a
   name to this lookup; where its file declares one only after the method, it stays unknown.
+- **Ruby constants by their place** (`resolve/autoload.cpp`, `resolve/ruby_autoload.cpp`): what
+  the top level has of a bare name is the one definition of it in the workspace, or, in a program
+  with an autoloader, the one in the file the name spells below a root (`Foo::BarBaz` in
+  `app/*/foo/bar_baz.rb`). The second is `resolved` whatever `Admin::Bank` there is beside `Bank`:
+  no bare `Bank` outside of `Admin` is that one. The plugin says what a root is (`autoload`), the
+  project's files add to it (`config.autoload_lib`, `autoload_paths <<`), and the program is that
+  of the nearest `config/application.rb`: two applications of a repository see none of each
+  other's, an engine or a pack is a part of the one around it.
+  Of several definitions the one at its place is meant, the others open it again, or are another
+  program's (a script with a `module Bank` of its own). Stays a guess: a constant with two places; one
+  a library is called after, and any found from inside a module a library is called after (`Customer`
+  in `module Stripe`, with `gem "stripe"`, or `gem "stripe-ruby"` where no file here is `Stripe`'s own
+  place), unless the library's source is in the workspace.
+  **`::Bank`** starts at the top level, past the nesting and every ancestor (`RubyLookup::rooted`), in
+  a use, a call, a superclass and an `include`. The `::` starts there unless it stands right behind
+  what it could be of, as Ruby reads it: `raise ::Bank`, not `Admin::Bank`.
+  **Acronyms** are read off the definition: a path and a constant are compared with case and `_`
+  aside, so html_parser.rb is the place of the `HTMLParser` it defines, whatever
+  `inflect.acronym` says, for Zeitwerk refuses a file whose constant is spelled otherwise.
+- **Rails associations** (`resolve/ruby_associations.cpp`, a `type_of` edge from the model): the class
+  of `belongs_to :bar`, `has_many :bars` and `class_name: "Foo::Bar"`, looked for as Active Record
+  does, from the model's whole name outward. Certain in a class built on `ActiveRecord::Base`; in a
+  module, which any class may include, and in any other class a guess. An association `through:`
+  another and a `polymorphic:` one say no class by their name, and have no edge.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the
@@ -511,7 +626,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
   candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates.
+  hides no glob, even one of a crate not indexed: both are candidates. The file-level import edge of
+  a `use` goes to the last module on its path that is certain: `io` of `crate::io::copy`, where
+  `copy` is under an `#[cfg]`.
 - **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
   the file it stands in, or of the inline module around it. The file is the module that names it,
   so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a
@@ -536,6 +653,17 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   write an item too, and then those beside it in the block are candidates, unless it is one of the
   workspace, called by its bare name, whose rules declare nothing (`extract/rust_macro_items.cpp`,
   `modifier::inert`).
+- **The items a Rust macro is given** (`cfg_net! { pub fn connect() {} }`) are definitions. Where a
+  call stands in the place of an item, in a module, an `impl`, a trait or an `extern` block, and its
+  whole text parses as items, the file is read as if the call were not there
+  (`extract/rust_given_items.cpp`); any other text stays tokens. That is told from the file alone, for
+  its facts are cached alone, and `FileFacts::given` keeps which macro has which text. What the macro
+  makes of them the resolver asks (`resolve/rust_given.cpp`) of its rules, whichever file has it
+  (`rust_hands_on`): one that takes `$($item:item)*` and writes `$( #[cfg(..)] $item )*` hands them
+  on, so what they use is certain, and they are as certain themselves as any item under an `#[cfg]`,
+  or plainly certain without one. `thread_local!`, `lazy_static!` and pin-project-lite's
+  `pin_project!` are known by name. Of a macro that is not found, or does anything else with them,
+  they and what they use are candidates.
 - **Rust reads**: constants, statics, variants (`Color::Red`, in a pattern too), associated
   constants, functions as values, fields (`self.x`, a literal's, a pattern's, shorthand). What a
   parameter, a `let` or a pattern binds hides them from where Rust says it does
@@ -546,6 +674,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `defmodule`, expands the first segment from where it stands to the end of its block; `import`,
   `require` and `use` give no short name. `String` is never `Shop.Orders.String`. The file-level
   import edge of `alias S.Repo` goes where `Shop.Repo` is, after `alias Shop, as: S`.
+  `__MODULE__` is the module it is written in, in a `defimpl` too.
+- **Elixir structs**: each key of `defstruct` and `defexception` is a `field` of its module.
+  `%User{age: 1}` names one whole. `user.age` and `%{user | age: 1}` go by what `user` holds
+  where the locals query says it is the one a pattern matched with a struct (`@binding`,
+  `Collector::find_bound_types`), and are candidates where it is another. In a pattern a key is
+  read, elsewhere it is written (`@scope.pattern`).
 - **Type parameters** (`extract/type_parameters.cpp`): inside `class Box<T>` the name `T` is no
   reference and types no receiver, whatever type `T` the workspace has; `T::new()` stays unknown.
   C++ templates are its own lookup's.

@@ -2,6 +2,7 @@
 // rule, and the injected languages laid over their host.
 #include "engine/lsp/highlight.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parser_pool.hpp"
@@ -133,6 +134,18 @@ bool blank(std::string_view text) {
     return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
 }
 
+/// Where the text of `node` ends. The parser reads `enum` where a file has the `typedef` of
+/// `typedef NS_ENUM(NSInteger, State)` (parse/enum_macros.hpp): the whole word is the token.
+std::uint32_t token_end(TSNode node, std::string_view source) {
+    auto end = ts_node_end_byte(node);
+    if (!ts_node_is_named(node) && parse::node_text(node, source) != ts_node_type(node)) {
+        while (end < source.size() && analysis::extract::name_byte(source[end])) {
+            ++end;
+        }
+    }
+    return end;
+}
+
 // Outer to inner, earlier pattern to later: each paints over those before it.
 std::vector<Highlight> paint(std::vector<Paint>& paints, std::string_view source) {
     std::ranges::stable_sort(paints, {}, [](const Paint& p) {
@@ -197,7 +210,7 @@ std::vector<Highlight> layer(const HighlightRequest& request, const parse::Langu
             for (const auto& capture : match.captures) {
                 const Rule* rule = by_capture[capture.id];
                 const auto begin = ts_node_start_byte(capture.node);
-                const auto end = ts_node_end_byte(capture.node);
+                const auto end = token_end(capture.node, request.source);
                 if (rule != nullptr && begin < end && end > from && begin < to) {
                     paints.push_back({begin, end, ts_node_descendant_count(capture.node),
                                       match.pattern, rule->style});

@@ -23,6 +23,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [cli-json.md](cli-json.md)                           | what each command answers with `--json`, field by field   |
 | [crash-reports.md](crash-reports.md)                 | a crash file, `ulsp report`, or reading a user's crash    |
 | [qa.md](qa.md)                                       | `bin/qa`: smoke, MCP sessions, differential, soak         |
+| [real-projects.md](real-projects.md)                 | what ulsp gets right and wrong on Rails, Django, Bun, ... |
 | [scip-samples.md](scip-samples.md)                   | what SCIP is silent on in C++: read by hand, how to draw  |
 | [evals.md](evals.md)                                 | claiming an agent wins tokens or calls with ulsp          |
 | [releasing.md](releasing.md)                         | cutting a release, or touching `docker/` or its workflows |

@@ -26,11 +26,12 @@ struct Community {
     std::size_t external_edges = 0;
 };
 
-/// Files grouped by label propagation over file-to-file dependency edges;
-/// deterministic (ties break on the smaller label). Largest first.
+/// Files grouped by label propagation over certain file-to-file dependency edges
+/// (a guess ties no two files); deterministic (ties break on the smaller label).
+/// Largest first.
 std::vector<Community> file_communities(const IndexSnapshot& snap);
 
-/// Incoming dependency edges per dense node.
+/// Certain incoming dependency edges per dense node.
 std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap);
 
 } // namespace ulsp::indexer

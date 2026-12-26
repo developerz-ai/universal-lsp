@@ -413,6 +413,17 @@ TEST(TypesInterfaces, AnInheritedTypeAliasKeepsTheBaseArguments) {
     EXPECT_EQ(test::type_at(in, text, "result ="), "boolean");
 }
 
+// Three parse as two in one: the first that has the member is meant, as in TypeScript.
+TEST(TypesInterfaces, AnIntersectionsTypesAreAskedInTheirOrder) {
+    const std::string text = "interface First { stop(): string }\n"
+                             "interface Second { stop(): number }\n"
+                             "interface Third { stop(): boolean }\n"
+                             "type All = First & Second & Third;\n"
+                             "declare const all: All; const result = all.stop();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "string");
+}
+
 TEST(TypesInterfaces, AnImportedOrInheritedThenableCannotBeRuledOutLocally) {
     const std::string text = "import { Task } from './task';\n"
                              "class Local extends Task {}\n"

@@ -1,0 +1,36 @@
+// The uses that name a renamed symbol by a rule of its framework and not by its name: Rails'
+// `belongs_to :customer` of `Customer`, whose file an autoloader finds by the name as well. An
+// edge proves them, and a rename cannot write them: it stops until `keep` says that they are edited
+// in the same change.
+#ifndef ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
+#define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
+
+#include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_uses.hpp"
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::mcp::detail {
+
+/// Where they are, and what to do with them; "" for none.
+std::string otherwise_lines(const indexer::IndexSnapshot& snap,
+                            const std::vector<indexer::NameUse>& otherwise,
+                            std::string_view new_name);
+
+/// Why `count` of them stop a rename, for its summary.
+std::string otherwise_reason(std::size_t count);
+
+/// That the file of `row` has to be renamed too (indexer::loaded_by_its_file); "" where it need
+/// not.
+std::string own_file_line(const indexer::IndexSnapshot& snap, analysis::index::Row row);
+
+/// What a rename leaves as it is by its rules: the strings that spell the name, and the names that
+/// imports give it. "" for none.
+std::string left_lines(const indexer::IndexSnapshot& snap, const indexer::NameUses& uses);
+
+} // namespace ulsp::mcp::detail
+
+#endif // ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP

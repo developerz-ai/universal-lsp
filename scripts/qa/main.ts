@@ -30,6 +30,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./smoke.ts')).smokeMain(args),
   },
   {
+    usage: 'bin/qa big [project...] [--against <binary>]',
+    about: "large public projects: cold index, an agent's questions, places held to the code",
+    valued: ['--against'],
+    args: MANY,
+    run: async (args) => (await import('./big.ts')).bigMain(args),
+  },
+  {
     usage: 'bin/qa mcp [repo]',
     about: 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit',
     args: [0, 1],
@@ -74,6 +81,22 @@ export const COMMANDS: Command[] = [
     switches: ['--dry-run'],
     valued: ['--suite', '--arm', '--limit', '--model'],
     run: async (args) => (await import('./evals/run.ts')).evalsMain(args),
+  },
+  {
+    usage: 'bin/qa tasks [set...] --model a,b [--runs N] [--task id] [--into file.json]',
+    about: 'agent tasks a program can check, with and without ulsp (--dry-run, --report file)',
+    switches: ['--dry-run'],
+    valued: ['--model', '--arm', '--runs', '--task', '--into', '--report'],
+    args: MANY,
+    run: async (args) => (await import('./evals/tasks-run.ts')).tasksMain(args),
+  },
+  {
+    usage: 'bin/qa truth [set...] [--write] [--jobs N]',
+    about: "compute or verify the tasks' truths with the repo's own tests",
+    switches: ['--write'],
+    valued: ['--jobs'],
+    args: MANY,
+    run: async (args) => (await import('./evals/truth.ts')).truthMain(args),
   },
   {
     usage: 'bin/qa judge [evals.json] [--model m]',

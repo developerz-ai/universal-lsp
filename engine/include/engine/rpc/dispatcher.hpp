@@ -36,6 +36,7 @@
 #include "engine/rpc/session.hpp"
 
 #include <condition_variable>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -46,6 +47,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace ulsp::rpc {
 
@@ -141,6 +143,14 @@ private:
 using RequestHandler = std::function<MutVal(RequestContext& context)>;
 using NotificationHandler = std::function<void(const JsonValue& params)>;
 
+/// The most messages one JSON-RPC batch may hold: its answers leave together, so they
+/// all wait in memory for the last one. A larger batch is answered with one error.
+inline constexpr std::size_t max_batch = 256;
+
+/// The messages of one session that may wait or run at a time before its connection
+/// reads no more of them (`Dispatcher::full`).
+inline constexpr std::size_t max_pending = 256;
+
 class Dispatcher {
 public:
     Dispatcher(Protocol protocol, core::InteractivePool& pool, Sink sink, core::Logger& log);
@@ -198,6 +208,13 @@ public:
 
     std::size_t pending() const;
 
+    /// `max_pending` messages are waiting or running. Any thread.
+    bool full() const;
+
+    /// `room` runs each time one that was full no longer is. It is called on a worker
+    /// under this object's lock, so it only posts. Set before the first `receive`.
+    void on_room(std::function<void()> room) { on_room_ = std::move(room); }
+
 private:
     struct Method {
         RequestHandler request;
@@ -246,6 +263,7 @@ private:
     std::map<RequestId, std::stop_source> in_flight_;
     std::size_t pending_ = 0;
     std::function<void()> on_idle_;
+    std::function<void()> on_room_;
     detail::MessageOrder order_;
     /// A thread is giving jobs to the pool, one by one and not under the lock, which
     /// a pool that stops would take again; it finds what others make ready meanwhile.

@@ -1,6 +1,7 @@
 // Rust names: the items of an `impl` or a trait belong to the type and are
 // reached through a path, a `use` is its block's own, and a module sees nothing
 // of the one around it unless a `use` says so.
+#include "closed_sets.hpp"
 #include "lookup.hpp"
 #include "records.hpp"
 
@@ -116,15 +117,13 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
     std::vector<std::size_t> ends;    // of each level in `items`, the innermost first
-    RustTrace trace;
-    bool settled = false; // the last level holds for certain
+    bool settled = false;             // the last level holds for certain
     for (std::size_t i = 0; i < locals.size() && !settled;) {
         settled = true;
         for (const auto level = locals[i].first; i < locals.size() && locals[i].first == level;
              ++i) {
             items.push_back(locals[i].second);
-            settled = settled && !self_.rust_conditional(locals[i].second) &&
-                      !ws_.rust.macro_uncertain({file_, locals[i].second}, trace);
+            settled = settled && !self_.rust_conditional(locals[i].second);
         }
         ends.push_back(items.size());
     }
@@ -150,6 +149,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
         return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
     });
+    RustTrace trace;
     bool doubt = false;
     // What a `use` an `#[cfg]` may leave out answered: the next answer out is one too.
     RustFound kept;
@@ -248,11 +248,15 @@ RustFound Lookup::rust_macro(std::string_view text, std::uint32_t enclosing) {
     return found;
 }
 
-Outcome Lookup::rust_outcome(RustFound found) const {
+Outcome Lookup::rust_outcome(RustFound found) {
     auto o = Outcome::of(std::move(found.refs), graph::Provenance::resolved);
     if (o.kind == Outcome::Kind::none) {
         o.kind = found.external ? Outcome::Kind::external : Outcome::Kind::parked;
-    } else if (found.doubt) {
+        return o;
+    }
+    o.closed = o.kind == Outcome::Kind::candidates &&
+               ClosedSets::one_name(*this, o.targets); // `impl Store<u8>`, `impl Store<u16>`
+    if (found.doubt || !rust_handed_on(o)) {
         o.demote();
     }
     return o;
@@ -317,7 +321,7 @@ SymRef Lookup::rust_unaliased(SymRef type) {
     // `type A = B; type B = C;`, and cycles in broken source (`type A = A::B;`).
     for (auto walks = walks_; walks < kMaxWalks && type.def != kNone; ++walks) {
         const auto& facts = rec(type.file).surface();
-        const auto target = facts.str(facts.defs.type[type.def]);
+        const auto target = extract::wrapped(facts.str(facts.defs.type[type.def])).type;
         const auto parent = facts.defs.parent[type.def];
         // `type Output = Item;` in an `impl`: another one of the trait may say another.
         if (facts.defs.kind[type.def] != DefKind::type || target.empty() ||

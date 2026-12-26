@@ -5,10 +5,8 @@
 #include <vector>
 
 namespace ulsp::core {
-namespace {
 
-/// Optimal string alignment distance: Levenshtein's plus the swap of two neighbours.
-std::size_t distance(std::string_view a, std::string_view b) {
+std::size_t edit_distance(std::string_view a, std::string_view b) {
     std::vector<std::size_t> before;
     std::vector<std::size_t> above(b.size() + 1);
     for (std::size_t j = 0; j <= b.size(); ++j) {
@@ -30,14 +28,12 @@ std::size_t distance(std::string_view a, std::string_view b) {
     return above.back();
 }
 
-} // namespace
-
 std::optional<std::string_view> nearest(std::string_view word,
                                         std::span<const std::string_view> known) {
     std::optional<std::string_view> best;
     std::size_t least = std::max<std::size_t>(1, word.size() / 3) + 1;
     for (const auto candidate : known) {
-        if (const auto d = distance(word, candidate); d < least) {
+        if (const auto d = edit_distance(word, candidate); d < least) {
             least = d;
             best = candidate;
         }

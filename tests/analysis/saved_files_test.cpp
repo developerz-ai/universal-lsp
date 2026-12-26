@@ -1,5 +1,6 @@
 // What a change reads of a workspace a cache saved (resolve::Saved): the files it touches, not
 // the files there are. That the answers are right all the same, random_saves_test.cpp holds.
+#include "fresh_graph.hpp"
 #include "restored.hpp"
 
 #include <gtest/gtest.h>
@@ -46,6 +47,10 @@ public:
     bool may_have(resolve::FileId file, std::string_view name) const override {
         return of_->may_have(file, name);
     }
+
+    bool sets_autoload(resolve::FileId file) const override { return of_->sets_autoload(file); }
+
+    bool provides(resolve::FileId file) const override { return of_->provides(file); }
 
     void add_named(std::string_view name, std::vector<Def>& out) const override {
         of_->add_named(name, out);
@@ -183,6 +188,98 @@ TEST(SavedFiles, AWriteOfAMemberReadsThoseThatMayHaveIt) {
                                                       "        self.done9 = 1\n");
     EXPECT_TRUE(read.contains("scripts/s3.py"));
     EXPECT_LE(read.size(), 4U);
+}
+
+/// 40 classes that an application loads and as many tests of them, by the names of files.
+Files framework() {
+    Files files{{"config/application.rb",
+                 "module Shop\n  class Application\n    config.autoload_paths << "
+                 "'extras'\n  end\nend\n"},
+                {"py/conftest.py", "import pytest\n\n@pytest.fixture\ndef till():\n    return 1\n"},
+                {"py/far.py", "import pytest\n\n@pytest.fixture\ndef drawer():\n    return 1\n"}};
+    for (int i = 0; i < 40; ++i) {
+        const std::string n = std::to_string(i);
+        files["extras/shelf" + n + ".rb"] = "class Shelf" + n + "\nend\n";
+        files["spec/shelf" + n + "_spec.rb"] =
+            "describe 'it' do\n  let(:shelf) { Shelf" + n + ".new }\nend\n";
+        files["py/test_" + n + ".py"] = "def test_" + n + "(till):\n    assert till\n";
+    }
+    return files;
+}
+
+// Where constants are loaded from any file may say: those that do are read at the start.
+TEST(SavedFiles, WhatSetsTheAutoloaderIsReadAtTheStartAndNoOther) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.saved->read(), (std::set<std::string>{"config/application.rb"}));
+}
+
+TEST(SavedFiles, AMethodOfAnExampleGroupIsNewsToNoOtherFile) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.read_by("spec/shelf7_spec.rb",
+                             "describe 'it' do\n  let(:shelf) { Shelf7.new }\n"
+                             "  let(:other) { shelf }\nend\n"),
+              (std::set<std::string>{"config/application.rb", "extras/shelf7.rb",
+                                     "spec/shelf7_spec.rb"}));
+}
+
+// What a test is handed no import says: the files that hand something on, all of them at once.
+TEST(SavedFiles, ATestReadsTheFilesThatProvideAndNoOtherTest) {
+    Opened opened(framework());
+    EXPECT_EQ(opened.read_by("py/test_7.py", "def test_7(till):\n    till.shut()\n"),
+              (std::set<std::string>{"config/application.rb", "py/conftest.py", "py/far.py",
+                                     "py/test_7.py"}));
+}
+
+// What a module calls on itself, and where a `super` leads, the classes say that have it for a
+// base: no name in the file that changes leads to them.
+TEST(SavedFiles, WhoInheritsAClassIsFoundByTheWordsOfAFile) {
+    const Files before{
+        {"walk.rb", "module Walk\n  def go\n  end\nend\n"},
+        {"dog.rb", "class Dog\n  include Walk\n  def step\n  end\nend\n"},
+        {"car.rb", "class Car\n  def step\n  end\nend\n"},
+        {"lid.py", "class Lid:\n    def shut(self): ...\n"},
+        {"box.py", "from top import Top\nfrom lid import Lid\n\nclass Box(Top, Lid): ...\n"},
+        {"top.py", "class Top:\n    def shut(self): ...\n"}};
+    for (const auto& [path, text] :
+         Files{{"walk.rb", "module Walk\n  def go\n    step\n  end\nend\n"},
+               {"top.py", "class Top:\n    def shut(self):\n        super().shut()\n"}}) {
+        Opened opened(before);
+        opened.read_by(path, text);
+        auto files = before;
+        files[path] = text;
+        std::set<std::string> unlabelled;
+        for (const auto& [other, unused] : before) {
+            unlabelled.insert(other);
+        }
+        EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "") << path;
+    }
+}
+
+/// Says of no file that it has a part in what no name of it leads to.
+class Silent final : public test::SavedProject {
+public:
+    using SavedProject::SavedProject;
+
+    bool sets_autoload(FileId /*file*/) const override { return false; }
+
+    bool provides(FileId /*file*/) const override { return false; }
+};
+
+// A cache that forgot it would have the change answered without that file.
+TEST(SavedFiles, AreRefusedWhenTheySayLessThanTheirFactsDo) {
+    for (const auto& [path, text] :
+         Files{{"config/application.rb", "config.autoload_paths << 'other'\n"},
+               {"py/conftest.py", "import pytest\n"}}) {
+        const auto files = framework();
+        test::ExtractedFiles extracted;
+        graph::CodeGraph first(parse::LanguageRegistry::builtin());
+        test::load(first, files, extracted);
+        graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+        graph.attach(std::make_shared<const Silent>(first, files, extracted));
+        EXPECT_THROW(test::feed(graph, path, text, extracted);
+                     graph.settle(), ulsp::core::InvariantError)
+            << path;
+    }
 }
 
 // Attached to twice, or after files were given, ids would mean two files each.

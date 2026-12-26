@@ -1,5 +1,5 @@
-// Calls, `new`, `await`, indexing, and the values that must agree: decided
-// once their subject has a shape (solver.hpp).
+// Calls, `new`, `await` and indexing: decided once their subject has a shape (solver.hpp).
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -33,168 +33,6 @@ TermId Solver::seen_from(std::uint32_t call, TermId result) {
         return store_.nominal(receiver.name); // `def self.build = new`
     }
     return receiver.kind == TermKind::nominal ? subject(on->second) : store_.unknown();
-}
-
-bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
-    const auto result = store_.shallow(c.b);
-    TermId kept = kNoId;
-    std::vector<TermId> nulls; // a path may give null: so may the value
-    bool pending = false;
-    for (std::uint32_t i = 0; i < c.count; ++i) {
-        auto value = store_.shallow(call_args_[c.first + i]);
-        if (value == result) {
-            continue; // `x = x`
-        }
-        if (store_.term(value).kind == TermKind::union_) {
-            const auto p = parts(value);
-            nulls.insert(nulls.end(), p.null_like.begin(), p.null_like.end());
-            if (!p.null_like.empty()) {
-                value =
-                    p.rest.empty() ? p.null_like.front() : store_.shallow(store_.union_of(p.rest));
-            }
-        }
-        const Term& t = store_.term(value);
-        if (t.kind == TermKind::var) {
-            pending = true;
-            continue;
-        }
-        if (null_like(value)) {
-            nulls.push_back(value);
-            continue;
-        }
-        if (never(value)) {
-            continue; // a path that never ends here
-        }
-        if (value == store_.unknown() || (kept != kNoId && kept != value)) {
-            unify(c.b, store_.unknown(), index);
-            return true;
-        }
-        kept = value;
-    }
-    if (pending) {
-        return false; // one never known leaves the result unknown
-    }
-    if (kept != kNoId) {
-        nulls.push_back(kept);
-    }
-    if (!nulls.empty()) {
-        unify(c.b, store_.union_of(nulls), index);
-    }
-    return true;
-}
-
-bool Solver::null_like(TermId t) const {
-    return std::ranges::find(builtins_.nullish, t) != builtins_.nullish.end();
-}
-
-bool Solver::never(TermId t) const {
-    const Term& term = store_.term(t);
-    return term.kind == TermKind::prim && store_.name(term.name) == kNever;
-}
-
-bool Solver::null_like_or_never(TermId t) const {
-    return null_like(t) || never(t);
-}
-
-std::vector<TermId> Solver::absent_part(const Parts& p) const {
-    auto kept = p.null_like;
-    for (const auto m : p.rest) {
-        const Term& t = store_.term(m);
-        const auto name = t.kind == TermKind::prim ? store_.name(t.name) : std::string_view{};
-        const bool boolean = name == "bool" || name == "boolean" || name == "Boolean";
-        if (boolean || t.kind == TermKind::external || t.kind == TermKind::foreign ||
-            t.kind == TermKind::unknown) {
-            kept.push_back(m); // may be false
-        }
-    }
-    return kept;
-}
-
-bool Solver::may_be_falsy(const Parts& p) const {
-    // A class or a function is true; a scalar, an array, what is not known, and
-    // an object too: PHP's SimpleXMLElement is false when empty, and which
-    // classes extend it is not read (the PHP rules name no base clause).
-    return !p.null_like.empty() || std::ranges::any_of(p.rest, [&](TermId m) {
-        const auto kind = store_.term(m).kind;
-        return !never(m) && kind != TermKind::statics && kind != TermKind::function;
-    });
-}
-
-Solver::Parts Solver::parts(TermId t) {
-    Parts out;
-    std::vector<TermId> pending{store_.shallow(t)};
-    while (!pending.empty() && step()) {
-        const auto m = pending.back();
-        pending.pop_back();
-        switch (store_.term(m).kind) {
-        case TermKind::union_: // a member bound to a union since it was made
-            for (const auto inner : store_.args(m)) {
-                pending.push_back(store_.shallow(inner));
-            }
-            break;
-        case TermKind::var:
-            out.open = true;
-            [[fallthrough]];
-        default:
-            (null_like(m) ? out.null_like : out.rest).push_back(m);
-            break;
-        }
-    }
-    return out;
-}
-
-bool Solver::decide_narrow(const Constraint& c, std::uint32_t index) {
-    const auto from = store_.shallow(c.a);
-    const auto p = parts(from);
-    if (p.open) {
-        return false;
-    }
-    const auto type_of = [this](std::span<const TermId> members) {
-        return members.empty() ? store_.prim(kNever) : store_.union_of(members);
-    };
-    switch (static_cast<Narrow>(c.member)) {
-    case Narrow::present:
-        // Nothing to take away: the same value, with what explains it.
-        unify(c.b, p.null_like.empty() ? c.a : type_of(p.rest), index);
-        return true;
-    case Narrow::absent:
-        unify(c.b, type_of(absent_part(p)), index);
-        return true;
-    case Narrow::after_present:
-    case Narrow::after_absent:
-    case Narrow::after_falsy: {
-        const auto narrow = static_cast<Narrow>(c.member);
-        const bool runs = narrow == Narrow::after_present
-                              ? std::ranges::any_of(p.rest, [&](TermId m) { return !never(m); })
-                          : narrow == Narrow::after_absent ? !absent_part(p).empty()
-                                                           : may_be_falsy(p);
-        unify(c.b, runs ? call_args_[c.first] : store_.prim(kNever), index);
-        return true;
-    }
-    case Narrow::built_in: {
-        const bool built_in = std::ranges::all_of(
-            p.rest, [&](TermId m) { return store_.term(m).kind == TermKind::prim; });
-        unify(c.b, built_in ? call_args_[c.first] : store_.unknown(), index);
-        return true;
-    }
-    case Narrow::through: {
-        const auto value = store_.shallow(call_args_[c.first]);
-        const auto kind = store_.term(value).kind;
-        if (kind == TermKind::var) {
-            return false;
-        }
-        // What another file says it is has no null to show: the name is kept.
-        if ((p.null_like.empty() && !builtins_.safe_calls_nullable) || kind == TermKind::external ||
-            kind == TermKind::foreign || kind == TermKind::unknown) {
-            unify(c.b, call_args_[c.first], index);
-            return true;
-        }
-        const std::vector<TermId> both{value, builtins_.nullish.front()};
-        unify(c.b, store_.union_of(both), index);
-        return true;
-    }
-    }
-    return true;
 }
 
 Solver::Constructor Solver::own_constructor(Sym klass) {
@@ -295,14 +133,22 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
         return shape.count == 1 ? javascript_awaited(store_.args(resolved)[0], depth + 1)
                                 : store_.unknown();
     }
-    if (builtins_.then != kNoId) {
+    const bool module = shape.kind == TermKind::nominal &&
+                        store_.name(shape.name).starts_with(extract::kModuleType);
+    if (builtins_.then != kNoId && !module) {
+        const bool own = shape.kind == TermKind::nominal &&
+                         member_owner(shape.name, builtins_.then, false) != kNoId;
         const bool maybe_thenable =
-            shape.kind == TermKind::nominal &&
-            (member_owner(shape.name, builtins_.then, false) != kNoId ||
-             std::ranges::any_of(searched_, [&](const auto& entry) {
-                 const auto* type = find_class(entry.first);
-                 return type == nullptr || (entry.second >= kMaxBaseDepth && !type->bases.empty());
-             }));
+            own || (shape.kind == TermKind::nominal &&
+                    std::ranges::any_of(searched_, [&](const auto& entry) {
+                        const auto* type = find_class(entry.first);
+                        return type == nullptr ||
+                               (entry.second >= kMaxBaseDepth && !type->bases.empty());
+                    }));
+        if (maybe_thenable && !own && builtins_.wrappers) {
+            // Another file says whether it has a `then` (Lookup::step).
+            return foreign(resolved, store_.intern(extract::kAwaitStep));
+        }
         const auto labels =
             shape.kind == TermKind::record ? store_.labels(resolved) : std::span<const Sym>{};
         const bool structural = std::ranges::find(labels, builtins_.then) != labels.end();
@@ -312,11 +158,33 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
             return store_.unknown();
         }
     }
+    if (shape.kind != TermKind::nominal && elsewhere(resolved)) {
+        // `Promise<..>` of what another file says. Awaited twice, it is what once gives.
+        const auto step = store_.intern(extract::kAwaitStep);
+        return shape.name == step ? value : foreign(resolved, step);
+    }
     return shape.kind == TermKind::prim || shape.kind == TermKind::record ||
                    shape.kind == TermKind::table || shape.kind == TermKind::function ||
                    shape.kind == TermKind::nominal
                ? value
                : store_.unknown();
+}
+
+bool Solver::elsewhere(TermId value) const {
+    const Term& t = store_.term(value);
+    return builtins_.wrappers &&
+           (t.kind == TermKind::external ||
+            (t.kind == TermKind::foreign && store_.name(t.name) != kClassItself) ||
+            (t.kind == TermKind::nominal && !is_class(real(t.name))));
+}
+
+bool Solver::hands_on(TermId value, const Constraint& c, std::uint32_t index) {
+    // The plugin says what `Option` and its `?` are, and the resolver whether that `Option` is
+    // the library's: a path, as a member of a type from another file is.
+    if (elsewhere(value)) {
+        unify(c.b, foreign(value, c.member), index);
+    }
+    return true;
 }
 
 bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
@@ -416,6 +284,10 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         return true;
     case ConstraintKind::await_: {
         if (builtins_.javascript_await) {
+            if (elsewhere(callee) &&
+                !(term.kind == TermKind::nominal && term.name == builtins_.promise)) {
+                return hands_on(callee, c, index);
+            }
             const auto value = javascript_awaited(store_.shallow(c.a), 0);
             if (value == kNoId) {
                 return false;
@@ -426,14 +298,19 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         } else if (term.kind == TermKind::nominal && term.name == builtins_.promise &&
                    term.count == 1) {
             unify(c.b, store_.args(callee)[0], index);
+        } else {
+            return hands_on(callee, c, index);
         }
         return true;
     }
     case ConstraintKind::element:
         if (term.kind == TermKind::nominal && term.name == builtins_.array && term.count == 1) {
             unify(c.b, store_.args(callee)[0], index);
+            return true;
         }
-        return true;
+        return hands_on(callee, c, index);
+    case ConstraintKind::unwrap:
+        return hands_on(callee, c, index);
     case ConstraintKind::equal:
     case ConstraintKind::flows:
     case ConstraintKind::member_read:

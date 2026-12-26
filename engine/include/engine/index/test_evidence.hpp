@@ -31,6 +31,9 @@ enum class TestClue : std::uint8_t {
     unexplained_use,
     /// An edge that is not certain leads there.
     guessed_edge,
+    /// It makes an instance of a class whose method leads to the change, and who calls that
+    /// method the edges do not all say (index/far_tests.hpp).
+    instance,
     /// A string in it spells the name (`"pkg.crew.Crew.aid"`), and nothing better was found.
     string,
 };
@@ -56,7 +59,8 @@ enum class TestsKnown : std::uint8_t {
 std::string_view to_string(TestsKnown known) noexcept;
 
 struct TestEvidence {
-    /// The test files that proven edges reach, by path.
+    /// The test files that proven edges reach, over any number of them: those of Impact first,
+    /// as it has them, then the further ones, the nearest first.
     std::vector<std::string> proven;
     /// Others that may: the strongest clue first, those with a place before those without, then by
     /// path. Who lists a few lists the ones to look at.
@@ -70,26 +74,35 @@ struct TestEvidence {
     bool more = false;
     /// The deadline stopped the walk over the edges: more may be proven, too.
     bool cut = false;
+    /// More edges lead back from the change than the walk to its tests looks at.
+    bool bounded = false;
     bool any_indexed = true;
 
     TestsKnown known() const noexcept;
 
     /// Every place there is was looked at.
-    bool complete() const noexcept { return unread == 0 && names_left == 0 && !more && !cut; }
+    bool complete() const noexcept {
+        return unread == 0 && names_left == 0 && !more && !cut && !bounded;
+    }
 
     /// After the word "tests": `2 proven, 1 possible`, `none proven, 3 possible`, `unknown`,
     /// `none in the index`. Never a number that may be too small without a word that says so.
     std::string describe() const;
 };
 
-/// The tests of what `impact` found. `scan`: how far to look (NameScan::root, expired, ...); its
-/// limits are set here.
+/// The tests of what `impact` found, and of what lies past its depth: the depth bounds the
+/// dependents an answer lists, never the tests a change may break. `scan`: how far to look
+/// (NameScan::root, expired, ...); its limits are set here.
 TestEvidence test_evidence(const IndexSnapshot& snap, const Impact& impact, const NameScan& scan);
 
-/// The same of each of `nodes`, over at most `depth` hops.
+/// The same of each of `nodes`: over proven edges to the end, over guesses at most `depth` hops.
 std::vector<TestEvidence> test_evidence(const IndexSnapshot& snap,
                                         std::span<const std::uint32_t> nodes, std::uint32_t depth,
                                         const NameScan& scan);
+
+/// Impact::tests, and the proven ones past its depth: each test file that `tests` of an answer for
+/// a program names, by path.
+std::vector<std::string> tests_told(const Impact& impact, const TestEvidence& tests);
 
 } // namespace ulsp::indexer
 

@@ -30,4 +30,6 @@ return {
   },
 
   entrypoints = { files = { "test/runtests.jl" } },
+
+  tests = { files = { "runtests.jl", "test_*.jl", "*_test.jl", "*_tests.jl" } },
 }

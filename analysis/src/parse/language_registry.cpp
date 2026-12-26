@@ -140,6 +140,9 @@ Language::Language(LanguageSpec given)
                 .injections = rules.injections_query,
                 .highlights = spec_->highlights};
     constructors_ = rules.receivers.constructors;
+    family_ = rules.receivers.family.empty() ? id_ : rules.receivers.family;
+    instance_separator_ = rules.receivers.instance_separator;
+    foreign_names_ = rules.receivers.foreign_names;
     const auto& types = spec_->types;
     std::string fingerprint = extract::rules_fingerprint(
         rules, types == nullptr ? "" : types::fingerprint(types->rules()));
@@ -160,6 +163,9 @@ Language::Language(const OfficialRow& row, OfficialLoader load)
     }
     sources_ = official_sources(row, *grammar_);
     constructors_.assign(row.constructors.begin(), row.constructors.end());
+    family_ = row.family.empty() ? row.id : row.family;
+    instance_separator_ = row.instance_separator;
+    foreign_names_ = row.foreign_names;
     extractor_version_ = parse::extractor_version(id_, *grammar_, sources_, row.rules);
 }
 
@@ -426,6 +432,14 @@ bool LanguageRegistry::reads_text(std::string_view path) const {
         }
     }
     return true;
+}
+
+bool LanguageRegistry::claims_name(std::string_view path) const {
+    const auto base = std::filesystem::path{path}.filename().string();
+    return by_file_name_.contains(base) ||
+           std::ranges::any_of(extensions_of(base), [&](const std::string& extension) {
+               return by_extension_.contains(extension) || by_marker_.contains(extension);
+           });
 }
 
 const Language* LanguageRegistry::detect(std::string_view path, std::string_view text,

@@ -140,6 +140,16 @@ void Collector::find_type_parameters(std::span<const TSNode> lists, std::string_
     }
 }
 
+void Collector::drop_free_receivers() {
+    for (auto& d : defs_) {
+        if (!ts_node_is_null(d.receiver) &&
+            type_parameter(parse::node_text(d.receiver, source_), d.receiver)) {
+            d.receiver = {}; // `fun <T> T.same()`: called on any value
+            d.qualifier = {};
+        }
+    }
+}
+
 bool Collector::type_parameter(std::string_view name, TSNode at) const {
     bool found = false;
     type_parameters_.around(name, ts_node_start_byte(at), [&](const auto&) {

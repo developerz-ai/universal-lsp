@@ -33,7 +33,7 @@ protected:
 // A changed line in no definition, or in one nothing proven calls, is still what
 // the file's importers run: the diff and the path name the same tests, and both reach the
 // `main` whose file loads this one, which a test may start. `sure` has the importer for a line
-// at the top, and for a field of an interface (line 11) nobody, for no proven use of it is there.
+// at the top, and for a field of an interface (line 11) who calls the function that writes it.
 TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
     for (const std::string line : {"1", "5", "11"}) {
         const std::string diff =
@@ -42,8 +42,7 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
         EXPECT_EQ(by_diff.exit, Exit::ok) << by_diff.err;
         EXPECT_EQ(by_diff.out, every_) << "line " << line;
         EXPECT_NE(by_diff.err.find("(src/main.ts"), std::string::npos) << by_diff.err;
-        EXPECT_EQ(sure({"affected", "--diff", "-"}, diff),
-                  line == "11" ? "" : "test/config.test.ts\n")
+        EXPECT_EQ(sure({"affected", "--diff", "-"}, diff), "test/config.test.ts\n")
             << "line " << line;
     }
     EXPECT_EQ(sure({"affected", "src/config.ts"}), "test/config.test.ts\n");
@@ -54,9 +53,10 @@ TEST_F(CliAffected, AffectedByADiffFindsTheTestsOfTheWholeFile) {
 TEST_F(CliAffected, OfAPathThatIsNotIndexedEveryTestIsListed) {
     const auto named = run({"affected", "pkg/store.py", "nope/gone.py", "nope/more.py"});
     EXPECT_EQ(named.exit, Exit::ok);
-    EXPECT_EQ(named.out, every_);
+    EXPECT_EQ(named.out, "tests/test_service.py\ntest/config.test.ts\n") << "the proven one first";
     EXPECT_EQ(named.err, "ulsp: every test file is listed: nope/gone.py is not indexed, so what "
-                         "depends on it is unknown (and 1 more reason)\n");
+                         "depends on it is unknown (and 1 more reason); --sure lists the 1 of 2 "
+                         "that proven edges tie to the change\n");
     EXPECT_EQ(sure({"affected", "pkg/store.py", "nope/gone.py"}), "tests/test_service.py\n");
     const std::string diff = "--- a/nope.py\n+++ b/nope.py\n@@ -1 +1 @@\n-x\n+y\n";
     for (const std::string_view verb : {"affected", "impact"}) {
@@ -237,7 +237,7 @@ TEST_F(CliAffected, AUseWrittenSinceTheLastCommandIsNoZero) {
     fs::remove_all(repo());
     spit(repo() / "pkg/all.py", "def _idle():\n    return 1\n");
     spit(repo() / "pkg/late.py", "def late(plugin):\n    return plugin.other\n");
-    age(repo());
+    clock_.pass(std::chrono::hours{1});
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     for (const std::string_view verb : {"symbol", "relations", "impact"}) {
         const auto r = run({verb, "_idle"});
@@ -301,8 +301,11 @@ TEST_F(CliAffected, AQuestionTheDeadlineStopsSaysHowManyFilesItDidNotRead) {
         EXPECT_NE(json.out.find(R"("complete":false,"unread_files":3)"), std::string::npos)
             << json.out;
     }
+    // `map` decides nothing before it has read the last file, and the next process would begin
+    // again: this one reads to the end, and shows a person how far it is (CliProgress).
     const auto map = run({"map", "--mode", "unreferenced"});
-    EXPECT_NE(map.out.find("the deadline stopped the search for the name: "), std::string::npos)
+    EXPECT_NE(map.out.find("status: ok\nsummary: 3 definitions with no use found "),
+              std::string::npos)
         << map.out;
 }
 

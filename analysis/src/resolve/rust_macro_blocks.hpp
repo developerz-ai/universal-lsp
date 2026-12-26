@@ -6,10 +6,12 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_RUST_MACRO_BLOCKS_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/types.hpp"
 
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -28,6 +30,13 @@ public:
 private:
     /// From each offset on, until the next: that block's begin, or kNone.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> marks_;
+};
+
+/// Those of one file, and what was asked to tell them: who uses them depends on that too.
+struct RustOpaque {
+    RustOpaqueBlocks blocks;
+    std::vector<Sid> consulted;
+    std::vector<std::string> stems;
 };
 
 } // namespace ulsp::analysis::resolve

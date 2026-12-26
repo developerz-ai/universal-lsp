@@ -4,9 +4,11 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "doc_comments.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <ranges>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -14,6 +16,10 @@ namespace {
 // Head scans stop here: a definition's head is a handful of tokens, and a
 // pathological one (a decorator with a huge argument) must not cost more.
 constexpr int kMaxHeadTokens = 64;
+
+bool is(TSNode node, std::string_view type) {
+    return !ts_node_is_null(node) && type == ts_node_type(node);
+}
 
 TSNode body_of(TSNode def) {
     TSNode body = ts_node_child_by_field_name(def, "body", 4);
@@ -45,7 +51,7 @@ void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAtt
             if (k.visibility != Visibility::unspecified) {
                 out.visibility = k.visibility;
             }
-            out.modifiers = static_cast<std::uint16_t>(out.modifiers | k.modifiers);
+            out.modifiers |= k.modifiers;
         }
     }
 }
@@ -63,6 +69,9 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
         }
         const char* field = ts_tree_cursor_current_field_name(cursor.get());
         const bool body = field != nullptr && std::string_view(field) == "body";
+        if (is(node, "access_qualifier") && parse::node_text(node, source) != "[this]") {
+            out.visibility = Visibility::package; // Scala's `private[shop]`, by the word before
+        }
         if (!body && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
@@ -82,10 +91,6 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
 } // namespace
 
 namespace {
-
-bool is(TSNode node, std::string_view type) {
-    return !ts_node_is_null(node) && type == ts_node_type(node);
-}
 
 /// The argument a module's name is the last of: all of `Web::Helpers`.
 TSNode ruby_argument(TSNode name) {
@@ -143,6 +148,11 @@ std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
                                      (listed ? kMixinListed : 0U));
 }
 
+std::uint8_t php_mixin(TSNode name) {
+    return static_cast<std::uint8_t>(is(parse::parent_of(name), "use_declaration") ? Mixin::included
+                                                                                   : Mixin::none);
+}
+
 Span signature_span(TSNode def, TSNode name, std::string_view source) {
     const auto begin = ts_node_start_byte(def);
     auto end = ts_node_end_byte(def);
@@ -187,9 +197,19 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
             }
             scan_head(wrapper, ts_node_start_byte(def), source, rules, out);
         }
+        if (!rules.annotations.empty()) {
+            for (const TSNode before : std::views::reverse(parse::siblings_before(def))) {
+                if (std::ranges::find(rules.annotations, ts_node_type(before)) !=
+                    rules.annotations.end()) {
+                    scan_head(before, ts_node_end_byte(before), source, rules, out);
+                } else if (!is_comment(before)) {
+                    break;
+                }
+            }
+        }
     }
     if (ruby_singleton(def)) {
-        out.modifiers = static_cast<std::uint16_t>(out.modifiers | modifier::static_);
+        out.modifiers |= modifier::static_;
     }
     if (out.visibility == Visibility::unspecified) {
         const auto text = parse::node_text(name, source);
@@ -259,14 +279,32 @@ void mark_scopes(std::pmr::vector<Span>& scopes, Visibility visibility, Defs& de
     }
 }
 
-Range range_of(TSNode node, std::uint32_t skip) {
+Range range_of(TSNode node) {
     const auto start = ts_node_start_point(node);
     const auto end = ts_node_end_point(node);
-    return {.bytes = {ts_node_start_byte(node) + skip, ts_node_end_byte(node)},
+    return {.bytes = {ts_node_start_byte(node), ts_node_end_byte(node)},
             .start_line = start.row,
-            .start_col = start.column + skip,
+            .start_col = start.column,
             .end_line = end.row,
             .end_col = end.column};
+}
+
+Range range_of(TSNode node, std::string_view source, parse::Cut cut) {
+    auto range = range_of(node);
+    range.bytes.begin += cut.front;
+    range.start_col += cut.front;
+    range.bytes.end -= cut.back;
+    // Elixir's `age:` and the end of its line are one token.
+    const auto left = source.substr(range.bytes.end, cut.back);
+    if (const auto lines = std::ranges::count(left, '\n'); lines != 0) {
+        const auto line = source.substr(0, range.bytes.end).rfind('\n');
+        range.end_line -= static_cast<std::uint32_t>(lines);
+        range.end_col = range.bytes.end -
+                        static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
+    } else {
+        range.end_col -= cut.back;
+    }
+    return range;
 }
 
 Range section_range(TSNode node) {
@@ -288,6 +326,29 @@ Range section_range(TSNode node) {
         range.end_col = point.column;
     }
     return range;
+}
+
+void with_macros(Range& at, std::span<const parse::MacroSpan> macros, std::string_view source) {
+    auto next = std::ranges::lower_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
+    while (next != macros.begin()) {
+        const auto macro = *--next;
+        if (macro.end > at.bytes.begin) {
+            return;
+        }
+        const auto between = source.substr(macro.end, at.bytes.begin - macro.end);
+        if (between.find_first_not_of(" \t\r\n") != std::string_view::npos) {
+            return; // nearly always, at once: the macro may be the whole file away
+        }
+        const auto lines = std::ranges::count(between, '\n');
+        if (lines > (macro.kind == parse::MacroSpan::Kind::word ? 1 : 0)) {
+            return;
+        }
+        const auto line = source.substr(0, macro.begin).rfind('\n');
+        at.bytes.begin = macro.begin;
+        at.start_line -= static_cast<std::uint32_t>(lines);
+        at.start_col =
+            macro.begin - static_cast<std::uint32_t>(line == std::string_view::npos ? 0 : line + 1);
+    }
 }
 
 } // namespace ulsp::analysis::extract::detail

@@ -4,7 +4,9 @@
 //
 //   possible: test/line_test.rb:22, 58, 96
 //   possible: test/desk_test.rb:14 (a guessed edge)
+//   possible: test/till_test.rb (makes an instance of a class that leads there)
 //   possible: test/shop_test.rb:3 (a string)
+//   more depends on this than the walk to its tests looks at: `ulsp affected` does
 //   not read: 12 test files that may write the name
 //
 // Where nothing was found the last line says what that is worth, for a zero is read as a fact:
@@ -35,7 +37,8 @@ std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEv
 /// What was not looked at, or what finding nothing is worth; "" for neither.
 std::string tests_open(const indexer::TestEvidence& tests);
 
-/// `data.tests_known`, `possible_tests`, `test_files_unread` and `test_names_not_checked`.
+/// `data.tests_known`, `possible_tests`, `test_files_unread`, `test_walk_cut` and
+/// `test_names_not_checked`.
 void add_tests(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests, JsonOut out);
 
 } // namespace ulsp::render

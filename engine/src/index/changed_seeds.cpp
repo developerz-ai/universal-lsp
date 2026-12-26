@@ -318,4 +318,21 @@ std::vector<std::uint32_t> seeds_for_changes(const IndexSnapshot& snap, const Li
     return {seeds.begin(), seeds.end()};
 }
 
+std::vector<std::uint32_t> with_every_place(const IndexSnapshot& snap,
+                                            std::vector<std::uint32_t> seeds) {
+    const auto& t = snap.symbols();
+    std::set<std::uint32_t> out(seeds.begin(), seeds.end());
+    std::set<std::uint32_t> placed; // of one symbol the first asks for all
+    for (const auto seed : seeds) {
+        const Row row = snap.graph().ref(seed).row;
+        if (row == kNoIndex || !analysis::graph::names_type(t.kind[row]) || placed.contains(seed)) {
+            continue;
+        }
+        const auto places = nodes_of(snap, whole_symbol(snap, {row}));
+        placed.insert(places.begin(), places.end());
+        out.insert(places.begin(), places.end());
+    }
+    return {out.begin(), out.end()};
+}
+
 } // namespace ulsp::indexer

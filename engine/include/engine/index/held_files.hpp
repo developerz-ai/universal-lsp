@@ -38,6 +38,12 @@ public:
 
     bool holds(std::string_view path) const { return model_->file_index(path).has_value(); }
 
+    /// The record of the file at `path`; null: not held.
+    RecordPtr record(std::string_view path) const {
+        const auto at = model_->file_index(path);
+        return at ? model_->records()[*at] : nullptr;
+    }
+
     std::span<const RecordPtr> records() const noexcept { return model_->records(); }
 
     /// Facts some file held has for `key`, else null.

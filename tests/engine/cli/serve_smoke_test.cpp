@@ -4,6 +4,7 @@
 // own binary and nothing else — no cmake, no shell — so it runs in the
 // toolchain-free sandbox (`bin/qa sandbox`).
 #include "../core/temp_dir.hpp"
+#include "../daemon/endpoint_dir.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -252,6 +253,33 @@ TEST(ServeSmoke, AWarmMcpHandshakeIsWithinASecond) {
     const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(best).count();
     RecordProperty("handshake_ms", std::to_string(ms));
     EXPECT_LE(ms, 1000 * handshake_scale);
+}
+
+// The daemon's own error went to /dev/null, and its client waited ten seconds for a socket.
+TEST(ServeSmoke, ACacheThatCannotBeWrittenEndsServeAtOnceWithTheFix) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes everywhere";
+    }
+    const ulsp::test::TempDir dir;
+    const ulsp::test::EndpointDir run; // macOS names no socket under its long temporary directory
+    const fs::path closed = dir.path() / "closed";
+    fs::create_directory(dir.path() / "repo");
+    fs::create_directory(closed);
+    fs::permissions(closed, fs::perms::owner_read | fs::perms::owner_exec);
+    const Outcome r =
+        spawn({ULSP_BINARY, "serve", "--mcp"}, dir.path() / "repo",
+              {"XDG_CACHE_HOME=" + closed.string(), "XDG_RUNTIME_DIR=" + run.path().string()}, "",
+              std::chrono::seconds(30));
+    fs::permissions(closed, fs::perms::owner_all);
+    ASSERT_FALSE(r.timed_out) << r.err;
+    EXPECT_EQ(r.exit_code, 2) << r.err;
+    EXPECT_NE(r.err.find("cannot create cache directory '" + (closed / "ulsp").string() + "'"),
+              std::string::npos)
+        << r.err;
+    EXPECT_NE(r.err.find("make '" + closed.string() + "' writable, or set XDG_CACHE_HOME"),
+              std::string::npos)
+        << r.err;
+    EXPECT_EQ(r.err.find("did not listen"), std::string::npos) << r.err;
 }
 
 TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {

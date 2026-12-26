@@ -189,20 +189,24 @@ std::optional<std::string> FrameDecoder::next_content_length() {
 std::optional<std::string> FrameDecoder::next_line() {
     for (;;) {
         const std::string_view rest = pending();
-        const std::size_t eol = rest.find('\n');
-        const std::size_t line_size = eol == std::string_view::npos ? rest.size() : eol;
+        const std::string_view unsearched = rest.substr(searched_);
+        const std::size_t looked_at = std::min(unsearched.find('\n'), unsearched.size());
+        looked_at_ += looked_at;
+        searched_ += looked_at;
+        const std::size_t line_size = searched_;
         if (line_size > max_frame_bytes_) {
             throw cap_error("message line", line_size, max_frame_bytes_);
         }
-        if (eol == std::string_view::npos) {
+        if (line_size == rest.size()) {
             return std::nullopt;
         }
-        std::string_view line = rest.substr(0, eol);
+        std::string_view line = rest.substr(0, line_size);
         if (!line.empty() && line.back() == '\r') {
             line.remove_suffix(1);
         }
         std::string body = trim(line).empty() ? std::string{} : std::string(line);
-        consume(eol + 1); // invalidates `line`; `body` is a copy
+        consume(line_size + 1); // invalidates `line`; `body` is a copy
+        searched_ = 0;
         if (!body.empty()) {
             return body;
         }

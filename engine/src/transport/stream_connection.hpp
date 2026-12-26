@@ -11,6 +11,11 @@
 // The connection holds the I/O loop open until `close()`: input EOF alone does
 // not end it, because responses to requests still on workers must go out.
 //
+// A peer that sends and does not read is read no further: while more than `max_unsent`
+// bytes of answers wait for it, or `hold_while` says so, what it sent stays in the
+// stream, and then it waits itself. No answer is dropped, and one larger than the limit
+// still goes out.
+//
 // End of input is EOF, a read error, or a read that completes with zero bytes
 // and no error — which POSIX never produces and a Windows message-mode pipe
 // produces for the peer's zero-length message: the named pipe's half-close
@@ -30,6 +35,7 @@
 #include <asio/posix/stream_descriptor.hpp>
 #endif
 
+#include <atomic>
 #include <cstddef>
 #include <deque>
 #include <functional>
@@ -37,6 +43,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace ulsp::transport {
@@ -51,6 +58,10 @@ using NativeStream = asio::posix::stream_descriptor;
 /// The most one read takes. A peer writing messages of at most this size never
 /// overruns a message-mode pipe read (daemon/socket.hpp's pump).
 inline constexpr std::size_t read_chunk = std::size_t{64} << 10;
+
+/// Answers that wait for a peer before nothing more is read from it. One that reads as
+/// it asks is never near it: the largest answers are a few megabytes.
+inline constexpr std::size_t max_unsent = std::size_t{16} << 20;
 
 class StreamConnection {
 public:
@@ -67,6 +78,13 @@ public:
     StreamConnection& operator=(const StreamConnection&) = delete;
     StreamConnection(StreamConnection&&) = delete;
     StreamConnection& operator=(StreamConnection&&) = delete;
+
+    /// Reads no message while `full()` is true, which it asks on the I/O thread. Whoever
+    /// makes it false again calls `resume`. Set before `start`.
+    void hold_while(std::function<bool()> full) { full_ = std::move(full); }
+
+    /// Reads on if nothing holds it back any more. Any thread.
+    void resume();
 
     /// Starts reading. `on_input_end` fires once, on the I/O thread, at EOF, a
     /// read error or a framing error; `on_closed` once the connection finished.
@@ -89,6 +107,10 @@ public:
 private:
     void read_next();
     void on_read(const std::error_code& error, std::size_t bytes);
+    bool held() const;
+    void take_messages(std::string_view read);
+    void next_turn();
+    void take_on();
     void end_input();
     void write_next();
     void finish();
@@ -102,13 +124,24 @@ private:
     FrameDecoder decoder_;
     core::Logger& log_;
     std::vector<char> buffer_;
-    std::deque<std::string> writes_;
+
+    struct Write {
+        std::string frame;
+        std::size_t body; // what `send` counted
+    };
+
+    std::deque<Write> writes_;
+    /// Of every body sent and not written yet, from the call of `send` on.
+    std::atomic<std::size_t> unsent_ = 0;
+    std::function<bool()> full_;
     std::string last_; // `close`'s, until it is queued behind them
     MessageFn on_message_;
     EventFn on_input_end_;
     EventFn on_closed_;
     // I/O-thread state.
     bool input_ended_ = false;
+    bool read_all_ = false; // the peer's end was seen; what came before it may still wait
+    bool paused_ = false;   // messages may wait in the decoder, and no read is under way
     bool reading_ = false;
     bool writing_ = false;
     bool closing_ = false;

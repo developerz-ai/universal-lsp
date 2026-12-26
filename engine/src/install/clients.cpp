@@ -42,7 +42,8 @@ FileEdit json_edit(fs::path file, std::vector<std::string> path, FlatObject valu
 }
 
 FileEdit instructions_edit(fs::path file, std::string_view client) {
-    return {std::move(file), BlockEdit{markdown_markers(client), std::string(kInstructions), {}}};
+    return {std::move(file),
+            BlockEdit{markdown_markers(client), std::string(kInstructions), {}, {}}};
 }
 
 /// `~/.config/<app>` on Linux, macOS's Application Support for apps that use
@@ -113,11 +114,13 @@ core::Result<ClientPlan> plan_client(std::string_view client, const Environment&
                 "; the Grep/Glob hook runs from the next session (`/hooks` lists it)";
         }
     } else if (client == "codex") {
-        std::string body = "[mcp_servers.ulsp]\ncommand = " + toml_string(launch.command) +
-                           "\nargs = " + toml_array(launch.args) + "\n";
-        plan.edits.push_back(
-            {env.codex_home / "config.toml",
-             BlockEdit{toml_markers(client), std::move(body), "[mcp_servers.ulsp]"}});
+        const std::string starts = "command = " + toml_string(launch.command);
+        const std::string with = "args = " + toml_array(launch.args);
+        plan.edits.push_back({env.codex_home / "config.toml",
+                              BlockEdit{toml_markers(client),
+                                        "[mcp_servers.ulsp]\n" + starts + "\n" + with + "\n",
+                                        {"mcp_servers", "ulsp"},
+                                        "ulsp = { " + starts + ", " + with + " }"}});
         plan.edits.push_back(instructions_edit(env.codex_home / "AGENTS.md", client));
         plan.next_steps = "restart Codex; `/mcp` should list ulsp";
     } else if (client == "cursor") {

@@ -1,4 +1,5 @@
 // `def self.call` beside `def call`: which of the two a Ruby call is of (RubyLookup::ask).
+#include "edges_from.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -104,6 +105,20 @@ INSTANTIATE_TEST_SUITE_P(
              "tally", "candidate c.rb:2"),
         bare("a class method inherits one", "  def self.go\n    open\n  end\n", "open",
              "certain base.rb:4")));
+
+// In a class body `self` is the class: `setup do` runs a method of the class, wherever that is,
+// and `def setup` of its base is none.
+TEST(RubySides, ACallInAClassBodyMeansNoMethodOfAnInstanceForCertain) {
+    const std::string base = "class BaseTest < Minitest::Test\n  def setup\n  end\n"
+                             "  def self.open\n  end\nend\nclass TillTest < BaseTest\n  ";
+    for (const std::string call : {"setup do\n    @x = 1\n  end", "setup :foo", "setup"}) {
+        EXPECT_EQ(test::edges_from({{"till_test.rb", base + call + "\nend\n"}}, "TillTest"),
+                  "till_test.rb:BaseTest::setup?")
+            << call;
+    }
+    EXPECT_EQ(test::edges_from({{"till_test.rb", base + "open\nend\n"}}, "TillTest"),
+              "till_test.rb:BaseTest::open");
+}
 
 // A module's method is of the instances of who includes it, and of who extends it itself.
 TEST(RubyModules, AConcernsClassMethodReachesThoseOfWhoIncludesIt) {

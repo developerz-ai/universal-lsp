@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -81,6 +82,86 @@ TEST_F(NameSteps, APlaceInAPageIsReadOnceForAllOfAName) {
     // Each of them still asks the index what it knows of the place: 2.7.
     // With the page read back for each of them it is 7.5.
     EXPECT_LE(growth(cost, 5), 4) << "the page is the work, and there is one";
+}
+
+/// `map` asks for all that nothing uses at once. Each of `classes` classes in a file of its own
+/// has a `perform`, which itself calls, and a method of a name nobody else has.
+class ManyUnused : public IndexFixture {
+protected:
+    /// `mark`: what the names of their own end in.
+    void load(int classes, const std::string& mark = "") {
+        fs::remove_all(repo());
+        for (int i = 0; i < classes; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / "lib" / ("job" + n + ".rb"),
+                 "class Job" + n + "\n  def perform\n    1\n  end\n\n  def again" + n + mark +
+                     "\n    perform\n  end\nend\n");
+        }
+        index_ = open(options(scratch_.path() / ("many" + std::to_string(classes))));
+        snap_ = index_->settle().snapshot;
+        nodes_.clear();
+        for (analysis::index::Row row = 0; row < snap_->symbols().size(); ++row) {
+            nodes_.push_back(snap_->row_node(row));
+        }
+        ASSERT_EQ(nodes_.size(), static_cast<std::size_t>(classes) * 3);
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+    indexer::SnapshotPtr snap_;
+    std::vector<std::uint32_t> nodes_;
+};
+
+// With each `perform` asked about at every definition of another, and that one looked for among
+// all of them, the work grew with the cube: 1,000 files took 5 s, 4,000 minutes.
+TEST_F(ManyUnused, NobodyAsksAboutTheDefinitionOfAnother) {
+    const auto cost = [&](int classes) {
+        load(classes);
+        std::vector<indexer::NameUses> uses;
+        const auto taken = steps_of([&] {
+            uses = indexer::unexplained_uses(*snap_, nodes_,
+                                             {.root = repo(), .limit = 1, .indexed_words = true});
+        });
+        EXPECT_TRUE(std::ranges::all_of(
+            uses, [](const auto& each) { return each.none() && each.complete; }));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 30), linear);
+}
+
+// Of a name that is no single word (`full?`, `"editor.fontSize"`) each was searched for on its own
+// in every file: VS Code has 19,800 files and thousands of them, and no answer came in 90 s.
+TEST_F(ManyUnused, NamesThatAreNoSingleWordAreFoundInOnePass) {
+    const auto cost = [&](int classes) {
+        load(classes, "?");
+        std::vector<indexer::NameUses> uses;
+        const auto taken = steps_of([&] {
+            uses = indexer::unexplained_uses(*snap_, nodes_, {.root = repo(), .limit = 1});
+        });
+        EXPECT_TRUE(std::ranges::all_of(
+            uses, [](const auto& each) { return each.none() && each.complete; }));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 30), linear);
+}
+
+// The deadline ended the search, and to write down for each symbol which files were not read took
+// a minute more, and gigabytes.
+TEST_F(ManyUnused, WhatTheDeadlineLeftIsWrittenDownOnce) {
+    const auto cost = [&](int classes) {
+        load(classes);
+        std::vector<indexer::NameUses> uses;
+        std::size_t polls = 0;
+        const auto taken = steps_of([&] {
+            uses = indexer::unexplained_uses(
+                *snap_, nodes_,
+                {.root = repo(), .limit = 1, .expired = [&] { return ++polls > nodes_.size(); }});
+        });
+        EXPECT_TRUE(std::ranges::all_of(uses, [&](const auto& each) {
+            return !each.complete && each.unread == static_cast<std::size_t>(classes);
+        }));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 30), linear);
 }
 
 } // namespace

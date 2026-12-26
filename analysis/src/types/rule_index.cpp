@@ -1,5 +1,6 @@
 #include "analysis/types/rule_index.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 
@@ -50,6 +51,13 @@ RuleIndex::RuleIndex(TypeRules rules, const TSLanguage* language)
         declarator_rows_ =
             declarator_rows_ || (r.role == Role::binding && !r.names.empty() && r.values.empty());
         wrapping_declarators_ = wrapping_declarators_ || r.role == Role::declarator;
+        patterns_ = patterns_ || r.role == Role::pattern;
+    }
+    for (const auto& w : rules_.wrappers) {
+        for (const auto& entry : w.passes) {
+            const auto [name, place] = extract::passed_to(entry);
+            passes_[std::string(name)] |= 1U << place;
+        }
     }
     const auto symbols = ts_language_symbol_count(language_);
     by_symbol_.reserve(symbols);

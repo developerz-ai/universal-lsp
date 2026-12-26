@@ -50,8 +50,12 @@ bool aside(const IndexSnapshot& snap, const std::vector<Row>& symbol) {
 Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec) {
     auto symbols = named_symbols(snap, spec);
     Meant out;
+    const auto take = [&](std::vector<Row> symbol) {
+        out.named = symbol.size();
+        out.rows = whole_symbol(snap, std::move(symbol));
+    };
     if (symbols.size() == 1) {
-        out.rows = std::move(symbols.front());
+        take(std::move(symbols.front()));
         return out;
     }
     const auto beside = std::ranges::stable_partition(
@@ -59,7 +63,7 @@ Meant meant_symbol(const IndexSnapshot& snap, std::string_view spec) {
     const auto& t = snap.symbols();
     if (!spec.starts_with('#') && symbols.size() - beside.size() == 1 &&
         (t.flags[symbols.front().front()] & symbol_flags::vendored) == 0) {
-        out.rows = std::move(symbols.front());
+        take(std::move(symbols.front()));
         symbols.erase(symbols.begin());
     }
     out.others = std::move(symbols);

@@ -84,15 +84,20 @@ int run_daemon() {
     core::Logger log(log_config, clock);
     config.cache_base = log_dir;
     auto instance = core::FileLock::try_lock(config.paths.instance_lock);
-    if (!instance) {
+    if (!instance && !config.inherited_socket) {
         log.log(core::LogLevel::info, "another daemon holds the instance lock; exiting");
         return 0;
+    }
+    if (!instance) {
+        // It listened here before the manager did, and serves the sessions it has. Nobody else
+        // reaches it, and the manager would start us again for the client that waits.
+        log.log(core::LogLevel::info, "another daemon holds the instance lock; serving beside it");
     }
     config.registry = registry_options(settings, clock, log);
     config.idle_exit = settings.idle_exit;
     config.maintenance =
         std::min({config.maintenance, config.registry.grace, config.registry.idle});
-    return serve_daemon(std::move(config), std::move(*instance), log, clock);
+    return serve_daemon(std::move(config), std::move(instance), log, clock);
 }
 
 /// Starts the update this session is due, if any, as a process of its own: this one makes no

@@ -7,8 +7,10 @@
 #include "engine/core/handles.hpp"
 #include "engine/workspace/walker.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,10 +29,21 @@ struct PathInfo {
     FileStat stat;
 };
 
+/// A time of Windows, counted in 100 ns ticks since 1601, as nanoseconds since 1970; the nearest
+/// there is for one that does not fit. 0 stays 0: a file system without a change time (FAT, exFAT)
+/// says that, and FileStat says it so too.
+constexpr std::int64_t unix_ns(std::int64_t windows_ticks) noexcept {
+    constexpr std::int64_t epoch = 116'444'736'000'000'000; // 1970-01-01
+    using Limits = std::numeric_limits<std::int64_t>;
+    if (windows_ticks == 0) {
+        return 0;
+    }
+    return (std::clamp(windows_ticks, Limits::min() / 100 + epoch, Limits::max() / 100 + epoch) -
+            epoch) *
+           100;
+}
+
 /// `lstat` of one path (symlinks not followed); nullopt when it does not exist.
-/// The path may be absolute: no spelling is compared, because everything above
-/// an index key was named by the caller and may use any case on a volume that
-/// ignores it. Use `stat_in` for a workspace-relative key.
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path);
 
 /// The open workspace root every listing is relative to.
@@ -43,11 +56,7 @@ struct RootHandle {
     static core::Result<RootHandle> open(const std::filesystem::path& root);
 };
 
-/// `stat_path` of the workspace-relative key `rel`: what a walk that comes by
-/// there gets of it. On a case-insensitive volume each component below `root`
-/// must use the spelling the volume stores, including a file's leaf: a stale
-/// `a.c` after a case-only rename to `A.c` returns nullopt (and so does a stale
-/// parent after `src` -> `Src`). The root's own spelling is the caller's.
+/// `stat_path` of the workspace-relative `rel`: what a walk that comes by there gets of it.
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel);
 
 class DirReader {

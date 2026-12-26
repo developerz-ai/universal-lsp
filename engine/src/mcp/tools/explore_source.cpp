@@ -1,0 +1,256 @@
+#include "mcp/tools/explore_source.hpp"
+
+#include <algorithm>
+#include <map>
+#include <ranges>
+#include <string>
+#include <string_view>
+
+namespace ulsp::mcp::detail {
+namespace {
+
+using indexer::RankedSymbol;
+using indexer::Row;
+
+/// A body longer than this shows its head and its last line.
+constexpr std::uint32_t max_body_lines = 60;
+constexpr std::uint32_t body_head_lines = 40;
+
+/// One "**Uses of `name`** (N; ...)" of call_sites.
+struct UseSection {
+    std::string_view name;    // as the heading has it
+    std::string_view heading; // with the empty line after it
+    std::vector<std::string_view> places;
+    std::string_view whole; // what the list ends with: that it is all, and what no edge explains
+    std::string cut;        // the same of a list that is not
+};
+
+struct UseSections {
+    std::vector<UseSection> sections;
+    std::string rest; // what is no section: the deadline ended them
+};
+
+/// `whole`, of a list of which some was left out: "- that is all 20; unexplained: none" is not
+/// so any more, but what it says of the unexplained is.
+std::string cut_line(std::string_view heading, std::string_view whole) {
+    const auto count = heading.rfind(" (") + 2;
+    const auto unexplained = whole.find("; unexplained: ");
+    return "- cut to the budget: `relations` with direction references has all " +
+           std::string(
+               heading.substr(count, heading.find_first_not_of("0123456789", count) - count)) +
+           (unexplained == whole.npos ? "\n" : std::string(whole.substr(unexplained)));
+}
+
+UseSections sections_of(std::string_view uses) {
+    constexpr std::string_view opens = "**Uses of ";
+    UseSections out;
+    while (!uses.empty()) {
+        const auto next =
+            uses.starts_with(opens) ? uses.find("\n\n", uses.find("\n\n") + 2) : uses.find("\n\n");
+        const auto text = uses.substr(0, next == uses.npos ? next : next + 1);
+        uses.remove_prefix(std::min(uses.size(), text.size() + 1));
+        if (!text.starts_with(opens)) {
+            out.rest.append(text).append("\n");
+            continue;
+        }
+        UseSection section;
+        section.heading = text.substr(0, text.find("\n\n") + 2);
+        section.name = text.substr(opens.size(), text.find("**", opens.size()) - opens.size());
+        for (auto lines = text.substr(section.heading.size()); !lines.empty();) {
+            const auto line = lines.substr(0, lines.find('\n') + 1);
+            lines.remove_prefix(line.size());
+            const bool last = lines.empty() && (line.starts_with("- that is ") ||
+                                                line.find(" listed: `relations`") != line.npos);
+            (last ? section.whole : section.places.emplace_back()) = line;
+        }
+        section.cut = cut_line(section.heading, section.whole);
+        out.sections.push_back(std::move(section));
+    }
+    return out;
+}
+
+} // namespace
+
+bool container(const analysis::index::SymbolTable& t, Row row) {
+    return t.kind[row] == analysis::graph::NodeKind::module;
+}
+
+std::vector<RankedOne> symbols_of(const indexer::IndexSnapshot& snap,
+                                  const std::vector<Row>& rows) {
+    std::vector<RankedOne> out;
+    std::set<Row> placed;
+    for (const Row row : rows) {
+        if (placed.contains(row)) {
+            continue;
+        }
+        const auto places = indexer::whole_symbol(snap, {row});
+        placed.insert(places.begin(), places.end());
+        out.push_back({row, indexer::nodes_of(snap, places)});
+    }
+    return out;
+}
+
+std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::uint32_t last) {
+    std::size_t n = 0;
+    for (std::uint32_t l = first; l <= last && l <= src.line_count(); ++l) {
+        n += std::to_string(l).size() + 2 + src.line(l).size();
+    }
+    return n;
+}
+
+std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Row row) {
+    const std::uint32_t first = t.start_line[row] + 1;
+    const std::uint32_t last = t.end_line[row] + 1;
+    if (last - first + 1 <= max_body_lines) {
+        return {{first, last}};
+    }
+    return {{first, first + body_head_lines - 1}, {last, last}};
+}
+
+std::string fit_blast(const std::string& blast, std::size_t room) {
+    if (blast.size() <= room) {
+        return blast;
+    }
+    const auto first = blast.find("\n- ");
+    std::size_t end = first == blast.npos ? blast.size() : blast.find('\n', first + 1) + 1;
+    while (end < blast.size()) {
+        const auto next = blast.find('\n', end) + 1;
+        if (next == 0 || next > room) {
+            break;
+        }
+        end = next;
+    }
+    const auto left =
+        std::count(blast.begin() + static_cast<std::ptrdiff_t>(end), blast.end(), '\n');
+    return blast.substr(0, end) + (left == 0 ? "" : "- +" + std::to_string(left) + " more\n");
+}
+
+std::string fit_uses(const std::string& uses, std::size_t room) {
+    constexpr std::size_t named = 3;
+    if (uses.size() <= room) {
+        return uses;
+    }
+    const UseSections of = sections_of(uses);
+    // Later sections take half of the room at most from the first one's places.
+    std::size_t frames = 0;
+    std::size_t framed = 0;
+    for (const UseSection& section : of.sections) {
+        const std::size_t frame =
+            section.heading.size() + std::max(section.whole.size(), section.cut.size()) + 1;
+        if (framed != 0 && frames + frame > room / 2) {
+            break;
+        }
+        frames += frame;
+        ++framed;
+    }
+    std::size_t spare = room > frames ? room - frames : 0;
+    std::string out;
+    for (const UseSection& section : of.sections | std::views::take(framed)) {
+        out += section.heading;
+        std::size_t listed = 0;
+        for (; listed < section.places.size() && section.places[listed].size() <= spare; ++listed) {
+            out += section.places[listed];
+            spare -= section.places[listed].size();
+        }
+        out.append(listed == section.places.size() ? section.whole : section.cut).append("\n");
+    }
+    for (std::size_t i = framed; i < of.sections.size() && i < framed + named; ++i) {
+        out += i == framed ? "The budget leaves out the uses of " : ", ";
+        out += of.sections[i].name;
+    }
+    if (of.sections.size() > framed + named) {
+        out += " +" + std::to_string(of.sections.size() - framed - named) + " more";
+    }
+    return out + (of.sections.size() > framed ? ": `relations` has them.\n\n" : "") + of.rest;
+}
+
+std::string fit_lines(const std::string& text, std::size_t room) {
+    if (text.size() <= room) {
+        return text;
+    }
+    const auto end = room < 2 ? text.npos : text.rfind('\n', room - 2);
+    return end == text.npos ? std::string() : text.substr(0, end + 1) + "\n";
+}
+
+std::vector<FileGroup> files_of(const indexer::IndexSnapshot& snap,
+                                const std::vector<RankedSymbol>& ranked) {
+    std::map<std::uint32_t, FileGroup> groups;
+    for (std::size_t i = 0; i < ranked.size(); ++i) {
+        const auto file = snap.row_file(ranked[i].row);
+        auto& g = groups[file];
+        g.file = file;
+        g.best = std::max(g.best, ranked[i].score);
+        g.sum += ranked[i].score;
+        g.code = g.code || (ranked[i].named && !ranked[i].beside);
+        g.symbols.push_back(i);
+    }
+    std::vector<FileGroup> files;
+    files.reserve(groups.size());
+    for (auto& [file, g] : groups) {
+        files.push_back(std::move(g));
+    }
+    std::ranges::stable_sort(files, [](const FileGroup& a, const FileGroup& b) {
+        return a.code != b.code ? a.code : a.best != b.best ? a.best > b.best : a.sum > b.sum;
+    });
+    return files;
+}
+
+SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ranking,
+                           std::vector<FileGroup> files, const std::set<std::size_t>& focus)
+    : files_(std::move(files)), focused_(!focus.empty()),
+      neighbours_(ranking.question || !ranking.unmatched.empty()), shown_(files_.size()) {
+    const auto& t = env.snap->symbols();
+    const bool code_named = std::ranges::any_of(files_, &FileGroup::code);
+    sources_.reserve(files_.size());
+    constexpr std::size_t file_frame = 64; // **`path`** — name(kind), fences, line ends
+    for (std::size_t s = 0; s < files_.size(); ++s) {
+        std::size_t named = 0;
+        sources_.push_back(render::SourceFile::read(env.root, *env.snap->files()[files_[s].file]));
+        for (const std::size_t i : files_[s].symbols) {
+            const RankedSymbol& symbol = ranking.symbols[i];
+            if (container(t, symbol.row)) {
+                continue;
+            }
+            std::size_t chars = 0;
+            if (sources_.back().state() == render::SourceFile::State::fresh) {
+                for (const auto& run : body_runs(t, symbol.row)) {
+                    chars += run_chars(sources_.back(), run.first, run.last);
+                }
+            }
+            Pool& pool = focused_ && !focus.contains(i) ? walked_
+                         : code_named && symbol.beside  ? beside_
+                                                        : named_;
+            pool.candidates.push_back({symbol.score, chars});
+            pool.owner.emplace_back(s, i);
+            named += &pool == &walked_ ? 0 : chars + t.qualified_name(symbol.row).size() + 12;
+        }
+        wanted_ +=
+            named == 0 ? 0 : named + env.snap->files()[files_[s].file]->path.size() + file_frame;
+    }
+}
+
+std::size_t SourceChoice::left(std::size_t budget) const noexcept {
+    return budget > filled_ ? budget - filled_ : 0;
+}
+
+void SourceChoice::take(const Pool& pool, const std::vector<std::size_t>& chosen) {
+    for (const std::size_t c : chosen) {
+        if (pool.candidates[c].chars != 0) {
+            const auto& [file, rank] = pool.owner[c];
+            shown_[file].push_back(rank);
+            shown_rank_.insert(rank);
+            filled_ += pool.candidates[c].chars;
+        }
+    }
+}
+
+void SourceChoice::fill(std::size_t budget) {
+    take(named_, focused_ ? render::best_fill(named_.candidates, budget)
+                          : render::greedy_fill(named_.candidates, budget));
+    take(beside_, render::greedy_fill(beside_.candidates, left(budget)));
+    if (focused_ && neighbours_) {
+        take(walked_, render::greedy_fill(walked_.candidates, std::min(left(budget), budget / 4)));
+    }
+}
+
+} // namespace ulsp::mcp::detail

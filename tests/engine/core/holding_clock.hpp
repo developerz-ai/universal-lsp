@@ -24,6 +24,8 @@ public:
         return clock_.wall_now();
     }
 
+    void advance(std::chrono::milliseconds by) { clock_.advance(by); }
+
     /// The next `now()` returns once `release()` was called.
     void hold_next() { armed_ = true; }
 

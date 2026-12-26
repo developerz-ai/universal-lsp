@@ -7,6 +7,7 @@
 #include <map>
 #include <numeric>
 #include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -79,8 +80,9 @@ std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
         if (canonical[v] != v) {
             continue;
         }
-        for (const auto& e : g.entity_in(v)) {
-            out[v] += is_dependency(e.kind) && canonical[e.node] != v ? 1U : 0U;
+        std::vector<std::uint32_t> guesses; // the candidate sets, which are not read
+        for (const auto& e : g.entity_in(v, guesses)) {
+            out[v] += is_dependency(e.kind) && certain(e) && canonical[e.node] != v ? 1U : 0U;
         }
     }
     for (std::uint32_t v = 0; v < g.size(); ++v) {
@@ -89,20 +91,66 @@ std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
     return out;
 }
 
+namespace {
+
+/// Counts by a small number, in a table that is used again for the next count.
+class Tally {
+public:
+    using Count = std::pair<std::uint32_t, std::uint32_t>; // of what, how many
+
+    explicit Tally(std::size_t size) : counts_(size, 0) {}
+
+    void add(std::uint32_t of, std::uint32_t many) {
+        if (counts_[of] == 0) {
+            met_.push_back(of);
+        }
+        counts_[of] += many;
+    }
+
+    /// What was counted, ascending; the table is empty again.
+    std::vector<Count> take() {
+        std::ranges::sort(met_);
+        std::vector<Count> out;
+        out.reserve(met_.size());
+        for (const auto of : met_) {
+            out.emplace_back(of, std::exchange(counts_[of], 0U));
+        }
+        met_.clear();
+        return out;
+    }
+
+private:
+    std::vector<std::uint32_t> counts_;
+    std::vector<std::uint32_t> met_;
+};
+
+} // namespace
+
 std::vector<Community> file_communities(const IndexSnapshot& snap) {
     const QueryGraph& g = snap.graph();
     const std::size_t files = snap.files().size();
-    // File-to-file weights from every dependency edge between their nodes.
-    std::vector<std::map<std::uint32_t, std::uint32_t>> weight(files);
-    for (std::uint32_t v = 0; v < g.size(); ++v) {
-        const auto a = g.ref(v).file;
-        for (const auto& e : g.out(v)) {
-            const auto b = g.ref(e.node).file;
-            if (is_dependency(e.kind) && a != b) {
-                ++weight[a][b];
-                ++weight[b][a];
+    // File-to-file weights from every certain dependency between their nodes, counted in one
+    // table for file after file.
+    Tally tally(files);
+    std::vector<std::vector<Tally::Count>> weight(files);
+    for (std::uint32_t f = 0; f < files; ++f) {
+        const auto add = [&](std::uint32_t v) {
+            for (const auto& edges : {g.out_beside_sets(v), g.in_beside_sets(v)}) {
+                for (const auto& e : edges) {
+                    if (const auto other = g.ref(e.node).file;
+                        is_dependency(e.kind) && certain(e) && other != f) {
+                        tally.add(other, 1);
+                    }
+                }
             }
+        };
+        if (const auto node = snap.file_node(f); node != kNoIndex) {
+            add(node);
         }
+        for (const auto row : snap.rows_of_file(f)) {
+            add(snap.row_node(row));
+        }
+        weight[f] = tally.take();
     }
     std::vector<std::uint32_t> label(files);
     std::iota(label.begin(), label.end(), 0U);
@@ -110,13 +158,12 @@ std::vector<Community> file_communities(const IndexSnapshot& snap) {
     for (int round = 0; round < rounds; ++round) {
         bool moved = false;
         for (std::uint32_t f = 0; f < files; ++f) {
-            std::map<std::uint32_t, std::uint32_t> votes;
             for (const auto& [other, w] : weight[f]) {
-                votes[label[other]] += w;
+                tally.add(label[other], w);
             }
             std::uint32_t best = label[f];
             std::uint32_t best_votes = 0;
-            for (const auto& [l, v] : votes) { // map order: ties go to the smaller label
+            for (const auto& [l, v] : tally.take()) { // ascending: ties go to the smaller label
                 if (v > best_votes) {
                     best = l;
                     best_votes = v;

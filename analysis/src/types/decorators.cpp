@@ -83,11 +83,14 @@ bool Generator::wrapped_member(TSNode m, Sym klass, TermId self, int depth) {
             const auto f = function(c, *r, kNoId, depth, &result);
             if (as == Decorated::property) {
                 gives = result;
+                site(name, SiteKind::def_type, result);
             } else if (as != Decorated::unknown && as != Decorated::accessor) {
                 const auto all = store_.args(f);
                 const bool bound = as != Decorated::static_method && all.size() > 1;
                 const std::vector<TermId> rest(all.begin() + (bound ? 1 : 0), all.end() - 1);
                 gives = store_.function(rest, all.back(), store_.term(f).name);
+                site(name, SiteKind::def_type, result);
+            } else if (provided_.provider(name)) {
                 site(name, SiteKind::def_type, result);
             }
             if (as == Decorated::class_method || as == Decorated::static_method) {

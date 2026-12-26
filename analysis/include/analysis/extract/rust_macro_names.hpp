@@ -1,7 +1,7 @@
 // The Rust macros nearly every crate uses, which the engine knows by name since it
 // expands none: they write no item into the block that calls them, so what else is in
 // the block stays certain, and all but one take expressions, so what they are given
-// is read as it is outside of a macro.
+// is read as it is outside of a macro. And the three that are given items all over.
 #ifndef ULSP_ANALYSIS_EXTRACT_RUST_MACRO_NAMES_HPP
 #define ULSP_ANALYSIS_EXTRACT_RUST_MACRO_NAMES_HPP
 
@@ -23,6 +23,16 @@ bool rust_expression_macro(std::string_view name) noexcept;
 
 /// `std`, `tracing`: a crate whose macros of these names are the known ones.
 bool rust_macro_crate(std::string_view name) noexcept;
+
+/// What a macro makes of the items it is given, where that is told: it writes each of them once,
+/// as it is, where the call stands. Defs::parameters of a `macro_rules!` says it.
+inline constexpr std::string_view kRustHandsOn = "items";
+/// The same, under an `#[cfg]`.
+inline constexpr std::string_view kRustHandsOnBuilt = "#[cfg] items";
+
+/// Macro `name` of `crate` hands its items on: `thread_local!`, `lazy_static!`, and `pin_project!`
+/// of pin-project-lite. `crate` is empty where no `use` of the file brings the name in.
+bool rust_hands_on_macro(std::string_view crate, std::string_view name) noexcept;
 
 } // namespace ulsp::analysis::extract
 

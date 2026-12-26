@@ -1,6 +1,8 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/def_extents.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -10,15 +12,15 @@
 #include "code_spans.hpp"
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
+#include "refs_rows.hpp"
 #include "rust_attributes.hpp"
+#include "rust_given_items.hpp"
 
 #include <algorithm>
 #include <iterator>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -29,10 +31,6 @@ core::Cancelled cancelled() {
     return {"extract::extract_file_facts", "stop requested during extraction",
             "none: the job was superseded or cancelled"};
 }
-
-// A pass-through item may itself be inside another macro's token tree: the outer call
-// has to be read before the inner one is visible. Each re-parse opens one level.
-constexpr int kMaxMacroLevels = 16;
 
 struct Status {
     bool partial = false;
@@ -115,37 +113,56 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
 }
 
-void snippets_into(FileFacts& facts, std::vector<std::pair<Span, std::string_view>> snippets) {
-    std::ranges::sort(snippets, {}, [](const auto& s) { return s.first.begin; });
-    std::map<std::string_view, StrRef> ids;
-    for (const auto& [span, language] : snippets) {
-        const auto [id, added] = ids.try_emplace(language);
-        if (added) {
-            id->second = {.offset = static_cast<std::uint32_t>(facts.strings.size()),
-                          .length = static_cast<std::uint32_t>(language.size())};
-            facts.strings += language;
-        }
-        facts.snippets.push_back(span);
-        facts.snippet_languages.push_back(id->second);
+/// Which names Tier 3 has to know a framework by.
+types::Provided provided_in(const FileFacts& facts) {
+    types::Provided out;
+    if (facts.tests.size() == 0) {
+        return out; // no test of a framework, and nothing a test is handed
     }
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.str(facts.refs.receiver[r]) == kProvided) {
+            out.parameters.push_back(facts.refs.range[r].bytes.begin);
+        }
+    }
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (provides(facts.tests.kind[t]) && facts.tests.def[t] != kNone) {
+            out.providers.push_back(facts.defs.name_range[facts.tests.def[t]].bytes.begin);
+        }
+    }
+    std::ranges::sort(out.parameters);
+    std::ranges::sort(out.providers);
+    return out;
 }
 
 } // namespace
 
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
                                           std::string_view bytes, const ExtractContext& context) {
-    const TSNode root = ts_tree_root_node(tree);
+    TSNode root = ts_tree_root_node(tree);
+    std::optional<detail::RustGivenItems> given;
+    if (language.id() == "rust") {
+        auto read = detail::RustGivenItems::read(language.ts_language(), root, bytes, context.stop);
+        if (!read) {
+            return core::fail(cancelled());
+        }
+        if (!read.value().empty()) {
+            root = given.emplace(std::move(read).value()).root();
+        }
+    }
     // For every parse::parent_of() below, on this thread. Not const: they
     // move its cursor, through the thread's pointer to it.
     parse::ParentCache parents;
     detail::Collector collector(bytes, context.scratch);
     Status status;
     run_language(language, root, bytes, context, collector, status);
+    if (given) {
+        std::ranges::for_each(given->names(), [&](TSNode name) { collector.add_macro_call(name); });
+    }
 
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
     std::vector<parse::TreeHandle> injected;
-    std::vector<std::pair<Span, std::string_view>> snippets;
+    std::vector<Span> guests;
     const parse::Queries queries = language.queries();
     const auto* injections = queries.injections();
     if (injections != nullptr && context.registry != nullptr && !status.cancelled) {
@@ -167,148 +184,69 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                 return core::fail(cancelled());
             }
             injected.push_back(std::move(parsed).value());
-            for (const auto& range : region.ranges) {
-                snippets.push_back({{range.start_byte, range.end_byte}, guest->id()});
+            if (context.extents != nullptr &&
+                ts_node_has_error(ts_tree_root_node(injected.back().get()))) {
+                ++context.extents->broken_guests;
             }
+            for (const auto& range : region.ranges) {
+                guests.push_back({range.start_byte, range.end_byte});
+            }
+            collector.enter(region, guest->id(), language.id() == kDocument);
             run_language(*guest, ts_tree_root_node(injected.back().get()), bytes, context,
                          collector, status);
-        }
-    }
-    // Items a Rust macro passes through are tokens in the host tree: no item query
-    // matches inside a token_tree. Parse that text again as Rust items, over the host
-    // bytes, so its nodes carry host offsets and become ordinary def rows.
-    std::vector<detail::RustItemRange> rust_items;
-    std::optional<detail::RustMacroBindings> rust_bindings;
-    if (language.id() == "rust" && !status.cancelled) {
-        rust_bindings.emplace(root, bytes, context.stop);
-
-        // Parsed trees stay alive in `injected`: their nodes carry host offsets, and
-        // finalize() reads them. Each level's ranges are discovered from the tree that
-        // was just parsed, so a nested pass-through call is seen too.
-        struct PayloadRoot {
-            TSNode node;
-            Span block;
-            bool conditional;
-        };
-
-        std::vector<PayloadRoot> roots{{root, {}, false}};
-        for (int level = 0; level < kMaxMacroLevels && !status.cancelled && !roots.empty();
-             ++level) {
-            std::vector<PayloadRoot> next;
-            for (const auto& [from, host_block, conditional] : roots) {
-                for (auto item : detail::rust_item_ranges(from, bytes, *rust_bindings)) {
-                    item.conditional = item.conditional || conditional;
-                    if (item.block.empty()) {
-                        item.block = host_block;
-                    }
-                    rust_items.push_back(item);
-                    const TSRange range{{0, 0}, {0, 0}, item.tokens.begin, item.tokens.end};
-                    auto parsed = parse::parse({.language = language.ts_language(),
-                                                .bytes = bytes,
-                                                .old_tree = nullptr,
-                                                .included_ranges = {&range, 1}},
-                                               context.stop);
-                    if (!parsed) {
-                        return core::fail(cancelled());
-                    }
-                    injected.push_back(std::move(parsed).value());
-                    const TSNode parsed_root = ts_tree_root_node(injected.back().get());
-                    next.push_back({parsed_root, item.block, item.conditional});
-                    run_language(language, parsed_root, bytes, context, collector, status);
-                }
-            }
-            roots = std::move(next);
         }
     }
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
     const bool c_family = language.id() == "cpp" || language.id() == "c";
-    const auto macros = parse::prefix_macros(bytes, language.ts_language()); // not in the tree
+    const auto macros = parse::unseen_macros(language.ts_language(), bytes); // not in the tree
+    const auto described =
+        language.id() == "ruby" ? collector.described() : std::vector<detail::Described>{};
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),
-                                              language.rules().receivers, macros);
+                                              language.rules().receivers, macros, context.extents);
     } catch (const core::Cancelled&) {
         return core::fail(cancelled()); // parse::TimeLimit
     }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
-    // A separately parsed payload has no host ancestors. Restore the invocation's
-    // lexical block only where it is narrower than the definition's own block.
-    std::ranges::sort(rust_items, [](const auto& a, const auto& b) {
-        return std::tie(a.tokens.begin, b.tokens.end) < std::tie(b.tokens.begin, a.tokens.end);
-    });
-    std::vector<std::size_t> enclosing;
-    std::size_t next_item = 0;
-    for (std::size_t d = 0; d < facts.defs.size() && !rust_items.empty(); ++d) {
-        const auto at = facts.defs.range[d].bytes.begin;
-        while (next_item < rust_items.size() && rust_items[next_item].tokens.begin <= at) {
-            while (!enclosing.empty() &&
-                   rust_items[enclosing.back()].tokens.end <= rust_items[next_item].tokens.begin) {
-                enclosing.pop_back();
-            }
-            enclosing.push_back(next_item++);
-        }
-        while (!enclosing.empty() && rust_items[enclosing.back()].tokens.end <= at) {
-            enclosing.pop_back();
-        }
-        if (!enclosing.empty()) {
-            if (rust_items[enclosing.back()].conditional) {
-                facts.defs.modifiers[d] |= modifier::conditional;
-            }
-            const auto block = rust_items[enclosing.back()].block;
-            if (!block.empty() && facts.defs.block.empty()) {
-                facts.defs.block.resize(facts.defs.size());
-            }
-            if (!block.empty() &&
-                (facts.defs.block[d].empty() || block.begin > facts.defs.block[d].begin)) {
-                facts.defs.block[d] = block;
-            }
-        }
-    }
-    // Only uncertain payloads reach lookup. Known calls pay no per-definition scan.
-    for (const auto& item : rust_items) {
-        if (!item.known) {
-            facts.macro_items.push_back(item.tokens);
-            facts.macro_item_at.push_back(item.invocation);
-            facts.macro_item_names.push_back({static_cast<std::uint32_t>(facts.strings.size()),
-                                              static_cast<std::uint32_t>(item.macro.size())});
-            facts.strings += item.macro;
-        }
-    }
     if (c_family &&
         !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
         return core::fail(cancelled());
     }
     if (facts.language == "rust") {
-        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch, rust_items);
+        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+    }
+    if (given) {
+        given->into(facts, bytes, context.scratch);
     }
     if (context.words != nullptr) {
-        std::vector<Span> guests;
-        guests.reserve(snippets.size());
-        for (const auto& [span, guest] : snippets) {
-            guests.push_back(span);
-        }
         std::ranges::sort(guests, {}, &Span::begin);
         *context.words = code_words(facts, root, bytes, guests);
     }
-    if (facts.language == "markdown") {
-        snippets_into(facts, std::move(snippets));
-    }
-    if (facts.language == "markdown" &&
+    if (facts.language == kDocument &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
         return core::fail(cancelled());
     }
     // Tier 3, for a language with type rules: receiver and definition types.
-    if (const auto* index = language.type_rules()) {
+    if (const auto* index = context.extents == nullptr ? language.type_rules() : nullptr) {
         const auto inferred = types::infer(*index, root, bytes,
-                                           {.budget = types::kDefaultBudget, .stop = context.stop});
+                                           {.budget = types::kDefaultBudget,
+                                            .stop = context.stop,
+                                            .provided = provided_in(facts)});
         if (context.stop.stop_requested() || parse::TimeLimit::reached()) {
             return core::fail(cancelled());
         }
         types::annotate(*inferred, facts, root, bytes);
     }
+    detail::type_subject(facts, described);
+    // A key of an object that nothing says the type of is no reference.
+    detail::keep_named_refs(facts, [&facts](std::uint32_t r) {
+        return facts.refs.receiver_type[r].length != 0 ||
+               facts.str(facts.refs.receiver[r]) != kObjectOfKey;
+    });
     return facts;
 }
 
@@ -340,12 +278,36 @@ const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
     return &keyword_calls[static_cast<std::size_t>(label - keyword_labels.begin())];
 }
 
+/// The row of FileFacts::snippets that holds byte `at`, or kNone.
+static std::uint32_t snippet_row(const FileFacts& facts, std::uint32_t at) {
+    const auto& all = facts.snippets;
+    const auto next = std::ranges::upper_bound(all, at, {}, &Span::begin);
+    return next == all.begin() || std::prev(next)->end <= at
+               ? kNone
+               : static_cast<std::uint32_t>(next - all.begin() - 1);
+}
+
 std::string_view FileFacts::language_at(std::uint32_t at) const {
-    const auto next = std::ranges::upper_bound(snippets, at, {}, &Span::begin);
-    if (next == snippets.begin() || std::prev(next)->end <= at) {
-        return language;
+    const auto row = snippet_row(*this, at);
+    return row == kNone ? std::string_view(language) : str(snippet_languages[row]);
+}
+
+std::uint32_t FileFacts::quoted_at(std::uint32_t at) const {
+    const auto row = snippets.empty() || language == kDocument ? kNone : snippet_row(*this, at);
+    return row == kNone ? kNone : snippet_languages[row].offset;
+}
+
+Span FileFacts::quote_around(std::uint32_t at) const {
+    return quoted_at(at) == kNone ? Span{} : snippets[snippet_row(*this, at)];
+}
+
+std::uint32_t GivenItems::around(std::uint32_t at) const {
+    const auto next = std::ranges::upper_bound(text, at, {}, &Span::begin);
+    auto call = next == text.begin() ? kNone : static_cast<std::uint32_t>(next - text.begin() - 1);
+    while (call != kNone && text[call].end <= at) {
+        call = outer[call];
     }
-    return str(snippet_languages[static_cast<std::size_t>(next - snippets.begin() - 1)]);
+    return call;
 }
 
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at) {
@@ -365,13 +327,24 @@ bool in_class(const FileFacts& facts, std::uint32_t def) {
     return parent != kNone && names_type(facts.defs.kind[parent]);
 }
 
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts) {
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
+        if (facts.tests.kind[t] == TestKind::titled) {
+            out.push_back(facts.tests.def[t]);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
 bool is_member(const FileFacts& facts, std::uint32_t def) {
     const auto kind = facts.defs.kind[def];
     if (kind == DefKind::method || kind == DefKind::field) {
         return true;
     }
     // Ruby's is seen from every scope in its class; a document may well quote Ruby.
-    if (kind != DefKind::constant || facts.language == "ruby" || facts.language == "markdown") {
+    if (kind != DefKind::constant || facts.language == "ruby" || facts.language == kDocument) {
         return false;
     }
     if (in_class(facts, def)) {
@@ -404,6 +377,7 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
     const auto region = [&](std::uint32_t row) {
         return bindings.region.empty() ? Span{} : bindings.region[row];
     };
+    const auto program = quoted_at(offset);
     const auto sees = [&](std::uint32_t scope) {
         auto p = enclosing;
         while (p != scope && p != kNone) {
@@ -423,8 +397,9 @@ VisibleBinding FileFacts::binding_at(std::span<const std::uint32_t> rows, std::u
     for (const auto row : rows) {
         const auto scope = bindings.scope[row];
         if (const auto r = region(row);
-            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end))) {
-            continue;
+            !sees(scope) || (!r.empty() && (offset < r.begin || offset >= r.end)) ||
+            (program != kNone && (r.empty() || quoted_at(r.begin) != program))) {
+            continue; // around a quoted program there are no variables of its own
         }
         int depth = 0;
         for (auto p = scope; p != kNone; p = defs.parent[p]) {
@@ -479,16 +454,17 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->handed.macro) + v(cpp->handed.argument) + v(cpp->handed.to) +
            v(cpp->handed.index) + v(cpp->given.ref) + v(cpp->given.to) + v(cpp->given.index) +
            v(cpp->conditionals) + v(cpp->condition) + v(cpp->inline_namespaces) +
-           v(cpp->argument_call) + v(cpp->argument_type) + v(cpp->arity.call) +
-           v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
-           v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
-           v(bindings.at) + v(bindings.region) + v(code_spans->text) + v(code_spans->line) +
-           v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(macro_items) +
-           v(macro_item_names) + v(macro_item_at) + v(snippets) + v(snippet_languages) +
-           (cpp.allocated() ? sizeof(CppFacts) : 0) +
+           v(cpp->argument_call) + v(cpp->argument_type) + v(arity->call) + v(arity->passed) +
+           v(arity->function) + v(arity->least) + v(arity->most) + v(arity->parameters) +
+           v(arity->bare) + v(arity->shape) + v(cpp->angled) + v(bindings.at) + v(bindings.region) +
+           v(code_spans->text) + v(code_spans->line) + v(code_spans->section) + v(macro_blocks) +
+           v(macro_names) + v(given->text) + v(given->macro) + v(given->outer) + v(snippets) +
+           v(snippet_languages) + (cpp.allocated() ? sizeof(CppFacts) : 0) +
+           (arity.allocated() ? sizeof(Arity) : 0) +
            (namespace_directives.allocated() ? sizeof(NamespaceDirectives) : 0) +
            (namespace_aliases.allocated() ? sizeof(NamespaceAliases) : 0) +
            (routes.allocated() ? sizeof(Routes) : 0) +
+           (given.allocated() ? sizeof(GivenItems) : 0) +
            (code_spans.allocated() ? sizeof(CodeSpans) : 0);
 }
 

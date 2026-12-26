@@ -1,5 +1,6 @@
 #include "lsp/rename_local.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "engine/core/error.hpp"
 #include "lsp/features.hpp"
 #include "lsp/owners.hpp"
@@ -167,6 +168,15 @@ void check_local_rename(Service& service, const Symbol& symbol, const std::stop_
         refuse_local("rename of `" + name +
                          "` refused: it names a member too, which other files may use",
                      "rename the member itself, or the parameter and its uses by hand");
+    }
+    const auto& facts = symbol.view->facts(stop);
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.refs.range[r].bytes.begin == local.declaration().begin &&
+            facts.str(facts.refs.receiver[r]) == analysis::extract::kProvided) {
+            refuse_local("rename of `" + name +
+                             "` refused: a framework fills this parameter by its name",
+                         "rename the function that provides it");
+        }
     }
     // `closed` on the whole file: what it binds, no other file sees.
     if (variable.file_scope &&

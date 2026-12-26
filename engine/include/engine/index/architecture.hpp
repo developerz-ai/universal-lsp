@@ -44,7 +44,8 @@ struct UnreferencedOptions {
 /// Definitions with no incoming dependency edge at all — certain or
 /// candidate: a candidate means "maybe used" — that are not tests, not in a
 /// test or vendored file, not an entrypoint of their language's plugin
-/// (`entrypoints.files` / `entrypoints.functions`), not an override or
+/// (`entrypoints.files` / `entrypoints.functions`), not under a decorator that may hand it to
+/// a framework (any but `entrypoints.private_decorators`), not an override or
 /// implementation (reached by dynamic dispatch), and not a constructor or
 /// dunder method. "No static references", never "dead": reflection, string
 /// dispatch and callers outside the workspace are invisible here.

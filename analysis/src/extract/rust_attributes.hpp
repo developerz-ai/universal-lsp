@@ -4,24 +4,28 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUST_ATTRIBUTES_HPP
 
 #include "analysis/extract/file_facts.hpp"
-#include "analysis/support/scoped_rows.hpp"
 
 #include <tree_sitter/api.h>
 
 #include <memory_resource>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
-/// `item` may be left out of the build: an attribute written before it, or an inner
-/// one at the head of its body, is `#[cfg(..)]`, a `#[cfg_attr(..)]` that can apply
-/// one (anywhere in its list, nested ones too), or a `#[test]`/`#[bench]` that only
-/// `cfg(test)` builds. An attribute macro is taken to keep its item.
+/// `item` may be left out of the build: an attribute written before it or before the `extern`
+/// block it is in, or an inner one at the head of its body or of that block's, is `#[cfg(..)]`, a
+/// `#[cfg_attr(..)]` that can apply one (anywhere in its list, nested ones too), or a
+/// `#[test]`/`#[bench]` that only `cfg(test)` builds. An attribute macro is taken to keep its item.
 bool rust_conditional(TSNode item, std::string_view source);
+
+/// `attribute_item` is one of those.
+bool rust_removes(TSNode attribute_item, std::string_view source);
+
+/// The same of an attribute a macro writes, its brackets and what is in them as tokens. One
+/// that is not told, `#[$meta]`, may be.
+bool rust_token_removes(TSNode brackets, std::string_view source);
 
 /// `#[macro_export]` or `#[macro_use]` is on `item`, a macro or a module: its macros are
 /// shown outside of it.
@@ -46,50 +50,12 @@ Span rust_item_block(TSNode item, TSNode owner);
 /// Empty for any other item, and where the right side is no path (`type P = &Kind`).
 std::string_view rust_aliased(TSNode item, std::string_view source);
 
-struct RustItemRange;
-
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, with the name when that may write no item: a known
 /// macro's (rust_macro_names.hpp), or one of the project's (rust_macro_items.hpp). The
 /// resolver decides whether it is.
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
-                            std::pmr::memory_resource* scratch,
-                            std::span<const RustItemRange> items);
-
-/// A span of a call's tokens that should be read again as items, and whether the
-/// macro that gets them is known to pass items on: `known` rows stay certain, others
-/// are candidates. From syntax alone, with no macro expansion.
-struct RustItemRange {
-    Span tokens;
-    bool known = false;
-    std::string macro;
-    Span block;
-    std::uint32_t invocation = 0;
-    bool conditional = false;
-};
-
-/// Textual bindings built once per file. Visibility intervals end at the next
-/// declaration in the same scope, so lookup visits only enclosing scopes.
-class RustMacroBindings {
-public:
-    RustMacroBindings(TSNode root, std::string_view source, const std::stop_token& stop);
-
-    struct Binding {
-        TSNode node;
-        bool passes;
-        bool conditional;
-    };
-
-    const Binding* find(std::string_view name, std::uint32_t at) const;
-
-private:
-    std::vector<Binding> bindings_;
-    ScopedRows<std::string_view> visible_;
-};
-
-/// Item-shaped token trees, using the file's already indexed textual bindings.
-std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
-                                            const RustMacroBindings& bindings);
+                            std::pmr::memory_resource* scratch);
 
 } // namespace ulsp::analysis::extract::detail
 

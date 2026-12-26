@@ -6,6 +6,7 @@
 #include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
+#include <map>
 #include <set>
 
 namespace ulsp::indexer {
@@ -48,6 +49,53 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
     return out;
 }
 
+std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uint32_t node) {
+    constexpr std::size_t kMostClasses = 256; // far past what takes one mixin in
+    const auto& g = snap.graph();
+    const auto& t = snap.symbols();
+    std::vector<std::uint32_t> out;
+    const Row method = g.ref(node).row;
+    const Row owner = method == kNoIndex ? SymbolTable::kNoRow : t.parent[method];
+    if (owner == SymbolTable::kNoRow || t.kind[method] != NodeKind::method ||
+        !analysis::graph::names_type(t.kind[owner])) {
+        return out;
+    }
+    std::set<std::uint32_t> known{g.canonical(snap.row_node(owner))};
+    /// Behind each of `classes`, from the one at `from` on: what is built on it, or it on.
+    const auto climb = [&](std::vector<std::uint32_t>& classes, std::size_t from, bool up) {
+        for (const QueryEdge& e : up ? g.entity_out(classes[from], EdgeKind::extends)
+                                     : g.entity_in(classes[from], EdgeKind::extends)) {
+            if (certain(e) && known.size() < kMostClasses &&
+                known.insert(g.canonical(e.node)).second) {
+                classes.push_back(g.canonical(e.node));
+            }
+        }
+    };
+    std::vector<std::uint32_t> heirs(known.begin(), known.end());
+    for (std::size_t i = 0; i < heirs.size(); ++i) {
+        climb(heirs, i, false);
+    }
+    std::vector<std::uint32_t> beside(heirs.begin() + 1, heirs.end());
+    const auto built = beside.size();
+    std::map<std::uint32_t, std::uint32_t> named; // the class of each other method of the name
+    for (std::size_t i = 0; i < beside.size(); ++i) {
+        if (i == built) { // the first that is none of them
+            for (const Row row : snap.exact(t.name(method))) {
+                if (t.kind[row] == NodeKind::method && t.name(row) == t.name(method) &&
+                    t.parent[row] != SymbolTable::kNoRow) {
+                    named.emplace(g.canonical(snap.row_node(t.parent[row])), snap.row_node(row));
+                }
+            }
+        }
+        if (const auto has = named.find(beside[i]); has != named.end()) {
+            out.push_back(has->second); // it overrides what is above it
+        } else {
+            climb(beside, i, true);
+        }
+    }
+    return out;
+}
+
 std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t node) {
     const auto& g = snap.graph();
     std::vector<QueryEdge> out;
@@ -73,6 +121,11 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
 void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out) {
     const auto& g = snap.graph();
     out.overridden = overridden_by(snap, node);
+    for (const auto beside : overridden_beside(snap, node)) {
+        if (std::ranges::find(out.overridden, beside) == out.overridden.end()) {
+            out.overridden.push_back(beside);
+        }
+    }
     std::set<std::uint32_t> users;
     for (const auto base : out.overridden) {
         for (const QueryEdge& e : g.entity_in(base)) {

@@ -3,6 +3,7 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -138,6 +139,38 @@ TEST(LocalUsesLua, ManyDeclarationsOfOneNameTakeNoTimeEach) {
         text += "run()\n";
     }
     EXPECT_EQ(called("a.lua", text + "end\n"), Names{});
+}
+
+// kubernetes: `for _, testCase := range cases { testCase.on }` beside a `type testCase struct`.
+TEST(LocalUsesGo, AVariableIsNoTypeOfItsName) {
+    const std::string type = "type row struct{ on bool }\n\nfunc (r row) flip() {}\n";
+    const auto uses = [&](const std::string& body, bool beside) {
+        graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        const auto use = "func use(all []struct{ on bool }, few []row) {\n" + body + "}\n";
+        std::map<std::string, std::string> files{
+            {"go.mod", "module m\n"},
+            {"a.go", "package a\n\n" + (beside ? type : std::string{}) + "\n" + use}};
+        if (!beside) {
+            files.emplace("row.go", "package a\n\n" + type);
+        }
+        test::load(g, files);
+        std::string out;
+        for (const auto& line : g.dump_edges()) {
+            if (line.starts_with("a.go:use -") && line.find("[resolved]") != std::string::npos &&
+                line.find(":use.") == std::string::npos &&
+                line.find("references") == std::string::npos) {
+                out += line.substr(line.rfind(':') + 1) + "\n";
+            }
+        }
+        return out;
+    };
+    for (const bool beside : {true, false}) {
+        EXPECT_EQ(uses("\tfor _, row := range all {\n\t\tprintln(row.on)\n\t}\n", beside), "");
+        EXPECT_EQ(uses("\trow := pick()\n\trow.flip()\n", beside), "");
+        // One that has a type is of that one, and the type itself is seen where no variable is.
+        EXPECT_EQ(uses("\tfor _, row := range few {\n\t\trow.flip()\n\t}\n", beside), "row.flip\n");
+        EXPECT_EQ(uses("\trow.flip(few[0])\n", beside), "row.flip\nrow\n");
+    }
 }
 
 TEST(LocalUsesVocabulary, NeedsALocalsQuery) {

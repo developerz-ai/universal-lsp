@@ -121,3 +121,20 @@ pub fn pick(n: u32) -> u32 {
         élément => élément,
     }
 }
+
+macro_rules! cfg_net {
+    ($($item:item)*) => {
+        $( #[cfg(feature = "net")] $item )*
+    };
+}
+
+cfg_net! {
+    /// Opens a socket.
+    pub fn connect(addr: &str) -> Socket {
+        Socket { fd: addr.len() }
+    }
+
+    pub struct Socket {
+        fd: usize,
+    }
+}

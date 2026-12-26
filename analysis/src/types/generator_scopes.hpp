@@ -2,14 +2,31 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_SCOPES_HPP
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
+#include "provided.hpp"
 
+#include <tree_sitter/api.h>
+
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::types::detail {
+
+/// How a value is read of what holds it, for constraints that have a kind of their own.
+using extract::kAwaitStep;
+using extract::kIndexStep;
+inline constexpr std::string_view kLoopStep = "'for";
+
+/// What the function is called with that is argument `place` of `method`.
+inline std::string passed_step(std::string_view method, std::size_t place) {
+    const auto named = extract::kPassedTo + std::string(method);
+    return place == 1 ? named : named + ":" + std::to_string(place);
+}
 
 struct Binding {
     TermId type = 0;
@@ -67,6 +84,9 @@ struct Fn {
     bool ignore_returns = false;
     /// Where it is defined: its body runs no earlier.
     std::uint32_t defined_at = 0;
+    /// A generator whose value a framework hands on (Generator::hands_on): the type of what it
+    /// yields, else kNoId.
+    TermId yielded = kNoId;
 };
 
 /// A name every write agrees on (values.cpp).
@@ -81,6 +101,47 @@ struct Body {
     Sym klass = 0;
     /// `self` in its instance methods; unknown in a mixin.
     TermId self = 0;
+};
+
+/// assigned_names() of a block, read when a name of it is first asked for.
+struct Assigned {
+    TSNode block{};
+    std::optional<StringMap<std::uint32_t>> names = std::nullopt;
+};
+
+/// One name of a declaration that holds several side by side.
+struct Declarator {
+    TSNode whole{}; // the child in the `name` field
+    TSNode name{};  // what the rest of the `name` path selects in it
+    TSNode note{};
+    TSNode value{};
+};
+
+/// When code may run, as bytes of the file: a statement outside any
+/// function as it is read; a function's body at any point from its
+/// definition on, maybe while the file still loads.
+struct Runs {
+    std::uint32_t from = 0;
+    std::uint32_t to = 0;
+};
+
+/// What a C declarator declares (declarators.cpp).
+struct Declared {
+    TSNode name{};
+    /// What the name has: the declaration's type, made what `d` says.
+    TermId type = kNoId;
+    TSNode value{};
+    /// The innermost function declarator's parameters (`f` in `int
+    /// (*f(void))(int)`), and the type it gives; null, kNoId: none.
+    TSNode parameters{};
+    TermId result = kNoId;
+    bool function = false; // not a variable holding one, `(*cb)(void)`
+};
+
+/// A child, with the field it is in (nullptr: none).
+struct Child {
+    TSNode node{};
+    const char* field = nullptr;
 };
 
 } // namespace ulsp::analysis::types::detail

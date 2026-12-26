@@ -1,5 +1,6 @@
 // `ulsp install` over an entry an older ulsp wrote: replaced in place, one command,
 // and uninstall still gives back what was there before the first install.
+#include "engine/install/command.hpp"
 #include "engine/update/verify.hpp"
 #include "installer_fixture.hpp"
 
@@ -121,8 +122,47 @@ TEST_P(InstallUpdateTest, AnInstallWithoutHooksGetsNoneFromAnUpdate) {
     run(old_plan("claude"));
     run(new_plan("claude"));
     EXPECT_EQ(slurp(settings()), "{\"model\":\"opus\"}\n");
-    EXPECT_NE(run(new_plan("claude", true)).find("not installed: " + settings().string()),
-              std::string::npos);
+}
+
+// The hook asked for later is the one asked for at once, and as easily taken back.
+TEST_P(InstallUpdateTest, HooksAskedForAfterAPlainInstallAreAdded) {
+    for (const bool existing : {true, false}) {
+        SCOPED_TRACE(existing ? "existing" : "empty");
+        const auto fresh = installed(new_plan("claude", true), existing);
+        for (const ClientPlan& earlier : {new_plan("claude"), old_plan("claude")}) {
+            start(existing);
+            const auto before = snapshot(env_.home);
+            run(earlier);
+            const auto plain = snapshot(env_.home);
+            const auto preview = run(new_plan("claude", true), true);
+            EXPECT_NE(preview.find("PreToolUse"), std::string::npos) << preview;
+            EXPECT_TRUE(preview.ends_with("dry run: nothing written\n")) << preview;
+            EXPECT_EQ(snapshot(env_.home), plain);
+
+            const auto report = run(new_plan("claude", true));
+            EXPECT_NE(report.find("wrote " + settings().string()), std::string::npos) << report;
+            EXPECT_NE(report.find("the Grep/Glob hook runs from the next session"),
+                      std::string::npos)
+                << report;
+            EXPECT_EQ(snapshot(env_.home), fresh);
+            EXPECT_NE(run(new_plan("claude", true)).find("already installed"), std::string::npos);
+            uninstall("claude");
+            EXPECT_EQ(snapshot(env_.home), before);
+        }
+    }
+}
+
+// A hook list of the user's own is refused before anything else is written.
+TEST_P(InstallUpdateTest, HooksThatCannotBeAddedChangeNothing) {
+    start(true);
+    spit(settings(), R"({"hooks":{"PreToolUse":[]}})");
+    run(old_plan("claude"));
+    const auto before = snapshot(env_.home);
+    const auto refused = ulsp::install::install_client(new_plan("claude", true), records_, false);
+    ASSERT_FALSE(refused);
+    EXPECT_NE(std::string(refused.error().what()).find(settings().string()), std::string::npos)
+        << refused.error().what();
+    EXPECT_EQ(snapshot(env_.home), before);
 }
 
 TEST_P(InstallUpdateTest, TheUsersOtherChangesSurviveUpdateAndUninstall) {
@@ -142,6 +182,36 @@ TEST_P(InstallUpdateTest, TheUsersOtherChangesSurviveUpdateAndUninstall) {
     uninstall("claude");
     EXPECT_EQ(slurp(config()), "{\n  // mine\n  \"starts\": 2\n}\n");
     EXPECT_EQ(slurp(claude_md()), "# Mine\n\n# Added after ulsp\n");
+}
+
+// How Codex asks before a tool runs, or an `env`: tables of their own, beside ulsp's block.
+TEST_P(InstallUpdateTest, ATableBelowTheOneOfUlspIsTheUsersAndStopsNothing) {
+    const auto file = env_.codex_home / "config.toml";
+    const std::string theirs = "\n[mcp_servers.ulsp.tools.explore]\napproval_mode = \"approve\"\n";
+    start(false);
+    run(old_plan("codex"));
+    spit(file, slurp(file) + theirs);
+    using State = ulsp::cli::ClientSetup::State;
+    const auto state = [&] {
+        for (const auto& setup : ulsp::install::client_setups(env_, launch_, records_)) {
+            if (setup.client == "codex") {
+                return setup.state;
+            }
+        }
+        return State::absent;
+    };
+    EXPECT_EQ(state(), State::outdated);
+    run(new_plan("codex"));
+    EXPECT_EQ(slurp(file).find("/old/bin/ulsp"), std::string::npos) << slurp(file);
+    EXPECT_NE(slurp(file).find("[mcp_servers.ulsp]\ncommand = \"/opt/ulsp/bin/ulsp\""),
+              std::string::npos)
+        << slurp(file);
+    EXPECT_TRUE(slurp(file).ends_with(theirs)) << slurp(file);
+    EXPECT_EQ(state(), State::current);
+    uninstall("codex");
+    EXPECT_EQ(slurp(file), theirs);
+    run(new_plan("codex")); // the table may come after those below it
+    EXPECT_EQ(state(), State::current);
 }
 
 // An update that kept the user's change keeps no claim to the whole file: the
@@ -298,6 +368,41 @@ TEST_P(InstallUpdateTest, AnUpdateKilledAtAnyStepUninstallsToTheOriginalOrIsFini
                     EXPECT_EQ(kill, 21) << "3 configs of 7 steps: one was not reported";
                     break;
                 }
+            }
+        }
+    }
+}
+
+// Killed on the way, the next command finishes it, says how to, or takes all of it back.
+TEST_P(InstallUpdateTest, AddingHooksCanBeKilledAtAnyStep) {
+    const auto whole = installed(new_plan("claude", true), true);
+    for (const bool finish : {false, true}) {
+        for (int kill = 0;; ++kill) {
+            SCOPED_TRACE("step " + std::to_string(kill) + (finish ? ", finished" : ""));
+            start(true);
+            const auto before = snapshot(env_.home);
+            run(new_plan("claude"));
+            const bool dead = kill_at(
+                [&](const InstallObserver& at) {
+                    return static_cast<bool>(ulsp::install::install_client(new_plan("claude", true),
+                                                                           records_, false, at));
+                },
+                kill);
+            if (finish) {
+                const auto report = run(new_plan("claude", true));
+                if (report.find("run `ulsp uninstall --client claude`, then") !=
+                    std::string::npos) {
+                    uninstall("claude");
+                    run(new_plan("claude", true));
+                }
+                EXPECT_EQ(snapshot(env_.home), whole) << report;
+            }
+            uninstall("claude");
+            EXPECT_EQ(snapshot(env_.home), before);
+            EXPECT_FALSE(fs::exists(records_ / "claude"));
+            if (!dead) {
+                EXPECT_GT(kill, 3) << "the steps of one config";
+                break;
             }
         }
     }

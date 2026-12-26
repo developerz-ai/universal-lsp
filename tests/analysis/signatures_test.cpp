@@ -142,7 +142,7 @@ TEST(Signatures, JavaSaysOverrideInAnAnnotation) {
     const auto facts = test::extract("java", "class A { @Override public String toString() "
                                              "{ return \"Override\"; } void own() {} }");
     EXPECT_EQ(facts.defs.modifiers[test::find_def(facts, "A.toString")], m::override_);
-    EXPECT_EQ(facts.defs.modifiers[test::find_def(facts, "A.own")], 0);
+    EXPECT_EQ(facts.defs.modifiers[test::find_def(facts, "A.own")], 0U);
 }
 
 } // namespace

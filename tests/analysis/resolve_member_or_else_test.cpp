@@ -94,7 +94,6 @@ TEST(MemberOrElse, AnApplyNoReceiverTakesLeavesTheStandardOne) {
         << calls(files, "App.kt:standard");
     for (const auto* ext : {"fun Any.apply(block: () -> Unit): B = B()\n",
                             "fun <T> T.apply(block: () -> Unit): B = B()\n",
-                            "private fun C.apply(block: () -> Unit): B = B()\n",
                             "class Tools { fun C.apply(block: () -> Unit): B = B() }\n",
                             "class C2 { fun C.apply(block: () -> Unit): B = B()\n"
                             "  fun standard(c: C) { c.apply { }.hit() } }\n"}) {
@@ -104,6 +103,12 @@ TEST(MemberOrElse, AnApplyNoReceiverTakesLeavesTheStandardOne) {
             taken["Other.kt"].starts_with("class C2") ? "Other.kt:C2.standard" : "App.kt:standard";
         EXPECT_FALSE(claims(calls(taken, from), ".hit")) << ext << calls(taken, from);
     }
+    // A private one is its file's.
+    auto hidden = files;
+    hidden["Other.kt"] = "private fun C.apply(block: () -> Unit): B = B()\n";
+    EXPECT_TRUE(claims(calls(hidden, "App.kt:standard"), "C.hit"));
+    hidden["App.kt"] += hidden["Other.kt"];
+    EXPECT_FALSE(claims(calls(hidden, "App.kt:standard"), ".hit"));
     // Typed where `make` is declared, the value may take the caller's own extension.
     const Files made{{"Lib.kt", "class B { fun hit() {} }\nclass C { fun hit() {} }\n"
                                 "fun make(): C = C()\n"},

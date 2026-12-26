@@ -1,0 +1,63 @@
+# What Rails reads out of a name or a string: the class of an association, and where
+# constants are autoloaded from.
+class ApplicationRecord < ActiveRecord::Base
+end
+
+class Customer < ApplicationRecord
+  has_many :orders, -> { order(:id) }, dependent: :destroy
+  has_one :address
+  has_and_belongs_to_many :categories
+  has_many :lines, through: :orders
+end
+
+class Order < ApplicationRecord
+  belongs_to :customer, optional: true
+  belongs_to :seller, class_name: "Shop::Person"
+  belongs_to :of, :class_name => '::Customer'
+  belongs_to :owner, polymorphic: true
+  belongs_to :agent, class_name: Shop::Person.name
+  with_options class_name: "Shop::Person" do
+    has_many :people
+  end
+  with_options dependent: :destroy do |order|
+    has_many :addresses
+    order.has_many :orders
+  end
+end
+
+class Address < ApplicationRecord; end
+class Category < ApplicationRecord; end
+class Person < ApplicationRecord; end
+
+module Shop
+  class Person < ApplicationRecord
+    has_many :orders
+  end
+end
+
+module Billed
+  included do
+    belongs_to :customer
+  end
+end
+
+class CustomerSerializer
+  has_many :orders
+end
+
+class Application < Rails::Application
+  config.autoload_lib(ignore: %w[assets tasks])
+  config.autoload_paths << Rails.root.join("app", "extras")
+  config.autoload_paths << Rails.root.join("extras").to_s
+  config.eager_load_paths += %W[#{config.root}/more #{config.root}/most]
+  config.autoload_once_paths.push("#{root}/once")
+  config.autoload_paths += [root.join("two"), "three"]
+  config.assets.paths << Rails.root.join("fonts")
+end
+
+ActiveSupport::Inflector.inflections(:en) do |inflect|
+  inflect.acronym "HTTP"
+end
+
+gem "twilio-ruby", "~> 7"
+gem 'ruby-openai'

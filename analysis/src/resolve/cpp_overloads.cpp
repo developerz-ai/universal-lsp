@@ -1,5 +1,6 @@
 // Which functions of one name a C++ call can mean: those whose parameter list
 // takes as many arguments as the call passes.
+#include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
 #include "lookup.hpp"
 #include "overrides.hpp"
@@ -11,24 +12,23 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-using extract::CppArity;
 using extract::DefKind;
 
 struct Takes {
     std::uint8_t least;
     std::uint8_t most;
-    std::uint32_t parameters;
+    extract::CppTypes parameters;
 };
 
 /// Empty when the file's syntax does not say.
 std::optional<Takes> takes(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     const auto at = std::ranges::lower_bound(arity.function, def);
     if (at == arity.function.end() || *at != def) {
         return std::nullopt;
     }
     const auto row = static_cast<std::size_t>(at - arity.function.begin());
-    return Takes{arity.least[row], arity.most[row], arity.parameters[row]};
+    return Takes{arity.least[row], arity.most[row], arity.types(row)};
 }
 
 bool fits(Takes t, std::uint8_t passed) {
@@ -78,9 +78,10 @@ bool Lookup::takes_arguments(SymRef target) {
             }
             const auto declared = takes(there.surface(), e.ref.def);
             const bool unknown = !declared || declared->parameters == extract::kUnknownParameters;
-            const bool gives =
-                unknown ? same_name && (!declared || fits(*declared, *passed_))
-                        : declared->parameters == own->parameters && fits(*declared, *passed_);
+            const bool gives = unknown
+                                   ? same_name && (!declared || fits(*declared, *passed_))
+                                   : extract::cpp_alike(declared->parameters, own->parameters) &&
+                                         fits(*declared, *passed_);
             // A class shows the members its bodies name before their place.
             return gives &&
                    (in_class(there.surface(), e.ref.def) ||
@@ -168,7 +169,8 @@ std::optional<bool> CppLookup::same_function(SymRef a, SymRef b) const {
         right->parameters == extract::kUnknownParameters) {
         return std::nullopt;
     }
-    return left->parameters == right->parameters;
+    return left->parameters == right->parameters ||
+           (extract::cpp_alike(left->parameters, right->parameters) && cpp_one_function(ws_, a, b));
 }
 
 void CppLookup::add_definitions(CppFound& found) const {
@@ -202,7 +204,7 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
     }
     // Other kinds of name are never overloaded; a function with unknown
     // parameters is the same as no other.
-    using Declared = std::tuple<FileId, Sid, std::uint32_t>;
+    using Declared = std::tuple<FileId, Sid, extract::CppTypes>;
     std::map<Declared, std::size_t> declared;
     const auto key = [&](FileId file, SymRef t) -> std::optional<Declared> {
         const auto& record = rec(t.file);
@@ -211,7 +213,8 @@ void CppLookup::prefer_own(std::vector<SymRef>& targets) const {
         if (!known && extract::callable(record.surface().defs.kind[t.def])) {
             return std::nullopt;
         }
-        return Declared{file, record.def_qname[t.def], taken ? taken->parameters : 0};
+        return Declared{file, record.def_qname[t.def],
+                        taken ? taken->parameters : extract::kUnknownParameters};
     };
     for (const auto t : targets) {
         if (const auto mine = key(t.file, t)) {

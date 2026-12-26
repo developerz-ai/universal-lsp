@@ -1,5 +1,6 @@
 // The places whose grammar node does not say what the name is there: the label of an
 // argument, and a string that the language reads names from.
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/format_names.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "index/name_syntax.hpp"
@@ -9,6 +10,8 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::word_list;
+using analysis::extract::WordList;
 using analysis::parse::node_text;
 using analysis::parse::parent_of;
 
@@ -31,6 +34,33 @@ bool listed_in_all(TSNode node, std::string_view text) {
         }
     }
     return false;
+}
+
+/// `run` of `%i[run stop]` is the symbol `:run`, that of `%w[run stop]` the string `"run"`.
+/// Nothing outside of such a list.
+std::optional<NamePlace> in_a_word_list(TSNode node, std::string_view text, std::uint32_t begin,
+                                        std::string_view name) {
+    constexpr int elements = 3; // `string_content` in `bare_string` in `string_array`
+    auto list = WordList::none;
+    for (int up = 0; up < elements && !ts_node_is_null(node); ++up, node = parent_of(node)) {
+        list = word_list(node, text);
+        if (list != WordList::none) {
+            break;
+        }
+    }
+    if (list == WordList::none) {
+        return std::nullopt;
+    }
+    const auto apart = [&](std::size_t at) {
+        return at >= text.size() ||
+               std::string_view(" \t\r\n[](){}<>|").find(text[at]) != std::string_view::npos;
+    };
+    const bool whole = begin > 0 && apart(begin - 1) && apart(begin + name.size());
+    return NamePlace{!whole                      ? NamePlace::Kind::text
+                     : list == WordList::symbols ? NamePlace::Kind::plain
+                                                 : NamePlace::Kind::quoted,
+                     {},
+                     false};
 }
 
 } // namespace
@@ -83,6 +113,9 @@ std::optional<NamePlace> NameSyntax::read_by_a_string(const Tree& tree, TSNode n
                                                       std::uint32_t begin, std::string_view name) {
     if (tree.language->id() == "python" && listed_in_all(node, text_)) {
         return NamePlace{NamePlace::Kind::plain, {}, false};
+    }
+    if (const auto listed = in_a_word_list(node, text_, begin, name)) {
+        return listed;
     }
     if (tree.language->id() != "rust") {
         return std::nullopt;

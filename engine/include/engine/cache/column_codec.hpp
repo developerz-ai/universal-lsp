@@ -67,23 +67,12 @@ void get(ByteReader& r, T& v, Previous& /*prev*/) {
     v = static_cast<T>(r.u8());
 }
 
-template <class T>
-    requires std::is_same_v<T, std::uint16_t> || std::is_same_v<T, std::uint32_t>
-void put(ByteWriter& w, T v, Previous& /*prev*/) {
-    w.varint(static_cast<std::uint32_t>(std::uint32_t{v} + 1U)); // kNone wraps to 0
+inline void put(ByteWriter& w, std::uint32_t v, Previous& /*prev*/) {
+    w.varint(v + 1U); // kNone wraps to 0
 }
 
-template <class T>
-    requires std::is_same_v<T, std::uint16_t> || std::is_same_v<T, std::uint32_t>
-void get(ByteReader& r, T& v, Previous& /*prev*/) {
-    const auto plus_one = u32_of(r, r.varint());
-    const std::uint32_t value = plus_one - 1U;
-    if constexpr (std::is_same_v<T, std::uint16_t>) {
-        if (value > 0xffffU) {
-            r.fail("value " + std::to_string(value) + " does not fit 16 bits");
-        }
-    }
-    v = static_cast<T>(value);
+inline void get(ByteReader& r, std::uint32_t& v, Previous& /*prev*/) {
+    v = u32_of(r, r.varint()) - 1U;
 }
 
 /// Ids that mostly ascend (graph ids): a zigzag delta from the previous one.

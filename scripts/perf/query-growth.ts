@@ -10,7 +10,7 @@
  * Each verb runs on two generated projects, FEW and MANY files, under callgrind. The
  * difference in instructions over the difference in files is the metric: it leaves out
  * the fixed cost of starting up, and it does not move with the machine's load, only by
- * some 15% between builds and runs. The bound is far above that, so a compiler update
+ * some 15% between compilers. The bound is far above that, so a compiler update
  * needs no re-pin and a query that starts to read per file fails.
  *
  *   bun run scripts/perf/query-growth.ts [ulsp binary]      (default build/release/ulsp)
@@ -28,8 +28,18 @@ import { scratchDir } from '../lib/scratch.ts';
 
 export const FEW = 100;
 export const MANY = 800;
-/** Measured 2026-12-12: 21 800 to 31 800 over the verbs and four builds; #150's `symbol` took 72 000 to 80 000. */
-export const MAX_PER_FILE = 45_000;
+/**
+ * Measured 2026-12-26: 20 300 to 34 300 over the verbs, within 1% between builds. To read each
+ * file again adds 24 000; #150's `symbol` took 72 000 to 80 000.
+ */
+export const MAX_PER_FILE = 40_000;
+
+/**
+ * How old a file has to be when it is indexed for its time to prove what is in it (two seconds,
+ * racy_window_ns): a younger one is read again by each command. That cost was half of what this
+ * measured, or none, by how fast the machine was.
+ */
+const SETTLED_MS = 2_200;
 
 export interface Query {
   args: string[];
@@ -133,16 +143,18 @@ async function measure(ulsp: string): Promise<Growth[]> {
     XDG_CACHE_HOME: `${scratch.dir}/cache`,
     XDG_RUNTIME_DIR: scratch.dir,
   };
-  const project = async (files: number) => {
+  const roots = [FEW, MANY].map((files) => {
     const root = `${scratch.dir}/n${files}`;
     mkdirSync(`${root}/src`, { recursive: true });
     for (let i = 0; i < files; i++) writeFileSync(`${root}/src/store_${i}.py`, sourceFile(i));
+    return root;
+  });
+  await Bun.sleep(SETTLED_MS);
+  for (const root of roots) {
     const init = await run([ulsp, 'init', '--no-marker'], root, env);
     if (init.code !== 0)
       throw new QueryGrowthError(`ulsp init exited ${init.code}: ${init.stderr}`);
-    return root;
-  };
-  const roots = [await project(FEW), await project(MANY)];
+  }
   const jobs = QUERIES.flatMap((query) => roots.map((root) => ({ query, root })));
   const counts = await runPool(jobs, planWorkers().aux, async ({ query, root }) => {
     const { args } = query;

@@ -172,7 +172,9 @@ void write(const indexer::IndexSnapshot& snap, const fs::path& root, const fs::p
             w.integer(edges.get(), 1, n);
             w.integer(edges.get(), 2, e.node);
             w.text(edges.get(), 3, analysis::graph::to_string(e.kind));
-            w.text(edges.get(), 4, analysis::graph::to_string(e.provenance));
+            w.text(
+                edges.get(), 4,
+                analysis::graph::to_string(analysis::graph::told_provenance(e.kind, e.provenance)));
             w.integer(edges.get(), 5, e.candidates);
             w.integer(edges.get(), 6, indexer::certain(e) ? 1 : 0);
             w.step(edges.get());

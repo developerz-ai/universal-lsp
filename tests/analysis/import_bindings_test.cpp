@@ -74,6 +74,43 @@ TEST(ScriptImports, ARequireALocalShadowsIsNoImport) {
     }
 }
 
+// `import * as members`: the module, and no export of it that is called the same.
+TEST(ScriptImports, AModuleAsAWholeIsNoneOfItsExports) {
+    for (const std::string ext : {".js", ".ts"}) {
+        SCOPED_TRACE(ext);
+        const auto found = edges(
+            {{"members" + ext, "export const members = () => 1;\nexport const other = 2;\n"},
+             {"u" + ext, "import * as members from './members';\nexport const api = { members };\n"
+                         "function go() { return Object.keys(members); }\n"
+                         "function run() { return members.members(); }\n"}});
+        expect_no(found, "u" + ext + ":api -");
+        expect_no(found, "u" + ext + ":go -");
+        expect(found, "u" + ext + ":run -calls[resolved]-> members" + ext + ":members");
+        expect_no(found, "u" + ext + ":run -reads");
+    }
+}
+
+// `export * as shapes from`: a name for the module, whose members it gives.
+TEST(ScriptImports, AModuleHandedOnUnderAName) {
+    const Files files{
+        {"pow.ts", "export function cube(n: number) { return n; }\nexport class Box { open() {} }\n"
+                   "export const wrapped = wrap(cube);\n"},
+        {"index.ts", "export * as math from './pow';\n"},
+        {"again.ts", "import * as pow from './pow';\nexport { pow };\n"},
+        {"far.ts", "export * from './index';\nexport { pow as power } from './again';\n"},
+        {"u.ts", "import { math, power } from './far';\nimport { pow } from './again';\n"
+                 "function a() { math.cube(1); }\nfunction b() { power.cube(1); }\n"
+                 "function c() { pow.cube(1); }\nfunction d(x: math.Box) { x.open(); }\n"
+                 "function e() { new math.Box().open(); }\nfunction f() { math.wrapped(1); }\n"}};
+    const auto found = edges(files);
+    expect(found, "u.ts:a -calls[resolved]-> pow.ts:cube");
+    expect(found, "u.ts:b -calls[resolved]-> pow.ts:cube");
+    expect(found, "u.ts:c -calls[resolved]-> pow.ts:cube");
+    expect(found, "u.ts:d -calls[resolved]-> pow.ts:Box.open");
+    expect(found, "u.ts:e -calls[resolved]-> pow.ts:Box.open");
+    expect(found, "u.ts:f -calls[resolved]-> pow.ts:wrapped");
+}
+
 // Which module's default export is not known: the name it is imported under is a
 // guess at it.
 TEST(ScriptImports, AnExplicitDefaultIsNoNameOfTheModule) {

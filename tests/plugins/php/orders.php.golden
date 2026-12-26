@@ -20,7 +20,7 @@ language php
 def module Shop\Orders @3:1-68:1 name@3:11-3:22 sig="namespace Shop\\Orders;"
   def interface Shop\Orders\Pricer @10:1-13:2 name@10:11-10:17 sig="interface Pricer"
     def method Shop\Orders\Pricer::price @12:5-12:46 name@12:21-12:26 vis=public sig="public function price(Order $order): int;"
-  def class Shop\Orders\Loggable @15:1-21:2 name@15:7-15:15 sig="trait Loggable"
+  def class Shop\Orders\Loggable @15:1-21:2 name@15:7-15:15 mods=mixin sig="trait Loggable"
     def method Shop\Orders\Loggable::log @17:5-20:6 name@17:21-17:24 vis=public sig="public function log(string $message): void"
   def class Shop\Orders\Order @23:1-50:2 name@23:7-23:12 sig="class Order implements Pricer"
     def constant Shop\Orders\Order::LIMIT @27:5-27:22 name@27:11-27:16 sig="const LIMIT = 10;"

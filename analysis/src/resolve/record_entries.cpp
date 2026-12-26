@@ -1,0 +1,126 @@
+// What the other files of the workspace can ask of a file's definitions (Entry): a change of it
+// has them resolved again.
+#include "records.hpp"
+
+#include <algorithm>
+#include <functional>
+#include <string_view>
+
+namespace ulsp::analysis::resolve {
+
+using extract::kNone;
+
+/// What another file's lookup reads of `def` beside its name, kind and type: modifiers,
+/// and whether a Rust module is a file.
+static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
+    namespace m = extract::modifier;
+    constexpr std::uint32_t read = m::static_ | m::final_ | m::handed | m::inert | m::virtual_ |
+                                   m::abstract_ | m::override_ | m::getter;
+    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::given;
+    // Past every modifier, and in the 32 bits returned.
+    static_assert(m::last + 1U < 32U);
+    constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
+    const std::uint32_t modifiers = r.surface().defs.modifiers[def];
+    if (r.language != "rust") {
+        return modifiers & (read | m::rebinds);
+    }
+    return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
+}
+
+/// What is around `def`, outermost last: a value for the kinds and visibilities.
+static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
+    constexpr std::uint64_t fnv_prime = 1099511628211ULL;
+    std::uint64_t out = 0;
+    for (auto p = defs.parent[def]; p != kNone; p = defs.parent[p]) {
+        const auto level = (static_cast<std::uint64_t>(defs.kind[p]) << 8U |
+                            static_cast<std::uint64_t>(defs.visibility[p])) +
+                           1U; // one more level is another value, whatever it is
+        out = (out ^ level) * fnv_prime;
+    }
+    return out;
+}
+
+std::vector<PlacedEntry> entries(const FileRecord& r) {
+    std::vector<PlacedEntry> out;
+    out.reserve(r.def_name.size());
+    const auto& defs = r.surface().defs;
+    const auto& arity = *r.surface().arity;
+    std::vector<std::uint64_t> takes(r.def_name.size());
+    for (std::size_t f = 0; f < arity.function.size(); ++f) {
+        // A default is also read from a scope a syntax error put it in.
+        const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
+        // Whether what it overrides may say more of its defaults (Overloads::takes).
+        const auto shape = !arity.shape.empty()
+                               ? std::uint32_t{arity.shape[f]}
+                               : defs.modifiers[arity.function[f]] &
+                                     (extract::modifier::override_ | extract::modifier::partial);
+        takes[arity.function[f]] = arity.types(f) << 32U | std::uint64_t{shape} << 17U |
+                                   (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U |
+                                   arity.most[f];
+    }
+    for (std::uint32_t d = 0; r.language == "c" && d < defs.size(); ++d) {
+        if (extract::names_type(defs.kind[d])) {
+            const auto named = c_names(r.surface(), d);
+            takes[d] = (named.tag ? 1U : 0U) | (named.ordinary ? 2U : 0U);
+            if (const auto held = c_struct_in(r.surface(), d)) {
+                // `T`'s type names the struct; of two called that, this is the one.
+                takes[d] |= (std::uint64_t{defs.ordinal[*held]} + 1U) << 2U;
+            }
+        }
+    }
+    for (std::uint32_t d = 0; r.language == "go" && d < defs.size(); ++d) {
+        // What an interface asks for: a method more, and a type has not all of them.
+        if (const auto p = defs.parent[d];
+            p != kNone && defs.kind[p] == extract::DefKind::interface) {
+            takes[p] =
+                (takes[p] + std::hash<std::string_view>{}(r.surface().str(defs.name[d]))) * 31U +
+                std::hash<std::string_view>{}(r.surface().parameters_of(d));
+        }
+    }
+    const auto& given = *r.surface().given;
+    for (std::uint32_t d = 0; given.size() != 0 && d < defs.size(); ++d) {
+        // Which macros say whether it is there.
+        for (auto call = given.around(defs.name_range[d].bytes.begin); call != kNone;
+             call = given.outer[call]) {
+            takes[d] =
+                takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        }
+    }
+    const auto& tests = r.surface().tests;
+    // Beside tests it is handed to nobody elsewhere (Providers::handed).
+    const std::uint64_t beside = std::ranges::any_of(tests.kind, extract::runs) ? 2U : 0U;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        if (extract::provides(tests.kind[t]) && tests.def[t] != kNone) {
+            // Whether a framework hands it to anybody, and by which name.
+            const auto name = std::hash<std::string_view>{}(r.surface().str(tests.name[t]));
+            takes[tests.def[t]] = std::uint64_t{name} << 2U | beside | 1U;
+        }
+    }
+    const bool cpp = r.language == "cpp";
+    const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
+        // Which block of a C++ namespace is which, nobody asks (entries_seen).
+        const bool block = cpp && defs.kind[d] == extract::DefKind::module;
+        out.push_back(
+            {Entry(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
+                   defs.visibility[d] == extract::Visibility::file, r.surface().called_with(d),
+                   defs.visibility[d], r.script, takes[d],
+                   (defs.modifiers[d] & extract::modifier::receiver) != 0,
+                   r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d)),
+             d});
+    };
+    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
+        if (!r.is_confined(d)) { // else no other file asks for it
+            entry(d, r.def_name[d], r.def_qname[d]);
+        }
+    }
+    for (const auto& f : r.folded) { // who asked for it in another case
+        entry(f.def, f.name, f.qname);
+    }
+    for (const auto& [def, name] : r.provided_as) {
+        entry(def, name, name);
+    }
+    std::ranges::sort(out, {}, &PlacedEntry::entry);
+    return out;
+}
+
+} // namespace ulsp::analysis::resolve

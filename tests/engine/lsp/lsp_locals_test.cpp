@@ -91,10 +91,11 @@ std::vector<std::string> samples() {
 
 std::string extension(const std::string& language) {
     static const std::map<std::string, std::string> kExtensions{
-        {"c", ".c"},     {"cpp", ".cpp"},     {"csharp", ".cs"},     {"elixir", ".ex"},
-        {"go", ".go"},   {"java", ".java"},   {"javascript", ".js"}, {"kotlin", ".kt"},
-        {"lua", ".lua"}, {"php", ".php"},     {"python", ".py"},     {"ruby", ".rb"},
-        {"rust", ".rs"}, {"swift", ".swift"}, {"tsx", ".tsx"},       {"typescript", ".ts"}};
+        {"c", ".c"},          {"cpp", ".cpp"},     {"csharp", ".cs"},     {"elixir", ".ex"},
+        {"go", ".go"},        {"java", ".java"},   {"javascript", ".js"}, {"kotlin", ".kt"},
+        {"lua", ".lua"},      {"php", ".php"},     {"python", ".py"},     {"ruby", ".rb"},
+        {"rust", ".rs"},      {"scala", ".scala"}, {"swift", ".swift"},   {"tsx", ".tsx"},
+        {"typescript", ".ts"}};
     return kExtensions.at(language);
 }
 

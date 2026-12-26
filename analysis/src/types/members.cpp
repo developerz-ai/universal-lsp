@@ -2,6 +2,7 @@
 // indexing: calls.cpp). Each is decided once its subject has a shape, and never
 // before: a read of a field no write has produced yet waits, so the result
 // does not depend on whether the read or the write was generated first.
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
@@ -127,6 +128,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal: {
+        if (store_.name(c.member).ends_with(')')) { // `run(0)`: what its `run` takes
+            read_elsewhere(obj, c, index);
+            return true;
+        }
         bool local = false;
         Sym owner = kNoId;
         const auto klass = real(term.name);
@@ -142,7 +147,8 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
             return true;
         }
         if (found == kNoId) {
-            if (!final_ || !(builtins_.open_classes || alternative)) {
+            const bool base_elsewhere = builtins_.open_bases && !searched_whole();
+            if (!final_ || !(builtins_.open_classes || alternative || base_elsewhere)) {
                 return false; // a class of this file may still gain the member
             }
             if (!searched_whole()) { // a base's of another file comes first
@@ -210,15 +216,26 @@ TermId Solver::foreign_class(Sym name) {
 }
 
 TermId Solver::foreign(TermId receiver, Sym member) {
-    // A path longer than this is unknown: each hop is a lookup in the resolver,
-    // all but the one that says the base is the class itself.
-    constexpr int kMaxHops = 4;
-    int hops = 1;
-    for (auto r = receiver; store_.term(r).kind == TermKind::foreign; r = store_.args(r)[0]) {
-        hops += store_.name(store_.term(r).name) == kClassItself ? 0 : 1;
-        if (hops > kMaxHops) {
-            return store_.unknown();
-        }
+    // A path longer than this is unknown: each hop is a lookup in the resolver, all but the
+    // one that says the base is the class itself. What a library type hands on by syntax
+    // (`'await`, `'?`) is read off its name: more of those fit.
+    constexpr int kMaxHops = 6;
+    constexpr int kMaxSteps = 12;
+    int hops = 0;
+    int steps = 0;
+    const auto count = [&](Sym step) {
+        const auto name = store_.name(step);
+        ++steps;
+        hops += name == kClassItself || name.starts_with(extract::kSyntaxStep) ? 0 : 1;
+        return hops <= kMaxHops && steps <= kMaxSteps;
+    };
+    bool fits = count(member);
+    for (auto r = receiver; fits && store_.term(r).kind == TermKind::foreign;
+         r = store_.args(r)[0]) {
+        fits = count(store_.term(r).name);
+    }
+    if (!fits) {
+        return store_.unknown();
     }
     return store_.foreign(member, receiver);
 }

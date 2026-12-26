@@ -72,6 +72,69 @@ describe('settling a workspace', () => {
   });
 });
 
+describe.skipIf(process.platform !== 'linux')('an agent whose daemon is killed', () => {
+  /**
+   * What a run of `ms` measured with a daemon killed 100 ms after its start. Each session does
+   * `search` in bash for a question, whose id is $id: the first takes it 300 ms.
+   */
+  async function killed(search: string, ms: number) {
+    using scratch = new Scratch('soak-kill');
+    const bin = join(scratch.dir, 'ulsp');
+    writeFileSync(
+      bin,
+      `#!/bin/bash
+read -r _; echo '{"jsonrpc":"2.0","id":1,"result":{}}'
+read -r _; id=2; wait=0.3
+while read -r _; do sleep $wait; wait=0; ${search}; id=$((id + 1)); done
+`,
+    );
+    chmodSync(bin, 0o755);
+    const root = join(scratch.dir, 'r0');
+    mkdirSync(root);
+    const started = performance.now();
+    const s = {
+      scratch: scratch.dir,
+      daemon: { bin, env: {} },
+      m: {
+        askedAfterKill: [],
+        retried: [],
+        samples: [],
+        stale: [],
+        errors: [],
+        incomplete: [],
+        losses: [],
+      },
+      started,
+      deadline: started + ms,
+      stop: new AbortController(),
+      kills: [],
+      upgradeAt: null,
+      binary: 'new',
+      switchedAt: new Map(),
+    } as unknown as RunState;
+    setTimeout(() => s.kills.push(performance.now() - started), 100);
+    const repo = { index: 0, label: 'go-small', language: 'go', root, names: ['main'] };
+    await agent(s, repo as unknown as SoakRepo, 0);
+    return s.m;
+  }
+
+  it('may not lose its session over it', async () => {
+    const m = await killed('exit 0', 600);
+    expect(m.losses).toEqual([expect.stringMatching(/^go-small: session ended at \d+ s$/)]);
+  });
+
+  it('measures what it had asked, and the first question after it', async () => {
+    const answer = `'{"jsonrpc":"2.0","id":%d,"result":{"content":[{"type":"text","text":"status: ok"}]}}\\n'`;
+    const m = await killed(`printf ${answer} $id`, 3_000);
+    expect(m.losses).toEqual([]);
+    expect(m.samples.length).toBeGreaterThan(2);
+    // The first was out when the daemon went: it may have been answered just before.
+    expect(m.samples.slice(0, 2).map((x) => x.kind)).toEqual(['after-kill', 'after-kill']);
+    expect(m.samples[0]?.ms).toBeGreaterThan(250);
+    expect(new Set(m.samples.slice(2).map((x) => x.kind))).toEqual(new Set(['steady']));
+  });
+});
+
 // writeIn, which an agent writes its definitions with, needs Linux's /proc.
 describe.skipIf(process.platform !== 'linux')('an agent at the end of the run', () => {
   /**

@@ -13,6 +13,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/resolve/family.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "csharp_projects.hpp"
 #include "file_set.hpp"
 
 #include <optional>
@@ -53,20 +54,13 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
 /// of them may change what the spec resolves to when it appears or vanishes.
 std::vector<std::string> import_stems(std::string_view spec);
 
-/// Stems of files a spec depends on without spelling them: a crate's root, a Go
-/// module's own directory, the entry points a workspace package declares.
+/// Stems of files a spec depends on without spelling them: a crate's root, the directory
+/// a Go module is in, the entry points a workspace package declares.
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const ProjectConfig& config);
+                                     std::string_view spec, const Workspace& ws);
 
 /// The names `path` can satisfy in import_stems(): its stem, its directory.
 std::vector<std::string_view> file_stems(std::string_view path);
-
-/// Zeitwerk: `Shapes::CircleArea` -> "shapes/circle_area".
-std::string zeitwerk_path(std::string_view constant);
-
-/// Files Zeitwerk would autoload `constant` from: `lib/<path>.rb` or
-/// `app/<any>/<path>.rb`.
-std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files);
 
 struct Workspace;
 
@@ -95,6 +89,9 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
+/// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
+/// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
+bool system_header(std::string_view spec);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
@@ -107,10 +104,20 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 /// come first, so csharp_visible_type decides, not the lexical scope.
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing);
+/// How near the project of `other` is to that of `file`, cached per batch.
+CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
+/// `def` is in no namespace.
+bool csharp_global(const extract::FileFacts& facts, std::uint32_t def);
+/// Of what a name of `file` may mean in one scope, leaves what the nearest projects declare.
+/// Another project's global namespace is seen by a reference alone: its name says nothing, as
+/// a namespace's does. False: none is known to lead to what is left, and none to be missing.
+bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found);
 /// A type by its short name: each enclosing namespace outward, its own types
-/// first, then those of the namespaces its using-directives name.
-Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,
-                            extract::RefContext context, std::uint32_t enclosing);
+/// first, then those of the namespaces its using-directives name. `before`: only those
+/// nearer than what is written in that namespace ("": outside of every one).
+Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name,
+                            extract::RefContext context, std::uint32_t enclosing,
+                            std::optional<std::string_view> before = std::nullopt);
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// `alias Shop.Repo`: the files defining the module.

@@ -52,3 +52,17 @@ if(ULSP_RELEASE_STATIC)
 
     message(STATUS "Release static: -march=${_ulsp_march}")
 endif()
+
+# Of the sources of `target`, those that write an answer, install or update are compiled for size
+# in the shipped binary: they run for microseconds once a question, and ADR 0011 caps the binary.
+# What reads code and resolves it stays at full optimisation.
+function(ulsp_small_where_cold target)
+    if(ULSP_RELEASE_STATIC AND NOT MSVC)
+        get_target_property(_sources ${target} SOURCES)
+        list(FILTER _sources INCLUDE REGEX
+             "^src/(cli|daemon|edit|install|lsp|mcp|render|report|update)/")
+        set_property(SOURCE ${_sources} APPEND PROPERTY COMPILE_OPTIONS -Os)
+        # The target's precompiled header is of full optimisation, and clang refuses it here.
+        set_property(SOURCE ${_sources} PROPERTY SKIP_PRECOMPILE_HEADERS ON)
+    endif()
+endfunction()

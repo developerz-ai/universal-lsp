@@ -32,6 +32,7 @@ def struct Shape @24:1-27:3 name@24:7-24:12 sig="const Shape = union(enum) {"
 def function displayName @29:1-31:2 name@29:4-29:15 sig="fn displayName(account: Account) []const u8"
 def function region @33:1-35:2 name@33:8-33:14 vis=public sig="pub fn region() []const u8"
 def function main @37:1-41:2 name@37:8-37:12 vis=public sig="pub fn main() !void"
+def function display name is the account name @43:1-46:2 name@43:7-43:39 sig="test \"display name is the account name\" {"
 ref import std @1:7-1:10
 ref import repo @2:7-2:11
 ref type Account @15:44-15:51 in=Account.init
@@ -45,22 +46,22 @@ ref call greet @39:17-39:22 in=main recv=account
 ref call getStdOut @39:30-39:39 in=main recv=std.io
 ref call writer @39:42-39:48 in=main recv=?
 ref call find @40:14-40:18 in=main recv=repo
-ref call init @44:29-44:33 recv=Account
-ref call expectEqualStrings @45:21-45:39 recv=std.testing
-ref call displayName @45:47-45:58
+ref call init @44:29-44:33 in=display name is the account name recv=Account
+ref call expectEqualStrings @45:21-45:39 in=display name is the account name recv=std.testing
+ref call displayName @45:47-45:58 in=display name is the account name
 bind self: Account in=Account.greet
 bind account: Account in=displayName
 import "std" @1:1-1:28 names=std
 import "repo.zig" @2:1-2:34 names=repo
-test test "display name is the account name" @43:1-46:2
+test titled "display name is the account name" @43:1-46:2 def=display name is the account name
 literal env_var "SHOP_REGION" @34:29-34:42
 
 ## edges
-accounts.zig -calls[resolved]-> accounts.zig:Account.init
-accounts.zig -calls[resolved]-> accounts.zig:displayName
 accounts.zig:Account.greet -calls[resolved]-> accounts.zig:displayName
 accounts.zig:Account.greet -references[resolved]-> accounts.zig:Account
 accounts.zig:Account.init -references[resolved]-> accounts.zig:Account
+accounts.zig:display name is the account name -calls[resolved]-> accounts.zig:Account.init
+accounts.zig:display name is the account name -calls[resolved]-> accounts.zig:displayName
 accounts.zig:displayName -references[resolved]-> accounts.zig:Account
 accounts.zig:main -calls[resolved]-> accounts.zig:Account.init
 accounts.zig:main -calls_candidate[heuristic of 1]-> accounts.zig:Account.greet

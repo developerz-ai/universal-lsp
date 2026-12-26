@@ -45,4 +45,6 @@ return {
   },
 
   entrypoints = { files = { "bin/*", "script/*", "app.psgi" } },
+
+  tests = { files = { "*.t" } },
 }

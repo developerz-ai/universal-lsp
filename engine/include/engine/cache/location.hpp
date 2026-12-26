@@ -66,6 +66,11 @@ std::vector<std::filesystem::path> caches_of_other_versions(const std::filesyste
 /// ConfigError naming the path and the fix.
 void ensure_private_dir(const std::filesystem::path& dir);
 
+/// Throws a ConfigError that names the directory and the fix unless `dir`, or, where it is not
+/// there yet, the nearest parent that is, can be written to. Makes nothing: for who is about
+/// to start something that would fail out of sight, and for `ulsp doctor`.
+void require_writable(const std::filesystem::path& dir);
+
 /// The file names inside a cache directory.
 inline constexpr const char* index_file = "index.ulix";
 inline constexpr const char* log_file = "ulsp.log";

@@ -77,7 +77,7 @@ std::vector<SymRef> Constructors::declared(SymRef cls) {
     const auto type = facts.str(facts.defs.name[cls.def]);
     for (const auto& each : language->constructors()) {
         const auto name = each == "@type" ? type : std::string_view(each);
-        for (const auto row : o.by_name.find(in_.consult(name))) {
+        for (const auto row : o.named_beside(cls.def, in_.consult(name))) {
             ++in_.ws_.candidates_examined;
             if (facts.defs.parent[row] == cls.def && extract::callable(facts.defs.kind[row]) &&
                 !o.is_static(row)) { // C#'s `static Base()` is called by nobody
@@ -107,8 +107,10 @@ Outcome Constructors::made_by(SymRef cls, std::optional<unsigned> passed, SymRef
     const auto& facts = in_.rec(cls.file).surface();
     auto all = declared(cls);
     // Kotlin's class has one in its head when it writes none.
-    if (!facts.arguments_of(cls.def).empty() || (facts.language == "kotlin" && all.empty() &&
-                                                 facts.defs.kind[cls.def] == DefKind::class_)) {
+    // Scala's always has one there.
+    const bool in_head = facts.language == "scala" || (facts.language == "kotlin" && all.empty());
+    if (!facts.arguments_of(cls.def).empty() ||
+        (in_head && facts.defs.kind[cls.def] == DefKind::class_)) {
         all.push_back(cls);
     }
     if (all.empty()) {
@@ -126,6 +128,7 @@ Outcome Constructors::made_by(SymRef cls, std::optional<unsigned> passed, SymRef
     });
     const bool none = fit.empty();
     auto o = Outcome::of(std::move(none ? all : fit), graph::Provenance::resolved);
+    o.closed = o.kind == Outcome::Kind::candidates; // the class declares each one it has
     if (none) {
         o.demote(); // none takes that many: the code is being written, or read wrong
     }

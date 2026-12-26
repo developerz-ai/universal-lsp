@@ -132,6 +132,20 @@ TEST(ChangeSteps, OfManyFilesAtOnce) {
         25);
 }
 
+// Whether one of its names holds a module is asked once, not for each import.
+TEST(ChangeSteps, OfAFileOfManyImportsAndManyNames) {
+    grows_with_its_size(
+        [](int n) {
+            const std::string hub = each(n, [](const std::string& i) {
+                return "import { f" + i + " } from './m" + i + "';\nexport function g" + i +
+                       "() {}\n";
+            });
+            return Change{{{"crowd.ts", crowd("run")}, {"hub.ts", hub}},
+                          {{"hub.ts", hub + "export function run() {}\n"}}};
+        },
+        100); // 960 names are where the hash tables have just doubled, which is no growth
+}
+
 // A Python file that writes `x.held` is no writer of a JavaScript member.
 TEST(ChangeSteps, OfAMemberThatManyWriteInAnotherLanguage) {
     grows_with_its_size(

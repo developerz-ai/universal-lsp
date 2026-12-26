@@ -28,6 +28,9 @@ enum class CppScope : std::uint8_t {
 };
 
 /// C++ using-directives as written, with the scope each one sits in.
+/// Kotlin: the blocks whose bare names are looked for on an object first (@scope.receiver),
+/// an outer one before those in it: `scope` is the block, `name` and `statement` the call it is
+/// given to, or with CppScope::type the type of the object.
 struct NamespaceDirectives {
     std::vector<StrRef> name;
     std::vector<Span> statement;
@@ -47,6 +50,7 @@ struct NamespaceDirectives {
 /// with the target `0 N::T`, the number of the parameter first.
 /// TypeScript and JavaScript: a name an export clause without a source gives another
 /// (`export { make as open };`: `open`, whose target is `make`) or the same.
+/// Kotlin: the class `@file:JvmName("Util")` puts the file's functions in, with no target.
 struct NamespaceAliases {
     std::vector<StrRef> name;
     std::vector<StrRef> target;
@@ -86,41 +90,6 @@ struct HiddenNames {
     std::vector<StrRef> type;
 
     std::size_t size() const noexcept { return name.size(); }
-};
-
-/// In CppArity: a parameter list that takes any number of further arguments.
-inline constexpr std::uint8_t kAnyArity = 255;
-/// In CppArity: an `#if` decides which parameters there are.
-inline constexpr std::uint32_t kUnknownParameters = 0;
-
-/// What else tells a declaration of a C or C++ function, or of a variable outside
-/// functions, from another.
-namespace cpp_shape {
-/// Defined here, not only declared (`extern int x;`).
-inline constexpr std::uint8_t body = 1;
-/// C: `static`. A C++ one is Visibility::file.
-inline constexpr std::uint8_t internal = 2;
-} // namespace cpp_shape
-
-/// How many arguments calls pass and functions take. A row the syntax does not
-/// settle (a pack, an error between the parentheses) is absent: unknown.
-struct CppArity {
-    /// Call reference rows, sorted, and the arguments each passes.
-    std::vector<std::uint32_t> call;
-    std::vector<std::uint8_t> passed;
-    /// Function and method definition rows, and those of variables outside
-    /// functions and classes (called through, they take anything), sorted, and the
-    /// arguments each needs and takes; `most` is kAnyArity for `...` and parameter
-    /// packs.
-    std::vector<std::uint32_t> function;
-    std::vector<std::uint8_t> least;
-    std::vector<std::uint8_t> most;
-    /// A hash of the parameter types as spelled, and of a member's `const`, `&`
-    /// and a template's head (no parameter names) and result: two functions of one name with other
-    /// ones are overloads, or one spelled two ways.
-    std::vector<std::uint32_t> parameters;
-    /// cpp_shape bits.
-    std::vector<std::uint8_t> shape;
 };
 
 /// What a row of CppFacts::macro does to its name.
@@ -208,7 +177,6 @@ struct CppFacts {
     /// type the file does not show.
     std::vector<std::uint32_t> argument_call;
     std::vector<StrRef> argument_type;
-    CppArity arity;
     CppGiven given;
     /// Rows of the `#include <...>`s among the imports, sorted; the others are
     /// quoted.

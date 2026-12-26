@@ -2,9 +2,11 @@
 // definition of that name somewhere in the workspace can be what it means is
 // a rule of the language (plugins' `receivers.unseen_names`). `Event` in a
 // TypeScript module is the DOM's, however unique another module's `Event` is.
+#include "imports.hpp"
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 namespace ulsp::analysis::resolve {
 
@@ -42,6 +44,10 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     if (visibility == Visibility::global) {
         return Reach::yes;
     }
+    if (self_.unseen_names == UnseenNames::es_module &&
+        facts.ambient_module(e.ref.def) != extract::kNone) {
+        return Reach::no; // of a module that is no file: by an import, or inside it
+    }
     if (e.ref.file == file_) {
         return Reach::yes; // declared here after all: an OCaml or Elm variant, a YAML anchor
     }
@@ -49,6 +55,16 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
         return Reach::no; // Lua `local function`, Kotlin `private fun`; a C++ class has
                           // its functions in other files than its private members
     }
+    if (self_.language == "csharp" && detail::csharp_global(facts, e.ref.def)) {
+        if (detail::csharp_kin(ws_, file_, e.ref.file) < CSharpProjects::Kin::linked) {
+            return Reach::maybe; // global() leaves out what is unrelated
+        }
+    }
+    const auto around_package = [&](std::string_view outer) {
+        const std::string_view own = self_.surface().package;
+        return !outer.empty() && own.starts_with(outer) &&
+               own.substr(outer.size()).starts_with('.');
+    };
     // `B` is not `A::B`, and another language's definition is another symbol.
     const bool plain = there.def_qname[e.ref.def] == there.def_name[e.ref.def];
     const auto likely = plain && there.language == self_.language ? Reach::yes : Reach::maybe;
@@ -64,7 +80,10 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     case UnseenNames::es_module:
         return there.script ? Reach::maybe : Reach::no;
     case UnseenNames::package:
-        if (there.package != self_.package) {
+        if (self_.language == "scala" && around_package(there.surface().package)) {
+            return Reach::maybe; // `package a` and `package b` below it is written so too
+        }
+        if (there.package != self_.package || !seen_bare(self_, there, e.ref.def)) {
             return Reach::no;
         }
         return plain ? Reach::yes : Reach::maybe;

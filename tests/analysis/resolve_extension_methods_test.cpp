@@ -197,13 +197,13 @@ TEST(CSharpExtensionMethods, AClassOfTheSameNameInAnotherNamespaceDoesNotTakeIt)
     EXPECT_EQ(calls(files, "App/App.cs:App.A.F"), "");
 }
 
-// C# calls the member when it applies, the extension when it does not (an
-// overload: `Shout(int)` beside `Shout()`). The arguments decide, unread here:
-// with an extension in scope both are candidates; without one, the member.
+// C# calls the member when it applies, the extension when it does not. Where both take as many
+// arguments their types decide, unread here: with an extension in scope both are candidates;
+// without one, the member.
 TEST(CSharpExtensionMethods, ARealMemberIsNeverHidden) {
     for (const auto* store :
-         {"namespace Shop { public class Store { public void Shout(int n) {} } }\n",
-          "namespace Shop { public class Base { public void Shout(int n) {} }\n"
+         {"namespace Shop { public class Store { public void Shout(int n = 0) {} } }\n",
+          "namespace Shop { public class Base { public void Shout(int n = 0) {} }\n"
           "  public class Store : Base {} }\n"}) {
         auto in_scope = app("using Shop;\nusing Ext;\n");
         in_scope["Shop/Store.cs"] = store;
@@ -212,7 +212,6 @@ TEST(CSharpExtensionMethods, ARealMemberIsNeverHidden) {
         EXPECT_NE(found.find("-calls_candidate[heuristic of 2]-> Ext/X.cs:Ext.X.Shout\n"),
                   std::string::npos)
             << store << found;
-        // `s.Shout()` binds no `Shout(int)`: the control passes the argument.
         auto out_of_scope = app("using Shop;\n", kExt, "s.Shout(1)");
         out_of_scope["Shop/Store.cs"] = store;
         const auto member = calls(out_of_scope, "App/App.cs:App.A.F");
@@ -224,16 +223,19 @@ TEST(CSharpExtensionMethods, ARealMemberIsNeverHidden) {
 
 // C# binds only an extension method the call may access: a private one (a class
 // member's default) is its class's own, called from inside it alone.
-TEST(CSharpExtensionMethods, AnInaccessibleOneIsNeverCertain) {
+TEST(CSharpExtensionMethods, AnInaccessibleOneIsNotMeant) {
     const auto ext = [](const std::string& modifiers, const std::string& more = "") {
         return "using Shop;\nnamespace Ext {\n  public static class X { " + modifiers +
                " void Shout(this Store s) {}" + more + " }\n}\n";
     };
-    for (const auto* modifiers : {"private static", "static", "private protected static"}) {
-        EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext(modifiers)), "App/App.cs:App.A.F"),
-                  "-calls_candidate[heuristic of 1]-> Ext/X.cs:Ext.X.Shout\n")
+    for (const auto* modifiers : {"private static", "static"}) {
+        EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext(modifiers)), "App/App.cs:App.A.F"), "")
             << modifiers;
     }
+    // A class built on its own could name it, which nothing here rules out.
+    EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext("private protected static")),
+                    "App/App.cs:App.A.F"),
+              "-calls_candidate[heuristic of 1]-> Ext/X.cs:Ext.X.Shout\n");
     EXPECT_EQ(calls(app("using Shop;\nusing Ext;\n", ext("internal static")), "App/App.cs:App.A.F"),
               kShout);
     const Files inside{{"Shop/Store.cs", kStore},
@@ -302,9 +304,12 @@ TEST(CSharpExtensionMethods, OneCallExaminesABoundedNumber) {
         many += "  public static void Shout<T>(this T s, int a" + std::to_string(i) + ") {}\n";
     }
     many += "} }\n";
-    const auto with = examined(app("using Shop;\nusing Ext;\n", many));
     const auto without = examined(app("using Shop;\nusing Ext;\n", many, "s.Get()"));
+    const auto with = examined(app("using Shop;\nusing Ext;\n", many, "s.Shout(1)"));
     EXPECT_LT(with - without, 4U * (resolve::kCandidateCap + 1)) << with << " vs " << without;
+    // Nor when none of them takes the call.
+    const auto none = examined(app("using Shop;\nusing Ext;\n", many));
+    EXPECT_LT(none - without, 12U * (resolve::kCandidateCap + 1)) << none << " vs " << without;
 }
 
 // `using T = ...;` holds in the namespace it is written in: each extension's `this T`

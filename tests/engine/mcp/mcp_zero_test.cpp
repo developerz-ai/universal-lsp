@@ -1,15 +1,20 @@
 // A zero is a claim about the index, so every answer that reports one says what
 // of the code it does not account for: the uses of the name no edge explains, or
 // that there are none. One wording (engine/render/uses.hpp) in every tool.
+#include "engine/core/clock.hpp"
+#include "engine/mcp/tool_env.hpp"
 #include "mcp_fixture.hpp"
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
 #include <tuple>
+#include <vector>
 
 namespace {
 
-using ulsp::test::age;
 using ulsp::test::spit;
 using ulsp::test::ToolCall;
 
@@ -64,7 +69,7 @@ protected:
         spit(repo() / "web/desk.js", "module.exports = function openDesk(n) {\n  return n;\n};\n");
         spit(repo() / "web/shop.js", "const desk = require('./desk');\n"
                                      "function _shop() {\n  return desk(1);\n}\n");
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 };
@@ -86,7 +91,7 @@ TEST_F(EngineMcpZero, AClassThatIsOnlyDeclaredWhereItIsUsedHasItsUsers) {
             << calls.text;
         const auto uses =
             call("relations", R"({"handle":")" + handle + R"(","direction":"references"})");
-        EXPECT_FALSE(has(uses, unused)) << uses.text;
+        EXPECT_TRUE(has(uses, unused)) << "that the list is whole is said: " << uses.text;
         EXPECT_TRUE(has(uses, "keep (ui/keep.cpp:2)")) << uses.text;
         EXPECT_TRUE(has(uses, "draw (ui/ahead.hpp:4)")) << uses.text;
     }
@@ -159,11 +164,12 @@ TEST_F(EngineMcpZero, OneCallerProvenHidesNoOtherUse) {
         has(impact, "unexplained: looked for in tests alone, for 1 changed name: `relations` "))
         << impact.text;
 
-    // Counter-example: nothing to tell, and no line that says so.
-    for (const auto& tool : {"relations", "symbol"}) {
-        const auto drain = call(tool, R"({"handle":"Store.drain"})");
-        EXPECT_FALSE(has(drain, "unexplained")) << drain.text;
-    }
+    // Counter-example: nothing is left open. The tool that lists the callers says so, for a list
+    // that does not is checked with a text search; the others have no line for it.
+    const auto whole = call("relations", R"({"handle":"Store.drain"})");
+    EXPECT_TRUE(has(whole, unused)) << whole.text;
+    const auto card = call("symbol", R"({"handle":"Store.drain"})");
+    EXPECT_FALSE(has(card, "unexplained")) << card.text;
     const auto drain = call("explore", R"({"query":"Store.drain"})");
     EXPECT_TRUE(has(drain, " — 1 caller in `pkg/pools.py`; tests unknown: ")) << drain.text;
 }
@@ -187,7 +193,7 @@ TEST_F(EngineMcpZero, ASaveTheWatcherHasNotToldOfIsNoZeroInAnyAnswer) {
 // `explore` is about more than the zero: it parses a few files for it and says what it left,
 // where `relations`, asked about nothing else, reads them all.
 TEST_F(EngineMcpZero, ExploreSaysWhichFilesItLeftToRelations) {
-    const std::string padding = comments(40);
+    const std::string padding = comments(600);
     for (const std::string n : {"1", "2", "3"}) {
         write_file("shelf/late" + n + ".py",
                    "def late" + n + "(plugin):\n    return plugin._shelf()\n" + padding);
@@ -209,10 +215,14 @@ TEST_F(EngineMcpZero, AUseNotLookedAtIsNotCalledUncertain) {
     const std::string both = "import json\nfrom pkg.io import load\n\n\n"
                              "def read(f):\n    return json.load(f), load(f)\n";
     write_file("pkg/io.py", "def load(f):\n    return f\n");
-    write_file("pkg/reader.py", both + comments(80));
+    for (int i = 0; i < 12; ++i) {        // more than all scans of one answer read
+        const auto n = std::to_string(i); // files of one text are read once
+        write_file("pkg/reader" + n + ".py", both + "# " + n + "\n" + comments(600));
+    }
     const auto left = call("explore", R"({"query":"pkg/io.py:load"})");
-    EXPECT_TRUE(has(left, "1 unchecked: their files are past what `explore` reads")) << left.text;
-    EXPECT_TRUE(has(left, "pkg/reader.py:6 in `read` (unchecked)")) << left.text;
+    EXPECT_TRUE(has(left, " unchecked: their files are past what `explore` reads")) << left.text;
+    EXPECT_TRUE(has(left, "pkg/reader11.py:6 in `read` (unchecked)")) << left.text;
+    EXPECT_TRUE(has(left, "pkg/reader0.py:6 in `read`: ")) << left.text;
     EXPECT_FALSE(has(left, "uncertain")) << left.text;
     write_file("pkg/reader.py", both);
     const auto looked = call("explore", R"({"query":"pkg/io.py:load"})");
@@ -303,6 +313,68 @@ TEST_F(EngineMcpZero, AnImportUnderAnotherNameIsNoZeroInAnyAnswer) {
     EXPECT_TRUE(has(renamed, "imported under another name, which stays (1):\n"
                              "- web/boot.js:1  import make from './store';\n"))
         << renamed.text;
+}
+
+/// A clock on which every look takes a millisecond: a deadline is so many looks at it.
+class LookedAtClock final : public ulsp::core::Clock {
+public:
+    std::chrono::steady_clock::time_point now() const noexcept override {
+        return std::chrono::steady_clock::time_point{
+            std::chrono::milliseconds{looks_.fetch_add(1)}};
+    }
+
+    std::chrono::system_clock::time_point wall_now() const noexcept override { return {}; }
+
+private:
+    mutable std::atomic<std::int64_t> looks_{0};
+};
+
+// A repository of 16,000 files took 212 s and said "0 definitions", however often it was asked.
+TEST_F(EngineMcpZero, MapGoesOnWhereTheDeadlineStoppedIt) {
+    for (int i = 0; i < 30; ++i) {
+        const auto n = std::to_string(i);
+        std::string text = "def _idle" + n + "():\n    return 1\n";
+        for (int k = 0; k < 20; ++k) { // each a look at the clock, unless the file is known
+            text += "# _idle" + n + "\n";
+        }
+        write_file("idle/m" + n + ".py", text);
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    auto& host = session_->workspace("");
+    const LookedAtClock clock;
+    ulsp::mcp::SessionState session;
+    const ulsp::render::Call again{"map", {{"mode", R"("unreferenced")"}}};
+    const auto ask = [&] {
+        const ulsp::mcp::ToolEnv env{.snap = host.latest(),
+                                     .root = repo(),
+                                     .deadline =
+                                         ulsp::mcp::Deadline(clock, std::chrono::milliseconds{300}),
+                                     .session = &session,
+                                     .host = &host,
+                                     .cache_dir = {},
+                                     .before = nullptr,
+                                     .cut_short = false,
+                                     .call = again};
+        ulsp::mcp::MapParams p;
+        p.mode = "unreferenced";
+        p.focus = {"idle/"};
+        return ulsp::mcp::map(env, p);
+    };
+    auto frame = ask();
+    int calls = 1;
+    for (; frame.status == "partial" && calls < 50; ++calls) {
+        EXPECT_TRUE(frame.summary.starts_with("unfinished: 30 of 30 definitions "))
+            << frame.summary;
+        EXPECT_NE(frame.body.find("the same call goes on from there"), std::string::npos)
+            << frame.body;
+        EXPECT_EQ(frame.next, std::vector{again});
+        EXPECT_EQ(frame.retry_after_s, 1);
+        frame = ask();
+    }
+    EXPECT_GT(calls, 1);
+    EXPECT_EQ(frame.status, "ok") << frame.body;
+    EXPECT_TRUE(frame.summary.starts_with("30 definitions with no use found ")) << frame.summary;
+    EXPECT_NE(frame.body.find("function _idle29 (idle/m29.py:1)"), std::string::npos) << frame.body;
 }
 
 } // namespace

@@ -5,9 +5,9 @@ index: epoch 1 · pending 0 files
 subject: function main (src/main.ts:4) #3fd5ab
 
 src/config.ts
-  1 calls  function parseConfig (src/config.ts:2) #ca17fc
+  1 calls  function parseConfig (src/config.ts:2) #ca17fc  at line 5 of the subject
 
 src/log.ts
-  1 calls  function log (src/log.ts:3) #c014ab
+  1 calls  function log (src/log.ts:3) #c014ab  at line 6 of the subject
 
 next: impact {"handles":["#3fd5ab"]}

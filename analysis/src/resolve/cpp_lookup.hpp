@@ -74,6 +74,13 @@ struct CppDirective {
     bool uncertain = false;
 };
 
+/// What the #includes of a unit name that is not in the workspace.
+struct AbsentHeaders {
+    bool any = false;
+    /// As written, but for the way up in front and the headers the system has.
+    std::vector<std::string> specs;
+};
+
 /// A translation unit with what lookups in it share; one per root file and
 /// Resolver::resolve() batch.
 struct CppUnit {
@@ -91,6 +98,8 @@ struct CppUnit {
     StringMap<std::vector<std::string>> inlined;
     /// A file whose preprocessing cannot be read: nothing is certain.
     bool opaque = false;
+    /// Empty until asked.
+    std::optional<AbsentHeaders> absent;
 };
 
 class CppLookup {
@@ -145,6 +154,11 @@ public:
     /// `found` as a resolver outcome; kind `none` when nothing was found.
     Outcome outcome(CppFound found, extract::RefContext context) const;
 
+    // cpp_fixtures.cpp
+    /// The fixture of `test`, whose members `this` has in its body; empty when it is not
+    /// certain which class that is.
+    std::optional<SymRef> fixture_class(std::uint32_t test);
+
     // cpp_macros.cpp
     CppMacros macros(Sid name, extract::RefContext context, Site site) const {
         return macros_at(name, context, from(site));
@@ -156,6 +170,12 @@ public:
     Outcome c_name(std::string_view name, extract::RefContext context, Site site, bool tag = false);
     /// The `node` of `struct node`; not in the unit, those the workspace has.
     Outcome c_tag(std::string_view name, Site site);
+    /// The function `name`, which the unit does not declare, may be a library's: a header that
+    /// is not in the workspace may declare it, and none is called as a file here that has it.
+    bool may_be_a_librarys(Sid name);
+    /// What the headers here that an #include without a file may mean have of the name for
+    /// their includers alone.
+    std::vector<SymRef> in_absent_headers(Sid name);
 
 private:
     /// A place in any file of the unit a path can be read from.
@@ -205,6 +225,7 @@ private:
     static void merge(CppFound& into, CppFound from);
 
     const FileRecord& rec(FileId file) const;
+    const AbsentHeaders& absent();
 
     From from(Site site) const;
     bool standard(const From& at);
@@ -268,9 +289,20 @@ private:
 
     /// Empty when `alias` is none, or not told.
     std::optional<Spelled> spelled(SymRef alias, const From& at) const;
-    /// `name` in a class or an enum, or in the one an alias `type` stands for.
+    /// The class or enum that an alias `type` stands for, itself when it is none; empty when
+    /// that is not told. `name`: what is looked for in it.
+    std::optional<SymRef> unaliased(SymRef type, std::string_view name, const From& at,
+                                    bool& uncertain);
+    /// `name` in it.
     CppFound in_type(SymRef type, std::string_view name, extract::RefContext context,
                      const From& at);
+
+    // cpp_fixtures.cpp
+    /// What the fixture of `test` (Defs::receiver) names where the test stands; none for most.
+    Scopes fixture(std::uint32_t test);
+    /// `name` in it: the body of `test` is a member function of a class derived from it.
+    CppFound fixture_level(std::uint32_t test, std::string_view name, extract::RefContext context,
+                           const From& at);
 
     // cpp_associated.cpp
     /// The namespaces the arguments of a call associate.

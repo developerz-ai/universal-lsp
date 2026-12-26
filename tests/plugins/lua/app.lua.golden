@@ -12,6 +12,7 @@ def function M.render @12:1-14:4 name@12:12-12:18 sig="function M.render(name)"
 def method M.show @16:1-18:4 name@16:12-16:16 sig="function M:show(id)"
 def route GET /users/:id @20:8-22:5 name@20:9-20:21 sig="app:get(\"/users/:id\", function(self)"
 def route ANY /u/:id @23:10-23:44 name@23:19-23:27 sig="app:match(\"user\", \"/u/:id\", function() end)"
+def function escapes @26:3-28:7 name@26:7-26:14 sig="it(\"escapes\", function()"
 ref import lapis @1:7-1:12
 ref call require @1:15-1:22
 ref import util @2:7-2:11
@@ -37,18 +38,17 @@ ref read id @21:29-21:31 in=GET /users/:id recv=params
 ref read app @23:1-23:4
 ref call match @23:5-23:10 recv=app rpath=require() Application()
 ref call describe @25:1-25:9
-ref call it @26:3-26:5
-ref read M @27:5-27:6
-ref call render @27:7-27:13 recv=M
+ref call it @26:3-26:5 in=escapes
+ref read M @27:5-27:6 in=escapes
+ref call render @27:7-27:13 in=escapes recv=M
 ref read M @31:8-31:9
 import "lapis" @1:1-1:31 names=lapis in @0-
 import "app.util" @2:1-2:33 names=util in @31-
 test suite "render" @25:1-29:5
-test test "escapes" @26:3-28:7
+test titled "escapes" @26:3-28:7 def=escapes
 literal env_var "SECRET_KEY" @9:20-9:32
 
 ## edges
-app.lua -calls[resolved]-> app.lua:M.render
 app.lua -reads[resolved]-> app.lua:M
 app.lua:GET /users/:id -calls[resolved]-> app.lua:M.show
 app.lua:GET /users/:id -reads[resolved]-> app.lua:M
@@ -56,3 +56,5 @@ app.lua:M.render -calls[resolved]-> app.lua:secret
 app.lua:M.render -reads[resolved]-> app.lua:M
 app.lua:M.show -calls[resolved]-> app.lua:M.render
 app.lua:M.show -reads[resolved]-> app.lua:M
+app.lua:escapes -calls[resolved]-> app.lua:M.render
+app.lua:escapes -reads[resolved]-> app.lua:M

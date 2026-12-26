@@ -33,6 +33,23 @@ inline std::uintptr_t stack_mark() noexcept {
 #endif
 }
 
+/// How far down a walk is that began at start().
+class WalkDepth {
+public:
+    void start() noexcept { base_ = stack_mark(); }
+
+    /// It may not go a level further: `depth` is past the cap, or the stack used since start()
+    /// is, whichever way the stack grows.
+    bool over(int depth) const noexcept {
+        const auto here = stack_mark();
+        const auto used = here < base_ ? base_ - here : here - base_;
+        return depth > kMaxNodeDepth || used > kMaxWalkStack;
+    }
+
+private:
+    std::uintptr_t base_ = 0;
+};
+
 // `expr` -> `call` -> `expr` costs two frames per tree node, with vectors and
 // strings live on them. At kMaxNodeDepth that chain segfaulted at depth ~110
 // on a 1 MiB Windows worker stack. 64 bounds the chain safely while staying

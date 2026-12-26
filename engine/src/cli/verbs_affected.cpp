@@ -2,85 +2,35 @@
 // run (engine/index/affected.hpp), so a pipeline needs no case for "it does not know". Exit 1 says
 // that a test may be missing all the same. A test that reads a document is the one kind that no
 // code ties to the change: a line on stderr says so when a document is what changed.
+//
+// `--sure` prints another list: the tests that proven edges tie to the change, which are few, and
+// not all that may break.
 #include "analysis/index/beside_code.hpp"
 #include "cli/changed_input.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
 #include "engine/index/affected.hpp"
+#include "engine/render/affected.hpp"
 #include "engine/render/answers.hpp"
+#include "engine/workspace/config.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
 #include <iterator>
 #include <set>
 #include <span>
-#include <tuple>
 
 namespace ulsp::cli {
 namespace {
 
-using indexer::Doubt;
-using indexer::DoubtKind;
 using indexer::IndexSnapshot;
 
-/// `function main (src/main.ts:5)`.
-std::string place(const IndexSnapshot& snap, std::uint32_t node) {
-    const auto v = indexer::view(snap, node);
-    return v.kind + (v.name.empty() ? "" : " " + v.name) + " (" + v.path +
-           (v.row ? ":" + std::to_string(v.line) : "") + ")";
-}
-
-/// Whether certain edges alone lead there.
-bool proven(const Doubt& doubt) {
-    return doubt.hops != indexer::kNoIndex;
-}
-
-/// Doubt::guessed by its name, a file by its path; empty where nothing was guessed.
-std::string guessed(const IndexSnapshot& snap, const Doubt& doubt) {
-    if (proven(doubt) || doubt.guessed == indexer::kNoIndex) {
-        return {};
-    }
-    auto v = indexer::view(snap, doubt.guessed);
-    return v.row ? std::move(v.name) : std::move(v.path);
-}
-
-std::string why(const IndexSnapshot& snap, const Doubt& doubt) {
-    const std::string at = place(snap, doubt.node);
-    std::string reaches =
-        "the change " + std::string(proven(doubt) ? "reaches " : "may reach ") + at;
-    if (const auto by = guessed(snap, doubt); !by.empty()) {
-        reaches += " by a guessed use of `" + by + "`";
-    }
-    switch (doubt.kind) {
-    case DoubtKind::unused_file:
-        return "nothing indexed uses the changed " + at;
-    case DoubtKind::entry_point:
-        return reaches + ", which a request, a process or a framework may start";
-    case DoubtKind::test_support:
-        return reaches + ", which a test framework loads and no test names";
-    case DoubtKind::unread_uses:
-        return "more places spell the name of " + at + " than were read";
-    }
-    return "";
-}
-
-/// Why the list is every test file: the reason that says most, and how many others were met.
-/// First what was changed itself, then what it leads to: what is proven, the nearest of that, and
-/// then what a guess leads to, which most of a program is.
-std::string reason(const IndexSnapshot& snap, const std::vector<std::string>& unknown,
-                   const std::vector<Doubt>& doubts) {
-    const auto rank = [](const Doubt& doubt) {
-        const int kind = doubt.kind == DoubtKind::unused_file    ? 0
-                         : doubt.kind == DoubtKind::entry_point  ? 1
-                         : doubt.kind == DoubtKind::test_support ? 2
-                                                                 : 3;
-        return std::tuple(kind == 3, !proven(doubt), kind, doubt.hops);
-    };
-    const std::string first =
-        unknown.empty() ? why(snap, *std::ranges::min_element(doubts, {}, rank))
-                        : unknown.front() + " is not indexed, so what depends on it is unknown";
-    const auto others = unknown.size() + doubts.size() - 1;
-    return first + (others == 0 ? "" : " (and " + core::counted(others, "more reason") + ")");
+/// What a reader of every test file may want instead: both numbers, and how to get the few.
+std::string fewer(const indexer::AffectedTests& tests) {
+    return tests.sure.empty()
+               ? "no proven edge ties one of them to the change"
+               : "--sure lists the " + std::to_string(tests.sure.size()) + " of " +
+                     std::to_string(tests.files.size()) + " that proven edges tie to the change";
 }
 
 /// The changed documents. A test may read one, and nothing the index has says which test.
@@ -95,6 +45,12 @@ std::vector<std::string> documents(const IndexSnapshot& snap,
         }
     }
     return {out.begin(), out.end()};
+}
+
+/// `README.md or 2 other changed documents`: the first of `paths`, and how many more there are.
+std::string others(const std::vector<std::string>& paths, std::string_view what) {
+    return paths.front() +
+           (paths.size() == 1 ? "" : " or " + core::counted(paths.size() - 1, what));
 }
 
 rpc::MutVal strings(rpc::MutDoc& d, const std::vector<std::string>& all) {
@@ -115,13 +71,14 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
+    d.set(s.data(), "unlisted", strings(d, tests.unlisted));
     d.set(s.data(), "documents", strings(d, read));
     const auto doubts = d.array();
     for (const auto& doubt : tests.doubts) {
         const auto item = render::node_json(d, snap, doubt.node);
         d.set(item, "why", d.string(indexer::to_string(doubt.kind)));
-        d.set(item, "proven", d.boolean(proven(doubt)));
-        if (const auto by = guessed(snap, doubt); !by.empty()) {
+        d.set(item, "proven", d.boolean(render::proven(doubt)));
+        if (const auto by = render::guessed(snap, doubt); !by.empty()) {
             d.set(item, "guessed", d.string(by));
         }
         d.push(doubts, item);
@@ -155,29 +112,41 @@ Answer verb_affected(Session& s) {
         ask.depth = static_cast<std::uint32_t>(args.number("--depth"));
     }
     ask.unknown = !unknown.empty();
-    ask.reasons = args.has("--json");
+    ask.outside = indexer::outside_tests(*snap, workspace::Config::load(s.root(), ""));
+    const bool sure = args.has("--sure");
     const auto tests = indexer::affected_tests(*snap, seeds, s.root(), ask);
     const std::size_t limit = args.number("--limit");
     Answer a;
     a.raw = true;
     const auto list =
-        render::path_list(tests.all ? "test files, every one the index knows" : "affected tests",
-                          tests.files, limit, {s.doc(), s.data()});
+        render::path_list(sure        ? "tests that proven edges tie to the change"
+                          : tests.all ? "test files, every one the index knows"
+                                      : "affected tests",
+                          sure ? tests.sure : tests.files, limit, {s.doc(), s.data()});
     a.text = list.text;
     a.summary = list.summary;
     auto& err = s.env().err;
-    if (tests.all) {
-        const auto because = reason(*snap, unknown, tests.doubts);
-        a.summary += ": " + because;
-        err << "ulsp: every test file is listed: " << because << '\n';
-    }
     const auto read = documents(*snap, seeds);
-    if (!tests.all && !read.empty()) {
-        err << "ulsp: a test that reads " << read.front()
-            << (read.size() == 1
-                    ? ""
-                    : " or " + core::counted(read.size() - 1, "other changed document"))
-            << " is not looked for\n";
+    if (sure) {
+        const auto whole = std::to_string(tests.files.size()) + (tests.all ? ", every one" : "");
+        a.summary += "; more may depend on it: the list without --sure has " + whole;
+        err << "ulsp: a test may break that no proven edge ties to the change: the list without "
+               "--sure has "
+            << whole << '\n';
+    } else {
+        if (tests.all) {
+            const auto because =
+                render::why_every_test(*snap, unknown, tests.doubts, ask.outside.has_value());
+            a.summary += ": " + because;
+            err << "ulsp: every test file is listed: " << because << "; " << fewer(tests) << '\n';
+        } else if (!read.empty()) {
+            err << "ulsp: a test that reads " << others(read, "other changed document")
+                << " is not looked for\n";
+        }
+        if (!tests.unlisted.empty()) {
+            err << "ulsp: no test runner is given " << others(tests.unlisted, "other such program")
+                << ": not listed\n";
+        }
     }
 
     // What even that list may miss. A changed file that is not indexed yet may be a test, or lead
@@ -198,8 +167,8 @@ Answer verb_affected(Session& s) {
     if (tests.all && tests.files.empty()) {
         misses("the index knows no test file here");
     }
-    if (tests.files.size() > limit) {
-        misses(std::to_string(limit) + " of " + std::to_string(tests.files.size()) +
+    if (const auto found = (sure ? tests.sure : tests.files).size(); found > limit) {
+        misses(std::to_string(limit) + " of " + std::to_string(found) +
                " test files are listed: --limit cut the others");
     }
     if (tests.deeper && !tests.all) {

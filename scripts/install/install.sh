@@ -129,7 +129,8 @@ else
 fi
 
 tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT INT TERM
+staged=''
+trap 'rm -rf "$tmp" ${staged:+"$staged"}' EXIT INT TERM
 
 echo "install.sh: downloading $asset (${version:-latest}) from $url"
 fetch "$url/$asset" "$tmp/$asset" || die "download failed: $url/$asset"
@@ -160,14 +161,15 @@ tar -xzf "$tmp/$asset" -C "$tmp/x" --strip-components=1 || die "could not extrac
 
 bindir="$prefix/bin"
 mkdir -p "$bindir" || die "cannot create $bindir; pass --prefix to a directory you own"
-staged="$bindir/.ulsp.new"
+# A name of its own: two installs at once must not write into one file. Not the `.ulsp.new-` of
+# `ulsp update`, which clears away what it finds of that name.
+staged="$(mktemp "$bindir/.ulsp.install-XXXXXX")" || die "cannot write to $bindir; pass --prefix to a directory you own"
 cp "$tmp/x/bin/ulsp" "$staged"
 chmod 755 "$staged"
 # Before the rename: a binary this machine cannot run must not replace one that works.
 code=0
 installed="$("$staged" --version)" || code=$?
 if [ "$code" -ne 0 ] || [ -z "$installed" ]; then
-  rm -f "$staged"
   case "$code" in
     0) why='exit 0 and printed no version' ;;
     132) why='exit 132: this CPU lacks x86-64-v2, or another instruction the release needs' ;;

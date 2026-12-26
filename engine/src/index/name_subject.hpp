@@ -24,11 +24,21 @@ namespace ulsp::indexer {
 /// A definition, and the simple name of the type it is declared in: "" for none.
 using Namesake = std::pair<analysis::index::Row, std::string>;
 
-/// Every definition of a name in languages that share names, by row, listed once: a scan may look
-/// for thousands of symbols of one name (`affected` asks for all of a file).
+/// Every definition of a name in languages that share names.
+struct Namesakes {
+    std::vector<Namesake> all; // by row
+    /// The rows of `all` by SymbolTable::qname_sid, and by the type they are declared in: views
+    /// into `all`.
+    analysis::FlatMap<std::uint32_t, std::vector<analysis::index::Row>> by_qualified;
+    analysis::FlatMap<std::string_view, std::vector<analysis::index::Row>> by_type;
+    bool crowded = false; // crowded_name()
+};
+
+/// Those of each name, listed once: a scan may look for thousands of symbols of one name
+/// (`affected` asks for all of a file, `map` for all that nothing uses).
 class NamesakeLists {
 public:
-    using List = std::shared_ptr<const std::vector<Namesake>>;
+    using List = std::shared_ptr<const Namesakes>;
 
     List of(const IndexSnapshot& snap, std::string_view name, std::string_view speech);
 
@@ -53,7 +63,8 @@ public:
     /// What defines one symbol, itself too, and what else has its name; each by row.
     struct Family {
         List parts;
-        NamesakeLists::List others;
+        std::shared_ptr<const std::vector<Namesake>> others;
+        NamesakeLists::List called; // both
     };
 
     /// That of `row`; `called` are the definitions of its name. The definitions of one symbol
@@ -71,11 +82,11 @@ private:
     /// Whether `row` is a definition of the symbol asked about last, and like the one that
     /// was: what is a part for that one is for it.
     bool as_last(analysis::index::Row row);
-    /// Whether the text lets both be parts of one symbol, where the language has a word for
-    /// it or a declaration without a body.
+    /// Whether both may be parts of one symbol, where the language has a word that each says
+    /// or a declaration without a body.
     bool written_so(analysis::index::Row a, analysis::index::Row b, const Traits& of_a);
-    /// Whether definition `row` has that word, or no body. True when it cannot be read.
-    bool says_part(analysis::index::Row row);
+    /// Whether definition `row` has no body. True when it cannot be read.
+    bool bodiless(analysis::index::Row row);
     /// Whether one scope of their file has both; nothing when it cannot be read.
     std::optional<bool> one_scope(analysis::index::Row a, analysis::index::Row b);
 
@@ -83,8 +94,8 @@ private:
     const NameScan& scan_;
     std::unique_ptr<File> file_;
     std::pair<std::uint32_t, std::shared_ptr<const analysis::extract::FileFacts>> facts_{};
-    /// says_part of every definition of a file; empty for one that cannot be read.
-    std::map<std::uint32_t, std::vector<bool>> said_;
+    /// bodiless of every definition of a file; empty for one that cannot be read.
+    std::map<std::uint32_t, std::vector<bool>> bodiless_;
     analysis::FlatMap<analysis::index::Row, std::unique_ptr<const Traits>> traits_;
     analysis::index::Row last_ = analysis::index::SymbolTable::kNoRow;
     Family family_; // of `last_`
@@ -99,9 +110,30 @@ using WrittenWay = std::tuple<std::string_view, std::string_view, std::uint32_t>
 /// type is another way, and so is each expression of none: `make().run(); it.get().run()`.
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart);
 
+// name_elixir.cpp
+/// `Shop.Till`, `__MODULE__`: a module stands there, no value.
+bool module_written(std::string_view text);
+/// Whether reference `ref` of an Elixir file is the key of a struct or map.
+bool elixir_key(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+/// The module whose key it is as the file writes it; "" where nothing says it.
+std::string_view struct_written(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+
 /// So many definitions have the name that a reference whose receiver nothing tells is not
 /// listed as a candidate of any (resolve::kCandidateCap): no edge says it is there.
 bool crowded_name(const IndexSnapshot& snap, std::string_view name);
+
+/// `{ run() {} }`, `new Source() { void run() {} }`: a method of an object whose type has no name
+/// here; `row` may be kNoRow.
+bool in_unnamed_object(const analysis::index::SymbolTable& t, analysis::index::Row row);
+
+/// And it is not proven to override a method of a type that has one: it may be given as any type,
+/// so whoever asks about a member of its name is told of it, and it of theirs.
+bool of_any_type(const IndexSnapshot& snap, std::uint32_t node);
+
+// name_abroad.cpp
+/// Whether code of another language may use `row` by its bare name, as its plugin says
+/// (`receivers.foreign_names`): what C links, what stands in C++'s `extern "C"`.
+bool named_abroad(const IndexSnapshot& snap, analysis::index::Row row);
 
 /// What a page and a style sheet name things by, and code only in a string.
 enum class PageName : std::uint8_t {
@@ -123,6 +155,11 @@ struct NameSubject {
         });
     }
 
+    /// The one of them that definition `row` is; null when it is none.
+    const Namesake* namesake(analysis::index::Row row) const;
+    /// Whether one of them is declared in a type of that name.
+    bool namesake_in(std::string_view name_of_type) const;
+
     bool has_node(std::uint32_t node) const;
     bool in_file(std::uint32_t file) const;
     /// Whether a certain edge says that `file` uses it.
@@ -137,6 +174,8 @@ struct NameSubject {
 
     std::string name;
     std::string qualified;
+    /// What code calls Ruby's setter `total=` by (`till.total = 1`, `update(total: 1)`): `total`.
+    std::string attribute;
     std::string language;
     std::vector<std::uint32_t> nodes; // one, or a C/C++ function's declarations
     std::vector<std::uint32_t> files; // theirs
@@ -147,6 +186,10 @@ struct NameSubject {
     bool nested = false;
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
+    bool provider = false;  // a framework hands its result to who takes its name (pytest)
+    /// Code of any other language may use it by its bare name (named_abroad).
+    bool abroad = false;
+    bool titled = false; // a test by its title (TestKind::titled), which no code names
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;
@@ -155,6 +198,12 @@ struct NameSubject {
     /// The function a function or type is declared in, and the only code that can name
     /// it: kNoRow for none, and where a nested one is visible outside (Ruby, PHP).
     analysis::index::Row enclosing = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is of a program that a string of its file quotes
+    /// (analysis::extract::FileFacts::quoted_at), which alone can name it; else kNoRow.
+    analysis::index::Row quoted = analysis::index::SymbolTable::kNoRow;
+    /// Itself, where it is a method of an example group of Ruby
+    /// (analysis::extract::BlockScopes), which alone can name it, and what that includes.
+    analysis::index::Row grouped = analysis::index::SymbolTable::kNoRow;
     /// A private member's outermost type, whose code alone can name it; "" for any other
     /// and where the language does not see to it (Python, Ruby, a C++ friend).
     std::string confined;
@@ -167,6 +216,8 @@ private:
     mutable std::optional<std::vector<std::uint32_t>> used_in_;
 };
 
+/// The simple name of the type `row` is declared in, "" for none.
+std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.
 std::string_view last_part(std::string_view chain);
 /// `a::run<T*>` -> `a::run`: a specialization is a case of its template.

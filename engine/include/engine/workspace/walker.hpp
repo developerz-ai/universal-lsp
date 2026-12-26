@@ -1,6 +1,6 @@
 // The parallel directory walk: one task per directory on the background pool.
 // POSIX: `openat` against the root fd, `d_type` so only kept regular files pay
-// for a `stat`. Windows: `FindFirstFileExW` with `FIND_FIRST_EX_LARGE_FETCH`.
+// for a `stat`. Windows: the directory's own listing, which holds the stats.
 //
 // Ignored directories are never entered (git's "cannot re-include under an
 // excluded directory" falls out of that), except one that holds files git tracks: those
@@ -36,6 +36,9 @@ struct FileStat {
     std::uint64_t size = 0;
     std::int64_t mtime_ns = 0;
     std::uint64_t inode = 0; // 0 where the platform has none cheaply (Windows)
+    /// When anything about the file last changed, its mtime included: `touch -r`, `cp -p` and a
+    /// rename show here and nowhere else. 0, or the mtime again, where a file system has none.
+    std::int64_t change_ns = 0;
 
     friend bool operator==(const FileStat&, const FileStat&) = default;
 };

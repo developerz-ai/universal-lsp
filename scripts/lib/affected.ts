@@ -54,6 +54,7 @@ export const MACOS_SOURCES = [
   'engine/src/update/install_location.cpp',
   'engine/src/watch/',
   'engine/src/workspace/dir_reader',
+  'engine/src/workspace/stored_names',
   'graph-lite/src/mapped_file.cpp',
   'graph-lite/src/owned.hpp',
   'graph-lite/src/persistence_',

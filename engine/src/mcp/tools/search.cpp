@@ -92,7 +92,7 @@ ToolSpec search_tool(const ToolContext& ctx) {
         .name = "search",
         .description =
             "Finds symbols by name or words, best match first. One line each: #handle kind name "
-            "path:line signature. Every other tool takes the #handle as a name.",
+            "path:line signature.",
         .arguments = {arg::required(arg::text("query", {}, 2000)), arg::choice("kind", kinds(), ""),
                       arg::text("lang", "Language id or alias"),
                       arg::text("path", "A file or directory"), detail::limit_argument(100, 20),

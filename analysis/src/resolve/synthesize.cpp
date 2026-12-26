@@ -57,7 +57,7 @@ std::optional<FileId> subject_file(Workspace& ws, FileId test, std::string_view 
         }
     };
     collect(base);
-    if (r.family == ws.strings.find("js")) {
+    if (r.family == ws.strings.find("javascript")) { // tsx and typescript too (receivers.family)
         for (const auto ext : kJsExtensions) {
             const auto alt = std::string(paths::without_extension(base)) + std::string(ext);
             if (alt != base) {
@@ -121,6 +121,7 @@ void synthesize_tests(Workspace& ws, FileId file, Lookup& lookup, std::vector<Re
     for (std::uint32_t t = 0; t < tests.size(); ++t) {
         const auto def = tests.def[t];
         if (def == extract::kNone || tests.kind[t] == extract::TestKind::suite ||
+            extract::provides(tests.kind[t]) || tests.kind[t] == extract::TestKind::titled ||
             (tests.kind[t] == extract::TestKind::named && !test_file)) {
             continue;
         }

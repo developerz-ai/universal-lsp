@@ -73,8 +73,8 @@ bool Lookup::cpp_calls_function(Sid name, std::uint32_t enclosing) {
 /// How many lines of this file that say which macros there are stand above `at_`: between
 /// two of them a name is the same macro everywhere.
 std::uint32_t Lookup::cpp_macro_stretch() {
-    if (!cpp_macro_lines_) {
-        auto& lines = cpp_macro_lines_.emplace(facts_.cpp->macro_at);
+    if (!cpp_kept_.macro_lines) {
+        auto& lines = cpp_kept_.macro_lines.emplace(facts_.cpp->macro_at);
         for (const auto& range : facts_.imports.range) {
             lines.push_back(range.bytes.begin);
         }
@@ -84,8 +84,8 @@ std::uint32_t Lookup::cpp_macro_stretch() {
         }
         std::ranges::sort(lines);
     }
-    return static_cast<std::uint32_t>(std::ranges::upper_bound(*cpp_macro_lines_, at_) -
-                                      cpp_macro_lines_->begin());
+    return static_cast<std::uint32_t>(std::ranges::upper_bound(*cpp_kept_.macro_lines, at_) -
+                                      cpp_kept_.macro_lines->begin());
 }
 
 std::optional<MacroArgument> Lookup::cpp_makes(Sid macro, std::uint32_t index, int depth) {
@@ -99,7 +99,7 @@ std::optional<MacroArgument> Lookup::cpp_makes(Sid macro, std::uint32_t index, i
     }
     // Asked for again on the way, it is itself: no macro is replaced in what it makes.
     const std::tuple question{macro, index, cpp_macro_stretch()};
-    if (const auto [known, first] = cpp_made_.try_emplace(question, MacroArgument::itself);
+    if (const auto [known, first] = cpp_kept_.made.try_emplace(question, MacroArgument::itself);
         !first) {
         return known->second;
     }
@@ -133,7 +133,7 @@ std::optional<MacroArgument> Lookup::cpp_makes(Sid macro, std::uint32_t index, i
     if (!sure && out != MacroArgument::itself) {
         out.reset();
     }
-    cpp_made_.insert_or_assign(question, out);
+    cpp_kept_.made.insert_or_assign(question, out);
     return out;
 }
 

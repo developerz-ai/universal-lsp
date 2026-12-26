@@ -1,7 +1,7 @@
 // Rust (plugins/rust/plugin.lua `types`): annotated lets, parameters,
 // results and fields, struct expressions, the methods and associated
 // functions of an `impl`, `Self` and `self` — and what must stay unknown:
-// number literals, `?`, patterns, macros, trait objects.
+// number literals, macros. What a library type holds: wrappers_test.cpp.
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -92,14 +92,15 @@ TEST(TypesRust, UnsupportedConstructsAreUnknown) {
         "    Ok(())\n"
         "}\n";
     const auto in = test::infer_text("rust", text);
-    for (const auto* name : {"number =", "ratio =", "tried =", "wrapped =", "dynamic =", "listed =",
-                             "tail =", "cloned =", "both ="}) {
+    for (const auto* name : {"number =", "ratio =", "tried =", "wrapped =", "listed =", "tail =",
+                             "cloned =", "both ="}) {
         EXPECT_EQ(test::type_at(in, text, name), "<none>") << name;
     }
+    EXPECT_EQ(test::type_at(in, text, "dynamic ="), "Store") << "by the trait";
     EXPECT_EQ(test::type_at(in, text, "opt:"), "Option<Store>");
 }
 
-TEST(TypesRust, AnAsyncFunctionsCallIsNoValueOfItsResultType) {
+TEST(TypesRust, AnAsyncFunctionGivesItsResultWhenAwaited) {
     const std::string text = "struct Store {}\n"
                              "async fn load() -> Store { Store {} }\n"
                              "pub async fn open() -> Store { Store {} }\n"
@@ -109,9 +110,9 @@ TEST(TypesRust, AnAsyncFunctionsCallIsNoValueOfItsResultType) {
                              "    let awaited = load().await;\n"
                              "}\n";
     const auto in = test::infer_text("rust", text);
-    EXPECT_EQ(test::type_at(in, text, "future ="), "<none>");
-    EXPECT_EQ(test::type_at(in, text, "public ="), "<none>");
-    EXPECT_EQ(test::type_at(in, text, "awaited ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "future ="), "Future<Store>");
+    EXPECT_EQ(test::type_at(in, text, "public ="), "Future<Store>");
+    EXPECT_EQ(test::type_at(in, text, "awaited ="), "Store");
 }
 
 TEST(TypesRust, ATypeParameterIsNeverTheTypeOfItsName) {

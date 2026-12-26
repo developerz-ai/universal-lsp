@@ -12,9 +12,12 @@
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <exception>
+#include <mutex>
 #include <new>
 #include <optional>
+#include <stop_token>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -37,6 +40,20 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
         policy.max_bytes = max_json_bytes;
     }
     return policy;
+}
+
+/// Holds back all but one of the files whose tree is large: a syntax tree takes a hundred times
+/// the text for as long as its file is read, and with one a thread a dozen generated files would
+/// take gigabytes. No lock where the job was stopped meanwhile, or the file is a common one.
+std::unique_lock<std::timed_mutex> one_large_at_a_time(std::size_t bytes,
+                                                       const std::stop_token& stop) {
+    constexpr std::size_t large = std::size_t{1} << 20;
+    constexpr std::chrono::milliseconds look_again{20};
+    static std::timed_mutex reading;
+    std::unique_lock lock(reading, std::defer_lock);
+    while (bytes > large && !stop.stop_requested() && !lock.try_lock_for(look_again)) {
+    }
+    return lock;
 }
 
 /// What a definition's text hashes to: its whole range, its signature, and its shape (the
@@ -80,6 +97,7 @@ parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& la
                                                     .scratch = scratch,
                                                     .skip = skip_policy_for(language),
                                                     .words = &words};
+    const auto alone = one_large_at_a_time(bytes.size(), req.stop);
     analysis::parse::TimeLimit limit(req.max_time);
     const auto extract = [&]() -> core::Result<FileFacts> {
         if (fault) {
@@ -145,6 +163,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     try {
         language = detect_language(registry, req.path, req.language,
                                    file ? file->view() : std::string_view{});
+        language = language == nullptr ? registry.find(req.included) : language;
     } catch (const core::ConfigError& e) {
         return {ExtractOutcome::Kind::no_language, nullptr, false, e.what(), read};
     }
@@ -169,8 +188,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     if (req.node_only) {
         facts.language = std::string(language->id());
         facts.unparsed = true;
-        facts.skip =
-            req.size > workspace::max_parse_bytes ? SkipReason::too_large : SkipReason::minified;
+        facts.skip = SkipReason::minified;
     } else {
         if (!file) {
             auto mapped = open();

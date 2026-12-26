@@ -46,7 +46,10 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
                          held.source->surface().defs.size() == facts->surface().defs.size() &&
                          only_shifted(*held.source->full(), *facts->full());
     ws.rust.clear();
+    read_autoload_settings(id, &facts->surface());
     const auto before = held.live && !shifted ? surface_of(ws, held) : FileSurface{};
+    const auto family = ws.strings.intern(ws.languages.family(facts->surface().language));
+    const bool mixed = ws.names.mixed(family);
     if (held.live) {
         ws.names.remove(id, held);
         ws.cpp_names.remove(ws.strings, id, held);
@@ -61,6 +64,8 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
     ws.member_writes.add(id, ws.records[id]);
     ws.rust.moves(id, !ws.records[id].rust_moved.empty());
+    // With the first file of a second language each name may have another spelling.
+    all_dirty_ = all_dirty_ || (!mixed && ws.names.mixed(family));
     if (shifted) {
         if (auto& record = ws.records[id];
             record.imports.size() == record.surface().imports.size()) { // else still to resolve
@@ -73,6 +78,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     ws.edited.add(id);
     all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
     if (!existed) {
+        check_autoload_marker(path);
         ws.cargo.files_changed();
         came_or_went_.emplace_back(path);
     }
@@ -160,6 +166,8 @@ void Resolver::remove(std::string_view path) {
     ws.files.remove(*id);
     ws.cargo.files_changed();
     all_dirty_ = all_dirty_ || is_swift_manifest(came_or_went_.back());
+    read_autoload_settings(*id, nullptr);
+    check_autoload_marker(came_or_went_.back());
     rec = FileRecord{};
     dirty.erase(*id);
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
@@ -197,6 +205,9 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     FlatSet<FileId> dirty;
     dependents_of_paths(*ws_, std::exchange(came_or_went_, {}), dirty);
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
+    if (std::exchange(autoload_moved_, false)) {
+        mark_autoloading_dirty();
+    }
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {
@@ -245,7 +256,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
             for (auto& s : import_stems(spec)) {
                 stems.push_back(std::move(s));
             }
-            for (auto& s : entry_stems(rec.language, path, spec, ws.config)) {
+            for (auto& s : entry_stems(rec.language, path, spec, ws)) {
                 stems.push_back(std::move(s));
             }
             rec.imports.push_back(std::move(res));

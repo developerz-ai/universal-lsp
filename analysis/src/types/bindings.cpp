@@ -163,7 +163,11 @@ TermId Generator::binding(TSNode n, const NodeRule& r, int depth, TermId inherit
         site(target, SiteKind::def_type, result);
         return store_.unknown();
     }
-    (void)bind_target(target, expr(value, depth + 1), annotated, declares, global, depth + 1);
+    const auto held = expr(value, depth + 1);
+    for (const auto& otherwise : r.alternatives) { // `let Some(r) = x else { .. }`: no `r` there
+        visit(field(n, otherwise), depth + 1);
+    }
+    (void)bind_target(target, held, annotated, declares, global, depth + 1);
     return store_.unknown();
 }
 
@@ -307,7 +311,10 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         (void)expr(target, depth + 1);
         return kNoId;
     }
-    if (declare_it || !holds_anything()) { // a pattern (destructuring, `a, b = ...`)
+    if (declare_it && (script() || index_.patterns())) {
+        const auto type = annotated != kNoId ? annotated : value;
+        bind_pattern(target, type == kNoId ? store_.unknown() : type, depth + 1);
+    } else if (declare_it || !holds_anything()) { // a pattern (destructuring, `a, b = ...`)
         declare_unknown(target);
     } else {
         overwrite_unknown(target, depth);

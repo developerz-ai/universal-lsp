@@ -98,6 +98,101 @@ TEST_F(LspMultiRoot, AFolderThatDoesNotOpenIsItsOwnProblem) {
     EXPECT_EQ(symbol_files("mended").count(uri("lib/mended.py", broken)), 1U);
 }
 
+// It answers from one folder, so what another one lacks takes nothing from it.
+TEST_F(LspMultiRoot, ImpactIsRefusedForWhatItsOwnFolderLacksAlone) {
+    const fs::path broken = scratch_.path() / "broken";
+    fs::create_directories(broken / "ulsp.toml"); // a directory: it cannot be read
+    const std::string folder = lsp::path_to_uri(fs::canonical(broken));
+    notify("workspace/didChangeWorkspaceFolders",
+           R"({"event":{"added":[{"uri":")" + folder + R"(","name":"b"}],"removed":[]}})");
+    ASSERT_EQ(folder_count(), 3U);
+    const Reply first = request("ulsp/impact", R"({"symbol":"parseConfig"})");
+    ASSERT_EQ(first.error(), 0) << first.message();
+    EXPECT_FALSE(first.result().require("items").elements().empty());
+    // A document says which folder, whatever `folder` says beside it.
+    const auto main_ts = uri("src/main.ts");
+    open(main_ts, slurp(repo() / "src/main.ts"), "typescript");
+    std::string named = at(main_ts, 4, 18);
+    named.replace(named.rfind('}'), 1, R"(,"folder":")" + folder + "\"}");
+    EXPECT_EQ(request("ulsp/impact", named).error(), 0);
+
+    const Reply its_own =
+        request("ulsp/impact", R"({"symbol":"parseConfig","folder":")" + folder + "\"}");
+    EXPECT_NE(its_own.message().find("ulsp.toml"), std::string::npos) << its_own.message();
+    const Reply nowhere = request("workspace/symbol", R"({"query":"zzyzxNowhere"})");
+    EXPECT_EQ(nowhere.error(), -32801) << "it may be in the folder that did not open";
+}
+
+// An editor's user reads no `ulsp/status`: what is wrong with a folder is shown to them.
+class LspProblems : public LspFixture {
+protected:
+    /// The `window/showMessage` of `type` so far whose text has `part`.
+    std::size_t shown(std::string_view part, std::int64_t type) {
+        return log_.count([&](const rpc::JsonValue& m) {
+            const auto method = m.field("method");
+            return method.present() && method.as_string() == "window/showMessage" &&
+                   m.require("params").require("type").as_int() == type &&
+                   m.require("params").require("message").as_string().find(part) !=
+                       std::string_view::npos;
+        });
+    }
+
+    /// The first request has the disk read; what is wrong then is shown before the second.
+    void look_twice() {
+        looks_.fetch_add(1);
+        (void)request("ulsp/settle", "{}");
+        (void)request("ulsp/settle", "{}");
+    }
+
+    std::size_t shown() { return shown("ulsp: ", error) + shown("ulsp: ", warning); }
+
+    static constexpr std::int64_t error = 1;
+    static constexpr std::int64_t warning = 2;
+};
+
+TEST_F(LspProblems, ABrokenUlspTomlIsShownOnceForEachEditOfIt) {
+    start();
+    settle_index();
+    EXPECT_EQ(shown(), 0U);
+    const fs::path settings = repo() / "ulsp.toml";
+    const std::string broken = "[index]\nexclude = \"dist\"\n";
+    spit(settings, broken);
+    look_twice();
+    EXPECT_EQ(shown("ulsp.toml", warning), 1U) << "the settings before it still hold";
+    EXPECT_EQ(shown("(fix: ", warning), 1U);
+
+    spit(settings, "[nonsense]\n");
+    look_twice();
+    EXPECT_EQ(shown("nonsense", warning), 1U);
+    spit(settings, "[index]\nexclude = [\"dist\"]\n");
+    look_twice();
+    EXPECT_EQ(shown(), 2U) << "it is right now";
+    spit(settings, broken);
+    look_twice();
+    EXPECT_EQ(shown(), 3U) << "broken again, the same way";
+}
+
+TEST_F(LspProblems, AFolderThatCannotBeOpenedSaysSoAtOnceAndNotWithEveryRequest) {
+    spit(repo() / "ulsp.toml", "[nonsense]\n");
+    start();
+    (void)request("ulsp/status", "{}"); // answered after the folders are open
+    (void)request("workspace/symbol", R"({"query":"parseConfig"})");
+    (void)request("ulsp/status", "{}");
+    EXPECT_EQ(shown("nonsense", error), 1U);
+    EXPECT_EQ(shown(), 1U);
+}
+
+TEST_F(LspProblems, ALoadThatFailsAgainAndAgainIsShownOnce) {
+    spit(repo() / "ulsp.lock", "garbage ][\n");
+    start();
+    for (int i = 0; i < 4; ++i) {
+        (void)request("ulsp/settle", "{}"); // each tries again, and has failed when answered
+    }
+    (void)request("ulsp/status", "{}");
+    EXPECT_EQ(shown("ulsp.lock", error), 1U);
+    EXPECT_EQ(shown(), 1U);
+}
+
 // Its workspace is another client's then, or nobody's, and that one is unloaded.
 TEST_F(LspMultiRoot, AFolderThatIsRemovedLetsGoOfItsWorkspace) {
     const auto host = registry_->find(other());
@@ -128,8 +223,11 @@ TEST_F(LspFixture, AWorkspaceThatCouldNotLoadIsLoadedOnceItCan) {
 
     fs::remove(lockfile);
     const std::string search = R"({"query":"parseConfig"})";
-    EXPECT_TRUE(request("workspace/symbol", search).result().elements().empty())
-        << "a first load is not waited for";
+    // A first load is not waited for, and nobody knows yet that nothing is there.
+    const Reply meanwhile = request("workspace/symbol", search);
+    EXPECT_EQ(meanwhile.error(), -32801) << meanwhile.message(); // ContentModified
+    EXPECT_NE(meanwhile.message().find("is not complete"), std::string::npos)
+        << meanwhile.message();
     EXPECT_TRUE(wait_until([&] { return loads->load() == 1; })) << "nothing tried again";
     settle_index();
     EXPECT_FALSE(request("workspace/symbol", search).result().elements().empty());

@@ -1,13 +1,15 @@
 #include "engine/session/demand.hpp"
 
-#include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/index/trace.hpp"
+#include "session/demand_scan.hpp"
 
 #include <algorithm>
-#include <atomic>
+#include <array>
+#include <bit>
 #include <cctype>
 #include <map>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -17,7 +19,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t min_token = 3;
-constexpr std::size_t scan_batch = 256;
 constexpr std::size_t max_candidates_per_spec = 8;
 
 bool ident_char(char c) noexcept {
@@ -82,51 +83,6 @@ std::string named(std::string_view spec, const fs::path& root) {
         path.erase(0, prefix.size());
     }
     return normalize(path).value_or(path);
-}
-
-/// The number of `tokens` the file's bytes contain; 0 when unreadable.
-std::size_t content_hits(const fs::path& root, const std::string& path,
-                         std::span<const std::string> tokens, std::uint64_t max_bytes) {
-    const auto file = core::MappedFile::open_beneath(root, core::path_from_utf8(path));
-    if (!file || file.value().view().size() > max_bytes) {
-        return 0;
-    }
-    const std::string_view text = file.value().view();
-    return static_cast<std::size_t>(std::ranges::count_if(
-        tokens, [&](const std::string& t) { return text.find(t) != std::string_view::npos; }));
-}
-
-std::vector<std::pair<std::size_t, std::string>>
-scan_contents(std::span<const std::string> paths, const fs::path& root,
-              std::span<const std::string> tokens, const DemandLimits& limits,
-              core::BackgroundPool& pool, const std::stop_token& stop) {
-    std::vector<std::size_t> hits(paths.size(), 0);
-    std::vector<core::TaskHandle> handles;
-    for (std::size_t begin = 0; begin < paths.size(); begin += scan_batch) {
-        const std::size_t end = std::min(paths.size(), begin + scan_batch);
-        handles.push_back(pool.submit(end - begin, [&, begin, end](const std::stop_token& own) {
-            for (std::size_t i = begin; i < end && !own.stop_requested() && !stop.stop_requested();
-                 ++i) {
-                hits[i] = content_hits(root, paths[i], tokens, limits.max_scan_file_bytes);
-            }
-        }));
-    }
-    for (const auto& handle : handles) {
-        handle.wait();
-    }
-    std::vector<std::pair<std::size_t, std::string>> found;
-    for (std::size_t i = 0; i < paths.size(); ++i) {
-        if (hits[i] != 0) {
-            found.emplace_back(hits[i], paths[i]);
-        }
-    }
-    // Most tokens matched first; then shorter paths (closer to the root).
-    std::ranges::sort(found, [](const auto& a, const auto& b) {
-        return a.first != b.first
-                   ? a.first > b.first
-                   : std::pair(a.second.size(), a.second) < std::pair(b.second.size(), b.second);
-    });
-    return found;
 }
 
 std::size_t shared_dirs(std::string_view a, std::string_view b) {
@@ -231,7 +187,8 @@ std::vector<std::string> query_tokens(std::string_view query) {
 }
 
 PathSet select_seed(std::span<const std::string> live_paths, const fs::path& root,
-                    const Demand& demand, const DemandLimits& limits, core::BackgroundPool& pool,
+                    const Demand& demand, const DemandLimits& limits,
+                    const analysis::parse::LanguageRegistry& languages, core::BackgroundPool& pool,
                     const std::stop_token& stop) {
     PathSet seed;
     for (const std::string& spec : demand.paths) {
@@ -253,27 +210,47 @@ PathSet select_seed(std::span<const std::string> live_paths, const fs::path& roo
     if (tokens.empty()) {
         return seed;
     }
-    const auto full = [&] { return seed.size() >= limits.max_files; };
+    const detail::Scan scan{live_paths, root, tokens, limits, languages, pool, stop};
+    std::vector<detail::Evidence> evidence = detail::look_for_words(scan);
+    const std::size_t room = limits.max_files - std::min(limits.max_files, seed.size());
+    if (std::ranges::count_if(evidence, [](const auto& e) { return e.words != 0; }) >
+        static_cast<std::ptrdiff_t>(room)) {
+        detail::look_for_definitions(scan, evidence); // else all that have a word are taken
+    }
     std::vector<std::string> lowered;
     lowered.reserve(tokens.size());
     for (const auto& t : tokens) {
         lowered.push_back(lower(t));
     }
-    for (const std::string& path : live_paths) {
-        if (full()) {
-            return seed;
-        }
-        const std::string name = lower(stem(path));
-        if (std::ranges::any_of(
-                lowered, [&](const std::string& t) { return name.find(t) != std::string::npos; })) {
-            seed.insert(path);
+
+    struct Candidate {
+        /// Tokens defined, tokens had as words, its own name has one, tokens had at all.
+        std::array<int, 4> has;
+        const std::string* path;
+    };
+
+    std::vector<Candidate> candidates;
+    for (std::size_t i = 0; i < live_paths.size(); ++i) {
+        const std::string name = lower(stem(live_paths[i]));
+        const bool by_name = std::ranges::any_of(
+            lowered, [&](const std::string& t) { return name.find(t) != std::string::npos; });
+        const detail::Evidence& e = evidence[i];
+        if (by_name || e.parts != 0) {
+            candidates.push_back({{std::popcount(e.defined), std::popcount(e.words),
+                                   by_name ? 1 : 0, std::popcount(e.parts)},
+                                  &live_paths[i]});
         }
     }
-    for (auto& [hits, path] : scan_contents(live_paths, root, tokens, limits, pool, stop)) {
-        if (full()) {
+    // Of those that have as much, shorter paths first: closer to the root.
+    std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
+        return std::tuple(b.has, a.path->size(), std::string_view(*a.path)) <
+               std::tuple(a.has, b.path->size(), std::string_view(*b.path));
+    });
+    for (const Candidate& candidate : candidates) {
+        if (seed.size() >= limits.max_files) {
             break;
         }
-        seed.insert(std::move(path));
+        seed.insert(*candidate.path);
     }
     return seed;
 }

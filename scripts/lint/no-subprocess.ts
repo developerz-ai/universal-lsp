@@ -33,7 +33,7 @@ const SPAWNS: Array<[RegExp, string]> = [
  * Drops `//` tails and `/* … *\/` spans, keeping one output line per input line.
  * A comment marker inside a literal is the literal's (scripts/lib/cpp-code.ts).
  */
-export function stripComments(text: string): string[] {
+export function stripComments(text: string): readonly string[] {
   return cppCodeLines(text);
 }
 

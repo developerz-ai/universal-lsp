@@ -104,6 +104,7 @@ public:
         for (const WorkspaceFolder& folder : added) {
             service_.folders().add(folder);
         }
+        service_.show_problems();
     }
 
     void opened(std::string_view uri, std::string_view language_id, std::int64_t version,
@@ -260,7 +261,7 @@ private:
                     return {{}, false};
                 }
                 return {detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative),
-                        snap->status().reconciled && snap->status().pending == 0};
+                        snap->status().whole()};
             }
         }
         return {};

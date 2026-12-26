@@ -67,9 +67,11 @@ std::optional<Bound> binding(const FileFacts& facts, std::string_view name) {
         for (auto b = imports.first_bound[i]; b < imports.first_bound[i] + imports.bound_count[i];
              ++b) {
             if (facts.str(imports.bound_names[b]) == name) {
-                return Bound{i, b < imports.exported_names.size()
-                                    ? facts.str(imports.exported_names[b])
-                                    : std::string_view{}};
+                const auto original = b < imports.exported_names.size()
+                                          ? facts.str(imports.exported_names[b])
+                                          : std::string_view{};
+                return Bound{i, original == analysis::extract::kWholeModule ? std::string_view{}
+                                                                            : original};
             }
         }
     }

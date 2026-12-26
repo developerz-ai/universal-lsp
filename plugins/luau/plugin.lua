@@ -38,4 +38,6 @@ return {
       { kind = "relative", suffixes = { ".luau", ".lua", "/init.luau", "/init.lua" } },
     },
   },
+
+  tests = { files = { "*.spec.luau", "*.test.luau", "*_test.luau" } },
 }

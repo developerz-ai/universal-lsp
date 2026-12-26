@@ -237,6 +237,7 @@ describe('cmake/BuildSpeed.cmake', () => {
           configure(['-DULSP_SANITIZE=address,undefined']),
         ]);
         expect(plain.compileOptions).toContain('$<$<CONFIG:Debug>:-gsplit-dwarf>');
+        expect(plain.compileOptions).toContain('$<$<CONFIG:Debug>:-gz=zstd>');
         // Its reports read the line tables from the binary.
         expect(sanitized.compileOptions).not.toContain('-gsplit-dwarf');
       } finally {

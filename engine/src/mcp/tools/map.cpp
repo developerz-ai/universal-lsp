@@ -6,6 +6,7 @@
 //   file_tree     indexed files by directory with language and symbol counts
 //   unreferenced  definitions with no static references whose name the code
 //                 does not use either (never "dead": outside callers are invisible)
+#include "analysis/index/beside_code.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -59,9 +60,15 @@ std::vector<std::uint32_t> focus_nodes(const ToolEnv& env, const std::vector<std
             }
         }
         if (asked && out.size() == before) {
+            const bool path = f.find('/') != std::string::npos && f.find(':') == std::string::npos;
+            const auto nearest =
+                path ? std::vector<indexer::Row>{} : indexer::nearest_symbols(snap, f, 1);
             throw indexer::PathScopeError(
                 "'" + f + "' is no indexed file or directory, and no symbol",
-                "check the path (mode file_tree lists the indexed files), or pass a #handle");
+                (nearest.empty()
+                     ? ""
+                     : "nearest: " + detail::node_line(snap, snap.row_node(nearest[0])) + "; ") +
+                    "check the path (mode file_tree lists the indexed files), or pass a #handle");
         }
     }
     return out;
@@ -174,26 +181,26 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
         }
         out += "- " + line + "\n";
     }
-    std::vector<std::string> violations;
     const auto& g = snap.graph();
+    std::vector<bool> tests; // by file: asked of both ends of every edge
+    std::ranges::transform(snap.files(), std::back_inserter(tests),
+                           [](const auto& file) { return detail::is_test_path(file->path); });
+    std::size_t violations = 0;
+    std::string listed;
     for (std::uint32_t v = 0; v < g.size(); ++v) {
-        const auto& from = snap.files()[g.ref(v).file]->path;
-        if (detail::is_test_path(from)) {
+        if (tests[g.ref(v).file]) {
             continue;
         }
-        for (const auto& e : g.out(v)) {
-            const auto& to = snap.files()[g.ref(e.node).file]->path;
-            if (indexer::is_dependency(e.kind) && detail::is_test_path(to)) {
-                violations.push_back(detail::node_line(snap, v) + " → " +
-                                     detail::node_line(snap, e.node));
+        for (const auto& e : g.out_beside_sets(v)) {
+            if (tests[g.ref(e.node).file] && indexer::is_dependency(e.kind) &&
+                indexer::certain(e) && ++violations <= shown) {
+                listed += "- " + detail::node_line(snap, v) + " → " +
+                          detail::node_line(snap, e.node) + "\n";
             }
         }
     }
     out += "\n## layer violations: production code depending on test code (" +
-           std::to_string(violations.size()) + ")\n";
-    for (std::size_t i = 0; i < violations.size() && i < shown; ++i) {
-        out += "- " + violations[i] + "\n";
-    }
+           std::to_string(violations) + ")\n" + listed;
     const auto config = workspace::Config::load(env.root, "");
     const auto declared = indexer::layer_violations(snap, config);
     out += "\n## declared layer violations (" + std::to_string(declared.size()) + ")\n";
@@ -219,24 +226,49 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
     }
     summary = std::to_string(communities.size()) + " communities, " +
               std::to_string(cycles.size()) + " import cycles, " +
-              std::to_string(violations.size() + declared.size()) + " layer violations, " +
+              std::to_string(violations + declared.size()) + " layer violations, " +
               std::to_string(drift.size()) + " stale doc references";
+    return out;
+}
+
+/// Leaves of `rows` one for each name that style sheets define, however many rules it has, and
+/// tells how many definitions each of those left stands for.
+std::vector<std::size_t> one_for_each_class(const indexer::IndexSnapshot& snap,
+                                            std::vector<indexer::Row>& rows) {
+    const auto& t = snap.symbols();
+    std::map<std::pair<analysis::graph::NodeKind, std::string_view>, std::size_t> known;
+    std::vector<std::size_t> out;
+    std::erase_if(rows, [&](indexer::Row r) {
+        const bool first = !analysis::index::is_style_sheet(t.language(r)) ||
+                           known.try_emplace({t.kind[r], t.qualified_name(r)}, out.size()).second;
+        if (first) {
+            out.push_back(1);
+        } else {
+            ++out[known.at({t.kind[r], t.qualified_name(r)})];
+        }
+        return !first;
+    });
     return out;
 }
 
 /// Definitions no edge reaches and whose name the code does not use either. One
 /// whose name has a use nothing explains, that a string spells or that is imported
-/// under another name is not shown unused: it is counted, never listed.
+/// under another name is not shown unused: it is counted, never listed. That a name has no use
+/// is known when the last file was read. Until then the answer tells of the others, and the same
+/// call goes on where this one stopped (NameScan::progress).
 std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, std::size_t budget,
                          std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
-    const auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus.paths()});
+    auto rows = indexer::unreferenced(snap, snap.languages(), {false, focus.paths()});
+    const auto rules = one_for_each_class(snap, rows);
     std::vector<std::uint32_t> nodes;
     nodes.reserve(rows.size());
     for (const auto r : rows) {
         nodes.push_back(snap.row_node(r));
     }
-    const auto uses = indexer::unexplained_uses(snap, nodes, detail::name_scan(env, 1));
+    auto scan = detail::name_scan(env, 1);
+    scan.strings_count = true; // a name in a string is as little proven unused
+    const auto uses = indexer::unexplained_uses(snap, nodes, scan);
     std::string out;
     std::size_t unused = 0;
     std::size_t listed = 0;
@@ -255,8 +287,14 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
             continue;
         }
         ++unused;
-        const std::string line = "- " + detail::node_line(snap, nodes[i]) + "\n";
-        full = full || out.size() + line.size() > budget;
+        if (full) {
+            continue;
+        }
+        const auto more = rules.at(i) - 1;
+        const std::string line =
+            "- " + detail::node_line(snap, nodes[i]) +
+            (more == 0 ? "" : ", and " + std::to_string(more) + " more rules") + "\n";
+        full = out.size() + line.size() > budget;
         if (!full) {
             out += line;
             ++listed;
@@ -268,20 +306,25 @@ std::string unreferenced(const ToolEnv& env, const indexer::PathScope& focus, st
     if (named != 0) {
         out += "left out: " + std::to_string(named) +
                " more no edge reaches, but the code uses their name, or imports them under "
-               "another, where no edge explains it (relations on one lists where)\n";
+               "another, where no edge explains it, or they override what is not indexed "
+               "(relations on one says which)\n";
     }
-    if (unread != 0) {
-        partial = true;
-        out +=
-            "not decided: " + std::to_string(unread) + " more, " + render::cut_short(*cut) + "\n";
+    const std::string beside = std::to_string(named) +
+                               " left out as not proven unused; callers outside the "
+                               "workspace and names built at run time are invisible";
+    if (unread == 0) {
+        summary = std::to_string(unused) +
+                  " definitions with no use found in the indexed files (not exported, not "
+                  "entrypoints, not tests); " +
+                  beside;
+        return out;
     }
-    summary =
-        std::to_string(unused) +
-        " definitions with no use found in the indexed files (not exported, not entrypoints, not "
-        "tests); " +
-        std::to_string(named) +
-        " left out as not proven unused; callers outside the "
-        "workspace and names built at run time are invisible";
+    partial = true;
+    out += "not decided: " + std::to_string(unread) + " more, " + render::cut_short(*cut) +
+           (env.session == nullptr ? "" : "; the same call goes on from there") + "\n";
+    summary = "unfinished: " + std::to_string(unread) + " of " + std::to_string(rows.size()) +
+              " definitions no edge reaches are not decided yet; " +
+              (unused == 0 ? "" : std::to_string(unused) + " with no use found; ") + beside;
     return out;
 }
 
@@ -351,6 +394,9 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     if (partial) {
         f.status = "partial";
         f.retry_after_s = 1;
+        if (params.mode == "unreferenced" && env.session != nullptr) {
+            f.next.push_back(env.call);
+        }
     }
     return f;
 }
@@ -358,8 +404,8 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
 ToolSpec map_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "map",
-        .description = "The repository at a glance. repo_map: signatures of its most central "
-                       "symbols, around `focus` if given. architecture: file communities, hubs, "
+        .description = "repo_map: signatures of the most central symbols, around `focus` if given. "
+                       "architecture: file communities, hubs, "
                        "import cycles, layer violations. file_tree: files with language and symbol "
                        "count. unreferenced: definitions no use was found of, and how many others "
                        "are not proven unused.",

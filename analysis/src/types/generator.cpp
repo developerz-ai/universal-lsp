@@ -9,13 +9,14 @@
 namespace ulsp::analysis::types::detail {
 
 Generator::Generator(const RuleIndex& index, std::string_view source, Solver& solver,
-                     std::vector<Site>& sites, Checks& checks, const std::stop_token& stop)
+                     std::vector<Site>& sites, Checks& checks, const InferOptions& options)
     : index_(index), rules_(index.rules()), source_(source), solver_(solver),
-      store_(solver.store()), sites_(sites), checks_(checks), stop_(stop),
+      store_(solver.store()), sites_(sites), checks_(checks), stop_(options.stop),
+      provided_(options.provided, store_, source),
       holds_anything_(solver.doubts().dynamic && !rules_.closed_classes) {}
 
 bool Generator::run(TSNode root) {
-    stack_base_ = stack_mark();
+    walk_.start();
     cursor_.emplace(root);
     if (!rules_.metatables.empty()) {
         find_metatable_classes(root);
@@ -176,7 +177,8 @@ void Generator::declare(std::string_view name, Binding b) {
 std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const TermId> canonical) {
     scopes_.emplace_back().variables = variables_.size();
     std::vector<TermId> out;
-    const auto parameters = named(type_params);
+    auto parameters = named(type_params);
+    std::erase_if(parameters, [this](TSNode p) { return no_type(p); });
     for (const auto p : parameters) {
         // The names: the `name` field (Go holds several: `[K, V any]`), else
         // the first named child the rules know (Java `T extends Shape`, Kotlin
@@ -280,7 +282,9 @@ void Generator::visit(TSNode n, int depth) {
         }
     }
     if (r == nullptr) {
-        children(n, depth);
+        if (!hands_on(n, depth)) {
+            children(n, depth);
+        }
         return;
     }
     switch (r->role) {
@@ -354,6 +358,10 @@ void Generator::visit(TSNode n, int depth) {
     case Role::parameter:
     case Role::field:
     case Role::declarator: // read by the declaration around it
+    case Role::pattern:
+        return;
+    case Role::tokens:
+        macro(n, *r, depth);
         return;
     case Role::literal:
     case Role::member:
@@ -365,6 +373,7 @@ void Generator::visit(TSNode n, int depth) {
     case Role::transparent:
     case Role::cast:
     case Role::await_:
+    case Role::unwrap:
     case Role::array:
     case Role::index:
     case Role::identifier:

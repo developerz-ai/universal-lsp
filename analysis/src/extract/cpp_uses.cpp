@@ -285,7 +285,7 @@ MacroBody CppUses::define(TSNode node) {
 
 void CppUses::prefixes(std::span<const parse::MacroSpan> macros) {
     for (const auto at : macros) {
-        if (at.kind == parse::MacroSpan::Kind::call) {
+        if (at.kind == parse::MacroSpan::Kind::call || at.kind == parse::MacroSpan::Kind::given) {
             defines_.push_back({kNone, cpp_called(source_, at)});
         }
         if (at.kind != parse::MacroSpan::Kind::word) {

@@ -37,6 +37,9 @@ FlatObject shared_entry();
 /// What the entry `value` (JSON) starts; never `no_file`, `absent` or `unreadable`.
 cli::ProjectEntry::State what_starts(std::string_view value);
 
+/// The command line the entry `value` (JSON) starts, quoted for a shell; "" when it has none.
+std::string command_line_of(std::string_view value);
+
 /// The entry in `root`'s `.mcp.json`, for `ulsp doctor`. Reads only.
 cli::ProjectEntry project_entry(const std::filesystem::path& root);
 

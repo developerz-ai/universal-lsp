@@ -69,13 +69,15 @@ TEST_F(DaemonTrouble, AnEditorGetsTheExitCodeItWouldWithoutADaemon) {
     }
 }
 
-TEST_F(DaemonTrouble, ADaemonThatDiesUnderASessionIsAFailureOfTheServer) {
+// It has the editor's unsaved text: no other daemon could go on. An agent's session does
+// (session_survival_test.cpp).
+TEST_F(DaemonTrouble, ADaemonThatDiesUnderAnEditorIsAFailureOfTheServer) {
     test::make_chain_repo(repo("a"), "alpha", 2);
-    const auto session = mcp(repo("a"));
+    const auto session = editor(repo("a"));
     const auto pid = daemon_pid();
     ASSERT_GT(pid, 0);
     ASSERT_TRUE(terminate(pid));
-    EXPECT_EQ(session.process->wait(), 4);
+    EXPECT_EQ(session->wait(), 4);
 }
 
 #if defined(__linux__)

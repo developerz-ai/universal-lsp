@@ -149,6 +149,15 @@ DocMentions doc_mentions(const IndexSnapshot& snap, std::span<const analysis::in
         wanted.emplace_back(snap.symbols().name(row), snap.symbols().qualified_name(row));
     }
     const auto short_of_limit = [&](const Wanted& w) { return w.found.size() < limit; };
+    // `Publish#call` is no mention of `Publish.call`, but where that is all there is.
+    const auto means = [&](std::string_view span, analysis::index::Row row) {
+        if (!other_side(snap, span, row)) {
+            return true;
+        }
+        const auto meant =
+            resolve_symbol(snap, span.ends_with(')') ? span.substr(0, span.find('(')) : span);
+        return std::ranges::find(meant, row) != meant.end();
+    };
     const auto visit = [&](const std::string& path, const FileFacts& facts) {
         const auto in_file = [&](std::string_view text) {
             return std::any_of(wanted.begin(), wanted.end(), [&](const Wanted& w) {
@@ -164,8 +173,9 @@ DocMentions doc_mentions(const IndexSnapshot& snap, std::span<const analysis::in
                 continue;
             }
             const std::string s = normalized(text);
-            for (auto& w : wanted) {
-                if (short_of_limit(w) && w.named_by(s)) {
+            for (std::size_t of = 0; of < wanted.size(); ++of) {
+                auto& w = wanted[of];
+                if (short_of_limit(w) && w.named_by(s) && means(text, rows[of])) {
                     w.found.push_back(
                         {path, spans.line[i] + 1, std::string(facts.str(spans.section[i]))});
                 }

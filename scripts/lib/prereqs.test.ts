@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { RunResult } from './cmd.ts';
+import { REPO_ROOT } from './git.ts';
 import {
   clangFormatMismatch,
   installMissing,
@@ -38,6 +39,13 @@ function box(bins: string[], sudoCode = 0, updateCode = 0): Shell & { ran: strin
 }
 
 const installs = (sh: { ran: string[][] }) => sh.ran.filter((a) => a.includes('apt-get'));
+
+it('CONTRIBUTING.md lists what setup requires', async () => {
+  const text = await Bun.file(`${REPO_ROOT}/CONTRIBUTING.md`).text();
+  const table = text.slice(text.indexOf('## Prerequisites'), text.indexOf('## Getting started'));
+  for (const { bin } of prereqs().filter(({ required }) => required))
+    expect({ bin, listed: table.toLowerCase().includes(bin) }).toEqual({ bin, listed: true });
+});
 
 describe('installMissing', () => {
   const missing = prereqs().filter((p) => p.bin === 'cmake' || p.bin === PINNED_CLANG_FORMAT);

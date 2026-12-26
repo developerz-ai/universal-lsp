@@ -30,26 +30,26 @@ def function handle_cast @37:1-38:22 name@37:1-37:12 sig="handle_cast(_Msg, Stat
 def function display_name @40:1-41:19 name@40:1-40:13 sig="display_name(Name) ->"
 def function greet_test @43:1-44:42 name@43:1-43:11 sig="greet_test() ->"
 ref inherit gen_server @2:12-2:22
-ref call non_neg_integer @12:30-12:45 in=state.count recv=?
-ref call binary @14:17-14:23 in=name recv=?
-ref call string @14:28-14:34 in=name
-ref call name @16:13-16:17
-ref call string @16:24-16:30
-ref call is_binary @17:18-17:27 in=greet
-ref call greet @18:5-18:10 in=greet
-ref call binary_to_list @18:11-18:25 in=greet
-ref call uppercase @20:12-20:21 in=greet
-ref call display_name @20:22-20:34 in=greet
-ref call getenv @23:13-23:19 in=region
+ref call non_neg_integer @12:30-12:45 in=state.count recv=? passes=0
+ref call binary @14:17-14:23 in=name recv=? passes=0
+ref call string @14:28-14:34 in=name passes=0
+ref call name @16:13-16:17 passes=0
+ref call string @16:24-16:30 passes=0
+ref call is_binary @17:18-17:27 in=greet passes=1
+ref call greet @18:5-18:10 in=greet passes=1
+ref call binary_to_list @18:11-18:25 in=greet passes=1
+ref call uppercase @20:12-20:21 in=greet passes=1
+ref call display_name @20:22-20:34 in=greet passes=1
+ref call getenv @23:13-23:19 in=region passes=1
 ref call DEFAULT_REGION @24:19-24:33 in=region
-ref call start_link @29:16-29:26 in=start_link
+ref call start_link @29:16-29:26 in=start_link passes=4
 ref call MODULE @29:36-29:42 in=start_link
 ref call MODULE @29:46-29:52 in=start_link
 ref type state @32:11-32:16 in=init
 ref type state @34:36-34:41 in=handle_call
 ref type state @35:26-35:31 in=handle_call
-ref call assertEqual @44:6-44:17 in=greet_test
-ref call greet @44:28-44:33 in=greet_test
+ref call assertEqual @44:6-44:17 in=greet_test passes=2
+ref call greet @44:28-44:33 in=greet_test passes=1
 import "accounts.hrl" @4:1-4:26
 test test "greet_test" @43:1-44:42 def=greet_test
 literal env_var "SHOP_REGION" @23:20-23:33
@@ -64,4 +64,4 @@ accounts.erl:greet_test -calls_candidate[heuristic of 2]-> accounts.erl:greet
 accounts.erl:handle_call -references[resolved]-> accounts.erl:state
 accounts.erl:init -references[resolved]-> accounts.erl:state
 accounts.erl:region -calls[resolved]-> accounts.erl:DEFAULT_REGION
-accounts.erl:start_link -calls[resolved]-> accounts.erl:start_link
+accounts.erl:start_link -calls_candidate[heuristic of 1]-> accounts.erl:start_link

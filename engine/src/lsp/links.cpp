@@ -86,9 +86,14 @@ bool lensed(DefKind kind) noexcept {
 rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     rpc::MutDoc& out = context.out();
     rpc::MutVal list = out.array();
+    const auto& path = view->path();
+    const auto hit = path ? service.folders().locate(*path) : std::nullopt;
+    if (!hit || !hit->folder->lacks_after_catching_up(context.stop()).empty()) {
+        return list; // counts come from the index, and of a part of it they are too low
+    }
     const Context ctx = context_of(service, *view, context.stop());
     if (!ctx.snap || !ctx.file) {
-        return list; // counts come from the index; none yet
+        return list;
     }
     const FileFacts& facts = view->facts(context.stop());
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {

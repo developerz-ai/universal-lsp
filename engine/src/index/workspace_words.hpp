@@ -17,7 +17,7 @@
 namespace ulsp::indexer {
 
 /// The languages whose files can spell each other's names, by the name of the
-/// group: wider than resolve::family, which is what the resolver binds across.
+/// group: wider than Language::family, which is what the resolver binds across.
 /// A Vue template or an ERB view uses what it cannot resolve.
 std::string_view speech(std::string_view language) noexcept;
 
@@ -30,6 +30,8 @@ public:
     /// `spec` as a file of `language` writes it: `os.path`, `@scope/pkg/x`,
     /// `std::fmt`, `App\Models\User`. False when it may be the workspace's.
     bool outside(std::string_view spec, std::string_view language);
+
+    const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
     /// Reads the paths and the config documents, once.

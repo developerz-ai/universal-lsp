@@ -14,7 +14,7 @@ TSNode Generator::named_by(TSNode d) const {
     return d;
 }
 
-Generator::Declared Generator::declared(TSNode d, TermId type) {
+Declared Generator::declared(TSNode d, TermId type) {
     Declared out;
     for (const auto* r = ts_node_is_null(d) ? nullptr : rule(d);
          r != nullptr && r->role == Role::declarator; r = ts_node_is_null(d) ? nullptr : rule(d)) {

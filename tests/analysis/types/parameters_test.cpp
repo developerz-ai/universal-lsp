@@ -33,7 +33,7 @@ TEST(TypesParameters, AVarargIsAnArray) {
         "fun g(vararg n: Int) { val y = n\n n.hit() }\n";
     EXPECT_EQ(at("kotlin", kotlin, "x ="), "Array<Shape>");
     EXPECT_EQ(at("kotlin", kotlin, "y ="), "<none>") << "an IntArray: no class this file reads";
-    EXPECT_EQ(receiver_of("kotlin", kotlin, "hit"), "Array");
+    EXPECT_EQ(receiver_of("kotlin", kotlin, "hit"), "Array<Shape>");
     const std::string java = "class Shape { void f(Shape... xs) { var y = xs; xs.hit(); } }\n";
     EXPECT_NE(at("java", java, "y ="), "Shape");
     EXPECT_NE(receiver_of("java", java, "hit"), "Shape");

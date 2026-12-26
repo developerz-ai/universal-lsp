@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -70,7 +71,8 @@ TEST_F(EngineMcpImpact, WhatTheLimitCutIsOnTheNextPage) {
 TEST_F(EngineMcpImpact, TheDepthSaysThatMoreIsPastIt) {
     const auto near = call("impact", R"({"handles":["target"],"depth":1})");
     EXPECT_TRUE(has(near, "; more past depth 1")) << near.text;
-    EXPECT_TRUE(has(near, "tests (unknown):")) << near.text;
+    // It bounds what is listed. The test is two calls further, and breaks all the same.
+    EXPECT_TRUE(has(near, "\ntests (1 proven):\n- tests/test_target.py\n")) << near.text;
 }
 
 /// `Crew._aid` and its one proven caller, `users` that call it on a value nothing types, and 40
@@ -89,7 +91,7 @@ protected:
         for (const auto& [path, text] : users) {
             spit(repo() / path, text);
         }
-        ulsp::test::age(repo());
+        clock_.pass(std::chrono::hours{1});
         start();
     }
 
@@ -139,7 +141,7 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     expect_no_zero(impact);
     const auto open = call("explore", R"({"query":"Crew._aid"})");
     EXPECT_TRUE(
-        has(open, "; tests unknown: none within 3 caller hops, and none writes the name  #"))
+        has(open, "; tests unknown: no proven call leads to one, and none writes the name  #"))
         << open.text;
     expect_no_zero(open);
 }
@@ -155,17 +157,23 @@ TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
 // More than may be parsed for it: how many files were left is said, never that there are none.
 TEST_F(EngineMcpImpactTests, TestFilesThatWereNotReadAreCounted) {
     std::string padding;
-    while (padding.size() < std::size_t{300} << 10) {
+    while (padding.size() < std::size_t{600} << 10) {
         padding += "# nothing is said here\n";
     }
-    index({{"tests/test_big.py", "def test_big(crew):\n    assert crew._aid()\n" + padding}});
+    std::vector<std::pair<std::string, std::string>> tests;
+    for (int i = 0; i < 8; ++i) { // files of one text are read once
+        const auto n = std::to_string(i);
+        tests.emplace_back("tests/test_big" + n + ".py",
+                           "def test_big" + n + "(crew):\n    assert crew._aid()\n" + padding);
+    }
+    index(tests);
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
-    EXPECT_TRUE(has(impact, "tests (unknown):\n- not read: 1 test file that may write the name\n"))
+    EXPECT_TRUE(has(impact, "tests (unknown):\n- not read: 8 test files that may write the name\n"))
         << impact.text;
+    // Of the symbol it is asked about `explore` reads more, and says how much it did not.
     const auto open = call("explore", R"({"query":"Crew._aid"})");
-    EXPECT_TRUE(has(open,
-                    "; tests unknown: none within 3 caller hops; not read: 1 test file that may "
-                    "write the name  #"))
+    EXPECT_TRUE(has(open, "; tests: none proven, 1 possible: `tests/test_big0.py:2` (not read: 7 "
+                          "test files that may write the name)  #"))
         << open.text;
 }
 
@@ -183,6 +191,154 @@ TEST_F(EngineMcpImpactTests, AGuessedTestIsNeverCountedAsProven) {
             << impact.text;
         EXPECT_TRUE(has(impact, "\nrisk: medium (")) << "as without a test\n" << impact.text;
     }
+}
+
+/// `base` and what uses it: 30 functions, and 500 tests with names that fill an answer. The one
+/// that calls it itself sorts last.
+class EngineMcpImpactRoom : public ulsp::test::McpFixture {
+protected:
+    static constexpr int kTests = 500;
+
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        std::string users = "import { base } from './base';\n";
+        for (int i = 0; i < 30; ++i) {
+            users +=
+                "export function user" + std::to_string(100 + i) + "() {\n  return base();\n}\n";
+        }
+        spit(repo() / "src/users.ts", users);
+        for (int i = 0; i < kTests; ++i) {
+            spit(repo() / ("test/some_longer_test_file_name_number_" + std::to_string(1000 + i) +
+                           ".test.ts"),
+                 "import { user100 } from '../src/users';\nit('works', () => {\n  "
+                 "user100();\n});\n");
+        }
+        spit(repo() / "test/zz_nearest.test.ts",
+             "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
+        clock_.pass(std::chrono::hours{1});
+        start();
+    }
+
+    static constexpr const char* kBase =
+        "--- a/src/base.ts\\n+++ b/src/base.ts\\n@@ -2 +2 @@\\n-  return 1;\\n+  return 2;\\n";
+};
+
+// The tests stood before the dependents, by their names, and took the whole answer: of 30
+// dependents none was seen, and the cursor that leads to them was cut off with them.
+TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
+    const auto r = call("impact", std::string(R"({"diff":")") + kBase + "\"}");
+    EXPECT_FALSE(has(r, "[truncated")) << r.text;
+    for (int i = 0; i < 30; ++i) {
+        EXPECT_TRUE(has(r, "function user" + std::to_string(100 + i))) << i << r.text;
+    }
+    EXPECT_LT(r.text.find("\ndependents ("), r.text.find("\ntests (")) << r.text;
+    EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
+                                                                            << r.text;
+    EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has every one)")) << r.text;
+    EXPECT_TRUE(has(r, "files (")) << r.text;
+}
+
+TEST_F(EngineMcpImpactRoom, EveryTestToRunIsOnAPageOfTheTestsList) {
+    auto page = call("impact", std::string(R"({"list":"tests","diff":")") + kBase + "\"}");
+    EXPECT_TRUE(has(page, "501 test files to run, 501 of them tied to the change")) << page.text;
+    EXPECT_TRUE(has(page, "nearest first):\n- test/zz_nearest.test.ts\n")) << page.text;
+    std::set<std::string> found;
+    for (int pages = 0; pages < 20; ++pages) {
+        EXPECT_FALSE(has(page, "[truncated")) << page.text;
+        for (std::size_t at = page.text.find("\n- test/"); at != std::string::npos;
+             at = page.text.find("\n- test/", at + 1)) {
+            const auto begin = at + 3;
+            found.insert(page.text.substr(begin, page.text.find('\n', begin) - begin));
+        }
+        if (page.next().empty()) {
+            break;
+        }
+        page = call("impact", page.next().front().arguments);
+    }
+    EXPECT_EQ(found.size(), 501U);
+}
+
+// Asked by the symbols of the diff, the next page was one of a shorter list: that nobody knows what
+// a path outside the index breaks was gone with the diff.
+TEST_F(EngineMcpImpactRoom, ThePagesOfAnUnboundedDiffAreAskedByTheDiff) {
+    const std::string diff =
+        std::string(kBase) + "--- a/bun.lock\\n+++ b/bun.lock\\n@@ -1 +1 @@\\n" + "-a\\n+b\\n";
+    const auto r = call("impact", R"({"list":"tests","diff":")" + diff + "\"}");
+    EXPECT_TRUE(has(r, "every test file (503) to run")) << r.text;
+    EXPECT_TRUE(has(r, " more (the same call with cursor \"p")) << r.text;
+    EXPECT_TRUE(r.next().empty()) << r.text;
+}
+
+// The same list as `ulsp affected`: a lockfile bounds nothing, though it is no symbol.
+TEST_F(EngineMcpImpactRoom, OfAChangeThatNothingBoundsTheListSaysWhy) {
+    const auto r = call("impact", R"({"list":"tests","files_ranges":["bun.lock"]})");
+    EXPECT_TRUE(has(r, "every test file (503) to run, 0 of them tied")) << r.text;
+    EXPECT_TRUE(has(r, "bun.lock is not indexed, so what depends on it is unknown")) << r.text;
+    EXPECT_TRUE(has(r, "- test/some_longer_test_file_name_number_1000.test.ts\n")) << r.text;
+}
+
+/// 30 functions, each with a test, and no time to look for them.
+class EngineMcpImpactCut : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        for (int i = 0; i < 30; ++i) {
+            const auto n = std::to_string(100 + i);
+            spit(repo() / ("test/base" + n + ".test.ts"),
+                 "import { base } from '../src/base';\nexport function run" + n +
+                     "() {\n  return base();\n}\nit('works', () => {\n  run" + n + "();\n});\n");
+        }
+        clock_.pass(std::chrono::hours{1});
+        start(true, std::chrono::milliseconds{0});
+    }
+};
+
+// A cursor into a list that the deadline cut is a place in another one by the next answer.
+TEST_F(EngineMcpImpactCut, AListTheDeadlineCutHasNoNextPage) {
+    for (const std::string of : {R"("files_ranges":["src/base.ts:2"])", R"("handles":["base"])"}) {
+        const auto r = call("impact", R"({"list":"tests","limit":10,)" + of + "}");
+        EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+        EXPECT_TRUE(has(r, " more (the deadline cut the search: ask again, without a cursor)\n"))
+            << r.text;
+        auto next = r.next();
+        // Where the disk was not looked at since the start, that comes first.
+        std::erase_if(next, [](const auto& call) { return call.tool == "settle"; });
+        ASSERT_EQ(next.size(), 1U) << r.text;
+        EXPECT_EQ(next.front().tool, "impact");
+        EXPECT_EQ(next.front().arguments.find("cursor"), std::string::npos) << r.text;
+        EXPECT_NE(next.front().arguments.find(of), std::string::npos) << r.text;
+        EXPECT_NE(next.front().arguments.find(R"("list":"tests")"), std::string::npos) << r.text;
+    }
+}
+
+/// 200 functions with names so long that they alone fill an answer, and 60 tests of them.
+class EngineMcpImpactFull : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/base.ts", "export function base(): number {\n  return 1;\n}\n");
+        std::string users = "import { base } from './base';\n";
+        for (int i = 0; i < 200; ++i) {
+            users += "export function user" + std::to_string(100 + i) + std::string(90, 'x') +
+                     "() {\n  return base();\n}\n";
+        }
+        spit(repo() / "src/users.ts", users);
+        for (int i = 0; i < 60; ++i) {
+            spit(repo() / ("test/number_" + std::to_string(100 + i) + ".test.ts"),
+                 "import { base } from '../src/base';\nit('works', () => {\n  base();\n});\n");
+        }
+        clock_.pass(std::chrono::hours{1});
+        start();
+    }
+};
+
+// The other way round: the dependents end early enough for the tests, the files and the cursor.
+TEST_F(EngineMcpImpactFull, ManyDependentsLeaveTheirRoomToTheTests) {
+    const auto r = call("impact", R"({"limit":200,"files_ranges":["src/base.ts:2"]})");
+    EXPECT_FALSE(has(r, "[truncated")) << r.text;
+    EXPECT_TRUE(has(r, "\ntests (60 proven):\n- test/number_100.test.ts\n")) << r.text;
+    EXPECT_TRUE(has(r, "\nfiles (62):\n")) << r.text;
+    ASSERT_FALSE(r.next().empty()) << r.text;
+    EXPECT_NE(r.next().front().arguments.find("cursor"), std::string::npos) << r.text;
 }
 
 } // namespace

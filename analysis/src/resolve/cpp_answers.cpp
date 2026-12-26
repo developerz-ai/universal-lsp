@@ -70,7 +70,7 @@ bool Lookup::cpp_plain(std::uint32_t function) {
     if (!in(at_)) {
         return false;
     }
-    const auto [plain, first] = cpp_plain_.try_emplace(function, true);
+    const auto [plain, first] = cpp_kept_.plain.try_emplace(function, true);
     if (first) {
         const auto cuts = [&](Span s) { return in(s.begin) || in(s.end); };
         plain->second = std::ranges::none_of(facts_.cpp->usings.statement, cuts) &&
@@ -114,13 +114,13 @@ Outcome Lookup::cpp_bare(std::string_view text, RefContext context, std::uint32_
         !cpp_undeclared_in(enclosing, name)) {
         return cpp_find_bare(text, context, enclosing, call);
     }
-    const CppQuestion question{name, enclosing, context, passed_.value_or(extract::kAnyArity),
-                               unknown};
-    if (const auto known = cpp_answers_.find(question); known != cpp_answers_.end()) {
+    const CppKept::Question question{name, enclosing, context, passed_.value_or(extract::kAnyArity),
+                                     unknown};
+    if (const auto known = cpp_kept_.answers.find(question); known != cpp_kept_.answers.end()) {
         return known->second;
     }
     auto o = cpp_find_bare(text, context, enclosing, call);
-    cpp_answers_.emplace(question, o);
+    cpp_kept_.answers.emplace(question, o);
     return o;
 }
 

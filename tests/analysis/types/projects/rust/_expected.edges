@@ -8,8 +8,6 @@ src/main.rs:run -calls[resolved]-> src/repo.rs:make_repo
 src/main.rs:run -calls[resolved]-> src/store.rs:Cache::put
 src/main.rs:run -calls[resolved]-> src/store.rs:Store::get
 src/main.rs:run -calls[resolved]-> src/store.rs:Store::put
-src/main.rs:run -calls_candidate[heuristic of 2]-> src/store.rs:Cache::get
-src/main.rs:run -calls_candidate[heuristic of 2]-> src/store.rs:Store::get
 src/main.rs:run -reads[resolved]-> src/repo.rs:Repo::store
 src/main.rs:run -references[resolved]-> src/repo.rs:Repo
 src/main.rs:run -references[resolved]-> src/store.rs:Store

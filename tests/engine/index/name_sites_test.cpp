@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <set>
 #include <span>
+#include <string>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -71,7 +73,8 @@ TEST_F(NameUses, AShorthandIsRenamedAsAPair) {
     EXPECT_EQ(renamed("src/price.ts:price", use, "import { "), "fee");
     EXPECT_EQ(renamed("src/price.ts:price", use, "table = { "), "price: fee");
     EXPECT_EQ(renamed("src/price.ts:price", use, "list = [\n  "), "fee");
-    EXPECT_EQ(renamed("src/price.ts:price", use, "late() {\n  const { "), "fee: price");
+    // An import statement, as the one above: the uses of the variable are renamed with it.
+    EXPECT_EQ(renamed("src/price.ts:price", use, "late() {\n  const { "), "fee");
     EXPECT_EQ(renamed("Item.cost", use, "Item) {\n  const { "), "fee: cost");
     EXPECT_EQ(renamed("failing", use, "run({ "), "failing: fee");
     // The pattern fills the variable: what it is read from keeps its name.
@@ -93,7 +96,14 @@ TEST_F(NameUses, AStringThatSpellsTheNameIsReportedApart) {
 TEST_F(NameUses, AnOverrideAnswersForTheMethodItOverrides) {
     load({{"src/shape.ts", "export class Shape {\n  area() { return 0; }\n}\n"
                            "export class Circle extends Shape {\n  area() { return 3; }\n}\n"}});
-    EXPECT_EQ(unexplained("Shape.area"), (std::set<std::string>{"src/shape.ts:5"}));
+    // The edge says it. None does of another overload of the base.
+    EXPECT_EQ(unexplained("Shape.area"), std::set<std::string>{});
+    EXPECT_EQ(unexplained("Circle.area"), std::set<std::string>{});
+    load({{"src/shape.cs", "class Shape<T> {\n  public virtual int Area(T of) { return 0; }\n"
+                           "  public virtual int Area(string of) { return 1; }\n}\n"
+                           "class Circle : Shape<int> {\n"
+                           "  public override int Area(int of) { return 3; }\n}\n"}});
+    EXPECT_EQ(unexplained("Circle.Area"), (std::set<std::string>{"src/shape.cs:3"}));
 }
 
 TEST_F(NameUses, StopsAtTheLimitAndSaysSo) {
@@ -146,6 +156,44 @@ TEST_F(NameUses, ReadsNothingThroughALink) {
     EXPECT_TRUE(scan("send_mail").quoted.empty());
 }
 #endif
+
+// What uses another part by its edge is a use of the symbol, for sure or maybe, and a zero
+// says nothing of it: no edge has to explain it.
+TEST_F(NameUses, WhatUsesAnotherPartIsToldWithIt) {
+    const auto lines = [&](const std::vector<indexer::NameUse>& uses) {
+        std::set<std::string> out;
+        for (const auto& use : uses) {
+            out.insert(at(use.file, use.line));
+        }
+        return out;
+    };
+    load({{"lib/a.rb", "class Till\n  def a; end\nend\n"},
+          {"lib/b.rb", "class Till\n  def b\n    Till.new\n  end\nend\n"}});
+    const auto ruby = scan("lib/a.rb:Till");
+    EXPECT_EQ(lines(ruby.again), (std::set<std::string>{"lib/b.rb:1", "lib/b.rb:3"}));
+    EXPECT_TRUE(ruby.unexplained.empty());
+    EXPECT_EQ(scan("lib/a.rb:Till", 1).again.size(), 2U) << "half of them is no rename";
+    const auto unasked = indexer::unexplained_uses(*snap_, node("lib/a.rb:Till"), {.root = repo()});
+    EXPECT_TRUE(unasked.again.empty());
+    EXPECT_TRUE(unasked.unexplained.empty());
+    EXPECT_TRUE(unasked.complete);
+
+    load({{"till/a.cs", "namespace Shop;\npartial class Till {\n  public Till() {}\n}\n"},
+          {"till/b.cs", "namespace Shop;\npartial class Till {\n  public Till(int n) {}\n}\n"}});
+    const auto csharp = scan("till/a.cs:Shop.Till");
+    EXPECT_EQ(lines(csharp.along), (std::set<std::string>{"till/a.cs:3"}));
+    EXPECT_EQ(lines(csharp.again), (std::set<std::string>{"till/b.cs:2", "till/b.cs:3"}));
+
+    load({{"src/a.ts", "export interface Till {\n  a: number;\n}\nexport interface Till {\n"
+                       "  b: number;\n}\nexport const open = (till: Till) => till.a;\n"}});
+    const auto script = scan("src/a.ts:Till");
+    EXPECT_EQ(script.along.size(), 1U);
+    EXPECT_TRUE(script.again.empty());
+    EXPECT_TRUE(script.unexplained.empty());
+    const auto sites = indexer::settled_sites(*snap_, node("src/a.ts:Till"), {.root = repo()});
+    ASSERT_EQ(sites.size(), 1U);
+    EXPECT_TRUE(sites.front().certain) << "either interface is the one it means";
+}
 
 } // namespace
 } // namespace ulsp::test

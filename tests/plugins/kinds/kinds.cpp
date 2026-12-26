@@ -71,4 +71,6 @@ int total(const std::vector<Id>& ids) { // defs: function shop::total
     return static_cast<int>(ids.size()) + (c == Color::Red ? 1 : 0);
 }
 
+TEST_F(Store, Opens) {} // defs: function shop::Store.Opens
+
 } // namespace shop

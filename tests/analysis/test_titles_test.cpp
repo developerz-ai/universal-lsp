@@ -1,0 +1,59 @@
+// A test that a runner knows by a text is a definition by that text (TestKind::titled).
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+/// "kind qualified.name" of each definition; one that is a test by its title has a `!`.
+std::vector<std::string> definitions(std::string_view language, const std::string& source) {
+    const auto facts = test::extract(language, source);
+    const auto titles = extract::titled_tests(facts);
+    std::vector<std::string> out;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        out.push_back(std::string(extract::to_string(facts.defs.kind[d])) + " " +
+                      std::string(facts.str(facts.defs.qualified_name[d])) +
+                      (std::ranges::binary_search(titles, d) ? "!" : ""));
+    }
+    return out;
+}
+
+using Defs = std::vector<std::string>;
+
+TEST(TestTitles, ATestIsAFunctionCalledByItsTitle) {
+    EXPECT_EQ(definitions("javascript", "describe('till', () => {\n  it('opens', () => {});\n"
+                                        "  it.skip(\"shuts \\\"late\\\"\", () => {});\n});\n"),
+              (Defs{"function opens!", "function shuts \\\"late\\\"!"}));
+    EXPECT_EQ(definitions("elixir", "defmodule TillTest do\n  test \"opens\" do\n    :ok\n  end\n"
+                                    "end\n"),
+              (Defs{"module TillTest", "function TillTest.opens!"}));
+    EXPECT_EQ(definitions("cpp", "TEST_F(Till, Opens) {}\nTEST(Till, Shuts) {}\nint run() {}\n"),
+              (Defs{"function Till.Opens!", "function Till.Shuts!", "function run"}));
+    EXPECT_EQ(definitions("scala", "class TillSuite extends FunSuite {\n"
+                                   "  test(\"opens\") { open() }\n}\n"),
+              (Defs{"class TillSuite", "method TillSuite.opens!"}));
+}
+
+TEST(TestTitles, ACallOfTheFilesOwnFunctionIsNone) {
+    EXPECT_EQ(definitions("typescript", "async function test(preset: string) {}\n"
+                                        "export async function run() { await test('dev'); }\n"),
+              (Defs{"function test", "function run"}));
+    EXPECT_EQ(definitions("typescript", "import { test } from './fixtures';\n"
+                                        "test('opens', async () => {});\n"),
+              Defs{"function opens!"});
+}
+
+TEST(TestTitles, ATestThatIsADefinitionAlreadyKeepsItsName) {
+    EXPECT_EQ(definitions("python", "def test_opens(): ...\n"), Defs{"function test_opens"});
+    EXPECT_EQ(definitions("rust", "#[test]\nfn opens() {}\n"), Defs{"function opens"});
+}
+
+} // namespace

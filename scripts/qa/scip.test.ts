@@ -289,7 +289,7 @@ describe('the checked-in baseline', () => {
       refs: 2000,
       definitions: { recall: 0.982, precision: 0.97 },
       references: { recall: 0.952, precision: 0.966 },
-      certain: { raw: 0.994, adjusted: 0.994, confirmed: 1770 },
+      certain: { raw: 0.995, adjusted: 0.995, confirmed: 1842 },
     });
   });
 

@@ -83,8 +83,11 @@ private:
         if (of_array) {
             expect(']');
         }
-        // `[mcp_servers]` leaves the place open; `[[mcp_servers]]` makes it a list.
-        found(table_, defined_on, of_array);
+        // `[mcp_servers]` leaves the place open, and so does a table below it, the user's
+        // `[mcp_servers.ulsp.env]`; `[[mcp_servers]]` makes it a list.
+        if (table_.size() <= wanted_.size()) {
+            found(table_, defined_on, of_array);
+        }
     }
 
     /// `key = value`, in the table `above`.
@@ -95,7 +98,9 @@ private:
             path.push_back(std::move(part));
         }
         expect('=');
-        found(path, defined_on, true);
+        if (above.size() < wanted_.size()) { // else `above` says it, or is a table below
+            found(path, defined_on, true);
+        }
         value(&path);
     }
 

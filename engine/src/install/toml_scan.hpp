@@ -16,7 +16,8 @@ namespace ulsp::install::detail {
 
 struct TomlPlace {
     enum class State : std::uint8_t {
-        open,    // `[path]` at the end of the text defines a new table
+        open,    // `[path]` at the end of the text defines a new table; the text may have ones
+                 // below it, `[path.env]`, which stand before it as well as after
         defined, // the text has it: a header, dotted keys, or inside an inline table
         closed,  // a table above it is a value (`mcp_servers = { … }`), which no header extends
     };

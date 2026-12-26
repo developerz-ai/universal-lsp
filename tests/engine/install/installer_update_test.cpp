@@ -1,5 +1,6 @@
 // `ulsp install` over an entry an older ulsp wrote: replaced in place, one command,
 // and uninstall still gives back what was there before the first install.
+#include "engine/install/command.hpp"
 #include "engine/update/verify.hpp"
 #include "installer_fixture.hpp"
 
@@ -181,6 +182,36 @@ TEST_P(InstallUpdateTest, TheUsersOtherChangesSurviveUpdateAndUninstall) {
     uninstall("claude");
     EXPECT_EQ(slurp(config()), "{\n  // mine\n  \"starts\": 2\n}\n");
     EXPECT_EQ(slurp(claude_md()), "# Mine\n\n# Added after ulsp\n");
+}
+
+// How Codex asks before a tool runs, or an `env`: tables of their own, beside ulsp's block.
+TEST_P(InstallUpdateTest, ATableBelowTheOneOfUlspIsTheUsersAndStopsNothing) {
+    const auto file = env_.codex_home / "config.toml";
+    const std::string theirs = "\n[mcp_servers.ulsp.tools.explore]\napproval_mode = \"approve\"\n";
+    start(false);
+    run(old_plan("codex"));
+    spit(file, slurp(file) + theirs);
+    using State = ulsp::cli::ClientSetup::State;
+    const auto state = [&] {
+        for (const auto& setup : ulsp::install::client_setups(env_, launch_, records_)) {
+            if (setup.client == "codex") {
+                return setup.state;
+            }
+        }
+        return State::absent;
+    };
+    EXPECT_EQ(state(), State::outdated);
+    run(new_plan("codex"));
+    EXPECT_EQ(slurp(file).find("/old/bin/ulsp"), std::string::npos) << slurp(file);
+    EXPECT_NE(slurp(file).find("[mcp_servers.ulsp]\ncommand = \"/opt/ulsp/bin/ulsp\""),
+              std::string::npos)
+        << slurp(file);
+    EXPECT_TRUE(slurp(file).ends_with(theirs)) << slurp(file);
+    EXPECT_EQ(state(), State::current);
+    uninstall("codex");
+    EXPECT_EQ(slurp(file), theirs);
+    run(new_plan("codex")); // the table may come after those below it
+    EXPECT_EQ(state(), State::current);
 }
 
 // An update that kept the user's change keeps no claim to the whole file: the

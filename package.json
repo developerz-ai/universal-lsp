@@ -15,7 +15,8 @@
     "test:scripts": "bun test scripts/ --parallel=4 --timeout 60000"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.10",
-    "@conventional-commits/parser": "0.4.1"
+    "@biomejs/biome": "2.6.11",
+    "@conventional-commits/parser": "0.4.1",
+    "typescript": "6.0.3"
   }
 }

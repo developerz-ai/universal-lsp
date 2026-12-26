@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "suite": "sidekiq",
+  "repo": "sidekiq@1b9e2c30c168",
+  "revision": "1b9e2c30c168a1733c748872fce813f0c7938d6d",
+  "sourceSha256": "104ba89586e5bc66d2d8b441a06e2293f379e13cc123bc5f6d06596fe0af8329",
+  "status": "no-run-recorded",
+  "measured": false,
+  "provenance": {
+    "harness": "bin/qa evals --suite sidekiq --arm grep-baseline and --arm ulsp, then bin/qa judge",
+    "attemptedAt": "2026-12-25",
+    "outcome": "No model answers are recorded. The earlier attempt reported 'Not logged in · Please run /login'; that is historical evidence, not an authentication check in this round. This round fetched the pinned corpus, validated the suite with bin/qa evals --dry-run and ran full-suite mutations. The harness in scripts/qa/evals/run.ts and judge.ts only invokes claude; account policy forbids that backend, no approved model CLI (codex, opencode or aider) is on PATH and no approved backend environment variable is configured. No forbidden backend was invoked and no model measurements were fabricated.",
+    "blockingGap": "An authenticated, account-approved model backend supported by bin/qa evals and judge is required; this suite does not complete issue #445.",
+    "rows": "No rows: an answer, verdict, tool call or token count in this file must come from bin/qa evals and bin/qa judge, not from the suite's exact checks."
+  },
+  "rows": []
+}

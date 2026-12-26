@@ -56,7 +56,10 @@ bool stored_name_matches(int parent, const char* name, std::string_view wanted) 
     struct AttrBuf {
         std::uint32_t length;
         attrreference_t ref;
-        char bytes[NAME_MAX + 1];
+        // A name can be NAME_MAX characters long and take three bytes each in
+        // UTF-8. The query must be able to answer for every name it is asked
+        // about, or a long name would silently bypass the spelling check.
+        char bytes[NAME_MAX * 3 + 1];
     } buffer{};
 
     attrlist attrs{};
@@ -66,50 +69,62 @@ bool stored_name_matches(int parent, const char* name, std::string_view wanted) 
     if (::getattrlistat(parent, name, &attrs, &buffer, buffer.length, 0) != 0) {
         return true;
     }
-    if (buffer.ref.attr_dataoffset < 0 || buffer.ref.attr_length < 0 ||
-        buffer.ref.attr_dataoffset + buffer.ref.attr_length > buffer.length) {
+    // attr_dataoffset and attr_length are signed on both compilers. Convert
+    // once, after rejecting negatives, so the bounds check is unsigned and
+    // AppleClang's -Wsign-conversion stays quiet.
+    const auto offset = buffer.ref.attr_dataoffset;
+    const auto raw_length = buffer.ref.attr_length;
+    if (offset < 0 || raw_length < 0) {
         return true; // a malformed answer is no answer
     }
-    const char* stored = reinterpret_cast<const char*>(&buffer.ref) + buffer.ref.attr_dataoffset;
-    return wanted == std::string_view(stored, static_cast<std::size_t>(buffer.ref.attr_length));
+    const auto start = static_cast<std::uint64_t>(static_cast<std::int64_t>(offset));
+    auto length = static_cast<std::uint64_t>(static_cast<std::int64_t>(raw_length));
+    const auto size = static_cast<std::uint64_t>(static_cast<std::int64_t>(buffer.length));
+    if (start > size || length > size - start) {
+        return true;
+    }
+    const char* stored =
+        reinterpret_cast<const char*>(&buffer.ref) + static_cast<std::size_t>(start);
+    // getattrlist counts the terminating NUL in attr_length. Strip it before
+    // comparing, or no name would ever match and every file would look renamed.
+    if (length > 0 && stored[static_cast<std::size_t>(length) - 1] == '\0') {
+        --length;
+    }
+    return wanted == std::string_view(stored, static_cast<std::size_t>(length));
 }
 
-// `fstatat` resolves a stale spelling on a case-insensitive volume. Walk every
-// component of the requested path and require each one to equal the spelling the
-// parent directory stores, so `src/a.c` goes stale with `src` -> `Src` too.
-// An absolute path has no open directory for its first component: ask the
-// filesystem by path there. If a component cannot be checked, fstatat stands.
-bool spelling_is_current(int directory, const char* path) {
+// `fstatat` resolves a stale spelling on a case-insensitive volume. Check the
+// components of the named path against the names their parents store, so
+// `src/a.c` goes stale with `src` -> `Src` too. `parent` is the directory
+// holding the first component, never a filesystem root: directories above the
+// named path carry the caller's spelling, not an index key. If a filesystem
+// cannot answer a query, fstatat's answer stands.
+bool spelling_is_current(int parent, const char* path) {
     const std::string_view whole(path);
     std::size_t begin = 0;
-    int parent = directory;
+    int directory = parent;
     core::UniqueFd opened;
-    if (!whole.empty() && whole.front() == '/') {
-        parent = ::open("/", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-        if (parent < 0) {
-            return true;
-        }
-        opened = core::UniqueFd(parent);
-        begin = 1;
-    }
     for (;;) {
         const std::size_t slash = whole.find('/', begin);
         const std::string_view part = whole.substr(begin, slash - begin);
         if (part.empty() || part == "." || part == "..") {
-            return true; // not an index key; nothing to compare
+            return true; // not a name to compare
+        }
+        if (part.find('\0') != std::string_view::npos) {
+            return false;
         }
         const std::string name(part);
-        if (!stored_name_matches(parent, name.c_str(), part)) {
+        if (!stored_name_matches(directory, name.c_str(), part)) {
             return false;
         }
         if (slash == std::string_view::npos) {
             return true;
         }
-        opened = core::open_beneath(parent, name, O_RDONLY | O_DIRECTORY);
+        opened = core::open_beneath(directory, name, O_RDONLY | O_DIRECTORY);
         if (!opened.valid()) {
-            return true; // fstatat already resolved the path
+            return true;
         }
-        parent = opened.get();
+        directory = opened.get();
         begin = slash + 1;
     }
 }
@@ -124,11 +139,6 @@ core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
         }
         return core::fail(io_error("cannot stat", path, errno));
     }
-#if defined(__APPLE__)
-    if (!spelling_is_current(directory, path)) {
-        return std::optional<PathInfo>();
-    }
-#endif
     return std::optional<PathInfo>(PathInfo{
         kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
                                            static_cast<std::uint64_t>(st.st_ino)}});
@@ -140,8 +150,24 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     return stat_at(AT_FDCWD, path.c_str());
 }
 
+/// An index key is workspace-relative. Only its components may go stale: the
+/// workspace root and all directories above it were named by the user, and on
+/// a case-insensitive volume their spelling need not match the volume's. Every
+/// component below the root is compared, including a file's leaf, because a
+/// case-only rename leaves the old key answering to fstatat.
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
-    return stat_at(root.fd.get(), rel.c_str());
+    const auto found = stat_at(root.fd.get(), rel.c_str());
+#if defined(__APPLE__)
+    if (found && found.value() && !rel.empty() && rel.front() != '/') {
+        if (!spelling_is_current(root.fd.get(), rel.c_str())) {
+            return std::optional<PathInfo>();
+        }
+    }
+#else
+    (void)root;
+    (void)rel;
+#endif
+    return found;
 }
 
 struct DirReader::State {

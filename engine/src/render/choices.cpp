@@ -120,7 +120,8 @@ std::string guess_line(const IndexSnapshot& snap, std::span<const std::uint32_t>
     std::string out = std::string(analysis::graph::to_string(t.kind[first])) + " " +
                       (one ? whole : std::string(t.name(first))) + ": " +
                       std::to_string(nodes.size()) + " definitions";
-    for (const auto node : nodes | std::views::take(shown)) {
+    for (std::size_t i = 0; i < std::min(shown, nodes.size()); ++i) {
+        const auto node = nodes[i];
         const auto v = indexer::view(snap, node);
         out += ", " + v.path + ":" + std::to_string(v.line) + " " +
                indexer::symbol_handle(snap, snap.graph().ref(node).row);

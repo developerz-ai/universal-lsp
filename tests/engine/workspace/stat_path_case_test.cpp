@@ -1,6 +1,6 @@
-// A case-only rename leaves the old spelling answering to stat on a
-// case-insensitive volume (macOS APFS, Windows NTFS). The walk stats paths from
-// its own index, so that stale key would keep resolving to the renamed file.
+// A case-only rename leaves the old relative key answering to stat on a
+// case-insensitive volume (macOS APFS, Windows NTFS). The walk stats keys from
+// its index, so that stale key would keep resolving to the renamed file.
 // Every platform runs this suite: on a case-sensitive filesystem both spellings
 // genuinely exist after the rename, and the new name is the one that resolves.
 #include "../core/temp_dir.hpp"
@@ -27,31 +27,20 @@ TEST(EngineStatPathCase, CaseOnlyRenameLeavesOnlyTheOnDiskSpelling) {
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale = stat_path(old);
-    ASSERT_TRUE(stale.has_value()) << stale.error().what();
-    EXPECT_FALSE(stale.value().has_value()) << "a.c is no longer the on-disk name";
-
-    const auto repeated = stat_path(old);
-    ASSERT_TRUE(repeated.has_value()) << repeated.error().what();
-    EXPECT_FALSE(repeated.value().has_value()) << "a repeated stat sees the same on-disk name";
-
     const auto stale_in = stat_in(root.value(), "a.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
-    EXPECT_FALSE(stale_in.value().has_value());
+    EXPECT_FALSE(stale_in.value().has_value()) << "a.c is no longer the on-disk name";
+
     const auto repeated_in = stat_in(root.value(), "a.c");
     ASSERT_TRUE(repeated_in.has_value()) << repeated_in.error().what();
-    EXPECT_FALSE(repeated_in.value().has_value()) << "root.fd's offset is untouched";
-
-    const auto current = stat_path(renamed);
-    ASSERT_TRUE(current.has_value()) << current.error().what();
-    EXPECT_TRUE(current.value().has_value()) << "A.c is the on-disk name";
+    EXPECT_FALSE(repeated_in.value().has_value()) << "a repeated stat sees the same on-disk name";
 
     const auto current_in = stat_in(root.value(), "A.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
-    EXPECT_TRUE(current_in.value().has_value());
+    EXPECT_TRUE(current_in.value().has_value()) << "A.c is the on-disk name";
 }
 
-TEST(EngineStatPathCase, NestedCaseOnlyRenameChecksTheAbsoluteParent) {
+TEST(EngineStatPathCase, NestedCaseOnlyRenameChecksEveryComponent) {
     ulsp::test::TempDir dir;
     const fs::path nested = dir.path() / "src";
     ASSERT_TRUE(fs::create_directory(nested));
@@ -67,21 +56,13 @@ TEST(EngineStatPathCase, NestedCaseOnlyRenameChecksTheAbsoluteParent) {
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale = stat_path(old);
-    ASSERT_TRUE(stale.has_value()) << stale.error().what();
-    EXPECT_FALSE(stale.value().has_value()) << "src/a.c is no longer the on-disk name";
-
-    const auto current = stat_path(renamed);
-    ASSERT_TRUE(current.has_value()) << current.error().what();
-    EXPECT_TRUE(current.value().has_value()) << "src/A.c is the on-disk name";
-
     const auto stale_in = stat_in(root.value(), "src/a.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
-    EXPECT_FALSE(stale_in.value().has_value());
+    EXPECT_FALSE(stale_in.value().has_value()) << "src/a.c is no longer the on-disk name";
 
     const auto current_in = stat_in(root.value(), "src/A.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
-    EXPECT_TRUE(current_in.value().has_value());
+    EXPECT_TRUE(current_in.value().has_value()) << "src/A.c is the on-disk name";
 }
 
 TEST(EngineStatPathCase, NonAsciiCaseOnlyRenameLeavesOnlyTheStoredName) {
@@ -94,17 +75,14 @@ TEST(EngineStatPathCase, NonAsciiCaseOnlyRenameLeavesOnlyTheStoredName) {
     fs::rename(old, renamed, ec);
     ASSERT_FALSE(ec) << ec.message();
 
-    const auto stale = stat_path(old);
-    ASSERT_TRUE(stale.has_value()) << stale.error().what();
-    EXPECT_FALSE(stale.value().has_value()) << "the stored leaf is the only spelling that resolves";
-
     const auto stale_in = stat_in(root.value(), "\xC3\xA4.c");
     ASSERT_TRUE(stale_in.has_value()) << stale_in.error().what();
-    EXPECT_FALSE(stale_in.value().has_value());
+    EXPECT_FALSE(stale_in.value().has_value())
+        << "the stored leaf is the only spelling that resolves";
 
-    const auto current = stat_path(renamed);
-    ASSERT_TRUE(current.has_value()) << current.error().what();
-    EXPECT_TRUE(current.value().has_value());
+    const auto current_in = stat_in(root.value(), "\xC3\x84.c");
+    ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
+    EXPECT_TRUE(current_in.value().has_value());
 }
 
 TEST(EngineStatPathCase, DirectoryCaseOnlyRenameDropsTheOldSubtree) {
@@ -130,6 +108,28 @@ TEST(EngineStatPathCase, DirectoryCaseOnlyRenameDropsTheOldSubtree) {
     const auto current_in = stat_in(root.value(), "Src/a.c");
     ASSERT_TRUE(current_in.has_value()) << current_in.error().what();
     EXPECT_TRUE(current_in.value().has_value());
+}
+
+TEST(EngineStatPathCase, RootSpellingIsTheCallersOwnChoice) {
+    ulsp::test::TempDir dir;
+    dir.write("a.c", "int a;\n");
+
+    // The root is deliberately spelled differently from the directory on disk.
+    // On a case-insensitive volume it still resolves: nothing above the relative
+    // key is an index key, so its case must not make a file disappear.
+    std::string name = dir.path().filename().string();
+    for (char& c : name) {
+        c = static_cast<char>(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
+    }
+    const fs::path mixed = dir.path().parent_path() / name;
+    if (!fs::exists(mixed)) {
+        GTEST_SKIP() << "case-sensitive volume: the differently spelled root does not exist";
+    }
+    const auto root = RootHandle::open(mixed);
+    ASSERT_TRUE(root.has_value()) << root.error().what();
+    const auto found = stat_in(root.value(), "a.c");
+    ASSERT_TRUE(found.has_value()) << found.error().what();
+    EXPECT_TRUE(found.value().has_value()) << "the caller's root spelling is never checked";
 }
 
 } // namespace

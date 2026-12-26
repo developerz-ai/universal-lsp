@@ -28,8 +28,9 @@ struct PathInfo {
 };
 
 /// `lstat` of one path (symlinks not followed); nullopt when it does not exist.
-/// On a case-insensitive volume every component must use the stored spelling:
-/// a stale leaf or directory returns nullopt (a.c -> A.c, src -> Src).
+/// The path may be absolute: no spelling is compared, because everything above
+/// an index key was named by the caller and may use any case on a volume that
+/// ignores it. Use `stat_in` for a workspace-relative key.
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path);
 
 /// The open workspace root every listing is relative to.
@@ -42,8 +43,11 @@ struct RootHandle {
     static core::Result<RootHandle> open(const std::filesystem::path& root);
 };
 
-/// `stat_path` of the workspace-relative `rel`: what a walk that comes by there gets of it.
-/// It applies the same spelling check as `stat_path` to every component of `rel`.
+/// `stat_path` of the workspace-relative key `rel`: what a walk that comes by
+/// there gets of it. On a case-insensitive volume each component below `root`
+/// must use the spelling the volume stores, including a file's leaf: a stale
+/// `a.c` after a case-only rename to `A.c` returns nullopt (and so does a stale
+/// parent after `src` -> `Src`). The root's own spelling is the caller's.
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel);
 
 class DirReader {

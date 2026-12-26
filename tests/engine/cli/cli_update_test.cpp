@@ -7,6 +7,8 @@
 
 #include <algorithm>
 #include <future>
+#include <sstream>
+#include <string_view>
 
 namespace ulsp::test {
 namespace {
@@ -121,14 +123,43 @@ TEST_F(CliUpdate, AHomeDirectoryThatAnOlderVersionIndexedIsNotIndexedAgain) {
     }
 }
 
+/// Says when a command wrote that it waits for the index.
+class Waits : public std::stringbuf {
+public:
+    std::future<void> said() { return said_.get_future(); }
+
+protected:
+    std::streamsize xsputn(const char* text, std::streamsize size) override {
+        const std::string_view written(text, static_cast<std::size_t>(size));
+        if (!told_ && written.find("waiting for the index of ") != std::string_view::npos) {
+            told_ = true;
+            said_.set_value();
+        }
+        return std::stringbuf::xsputn(text, size);
+    }
+
+private:
+    std::promise<void> said_;
+    bool told_ = false;
+};
+
 TEST_F(CliUpdate, ASecondCommandWaitsForTheOneThatBuilds) {
     cache::ensure_private_dir(cache_dir());
     session::CacheWriterLock first(cache_dir());
     ASSERT_TRUE(first.try_acquire());
-    auto second = std::async(std::launch::async, [&] { return run({"symbol", "parseConfig"}); });
-    first.release();
-    const auto r = second.get();
-    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    Waits told;
+    const auto waits = told.said();
+    std::istringstream in;
+    std::ostringstream out;
+    std::ostream err(&told);
+    const std::vector<std::string_view> args{"symbol", "parseConfig"};
+    const cli::CliEnv env{repo(), cache_env(), in, out, err, clock_, {}, {home(), {}}};
+    auto second = std::async(std::launch::async, [&] { return cli::run(args, env); });
+    EXPECT_EQ(waits.wait_for(std::chrono::minutes{1}), std::future_status::ready);
+    EXPECT_FALSE(built());
+    first.release(); // it stands at the lock, or it has failed there
+    EXPECT_EQ(second.get(), Exit::ok) << told.str();
+    EXPECT_TRUE(built());
 }
 
 TEST_F(CliUpdate, AWaitThatIsTooLongSaysWhatIsBeingBuilt) {

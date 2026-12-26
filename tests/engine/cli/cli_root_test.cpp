@@ -243,6 +243,13 @@ TEST(CliRootPlaces, OnlyWhatHoldsAMachineOrAPersonIsNoProject) {
     for (const char* system : {"/usr", "/etc", "/home", "/var", "/usr/lib", "/tmp", "/Users"}) {
         EXPECT_TRUE(refused(system)) << system;
     }
+    // As a session that starts there names it: a link's target.
+    for (const char* system : {"/bin", "/etc", "/home", "/lib", "/sbin", "/tmp", "/var"}) {
+        std::error_code ec;
+        if (const auto real = fs::canonical(system, ec); !ec) {
+            EXPECT_TRUE(refused(real)) << system << " is " << real;
+        }
+    }
     // Where containers and servers keep the code.
     for (const char* code : {"/app", "/src", "/work", "/workspace", "/code", "/usr/src/app",
                              "/opt/app", "/srv", "/var/www/html", "/home/app/src", "/tmp/x"}) {

@@ -1,0 +1,50 @@
+// The sites of an editor's rename beside the index: which of them stand in an indexed file, and
+// what the text there says of those that an edge gave.
+#ifndef ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP
+#define ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP
+
+#include "engine/index/name_uses.hpp"
+#include "lsp/navigation.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::lsp::detail {
+
+/// What the scopes of its document say is at `begin` of `uri`, when that is `own`. No
+/// text has to be read for it: the parameter of `constructor(private store: Store)` is a
+/// local to whoever reads `store.trim()` alone, and it is the property too.
+const analysis::parse::LocalNames::Use* own_use(const std::optional<Local>& own,
+                                                std::string_view uri, std::uint32_t begin);
+
+/// The indexed files by the URI a site in them has; none for a symbol the index has not. One
+/// serves a whole rename: it costs a look at every file.
+using FilesByUri = std::map<std::string, std::uint32_t, std::less<>>;
+
+FilesByUri files_by_uri(Service& service, const Symbol& symbol);
+
+/// The sites in indexed files, as the index reads a place in them.
+struct IndexedPlaces {
+    std::vector<indexer::SitePlace> places;
+    std::vector<std::size_t> site; // of each place, into the sites
+};
+
+IndexedPlaces indexed_places(const FilesByUri& files, const Symbol& symbol,
+                             const std::vector<Site>& sites);
+
+/// An edge speaks for a whole function: reads each of `sites`, a list for each of `symbols`, to
+/// tell `io.load` from the `json.load` beside it (indexer::site_meanings), and drops what is
+/// another's. `own` is the first symbol; the others are of its snapshot.
+void settle_sites(Service& service, const FilesByUri& files, const std::vector<Symbol>& symbols,
+                  const std::optional<Local>& own, std::vector<std::vector<Site>>& sites,
+                  const std::stop_token& stop);
+
+} // namespace ulsp::lsp::detail
+
+#endif // ULSP_ENGINE_SRC_LSP_RENAME_SITES_HPP

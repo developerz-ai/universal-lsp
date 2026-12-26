@@ -166,7 +166,8 @@ std::string Service::uri_for(const Folder& folder, std::string_view relative) co
     return path_to_uri(path);
 }
 
-std::vector<FolderPtr> Service::asked_of(const rpc::JsonValue& params) const {
+std::vector<FolderPtr> Service::asked_of(std::string_view method,
+                                         const rpc::JsonValue& params) const {
     std::vector<FolderPtr> folders = folders_.all();
     const auto only = [&](const rpc::JsonValue& uri) {
         std::erase_if(folders, [&](const FolderPtr& f) { return f->uri != uri.as_string(); });
@@ -176,14 +177,16 @@ std::vector<FolderPtr> Service::asked_of(const rpc::JsonValue& params) const {
     }
     if (const auto item = params.field("item"); item.present()) { // of a hierarchy
         only(item.require("data").require("folder"));
-    } else if (params.field("folder").present()) {
-        only(params.field("folder"));
     } else if (params.field("textDocument").present()) {
         const ViewPtr view =
             documents_.view(params.require("textDocument").require("uri").as_string());
         const auto& path = view->path();
         const auto hit = path ? folders_.locate(*path) : std::nullopt;
         folders = hit ? std::vector<FolderPtr>{hit->folder} : std::vector<FolderPtr>{};
+    } else if (params.field("folder").present()) {
+        only(params.field("folder"));
+    } else if (method == "ulsp/impact" && folders.size() > 1) {
+        folders.resize(1);
     }
     return folders;
 }
@@ -287,7 +290,7 @@ void Service::add_workspace_request(rpc::Dispatcher& dispatcher, const std::stri
         [this, method, handler = std::move(handler)](rpc::RequestContext& context) {
             begin(method, context);
             return within_claims(
-                method, context, asked_of(context.params()), [] { return Subject::a_name; },
+                method, context, asked_of(method, context.params()), [] { return Subject::a_name; },
                 handler);
         },
         options_of(method, lane_if_named));

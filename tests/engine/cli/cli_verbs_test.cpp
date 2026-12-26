@@ -209,6 +209,23 @@ TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
     EXPECT_EQ(all.root().require("data").require("incoming").elements().size(), 1U);
 }
 
+// Java calls it by the name an annotation gives: no import, which is what `aliases` has.
+TEST_F(CliVerbs, AUseByItsNameInAnotherLanguageIsUnderAKeyOfItsOwn) {
+    spit(repo() / "shop/Named.kt",
+         "package shop\n@JvmName(\"other\")\nfun top(): Int { return 1 }\n");
+    spit(repo() / "shop/By.java",
+         "package shop;\nclass By {\n  int by() { return NamedKt.other(); }\n}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto doc = run({"relations", "shop/Named.kt:top", "--json"}).json();
+    const auto open = doc.root().require("data").require("unexplained_uses").elements();
+    ASSERT_EQ(open.size(), 1U);
+    EXPECT_TRUE(open[0].require("aliases").elements().empty());
+    const auto elsewhere = open[0].require("elsewhere").elements();
+    ASSERT_EQ(elsewhere.size(), 1U);
+    EXPECT_EQ(elsewhere[0].require("path").as_string(), "shop/By.java");
+    EXPECT_EQ(elsewhere[0].require("line").as_int(), 3);
+}
+
 TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
     const auto doc = run({"relations", "src/config.ts:parseConfig", "--json"}).json();
     const auto data = doc.root().require("data");

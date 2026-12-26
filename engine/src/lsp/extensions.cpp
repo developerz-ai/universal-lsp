@@ -88,7 +88,8 @@ rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
     return result;
 }
 
-/// The folder a request names: `textDocument`'s, else `folder` (a URI), else the first.
+/// The folder a request without a document names: `folder` (a URI), else the first
+/// (Service::asked_of has the same).
 FolderPtr pick_folder(Service& service, const rpc::JsonValue& params) {
     const std::vector<FolderPtr> all = service.folders().all();
     const rpc::JsonValue named = params.field("folder");

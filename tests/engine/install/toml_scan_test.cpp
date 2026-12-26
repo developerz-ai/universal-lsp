@@ -32,11 +32,16 @@ TEST(EngineInstallToml, FindsATableInEverySpelling) {
         {"[profiles.work]\nmcp_servers = { ulsp = {} }\n", State::open},
         {"list = [ # one\n  [1, 2], { ulsp = 1 },\n]\n[other.ulsp]\n", State::open},
         {"[[hooks]]\nmcp_servers = 1\r\n", State::open},
+        // A table below it says nothing of the table itself, which may come after.
+        {"[mcp_servers.ulsp.env]\nA = \"b\"\n", State::open},
+        {"[mcp_servers.ulsp.tools.explore]\nulsp = { ulsp = 1 }\n", State::open},
+        {"[[mcp_servers.ulsp.hooks]]\nat = 1\n", State::open},
 
         {"[mcp_servers.ulsp]\n", State::defined, 1},
         {"\n [ mcp_servers . \"ulsp\" ] # mine\n", State::defined, 2},
         {"['mcp_servers'.\"\\u0075lsp\"]\r\n", State::defined, 1},
-        {"[mcp_servers.ulsp.env]\nA = \"b\"\n", State::defined, 1},
+        {"[mcp_servers.ulsp.env]\nA = \"b\"\n[mcp_servers.ulsp]\n", State::defined, 3},
+        {"[mcp_servers]\nulsp.env.A = \"b\"\n", State::defined, 2},
         {"mcp_servers.ulsp.command = \"x\"\n", State::defined, 1},
         {"[mcp_servers]\n\"ulsp\".command = \"x\"\n", State::defined, 2},
         {"[mcp_servers]\nulsp = { command = \"x\" }\n", State::defined, 2},

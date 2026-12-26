@@ -361,25 +361,15 @@ private:
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
-        if (accessors_.empty()) {
+        if (accessors_.empty() && otherwise_.empty()) { // those `keep` alone passes
             const bool guess =
                 p_.allow_heuristic || !open.empty() || !family_.outside.empty(); // else ask again
             f.next.push_back(guess ? again().with("allow_heuristic", "true") : again());
         }
         const auto unproven = p_.allow_heuristic ? detail::OpenSites{} : open;
-        const auto listed = unproven.size() + accessors_.size();
+        const auto listed = unproven.size() + accessors_.size() + otherwise_.size();
         if (listed != 0 && listed <= few) {
-            std::vector<std::string> places;
-            places.reserve(listed);
-            for (const Site* s : unproven) {
-                if (places.empty() || places.back() != detail::place_of(snap_, *s)) {
-                    places.push_back(detail::place_of(snap_, *s));
-                }
-            }
-            for (const auto& use : accessors_) {
-                places.push_back(snap_.files()[use.file]->path + ":" +
-                                 std::to_string(use.line + 1));
-            }
+            const auto places = detail::places_to_keep(snap_, unproven, {&accessors_, &otherwise_});
             f.next.push_back(again().with("keep", p_.keep.json(places)));
         }
     }

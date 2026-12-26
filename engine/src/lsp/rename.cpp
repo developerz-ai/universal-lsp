@@ -17,17 +17,17 @@
 #include "lsp/navigation.hpp"
 #include "lsp/rename_local.hpp"
 #include "lsp/rename_refusals.hpp"
+#include "lsp/rename_sites.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 #include <map>
 #include <set>
 #include <tuple>
 
 namespace ulsp::lsp::detail {
 namespace {
-
-using analysis::parse::LocalNames;
 
 constexpr std::string_view seam = "lsp rename";
 
@@ -46,73 +46,12 @@ struct Target {
     Symbol symbol;
 };
 
-/// What the scopes of its document say is at `begin` of `uri`, when that is `own`. No
-/// text has to be read for it: the parameter of `constructor(private store: Store)` is a
-/// local to whoever reads `store.trim()` alone, and it is the property too.
-const LocalNames::Use* own_use(const std::optional<Local>& own, std::string_view uri,
-                               std::uint32_t begin) {
-    if (!own || own->view->uri() != uri) {
-        return nullptr;
-    }
-    const auto* use = own->names->at(begin);
-    return use != nullptr && use->variable == own->variable ? use : nullptr;
-}
-
-/// The sites in indexed files, as the index reads a place in them.
-struct IndexedPlaces {
-    std::vector<indexer::SitePlace> places;
-    std::vector<std::size_t> site; // of each place, into the sites
-};
-
-IndexedPlaces indexed_places(Service& service, const Symbol& symbol,
-                             const std::vector<Site>& sites) {
-    IndexedPlaces out;
-    if (!symbol.snap || symbol.row == kNoRow) {
-        return out;
-    }
-    std::map<std::string, std::uint32_t, std::less<>> by_uri;
-    for (std::uint32_t f = 0; f < symbol.snap->files().size(); ++f) {
-        by_uri.emplace(service.uri_for(*symbol.folder, symbol.snap->files()[f]->path), f);
-    }
-    for (std::size_t i = 0; i < sites.size(); ++i) {
-        const auto file = by_uri.find(sites[i].text.uri);
-        if (file != by_uri.end() && spelled(sites[i], symbol.name)) {
-            out.places.push_back({file->second, sites[i].span.begin, sites[i].certain});
-            out.site.push_back(i);
-        }
-    }
-    return out;
-}
-
-/// An edge speaks for a whole function: reads each site to tell `io.load` from the
-/// `json.load` beside it (indexer::site_meanings), and drops what is another's.
-void settle_sites(Service& service, const Symbol& symbol, const std::optional<Local>& own,
-                  std::vector<Site>& sites, const std::stop_token& stop) {
-    const auto [places, site] = indexed_places(service, symbol, sites);
-    if (places.empty()) {
-        return;
-    }
-    const auto meanings = indexer::site_meanings(*symbol.snap, symbol.snap->row_node(symbol.row),
-                                                 places, name_scan(service, symbol, 0, stop));
-    for (std::size_t k = site.size(); k-- > 0;) {
-        const Site& place = sites[site[k]];
-        if (place.declaration || own_use(own, place.text.uri, place.span.begin) != nullptr) {
-            continue;
-        }
-        if (meanings[k] == indexer::SiteMeaning::other) {
-            sites.erase(sites.begin() + static_cast<std::ptrdiff_t>(site[k]));
-        } else if (meanings[k] != indexer::SiteMeaning::listed) {
-            sites[site[k]].certain = meanings[k] == indexer::SiteMeaning::subject;
-        }
-    }
-}
-
 /// What goes in place of each site's name.
-std::vector<std::string> new_texts(Service& service, const Symbol& symbol,
+std::vector<std::string> new_texts(Service& service, const FilesByUri& files, const Symbol& symbol,
                                    const std::vector<Site>& sites, const std::string& new_name,
                                    const std::stop_token& stop) {
     std::vector<std::string> out(sites.size(), new_name);
-    const auto [places, site] = indexed_places(service, symbol, sites);
+    const auto [places, site] = indexed_places(files, symbol, sites);
     if (places.empty()) {
         return out;
     }
@@ -149,19 +88,24 @@ indexer::NameFamily family_of(Service& service, const Symbol& symbol, const std:
 }
 
 /// Where the family is used: a place that one of them proves is proven.
-std::vector<Site> family_references(Service& service, Places& places, const Symbol& symbol,
-                                    const std::optional<Local>& own,
+std::vector<Site> family_references(Service& service, Places& places, const FilesByUri& files,
+                                    const Symbol& symbol, const std::optional<Local>& own,
                                     const indexer::NameFamily& family,
                                     const std::stop_token& stop) {
-    std::vector<Site> sites = references(service, places, symbol, true, stop);
-    settle_sites(service, symbol, own, sites, stop);
+    std::vector<Symbol> symbols{symbol};
     for (std::size_t i = 1; i < family.nodes.size(); ++i) {
-        const Symbol other =
-            symbol_for_row(service, symbol.folder, symbol.snap,
-                           symbol.snap->graph().ref(family.nodes[i]).row, true, stop);
-        auto theirs = references(service, places, other, true, stop);
-        settle_sites(service, other, std::nullopt, theirs, stop);
-        sites.insert(sites.end(), theirs.begin(), theirs.end());
+        symbols.push_back(symbol_for_row(service, symbol.folder, symbol.snap,
+                                         symbol.snap->graph().ref(family.nodes[i]).row, true,
+                                         stop));
+    }
+    std::vector<std::vector<Site>> each;
+    for (const Symbol& one : symbols) {
+        each.push_back(references(service, places, one, true, stop));
+    }
+    settle_sites(service, files, symbols, own, each, stop);
+    std::vector<Site> sites;
+    for (auto& theirs : each) {
+        std::ranges::move(theirs, std::back_inserter(sites));
     }
     std::ranges::stable_sort(sites, {}, [](const Site& s) {
         return std::tuple(std::string_view(s.text.uri), s.span.begin, !s.declaration, !s.certain);
@@ -181,7 +125,7 @@ std::vector<Site> family_references(Service& service, Places& places, const Symb
             sure.emplace(site.file, site.begin);
         }
     }
-    const auto [at, index] = indexed_places(service, symbol, sites);
+    const auto [at, index] = indexed_places(files, symbol, sites);
     std::map<std::uint32_t, bool> unchanged;
     for (std::size_t k = 0; k < at.size(); ++k) {
         Site& site = sites[index[k]];
@@ -232,10 +176,10 @@ void add_along(Places& places, const Symbol& symbol, const indexer::NameUses& us
 /// `new_texts` would not, or it stays, and who takes it in no way known is not proven to. Those
 /// that go along, by document and offset.
 std::set<std::pair<std::string, std::uint32_t>>
-hand_out(Service& service, Places& places, const Symbol& symbol, std::vector<Site>& sites,
-         indexer::NameUses& uses, const std::stop_token& stop) {
+hand_out(Service& service, Places& places, const FilesByUri& files, const Symbol& symbol,
+         std::vector<Site>& sites, indexer::NameUses& uses, const std::stop_token& stop) {
     std::set<std::pair<std::string, std::uint32_t>> along;
-    const auto written = indexed_places(service, symbol, sites).places;
+    const auto written = indexed_places(files, symbol, sites).places;
     if (written.empty()) {
         return along;
     }
@@ -442,19 +386,20 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     }
     const auto own = own_local(service, t.symbol, context.stop());
     const auto family = family_of(service, t.symbol, context.stop());
+    const auto files = files_by_uri(service, t.symbol);
     std::vector<Site> sites =
-        family_references(service, places, t.symbol, own, family, context.stop());
+        family_references(service, places, files, t.symbol, own, family, context.stop());
     for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
         site.span = indexer::identifier_in(site.text.locator->text(), site.span, t.cursor.name);
     }
     auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);
-    const auto along = hand_out(service, places, t.symbol, sites, uses, context.stop());
+    const auto along = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
     refuse_unproven(t.cursor.name, sites);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
-    const auto texts = new_texts(service, t.symbol, sites, new_name, context.stop());
+    const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());
     std::vector<Edit> edits;
     edits.reserve(sites.size());
     for (std::size_t i = 0; i < sites.size(); ++i) {

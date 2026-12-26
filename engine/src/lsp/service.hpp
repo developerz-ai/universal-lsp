@@ -103,9 +103,9 @@ private:
     /// What every request does first.
     void begin(const std::string& method, const rpc::RequestContext& context);
 
-    /// The folders a workspace request is about: of the item, the folder or the document it
-    /// names, else all of them.
-    std::vector<FolderPtr> asked_of(const rpc::JsonValue& params) const;
+    /// The folders the answer of a workspace request is of: that of the item, the document or the
+    /// folder it names, else all of them, but for `ulsp/impact`: it answers from the first then.
+    std::vector<FolderPtr> asked_of(std::string_view method, const rpc::JsonValue& params) const;
 
     /// What a request is about, as far as its document says.
     enum class Subject : std::uint8_t {

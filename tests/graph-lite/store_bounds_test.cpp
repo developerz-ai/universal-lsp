@@ -17,6 +17,7 @@
 #include <functional>
 #include <map>
 #include <random>
+#include <string>
 #include <vector>
 
 namespace {
@@ -417,6 +418,35 @@ TEST(StoreBounds, ABatchKeepsRoomForLateIdsOnly) {
     // A row is 32 bytes; ranks and tombstone bits are a few bits an edge.
     EXPECT_LT(grown_by(false), kEdges * 34);
     EXPECT_GT(grown_by(true), kEdges * (32 + 32)); // the map, at a load of one half
+}
+
+// A snapshot names the string values of the graph it was taken from; it copies
+// none of them. Whichever of the two lets go of a value last frees it.
+TEST(StoreBounds, ASnapshotCopiesNoStringValue) {
+    constexpr size_t kLength = size_t{1} << 20;
+    constexpr int kNodes = 16;
+    GraphPtr g = make_graph();
+    for (int i = 0; i < kNodes; ++i) {
+        const std::string value = std::to_string(i) + std::string(kLength, 'v');
+        ASSERT_EQ(
+            graph_lite_set_string(g.get(), GRAPH_LITE_NODE, add_node(g.get()), "s", value.c_str()),
+            GRAPH_LITE_OK);
+    }
+    graph_lite_graph* raw = nullptr;
+    EXPECT_LT(bytes_of([&] { EXPECT_EQ(graph_lite_snapshot(g.get(), &raw), GRAPH_LITE_OK); }),
+              kLength);
+    const GraphPtr snapshot(raw);
+    for (graph_lite_id id = 1; id <= kNodes; ++id)
+        ASSERT_EQ(graph_lite_remove_node(g.get(), id), GRAPH_LITE_OK);
+    g.reset();
+    std::string read(kLength + 3, '\0');
+    size_t length = 0;
+    for (graph_lite_id id = 1; id <= kNodes; ++id) {
+        ASSERT_EQ(graph_lite_get_string(snapshot.get(), GRAPH_LITE_NODE, id, "s", read.data(),
+                                        read.size(), &length),
+                  GRAPH_LITE_OK);
+        EXPECT_EQ(read.substr(0, length), std::to_string(id - 1) + std::string(kLength, 'v'));
+    }
 }
 
 // The room ids will take in the rank bitmap is a matter of the blocks they fall

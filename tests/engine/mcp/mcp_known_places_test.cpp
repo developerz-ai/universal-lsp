@@ -17,14 +17,14 @@ constexpr int users = 7;
 
 class McpKnownPlaces : public McpFixture {
 protected:
-    /// `padding` functions more in each, which take their part of what an answer may parse.
+    /// `padding` lines more in each, which take their part of what an answer may parse.
     /// The facts leave open what `tally` in `HOOK` is: only the syntax tells.
     static std::string user(int file, int padding = 0) {
         std::string text =
             "def f" + std::to_string(file) + "(tally):\n    # tally\n    return tally\n";
         text += "\n\nHOOK = 'tally'\n";
         for (int i = 0; i < padding; ++i) {
-            text += "\n\ndef p" + std::to_string(i) + "(a, b):\n    return a + b\n";
+            text += "# what is said of it takes room\n"; // functions would be symbols to index
         }
         return text;
     }
@@ -118,7 +118,7 @@ TEST_F(McpKnownPlaces, AFileSavedManyTimesKeepsWhatItSaysNowAlone) {
 // An answer that is about more than the uses parses 64 KiB of files at most. What it has parsed
 // costs the next one nothing of that, which so gets to the files the first one left.
 TEST_F(McpKnownPlaces, AskedAgainExploreGetsFurther) {
-    start_with_users(9000); // 320 KB each: three of them for one scan
+    start_with_users(10'000); // 320 KB each: three of them for one scan
     std::uint64_t all = 0;
     int calls = 0;
     do {

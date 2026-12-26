@@ -49,7 +49,9 @@ std::string ScalaImports::whole(const std::string& path) const {
     from += from.empty() ? "" : ".";
     for (std::uint32_t d = 0; d < facts_.defs.size(); ++d) {
         if (facts_.str(facts_.defs.name[d]) == first && names_type(facts_.defs.kind[d])) {
-            return from + std::string(facts_.str(facts_.defs.qualified_name[d])) + rest;
+            from += facts_.str(facts_.defs.qualified_name[d]);
+            from += rest;
+            return from;
         }
     }
     return from + path;

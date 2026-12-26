@@ -105,15 +105,16 @@ std::string elixir_takes(TSNode node, std::string_view source) {
         return {};
     }
     const TSNode list = child_of_type(head, "arguments");
-    const auto most = count(list, source);
-    if (!most) {
+    const auto counted = count(list, source);
+    if (!counted) {
         return {};
     }
-    auto least = *most;
+    const unsigned most = *counted;
+    unsigned least = most;
     for (const TSNode argument : parse::named_children(list)) {
         least -= type_of(argument) == "binary_operator" && has_token(argument, "\\\\") ? 1U : 0U;
     }
-    return std::to_string(least) + "-" + std::to_string(*most);
+    return std::to_string(least) + "-" + std::to_string(most);
 }
 
 /// `{Shop, :load, [1]}` is given to something that may put more before them. What applies them

@@ -435,7 +435,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
             }
             if (f.language == "rust" && d.kind == DefKind::macro &&
-                rust_passes_items(d.node, source_)) {
+                rust_passes_items(d.node, source_) && !rust_guards_items(d.node)) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::passes_items);
             }

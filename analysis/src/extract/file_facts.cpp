@@ -181,15 +181,23 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     std::optional<detail::RustMacroBindings> rust_bindings;
     if (language.id() == "rust" && !status.cancelled) {
         rust_bindings.emplace(root, bytes, context.stop);
+
         // Parsed trees stay alive in `injected`: their nodes carry host offsets, and
         // finalize() reads them. Each level's ranges are discovered from the tree that
         // was just parsed, so a nested pass-through call is seen too.
-        std::vector<std::pair<TSNode, Span>> roots{{root, {}}};
+        struct PayloadRoot {
+            TSNode node;
+            Span block;
+            bool conditional;
+        };
+
+        std::vector<PayloadRoot> roots{{root, {}, false}};
         for (int level = 0; level < kMaxMacroLevels && !status.cancelled && !roots.empty();
              ++level) {
-            std::vector<std::pair<TSNode, Span>> next;
-            for (const auto& [from, host_block] : roots) {
+            std::vector<PayloadRoot> next;
+            for (const auto& [from, host_block, conditional] : roots) {
                 for (auto item : detail::rust_item_ranges(from, bytes, *rust_bindings)) {
+                    item.conditional = item.conditional || conditional;
                     if (item.block.empty()) {
                         item.block = host_block;
                     }
@@ -205,7 +213,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                     }
                     injected.push_back(std::move(parsed).value());
                     const TSNode parsed_root = ts_tree_root_node(injected.back().get());
-                    next.push_back({parsed_root, item.block});
+                    next.push_back({parsed_root, item.block, item.conditional});
                     run_language(language, parsed_root, bytes, context, collector, status);
                 }
             }
@@ -247,6 +255,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
             enclosing.pop_back();
         }
         if (!enclosing.empty()) {
+            if (rust_items[enclosing.back()].conditional) {
+                facts.defs.modifiers[d] |= modifier::conditional;
+            }
             const auto block = rust_items[enclosing.back()].block;
             if (!block.empty() && facts.defs.block.empty()) {
                 facts.defs.block.resize(facts.defs.size());
@@ -261,23 +272,11 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     for (const auto& item : rust_items) {
         if (!item.known) {
             facts.macro_items.push_back(item.tokens);
+            facts.macro_item_at.push_back(item.invocation);
             facts.macro_item_names.push_back({static_cast<std::uint32_t>(facts.strings.size()),
                                               static_cast<std::uint32_t>(item.macro.size())});
             facts.strings += item.macro;
         }
-    }
-    // Ranges are discovered level by level, so restore source order for lookup.
-    // Stable order of equally starting spans is immaterial: they name the same call.
-    std::vector<std::size_t> order(facts.macro_items.size());
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        order[i] = i;
-    }
-    std::ranges::sort(order, {}, [&](auto i) { return facts.macro_items[i].begin; });
-    const auto spans = facts.macro_items;
-    const auto names = facts.macro_item_names;
-    for (std::size_t i = 0; i < order.size(); ++i) {
-        facts.macro_items[i] = spans[order[i]];
-        facts.macro_item_names[i] = names[order[i]];
     }
     if (c_family &&
         !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
@@ -486,7 +485,7 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans->text) + v(code_spans->line) +
            v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(macro_items) +
-           v(macro_item_names) + v(snippets) + v(snippet_languages) +
+           v(macro_item_names) + v(macro_item_at) + v(snippets) + v(snippet_languages) +
            (cpp.allocated() ? sizeof(CppFacts) : 0) +
            (namespace_directives.allocated() ? sizeof(NamespaceDirectives) : 0) +
            (namespace_aliases.allocated() ? sizeof(NamespaceAliases) : 0) +

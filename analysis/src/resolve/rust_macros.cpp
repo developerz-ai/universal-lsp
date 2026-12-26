@@ -169,7 +169,9 @@ RustFound RustPaths::Query::macros_of_crates(FileId file, std::string_view name)
 bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
     const auto& facts = ws_.records[item.file].surface();
     const auto at = facts.defs.range[item.def].bytes.begin;
-    if (!proving_payloads_.emplace(item.file, item.def).second) {
+    constexpr std::size_t max_proof_depth = 32;
+    if (proving_payloads_.size() >= max_proof_depth ||
+        !proving_payloads_.emplace(item.file, item.def).second) {
         return true; // a payload cannot prove the macro that would emit itself
     }
 
@@ -194,9 +196,9 @@ bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
         return true;
     });
     for (const auto i : enclosing) {
-        const auto span = facts.macro_items[i];
+        const auto invocation = facts.macro_item_at[i];
         const auto name = facts.str(facts.macro_item_names[i]);
-        auto owner = extract::definition_at(facts, span.begin);
+        auto owner = extract::definition_at(facts, invocation);
         while (owner != kNone && facts.defs.kind[owner] != DefKind::module) {
             owner = facts.defs.parent[owner];
         }
@@ -216,11 +218,11 @@ bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
         if (segments.size() > 1) {
             binding = path(here, segments, extract::RefContext::macro, {}, trace);
         } else {
-            binding = textual(item.file, name, span.begin, trace);
+            binding = textual(item.file, name, invocation, trace);
             if (binding.refs.empty()) {
                 const auto& imports = uses(item.file);
                 if (const auto sid = ws_.strings.find(name)) {
-                    imports.named.around(*sid, span.begin, [&](const auto& entry) {
+                    imports.named.around(*sid, invocation, [&](const auto& entry) {
                         const auto& use = imports.all[entry.row];
                         if (use.space == here.inner) {
                             binding.add(used(here, use, extract::RefContext::macro, trace));
@@ -230,7 +232,7 @@ bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
                     });
                 }
                 if (binding.refs.empty() && !binding.external) {
-                    imports.globs.around(0, span.begin, [&](const auto& entry) {
+                    imports.globs.around(0, invocation, [&](const auto& entry) {
                         const auto& use = imports.all[entry.row];
                         if (use.space == here.inner) {
                             binding.add(
@@ -250,7 +252,9 @@ bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
         }
         const auto ref = binding.refs.front();
         const auto& record = ws_.records[ref.file];
-        if (record.rust_conditional(ref.def) || macro_uncertain(ref, trace) ||
+        // Binding lookup has already proved its payload ancestry. Asking it again
+        // here duplicates the predecessor chain on every level.
+        if (record.rust_conditional(ref.def) ||
             (record.surface().defs.modifiers[ref.def] & extract::modifier::passes_items) == 0) {
             return true;
         }

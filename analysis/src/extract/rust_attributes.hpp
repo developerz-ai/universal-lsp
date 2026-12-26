@@ -62,8 +62,10 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
 struct RustItemRange {
     Span tokens;
     bool known = false;
-    std::string_view macro;
+    std::string macro;
     Span block;
+    std::uint32_t invocation = 0;
+    bool conditional = false;
 };
 
 /// Textual bindings built once per file. Visibility intervals end at the next

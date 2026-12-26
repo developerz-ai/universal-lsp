@@ -26,6 +26,9 @@ bool rust_may_declare(TSNode tree, std::string_view source);
 bool rust_passes_items(TSNode definition, std::string_view source,
                        const std::stop_token& stop = {});
 
+/// Attributes in a transcriber may remove or transform the emitted items.
+bool rust_guards_items(TSNode definition);
+
 /// The tokens of `tree`, what a macro is given, read as item-shaped: they hold an item
 /// keyword where an item could start. A hint for unknown macros, not a parse.
 bool rust_tokens_are_items(TSNode tree, std::string_view source);

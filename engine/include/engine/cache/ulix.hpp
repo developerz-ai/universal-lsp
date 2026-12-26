@@ -29,6 +29,7 @@
 
 namespace ulsp::cache {
 
+/// 35: Rust macro payload invocation offsets in FACTS entries.
 /// 34: Rust macro item payload spans and invoking paths in FACTS entries.
 /// 33: that summary also says whether something stands there that only its name calls a test
 ///     (TestKind::named, one more kind in FACTS entries).
@@ -78,7 +79,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 34;
+inline constexpr std::uint32_t ulix_format = 35;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

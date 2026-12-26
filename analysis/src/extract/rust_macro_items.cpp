@@ -12,6 +12,28 @@
 #include <vector>
 
 namespace ulsp::analysis::extract::detail {
+
+bool rust_guards_items(TSNode definition) {
+    parse::TreeCursor cursor(definition);
+    for (bool more = true; more;) {
+        parse::TimeLimit::check();
+        if (std::string_view(ts_node_type(cursor.node())) == "#") {
+            return true;
+        }
+        more = ts_tree_cursor_goto_first_child(cursor.get());
+        while (!more) {
+            if (ts_node_eq(cursor.node(), definition)) {
+                return false;
+            }
+            more = ts_tree_cursor_goto_next_sibling(cursor.get());
+            if (!more && !ts_tree_cursor_goto_parent(cursor.get())) {
+                return false;
+            }
+        }
+    }
+    return false;
+}
+
 namespace {
 
 using Text = std::string_view;

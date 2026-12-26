@@ -294,8 +294,9 @@ RustMacroBindings::RustMacroBindings(TSNode root, std::string_view source,
         }
         const auto scope = parse::parent_of(definition);
         const auto row = static_cast<std::uint32_t>(bindings_.size());
-        bindings_.push_back({definition, rust_passes_items(definition, source, stop),
-                             rust_conditional(definition, source)});
+        bindings_.push_back(
+            {definition, rust_passes_items(definition, source, stop),
+             rust_conditional(definition, source) || rust_guards_items(definition)});
         scopes[{parse::node_text(name, source), ts_node_start_byte(scope), ts_node_end_byte(scope)}]
             .push_back(row);
     }
@@ -335,19 +336,31 @@ std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source
                                           ? bindings.find(name.back(), ts_node_start_byte(node))
                                           : nullptr;
                 const bool pass = binding != nullptr && binding->passes && !binding->conditional;
-                const bool unknown = (binding == nullptr || binding->conditional) &&
-                                     !rust_known_macro(name.back()) &&
-                                     rust_tokens_are_items(list, source);
+                const bool known_path = name.size() == 1 || rust_macro_crate(name.front());
+                const bool unknown =
+                    (binding == nullptr || binding->conditional) &&
+                    !(binding == nullptr && known_path && rust_known_macro(name.back())) &&
+                    rust_tokens_are_items(list, source);
                 if (pass || unknown) {
                     // The braces are the macro's delimiter, not an item: parse what is
                     // between them, on the host text, so nodes keep their offsets.
                     const auto brace = source.substr(ts_node_start_byte(list), 1);
                     if (brace == "{" || brace == "(" || brace == "[") {
+                        std::string path;
+                        for (std::size_t i = 0; i < name.size(); ++i) {
+                            path += i == 0 ? "" : "::";
+                            path += name[i];
+                        }
+                        auto item = node;
+                        if (type_of(parse::parent_of(item)) == "expression_statement") {
+                            item = parse::parent_of(item);
+                        }
                         out.push_back({{ts_node_start_byte(list) + 1, ts_node_end_byte(list) - 1},
                                        pass,
-                                       parse::node_text(
-                                           ts_node_child_by_field_name(node, "macro", 5), source),
-                                       rust_item_block(node, {})});
+                                       std::move(path),
+                                       rust_item_block(node, {}),
+                                       ts_node_start_byte(node),
+                                       rust_conditional(item, source)});
                     }
                 }
             }
@@ -416,12 +429,10 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
                 // One of the project may write none either, given nothing that declares one.
                 const bool bare = name.size() == 1 && !rust_may_declare(list, source);
                 if (!payload || !item->known) {
-                    calls.push_back(
-                        {{ts_node_start_byte(around), ts_node_end_byte(around)},
-                         payload         ? intern(parse::node_text(
-                                       ts_node_child_by_field_name(node, "macro", 5), source))
-                         : known || bare ? intern(name.back())
-                                         : StrRef{}});
+                    calls.push_back({{ts_node_start_byte(around), ts_node_end_byte(around)},
+                                     payload         ? intern(item->macro)
+                                     : known || bare ? intern(name.back())
+                                                     : StrRef{}});
                 }
             }
         }

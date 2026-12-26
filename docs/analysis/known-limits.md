@@ -158,7 +158,10 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   `derive`'s impl, a name made from `$name:ident`) has no row. Items a call passes through an
   `$item:item` matcher, tokio's `cfg_net! { fn connect() {} }` among them, do have one and are
   found by `search` and the outline (`tests/analysis/resolve_rust_macros_test.cpp`,
-  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`).
+  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`). Invocation guards and
+  attributes emitted by the transcriber keep those definitions as candidates.
+  A cold proof follows at most 32 payload predecessors across path queries; at
+  the limit it stays uncertain (`ColdPayloadProofDepthIsBoundedAcrossQueries`).
 - **The definition one edge away is named, not shown.** When the best answer calls the one
   asked for, or is the interface it implements, `explore` prints the call or the name, not
   the signature.

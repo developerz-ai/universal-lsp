@@ -116,6 +116,7 @@ FileFacts sample_facts() {
     f.macro_names = {name};
     f.macro_items = {span};
     f.macro_item_names = {name};
+    f.macro_item_at = {19};
     f.snippets = {scope};
     f.snippet_languages = {name};
     f.partial = true;
@@ -213,6 +214,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
         {34, 8127639970005264351ULL},
+        {35, 9768331344053953983ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

@@ -175,8 +175,8 @@ bool Comparison::files() {
     const auto& b = after_;
     const auto& [language, package, strings, defs_a, refs_a, params, imports_a, directives, aliases,
                  cpp_a, literals, tests, routes, bindings_a, code_spans, macro_blocks, macro_names,
-                 macro_items, macro_item_names, snippets, snippet_languages, partial, syntax_errors,
-                 unparsed, preproc_sensitive, skip] = a;
+                 macro_items, macro_item_names, macro_item_at, snippets, snippet_languages, partial,
+                 syntax_errors, unparsed, preproc_sensitive, skip] = a;
     // Literals and Markdown code spans are searched, never resolved.
     static_cast<void>(strings); // through every StrRef
     static_cast<void>(literals);
@@ -191,8 +191,9 @@ bool Comparison::files() {
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
            moved(macro_blocks, b.macro_blocks) && same(macro_names, b.macro_names) &&
            moved(macro_items, b.macro_items) && same(macro_item_names, b.macro_item_names) &&
-           moved(snippets, b.snippets) && same(snippet_languages, b.snippet_languages) &&
-           refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
+           moved(macro_item_at, b.macro_item_at) && moved(snippets, b.snippets) &&
+           same(snippet_languages, b.snippet_languages) && refs(refs_a, b.refs) &&
+           imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
            bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
            same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
            moved(param_span, b.params.span) && same(directive, b.namespace_directives->name) &&

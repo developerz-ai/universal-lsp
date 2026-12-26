@@ -291,6 +291,8 @@ struct FileFacts {
     /// Item-shaped macro payloads whose emission the workspace binding must prove.
     std::vector<Span> macro_items;
     std::vector<StrRef> macro_item_names;
+    /// Invocation offsets, before the payload's first definition and its new scope.
+    std::vector<std::uint32_t> macro_item_at;
     /// A document's code: each fence of Markdown in a language ulsp reads, in document
     /// order, and that language. A name of one is nothing in another's. Absent for code.
     std::vector<Span> snippets;

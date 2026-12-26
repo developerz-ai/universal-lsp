@@ -66,8 +66,8 @@ private:
         // `__typeof__(sizeof(struct { int x[2]; }))` is a type too.
         int braces = 0;
         for (int depth = 0; depth > 0 || (now_.text != "," && now_.text != ")"); step()) {
-            if (now_.text.empty() || (now_.text == ";" && braces == 0)) {
-                return std::nullopt;
+            if (now_.text.empty() || now_.text == "typedef" || (now_.text == ";" && braces == 0)) {
+                return std::nullopt; // it is not finished: the next one may be
             }
             out.one_word = now_.at == out.type.at;
             const auto one = [&](Text open, Text close) {

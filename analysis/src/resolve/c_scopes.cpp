@@ -207,4 +207,22 @@ bool CppLookup::may_be_a_librarys(Sid name) {
            });
 }
 
+std::vector<SymRef> CppLookup::in_absent_headers(Sid name) {
+    std::vector<SymRef> out;
+    const auto all = ws_.names.by_name(name);
+    if (all.size() > std::size_t{4} * kCandidateCap) {
+        return out;
+    }
+    for (const auto& e : all) {
+        ++ws_.candidates_examined;
+        const auto path = ws_.files.path(e.ref.file);
+        if (e.family == rec(root_).family && e.global && ws_.file_local(e) &&
+            std::ranges::any_of(absent().specs,
+                                [&](const std::string& spec) { return ends_in(path, spec); })) {
+            out.push_back(e.ref);
+        }
+    }
+    return out;
+}
+
 } // namespace ulsp::analysis::resolve

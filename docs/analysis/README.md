@@ -279,7 +279,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
-  directory named `include`, unless it is vendored or the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  directory named `include`, unless the system has a header of that name, or it is of a library
+  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java
@@ -373,7 +374,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `luaL_error` behind `<lauxlib.h>` is not proven to be a stub of that name in `tools/`. It is
   certain where such a header is called as a file that has the function (`<hiredis.h>` with
   `deps/hiredis/hiredis.c`, `"buffer.h.generated.h"` with `buffer.c`). Anything else unseen, a
-  function that is only read too, is a candidate.
+  function that is only read too, is a candidate, and so is a `static` one of a header here that
+  an include which found no file may mean.
 - **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
   in the standard's order: block scopes, class scopes with their bases, the
   enclosing namespaces outward with the using-directives in effect, then

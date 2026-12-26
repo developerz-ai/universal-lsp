@@ -173,6 +173,9 @@ public:
     /// The function `name`, which the unit does not declare, may be a library's: a header that
     /// is not in the workspace may declare it, and none is called as a file here that has it.
     bool may_be_a_librarys(Sid name);
+    /// What the headers here that an #include without a file may mean have of the name for
+    /// their includers alone.
+    std::vector<SymRef> in_absent_headers(Sid name);
 
 private:
     /// A place in any file of the unit a path can be read from.

@@ -118,7 +118,15 @@ Outcome Lookup::cpp_out_of_sight(std::string_view text, RefContext context,
              cpp().may_be_a_librarys(name))) {
             o.demote();
         }
-        return o.found() || o.kind == Outcome::Kind::over_cap ? o : cpp_macros_elsewhere(text);
+        if (o.found() || o.kind == Outcome::Kind::over_cap) {
+            return o;
+        }
+        if (auto copies = cpp().in_absent_headers(name); !copies.empty()) {
+            o = Outcome::of(std::move(copies), Provenance::heuristic);
+            o.demote();
+            return o;
+        }
+        return cpp_macros_elsewhere(text);
     }
     // Whoever the name alone suggests, and never for certain unless it is this
     // file's own.

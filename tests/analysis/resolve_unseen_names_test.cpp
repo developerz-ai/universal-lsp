@@ -182,6 +182,26 @@ TEST(UnseenNames, AVendoredHeaderOfTheNameIncludedDeclaresItsFunctionsInC) {
               "certain");
 }
 
+/// jemalloc's `malloc_mutex_lock` in redis: a function of internal linkage, in a header that
+/// only the build's include directories lead to.
+TEST(UnseenNames, AVendoredHeadersStaticFunctionIsUsedInC) {
+    for (const std::string dir : {"deps", "vendor", "third_party", "extern", "external", "libs"}) {
+        const auto header = dir + "/lib/include/lib/pai.h";
+        const auto own = dir + "/lib/src/pa.c";
+        const std::string use = "#include \"lib/pai.h\"\nint run(int a) { return expand(a); }\n";
+        const std::map<std::string, std::string> files{
+            {header, "static inline int expand(int a) { return a + 1; }\n"},
+            {own, use},
+            {dir + "/other/src/x.c", use},
+            {"src/main.c", use}};
+        EXPECT_EQ(edge(files, own + ":run", header + ":expand"), "certain") << dir;
+        // It may be the system's that others read.
+        const auto* others = dir == "libs" ? "certain" : "candidate";
+        EXPECT_EQ(edge(files, "src/main.c:run", header + ":expand"), others) << dir;
+        EXPECT_EQ(edge(files, dir + "/other/src/x.c:run", header + ":expand"), others) << dir;
+    }
+}
+
 TEST(UnseenNames, RubySharesTopLevelConstants) {
     const std::string shape = "class Shape\nend\n";
     EXPECT_EQ(edge({{"shape.rb", shape}, {"use.rb", "def run\n  Shape.new\nend\n"}}, "use.rb:run",

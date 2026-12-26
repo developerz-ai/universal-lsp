@@ -1,6 +1,6 @@
 // Import rules for the module systems that need build-file data or a module
 // tree: TS/JS (tsconfig, package.json), Go (go.mod), C/C++ (include paths).
-#include "analysis/index/symbol_table.hpp"
+#include "analysis/index/vendored.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
@@ -343,13 +343,26 @@ ImportResolution resolve_go(const ImportRequest& r, Workspace& ws) {
 
 namespace {
 
+/// The library a vendored file is of, by its directory: `deps/jemalloc` for
+/// `deps/jemalloc/include/a/b.h`. Empty for the workspace's own code.
+std::string_view library_around(std::string_view path) {
+    const auto inside = index::vendored_directory(path);
+    if (inside.empty()) {
+        return {};
+    }
+    const auto below = inside.find('/', inside.find('/') + 1);
+    return path.substr(0, static_cast<std::size_t>(inside.data() - path.data()) +
+                              std::min(below, inside.size()));
+}
+
 /// The one workspace header `spec` can mean when no include directory is
 /// known (no compile_commands.json): `engine/core/error.hpp` for
 /// `lib/include/engine/core/error.hpp`, or a bare quoted `lib.h` for
 /// `lib/include/lib.h`. Two matches prove nothing, nor does one that may be the
-/// system's: a bare `<lib.h>`, or a library vendored here and installed there.
+/// system's: a bare `<lib.h>`, or, outside of its own files, a library vendored here and
+/// installed there.
 std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
-                                            const FileSet& files) {
+                                            std::string_view importer, const FileSet& files) {
     const bool bare = spec.find('/') == std::string_view::npos;
     if (spec.starts_with('.') || (bare && (angled || spec.find('.') == std::string_view::npos))) {
         return std::nullopt;
@@ -358,9 +371,8 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     std::optional<FileId> found;
     for (const auto id : files.by_basename(paths::basename(spec))) {
         if (files.path(id).ends_with(tail)) {
-            const bool vendored =
-                (index::path_flags(files.path(id)) & index::symbol_flags::vendored) != 0;
-            if (found || vendored) {
+            const auto library = library_around(files.path(id));
+            if (found || (!library.empty() && library != library_around(importer))) {
                 return std::nullopt;
             }
             found = id;
@@ -425,7 +437,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     // With a compile command, what no directory of it holds is not indexed.
     if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
         !system_header(r.spec)) {
-        if (const auto only = only_header_ending_in(r.spec, r.angled, files)) {
+        if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
             out.targets.push_back(*only);
         }
     }

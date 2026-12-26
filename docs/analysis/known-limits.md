@@ -43,6 +43,13 @@ the behaviour changes, so that change updates it and this page.
   ([`any of its 2`](../engine/mcp.md#one-use-several-definitions)); about one of them, by its handle or
   in a diff, it is a guess. It is the most frequent reason for one in application code:
   1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
+- **C and C++: what `#include "commands.def"` brings is a candidate of what it names.** A file that
+  no plugin claims is read in the language of the file that includes it, but on its own: which
+  names the includer has read before that line is not asked, so `{"get", getCommand}` in it is
+  no proof. Not read: one that only `#include <x.def>` names, and one there are two of where
+  the includer is not beside it; of several in a row inside one `{ }`, only the last. One that
+  comes when its includer was read by an earlier daemon waits until that file changes, and one
+  that is no longer included stays until the index is rebuilt.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.

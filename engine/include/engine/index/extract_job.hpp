@@ -55,6 +55,9 @@ struct ExtractRequest {
     bool edit = false;
     /// Processor time the file may take; past it, it is a failed file.
     std::chrono::milliseconds max_time = analysis::parse::kMaxFileTime;
+    /// The language of the files it is included from (IncludedFiles), for one whose name and
+    /// text say none; "": in none.
+    std::string included;
 };
 
 struct ExtractOutcome {

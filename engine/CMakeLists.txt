@@ -352,6 +352,7 @@ add_library(ulsp_index
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp
+    src/index/included_files.cpp
     src/index/live_index.cpp
     src/index/meant_symbol.cpp
     src/index/method_side.cpp

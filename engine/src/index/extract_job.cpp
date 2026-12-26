@@ -145,6 +145,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     try {
         language = detect_language(registry, req.path, req.language,
                                    file ? file->view() : std::string_view{});
+        language = language == nullptr ? registry.find(req.included) : language;
     } catch (const core::ConfigError& e) {
         return {ExtractOutcome::Kind::no_language, nullptr, false, e.what(), read};
     }

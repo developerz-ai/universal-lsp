@@ -30,7 +30,7 @@ include, rather than in `engine/core/handles.hpp`.
 | Path                                  | Job                                                                                                                          |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 | `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                    |
-| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile            |
+| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline; a file none of them tells, `#include "x.def"` of a C or C++ file does: `resolve/included_text`); lazy query compile            |
 | `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use    |
 | `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster |
 | `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns           |

@@ -7,6 +7,8 @@
 (function_definition declarator: (parenthesized_declarator
   (function_declarator declarator: (identifier) @name))) @reference.call
 (preproc_include path: (_) @import.source) @import
+; `struct cmd table[] = {` above `#include "commands.def"`: the grammar has no such line in a list.
+((ERROR "#include") @import . (string_literal) @import.source)
 (type_identifier) @name @reference.type
 ; Every other name of an expression: a macro, an enumerator, a variable, a function that
 ; is a value (`&f`, a table of callbacks). What declares a name, and what a parameter or

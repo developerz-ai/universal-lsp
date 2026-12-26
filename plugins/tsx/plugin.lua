@@ -83,14 +83,33 @@ return {
       -- Next.js file routes
       "pages/**/*.tsx", "app/**/page.tsx", "app/**/layout.tsx", "app/**/loading.tsx",
       "app/**/error.tsx", "app/**/not-found.tsx", "src/app/**/page.tsx", "src/app/**/layout.tsx",
+      -- The JavaScript with types: as plugins/javascript
+      "index.js", "main.js", "server.js", "app.js", "bin/**/*.js", "src/index.js", "src/main.js",
+      "pages/**/*.js", "pages/**/*.jsx", "app/**/page.js", "app/**/page.jsx", "app/**/route.js",
+      "app/**/layout.js", "app/**/layout.jsx", "middleware.js",
     },
     functions = { "main" },
+    named = { files = { "**/examples/*.js" } },
   },
 
   tests = {
     files = {
       "*.test.tsx", "*.spec.tsx", "*.cy.tsx", "*-test.tsx", "*_test.tsx", "**/test/**/test-*.tsx",
       "**/__tests__/**/*.tsx",
+      -- The JavaScript with types: as plugins/javascript
+      "*.test.js", "*.spec.js", "*.cy.js", "*-test.js", "*_test.js", "**/test/**/test-*.js",
+      "**/__tests__/**/*.js", "*.test.jsx", "*.spec.jsx", "*.cy.jsx", "*-test.jsx", "*_test.jsx",
+      "**/test/**/test-*.jsx", "**/__tests__/**/*.jsx", "*.test.mjs", "*.spec.mjs", "*.cy.mjs",
+      "*-test.mjs", "*_test.mjs", "**/test/**/test-*.mjs", "**/__tests__/**/*.mjs",
+    },
+    given = {
+      {
+        files = {
+          "**/test/*.js", "**/test/*.mjs", "**/__mocks__/**", "jest.setup.js", "vitest.setup.js",
+          "setupTests.js",
+        },
+        to = "all",
+      },
     },
   },
 

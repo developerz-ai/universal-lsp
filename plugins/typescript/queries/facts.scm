@@ -534,6 +534,7 @@
   (#not-any-of? @name "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required"))
 ; `type Both = Named & Timed & { at: Date }`, `type Fake = Partial<Deps>`, `extends Omit<Deps, "at">`:
 ; the members of what it is made of are its own. Any other type worked out of one is not read.
+; The grammar nests an intersection to the left, two at a time: the last eight of one are read.
 ((type_alias_declaration value: [
   (type_identifier) @name
   (nested_type_identifier name: (type_identifier) @name)
@@ -557,7 +558,31 @@
         (nested_type_identifier name: (type_identifier) @name)
         (generic_type name: [
           (type_identifier) @name
-          (nested_type_identifier name: (type_identifier) @name)])])])])]) @reference.inherit
+          (nested_type_identifier name: (type_identifier) @name)])
+        (intersection_type [
+          (type_identifier) @name
+          (nested_type_identifier name: (type_identifier) @name)
+          (generic_type name: [
+            (type_identifier) @name
+            (nested_type_identifier name: (type_identifier) @name)])
+          (intersection_type [
+            (type_identifier) @name
+            (nested_type_identifier name: (type_identifier) @name)
+            (generic_type name: [
+              (type_identifier) @name
+              (nested_type_identifier name: (type_identifier) @name)])
+            (intersection_type [
+              (type_identifier) @name
+              (nested_type_identifier name: (type_identifier) @name)
+              (generic_type name: [
+                (type_identifier) @name
+                (nested_type_identifier name: (type_identifier) @name)])
+              (intersection_type [
+                (type_identifier) @name
+                (nested_type_identifier name: (type_identifier) @name)
+                (generic_type name: [
+                  (type_identifier) @name
+                  (nested_type_identifier name: (type_identifier) @name)])])])])])])])])]) @reference.inherit
   (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
 ((type_alias_declaration value: [
   (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
@@ -578,7 +603,27 @@
         (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
           (type_identifier) @name
           (nested_type_identifier name: (type_identifier) @name)
-          (generic_type name: (type_identifier) @name)]))])])])]) @reference.inherit
+          (generic_type name: (type_identifier) @name)]))
+        (intersection_type [
+          (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+            (type_identifier) @name
+            (nested_type_identifier name: (type_identifier) @name)
+            (generic_type name: (type_identifier) @name)]))
+          (intersection_type [
+            (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+              (type_identifier) @name
+              (nested_type_identifier name: (type_identifier) @name)
+              (generic_type name: (type_identifier) @name)]))
+            (intersection_type [
+              (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+                (type_identifier) @name
+                (nested_type_identifier name: (type_identifier) @name)
+                (generic_type name: (type_identifier) @name)]))
+              (intersection_type [
+                (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [
+                  (type_identifier) @name
+                  (nested_type_identifier name: (type_identifier) @name)
+                  (generic_type name: (type_identifier) @name)]))])])])])])])])]) @reference.inherit
   (#any-of? @_same "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required")
   (#not-any-of? @name "Awaited" "Exclude" "Extract" "InstanceType" "NoInfer" "NonNullable" "Omit" "Partial" "Pick" "Readonly" "Required" "Record" "ReturnType"))
 ((extends_type_clause (generic_type name: (type_identifier) @_same type_arguments: (type_arguments . [

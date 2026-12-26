@@ -423,10 +423,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
   `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
   arguments are counted (Java, C#, Kotlin), their types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
-- **Java, Kotlin, C#, Scala: a call that no longer fits has no edge where a base is a library's.**
-  After `load(int)` became `load(int, int)` in a class built on a type that is not here, the
-  callers that still pass one are read as calls of that type's `load`: `impact` does not list
-  them. With every base known they stay, as candidates. Pinned: `Overloads`,
+- **Java, Kotlin, C#, Scala: a call that fits none of a class's methods is a guess.** After
+  `load(int)` became `load(int, int)`, the callers that still pass one are listed as candidates. In
+  a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
+  is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
 - **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
   type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain

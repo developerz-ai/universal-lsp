@@ -454,8 +454,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - <a id="overloads-over-a-hierarchy"></a>**Overloads over a hierarchy** (`resolve/overloads.cpp`:
   Java, Kotlin, C#, Scala): a class's method that cannot take as many arguments as a call passes,
   or that is private to another class, hides nothing: the one of a base or of the scope around it
-  that takes the call is meant. Where none does and a base is a library's, that one's is meant and
-  the call has no edge; where all bases are known, the method that does not fit is a candidate.
+  that takes the call is meant. Where none does, the method that does not fit is a candidate: its parameters
+  may have just been changed, or the call means a base's that is a library's.
   Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
   syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
   method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a

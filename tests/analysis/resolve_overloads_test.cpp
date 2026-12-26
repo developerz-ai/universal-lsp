@@ -104,7 +104,17 @@ INSTANTIATE_TEST_SUITE_P(
                            "  void one(Rows rows) { rows.next(); }\n"
                            "  void two(Bad bad) { bad.getMessage(); }\n}\n"}},
              "Use.java",
-             {}},
+             {"Use.one -calls_candidate[heuristic of 1]-> Rows.java:Rows.next"}},
+        // `total` took one argument until now: who still passes one is who has to change.
+        Case{"ItsParametersWereChanged",
+             {{"Till.java", "package shop;\nimport org.lib.Base;\nclass Till extends Base {\n"
+                            "  int total(int a, int b) { return a; }\n}\n"},
+              {"Use.java", "package shop;\nclass Use {\n"
+                           "  int one(Till till) { return till.total(1); }\n"
+                           "  int two(Till till) { return till.total(1, 2); }\n}\n"}},
+             "Use.java",
+             {"Use.one -calls_candidate[heuristic of 1]-> Till.java:Till.total",
+              "Use.two -calls[resolved]-> Till.java:Till.total"}},
         Case{"OfTheRoot",
              {{"Row.java", "class Row {\n  String toString(int width) { return \"\"; }\n"
                            "  String one() { return this.toString(); }\n"
@@ -210,7 +220,7 @@ INSTANTIATE_TEST_SUITE_P(
                        "  protected override void Dispose(bool disposing) { }\n}\n"
                        "public class Use { public void Run(Low low) => low.Dispose(); }\n"}},
              "a.cs",
-             {}},
+             {"Use.Run -calls_candidate[heuristic of 1]-> a.cs:Low.Dispose"}},
         // The value before the dot is no argument.
         Case{"AnExtension",
              {{"a.cs", "namespace Shop;\npublic class Till { public void Add(int a) { } }\n"

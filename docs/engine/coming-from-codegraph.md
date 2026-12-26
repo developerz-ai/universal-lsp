@@ -125,14 +125,14 @@ and mean something else.**
 
 ## What ulsp does not do
 
-| CodeGraph has                                                                           | In ulsp                                                                                                          |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ArkTS, Razor/Blazor, Metal, CUDA, Liquid, Pascal/Delphi, CFML, COBOL, VB.NET            | no plugin                                                                                                        |
+| CodeGraph has                                                                    | In ulsp                                                                                                          |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ArkTS, Razor/Blazor, Metal, CUDA, Liquid, Pascal/Delphi, CFML, COBOL, VB.NET     | no plugin                                                                                                        |
 | Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
-| Routes for more than 20 frameworks and routers                                          | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
-| Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`                 | none                                                                                                             |
-| `affected --filter <glob>`                                                              | `affected.outside` alone: which tests start the program. What a test is, plugins say                             |
-| 19 agent targets, per-project install                                                   | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
-| A TypeScript library API                                                                | none: CLI `--json`, MCP, LSP                                                                                     |
+| Routes for more than 20 frameworks and routers                                   | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
+| Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`          | none                                                                                                             |
+| `affected --filter <glob>`                                                       | `affected.outside` alone: which tests start the program. What a test is, plugins say                             |
+| 19 agent targets, per-project install                                            | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
+| A TypeScript library API                                                         | none: CLI `--json`, MCP, LSP                                                                                     |
 
 Tier of each language: [languages.md](../plugins/languages.md).

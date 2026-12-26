@@ -162,8 +162,13 @@ std::vector<SymRef> Overloads::past_library(std::vector<SymRef> own) const {
     if (own.empty()) {
         return own;
     }
+    auto outgrown = own;
     std::erase_if(own, [&](SymRef t) { return takes(t) != Tri::maybe; });
-    in_.call_->of_library = in_.call_->of_library || own.empty();
+    if (own.empty()) {
+        in_.call_->of_library = true;
+        std::erase_if(outgrown, [&](SymRef t) { return !in_sight(t); });
+        in_.call_->outgrown = std::move(outgrown);
+    }
     return own;
 }
 
@@ -171,7 +176,9 @@ std::vector<SymRef> Overloads::none_above(SymRef cls, std::string_view name,
                                           std::vector<SymRef> own) const {
     const auto kind = in_.rec(cls.file).surface().defs.kind[cls.def];
     if (of_root(name) || kind == DefKind::enum_) { // `Color.valueOf("red")`
-        return past_library(std::move(own));
+        own = past_library(std::move(own));
+        in_.call_->outgrown.clear(); // the root's takes it, for certain
+        return own;
     }
     std::erase_if(own, [&](SymRef t) { return !in_sight(t); });
     return own;
@@ -202,8 +209,20 @@ Outcome Overloads::further(const Outcome& nearest, std::string_view name) const 
     return {};
 }
 
+void Overloads::or_outgrown(Outcome& o) const {
+    if ((o.kind == Outcome::Kind::none || o.kind == Outcome::Kind::parked) &&
+        !in_.call_->outgrown.empty()) {
+        o = Outcome::of(std::move(in_.call_->outgrown), graph::Provenance::heuristic);
+        o.demote();
+    }
+}
+
 void Overloads::settle(Outcome& o) const {
-    if (in_.call_ == nullptr || !o.found()) {
+    if (in_.call_ == nullptr) {
+        return;
+    }
+    if (!o.found()) {
+        or_outgrown(o);
         return;
     }
     const bool of_library = in_.call_->of_library && !o.certain();
@@ -219,6 +238,7 @@ void Overloads::settle(Outcome& o) const {
             std::ranges::any_of(o.targets, [&](SymRef t) { return t.def == kNone || in_sight(t); });
         if (in_.call_->of_library || !seen) {
             o = Outcome::park();
+            or_outgrown(o);
         } else {
             o.demote(); // the code is being written, or read wrong
         }

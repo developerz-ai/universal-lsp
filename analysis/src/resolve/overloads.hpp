@@ -26,6 +26,8 @@ struct Call {
     /// Set by a lookup: the class asked has methods of the name, none of which can be meant,
     /// and is built on a type that is not here. That one's is meant.
     bool of_library = false;
+    /// Those methods. They stay guesses: one whose parameters were just changed has callers too.
+    std::vector<SymRef> outgrown{};
     /// Set by a lookup: the methods that take it by a default which only what they override says.
     std::vector<SymRef> by_default{};
 };
@@ -65,6 +67,8 @@ public:
 private:
     /// `target` is not private, or stands where the call may name it.
     bool in_sight(SymRef target) const;
+    /// `o`, or where it is nothing the methods that the call has outgrown, as guesses.
+    void or_outgrown(Outcome& o) const;
 
     Lookup& in_;
 };

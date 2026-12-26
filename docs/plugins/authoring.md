@@ -588,15 +588,15 @@ that a `declare global` of the workspace has.
 `unseen_names` decides what one definition of a name is worth to a file that
 neither declares nor imports that name. State what the language does:
 
-| Value          | A name from another file                                                                | For example      |
-| -------------- | --------------------------------------------------------------------------------------- | ---------------- |
-| `"module"`     | needs an import: no edge                                                                | Python, Go, Rust |
-| `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript       |
+| Value          | A name from another file                                                                | For example         |
+| -------------- | --------------------------------------------------------------------------------------- | ------------------- |
+| `"module"`     | needs an import: no edge                                                                | Python, Go, Rust    |
+| `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript          |
 | `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin, Scala |
-| `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP              |
-| `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                |
-| `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby             |
-| `"candidates"` | may be meant: a candidate, never a certain edge                                         | the default      |
+| `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP                 |
+| `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                   |
+| `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby                |
+| `"candidates"` | may be meant: a candidate, never a certain edge                                         | the default         |
 
 Leaving it out means `"candidates"`. Before this key existed, a plugin without
 it got a certain `name_unique` edge for any name defined once in the workspace,

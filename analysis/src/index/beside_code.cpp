@@ -8,6 +8,10 @@ bool is_document(std::string_view language) noexcept {
     return language == "markdown";
 }
 
+bool is_style_sheet(std::string_view language) noexcept {
+    return language == "css" || language == "scss";
+}
+
 bool in_document(const SymbolTable& table, Row row) noexcept {
     return is_document(table.language(row)) || (table.flags[row] & symbol_flags::quoted) != 0;
 }

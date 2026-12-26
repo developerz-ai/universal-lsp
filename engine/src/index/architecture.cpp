@@ -6,6 +6,7 @@
 #include "engine/index/reference_sites.hpp"
 #include "index/entrypoints.hpp"
 #include "index/program_starts.hpp"
+#include "index/test_files.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -119,6 +120,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     const auto& g = snap.graph();
     Entrypoints entrypoints(languages);
     ProgramStarts starts(snap);
+    const TestFiles tests(snap);
     // Any incoming dependency counts, certain or not (unlike impact and
     // relations, which follow certain edges by default): a heuristic
     // reference means "maybe used", and a dead-code list must not guess.
@@ -136,6 +138,7 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     for (Row r = 0; r < t.size(); ++r) {
         if (!t.live(r) || !reportable(t.kind[r]) ||
             (t.flags[r] & (flags::test | flags::vendored)) != 0 ||
+            tests.by_path(snap.row_file(r)) ||    // `tests.py`, as Python's plugin says
             analysis::index::in_document(t, r) || // an example is there to be read
             (!options.include_exported && (t.flags[r] & flags::exported) != 0) ||
             special_name(t.name(r))) {
@@ -170,10 +173,11 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         }
         out.push_back(r);
     }
-    std::sort(out.begin(), out.end(), [&](Row a, Row b) {
-        return std::tuple(t.path(a), t.start_line[a], t.qualified_name(a)) <
-               std::tuple(t.path(b), t.start_line[b], t.qualified_name(b));
-    });
+    const auto place = [&](Row r) {
+        return std::tuple(analysis::index::is_style_sheet(t.language(r)), t.path(r),
+                          t.start_line[r], t.qualified_name(r));
+    };
+    std::ranges::sort(out, {}, place);
     return out;
 }
 

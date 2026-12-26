@@ -442,6 +442,28 @@ private:
 
 } // namespace
 
+std::span<const std::string_view> editor_captures() {
+    static constexpr std::array<std::string_view, 18> names{"local.reference",
+                                                            "local.reference.write",
+                                                            "local.member",
+                                                            "local.label",
+                                                            "local.unsure",
+                                                            "local.interpolated",
+                                                            "local.interpolated.unsure",
+                                                            "local.field",
+                                                            "local.field.in",
+                                                            "local.fields",
+                                                            "local.fields.of",
+                                                            "local.fields.type",
+                                                            "local.fields.key",
+                                                            "local.type",
+                                                            "local.type.reference",
+                                                            "local.type.scope",
+                                                            "local.type.scope.from",
+                                                            "local.type.scope.to"};
+    return names;
+}
+
 void check_locals_captures(const CompiledQuery& query, std::string_view what) {
     for (std::uint32_t id = 0; id < query.capture_count(); ++id) {
         const auto name = query.capture_name(id);

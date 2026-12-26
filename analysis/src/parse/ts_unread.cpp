@@ -150,6 +150,16 @@ bool opens_signature(std::string_view text, std::size_t at, std::size_t& steps) 
            text.substr(after_blanks(text, behind)).starts_with(':');
 }
 
+/// Where the comment begins that ends with the `/` at `last`, or npos. `steps` as above.
+std::size_t comment_start(std::string_view text, std::size_t last, std::size_t& steps) {
+    for (auto at = last; at >= 3 && steps > 0; --at, --steps) {
+        if (text[at - 3] == '/' && text[at - 2] == '*') {
+            return at - 3;
+        }
+    }
+    return std::string_view::npos;
+}
+
 /// The last byte of code before `at`, comments aside, or npos. `steps` as in past_closing.
 std::size_t code_before(std::string_view text, std::size_t at, std::size_t& steps) {
     while (at > 0) {
@@ -158,8 +168,7 @@ std::size_t code_before(std::string_view text, std::size_t at, std::size_t& step
             return last;
         }
         if (last > 0 && text[last] == '/' && text[last - 1] == '*') {
-            const auto open = last < 3 ? std::string_view::npos : text.rfind("/*", last - 3);
-            steps -= std::min(steps, open == std::string_view::npos ? last : last - open);
+            const auto open = comment_start(text, last, steps);
             if (open == std::string_view::npos) {
                 return last;
             }

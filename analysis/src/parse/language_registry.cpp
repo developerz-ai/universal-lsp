@@ -9,7 +9,6 @@
 #include "official_sources.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <filesystem>
 #include <string>
@@ -203,25 +202,7 @@ std::shared_ptr<const CompiledQuery> Language::scope_locked() const {
         auto locals = std::make_shared<CompiledQuery>(ts_language(), sources_.locals, what);
         check_locals_captures(*locals, what);
         if (locals->capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
-            constexpr std::array<std::string_view, 18> uses{"local.reference",
-                                                            "local.reference.write",
-                                                            "local.member",
-                                                            "local.label",
-                                                            "local.unsure",
-                                                            "local.interpolated",
-                                                            "local.interpolated.unsure",
-                                                            "local.field",
-                                                            "local.field.in",
-                                                            "local.fields",
-                                                            "local.fields.of",
-                                                            "local.fields.type",
-                                                            "local.fields.key",
-                                                            "local.type",
-                                                            "local.type.reference",
-                                                            "local.type.scope",
-                                                            "local.type.scope.from",
-                                                            "local.type.scope.to"};
-            locals->disable_patterns_of(uses);
+            locals->disable_patterns_of(editor_captures());
         }
         scope_ = std::move(locals);
     }

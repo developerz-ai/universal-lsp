@@ -8,6 +8,7 @@
 #include "analysis/parse/pattern_fields.hpp"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -78,6 +79,9 @@ struct LocalCaptures {
 /// `@local.` capture that means nothing here: read as another, or as none, it would
 /// give names wrong scopes and say so nowhere.
 void check_locals_captures(const CompiledQuery& query, std::string_view what);
+
+/// The captures that only an editor asks for: extraction runs none of their patterns.
+std::span<const std::string_view> editor_captures();
 
 enum class LocalUses : bool {
     left_out, // `uses`, `labels` and `unsure` stay empty: a LocalsIndex reads none

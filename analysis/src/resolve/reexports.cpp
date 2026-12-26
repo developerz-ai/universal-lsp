@@ -180,6 +180,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     return o;
 }
 
+/// Each of `files` says which definition its default export is, or which one of another module.
 bool Lookup::says_default(std::span<const FileId> files) {
     const auto sid = consult(kDefaultExport);
     return !files.empty() && std::ranges::all_of(files, [&](FileId file) {

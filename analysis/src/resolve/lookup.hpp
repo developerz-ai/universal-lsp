@@ -203,9 +203,7 @@ private:
     /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
-    /// Each of `files` says which definition its default export is (`export default Till`), or
-    /// which one of another module.
-    bool says_default(std::span<const FileId> files);
+    bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                       Workspace::ExportWalk& out);

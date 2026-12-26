@@ -10,6 +10,89 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0](https://github.com/developerz-ai/universal-lsp/compare/v1.2.0...v1.3.0) (2026-12-26)
+
+
+### Features
+
+* a class or module that several files open is one symbol, with every place in the answer ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* add a hand-run ulsp-vs-grep Ruby agent benchmark ([#476](https://github.com/developerz-ai/universal-lsp/issues/476)) ([4f16d00](https://github.com/developerz-ai/universal-lsp/commit/4f16d00349de829e897c81ecf6a0c2ee6a788420))
+* **affected:** `[affected] outside` says which tests start the program, and a test is tied to the script it runs ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **affected:** C that Swift, Lua, Python or another language uses by its name leads to their tests ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* an agent's session goes on when its daemon is updated, restarted or killed ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* an answer says `partial` while files are still being read, and the first ones have the file that defines what is asked about ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **cli:** `init` and `sync` name what they could read only in part ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **cli:** a mistyped name gets the nearest ones, a word other tools use gets the command that does it ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **cpp:** GoogleTest, Catch2, doctest and Boost fixtures are tied to their tests ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **elixir:** struct fields and behaviour callbacks have their uses ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **explore:** an exact name leads the answer, and `[index] rank_lower` puts what you name below the rest ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* files up to 4 MiB are read, one large one at a time ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* index Objective-C NS_ENUM families as enums with members ([#479](https://github.com/developerz-ai/universal-lsp/issues/479)) ([1c8b3cb](https://github.com/developerz-ai/universal-lsp/commit/1c8b3cb069c6aff13a2199e463a926642cc55a2a))
+* **javascript:** files with the types of Flow are read with the TSX grammar ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **jvm:** Java and Kotlin files of one package see each other, accessors included ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **lsp:** the editor shows what is wrong with a folder ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **objc:** enums made by Apple's macros are enums ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* of the uses that nothing proves, the likeliest come first ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **python:** pytest fixtures are tied to the tests that take them ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* relations, impact and explore say whether their list of uses is whole, and list the tests of a change to the end ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **ruby:** constants by where the autoloader looks, Rails associations, RSpec groups, `private` and what a script defines ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **rust:** items and names inside macro calls are definitions and uses ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* the deb and rpm install shell completions, and the container takes a command ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **typescript:** types through destructuring, unions, aliases and object literals, and what overrides a member of one ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+
+
+### Bug Fixes
+
+* a home or system directory is no workspace unless it says so ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* a use names the lines that prove it, not those of another class or namespace beside them ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* a write of a property is a use of its setter, a read one of its getter ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* an override that a framework calls is not listed as unused ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **c,cpp:** a function pointer declared inside an `#if` is a definition ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **c:** a call of a library function is no proof of the function of that name here, and vendored inline functions have their callers ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **cpp:** classes and fields behind macros keep their names, and an object that takes arguments is no function ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **csharp:** a type of a project that nobody references has no uses in another, and a `file` type is its file's ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **daemon:** under a service manager no client can make it restart in a loop ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **edit_symbol:** a delete takes the decorators of its definition along and nothing else of the line ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **elixir,erlang:** `get/1` and `get/2` are two functions, and a call is of the one that takes its arguments ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **export:** every line of `export --jsonl` is UTF-8, whatever bytes a name has ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **go:** `const A, B = 1, 2` defines both ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **go:** what one module of a repository uses of another is found, and a value in `new` is no parse error ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **install:** a config is never missing or cut, whenever the installer is killed; a Codex config with inline tables stays valid ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **install:** a table of the user's below ulsp's in a Codex config stops no install ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **java,kotlin,csharp:** a method that cannot take the call, or that it cannot see, hides none that can ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **java,kotlin:** a class that no import names is no certain target ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **kotlin:** receivers of lambdas and extensions, what is private to a file, and `expect` with its `actual` ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* macOS and Windows: a case-only rename leaves both names indexed ([#469](https://github.com/developerz-ai/universal-lsp/issues/469)) ([4657ce6](https://github.com/developerz-ai/universal-lsp/commit/4657ce6a07929b31ed78c14e8014c94cc3725c77))
+* **macos,windows:** a rename that changes only the case of a letter leaves one name, and a replaced file of the same size and time is seen ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **python:** what is reached through a module that is not indexed is not taken for the file's own ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* Rank an explore file by its best match, not the sum of its matches ([#492](https://github.com/developerz-ai/universal-lsp/issues/492)) ([a5a227d](https://github.com/developerz-ai/universal-lsp/commit/a5a227d0326000f9948e70f4de93e6b4419f171d))
+* **rename:** the whole family of overrides and the re-exports go along, or the answer names the base that stops it ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **ruby:** in a block that a gem runs on an object of its own, a bare call is a guess; what one gem's tests define is not another's ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **rust:** a file that is `use`d as a type no longer ends ulsp with a crash ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **rust:** index items passed through macros, offer candidates for unknown macros ([#483](https://github.com/developerz-ai/universal-lsp/issues/483)) ([0f96856](https://github.com/developerz-ai/universal-lsp/commit/0f968560deb7d6e6530e0f727ebddec824e118af))
+* **scala:** a name means what its package and imports say, and a call is of the overload that takes it ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **shell:** a quote inside a comment or a here-document no longer hides the functions after it ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* stop ninja's load limit from starving builds ([#459](https://github.com/developerz-ai/universal-lsp/issues/459)) ([c5f5cca](https://github.com/developerz-ai/universal-lsp/commit/c5f5cca32c25e9480e291b8c32d67da6e8990d7f))
+* strip C# XML tags from doc text in hover and search ([#463](https://github.com/developerz-ai/universal-lsp/issues/463)) ([8bdb3cf](https://github.com/developerz-ai/universal-lsp/commit/8bdb3cf8f6ec7e76aa843ff14a40344895736a63))
+* **typescript:** `using x = ...` declares x, and what `declare module` adds is found ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+
+
+### Performance
+
+* `map` for what nothing refers to finishes on a repository with thousands of generated files ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* a scan for many names opens each file once ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* one changed file is taken in without reading the whole index ([#471](https://github.com/developerz-ai/universal-lsp/issues/471)) ([3d0878c](https://github.com/developerz-ai/universal-lsp/commit/3d0878cd9952d76201b96b61b2ca1302ae6db2a7))
+* **python:** a test file asks for the fixtures of its own directories, not for all of the repository ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* **ruby:** Rails is indexed in a quarter of the time ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* the architecture view of `map` reads what is certain: 0.5 seconds on ASP.NET Core, not 7.6 ([854c7ed](https://github.com/developerz-ai/universal-lsp/commit/854c7eda1dbdbb65a296d7930e0e004be05c9aac))
+* the first file of a language costs 15 ms, not up to half a second ([#468](https://github.com/developerz-ai/universal-lsp/issues/468)) ([97521a5](https://github.com/developerz-ai/universal-lsp/commit/97521a50f82726597f69d94c230ab6799ed5e669))
+
+
+### Documentation
+
+* `affected --json` stops where the plain list does, and what a release costs now ([#456](https://github.com/developerz-ai/universal-lsp/issues/456)) ([8dad4bf](https://github.com/developerz-ai/universal-lsp/commit/8dad4bf89c29f136d652fa66458bc70ec539b5a3))
+* CLAUDE.md is half as long, and a push needs the scoped check ([#475](https://github.com/developerz-ai/universal-lsp/issues/475)) ([16ab99c](https://github.com/developerz-ai/universal-lsp/commit/16ab99cee7b7238ce389bbe36d8546a0a089f85e))
+
 ## [1.2.0](https://github.com/developerz-ai/universal-lsp/compare/v1.1.0...v1.2.0) (2026-12-25)
 
 

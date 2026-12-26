@@ -1,6 +1,7 @@
 // Which symbols a spec names: a `#handle`, a name, a qualified name in any
 // language's spelling, the end of one, or one led by the module it stands in; and
 // which of the rows it names are one symbol.
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "analysis/search/query_parse.hpp"
@@ -58,6 +59,22 @@ void rank_rows(const analysis::index::SymbolTable& t, std::vector<Row>& rows) {
                std::make_tuple(-t.pr_score[b], t.path(b), t.start_line[b]);
     });
     rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+}
+
+/// `Order.Order`, `Wheel::Wheel`: a constructor, called what its type is.
+bool constructs(const analysis::index::SymbolTable& t, Row row) {
+    const auto name = t.name(row);
+    auto around = t.qualified_name(row);
+    if (!around.ends_with(name)) {
+        return false;
+    }
+    around.remove_suffix(name.size());
+    while (around.ends_with('.') || around.ends_with(':')) {
+        around.remove_suffix(1);
+    }
+    return around.ends_with(name) &&
+           (around.size() == name.size() ||
+            !analysis::extract::name_byte(around[around.size() - name.size() - 1]));
 }
 
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
@@ -329,6 +346,8 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     }
     keep_side(snap, written, rows);
     rank_rows(t, rows);
+    // `Order` is the class before it is the constructor in it, however often that is called.
+    std::ranges::stable_partition(rows, [&](Row r) { return !constructs(t, r); });
     return rows;
 }
 

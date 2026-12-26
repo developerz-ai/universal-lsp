@@ -254,6 +254,25 @@ TEST_F(SymbolSpec, TheSymbolsKeepTheOrderOfTheirBestRow) {
     EXPECT_EQ(named[1].front(), rows[1]);
 }
 
+// Every constant of a Java enum calls its constructor, which so ranks above the enum.
+TEST_F(SymbolSpec, ATypeComesBeforeItsConstructor) {
+    spit(repo() / "java/com/acme/Paint.java",
+         "package com.acme;\n\nenum Paint {\n    RED(1), GREEN(2), BLUE(3);\n\n"
+         "    Paint(int code) {}\n}\n");
+    spit(repo() / "src/wheel.hpp", "#pragma once\nstruct Wheel {\n    Wheel(int spokes);\n};\n");
+    spit(repo() / "src/wheel.cpp", "#include \"wheel.hpp\"\nWheel::Wheel(int spokes) {}\n"
+                                   "void a() { Wheel(1); }\nvoid b() { Wheel(2); }\n");
+    reopen();
+    const auto first = [&](const std::string& spec) {
+        const auto v = indexer::view(
+            *snap_, snap_->row_node(indexer::named_symbols(*snap_, spec).front().front()));
+        return v.path + ":" + std::to_string(v.line);
+    };
+    EXPECT_EQ(first("Paint"), "java/com/acme/Paint.java:3");
+    EXPECT_EQ(first("Wheel"), "src/wheel.hpp:2");
+    EXPECT_EQ(first("Paint.Paint"), "java/com/acme/Paint.java:6");
+}
+
 TEST_F(SymbolSpec, AQualifierNothingAnswersToNamesNothing) {
     EXPECT_EQ(named("cache.New"), Places{});
     EXPECT_EQ(named("Cart.find"), Places{});

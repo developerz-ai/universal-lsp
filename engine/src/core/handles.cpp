@@ -24,6 +24,12 @@ void close_win_handle(void* handle) noexcept {
     ::CloseHandle(handle);
 }
 
+void close_win_search(void* handle) noexcept {
+    if (handle != INVALID_HANDLE_VALUE) {
+        ::FindClose(handle);
+    }
+}
+
 void free_win_local(void* memory) noexcept {
     ::LocalFree(memory);
 }

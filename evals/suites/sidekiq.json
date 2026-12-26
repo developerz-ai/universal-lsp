@@ -17,13 +17,14 @@
             "retries with a default delay",
             "retries with a default delay and exception in case of configured with nil",
             "falls back to the default retry on exception"
-          ]
+          ],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },
     {
       "id": "tests-scheduled-enqueue",
-      "question": "In this pinned Sidekiq checkout, replace `while !@done &&` with `while false &&` at lib/sidekiq/scheduled.rb:38 in `enqueue_jobs`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths. For actor tests, use the complete failure identifier, including the Actors namespace, actor name and test number.",
+      "question": "In this pinned Sidekiq checkout, replace `while !@done &&` with `while false &&` at lib/sidekiq/scheduled.rb:38 in `enqueue_jobs`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
@@ -35,14 +36,15 @@
           "setEquals": [
             "executes client middleware",
             "should empty the retry and scheduled queues up to the current time",
-            "Actors::scheduler#test_0002_can schedule"
-          ]
+            "can schedule"
+          ],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },
     {
       "id": "tests-fetch-retrieve",
-      "question": "In this pinned Sidekiq checkout, replace the Redis assignment at lib/sidekiq/fetch.rb:48 in `retrieve_work` with `queue, job = nil`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths. For actor tests, use the complete failure identifier, including the Actors namespace, actor name and test number.",
+      "question": "In this pinned Sidekiq checkout, replace the Redis assignment at lib/sidekiq/fetch.rb:48 in `retrieve_work` with `queue, job = nil`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
@@ -51,11 +53,8 @@
         },
         {
           "field": "tests",
-          "setEquals": [
-            "retrieves",
-            "bulk requeues",
-            "Actors::processor#test_0002_deals with errors"
-          ]
+          "setEquals": ["retrieves", "bulk requeues", "deals with errors"],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },

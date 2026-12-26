@@ -22,7 +22,7 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
-        return modifiers & read;
+        return modifiers & (read | m::rebinds);
     }
     return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }

@@ -119,6 +119,16 @@ public:
     /// group has another that may run instead, or where the call is in a class.
     Outcome of_a_block(Sid name, std::uint32_t enclosing);
 
+    /// `o`, what a bare call gave: a guess where the blocks around it, which are given to the
+    /// methods `given`, may run on another object, and in the body of a class where it is an
+    /// instance's method.
+    void bare_call(Outcome& o, std::string_view given);
+
+    /// Whether a bare call may run on another object than the method around it does, for one of
+    /// the methods `given`, which the blocks around it are given to, runs its block on one:
+    /// `get "/"` in `routes.draw do ... end`.
+    bool on_another(std::string_view given);
+
     /// `m` is private, and what is asked for is called on something: Ruby refuses it.
     bool refuses(SymRef m) const {
         const auto& defs = rec(m.file).surface().defs;

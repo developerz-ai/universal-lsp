@@ -290,9 +290,14 @@ inline constexpr Modifiers typedef_ = Modifiers{1} << (count + 5U);
 /// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
 /// macro's to say. The resolver asks its rules.
 inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
+/// A Ruby method that runs a block it is given on another object than the block is written in
+/// (extract/ruby_rebinds.hpp): `draw` of `routes.draw do ... end`.
+inline constexpr Modifiers rebinds = Modifiers{1} << (count + 7U);
+/// A PHP trait: its methods are those of the classes that use it, before what they inherit.
+inline constexpr Modifiers mixin = Modifiers{1} << (count + 8U);
 /// The place of the last of them: the next one goes behind it, and into the names
 /// (vocabulary.cpp), which are checked against this.
-inline constexpr unsigned last = count + 6U;
+inline constexpr unsigned last = count + 8U;
 static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 

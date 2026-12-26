@@ -14,6 +14,79 @@ namespace {
 using ulsp::analysis::test::edges_from;
 using Files = std::map<std::string, std::string>;
 
+/// What `body` in a test's method leads to, where the test has a `get` of its own.
+std::string got(const std::string& body, Files files) {
+    files["page_test.rb"] = "class PageTest < Minitest::Test\n  def get(path)\n  end\n"
+                            "  def test_page\n    " +
+                            body + "\n  end\nend\n";
+    return edges_from(files, "PageTest::test_page");
+}
+
+const Files kRoutes{{"routes.rb", R"(class Routes
+  def draw(&block)
+    evaluate(block)
+  end
+
+  def evaluate(block)
+    Mapper.new.instance_exec(&block)
+  end
+
+  def each_route(&block)
+    @all.each(&block)
+  end
+
+  def open
+    yield self
+  end
+end
+
+class Mapper
+  def get(path)
+  end
+end
+)"}};
+
+TEST(RubyDsl, ABlockThatRunsOnAnotherObjectSaysNoMethodForCertain) {
+    for (const std::string body :
+         {"routes.draw do\n      get \"/page\"\n    end", "routes.draw { get \"/page\" }",
+          "routes.draw do\n      %w[a b].each { |x| get x }\n    end",
+          "mapper.instance_exec { get \"/page\" }", "mapper.instance_eval do\n get 1\n end"}) {
+        const auto edges = got(body, kRoutes);
+        EXPECT_NE(edges.find("page_test.rb:PageTest::get?"), std::string::npos) << body << "\n"
+                                                                                << edges;
+        EXPECT_EQ(edges.find("page_test.rb:PageTest::get "), std::string::npos) << body << "\n"
+                                                                                << edges;
+    }
+}
+
+TEST(RubyDsl, AnyOtherBlockLeavesSelfAsItIs) {
+    for (const std::string body : {"routes.each_route { |r| get r }", "routes.open { |r| get r }",
+                                   "[1].each { |x| get x }", "assert_raises(Oops) { get 1 }",
+                                   "unknown.thing { get 1 }", "get 1", "self.draw { get 1 }"}) {
+        const auto edges = got(body, kRoutes);
+        EXPECT_NE((edges + " ").find("page_test.rb:PageTest::get "), std::string::npos)
+            << body << "\n"
+            << edges;
+    }
+}
+
+TEST(RubyDsl, TheMethodThatRunsItMayBeWrittenLater) {
+    auto files = kRoutes;
+    const std::string body = "routes.draw { get 1 }";
+    files["routes.rb"] = "class Routes\n  def draw\n    yield\n  end\nend\n";
+    EXPECT_EQ((got(body, files) + " ").find("PageTest::get?"), std::string::npos);
+    EXPECT_NE(got(body, kRoutes).find("PageTest::get?"), std::string::npos);
+}
+
+// A limit: `show` is a method of a class without a name, whose `get` is no PageTest's
+// (docs/analysis/known-limits.md).
+TEST(RubyDsl, AMethodOfAClassWithoutANameIsTakenForTheOneAround) {
+    const Files files{{"page_test.rb", "class PageTest < Minitest::Test\n  def get(path)\n  end\n"
+                                       "  def test_page\n    Class.new do\n      def show\n"
+                                       "        get 1\n      end\n    end\n  end\nend\n"}};
+    EXPECT_EQ(edges_from(files, "PageTest::test_page::show"), "page_test.rb:PageTest::get");
+}
+
 const std::string kGemspec = "Gem::Specification.new { |s| s.name = \"x\" }\n";
 
 // Each gem of a repository has its tests, and those of one do not load the other's.

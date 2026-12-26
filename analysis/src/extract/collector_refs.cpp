@@ -16,6 +16,7 @@
 #include "nested_spans.hpp"
 #include "python_super.hpp"
 #include "refs_rows.hpp"
+#include "ruby_rebinds.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -410,8 +411,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // The type a pattern says the receiver has, or what Ruby's `C.include(M)` changes.
         const bool bound = !ts_node_is_null(r.type);
         const auto of = bound ? r.type : into;
-        const auto receiver_type =
-            ts_node_is_null(of) ? StrRef{} : intern(parse::node_text(of, source_));
+        const bool bare_call =
+            ruby && !super && r.context == RefContext::call && receiver.text.empty();
+        const auto receiver_type = bare_call ? intern(ruby_blocks_around(r.name, source_))
+                                   : ts_node_is_null(of) ? StrRef{}
+                                                         : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
         const bool path_head =
             f.language == "cpp" && r.context == RefContext::type && receiver.text.empty() &&

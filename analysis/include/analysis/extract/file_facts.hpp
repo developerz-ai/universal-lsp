@@ -113,7 +113,8 @@ struct Refs {
     std::vector<std::uint8_t> receiver_is_path;
     /// Tier 3: the receiver's type when the type engine proved it, read as
     /// `receiver_via` says; empty / none otherwise. On a base with no enclosing definition:
-    /// the Ruby constant `C.prepend(M)` gives it to, via none.
+    /// the Ruby constant `C.prepend(M)` gives it to, via none. On a bare call in Ruby what the
+    /// blocks around it are given to, `each draw`, via none (extract/ruby_rebinds.hpp).
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a

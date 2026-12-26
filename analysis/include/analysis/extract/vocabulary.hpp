@@ -68,6 +68,16 @@ constexpr bool counts_arguments(std::string_view language) noexcept {
     return language == "elixir" || language == "erlang" || language == "heex";
 }
 
+/// Among what the blocks around a bare call of Ruby are given to: a method of `self`, which may
+/// run it on an instance of the class (`setup do ... end`).
+inline constexpr std::string_view kOwnBlock = "&";
+
+/// Ruby's own that run a block on what they are called on: `mapper.instance_exec { get "/" }`.
+constexpr bool ruby_evaluates(std::string_view method) noexcept {
+    return method == "instance_eval" || method == "instance_exec" || method == "class_eval" ||
+           method == "class_exec" || method == "module_eval" || method == "module_exec";
+}
+
 constexpr bool holds_value(DefKind kind) noexcept {
     return role_of(kind) == KindRole::value;
 }

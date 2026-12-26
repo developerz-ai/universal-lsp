@@ -41,6 +41,8 @@ constexpr std::array kModifiers{
     std::pair{modifier::handed, std::string_view{"handed"}},
     std::pair{modifier::typedef_, std::string_view{"typedef"}},
     std::pair{modifier::given, std::string_view{"given"}},
+    std::pair{modifier::rebinds, std::string_view{"rebinds"}},
+    std::pair{modifier::mixin, std::string_view{"mixin"}},
 };
 /// Each bit once and none left out: two branches that both add "the next one" meet here.
 static_assert(kModifiers.size() == modifier::last + 1U);

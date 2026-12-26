@@ -215,15 +215,17 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
         return member(text.substr(0, dot), false, text.substr(dot + 1), context, enclosing, {});
     }
     if (self_.language == "ruby" && context == RefContext::call) {
-        if (const auto owner = owner_of(enclosing)) {
-            const bool on_class = rec(file_).is_static(enclosing);
-            auto o = ruby().self_call(*owner, text, context, on_class);
-            if (o.kind == Outcome::Kind::none) {
-                o = by_name(text, context, enclosing);
+        const auto owner = owner_of(enclosing);
+        auto o = owner ? ruby().self_call(*owner, text, context, rec(file_).is_static(enclosing))
+                       : Outcome{};
+        if (o.kind == Outcome::Kind::none) {
+            o = by_name(text, context, enclosing);
+            if (owner) {
                 ruby().instance_call(o);
             }
-            return o;
         }
+        ruby().bare_call(o, facts_.str(refs.receiver_type[ref]));
+        return o;
     }
     if (c) {
         return cpp_bare(text, context, enclosing,

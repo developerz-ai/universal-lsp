@@ -28,7 +28,7 @@
 ((short_var_declaration left: (expression_list (identifier) @local.definition))
   (#not-eq? @local.definition "_"))
 ((var_spec name: (identifier) @local.definition) (#not-eq? @local.definition "_"))
-((const_spec name: (identifier) @local.definition) (#not-eq? @local.definition "_"))
+((const_spec (identifier) @local.definition) (#not-eq? @local.definition "_"))
 ; `for i = range all` assigns an `i` there is.
 ((range_clause left: (expression_list (identifier) @local.definition) ":=")
   (#not-eq? @local.definition "_"))

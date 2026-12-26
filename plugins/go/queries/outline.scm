@@ -23,7 +23,7 @@
 (const_declaration
   "const" @context
   (const_spec
-    name: (identifier) @name) @item)
+    (identifier) @name) @item)
 
 (source_file
   (var_declaration

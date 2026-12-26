@@ -38,6 +38,11 @@ describe('the CodeGraph bench', () => {
     const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ `a\nb` d';
     expect(codeOnly(rust).replace(/\s+/g, ' ')).toBe('#[test] fn a() { get( ); } d');
   });
+  it('keeps the code between two templates that hold code', () => {
+    const ts = 'a(`${x} b`);\nreal(c);\nd(`${y} e`, `plain(z)`);';
+    expect(codeOnly(ts)).toContain('real(c);');
+    expect(codeOnly(ts)).not.toContain('plain');
+  });
   it('takes whole answers only, and counts what ulsp proved', () => {
     const ulsp = (pending: number) =>
       JSON.stringify({

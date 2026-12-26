@@ -46,11 +46,11 @@ const MOST_FILES = 20;
 /** Who goes first this round: they swap. */
 export const order = (round: number): Arm[] => (round % 2 ? [...ARMS] : [...ARMS].reverse());
 
-/** Source without comments and strings (`${}` templates aside): a name left in it is code. */
+/** Source without comments and strings: a name left in it is code. A template with code in it stays. */
 export const codeOnly = (text: string) =>
   text.replace(
-    /("""|''')[\s\S]*?\1|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`[^`$]*`|(?<!:)\/\/[^\n]*|(?<=^|\s)#(?!\[)[^\n]*/gm,
-    ' ',
+    /("""|''')[\s\S]*?\1|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^\\`])*`|(?<!:)\/\/[^\n]*|(?<=^|\s)#(?!\[)[^\n]*/gm,
+    (part) => (part.startsWith('`') && part.includes('${') ? part : ' '),
   );
 
 /**
@@ -161,6 +161,8 @@ interface Sample extends ReturnType<typeof indexed> {
   /** From the `init` command to the first answer. */
   readyMs: number;
   answer: ReturnType<typeof filesOf>;
+  /** How many files ulsp lists when it is not asked for its unproven uses. Not timed. */
+  byDefault?: number;
   /** Processes the tool left running, which were stopped. */
   left: number;
   load: number;
@@ -203,6 +205,7 @@ if (import.meta.main) {
     return { ms, out: r.stdout, all: `${r.stdout}${r.stderr}` };
   };
 
+  const started = new Date().toISOString();
   const samples: Sample[] = [];
   const about: Record<string, { commit: string; name: string; files: string[] }> = {};
   for (const { dir, ext } of repos) {
@@ -237,7 +240,11 @@ if (import.meta.main) {
         const again = filesOf(arm, run(arm, copy, home, ask).out);
         if (again.files.join() !== answer.files.join())
           throw new Error(`${arm} on ${dir}: the first answer was not the last one`);
+        const plain = ask.filter((a) => a !== '--allow-heuristic');
+        const byDefault =
+          arm === 'ulsp' ? filesOf(arm, run(arm, copy, home, plain).out).files.length : undefined;
         samples.push({
+          ...(byDefault === undefined ? {} : { byDefault }),
           ...{ repo: dir, round, arm, initMs: init.ms, readyMs: init.ms + first.ms, answer },
           ...{ ...indexed(arm, init.all), left: killAll(arm), load },
         });
@@ -261,6 +268,7 @@ if (import.meta.main) {
         missed: truth.filter((f) => !answer.includes(f)),
         extra: answer.filter((f) => !truth.includes(f)),
         proven: runs[0]?.answer.proven,
+        byDefault: runs[0]?.byDefault,
       };
     };
     const [ulsp, codegraph] = [of('ulsp'), of('codegraph')];
@@ -271,7 +279,15 @@ if (import.meta.main) {
       /\d+\.\d+\.\d+/.exec(spawnSync(bin[arm], ['--version'], { encoding: 'utf8' }).stdout)?.[0];
     const versions = { ulsp: version('ulsp'), codegraph: version('codegraph') };
     const machine = { cpus: cpus().length, model: cpus()[0]?.model };
-    const report = { date: new Date().toISOString(), rounds, versions, machine, rows, samples };
+    const report = {
+      started,
+      date: new Date().toISOString(),
+      rounds,
+      versions,
+      machine,
+      rows,
+      samples,
+    };
     writeFileSync(values['--json'], `${JSON.stringify(report, null, 1)}\n`);
   }
   const sec = (ms: number) => `${(ms / 1000).toFixed(2)} s`;

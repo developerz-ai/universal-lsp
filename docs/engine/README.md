@@ -29,6 +29,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [stability.md](stability.md)                         | changing a public name, or building on one: the contract  |
 | [distribution.md](distribution.md)                   | install channels, `ulsp install`, `ulsp update`           |
 | [dz-cutover.md](dz-cutover.md)                       | changing anything developerz.ai relies on (dz contract)   |
+| [compared-with-codegraph.md](compared-with-codegraph.md) | claiming anything about CodeGraph's speed or answers |
 | [coming-from-codegraph.md](coming-from-codegraph.md) | moving a repository from CodeGraph                        |
 
 ## Shape

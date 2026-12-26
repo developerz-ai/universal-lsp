@@ -369,8 +369,8 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     return found;
 }
 
-/// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
-/// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
+} // namespace
+
 bool system_header(std::string_view spec) {
     constexpr std::string_view files =
         " aio.h aliases.h alloca.h ar.h argp.h argz.h assert.h byteswap.h complex.h cpio.h "
@@ -394,8 +394,6 @@ bool system_header(std::string_view spec) {
            (spec.ends_with(".h") &&
             std::ranges::find(dirs, spec.substr(0, spec.find('/'))) != std::end(dirs));
 }
-
-} // namespace
 
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {

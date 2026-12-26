@@ -106,13 +106,16 @@ Outcome Lookup::cpp_out_of_sight(std::string_view text, RefContext context,
     }
     if (self_.language == "c") {
         // C before 1999 let a function be called undeclared, and the linker finds it by its
-        // name. Whatever else a C file uses, it has read: what is not here came from a
-        // header or a macro nobody indexed.
-        auto o = global(consult(text), context, false, false, enclosing);
+        // name; a header that is not here may declare another one of that name. Whatever else
+        // a C file uses, it has read: what is not here came from a header or a macro nobody
+        // indexed.
+        const auto name = consult(text);
+        auto o = global(name, context, false, false, enclosing);
         if (o.certain() &&
             (context != RefContext::call ||
              rec(o.targets.front().file).surface().defs.kind[o.targets.front().def] !=
-                 DefKind::function)) {
+                 DefKind::function ||
+             cpp().may_be_a_librarys(name))) {
             o.demote();
         }
         return o.found() || o.kind == Outcome::Kind::over_cap ? o : cpp_macros_elsewhere(text);

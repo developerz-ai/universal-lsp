@@ -369,8 +369,11 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   function declares a type called as one of the file, Tier 3 says which it is
   (`local:run.node`, `file:struct:node`: `extract/type_hints.hpp`).
   A function called that no include shows is still the workspace's one function of the
-  name (the linker's rule); anything else unseen, a function that is only read too, is a
-  candidate.
+  name (the linker's rule), unless a header that is not in the workspace may declare another:
+  `luaL_error` behind `<lauxlib.h>` is not proven to be a stub of that name in `tools/`. It is
+  certain where such a header is called as a file that has the function (`<hiredis.h>` with
+  `deps/hiredis/hiredis.c`, `"buffer.h.generated.h"` with `buffer.c`). Anything else unseen, a
+  function that is only read too, is a candidate.
 - **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
   in the standard's order: block scopes, class scopes with their bases, the
   enclosing namespaces outward with the using-directives in effect, then

@@ -88,6 +88,9 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);
+/// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
+/// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
+bool system_header(std::string_view spec);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,

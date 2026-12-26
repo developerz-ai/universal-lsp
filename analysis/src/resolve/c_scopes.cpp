@@ -3,9 +3,13 @@
 // in a name space of its own: `struct stat` and the function `stat` are two names.
 #include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
+#include "paths.hpp"
 
 #include <algorithm>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -147,6 +151,60 @@ Outcome CppLookup::c_tag(std::string_view name, Site site) {
     o = Outcome::of(std::move(hidden), graph::Provenance::heuristic);
     o.demote();
     return o.kind == Outcome::Kind::none ? Outcome::park() : o;
+}
+
+namespace {
+
+/// `path` ends in the file `spec`, its directories too.
+bool ends_in(std::string_view path, std::string_view spec) {
+    return path.ends_with(spec) &&
+           (path.size() == spec.size() || path[path.size() - spec.size() - 1] == '/');
+}
+
+/// `nvim/buffer` of `nvim/buffer.h.generated.h`.
+std::string_view without_endings(std::string_view path) {
+    return path.substr(0, path.find('.', path.rfind('/') + 1)); // npos + 1 is 0
+}
+
+} // namespace
+
+const AbsentHeaders& CppLookup::absent() {
+    auto& out = unit_->absent;
+    if (out) {
+        return *out;
+    }
+    out.emplace();
+    std::set<std::string_view> specs;
+    for (const auto file : unit_->tu.files()) {
+        const auto& record = rec(file);
+        const auto& facts = record.surface();
+        for (std::size_t i = 0; i < record.imports.size(); ++i) {
+            if (!record.imports[i].external) {
+                continue;
+            }
+            out->any = true;
+            auto spec = facts.str(facts.imports.spec[i]);
+            while (spec.starts_with("./") || spec.starts_with("../")) {
+                spec.remove_prefix(spec.find('/') + 1);
+            }
+            if (!spec.empty() && !detail::system_header(spec)) {
+                specs.insert(spec);
+            }
+        }
+    }
+    out->specs.assign(specs.begin(), specs.end());
+    return *out;
+}
+
+bool CppLookup::may_be_a_librarys(Sid name) {
+    return absent().any && std::ranges::none_of(ws_.names.by_name(name), [&](const NameEntry& e) {
+               ++ws_.candidates_examined;
+               const auto path = without_endings(ws_.files.path(e.ref.file));
+               return e.family == rec(root_).family && e.global && !ws_.file_local(e) &&
+                      std::ranges::any_of(absent().specs, [&](const std::string& spec) {
+                          return ends_in(path, without_endings(spec));
+                      });
+           });
 }
 
 } // namespace ulsp::analysis::resolve

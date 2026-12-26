@@ -39,6 +39,10 @@ using RubyAncestors = std::vector<RubyAncestor>;
 /// Zeitwerk's file for the constant, its home (ruby_constants.cpp).
 void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs);
 
+/// `refs` is one definition at Zeitwerk's expected path for `constant`: a lone
+/// autoloaded constant is as sure as a require (ruby_constants.cpp).
+bool zeitwerk_certain(const Workspace& ws, const std::vector<SymRef>& refs);
+
 class RubyLookup {
 public:
     explicit RubyLookup(Lookup& lookup);

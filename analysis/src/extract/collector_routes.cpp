@@ -135,7 +135,7 @@ void Collector::link_routes(FileFacts& f, const Rows& rows) {
                 it != rows.by_node_span.end()) {
                 handler = rows.emitted[it->second];
             } else {
-                refs_.push_back({RefContext::call, node});
+                refs_.push_back({RefContext::call, node, {}});
             }
         }
         if (handler == kNone) {

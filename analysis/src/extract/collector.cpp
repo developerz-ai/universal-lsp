@@ -72,6 +72,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
     std::uint32_t name_at = 0;
+    std::uint32_t name_capture = kNoCapture;
     std::uint32_t qualifier_at = 0;
     TSNode name_path{};
     TSNode name_arguments{};
@@ -82,6 +83,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     bool targets = false;
     TSNode def{};
     TSNode ref{};
+    std::string name_text;
     TSNode maybe_local{};
     TSNode statement{};
     TSNode part{};
@@ -113,6 +115,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             return;
         case RoleKind::name:
             name = c.node;
+            name_capture = c.id;
             name_at = query.strip_front(match.pattern, c.id, parse::node_text(name, source_));
             break;
         case RoleKind::name_declarator:
@@ -166,6 +169,12 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::ref_parameter_read:
             ref = role.kind == RoleKind::ref_parameter_read ? direct_parameter_read(c.node, source_)
                                                             : c.node;
+            // Only a text-transform predicate on this capture is an override of
+            // the name's source text. `rewrite` leaves text unchanged otherwise.
+            name_text = query.rewrite(match.pattern, c.id, parse::node_text(c.node, source_));
+            if (name_text == parse::node_text(c.node, source_)) {
+                name_text.clear();
+            }
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
@@ -210,13 +219,14 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         case RoleKind::ref_path:
             rust_path_refs(c.node, source_, [&](RefContext context, TSNode used) {
-                refs_.push_back({.context = context, .name = used});
+                refs_.push_back({.context = context, .name = used, .name_text = {}});
             });
             break;
         case RoleKind::ref_tokens:
             rust_token_refs(c.node, source_, [&](const RustTokenRef& r) {
                 refs_.push_back({.context = r.context,
                                  .name = r.name,
+                                 .name_text = {},
                                  .owner = r.owner,
                                  .also = r.also,
                                  .guarded = r.guarded});
@@ -300,10 +310,21 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         }
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
-        refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name, qualifier,
-                         qualifier_more, ref_role.label == ".unnamed",
-                         ref_role.label.starts_with(".singleton"), ref_role.label == ".also",
-                         ref_role.label.ends_with(".guarded"), bare_read});
+        const TSNode spelled = ts_node_is_null(name) ? ref : name;
+        // A text-transform predicate on the @name capture overrides the emitted
+        // name. The @reference capture has the same node in the association
+        // patterns, so apply it to the emitted text and keep only a real change.
+        if (name_capture != kNoCapture) {
+            name_text =
+                query.rewrite(match.pattern, name_capture, parse::node_text(spelled, source_));
+        }
+        if (name_text == parse::node_text(spelled, source_)) {
+            name_text.clear();
+        }
+        refs_.push_back({ref_role.context, spelled, name_text, qualifier, qualifier_more,
+                         ref_role.label == ".unnamed", ref_role.label.starts_with(".singleton"),
+                         ref_role.label == ".also", ref_role.label.ends_with(".guarded"),
+                         bare_read});
     }
     if (!ts_node_is_null(test)) {
         const auto kind = test_role.kind == RoleKind::test_suite   ? TestKind::suite
@@ -331,7 +352,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                     query.strip_front(match.pattern, c.id, parse::node_text(c.node, source_));
                 imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, at});
                 if (!exports_own(statement)) { // there it is a read, or a name for others
-                    refs_.push_back({RefContext::import, c.node, {}, {}});
+                    refs_.push_back({RefContext::import, c.node, {}, {}, {}});
                 }
             }
         }
@@ -342,7 +363,7 @@ void Collector::join_import_parts() {
     for (const auto& n : part_names_) {
         if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
             imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_at});
-            refs_.push_back({RefContext::import, n.name, {}, {}});
+            refs_.push_back({RefContext::import, n.name, {}, {}, {}});
         }
     }
     part_names_.clear();

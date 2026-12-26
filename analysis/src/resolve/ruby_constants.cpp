@@ -46,6 +46,16 @@ void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRe
     }
 }
 
+bool zeitwerk_certain(const Workspace& ws, const std::vector<SymRef>& refs) {
+    if (refs.size() != 1) {
+        return false;
+    }
+    const SymRef r = refs.front();
+    const std::string_view qname = ws.strings.str(ws.records[r.file].def_qname[r.def]);
+    const auto homes = zeitwerk_files(qname, ws.files);
+    return std::ranges::find(homes, r.file) != homes.end();
+}
+
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
     const auto asked = question(text, owner, context);

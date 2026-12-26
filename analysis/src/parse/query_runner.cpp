@@ -311,6 +311,12 @@ void CompiledQuery::read_predicates(std::uint32_t pattern, const TSLanguage* lan
             p.op = PredicateOp::strip;
             p.capture = capture_arg(0);
             p.regex = compile_regex(string_arg(1), what_);
+        } else if (name == "camelize!") {
+            if (args.size() != 1) {
+                throw fail("#camelize! needs one capture");
+            }
+            p.op = PredicateOp::camelize;
+            p.capture = capture_arg(0);
         } else if (name == "set!") {
             const std::size_t k =
                 !args.empty() && args[0].type == TSQueryPredicateStepTypeCapture ? 1 : 0;
@@ -382,6 +388,22 @@ std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
     for (const auto& p : patterns_.at(pattern).predicates) {
         if (p.op == PredicateOp::strip && p.capture == capture && p.regex) {
             out = std::regex_replace(out, *p.regex, "");
+        }
+    }
+    return out;
+}
+
+std::string CompiledQuery::rewrite(std::uint32_t pattern, std::uint32_t capture,
+                                   std::string_view text) const {
+    std::string out(text);
+    for (const auto& p : patterns_.at(pattern).predicates) {
+        if (p.capture != capture) {
+            continue;
+        }
+        if (p.op == PredicateOp::strip && p.regex) {
+            out = std::regex_replace(out, *p.regex, "");
+        } else if (p.op == PredicateOp::camelize) {
+            out = detail::camelize(out);
         }
     }
     return out;

@@ -193,3 +193,9 @@ module Checks
   def test_shared
   end
 end
+
+# Rails associations name model constants.
+class Widget
+  belongs_to :bar
+  belongs_to :other, class_name: 'Foo::Bar'
+end

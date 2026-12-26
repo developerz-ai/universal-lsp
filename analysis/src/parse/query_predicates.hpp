@@ -20,6 +20,10 @@ bool satisfies(const Predicate& p, std::span<const Capture> captures, std::strin
 /// the line before (or the line of) the anchor, each at most one line from the next.
 void select_adjacent(const Predicate& p, std::vector<Capture>& captures);
 
+/// Ruby's constant spelling of an underscored name: `bar` -> `Bar`,
+/// `admin/user` -> `Admin::User`. Used as a text transform, never as a filter.
+std::string camelize(std::string_view text);
+
 } // namespace ulsp::analysis::parse::detail
 
 #endif // ULSP_ANALYSIS_SRC_PARSE_QUERY_PREDICATES_HPP

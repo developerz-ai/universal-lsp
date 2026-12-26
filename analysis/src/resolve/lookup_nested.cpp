@@ -55,8 +55,12 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         if (self_.language == "ruby") {
             prefer_zeitwerk(ws_, q, found);
         }
+        const bool autoloaded = self_.language == "ruby" && zeitwerk_certain(ws_, found);
         if (auto o = Outcome::of(std::move(found), Provenance::resolved);
             o.kind != Outcome::Kind::none) {
+            if (autoloaded && o.kind == Outcome::Kind::candidates) {
+                o.kind = Outcome::Kind::resolved;
+            }
             return o;
         }
     }

@@ -461,4 +461,36 @@ TEST(RubyConstants, ThePathsRestIsLookedUpInItsOwnersAncestors) {
     expect_none(found, "-> shop.rb:");
 }
 
+const std::string kFooBar = "module Foo\n  class Bar\n    def self.call\n    end\n  end\nend\n";
+const std::string kWidgetUses = "class Widget\n"
+                                "  def run\n    Foo::Bar.call\n  end\n"
+                                "  belongs_to :bar\n"
+                                "  belongs_to :other, class_name: 'Foo::Bar'\n"
+                                "end\n";
+
+// Zeitwerk autoloads `Foo::Bar` from app/models/foo/bar.rb: one definition
+// there makes a call, an association's symbol and an explicit class name
+// certain, with no need for a require.
+TEST(RubyConstants, OneConstantAtItsZeitwerkPathIsTheAnswer) {
+    const auto found =
+        edges({{"app/models/foo/bar.rb", kFooBar}, {"app/models/widget.rb", kWidgetUses}});
+    expect(found, "app/models/widget.rb:Widget::run -calls[resolved]-> "
+                  "app/models/foo/bar.rb:Foo::Bar::call");
+    expect(found, "app/models/widget.rb:Widget -references[resolved]-> "
+                  "app/models/foo/bar.rb:Foo::Bar");
+}
+
+// Two definitions make the name ambiguous: even when one is at the expected
+// path, none of the three forms gets a certain edge.
+TEST(RubyConstants, TwoConstantsLeaveTheZeitwerkAnswerUncertain) {
+    const auto found = edges({{"app/models/foo/bar.rb", kFooBar},
+                              {"lib/foo/bar.rb", kFooBar},
+                              {"app/models/widget.rb", kWidgetUses}});
+    expect(found, "app/models/widget.rb:Widget::run -calls_candidate[heuristic of 2]-> "
+                  "app/models/foo/bar.rb:Foo::Bar::call");
+    expect(found, "app/models/widget.rb:Widget::run -calls_candidate[heuristic of 2]-> "
+                  "lib/foo/bar.rb:Foo::Bar::call");
+    expect_none(found, "-references[resolved]");
+}
+
 } // namespace

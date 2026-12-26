@@ -232,6 +232,9 @@ private:
     struct RawRef {
         RefContext context;
         TSNode name;
+        /// A name a query predicate rewrote (`#camelize!`): empty when the
+        /// source text of `name` is the reference's spelling.
+        std::string name_text;
         /// `@qualifier`(s) of an inherit: the type that has the base when the
         /// clause is nested in none (Swift `extension Outer.Inner: Base`).
         TSNode owner{};

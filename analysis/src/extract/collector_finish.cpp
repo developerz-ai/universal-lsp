@@ -107,6 +107,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             return callable(d.kind) && (cpp_macro_use(d.name, source_) || cpp_befriended(d.name));
         });
     }
+    type_parameters_.index();
+    drop_free_receivers();
     title_tests();
     keep_provided();
     keep_defs(rows, f.language == "c" || f.language == "cpp");
@@ -128,7 +130,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     add_parameters(f, params_, intern, source_, scratch_);
 
-    type_parameters_.index();
     add_refs(f, intern, receivers, rows);
     if (f.language == "ruby") {
         name_described(f, described());

@@ -202,6 +202,19 @@ TEST(KotlinReceivers, AValIsNeverWritten) {
         << uses(known, "lib.kt:Late");
 }
 
+TEST(KotlinReceivers, AnExtensionPropertyIsReadOnItsType) {
+    const Files files{{"a.kt", "package shop\n"
+                               "class Conf { fun own() = port }\n"
+                               "val Conf.port: Int get() = 1\n"
+                               "fun Conf.far() = port + 1\n"
+                               "fun near(c: Conf) = c.port\n"
+                               "fun none() = port\n"}};
+    for (const auto* from : {"a.kt:Conf.own", "a.kt:Conf.far", "a.kt:near"}) {
+        EXPECT_EQ(uses(files, from), "-reads[resolved]-> a.kt:Conf.port\n") << from;
+    }
+    EXPECT_FALSE(has(uses(files, "a.kt:none"), "-reads[")) << uses(files, "a.kt:none");
+}
+
 // docs/analysis/known-limits.md: a guess, or nothing, where Kotlin knows.
 TEST(KotlinReceivers, PinnedSomeBlocksDoNotSayWhatTheyRunOn) {
     const std::string box = "package shop\n"
@@ -223,6 +236,50 @@ TEST(KotlinReceivers, PinnedSomeBlocksDoNotSayWhatTheyRunOn) {
                                       "fun use(n: Int) = n has 4\n"}},
                             "a.kt:use");
     EXPECT_EQ(other, "-calls[resolved]-> a.kt:Byte.has\n");
+}
+
+// ---- extensions of generic and nested types ---------------------------------
+
+TEST(KotlinReceivers, AnExtensionOfAGenericOrNestedTypeKeepsItsReceiver) {
+    const auto f = test::extract("kotlin", "fun List<Id>.cancel() {}\n"
+                                           "fun Outer.Tok.isOld() {}\n"
+                                           "fun <T : Any> Box<T>.open() {}\n"
+                                           "fun <K, V> Map.Entry<K, V>?.pair() {}\n"
+                                           "fun <A, T> T.same() {}\n"
+                                           "fun <T> (() -> T).twice() {}\n"
+                                           "val <T> Box<T>.size: Int get() = 1\n");
+    ASSERT_EQ(f.defs.size(), 7U);
+    const std::map<std::string, std::string> receivers{{"List.cancel", "List"},
+                                                       {"Outer.Tok.isOld", "Outer.Tok"},
+                                                       {"Box.open", "Box"},
+                                                       {"Map.Entry.pair", "Map.Entry"},
+                                                       {"same", ""},
+                                                       {"twice", ""},
+                                                       {"Box.size", "Box"}};
+    for (const auto& [name, receiver] : receivers) {
+        const auto d = test::find_def(f, name);
+        ASSERT_NE(d, extract::kNone) << name;
+        EXPECT_EQ(f.receiver_of(d), receiver) << name;
+        EXPECT_NE(f.defs.modifiers[d] & extract::modifier::receiver, 0U) << name;
+    }
+}
+
+TEST(KotlinReceivers, SuchAnExtensionIsCalledOnAValueOfTheType) {
+    const Files files{{"a.kt", "package shop\n"
+                               "class Id(val t: Int)\n"
+                               "class Box<T>\n"
+                               "class Outer { class Tok }\n"
+                               "private fun List<Id>.cancelAll(cause: Int) {}\n"
+                               "private fun Outer.Tok.isOld(now: Int) = true\n"
+                               "fun <T> Box<T>.open() {}\n"
+                               "fun list(l: List<Id>) { l.cancelAll(1) }\n"
+                               "fun tok(o: Outer.Tok) { o.isOld(3) }\n"
+                               "fun box(b: Box<Int>) { b.open() }\n"}};
+    EXPECT_TRUE(has(uses(files, "a.kt:list"), "-> a.kt:List.cancelAll\n"))
+        << uses(files, "a.kt:list");
+    EXPECT_TRUE(has(uses(files, "a.kt:tok"), "-> a.kt:Outer.Tok.isOld\n"))
+        << uses(files, "a.kt:tok");
+    EXPECT_EQ(uses(files, "a.kt:box"), "-calls[resolved]-> a.kt:Box.open\n");
 }
 
 } // namespace

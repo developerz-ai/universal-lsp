@@ -122,8 +122,8 @@ def class Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<S
   def method Registry.add @97:5-97:46 name@97:9-97:12 type=mutableListOf() add() sig="fun add(shape: Shape) = shapes.add(shape)"
   def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
 def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver on=Shape sig="fun Shape.doubled(): Double = area() * 2"
-def variable label @104:1-104:24 name@104:11-104:16 mods=readonly,receiver sig="val Shape.label: String"
-def function largest @107:1-107:60 name@107:33-107:40 mods=receiver sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
+def variable Shape.label @104:1-104:24 name@104:11-104:16 mods=readonly,receiver on=Shape sig="val Shape.label: String"
+def function List.largest @107:1-107:60 name@107:33-107:40 mods=receiver on=List sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
 def function load @109:1-112:2 name@109:13-109:17 mods=async type=Row sig="suspend fun load(repo: Repo, id: Id): Row? {"
 def function countdown @114:1-114:73 name@114:13-114:22 sig="tailrec fun countdown(n: Int): Int = if (n <= 0) 0 else coun..."
 def function total @116:1-142:2 name@117:5-117:10 sig="@Audited(\"total\")"
@@ -216,13 +216,13 @@ ref call iterator @99:38-99:46 in=Registry.iterator recv=shapes rcall=mutableLis
 ref type Shape @102:5-102:10 in=Shape.doubled
 ref type Double @102:22-102:28 in=Shape.doubled
 ref call area @102:31-102:35 in=Shape.doubled
-ref type Shape @104:5-104:10 in=label
-ref type String @104:18-104:24 in=label
+ref type Shape @104:5-104:10 in=Shape.label
+ref type String @104:18-104:24 in=Shape.label
 ref read name @105:15-105:19
 ref read sides @105:21-105:26
-ref type Comparable @107:10-107:20 in=largest
-ref type List @107:25-107:29 in=largest
-ref call maxOrNull @107:49-107:58 in=largest
+ref type Comparable @107:10-107:20 in=List.largest
+ref type List @107:25-107:29 in=List.largest
+ref call maxOrNull @107:49-107:58 in=List.largest
 ref type Repo @109:24-109:28 in=load
 ref type Id @109:34-109:36 in=load
 ref type Row @109:39-109:42 in=load
@@ -289,8 +289,8 @@ bind other: Square in=Square.compareTo
 bind other: Square in=Square.plus
 bind other: Square in=Square.fits
 bind shape: Shape in=Registry.add
-bind label: String
-bind T: Comparable in=largest
+bind label: String in=Shape
+bind T: Comparable in=List.largest
 bind repo: Repo in=load
 bind id: Id in=load
 bind n: Int in=countdown
@@ -334,6 +334,7 @@ Constructs.kt:Registry.shapes -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Shape.describe -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -calls[resolved]-> Constructs.kt:Shape.area
 Constructs.kt:Shape.doubled -references[resolved]-> Constructs.kt:Shape
+Constructs.kt:Shape.label -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -extends[resolved]-> Constructs.kt:Shape
 Constructs.kt:Square -references[resolved]-> Constructs.kt:Square
 Constructs.kt:Square.area -overrides[resolved]-> Constructs.kt:Shape.area
@@ -350,7 +351,6 @@ Constructs.kt:Square.plus -references[resolved]-> Constructs.kt:Square
 Constructs.kt:compute -calls[resolved]-> Constructs.kt:Base.create
 Constructs.kt:compute -references[resolved]-> Constructs.kt:Base
 Constructs.kt:countdown -calls[resolved]-> Constructs.kt:countdown
-Constructs.kt:label -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:lazyValue -calls[resolved]-> Constructs.kt:compute
 Constructs.kt:load -references[resolved]-> Constructs.kt:Id
 Constructs.kt:main -calls[resolved]-> Constructs.kt:Square
@@ -361,9 +361,7 @@ Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:Shape.doubl
 Constructs.kt:total -calls_candidate[heuristic of 1]-> Constructs.kt:total.run
 Constructs.kt:total -decorates[resolved]-> Constructs.kt:Audited
 Constructs.kt:total -reads[resolved]-> Constructs.kt:Shape.area
-Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Base.label
-Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.GREEN.label
-Constructs.kt:total -reads_candidate[heuristic of 3]-> Constructs.kt:Color.label
+Constructs.kt:total -reads[resolved]-> Constructs.kt:Shape.label
 Constructs.kt:total -references[resolved]-> Constructs.kt:Shape
 Constructs.kt:total -references[resolved]-> Constructs.kt:Square
 Constructs.kt:total.run -writes[resolved]-> Constructs.kt:counter

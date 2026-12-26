@@ -76,7 +76,7 @@ public:
                 return it->second;
             }
             if (row == extract::kNone) {
-                return spelled;
+                return spelled.substr(spelled.rfind('.') + 1); // `Outer.Tok`; npos + 1 is 0
             }
         }
     }

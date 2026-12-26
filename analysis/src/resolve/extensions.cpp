@@ -5,6 +5,7 @@
 // extension methods in scope where it is called (csharp_extensions).
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -47,6 +48,11 @@ std::optional<SymRef> Lookup::extension_receiver(std::uint32_t def) {
     const auto spelled = facts_.receiver_of(def);
     if (spelled.empty()) {
         return std::nullopt;
+    }
+    if (const auto dot = spelled.rfind('.');
+        dot != std::string_view::npos && self_.language == "kotlin") { // `Outer.Tok`
+        return PackagePaths(*this).base(spelled.substr(0, dot), spelled.substr(dot + 1),
+                                        facts_.defs.parent[def]);
     }
     auto p = Provenance::resolved;
     const auto receiver = type_named(spelled, facts_.defs.parent[def], p);

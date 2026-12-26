@@ -239,6 +239,8 @@ private:
     static void own_attributes(FileFacts& f, Interner& intern, Rows& rows);
     /// `name` at `at` is a type parameter of a declaration around it.
     bool type_parameter(std::string_view name, TSNode at) const;
+    /// `fun <T> T.same()` is called on any value: T is the receiver of nothing.
+    void drop_free_receivers();
     void add_receiver_scopes(FileFacts& f, Interner& intern);
     // bound_imports.cpp
     /// The names imports bind, when a local of the file may hide one.

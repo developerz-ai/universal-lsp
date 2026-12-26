@@ -1,4 +1,5 @@
 src/main/kotlin/com/acme/App.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
+src/main/kotlin/com/acme/App.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/CircleExt.kt
 src/main/kotlin/com/acme/App.kt:describe -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
 src/main/kotlin/com/acme/App.kt:describe -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/App.kt:describe

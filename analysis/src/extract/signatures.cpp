@@ -446,7 +446,9 @@ Modifiers cpp_virtual(TSNode method, std::string_view source) {
 std::string receiver_of(std::string_view language, TSNode item, TSNode named,
                         std::string_view source) {
     if (!ts_node_is_null(named)) {
-        return std::string(parse::node_text(named, source));
+        const auto text = parse::node_text(named, source);
+        // Kotlin's `List<Id>` is a List.
+        return std::string(language == "kotlin" ? text.substr(0, text.find('<')) : text);
     }
     const auto impl = language == "rust" ? impl_around(item) : TSNode{};
     if (ts_node_is_null(impl)) {

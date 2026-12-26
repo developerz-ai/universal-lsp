@@ -54,6 +54,8 @@ struct Outcome {
 
     Kind kind = Kind::none;
     graph::Provenance provenance = graph::Provenance::resolved;
+    /// What one target alone is, for who leaves out the others: how they were looked for.
+    graph::Provenance alone = graph::Provenance::resolved;
     /// Of candidates: the reference is proven to mean one of them, whichever
     /// (closed_sets.cpp). Else they are what has the name, and it may mean none of them.
     bool closed = false;

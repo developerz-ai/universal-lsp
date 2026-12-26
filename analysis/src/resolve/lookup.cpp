@@ -469,7 +469,7 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         return {};
     }
     if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
-        return jvm_package(name, context);
+        return jvm_package(name, context, std::span(&self_.package, 1));
     }
     const bool jvm = self_.unseen_names == extract::UnseenNames::package;
     std::vector<SymRef> found;

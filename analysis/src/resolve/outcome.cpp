@@ -27,6 +27,7 @@ Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     }
     targets.erase(std::ranges::unique(targets).begin(), targets.end());
     o.count = static_cast<std::uint32_t>(targets.size());
+    o.alone = certain;
     if (targets.empty()) {
         return o;
     }

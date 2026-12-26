@@ -47,7 +47,7 @@ Outcome Companions::meant(Outcome o, RefContext context) const {
                   }));
     std::erase_if(o.targets, [&](SymRef t) { return is_object(t) != wants_object; });
     const bool in_doubt = o.in_doubt;
-    o = Outcome::of(std::move(o.targets), graph::Provenance::resolved);
+    o = Outcome::of(std::move(o.targets), o.alone);
     if (in_doubt) {
         o.demote();
     }

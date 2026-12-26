@@ -60,7 +60,8 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     if (!file || !GetFileInformationByHandleEx(file.get(), FileBasicInfo, &basic, sizeof(basic)) ||
         !GetFileInformationByHandleEx(file.get(), FileStandardInfo, &standard, sizeof(standard))) {
         const DWORD err = GetLastError();
-        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ||
+            err == ERROR_INVALID_NAME) { // `*.c`: no file is called so
             return std::optional<PathInfo>();
         }
         return core::fail(io_error("cannot stat", path.string(), err));

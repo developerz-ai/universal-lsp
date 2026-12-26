@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <string_view>
@@ -84,11 +85,33 @@ TEST(EnumMacros, WhatIsWrittenAroundTheNameIsNoPartOfIt) {
               "typedef NS_ENUM(NSInteger, State) { StateOn NS_SWIFT_NAME(on) = 1,\n"
               "    StateOff API_AVAILABLE(ios(11.0)) };",
               "typedef NS_ENUM(NSInteger, State) { StateOn = 1 NS_SWIFT_NAME(on),\n"
-              "    StateOff = StateOn NS_SWIFT_NAME(off) };"}) {
+              "    StateOff = StateOn NS_SWIFT_NAME(off) };",
+              "typedef NS_ENUM(\r\nNSInteger, // its type\r\n State\r\n) { StateOn, StateOff };",
+              "typedef NS_ENUM(__typeof__((int[]){1, 2}), State) { StateOn, StateOff };",
+              "typedef NS_ENUM(__typeof__(sizeof(struct { int x[2]; })), State) "
+              "{ StateOn, StateOff };"}) {
             EXPECT_EQ(defs(language, source + "\n"), members(language)) << language << source;
             EXPECT_FALSE(ts_node_has_error(ts_tree_root_node(tree_of(language, source).get())))
                 << language << ": " << source;
         }
+    }
+}
+
+TEST(EnumMacros, OneThatIsNotFinishedLeavesTheNextAlone) {
+    for (const std::string broken :
+         {"typedef NS_ENUM(int);", "typedef NS_ENUM(int;", "typedef NS_ENUM(int) ",
+          "typedef NS_ENUM(int {", "typedef NS_ENUM(int }", "typedef NS_ENUM(int, Two Words)",
+          "typedef NS_ENUM(__typeof__(int;", "typedef NS_ENUM(__typeof__(int[2)), Bad) { No };"}) {
+        const auto source = broken + "\ntypedef NS_OPTIONS(int, Good) { Yes };\n";
+        const auto spans = parse::enum_macros(source);
+        const auto name = source.find("Good");
+        EXPECT_TRUE(std::ranges::none_of(spans, [&](const auto& at) {
+            return at.begin <= name && name < at.end;
+        })) << broken;
+        EXPECT_TRUE(std::ranges::any_of(spans, [&](const auto& at) {
+            return source.substr(at.begin, at.end - at.begin).find("NS_OPTIONS") !=
+                   std::string::npos;
+        })) << broken;
     }
 }
 

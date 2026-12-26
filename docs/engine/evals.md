@@ -277,3 +277,40 @@ direction, not the figure.
 - The tasks have an answer that can be listed. Whether the change that follows is better is not
   measured.
 - One or two runs a task show a big difference, not a small one.
+
+## Model-in-the-loop: sidekiq (defined, not yet run)
+
+A separate, model-in-the-loop benchmark asks an agent real questions about sidekiq pinned
+at `1b9e2c30c168a1733c748872fce813f0c7938d6d` (v8.1.8,
+[`tests/corpus/manifest.json`](../../tests/corpus/manifest.json)). Suite:
+[`evals/suites/sidekiq.json`](../../evals/suites/sidekiq.json), ten cases across four
+truth kinds: which tests must run, every caller with `path:line`, where a symbol is
+defined, and a used/unused verdict. The tests-to-run truths are the cases that fail when
+the method is broken at its pinned line; they live in each case's `exact` checks, which
+`bun test scripts/qa/evals/agent-results.test.ts` applies to every recorded answer.
+The mutation commands, source replacements and observed failures are recorded in
+[`tests-to-run.md`](../../evals/rubrics/tests-to-run.md). Answers are JSON objects:
+`files` and `tests` arrays for tests-to-run, a `callers` array for caller sites,
+`location` for a method definition, and separate `verdict` and `callers` fields for
+unused checks. Exact checks compare complete field values or complete unordered sets,
+not substrings, so a negation, an extra invented caller or an unrelated line number cannot satisfy them.
+Full-suite mutations also fail actor tests outside the method-specific test files;
+the rubric records every new failure separately from an unchanged baseline failure.
+`rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
+and caller cases reuse `navigation.md` and `impact.md`.
+
+| Arm             | Condition |
+| --------------- | --------- |
+| `grep-baseline` | grep-only |
+| `ulsp`          | with ulsp |
+
+A run records right/wrong, `missed` facts, tool calls and tokens (input + cache read +
+output) for each arm. `bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge`
+scores them blind against the rubrics. Run by hand before a release, never in CI and never
+on a schedule: it needs a model (qa.md, "Never in the gate"). This is distinct from the
+offline tables above, which need no model and answer different questions.
+
+[`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
+result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
+run and no rows**: what a model does with ulsp is measured in
+[the tasks above](#real-tasks-with-and-without-ulsp), which a program checks without a judge.

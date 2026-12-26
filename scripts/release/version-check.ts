@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
- * One version, said in several places, proven equal before anything ships:
+ * One version, said in several places, proven equal before anything ships (CMake reads the
+ * header itself):
  *
- *   the tag (vX.Y.Z)  ==  engine/include/engine/version.h  ==  CMake project()
+ *   the tag (vX.Y.Z)  ==  engine/include/engine/version.h
  *                     ==  what the built binary prints for `ulsp --version`
  *
  * A `graph-lite-vX.Y.Z` tag is checked against graph-lite/include/graph-lite.h.
@@ -50,15 +51,6 @@ export function macroVersion(text: string, prefix: string, file: string): string
 /** The engine header's version string. */
 export const headerVersion = (text: string): string => macroVersion(text, 'ULSP', VERSION_HEADER);
 
-/** `VERSION` of the root `project()` call. */
-export function cmakeProjectVersion(text: string): string {
-  const version = text.match(/project\(\s*universal-lsp\s+VERSION\s+(\S+)/)?.[1];
-  if (version === undefined) {
-    throw new Error('CMakeLists.txt: no `project(universal-lsp VERSION …)`');
-  }
-  return version;
-}
-
 /**
  * A `graph-lite-vX.Y.Z` tag against the library's own header. Empty means the tag
  * names the version in the tree.
@@ -73,7 +65,6 @@ export function graphLiteTagProblems(tag: string, header: string): string[] {
 
 export interface Versions {
   header: string;
-  cmake: string;
   /** The pushed tag, e.g. `v0.1.0`. Absent outside a release. */
   tag?: string;
   /** Exact stdout of `ulsp --version`. Absent when no binary was built. */
@@ -85,11 +76,6 @@ export function versionProblems(v: Versions): string[] {
   const problems: string[] = [];
   if (!SEMVER.test(v.header)) {
     problems.push(`${VERSION_HEADER} says "${v.header}", which is not X.Y.Z`);
-  }
-  if (v.cmake !== v.header) {
-    problems.push(
-      `CMakeLists.txt project VERSION is ${v.cmake} but ${VERSION_HEADER} says ${v.header} — bump both`,
-    );
   }
   if (v.tag !== undefined && v.tag !== `v${v.header}`) {
     problems.push(
@@ -136,14 +122,12 @@ if (import.meta.main) {
   }
   const versions: Versions = {
     header: headerVersion(await Bun.file(`${REPO_ROOT}/${VERSION_HEADER}`).text()),
-    cmake: cmakeProjectVersion(await Bun.file(`${REPO_ROOT}/CMakeLists.txt`).text()),
     tag,
     binary,
   };
   const problems = versionProblems(versions);
   for (const problem of problems) fail(problem);
   if (problems.length > 0) process.exit(1);
-  ok(
-    `version ${versions.header}: header, CMake${versions.tag ? ', tag' : ''}${binary ? ', binary' : ''} agree`,
-  );
+  const said = ['header', ...(versions.tag ? ['tag'] : []), ...(binary ? ['binary'] : [])];
+  ok(`version ${versions.header}: said by the ${said.join(', the ')}`);
 }

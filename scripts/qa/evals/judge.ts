@@ -24,7 +24,14 @@ import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable } from '../lib/table.ts';
 import { loadSuites, suiteRevision } from './run.ts';
-import { ARMS, type EvalCase, type GradingInputs, gradingInputs, type RunRecord } from './suite.ts';
+import {
+  ARMS,
+  type EvalCase,
+  type GradingInputs,
+  gradingInputs,
+  isNonblankAnswer,
+  type RunRecord,
+} from './suite.ts';
 
 const SCALE = /Score 0–(\d+)/;
 
@@ -356,13 +363,13 @@ async function planJudging(
     if (record === null) continue;
     if (!record || typeof record.isError !== 'boolean')
       throw new QaError(`${input}: ${where} (${row.arm}) has an invalid run record`);
+    if (!record.isError && !isNonblankAnswer(record.answer))
+      throw new QaError(`${input}: ${where} (${row.arm}) records a successful run with no answer`);
     let rubric = rubrics.get(c.rubric);
     if (rubric === undefined) {
       rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();
       rubrics.set(c.rubric, rubric);
     }
-    if (!record.isError && typeof record.answer !== 'string')
-      throw new QaError(`${input}: ${where} (${row.arm}) records a successful run with no answer`);
     const stale = staleGrading(row, c, rubric);
     if (stale) throw new QaError(`${input}: ${where} cannot be graded: ${stale}`);
     plan.push({ row, record, c, rubric, max: maxScore(rubric) });

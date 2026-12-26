@@ -126,6 +126,38 @@ TEST_F(EngineMcpUnfinished, NoToolAnswersOfAnUnfinishedIndexAsOfAWholeOne) {
     }
 }
 
+// "Nothing here is spelled like it" of an index that has read nothing sends an agent away from a
+// name that is there: it says how much is still to be read, and offers the same question again.
+TEST_F(EngineMcpUnfinished, ANameThatIsNotFoundYetMayBeInAFileStillToBeRead) {
+    start_cold();
+    for (const auto& [tool, argument] : {std::pair{"symbol", "handle"}, {"explore", "query"}}) {
+        const auto r = call(tool, std::string("{\"") + argument + R"(":"zzqqxx"})");
+        EXPECT_EQ(r.text.find("Nothing here is spelled like it"), std::string::npos) << r.text;
+        EXPECT_EQ(r.text.find("not indexed.\n"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("still to be read"), std::string::npos) << r.text;
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 2U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool, tool) << r.text;
+        EXPECT_NE(next[1].arguments.find("zzqqxx"), std::string::npos) << r.text;
+    }
+    finish();
+    EXPECT_NE(call("symbol", R"({"handle":"zzqqxx"})").text.find("Nothing here is spelled like it"),
+              std::string::npos);
+}
+
+// The first ten of thousands by path are dotfiles: they tell nobody whether his file is among them.
+TEST_F(EngineMcpUnfinished, FilesNotReadAreNamedOnlyWhenAllOfThemAre) {
+    for (int i = 0; i < 20; ++i) {
+        ulsp::test::spit(repo() / ("more_" + std::to_string(i) + ".py"), "x = 1\n");
+    }
+    start_cold();
+    const auto r = call("settle", R"({"timeout_ms":50})");
+    EXPECT_NE(line(r.text, "summary").find("cut short"), std::string::npos) << r.text;
+    EXPECT_EQ(r.text.find("not in this answer"), std::string::npos) << r.text;
+    EXPECT_NE(line(r.text, "index").find("pending "), std::string::npos) << r.text;
+}
+
 TEST_F(EngineMcpUnfinished, TheSameQuestionIsAnsweredWholeOnceNothingIsPending) {
     start_cold();
     const std::string impact = R"({"handles":["src/config.ts:defaults"]})";

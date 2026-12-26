@@ -234,6 +234,13 @@ void CliJson::check_commands() {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     answers("affected", {"affected", "gates/gate.py"});
     answers("check-layers", {"check-layers"}, Exit::verdict_false);
+    // `by_association`: an order has lines.
+    spit(repo() / "desk/config/application.rb", "module Desk\n  class Application\n  end\nend\n");
+    spit(repo() / "desk/app/models/order.rb",
+         "class Order < ActiveRecord::Base\n  has_many :lines\nend\n");
+    spit(repo() / "desk/app/models/line.rb", "class Line < ActiveRecord::Base\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    answers("affected", {"affected", "desk/app/models/line.rb"});
 }
 
 void CliJson::data_commands() {

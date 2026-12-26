@@ -120,11 +120,8 @@ bool NamedPrograms::look(std::uint32_t file) {
     const FileText held({.root = root_}, record.path);
     const auto text = held.view();
     return text.starts_with("#!") ||
-           std::ranges::any_of(entrypoints_.marks(language), [&](const std::string& mark) {
-               const auto found = text.find(mark);
-               return found != std::string_view::npos &&
-                      whole_word(text, found, found + mark.size());
-           });
+           std::ranges::any_of(entrypoints_.marks(language),
+                               [&](const std::string& mark) { return has_word(text, mark); });
 }
 
 bool NamedPrograms::called_by_directory(std::uint32_t file) const {

@@ -44,9 +44,12 @@ TEST_F(SpelledUses, ASetterIsCalledByItsAttribute) {
            "class Note\n  attr_writer :title\n\n  def body=(v)\n    @body = v\n  end\nend\n"},
           {"use.rb", "class Use\n  def go(note)\n    note.update(title: 1, body: 2)\n"
                      "    params.permit(:title, :other)\n    log %i[body]\n    title = body(note)\n"
-                     "    note.title == 1\n    title\n  end\nend\n"},
-          {"set.rb", "class Set\n  def go(note)\n    note.body = 1\n  end\nend\n"}});
-    EXPECT_EQ(unexplained("Note::title="), (Places{"use.rb:3"}));
+                     "    note.title == 1\n    title\n    note.title <= 1\n"
+                     "    note.title >= 1\n    note.title <=> 1\n"
+                     "  end\nend\n"},
+          {"set.rb", "class Set\n  def go(note)\n    note.body = 1\n    note.title <<= 1\n"
+                     "  end\nend\n"}});
+    EXPECT_EQ(told("Note::title="), (Places{"set.rb:4", "use.rb:3"}));
     EXPECT_EQ(quoted("Note::title="), (Places{"use.rb:4"}));
     EXPECT_EQ(told("Note::body="), (Places{"set.rb:3", "use.rb:3"}));
     EXPECT_EQ(quoted("Note::body="), (Places{"use.rb:5"}));

@@ -20,6 +20,15 @@ bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexc
     return !before && !after;
 }
 
+bool has_word(std::string_view text, std::string_view word) noexcept {
+    for (auto at = text.find(word); at != std::string_view::npos; at = text.find(word, at + 1)) {
+        if (whole_word(text, at, at + word.size())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace {
 
 bool space(char c) noexcept {

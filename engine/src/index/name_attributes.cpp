@@ -12,12 +12,14 @@ using analysis::extract::RefContext;
 
 namespace {
 
-/// Whether what follows `end` is assigned to: `= 1`, `+= 1`, `||= 1`; no `==`, `=~` or `=>`.
+/// Whether what follows `end` is assigned to: `= 1`, `+= 1`, `<<= 1`; no `==`, `=~`, `=>` or `<=`.
 bool is_assigned(std::string_view text, std::size_t end) {
-    auto at = std::min(text.find_first_not_of(" \t", end), text.size());
-    at = std::min(text.find_first_not_of("+-*/%|&^<>", at), text.size());
+    const auto from = std::min(text.find_first_not_of(" \t", end), text.size());
+    const auto at = std::min(text.find_first_not_of("+-*/%|&^<>", from), text.size());
+    const auto before = text.substr(from, at - from);
     const auto after = text.substr(at, 2);
-    return after.starts_with('=') && after != "==" && after != "=~" && after != "=>";
+    return after.starts_with('=') && after != "==" && after != "=~" && after != "=>" &&
+           before != "<" && before != ">";
 }
 
 } // namespace

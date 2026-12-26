@@ -28,6 +28,9 @@ using analysis::extract::name_byte;
 /// Whether text[begin, end) is a word by itself, no part of a longer name.
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept;
 
+/// Whether `word` is one somewhere in `text`, whatever longer name has it before.
+bool has_word(std::string_view text, std::string_view word) noexcept;
+
 /// Whether `text` has `name = await import(...)` or `name = require(...)`.
 bool holds_module(std::string_view text, std::string_view name);
 

@@ -252,9 +252,11 @@ NameUses family_uses(const IndexSnapshot& snap, const NameFamily& family, const 
             std::ranges::move(each[i].*list, std::back_inserter(out.*list));
         }
         out.more = out.more || each[i].more;
-        out.complete = out.complete && each[i].complete;
+        if (!each[i].complete) { // one that is says nothing of why another is not
+            out.left = each[i].left && (out.complete || out.left);
+            out.complete = false;
+        }
         out.unread = std::max(out.unread, each[i].unread);
-        out.left = out.left && each[i].left;
         out.accessors = out.accessors || each[i].accessors;
     }
     if (each.size() == 1) {

@@ -27,6 +27,9 @@ the behaviour changes, so that change updates it and this page.
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
+- **C++: an operator is no definition, nor is a destructor written in its class.** `operator[]`,
+  `operator bool` and `~Till() { shut(); }` are not found by a search, and what they call is a use by
+  the class around them, so `impact` still has it. `Till::~Till()` outside the class is a method.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is

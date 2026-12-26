@@ -124,8 +124,14 @@ private:
     /// Whether `p` compiles `file` by what its files write, in order, whatever they import:
     /// maybe where a path that starts with a `$(Property)` ends as the file's does.
     Tri compiles(const Project& p, std::string_view file) const;
+
     /// Whether each project is `project` or one a chain of references leads to from it.
-    const std::vector<Tri>& reached(std::size_t project);
+    struct Reached {
+        std::vector<Tri> projects;
+        bool vague = false; // one of them is
+    };
+
+    const Reached& reached(std::size_t project);
 
     std::map<std::string, MsBuildDoc, std::less<>> docs_;
     std::vector<Project> projects_;
@@ -135,9 +141,10 @@ private:
     std::map<std::string, std::vector<std::pair<std::size_t, std::string>>, std::less<>> includes_;
     /// Projects of one file, ascending: those that compile it, and those that may.
     using Group = std::pair<std::vector<std::size_t>, std::vector<std::size_t>>;
-    std::map<Group, std::uint32_t> groups_;           // what compiled_by() told
-    std::map<std::size_t, std::vector<Tri>> reached_; // of the projects asked about
-    bool linked_ = true;                              // projects_ reflects docs_
+    std::map<Group, std::uint32_t> groups_;  // what compiled_by() told
+    std::vector<const Group*> group_;        // the keys of groups_, by their number
+    std::map<std::size_t, Reached> reached_; // of the projects asked about
+    bool linked_ = true;                     // projects_ reflects docs_
 };
 
 } // namespace ulsp::analysis::resolve

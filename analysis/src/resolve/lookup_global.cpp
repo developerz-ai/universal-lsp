@@ -88,13 +88,13 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
             !(pointer ? e.kind == DefKind::field : accepts(context, e.kind)) || !same_language(e)) {
             continue;
         }
-        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
-            (member && !SharedPackages(*this).may_reach(e))) {
-            continue;
-        }
         if (self_.language == "csharp" &&
             detail::csharp_kin(ws_, file_, e.ref.file) == CSharpProjects::Kin::none) {
             continue; // no value of that project comes here
+        }
+        if (constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
+            (member && !SharedPackages(*this).may_reach(e))) {
+            continue;
         }
         const auto& there = rec(e.ref.file).surface();
         if (is_member(there, e.ref.def) != member && !(member && e.kind == DefKind::function)) {

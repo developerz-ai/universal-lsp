@@ -60,6 +60,7 @@ void CSharpProjects::read_kin() {
     by_dir_.clear();
     includes_.clear();
     groups_.clear();
+    group_.clear();
     reached_.clear();
     std::map<std::string, std::vector<std::size_t>> by_file; // `shop.csproj`, in small letters
     for (std::size_t i = 0; i < projects_.size(); ++i) {
@@ -184,15 +185,19 @@ std::uint32_t CSharpProjects::compiled_by(std::string_view file) {
         }
     }
     const auto next = static_cast<std::uint32_t>(groups_.size());
-    return groups_.try_emplace(std::move(group), next).first->second;
+    const auto [it, added] = groups_.try_emplace(std::move(group), next);
+    if (added) {
+        group_.push_back(&it->first);
+    }
+    return it->second;
 }
 
-const std::vector<Tri>& CSharpProjects::reached(std::size_t project) {
+const CSharpProjects::Reached& CSharpProjects::reached(std::size_t project) {
     const auto [it, added] = reached_.try_emplace(project);
     if (!added) {
         return it->second;
     }
-    auto& out = it->second;
+    auto& out = it->second.projects;
     out.resize(projects_.size(), Tri::no);
     // First all that is told, then what one reference in doubt adds.
     for (const auto as : {Tri::yes, Tri::maybe}) {
@@ -218,18 +223,18 @@ const std::vector<Tri>& CSharpProjects::reached(std::size_t project) {
             }
         }
     }
-    return out;
+    for (std::size_t q = 0; q < out.size(); ++q) {
+        it->second.vague |= out[q] != Tri::no && projects_[q].vague;
+    }
+    return it->second;
 }
 
 CSharpProjects::Kin CSharpProjects::kin(std::uint32_t here, std::uint32_t there) {
     if (here == there) {
         return Kin::own;
     }
-    const auto of = [&](std::uint32_t group) -> const Group& {
-        return std::ranges::find(groups_, group, &decltype(groups_)::value_type::second)->first;
-    };
-    const auto& [mine, mine_perhaps] = of(here);
-    const auto& [theirs, theirs_perhaps] = of(there);
+    const auto& [mine, mine_perhaps] = *group_.at(here);
+    const auto& [theirs, theirs_perhaps] = *group_.at(there);
     if (mine.empty() || theirs.empty()) {
         return Kin::maybe;
     }
@@ -238,15 +243,13 @@ CSharpProjects::Kin CSharpProjects::kin(std::uint32_t here, std::uint32_t there)
         if (std::ranges::binary_search(theirs, p)) {
             return Kin::own;
         }
-        const auto& sees = reached(p);
+        const auto& [sees, vague] = reached(p);
         for (const auto q : theirs) {
             best = std::max(best, sees[q] == Tri::yes     ? Kin::linked
                                   : sees[q] == Tri::maybe ? Kin::maybe
                                                           : Kin::none);
         }
-        for (std::size_t q = 0; best == Kin::none && q < sees.size(); ++q) {
-            best = sees[q] != Tri::no && projects_[q].vague ? Kin::maybe : best;
-        }
+        best = best == Kin::none && vague ? Kin::maybe : best;
     }
     return best;
 }

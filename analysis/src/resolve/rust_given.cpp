@@ -51,7 +51,8 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
     if (path.empty()) {
         return RustHands::unknown;
     }
-    auto module = extract::definition_at(facts, at);
+    // At the bracket: the first item may begin right behind it, `m!{mod a {}}`.
+    auto module = extract::definition_at(facts, at - 1);
     while (module != kNone && facts.defs.kind[module] != DefKind::module) {
         module = facts.defs.parent[module];
     }

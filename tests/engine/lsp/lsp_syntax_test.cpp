@@ -217,6 +217,22 @@ TEST_F(LspSyntax, DocumentSymbolsNestByDefinition) {
     EXPECT_EQ(symbols.elements()[1].require("name").as_string(), "open_store");
 }
 
+TEST_F(LspSyntax, RustMacroItemsAppearInThePublicOutline) {
+    const auto u = doc("src/lib.rs");
+    open(u,
+         "macro_rules! cfg_net { ($($item:item)*) => { $( #[cfg(feature = \"net\")] $item )* } }\n"
+         "cfg_net! { pub fn connect(addr: &str) {} pub struct Socket { pub fd: u32 } }\n",
+         "rust");
+    const auto response = request("textDocument/documentSymbol", text_document(u));
+    ASSERT_EQ(response.error(), 0) << response.message();
+    std::set<std::string> names;
+    for (const auto& symbol : response.result().elements()) {
+        names.emplace(symbol.require("name").as_string());
+    }
+    EXPECT_TRUE(names.contains("connect"));
+    EXPECT_TRUE(names.contains("Socket"));
+}
+
 class LspFlatSymbols : public LspFixture {
 protected:
     void SetUp() override {

@@ -9,10 +9,12 @@
  * one commit it keeps one, as quietly. So the PR-title workflow runs this on the title and body
  * the squash will use, and fails with the line to change.
  *
- * What it reads is release-please 17.6.0's `parseConventionalCommits` (build/src/commit.js:
+ * What it reads is release-please's `parseConventionalCommits` (src/commit.ts:
  * preprocessCommitMessage, splitMessages, then @conventional-commits/parser), ported: the
- * package itself is 97 MB of dependencies. The action pin in release-please.yml names
- * this file; bumping it means re-reading that source.
+ * package itself is 97 MB of dependencies. The same in 17.6.0 and in the 17.6.1 that
+ * release-please-action 5.0.2 runs. 17.12.0 forgives one of the refusals here: it tries again
+ * with a space before each body line that opens a scope and does not close it. The action pin in
+ * release-please.yml names this file; bumping it means re-reading that source.
  *
  *   PR_TITLE=… PR_BODY=… bun run scripts/release/commit-message.ts
  *   bun run scripts/release/commit-message.ts --breaking origin/main..HEAD

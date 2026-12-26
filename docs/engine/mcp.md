@@ -96,7 +96,7 @@ Tool calls never block on indexing for longer than the
 deadline (8 s, under dz's 10 s). Past it, a workspace with no snapshot yet answers
 `isError` with `retry_after: 2s`; one whose snapshot lacks the call's files is `partial` as above,
 and says what it waited for ("cut short: indexing 1 file"), counts the files that
-changed on disk and are not in it, and names the first ten; if time ran out before the
+changed on disk and are not in it, and names them when they are ten at most; if time ran out before the
 disk was read for this call, its `index:` line says `not reconciled with the disk yet`,
 because then nobody has counted. A
 `projectPath` that is not a directory is `isError` naming the fix. So is a home directory, the
@@ -167,7 +167,8 @@ Errors are the same frame with `status: error`, `cause:`, `fix:` and `retry:` li
 argument, a cursor this server did not issue. "Symbol not found" is **not** an
 error: it is `not_found` with the nearest names (`indexer::nearest_symbols`: at most one slip in
 a name of three to five letters, two in a longer one; what a search finds, when there are none),
-and `next:` the same call about the first. When nothing is like it, `next:` is `map`. Only an unknown tool name is a
+and `next:` the same call about the first. When nothing is like it, `next:` is `map`; while files are
+still to be read, it is `settle` and then the same question. Only an unknown tool name is a
 JSON-RPC error (`InvalidParams`, -32602).
 
 A tool declares its arguments once (`mcp::Argument`, `engine/include/engine/mcp/tool_args.hpp`).

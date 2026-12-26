@@ -1,33 +1,28 @@
 ---
 
 description: Pull the failing CI job, reproduce it locally with the scoped command, fix, push
+argument-hint: '[PR number]'
 allowed-tools: Bash, Read, Edit
 ---
 
 # /fix-ci
 
-1. `gh run list --branch $(git branch --show-current) --limit 3`
-2. `gh run view <id> --log-failed` — read the actual error, not the summary.
-3. Map the job to its local command (they are the same strings; the mapping lives
-   in `scripts/lib/gate.ts`):
+1. `bin/pr ci <N>`: each failed job and why. `--full '<job>'` prints a whole log. A run without a
+   pull request: `gh run view <id> --log-failed`.
+2. Reproduce it here first; a fix pushed on a guess costs a whole run to test:
 
-   | Job                 | Local                                                                                                      |
-   | ------------------- | ---------------------------------------------------------------------------------------------------------- |
-   | Format + guards     | `bin/check --files <paths>`                                                                                |
-   | Build + test        | `bin/dev test`                                                                                             |
-   | Release build smoke | `bin/dev build release && bun run scripts/grammar-smoke.ts`                                                |
-   | ↳ graph-lite steps  | `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja && cmake --build build/graph-lite-standalone` |
-   | ASan + UBSan (I/N)  | `bin/dev asan '^<the failing suite>\.'`, or `bun run scripts/suite-shard.ts build asan I/N`, then `test`   |
-   | clang-tidy          | `clang-tidy -p build/dev <file>`                                                                           |
+   | Job                 | Local                                                       |
+   | ------------------- | ----------------------------------------------------------- |
+   | Format + guards     | `bin/check --files <paths>`                                 |
+   | Script tests        | `bun test scripts/<file>.test.ts`                           |
+   | Build + test        | `bin/dev test '^<the failing suite>\.'`                     |
+   | ASan + UBSan (I/N)  | `bin/dev asan '^<the failing suite>\.'`                     |
+   | Release build smoke | `bin/dev build release && bun run scripts/grammar-smoke.ts` |
+   | clang-tidy          | `bin/dev tidy --changed --enforced`                         |
 
-4. Reproduce **locally first**. A fix pushed without reproducing is a guess with a
-   five-minute feedback loop.
-5. Name the cause, not the symptom, and why the local gate missed it. Fix the cause and
-   every sibling, `bin/check --changed`, push once.
+3. Name the cause, and why the local check missed it. Fix it and every sibling,
+   `bin/check --changed`, push once. If CI and `scripts/lib/gate.ts` disagree, that is the bug:
+   change both, and `bun test scripts/` holds them together.
 
-If the job failed because CI and the local gate disagree, that is the parity bug —
-fix `scripts/lib/gate.ts` and `.github/workflows/ci.yml` together, and
-`bun test scripts/` proves it.
-
-**Flaky is not acceptable.** A flaky job trains everyone to re-run instead of
-read. Open an issue and quarantine it; never `continue-on-error`.
+A flaky job is a defect with an owner: find why it fails now and then, never re-run it to green,
+never `continue-on-error`.

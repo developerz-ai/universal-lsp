@@ -15,7 +15,7 @@
 //
 // The arrays are read-only views. `storage` keeps alive whatever they point
 // into: heap arrays built by compaction, or a file mapping verified by the
-// loader (persistence_load.cpp). Readers never know which.
+// loader (persistence_decode.cpp). Readers never know which.
 #ifndef GRAPH_LITE_BASE_SEGMENT_HPP
 #define GRAPH_LITE_BASE_SEGMENT_HPP
 

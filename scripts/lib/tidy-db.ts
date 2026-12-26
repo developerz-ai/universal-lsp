@@ -40,6 +40,9 @@ export function pchFree(argv: readonly string[]): string[] {
   return out;
 }
 
+/** What of a debugger's a compile writes: no check reads it, and a verdict is keyed on the flags. */
+const DEBUG_INFO = /^-g(?:[0-3]|z=.*|split-dwarf|line-tables-only|dwarf.*)?$/;
+
 /** `engine/include/engine/mcp/tools/map.hpp` -> [`mcp`, `tools`]: where a file sits in its subsystem. */
 function moduleOf(path: string): string[] {
   const [subsystem, ...dirs] = path.split('/').slice(0, -1);
@@ -135,7 +138,7 @@ export async function writeTidyDatabase(
   const source = (await Bun.file(`${tree}/compile_commands.json`).json()) as CompileCommand[];
   const database = source.map((entry) => {
     const { command: _command, arguments: _arguments, ...rest } = entry;
-    return { ...rest, arguments: pchFree(argvOf(entry)) };
+    return { ...rest, arguments: pchFree(argvOf(entry)).filter((arg) => !DEBUG_INFO.test(arg)) };
   });
   const entries = [...database, ...missingEntries(database, root, files)];
   await Bun.write(`${dir}/compile_commands.json`, JSON.stringify(entries, null, 1));

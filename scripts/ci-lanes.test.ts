@@ -44,12 +44,13 @@ describe('the lanes of a CI run', () => {
       sanitizers: { shard: cells('asan') },
       portability: { include: cells('portability') },
       tidy: { shard: cells('tidy_shards') },
-      fill: { cache: cells('fill') },
+      fill: { include: cells('fill') },
     });
     const conditions = Object.entries(ciJobs).map(([id, job]) => [id, job.if]);
     expect(Object.fromEntries(conditions)).toEqual({
       detect: undefined,
       guards: undefined,
+      scripts: undefined,
       build: `${output('dev')} != '[]'`,
       sanitizers: `${output('asan')} != '[]'`,
       release: `${output('build_needed')} == 'true'`,
@@ -59,11 +60,14 @@ describe('the lanes of a CI run', () => {
       'tidy-cache': "github.event_name == 'push' && github.ref == 'refs/heads/main'",
       ci: 'always()',
     });
-    // The guards take half a minute and the lanes a hundred: none starts over a tree the
-    // guards refuse. Not over `build` too: the longest lane would then start minutes later,
+    // The guards take three quarters of a minute and the lanes ten: none starts over a tree the
+    // guards or the script tests refuse. Not over `build` too: the longest lane would then start minutes later,
     // and ASan, though never red alone in 30 failed runs, is red beside a build it ran with.
     for (const id of ['build', 'sanitizers', 'release', 'portability', 'tidy', 'fill'])
-      expect({ id, needs: ciJobs[id]?.needs }).toEqual({ id, needs: ['detect', 'guards'] });
+      expect({ id, needs: ciJobs[id]?.needs }).toEqual({
+        id,
+        needs: ['detect', 'guards', 'scripts'],
+      });
     // Filling main's caches is no verdict on the commit: the required check never waits for it.
     expect(ciJobs.ci?.needs).not.toContain('fill');
     // Each output is one changed.ts or tidy.ts writes: a misspelled one is empty, and reads as
@@ -84,10 +88,25 @@ describe('the lanes of a CI run', () => {
     for (const name of taken('tidy')) expect(tidy).toContain(`${name}=$` + '{');
   });
 
+  it('main compiles for its caches with the flags of the lanes that start from them', () => {
+    // Another flag is another object: nothing would hit, and nothing would say why.
+    const configures = (id: string) =>
+      (ciJobs[id]?.steps ?? []).filter(({ name }) => name === 'Configure').map(({ run }) => run);
+    expect(configures('build')).toEqual(['cmake --preset dev -DULSP_DEBUG_INFO=OFF']);
+    expect(configures('release')).toEqual(['cmake --preset release -DULSP_DEBUG_INFO=OFF']);
+    // A sanitizer's reports name lines.
+    expect(configures('sanitizers')).toEqual(['cmake --preset asan']);
+    expect(configures('fill')).toEqual([
+      'cmake --preset "$PRESET" -DULSP_DEBUG_INFO="$DEBUG_INFO"',
+    ]);
+    const chosen = "matrix.cache == 'asan' && 'ON' || 'OFF'";
+    expect(ciJobs.fill?.env?.DEBUG_INFO).toBe('$' + `{{ ${chosen} }}`);
+  });
+
   it('splits the suites as the clang-tidy plan finds the push, and widely when it says nothing', () => {
     const outputs = ciJobs.detect?.outputs ?? {};
     const step = 'steps.detect.outputs.';
-    for (const lane of ['dev', 'asan', 'portability'])
+    for (const lane of ['dev', 'asan', 'portability', 'fill', 'share'])
       expect(outputs[lane]).toBe(
         '$' +
           `{{ steps.tidy.outputs.reach == 'narrow' && ${step}${lane}_narrow || ${step}${lane} }}`,
@@ -122,7 +141,7 @@ describe('the lanes of a CI run', () => {
     });
     const saved: string[] = [];
     for (const { compiler } of push.dev) saved.push(`ccache-dev-${compiler}`);
-    for (const cache of push.fill) saved.push(`ccache-${cache}`);
+    for (const { cache, shard } of push.fill) if (shard === '1/1') saved.push(`ccache-${cache}`);
     for (const { suite, runner } of push.portability)
       if (suite === 'whole') saved.push(`${runner} ccache-dev-clang`);
     if (push.tidy === '--all' && ciJobs['tidy-cache']) saved.push('tidy');
@@ -165,13 +184,14 @@ describe('the lanes of a CI run', () => {
     expect(offPulls).toEqual([]);
     // Given after red tests too, and not when nothing was fetched before it.
     const packs = fetches.filter((s) => s.run.includes('handover.ts pack'));
-    const lanes = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'tidy'];
+    const lanes = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'tidy', 'fill'];
     expect(packs.map(({ id }) => id)).toEqual(lanes);
     const given = "!cancelled() && github.event_name == 'pull_request'";
     for (const pack of packs.slice(0, 3)) expect(pack.if).toBe('$' + `{{ ${given} }}`);
     expect(packs[3]?.if).toBe('$' + `{{ ${given} && matrix.suite != 'none' }}`);
-    // Six shards, one donor: the first carries its verdicts on, the rest only their own.
-    const shards = packs.slice(4).map(({ run, if: when }) => [when, run]);
+    // Many shards, one donor: the first carries its verdicts on, the rest only their own.
+    expect(packs[6]?.if).toBe('$' + `{{ ${given} }}`);
+    const shards = packs.slice(4, 6).map(({ run, if: when }) => [when, run]);
     const tidyPack =
       'bun run scripts/ci/handover.ts pack build/dev/tidy-cache "$RUNNER_TEMP/handover"';
     expect(shards).toEqual([

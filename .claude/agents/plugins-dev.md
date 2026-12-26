@@ -7,8 +7,6 @@ model: opus
 
 You own `plugins/` and `tests/plugins/`.
 
-Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 18, 19; 17 shared.
-
 ## What this is and is NOT
 
 Declarative Lua rule tables plus small pure callbacks. A plugin **never** spawns a
@@ -35,7 +33,3 @@ highlights / diagnostics out. A behaviour change shows as a golden-file diff —
 that is the point. Suites named `plugins_*`.
 
 Read `docs/plugins/authoring.md`.
-
-## Shared checkout
-
-Scope commands to your files. Concurrency 1. No git operations, never `git stash`.

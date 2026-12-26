@@ -8,10 +8,18 @@
 # `scripts/lint/graph-lite-boundary.ts` fails the gate if that direction reverses.
 cmake_minimum_required(VERSION 3.24)
 
+# The version is the engine's header's, the one place that states it. A release that bumped this
+# file as well looked like a change of the build to everything that watches for one.
+file(STRINGS engine/include/engine/version.h ulsp_version REGEX "define ULSP_VERSION_STRING")
+if(NOT ulsp_version MATCHES "\"([0-9]+\\.[0-9]+\\.[0-9]+)\"")
+    message(FATAL_ERROR "engine/include/engine/version.h: no ULSP_VERSION_STRING \"X.Y.Z\"")
+endif()
 project(universal-lsp
-    VERSION 1.3.0 # x-release-please-version
+    VERSION ${CMAKE_MATCH_1}
     DESCRIPTION "One fast, low-memory LSP + MCP engine for many languages, plus graph-lite"
     LANGUAGES CXX C)
+
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS engine/include/engine/version.h)
 
 if(PROJECT_SOURCE_DIR STREQUAL PROJECT_BINARY_DIR)
     message(FATAL_ERROR "In-source builds are not allowed. Use `bin/check` or `cmake --preset dev`.")

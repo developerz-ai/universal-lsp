@@ -90,7 +90,9 @@ describe('computeAffected', () => {
     };
     // guards runs on every change; tidy has its own scope and its own list
     // (TIDY_DRIVER); the aggregate runs no script. Any other job is a build lane.
-    const lanes = Object.entries(ci.jobs).filter(([id]) => !['guards', 'tidy', 'ci'].includes(id));
+    const lanes = Object.entries(ci.jobs).filter(
+      ([id]) => !['guards', 'scripts', 'tidy', 'ci'].includes(id),
+    );
     const runs = lanes.flatMap(([, job]) => job.steps.map((step) => step.run ?? ''));
     // What suite-shard.ts starts: the gate's own steps.
     const whole = selection([[]], { index: 1, total: 1 });

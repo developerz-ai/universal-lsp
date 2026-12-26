@@ -1,7 +1,8 @@
 # .claude/
 
 Agent configuration for this repo. Everything here is read by an agent, so every
-file pays its token cost on activation — keep them short.
+file pays its token cost on activation — keep them short. `CLAUDE.md` is loaded into every
+session and subagent: nothing here repeats it.
 
 | Path                | Is                                                          | Triggered by                       |
 | ------------------- | ----------------------------------------------------------- | ---------------------------------- |
@@ -10,16 +11,24 @@ file pays its token cost on activation — keep them short.
 | `agents/*.md`       | subsystem specialists                                       | delegation from the main agent     |
 | `skills/*/SKILL.md` | domain expertise packages                                   | the agent matching the description |
 
+| Command       | For                                                                      |
+| ------------- | ------------------------------------------------------------------------ |
+| `/feature`    | one agent's work, from idea to merged                                    |
+| `/large-work` | more than that: one branch, a worktree per workstream, one PR, a release |
+| `/planx`      | a plan another agent executes                                            |
+| `/check`      | the right gate tier                                                      |
+| `/fix-ci`     | a red job                                                                |
+
 ## Budgets
 
-`SKILL.md` < 80 lines · agent < 50 · command < 30 (`/planx` and `/feature` are the
-justified exceptions). Compress prose; never compress a command, path, or version.
+`SKILL.md` < 80 lines · agent < 50 · command < 30 (`/planx` and `/feature` < 50). Compress prose;
+never compress a command, path, or version. `scripts/lint/agent-docs.ts` holds the budgets, and that
+each frontmatter is YAML with what its reader needs.
 
 ## The roster
 
-One subagent per subsystem, named after the directory it owns. Delegation is then
-unambiguous — a path maps to exactly one owner — and the file sets are disjoint by
-construction, which is what makes parallel work safe in one checkout.
+One subagent per subsystem, named after the directory it owns: a path maps to exactly one owner, and
+the file sets are disjoint by construction, which is what makes parallel work merge.
 
 | Agent            | Owns                                          |
 | ---------------- | --------------------------------------------- |
@@ -30,13 +39,5 @@ construction, which is what makes parallel work safe in one checkout.
 | `plugins-dev`    | `plugins/`, `tests/plugins/`                  |
 | `docs-dev`       | `docs/`, `README.md`                          |
 
-## Rules every agent here inherits
-
-- **Parallel work = one worktree per agent**, under `.claude/worktrees/` only, on its
-  own branch; removed once merged (`bin/dev doctor --fix`). Never a sibling copy.
-- **ccache is shared across worktrees** (`CCACHE_BASEDIR`), so a fresh worktree
-  builds from cache in seconds — don't skip building to save time.
-- **Scope gates to your change**: `bin/check --changed` in your worktree; full
-  suites through `heavy`.
-- **Agents commit on their branch; the coordinator pushes, opens and merges PRs.**
-  Never `git stash` — one global stack, shared across worktrees.
+`scripts/`, `bin/`, `.github/` and this directory are the main agent's. How several work at once, and
+who may commit and push: [`docs/standards/large-work.md`](../docs/standards/large-work.md).

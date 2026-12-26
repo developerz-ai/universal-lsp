@@ -15,7 +15,8 @@
  * Only a clean worktree whose work is already on `origin/main` goes: every
  * commit an ancestor of it, or — this repo squash-merges, so that is the usual
  * case — HEAD is the head of a merged pull request whose merge commit is still on
- * `origin/main` (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
+ * `origin/main` (`mergedPrs`, from `gh`), or a commit of one: a workstream's branch, merged
+ * into the one the pull request was of. A commit made after the merge exists nowhere else,
  * so a HEAD that moved on keeps its worktree. A stale branch with neither is
  * reported with the command to run and left alone.
  */
@@ -82,7 +83,7 @@ export interface WorktreeFacts {
   merged: boolean;
   /** The branch tracks a remote branch that no longer exists. */
   upstreamGone: boolean;
-  /** The merged pull request whose head commit is exactly this HEAD, if any. */
+  /** The merged pull request this HEAD went into, if any: as its head, or as a commit of it. */
   mergedPr: number | null;
   /**
    * Why the tree cannot be called clean — modified or untracked files (ignored
@@ -177,23 +178,18 @@ export function githubRepoOf(url: string): string | null {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-/** Prove ancestry using the stored commit graph, regardless of local replace refs. */
-export async function reachesMain(
-  repoRoot: string,
-  commit: string,
-  main: string,
-): Promise<boolean> {
-  return (
-    (
-      await run(
-        ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', commit, main],
-        repoRoot,
-      )
-    ).code === 0
-  );
+/** Is `commit` part of `of`? Asked of the stored commit graph, whatever replace refs say here. */
+async function isPartOf(repoRoot: string, commit: string, of: string): Promise<boolean> {
+  const argv = ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', commit, of];
+  return (await run(argv, repoRoot)).code === 0;
 }
 
-/** A PR is proof only while its exact head was landed on the current main history. */
+const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
+
+/**
+ * The pull request that brought `head` to main: its own, by name and exact head, or one that
+ * holds it among its commits. Proof only while what GitHub landed is on main's history now.
+ */
 export async function mergedPrOf(
   repoRoot: string,
   main: string | null,
@@ -202,17 +198,19 @@ export async function mergedPrOf(
   prs: MergedPr[],
 ): Promise<number | null> {
   if (main === null || branch === null) return null;
-  for (const pr of prs) {
-    const merged = pr.mergeCommit?.oid;
-    if (
-      pr.headRefName === branch &&
-      pr.headRefOid === head &&
-      merged &&
-      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(merged) &&
-      (await reachesMain(repoRoot, merged, main))
-    )
-      return pr.number;
-  }
+  const landed = async ({ mergeCommit }: MergedPr) =>
+    OID.test(mergeCommit?.oid ?? '') && (await isPartOf(repoRoot, mergeCommit?.oid ?? '', main));
+  for (const pr of prs)
+    if (pr.headRefName === branch && pr.headRefOid === head && (await landed(pr))) return pr.number;
+
+  // One question for all of them first: most branches are part of none.
+  const heads = prs.map(({ headRefOid }) => headRefOid).filter((oid) => OID.test(oid));
+  const argv = ['rev-list', '--ignore-missing', '--max-count=1', head, '--not', ...heads];
+  const left = await run(['git', '--no-replace-objects', ...argv], repoRoot);
+  if (left.code !== 0 || left.stdout.trim() !== '') return null;
+  for (const pr of prs)
+    if (OID.test(pr.headRefOid) && (await isPartOf(repoRoot, head, pr.headRefOid)))
+      if (await landed(pr)) return pr.number;
   return null;
 }
 
@@ -236,11 +234,14 @@ export async function inspectWorktrees(
       ? (await git('for-each-ref', '--format=%(upstream:track)', `refs/heads/${worktree.branch}`))
           .stdout
       : '';
+    const merged = mainTip !== null && (await isPartOf(repoRoot, worktree.head, mainTip));
     const facts: WorktreeFacts = {
       current: worktree.path === here,
-      merged: mainTip !== null && (await reachesMain(repoRoot, worktree.head, mainTip)),
+      merged,
       upstreamGone: track.includes('gone'),
-      mergedPr: await mergedPrOf(repoRoot, mainTip, worktree.branch, worktree.head, mergedPrs),
+      mergedPr: merged
+        ? null
+        : await mergedPrOf(repoRoot, mainTip, worktree.branch, worktree.head, mergedPrs),
       unclean: null,
     };
     // The status scan walks the whole checkout: only a worktree that would

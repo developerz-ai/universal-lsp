@@ -326,6 +326,7 @@ add_library(ulsp_index
     src/index/given_tests.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
+    src/index/association_users.cpp
     src/index/asked_name.cpp
     src/index/asked_words.cpp
     src/index/candidate_sets.cpp

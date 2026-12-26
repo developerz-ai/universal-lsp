@@ -197,6 +197,8 @@ public:
 
     [[nodiscard]] uint32_t key_count() const noexcept { return layout_.keys.size(); }
 
+    [[nodiscard]] uint64_t cell_count() const noexcept { return layout_.cells; }
+
     [[nodiscard]] const Column* column(unsigned kind, const char* key) const noexcept;
 
     [[nodiscard]] uint64_t memory_bytes() const noexcept;

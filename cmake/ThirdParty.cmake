@@ -44,7 +44,7 @@ function(ulsp_third_party_target target)
     get_target_property(_type ${target} TYPE)
     if(NOT _type STREQUAL "INTERFACE_LIBRARY")
         target_compile_options(${target} PRIVATE -w
-            "$<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2;-g1>")
+            "$<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2;$<IF:$<BOOL:${ULSP_DEBUG_INFO}>,-g1,-g0>>")
     endif()
 endfunction()
 

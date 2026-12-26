@@ -7,6 +7,7 @@
 #include "import_scopes.hpp"
 #include "interner.hpp"
 #include "rust_attributes.hpp"
+#include "scala_imports.hpp"
 
 #include <algorithm>
 #include <string>
@@ -64,6 +65,25 @@ std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
     return {};
 }
 
+/// One row of `import a.b.{C, D => E}`, which stands for all its columns.
+void add_scala_import(Imports& im, Interner& intern, const ScalaImport& import, TSNode statement,
+                      Span visible) {
+    im.spec.push_back(intern(import.spec));
+    im.range.push_back(range_of(statement));
+    im.reexport.push_back(0);
+    im.project_wide.push_back(0);
+    im.conditional.push_back(0);
+    im.restriction.emplace_back();
+    im.visible.push_back(visible);
+    im.first_bound.push_back(static_cast<std::uint32_t>(im.bound_names.size()));
+    im.bound_count.push_back(import.name.empty() ? 0 : 1);
+    if (!import.name.empty()) {
+        im.bound_names.push_back(intern(import.name));
+        im.exported_names.emplace_back();
+        im.bound_visible.push_back(visible);
+    }
+}
+
 } // namespace
 
 // `Shop.{Item, Price}`, `Acme\Shapes\{Circle}`: the prefix every clause of a
@@ -102,6 +122,7 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
 
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
+    ScalaImports scala(f, source_);
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
@@ -129,6 +150,13 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (f.language == "scala") {
+            const auto visible = visible_span(statement, f.language, python, {});
+            for (const auto& each : scala.of(statement)) {
+                add_scala_import(f.imports, intern, each, statement, visible);
+            }
+            continue;
+        }
         if (reexport && exports_own(statement)) {
             exported_aliases(f, statement, first);
             continue;

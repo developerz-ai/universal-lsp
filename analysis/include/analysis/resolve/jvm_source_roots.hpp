@@ -32,6 +32,9 @@ struct JvmSourceRoots {
     std::vector<std::string> dirs;
     bool all = false;
     std::uint32_t platforms = 0; // of the file they are of
+    /// What is outside of them is seen where nothing inside is: a package of Scala spans the
+    /// modules of a build, and which are built on which is not read.
+    bool open = false;
 
     /// Keep the languages and source sets inside a source-set project, or the
     /// closest ancestor containing a candidate for a flat source tree. `external`: those
@@ -65,6 +68,9 @@ struct JvmSourceRoots {
         auto best = outside;
         for (const auto& candidate : candidates) {
             best = std::min(best, rank(candidate));
+        }
+        if (open && best == outside) {
+            return;
         }
         std::erase_if(candidates, [&](const auto& candidate) {
             const auto at = rank(candidate);

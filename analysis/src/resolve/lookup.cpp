@@ -1,6 +1,7 @@
 #include "lookup.hpp"
 
 #include "closed_sets.hpp"
+#include "companions.hpp"
 #include "constructors.hpp"
 #include "counted_calls.hpp"
 #include "cpp_lookup.hpp"
@@ -299,6 +300,9 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
     }
     if (self_.language == "elixir" && context == RefContext::read) {
         return elixir_attribute(consult(text), enclosing);
+    }
+    if (self_.language == "scala") {
+        return Companions(ws_).meant(chain(text, context, enclosing), context);
     }
     return c_family(self_.language) ? cpp_bare(text, context, enclosing, extract::kNone)
                                     : chain(text, context, enclosing);

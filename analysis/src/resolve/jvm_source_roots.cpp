@@ -185,7 +185,10 @@ JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view lang
         }
         const std::string project(importer.substr(0, at));
         const auto set = importer.substr(at + 4, set_end - at - 4);
-        JvmSourceRoots out{.dirs = {}, .all = true, .platforms = platforms_of(importer)};
+        JvmSourceRoots out{.dirs = {},
+                           .all = true,
+                           .platforms = platforms_of(importer),
+                           .open = language == "scala"};
         // Kotlin Multiplatform's `jvmTest` sees `jvmMain`, `commonTest` and `commonMain`.
         const std::string target(set.substr(0, set.size() - (set.ends_with("Test") ? 4 : 0)));
         std::vector<std::string> sets{std::string(set), "main"};
@@ -208,7 +211,8 @@ JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view lang
         }
         return out;
     }
-    JvmSourceRoots out{.dirs = {}, .all = false, .platforms = platforms_of(importer)};
+    JvmSourceRoots out{
+        .dirs = {}, .all = false, .platforms = platforms_of(importer), .open = false};
     for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
         out.dirs.emplace_back(dir);
         if (dir.empty()) {

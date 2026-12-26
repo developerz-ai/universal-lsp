@@ -381,6 +381,9 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             one_of.external();
             continue;
         }
+        if (imp.declaring_only && self_.unseen_names == extract::UnseenNames::package) {
+            continue; // a type or an object: what else its file has at the top is none of it
+        }
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }

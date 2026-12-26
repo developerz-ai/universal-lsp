@@ -30,6 +30,69 @@ Lines out_of(const Files& files, const std::string& from) {
     return out;
 }
 
+// deploy/master/ui/LogPage.scala imports Utils.getLog; the worker's LogPage has a private one.
+TEST(ResolveScala, AnImportedFunctionIsNoMemberOfAClassOfTheSameName) {
+    const Files files{
+        {"Sums.scala", "package shop\nobject Sums { def total(n: Int): Int = n }\n"},
+        {"a/Page.scala", "package shop.a\nclass Page {\n  def render(): Int = total(1)\n"
+                         "  private def total(n: Int): Int = n\n}\n"},
+        {"b/Page.scala", "package shop.b\nimport shop.Sums.total\n"
+                         "class Page { def render(): Int = total(2) }\n"},
+        {"c/Page.scala", "package shop.c\nclass Page extends Lib { def render() = total(2) }\n"}};
+    EXPECT_EQ(out_of(files, "a/Page.scala"),
+              Lines{"Page.render -calls[resolved]-> a/Page.scala:Page.total"});
+    EXPECT_EQ(out_of(files, "b/Page.scala"),
+              (Lines{" -imports[resolved]-> Sums.scala",
+                     "Page.render -calls[resolved]-> Sums.scala:Sums.total"}));
+    EXPECT_EQ(out_of(files, "c/Page.scala"), Lines{});
+}
+
+// connect/shims has a second SparkConf, in another package.
+TEST(ResolveScala, AnImportSaysWhichOfTwoClassesOfAName) {
+    const std::string body = "class Use { val conf = new Conf() }\n";
+    const Files files{
+        {"core/src/main/scala/shop/Conf.scala",
+         "package shop\nclass Conf(strict: Boolean)\nprivate[shop] object Conf { val size = 1 }\n"},
+        {"shims/src/main/scala/shims.scala", "package shop.shims\nclass Conf\n"},
+        {"sql/src/main/scala/shop/sql/Named.scala", "package shop.sql\nimport shop.Conf\n" + body},
+        {"sql/src/main/scala/shop/sql/Listed.scala",
+         "package shop.sql\nimport shop.{Conf, Rdd}\n" + body},
+        {"sql/src/main/scala/shop/sql/Starred.scala", "package shop.sql\nimport shop._\n" + body},
+        {"sql/src/main/scala/shop/Beside.scala", "package shop\n" + body},
+        {"sql/src/main/scala/shop/sql/Renamed.scala",
+         "package shop.sql\nimport shop.{Conf => Settings}\n"
+         "class Use { val conf = new Settings() }\n"}};
+    const std::string wanted =
+        "Use.conf -instantiates[resolved]-> core/src/main/scala/shop/Conf.scala:Conf";
+    for (const auto* name : {"shop/sql/Named", "shop/sql/Listed", "shop/sql/Starred", "shop/Beside",
+                             "shop/sql/Renamed"}) {
+        SCOPED_TRACE(name);
+        const auto edges = out_of(files, "sql/src/main/scala/" + std::string(name) + ".scala");
+        ASSERT_FALSE(edges.empty());
+        EXPECT_EQ(edges.back(), wanted);
+    }
+}
+
+TEST(ResolveScala, AnImportOfACompanionGivesItsMembers) {
+    const Files files{
+        {"a.scala", "package shop\nclass Till {\n  import Till._\n  def run(): Int = open(1)\n}\n"
+                    "object Till { def open(n: Int): Int = n }\n"},
+        {"b.scala", "package shop\nimport Till.open\nclass Use { def run(): Int = open(1) }\n"}};
+    EXPECT_EQ(out_of(files, "a.scala"), Lines{"Till.run -calls[resolved]-> a.scala:Till.open"});
+    EXPECT_EQ(out_of(files, "b.scala"), (Lines{" -imports[resolved]-> a.scala",
+                                               "Use.run -calls[resolved]-> a.scala:Till.open"}));
+}
+
+// An import in a body holds from there to the end of the body.
+TEST(ResolveScala, AnImportHoldsWhereItIsWritten) {
+    const Files files{{"a.scala", "package lib\nobject Sums { def total(n: Int): Int = n }\n"},
+                      {"b.scala", "package shop\nclass Use {\n"
+                                  "  def one(): Int = { import lib.Sums.total; total(1) }\n"
+                                  "  def two(): Int = total(2)\n}\n"}};
+    EXPECT_EQ(out_of(files, "b.scala"), (Lines{" -imports[resolved]-> a.scala",
+                                               "Use.one -calls[resolved]-> a.scala:Sums.total"}));
+}
+
 // ml/param/params.scala: a class whose only other constructor calls that of its head.
 TEST(ResolveScala, ThisCallsAnotherConstructor) {
     EXPECT_EQ(out_of({{"a.scala", "class Param(val name: String, val low: Int) {\n"

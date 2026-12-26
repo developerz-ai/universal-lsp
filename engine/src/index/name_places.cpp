@@ -163,11 +163,20 @@ std::optional<std::uint32_t> FileNames::import_at(std::uint32_t begin, std::uint
 NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
     const bool script_like =
         language_->id() == "python" || speech(language_->id()) == script_speech;
-    const auto rows = binding(subject.name);
-    if (script_like && std::ranges::find(rows, import) == rows.end()) {
+    if (script_like && std::ranges::count(binding(subject.name), import) == 0) {
         return NameVerdict::explained; // the module's name, not one it brings
     }
-    return !subject.member && brings(subject, import) ? NameVerdict::open : NameVerdict::explained;
+    // `import shop.{Till, Purse}` is several of one place; `import shop.Till.{run => go}`.
+    const auto& imports = facts_->imports;
+    const auto begin = imports.range[import].bytes.begin;
+    for (auto i = import; i < imports.size() && imports.range[i].bytes.begin == begin; ++i) {
+        const bool names_it =
+            facts_->str(imports.spec[i]).ends_with(subject.owner + "." + subject.name);
+        if (subject.member ? !subject.owner.empty() && names_it : brings(subject, i)) {
+            return NameVerdict::open;
+        }
+    }
+    return NameVerdict::explained;
 }
 
 bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {

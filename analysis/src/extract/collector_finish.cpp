@@ -8,12 +8,14 @@
 #include "doc_comments.hpp"
 #include "interner.hpp"
 #include "keyword_owner.hpp"
+#include "scala_imports.hpp"
 
 #include <algorithm>
 #include <set>
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -70,8 +72,12 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     f.language = std::move(language);
     add_snippets(f);
     Interner intern(f.strings, scratch_);
+    std::vector<TSNode> packages;
     if (!ts_node_is_null(package_)) {
-        for (const auto part : named_leaves(package_, scratch_)) {
+        packages = f.language == "scala" ? scala_package(package_) : std::vector{package_};
+    }
+    for (const auto package : packages) {
+        for (const auto part : named_leaves(package, scratch_)) {
             if (ts_node_is_extra(part) || zero_width(part)) {
                 continue;
             }

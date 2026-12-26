@@ -324,6 +324,7 @@ private:
     bool sees_by_import() const;
     /// `target`, found by its qualified name alone, is another file's in such a language.
     bool unimported(SymRef target) const;
+    bool same_package(SymRef target) const; // where files have one that no name says
     /// `path` leads through a name an import binds; yes: of nothing in the workspace.
     Tri behind_import(std::string_view path, std::uint32_t enclosing) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.

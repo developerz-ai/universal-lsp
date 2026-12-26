@@ -408,6 +408,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   callers that still pass one are read as calls of that type's `load`: `impact` does not list
   them. With every base known they stay, as candidates. Pinned: `Overloads`,
   `resolve_overloads_test.cpp`.
+- **Scala: what is no reference.** A call with a type written for it (`pick[Int]`), and a type in a
+  signature (`def run(conf: SparkConf)`); `new`, `extends`, an import and any other call are. An
+  implicit conversion, a `given` and a type that an `import x._` of a value brings in are not
+  followed.
 - **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
   `super(1)`, and `super(1)` in a class without a name (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
 

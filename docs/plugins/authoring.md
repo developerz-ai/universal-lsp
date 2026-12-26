@@ -591,7 +591,7 @@ neither declares nor imports that name. State what the language does:
 | -------------- | --------------------------------------------------------------------------------------- | ---------------- |
 | `"module"`     | needs an import: no edge                                                                | Python, Go, Rust |
 | `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript       |
-| `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin     |
+| `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin, Scala |
 | `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP              |
 | `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                |
 | `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby             |
@@ -610,7 +610,7 @@ JavaScript have one, C and C++ another. A language of a family that also has
 `unseen_names = "package"` **shares packages** with the others of it that have: a type is seen in
 its package without an import, and through one, whichever of the languages it is written in. Java
 and Kotlin do (`family = "jvm"`). Any other language joins by the same two lines, with its package
-clause captured as `@file.package` and no definition (Scala's is a `@definition.module` today, and
+clause captured as `@file.package` and no definition (Scala's is a `@definition.module` as well, and
 Scala stays apart); no C++ names one.
 
 What the others see is the class file a source file becomes, not its text, so nothing but a type is

@@ -19,6 +19,15 @@ bool rust_writes_no_item(TSNode definition, std::string_view source);
 /// `let`, `use`, or a call of a macro that may write one.
 bool rust_may_declare(TSNode tree, std::string_view source);
 
+/// A rule of `definition`, a `macro_rules!`, takes `$name:item` in its matcher and hands
+/// that metavariable on in its body: what the call writes between the braces is the
+/// caller's items. Read from the syntax, with no expansion.
+bool rust_passes_items(TSNode definition, std::string_view source);
+
+/// The tokens of `tree`, what a macro is given, read as item-shaped: they hold an item
+/// keyword where an item could start. A hint for unknown macros, not a parse.
+bool rust_tokens_are_items(TSNode tree, std::string_view source);
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_RUST_MACRO_ITEMS_HPP

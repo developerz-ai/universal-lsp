@@ -9,8 +9,10 @@
 
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -49,6 +51,24 @@ std::string_view rust_aliased(TSNode item, std::string_view source);
 /// resolver decides whether it is.
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
                             std::pmr::memory_resource* scratch);
+
+/// A span of a call's tokens that should be read again as items, and whether the
+/// macro that gets them is known to pass items on: `known` rows stay certain, others
+/// are candidates. From syntax alone, with no macro expansion.
+struct RustItemRange {
+    Span tokens;
+    bool known = false;
+};
+
+/// Every `macro_rules!` of `root`, in document order.
+std::vector<TSNode> macro_definitions(TSNode root);
+
+/// The item-shaped token trees of `root`, sorted by byte and deduplicated. Calls whose
+/// macro passes `$item:item` through are known; so are those whose tokens read as items
+/// when the macro's definition is not in `root`. `definitions` are the `macro_rules!`
+/// nodes of this file, in one walk.
+std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
+                                            std::span<const TSNode> definitions);
 
 } // namespace ulsp::analysis::extract::detail
 

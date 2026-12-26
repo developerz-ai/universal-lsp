@@ -29,6 +29,10 @@ core::Cancelled cancelled() {
             "none: the job was superseded or cancelled"};
 }
 
+// A pass-through item may itself be inside another macro's token tree: the outer call
+// has to be read before the inner one is visible. Each re-parse opens one level.
+constexpr int kMaxMacroLevels = 16;
+
 struct Status {
     bool partial = false;
     bool cancelled = false;
@@ -169,6 +173,40 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                          collector, status);
         }
     }
+    // Items a Rust macro passes through are tokens in the host tree: no item query
+    // matches inside a token_tree. Parse that text again as Rust items, over the host
+    // bytes, so its nodes carry host offsets and become ordinary def rows.
+    std::vector<detail::RustItemRange> rust_items;
+    if (language.id() == "rust" && !status.cancelled) {
+        const auto definitions = detail::macro_definitions(root);
+        // Parsed trees stay alive in `injected`: their nodes carry host offsets, and
+        // finalize() reads them. Each level's ranges are discovered from the tree that
+        // was just parsed, so a nested pass-through call is seen too.
+        std::vector<TSNode> roots{root};
+        for (int level = 0; level < kMaxMacroLevels && !status.cancelled && !roots.empty();
+             ++level) {
+            std::vector<TSNode> next;
+            for (const TSNode from : roots) {
+                for (const auto& item : detail::rust_item_ranges(from, bytes, definitions)) {
+                    rust_items.push_back(item);
+                    const TSRange range{{0, 0}, {0, 0}, item.tokens.begin, item.tokens.end};
+                    auto parsed = parse::parse({.language = language.ts_language(),
+                                                .bytes = bytes,
+                                                .old_tree = nullptr,
+                                                .included_ranges = {&range, 1}},
+                                               context.stop);
+                    if (!parsed) {
+                        return core::fail(cancelled());
+                    }
+                    injected.push_back(std::move(parsed).value());
+                    const TSNode parsed_root = ts_tree_root_node(injected.back().get());
+                    next.push_back(parsed_root);
+                    run_language(language, parsed_root, bytes, context, collector, status);
+                }
+            }
+            roots = std::move(next);
+        }
+    }
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
@@ -184,6 +222,18 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // Defs from an unknown macro's tokens are candidates: the macro may discard them.
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const auto at = facts.defs.range[d].bytes.begin;
+        const bool from_unknown =
+            std::ranges::any_of(rust_items, [&](const detail::RustItemRange& item) {
+                return !item.known && item.tokens.begin <= at && at < item.tokens.end;
+            });
+        if (from_unknown) {
+            facts.defs.modifiers[d] = static_cast<std::uint16_t>(facts.defs.modifiers[d] |
+                                                                 extract::modifier::conditional);
+        }
+    }
     if (c_family &&
         !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
         return core::fail(cancelled());

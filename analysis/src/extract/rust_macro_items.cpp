@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -25,6 +28,45 @@ bool item_word(TSNode token, Text source) {
     }
     return std::ranges::find(kItemWords, type) != kItemWords.end();
 }
+
+/// The `$name` of `$name:item`, and whether a rule's matcher and body use it as an
+/// item passed on. `_` marks one that is bound but never handed on.
+class ItemMetavariables {
+public:
+    void matcher(TSNode node, Text source) {
+        if (Text(ts_node_type(node)) == "token_binding_pattern") {
+            const auto type = ts_node_child_by_field_name(node, "type", 4);
+            const auto name = ts_node_child_by_field_name(node, "name", 4);
+            if (!ts_node_is_null(type) && !ts_node_is_null(name) &&
+                parse::node_text(type, source) == "item") {
+                names_.emplace_back(parse::node_text(name, source), false);
+            }
+        }
+        for (const TSNode child : parse::children(node)) {
+            matcher(child, source);
+        }
+    }
+
+    void body(TSNode node, Text source) {
+        if (Text(ts_node_type(node)) == "metavariable") {
+            for (auto& [name, passed] : names_) {
+                if (name == parse::node_text(node, source)) {
+                    passed = true;
+                }
+            }
+        }
+        for (const TSNode child : parse::children(node)) {
+            body(child, source);
+        }
+    }
+
+    bool any() const {
+        return std::ranges::any_of(names_, [](const auto& entry) { return entry.second; });
+    }
+
+private:
+    std::vector<std::pair<Text, bool>> names_;
+};
 
 /// Reads tokens in order, for the macros called among them.
 class MacroCalls {
@@ -100,6 +142,46 @@ bool rust_writes_no_item(TSNode definition, std::string_view source) {
         any = true;
     }
     return any;
+}
+
+bool rust_passes_items(TSNode definition, std::string_view source) {
+    bool any = false;
+    for (const TSNode rule : parse::named_children(definition)) {
+        if (Text(ts_node_type(rule)) != "macro_rule") {
+            continue;
+        }
+        const auto left = ts_node_child_by_field_name(rule, "left", 4);
+        const auto right = ts_node_child_by_field_name(rule, "right", 5);
+        if (ts_node_is_null(left) || ts_node_is_null(right)) {
+            continue;
+        }
+        ItemMetavariables items;
+        items.matcher(left, source);
+        items.body(right, source);
+        any = any || items.any();
+    }
+    return any;
+}
+
+bool rust_tokens_are_items(TSNode tree, std::string_view source) {
+    // A token tree's children are single tokens, including the braces and every
+    // name. What makes it item-shaped is an item keyword after a delimiter.
+    const auto text = parse::node_text(tree, source);
+    for (const auto word : kItemWords) {
+        for (std::size_t at = text.find(word); at != std::string_view::npos;
+             at = text.find(word, at + 1)) {
+            const bool head = at == 0 || text[at - 1] == '\n' || text[at - 1] == '{' ||
+                              text[at - 1] == ' ' || text[at - 1] == '\t';
+            const auto after = at + word.size();
+            const bool whole =
+                after == text.size() ||
+                (!std::isalnum(static_cast<unsigned char>(text[after])) && text[after] != '_');
+            if (head && whole) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool rust_may_declare(TSNode tree, std::string_view source) {

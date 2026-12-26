@@ -1,6 +1,7 @@
 // Rust: which `macro_rules!` a `name!` is, by textual scope, by path and across
-// crates, and what a macro's own body names.
+// crates, what a macro's own body names, and the items a call passes through.
 #include "project.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -171,6 +172,40 @@ TEST(RustMacros, OneThatWritesNoItemLeavesTheBlockCertain) {
         const auto found = edges(files);
         EXPECT_EQ(found.find(certain), std::string::npos) << found;
     }
+}
+
+TEST(RustMacros, ItemsPassedThroughAreDefinitionsAndACallResolvesToThem) {
+    const std::string source =
+        "macro_rules! cfg_net { ($($item:item)*) => { $( #[cfg(feature = \"net\")] $item )* } }\n"
+        "cfg_net! {\n"
+        "    /// Opens a socket.\n"
+        "    pub fn connect(addr: &str) -> u32 { addr.len() as u32 }\n"
+        "    pub struct Socket { pub fd: u32 }\n"
+        "}\n"
+        "pub fn dial() -> u32 { connect(\"a\") }\n";
+    const auto facts = test::extract("rust", source);
+    EXPECT_NE(test::find_def(facts, "connect"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Socket"), extract::kNone);
+    check({{{{"src/lib.rs", source}}, "src/lib.rs:dial -calls[resolved]-> src/lib.rs:connect"}});
+}
+
+TEST(RustMacros, PassedItemsInsideABlockResolve) {
+    const std::string source = "macro_rules! cfg_net { ($($item:item)*) => { $($item)* } }\n"
+                               "fn run() { cfg_net! { fn inner() {} } inner(); }\n";
+    check({{{{"src/lib.rs", source}}, "src/lib.rs:run -calls[resolved]-> src/lib.rs:run::inner"}});
+}
+
+TEST(RustMacros, ItemShapedTextInAnUnknownMacroYieldsCandidates) {
+    const std::string source = "unknown! {\n"
+                               "    pub fn hidden() -> u32 { 1 }\n"
+                               "    pub struct Kind { pub fd: u32 }\n"
+                               "}\n"
+                               "pub fn dial() -> u32 { hidden() }\n";
+    const auto facts = test::extract("rust", source);
+    EXPECT_NE(test::find_def(facts, "hidden"), extract::kNone);
+    EXPECT_NE(test::find_def(facts, "Kind"), extract::kNone);
+    check({{{{"src/lib.rs", source}},
+            "src/lib.rs:dial -calls_candidate[heuristic of 1]-> src/lib.rs:hidden"}});
 }
 
 TEST(RustMacros, DeepAndLongArgumentsAreReadInTime) {

@@ -11,10 +11,10 @@
 #define GRAPH_LITE_INTERN_HPP
 
 #include "id_rank.hpp" // kNoIndex
+#include "shared_text.hpp"
 #include "u64_map.hpp"
 
 #include <cstdint>
-#include <memory>
 #include <string>
 #include <vector>
 
@@ -73,14 +73,15 @@ private:
 
 // String values, deduplicated and reference counted. Each distinct live
 // string is one allocation; a handle names it until its last reference is
-// released, when the bytes are freed at once and the handle is reused. So an
+// released, when the pool lets go of the bytes and the handle is reused. So an
 // overwritten or erased value — or one whose owner was removed — costs nothing
 // afterwards, with no rebuild needed to get the bytes back.
 class StringPool {
 public:
     StringPool() = default;
-    // Deep: a snapshot (coordination.cpp) owns its strings outright, so the
-    // writer releasing a value never touches bytes a reader holds.
+    // For a snapshot (coordination.cpp): handles and references of its own, the
+    // bytes shared (shared_text.hpp). A value the writer releases afterwards
+    // stays where a reader finds it until the snapshot goes too.
     StringPool(const StringPool& other);
     StringPool& operator=(const StringPool& other);
     StringPool(StringPool&&) noexcept = default;
@@ -104,7 +105,7 @@ public:
 
 private:
     struct Entry {
-        std::unique_ptr<char[]> text; // null while the handle is free
+        SharedText text; // null while the handle is free
         uint64_t hash = 0;
         uint64_t length = 0;
         uint64_t refs = 0;

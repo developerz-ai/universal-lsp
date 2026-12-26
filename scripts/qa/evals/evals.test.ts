@@ -145,3 +145,48 @@ it('discovers the latest dated eval report alongside unrelated files', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+describe('the tests-to-run questions of the sidekiq suite', () => {
+  const suite = async () => (await loadSuites()).suites.find((s) => s.name === 'sidekiq');
+  // That the failures reach test/actors_test.rb is what the two are asked for. A question that spoke
+  // of actor tests told both arms where to look.
+  it('asks each mutation in the same words, which say nothing of the answer', async () => {
+    const asked = ((await suite())?.cases ?? []).filter((c) => c.id.startsWith('tests-'));
+    const words = asked.map((c) => c.question.replace(/, replace .* leaving/, ', leaving'));
+    expect(words).toHaveLength(3);
+    expect(new Set(words).size).toBe(1);
+    expect(words[0]).not.toMatch(/actor/i);
+  });
+  // The rubric's evidence has both: the `it` names of the table, and what minitest prints.
+  it('takes the name of a test with what minitest prints in front of it, and without', async () => {
+    for (const [id, files, printed] of [
+      ['tests-delay-for', ['test/retry_test.rb'], 'Retry#test_0004_retries with a default delay'],
+      [
+        'tests-scheduled-enqueue',
+        ['test/scheduled_test.rb', 'test/actors_test.rb'],
+        'Actors::scheduler#test_0002_can schedule',
+      ],
+      [
+        'tests-fetch-retrieve',
+        ['test/fetch_test.rb', 'test/actors_test.rb'],
+        'Actors::processor#test_0002_deals with errors',
+      ],
+    ] as const) {
+      const c = (await suite())?.cases.find((c) => c.id === id);
+      const names = c?.exact.find((e) => 'setEquals' in e && e.field === 'tests');
+      if (!c || !names || !('setEquals' in names)) throw new Error(`missing ${id}`);
+      const bare = printed.replace(/^.*#test_\d+_/, '');
+      expect(names.setEquals).toContain(bare);
+      const graded = (tests: string[]) => exactFailures(JSON.stringify({ files, tests }), c.exact);
+      expect(graded(names.setEquals.map((n) => (n === bare ? printed : n)))).toEqual([]);
+      expect(graded(names.setEquals.map((n, i) => `A::b#test_000${i + 1}_${n}`))).toEqual([]);
+      expect(graded([...names.setEquals, printed])).toEqual([]); // one test, named twice
+      expect(graded([...names.setEquals, `${printed} twice`])).toEqual([
+        `tests unexpected "${bare} twice"`,
+      ]);
+      expect(graded(names.setEquals.map((n) => (n === bare ? `the ${n}` : n)))).toContain(
+        `tests missing "${bare}"`,
+      );
+    }
+  });
+});

@@ -296,6 +296,9 @@ unused checks. Exact checks compare complete field values or complete unordered 
 not substrings, so a negation, an extra invented caller or an unrelated line number cannot satisfy them.
 Full-suite mutations also fail actor tests outside the method-specific test files;
 the rubric records every new failure separately from an unchanged baseline failure.
+A test counts by its `it` name, with what minitest prints in front of it
+(`Actors::scheduler#test_0002_can schedule`) or without: `strip` of the check takes that off. No
+question says where the failures are, and that some are in the actor tests is part of the answer.
 `rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
 and caller cases reuse `navigation.md` and `impact.md`.
 
@@ -304,8 +307,24 @@ and caller cases reuse `navigation.md` and `impact.md`.
 | `grep-baseline` | grep-only |
 | `ulsp`          | with ulsp |
 
-A run records right/wrong, `missed` facts, tool calls and tokens (input + cache read +
-output) for each arm. `bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge`
+The raw `evals.json` report stores the run record (including tool calls and token counts)
+and three exact grading fields: `missed` for missing truths, `diagnostics` for format
+errors and unexpected entries, and `exactFailures` as a compatibility list of failures,
+not a missing-truth count. Each absent set member counts as one missed truth. For
+`callers-retrieve-work`, malformed JSON and an invalid `callers` field each miss the same
+four expected sites as `{"callers":[]}`. Only the malformed answers carry format diagnostics.
+Invented callers are diagnostics, not additional missed truths.
+
+Measured-result validation recomputes those grading fields and checks that the recorded
+`right` flag and `right` or `wrong` verdict agree with whether `exactFailures` is empty.
+A successful record with an empty or whitespace-only answer cannot complete a measurement,
+even with positive tool-call and token counts and a consistent wrong verdict. The eval
+runner records it with `isError: true`, preserves its answer and usage alongside all other
+results in `evals.json`, and returns nonzero. Judge
+preflight rejects such a record before any judge calls and leaves any previous output
+unchanged, even if a valid record precedes it.
+
+`bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge`
 scores them blind against the rubrics. Run by hand before a release, never in CI and never
 on a schedule: it needs a model (qa.md, "Never in the gate"). This is distinct from the
 offline tables above, which need no model and answer different questions.
@@ -314,3 +333,4 @@ offline tables above, which need no model and answer different questions.
 result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
 run and no rows**: what a model does with ulsp is measured in
 [the tasks above](#real-tasks-with-and-without-ulsp), which a program checks without a judge.
+These grading contract corrections add no measurements.

@@ -99,8 +99,9 @@ jobs:
           path: ${{ runner.temp }}/remote/out
           include-hidden-files: true
           retention-days: 2
+      # The last one's too: a command that compiles nothing would hand on none.
       - if: ${{ !cancelled() }}
-        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
+        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover" --keep
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

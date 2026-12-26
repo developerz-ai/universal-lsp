@@ -277,9 +277,15 @@ export async function bigMain(argv: string[]): Promise<number> {
   if (old !== undefined && !existsSync(old)) throw new QaError(`no binary at ${old}`);
   const dir = join(reportDir(new Date()), 'big');
   const [now, before]: [ProjectRun[], ProjectRun[]] = [[], []];
+  // After each project: what stops the run half way takes nothing of an hour's work along.
+  const keepReport = (run: ProjectRun) => {
+    now.push(run);
+    writeFileSync(join(dir, 'big.md'), `${report(now, before)}\n`);
+    writeReport(join(dir, 'big.json'), { now, before });
+  };
   for (const p of chosen) {
     if (old === undefined) {
-      now.push(await runProject(p, ulspBin(), join(dir, 'now', p.name)));
+      keepReport(await runProject(p, ulspBin(), join(dir, 'now', p.name)));
       continue;
     }
     const found: Symbols[] = [];
@@ -291,12 +297,9 @@ export async function bigMain(argv: string[]): Promise<number> {
       result.lost = lost(had, has);
       writeFileSync(join(dir, 'now', p.name, 'lost.txt'), lostText(result.lost));
     }
-    now.push(result);
+    keepReport(result);
   }
-  const table = report(now, before);
-  writeFileSync(join(dir, 'big.md'), `${table}\n`);
-  writeReport(join(dir, 'big.json'), { now, before });
-  console.log(`\n${table}\n\nanswers: ${dir}`);
+  console.log(`\n${report(now, before)}\n\nanswers: ${dir}`);
   const defects = now.flatMap((r) =>
     r.steps.filter((s) => s.defect).map((s) => `${r.project} ${s.name}: ${s.defect}`),
   );

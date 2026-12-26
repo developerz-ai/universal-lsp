@@ -3,7 +3,6 @@
  * project can gain 10,000 symbols and lose every function of one header (`bin/qa big --against`).
  */
 import { createReadStream } from 'node:fs';
-import { createInterface } from 'node:readline';
 
 export interface Found {
   kind: string;
@@ -14,11 +13,21 @@ export interface Found {
 /** The symbols of each file; one without any is there too. */
 export type Symbols = Map<string, Found[]>;
 
+/** JSON lines end at a newline alone. `readline` ends one at U+2028 too, which a name may hold. */
+async function* linesOf(file: string): AsyncGenerator<string> {
+  let rest = '';
+  for await (const chunk of createReadStream(file, 'utf8')) {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop() ?? '';
+    yield* lines;
+  }
+  if (rest !== '') yield rest;
+}
+
 /** Of `ulsp export --jsonl <file>`, which writes all nodes before the first edge. */
 export async function symbolsOf(file: string): Promise<Symbols> {
   const out: Symbols = new Map();
-  const input = createReadStream(file);
-  for await (const line of createInterface({ input })) {
+  for await (const line of linesOf(file)) {
     const node = JSON.parse(line);
     if (node.type !== 'node') break;
     if (!node.path) continue;
@@ -26,7 +35,6 @@ export async function symbolsOf(file: string): Promise<Symbols> {
     out.set(node.path, found);
     if (node.kind !== 'file') found.push({ kind: node.kind, name: node.name, line: node.line });
   }
-  input.destroy();
   return out;
 }
 

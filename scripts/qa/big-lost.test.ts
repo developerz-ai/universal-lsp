@@ -57,4 +57,17 @@ describe('what only the older binary finds', () => {
     );
     expect(await symbolsOf(file)).toEqual(new Map([['a.h', [at(2)]]]));
   });
+
+  test('a line ends at a newline alone, not at a line separator that a name holds', async () => {
+    using scratch = scratchDir('big-lost-');
+    const file = join(scratch.dir, 'graph.jsonl');
+    const names = ['\u2028 line separator', '\u2029 paragraph separator'];
+    writeFileSync(
+      file,
+      names
+        .map((name) => `{"type":"node","kind":"function","name":"${name}","path":"a.ts","line":2}`)
+        .join('\n'),
+    );
+    expect(await symbolsOf(file)).toEqual(new Map([['a.ts', names.map((name) => at(2, name))]]));
+  });
 });

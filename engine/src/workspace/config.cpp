@@ -145,8 +145,10 @@ public:
         return value;
     }
 
+    /// Of a key that `get` or `find` gave. 0, no line at all, of any other.
     unsigned line(std::string_view table, std::string_view key) const {
-        return find(table, key)->line;
+        const toml::Entry* entry = find(table, key);
+        return entry == nullptr ? 0 : entry->line;
     }
 
     /// `ulsp.toml:12`, for an error that only the index can tell of.

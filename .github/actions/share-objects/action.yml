@@ -1,0 +1,53 @@
+name: Share out what the shards of a suite compile
+description: >-
+  Each shard compiles its part of the objects several need, hands it over, compiles what it alone
+  needs, and takes the other parts (scripts/lib/shared-objects.ts). A shard that gets less compiles
+  more: the build after this one is the same either way.
+inputs:
+  name:
+    description: What the parts are called. Shard 2/5 hands over the artifact `<name>-2`.
+    required: true
+  shard:
+    description: This job's `<index>/<total>`.
+    required: true
+  part:
+    description: The command that compiles this shard's part.
+    required: true
+  own:
+    description: The command that compiles what this shard alone needs.
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: part
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        SHARD: ${{ inputs.shard }}
+      run: echo "artifact=${NAME}-${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+    - name: Compile this shard's part
+      shell: bash
+      run: ${{ inputs.part }}
+    # What did compile, after an error too: the others then wait for nothing.
+    - if: ${{ !cancelled() }}
+      shell: bash
+      run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/part" --own
+    - if: ${{ !cancelled() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ steps.part.outputs.artifact }}
+        path: ${{ runner.temp }}/part
+        compression-level: 0
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: error
+    - name: Compile what no other shard needs
+      shell: bash
+      run: ${{ inputs.own }}
+    - name: Take the other shards' parts
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        NAME: ${{ inputs.name }}
+        SHARD: ${{ inputs.shard }}
+      run: bun run scripts/ci/handover.ts take .cache/ccache "$NAME" "$SHARD"

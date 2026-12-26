@@ -227,12 +227,10 @@ export function parseTidyLog(log: string): TidyCosts {
 /**
  * Summed per-file seconds one shard is planned to hold: ~5 minutes of a 4-core runner's wall
  * time with `--enforced` (~0.23 s of wall per second of cost), beside ~45 s of setup: as long
- * as the shortest ASan shard, so fewer of them would not end the run sooner. A full
- * run is ~16 000 s, more than 6 shards hold in that time, and 6 is the most the CI job budget
- * allows: every shard is a runner slot the org's other runs queue for.
+ * as the shortest ASan shard, so fewer of them would not end the run sooner. A full run needs
+ * more shards than CI has room for beside its other lanes (`tidyMost` in ci-plan.ts).
  */
 const SHARD_BUDGET_SECONDS = 1300;
-export const MAX_TIDY_SHARDS = 6;
 
 /**
  * `seen`, and of `files` it does not have, what `known` has. No run lints everything: one
@@ -297,13 +295,13 @@ export const reachOf = (stale: readonly string[]): 'narrow' | 'wide' =>
 
 /**
  * How many CI jobs a selection is split across, as the `--shard` values of the
- * job matrix: enough that none holds more than the budget, never more jobs than
- * files. Nothing to lint is an empty matrix: no job starts.
+ * job matrix: enough that none holds more than the budget, never more than `most` or
+ * than there are files. Nothing to lint is an empty matrix: no job starts.
  */
-export function planShards(files: string[], costs: TidyCosts): string[] {
+export function planShards(files: string[], costs: TidyCosts, most: number): string[] {
   const cost = costOf(costs);
   const total = files.reduce((sum, file) => sum + cost(file), 0);
-  const count = Math.min(MAX_TIDY_SHARDS, files.length, Math.ceil(total / SHARD_BUDGET_SECONDS));
+  const count = Math.min(most, files.length, Math.ceil(total / SHARD_BUDGET_SECONDS));
   return Array.from({ length: count }, (_, i) => `${i + 1}/${count}`);
 }
 

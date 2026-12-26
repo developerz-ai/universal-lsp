@@ -32,9 +32,14 @@ export interface Shard {
 }
 
 /**
- * Seconds of CPU one C++ object is planned at: about half of what compiling one takes (measured
- * 2.0 s on macOS, 3.2 in the dev tree, 3.5 on Windows, 5.0 under ASan), because a push compiles
- * anything from none of a shard's objects to most of them.
+ * Seconds of CPU one C++ object takes to compile, by lane of COSTS: main's run of 2026-12-26 that
+ * found none in its caches, less its tests.
+ */
+export const COMPILE_SECONDS = { macos: 1.4, dev: 1.8, windows: 2.6, asan: 4.1 } as const;
+
+/**
+ * Seconds one is planned at when the suites are split: less than under ASan, because a push
+ * compiles anything from none of a shard's objects to most of them.
  */
 export const OBJECT_SECONDS = 2;
 
@@ -100,10 +105,10 @@ export function discoveredTargets(testfiles: string[]): string[] {
 export const COSTS = 'scripts/lib/suite-costs.json';
 
 /** Whose measured times stand for `tree` on `platform`: a suite's differ by tree and by OS. */
-export const costLane = (tree: string, platform: NodeJS.Platform) =>
-  tree === 'asan' || tree === 'tsan'
-    ? 'asan'
-    : ({ darwin: 'macos', win32: 'windows' }[platform as string] ?? 'dev');
+export const costLane = (tree: string, platform: NodeJS.Platform): keyof typeof COMPILE_SECONDS => {
+  if (tree === 'asan' || tree === 'tsan') return 'asan';
+  return platform === 'darwin' ? 'macos' : platform === 'win32' ? 'windows' : 'dev';
+};
 
 /** One lane's `costs`, as read from COSTS: target → positive seconds. */
 export function parseCosts(json: unknown, source: string): Record<string, number> {
@@ -267,6 +272,26 @@ export function shardArgv(
     build: [...gateArgv(steps.build), ...targets],
     test: [...gateArgv(steps.test), ...chosen.ctest],
   };
+}
+
+/** The most characters of names one command may hold: Windows takes 32,767 in all. */
+const COMMAND_LENGTH = 24_000;
+
+/** `names` in as few command lines as the system takes: one, but on Windows. */
+export function batched(names: readonly string[], platform: NodeJS.Platform): string[][] {
+  if (names.length === 0) return [];
+  if (platform !== 'win32') return [[...names]];
+  const batches: string[][] = [[]];
+  let length = 0;
+  for (const name of names) {
+    if (length + name.length >= COMMAND_LENGTH) {
+      batches.push([]);
+      length = 0;
+    }
+    batches.at(-1)?.push(name);
+    length += name.length + 1;
+  }
+  return batches;
 }
 
 /**

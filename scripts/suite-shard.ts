@@ -5,6 +5,11 @@
  *   bun run scripts/suite-shard.ts build asan 2/5   build what shard 2 of 5 runs
  *   bun run scripts/suite-shard.ts test asan 2/5    run it, after checking every suite registered
  *   bun run scripts/suite-shard.ts plan asan 5      print which suites each of 5 shards owns
+ *   bun run scripts/suite-shard.ts part asan 2/5    compile shard 2's part of what several need
+ *   bun run scripts/suite-shard.ts own asan 2/5     compile what only shard 2 needs
+ *
+ * The last two come before `build` on a push that has most of the tree to compile again
+ * (scripts/lib/shared-objects.ts): between them and it the shards hand their parts to each other.
  *
  * It needs a configured tree (`cmake --preset asan`, or `dev`). The build and test commands are
  * the local gate's own (scripts/lib/gate.ts) with the shard's targets and filter appended, so
@@ -22,7 +27,10 @@ import { attach } from './lib/cmd.ts';
 import { CtestListError, ctestList, listedTests } from './lib/ctest-list.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
+import { type Deal, dealShared } from './lib/shared-objects.ts';
 import {
+  batched,
+  COMPILE_SECONDS,
   COSTS,
   costLane,
   discoveredTargets,
@@ -42,12 +50,14 @@ import {
 import { lockTree } from './lib/tree-lock.ts';
 
 const USAGE =
-  'bun run scripts/suite-shard.ts build|test <dev|asan> <index>/<total> [--platform] [--keep-going] | plan <dev|asan> <total> [--platform]';
+  'bun run scripts/suite-shard.ts part|own|build|test <dev|asan> <index>/<total> [--platform] [--keep-going] | plan <dev|asan> <total> [--platform]';
 
 interface Plan {
   groups: string[][];
   outputs: string[];
   later: string[];
+  /** Who compiles which object first. */
+  deal: Deal;
 }
 
 async function planned(tree: ShardedTree, total: number, platform: boolean): Promise<Plan> {
@@ -79,7 +89,29 @@ async function planned(tree: ShardedTree, total: number, platform: boolean): Pro
     });
   const rest = outputs.filter((output) => !targets.includes(targetOf(output)));
   const compiled = new Set(rest.flatMap((output) => [...objectsOf(graph, output)]));
-  return { groups: partition(suites, total, compiled), outputs, later };
+  const groups = partition(suites, total, compiled);
+  const needs = groups.map((group, i) => {
+    const mine = suites.filter(({ name }) => group.includes(name));
+    return {
+      seconds: mine.reduce((sum, { seconds }) => sum + seconds, 0),
+      objects: new Set([
+        ...(i === 0 ? compiled : []),
+        ...mine.flatMap(({ objects }) => [...objects]),
+      ]),
+    };
+  });
+  return { groups, outputs, later, deal: dealShared(needs, COMPILE_SECONDS[lane]) };
+}
+
+/** Compiles `objects` and links nothing. Past an error: the other shards wait for the rest. */
+async function compile(tree: ShardedTree, objects: readonly string[], fds: number[]) {
+  step(`compiling ${objects.length} object(s)`);
+  let code = 0;
+  for (const targets of batched(objects, process.platform)) {
+    const argv = shardArgv(tree, { build: targets, owns: [], ctest: [] }).build;
+    code = (await attach([...argv, '--', '-k', '0'], REPO_ROOT, fds)) || code;
+  }
+  return code;
 }
 
 async function build(tree: ShardedTree, chosen: Selection, keepGoing: boolean, fds: number[]) {
@@ -131,14 +163,17 @@ try {
     if (later.length > 0) console.log(`left to the run on main: ${later.join(' ')}`);
     process.exit(0);
   }
-  if (command !== 'build' && command !== 'test') usageExit(`unknown command '${command}'`, USAGE);
+  if (!['part', 'own', 'build', 'test'].includes(command))
+    usageExit(`unknown command '${command}'`, USAGE);
   const shard = parseShard(spec);
   using held = await lockTree(tree, `suite-shard.ts ${command}`);
-  const { groups, outputs, later } = await planned(tree, shard.total, platform);
+  const { groups, outputs, later, deal } = await planned(tree, shard.total, platform);
   const chosen = selection(groups, shard, outputs, later);
   const code = await (command === 'build'
     ? build(tree, chosen, switches.has('--keep-going'), held.fds)
-    : test(tree, chosen, held.fds));
+    : command === 'test'
+      ? test(tree, chosen, held.fds)
+      : compile(tree, deal[command === 'part' ? 'parts' : 'own'][shard.index - 1] ?? [], held.fds));
   if (code === 0) ok(`${tree} shard ${spec}: ${command} done`);
   process.exit(code);
 } catch (error) {

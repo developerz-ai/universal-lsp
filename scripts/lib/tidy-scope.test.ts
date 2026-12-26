@@ -312,27 +312,28 @@ describe('shards', () => {
     return { files, costs: Object.fromEntries(files.map((f) => [f, secs])) };
   };
   const split = (files: string[], costs: Record<string, number>) =>
-    planShards(files, costs).map((spec) => {
+    planShards(files, costs, 6).map((spec) => {
       const { shard } = parseTidyArgs(['--all', '--shard', spec], 8);
       return shardFiles(files, shard as NonNullable<typeof shard>, costs);
     });
 
-  it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
-    expect(planShards([], flat(1).costs)).toEqual([]);
-    expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
+  it('plans by measured cost: no job for nothing, one per budget, no more than there is room for', () => {
+    expect(planShards([], flat(1).costs, 6)).toEqual([]);
+    expect(planShards(flat(1).files, flat(1).costs, 6)).toEqual(['1/1']);
     // 130 x 10 s is exactly one budget; one more file needs a second shard.
-    expect(planShards(flat(130).files, flat(130).costs)).toHaveLength(1);
-    expect(planShards(flat(131).files, flat(131).costs)).toEqual(['1/2', '2/2']);
-    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
+    expect(planShards(flat(130).files, flat(130).costs, 6)).toHaveLength(1);
+    expect(planShards(flat(131).files, flat(131).costs, 6)).toEqual(['1/2', '2/2']);
+    expect(planShards(flat(5000).files, flat(5000).costs, 6)).toHaveLength(6);
+    expect(planShards(flat(5000).files, flat(5000).costs, 8)).toHaveLength(8);
     // Never more jobs than files, however slow each one is.
-    expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
+    expect(planShards(flat(3, 5000).files, flat(3, 5000).costs, 6)).toEqual(['1/3', '2/3', '3/3']);
   });
 
   it('an unmeasured file costs the median measured one', () => {
     const { costs } = flat(5, 500);
     const fresh = Array.from({ length: 4 }, (_, i) => `engine/src/new${i}.cpp`);
     // Four unmeasured files at the 500 s median are two budgets, not four seconds.
-    expect(planShards(fresh, costs)).toEqual(['1/2', '2/2']);
+    expect(planShards(fresh, costs, 6)).toEqual(['1/2', '2/2']);
   });
 
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
@@ -450,9 +451,9 @@ describe('the run the cache shortens', () => {
   const costs = Object.fromEntries(files.map((file) => [file, 20]));
 
   it('plans for the files that will be linted, not for those that are replayed', () => {
-    expect(planShards(files, runCosts(files, costs, undefined))).toHaveLength(6);
-    expect(planShards(files, runCosts(files, costs, []))).toEqual(['1/1']);
-    expect(planShards(files, runCosts(files, costs, files.slice(0, 80)))).toHaveLength(2);
+    expect(planShards(files, runCosts(files, costs, undefined), 6)).toHaveLength(6);
+    expect(planShards(files, runCosts(files, costs, []), 6)).toEqual(['1/1']);
+    expect(planShards(files, runCosts(files, costs, files.slice(0, 80)), 6)).toHaveLength(2);
     // Not measured and to be linted: the median of the table, whatever is replayed.
     const added = [...files, 'engine/src/new.cpp'];
     expect(runCosts(added, costs, ['engine/src/new.cpp'])['engine/src/new.cpp']).toBe(20);
@@ -460,7 +461,7 @@ describe('the run the cache shortens', () => {
 
   it('deals every file into exactly one shard for one list, the replayed ones included', () => {
     const weights = runCosts(files, costs, files.slice(0, 101));
-    const specs = planShards(files, weights);
+    const specs = planShards(files, weights, 6);
     const shards = specs.map((_, i) =>
       shardFiles(files, { index: i + 1, count: specs.length }, weights),
     );

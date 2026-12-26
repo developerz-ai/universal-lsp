@@ -56,7 +56,9 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
         if (facts.defs.kind[row] == DefKind::module) {
             const bool file = rust_out_of_line(record, row);
             (file ? file_module : inline_module) = true;
-            conditional_file = conditional_file || (file && record.rust_conditional(row));
+            conditional_file =
+                conditional_file || (file && (record.rust_conditional(row) ||
+                                              paths_.macro_uncertain({in.file, row}, *trace_)));
             file_seen = file ? seen(facts.defs.visibility[row], asker) : file_seen;
             if (const auto path = file ? paths_.path_of(in, row) : std::nullopt) {
                 trace_->stems.insert(ws_.strings.intern(paths::stem(*path))); // it may appear
@@ -88,7 +90,9 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
                 continue;
             }
             out.refs.push_back({in.file, row});
-            conditional = conditional || record.rust_conditional(row) || shown == RustSees::maybe;
+            conditional = conditional || record.rust_conditional(row) ||
+                          paths_.macro_uncertain({in.file, row}, *trace_) ||
+                          shown == RustSees::maybe;
         }
     };
     const bool macros = need && rust_macro_name(*need) && ws_.cargo.proc_macros(in.file);
@@ -395,7 +399,10 @@ template <class Ask>
 RustFound RustPaths::asked(RustTrace& trace, const Ask& ask) {
     Query query(*this, trace);
     auto found = ask(query);
-    query.keep();
+    // A proof cut short by another payload's depth budget is not a reusable answer.
+    if (proving_payloads_.empty()) {
+        query.keep();
+    }
     return found;
 }
 

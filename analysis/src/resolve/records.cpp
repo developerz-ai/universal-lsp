@@ -25,7 +25,7 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     namespace m = extract::modifier;
     constexpr std::uint32_t read =
         m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
-    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
+    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported | m::passes_items;
     constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {

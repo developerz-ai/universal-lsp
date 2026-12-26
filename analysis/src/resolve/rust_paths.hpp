@@ -62,6 +62,8 @@ public:
     RustPaths& operator=(const RustPaths&) = delete;
 
     void clear();
+    /// Item-shaped payloads remain candidates unless their visible macro emits them.
+    bool macro_uncertain(SymRef item, RustTrace& trace);
     const RustUses& uses(FileId file);
 
     /// The facts of `file` have a module of the file itself whose `#[path]` is told, or
@@ -157,6 +159,8 @@ private:
     std::optional<Elsewhere> elsewhere_;
     FlatMap<FileId, std::shared_ptr<const RustUses>> uses_;
     std::map<Key, Answer> answers_;
+    FlatMap<FileId, ScopedRows<int>> macro_payloads_;
+    std::set<std::pair<FileId, std::uint32_t>> proving_payloads_;
 };
 
 } // namespace ulsp::analysis::resolve

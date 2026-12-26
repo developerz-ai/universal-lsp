@@ -112,6 +112,7 @@ auto string_columns(Facts& f, Directives& directives, Aliases& aliases, Cpp& cpp
                       &spans.text,
                       &spans.section,
                       &f.macro_names,
+                      &f.macro_item_names,
                       &f.snippet_languages};
 }
 

@@ -466,7 +466,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
     }
     certain = cpp_entities(found) || certain;
     const bool autoloaded = self_.language == "ruby" && zeitwerk_certain(ws_, found);
-    o = Outcome::of(std::move(found), Provenance::name_unique);
+    o = Outcome::of(std::move(found), autoloaded ? Provenance::resolved : Provenance::name_unique);
     if (!certain && !autoloaded && o.certain()) {
         o.demote();
     }

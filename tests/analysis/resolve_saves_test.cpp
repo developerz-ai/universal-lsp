@@ -270,7 +270,7 @@ TEST(Saves, AnIncludeThatComesToBeGuardedResolvesItsReaders) {
                    {"base.rb", "class Base\n  def run\n  end\nend\n"},
                    {"c.rb", plain},
                    {"app.rb", "def go\n  C.new.run\nend\n"}});
-    const std::string certain = "app.rb:go -calls[name_unique]-> m.rb:M::run\n";
+    const std::string certain = "app.rb:go -calls[resolved]-> m.rb:M::run\n";
     EXPECT_NE(project.edges().find(certain), std::string::npos) << project.edges();
     EXPECT_GE(project.save("c.rb", guarded), 2U);
     EXPECT_EQ(project.edges().find(certain), std::string::npos) << project.edges();

@@ -72,7 +72,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
     std::uint32_t name_at = 0;
-    std::uint32_t name_capture = kNoCapture;
+    std::uint32_t name_capture = parse::kNoCapture;
     std::uint32_t qualifier_at = 0;
     TSNode name_path{};
     TSNode name_arguments{};
@@ -314,7 +314,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         // A text-transform predicate on the @name capture overrides the emitted
         // name. The @reference capture has the same node in the association
         // patterns, so apply it to the emitted text and keep only a real change.
-        if (name_capture != kNoCapture) {
+        if (name_capture != parse::kNoCapture) {
             name_text =
                 query.rewrite(match.pattern, name_capture, parse::node_text(spelled, source_));
         }

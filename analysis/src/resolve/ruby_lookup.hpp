@@ -41,7 +41,7 @@ void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRe
 
 /// `refs` is one definition at Zeitwerk's expected path for `constant`: a lone
 /// autoloaded constant is as sure as a require (ruby_constants.cpp).
-bool zeitwerk_certain(const Workspace& ws, const std::vector<SymRef>& refs);
+bool zeitwerk_certain(Workspace& ws, const std::vector<SymRef>& refs);
 
 class RubyLookup {
 public:

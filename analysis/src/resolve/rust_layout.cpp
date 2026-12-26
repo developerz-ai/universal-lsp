@@ -153,7 +153,8 @@ bool RustLayout::owned(FileId file, bool& asked) {
                 folder == "benches") {
                 break;
             }
-            below.insert(below.begin(), std::string(folder));
+            below.emplace_back(folder);
+            std::rotate(below.begin(), below.end() - 1, below.end());
             dir = paths::dirname(dir);
             const auto roots = roots_in(dir, found.asked);
             if (!roots.empty()) {
@@ -186,7 +187,8 @@ std::optional<RustCrate> RustLayout::targets_of(FileId file) {
         if (declared || dir.empty()) {
             return nearest;
         }
-        below.insert(below.begin(), std::string(paths::basename(dir)));
+        below.emplace_back(paths::basename(dir));
+        std::rotate(below.begin(), below.end() - 1, below.end());
     }
 }
 

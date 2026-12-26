@@ -347,7 +347,7 @@ TEST(RubyMethods, AValueThatMayBeNilMayCallNilsMethod) {
                         "def own(flag)\n  x = (Shelf.new if flag)\n  x.hit\nend\n"}});
     EXPECT_EQ(found.find("u.rb:plain -calls["), std::string::npos) << found;
     EXPECT_EQ(found.find("u.rb:own -calls["), std::string::npos) << found;
-    expect(found, "u.rb:safe -calls[name_unique]-> shelf.rb:Shelf::to_s");
+    expect(found, "u.rb:safe -calls[resolved]-> shelf.rb:Shelf::to_s");
     // Across files too: what a method that may give nil returns.
     const auto across =
         edges({{"shelf.rb", "class Shelf\n  def to_s\n    ''\n  end\nend\n"},

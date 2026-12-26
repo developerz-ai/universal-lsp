@@ -46,7 +46,7 @@ void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRe
     }
 }
 
-bool zeitwerk_certain(const Workspace& ws, const std::vector<SymRef>& refs) {
+bool zeitwerk_certain(Workspace& ws, const std::vector<SymRef>& refs) {
     if (refs.size() != 1) {
         return false;
     }

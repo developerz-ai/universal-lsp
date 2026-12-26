@@ -110,7 +110,7 @@ describe('the workflows that cache .debs', () => {
           path,
           key: `${name}-$${'{{ steps.image.outputs.version }}'}`,
         });
-        expect(steps[at - 2]?.run).toContain('${ImageVersion:-unknown}');
+        expect(steps[at - 2]?.run).toContain(`\${ImageVersion:-unknown}`);
         expect(steps[at]?.env).toEqual({ CACHED: `$${'{{ steps.apt.outputs.cache-hit }}'}` });
         users.push(name);
         for (const save of steps.filter((s) => s.with?.path === path && s !== restore)) {

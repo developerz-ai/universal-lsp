@@ -31,6 +31,8 @@ struct PathInfo {
 /// The path may be absolute: no spelling is compared, because everything above
 /// an index key was named by the caller and may use any case on a volume that
 /// ignores it. Use `stat_in` for a workspace-relative key.
+/// Windows reads metadata and FileIdInfo from one no-follow file handle; an
+/// identity query failure is an error, never successful metadata with inode 0.
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path);
 
 /// The open workspace root every listing is relative to.
@@ -65,11 +67,12 @@ public:
     /// git does not follow either).
     core::Result<std::optional<std::string>> read_gitignore();
 
-    /// The next entry, "." and ".." skipped; nullopt at the end.
+    /// The next entry, "." and ".." skipped; nullopt at EOF, IoError on enumeration failure.
     core::Result<std::optional<DirEntry>> next();
 
-    /// `stat` of the entry `next` returned LAST (Windows answers from that
-    /// entry's find data); nullopt when it vanished meanwhile.
+    /// Stat the entry `next()` just returned, before calling `next()` again.
+    /// POSIX can return nullopt if it vanished. Windows uses that buffered
+    /// FileIdExtdDirectoryInfo record even if the name has vanished or been replaced.
     core::Result<std::optional<FileStat>> stat(const DirEntry& entry);
 
 private:

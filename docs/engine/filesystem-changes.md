@@ -153,10 +153,44 @@ the file the fix belongs in.
 | A degraded watcher is loud                                | One `warn` log line per reason from the workspace host, and `status` (MCP, LSP, CLI: one renderer) shows `watch: native, degraded` with `watch_problem:` naming the reason and the fix.                                                                                                                                                                                                                                                           | `watch_health_test.cpp`                                                              |
 | Oversized and binary files                                | Over 4 MiB, or a NUL byte in the first 8000 bytes (git's heuristic): not indexed, recorded with the reason in `Workspace::skipped()`, counted and listed by `status`. An unchanged binary is not read again on a rescan, under the same racy-clean rule as an indexed file.                                                                                                                                                                       | `workspace_audit_test.cpp`, `watch_health_test.cpp`                                  |
 | **Closed:** case-only rename on macOS and Windows         | `stat_in` (`dir_reader_posix.cpp`, `dir_reader_win.cpp`) compares every workspace-relative component below the root with the name stored in its parent directory, so after `a.c` → `A.c` or `src` → `Src` the stale key is missing and only the on-disk name is indexed. The root and everything above it are the caller's spelling; `stat_path` is a plain stat for paths such as the Git index. Linux behavior is unchanged, Linux CI included. | `stat_path_case_test.cpp`                                                            |
-| **Open:** another file in place of one on Windows         | As old to the 100 ns and as long, it counts as the same file: no stat there gives a number of the file (`FileStat::ino` is 0). An answer that finds no use of a name rests on the same stat (`index/known_words.cpp`). Linux and macOS are right. Fix in `dir_reader_win.cpp`: `FILE_ID_INFO`, one open more for each file.                                                                                                                       |
+| **Closed:** another file in place of one on Windows       | Equal size and last-write time no longer hide a replacement: `dir_reader_win.cpp` supplies identity in listings and exact stats. Directory identities are read in bulk, not by opening each file (details below).                                                                                                                                                                                                                                 | `stat_path_case_test.cpp`, `name_words_test.cpp`, `cli_fresh_test.cpp`               |
 | Watch, then list                                          | The walk starts a directory's watch before it lists it (`WalkSpec::before_list`), as watchman does: a file created in between is listed or reported, never neither.                                                                                                                                                                                                                                                                               | `workspace_audit_test.cpp`                                                           |
 | Editor swap and backup files                              | `*.swp`, `*.swo`, `*~`, `.#*` and `4913` are never indexed (`workspace/defaults.cpp`); `[index] exclude = ["!*.swp"]` brings one back.                                                                                                                                                                                                                                                                                                            | `config_test.cpp`, `workspace_audit_test.cpp`                                        |
 | By decision                                               | No `.ignore` files (`[index] exclude` is the one place for tool-only excludes). No `core.ignoreCase`, no `[include]` in git config, no system gitconfig. A worktree (`.git` is a file) or a workspace below the git root has no `.git/` to watch: a checkout there is still correct, as one batch of per-file checks.                                                                                                                             | —                                                                                    |
+
+The Windows walk enumerates each directory in batches on one handle, starting with
+`FileIdExtdDirectoryRestartInfo` and continuing with `FileIdExtdDirectoryInfo`.
+Each buffered record carries size, last-write time, and a full 128-bit file ID.
+`DirReader::stat` uses that record even if the path has since been replaced. It
+does not open a child to get its identity, and reads the volume serial number
+only once per directory. The identity fingerprint combines the volume serial
+number with all 128 bits of the file ID.
+
+Exact lookups (`stat_path` and `stat_in`) read size, last-write time, and
+`FileIdInfo` from the same file handle and compute the same fingerprint. They
+cannot combine one file's metadata with its replacement's identity.
+
+If the filesystem cannot supply the requested identity, the reader returns an
+`IoError` with the Windows error, not a fabricated zero identity. The walk
+reports listing errors instead of treating them as end of directory. If an
+exact stat fails, a name scan reads the file rather than trusting the indexed
+word filter.
+
+Replacement regressions:
+
+- `EngineStatPathCase.EqualSizeAndOldWriteTimeReplacementChangesIdentity` checks
+  that `stat_path`, `stat_in`, and the listing agree, while identity and signature
+  change and size and last-write time stay equal.
+- `NameWords.AnotherFileInItsPlaceAsOldAndAsLongIsRead` finds the replacement-only
+  use from a stale snapshot whose negative word filter initially has a matching
+  file signature. `NameWords.OnlyTheFilesThatMayHaveItAreOpened` and
+  `NameWords.AWarmStartLeavesThemClosedToo` guard selective reads.
+- `CliFreshTest.SyncFindsAnEqualSizeAndOldWriteTimeReplacement` reloads a persisted
+  index without a daemon, syncs one changed file, resolves only the replacement
+  symbol at that path, and checks that the next sync reports zero changes.
+
+This closes replacement detection, not in-place rewrites that preserve every stat
+field. The Win32 reader behavior requires Windows CI; Linux runs do not verify it.
 
 ### A save with no edit signal still reparses incrementally
 

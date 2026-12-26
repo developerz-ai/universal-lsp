@@ -43,11 +43,10 @@ using YyjsonMutDoc = Handle<yyjson_mut_doc, free_yyjson_mut_doc>;
 void close_win_handle(void* handle) noexcept;
 void free_win_local(void* memory) noexcept;
 
-/// Owns a HANDLE; closes it exactly once.
+/// Closes a kernel HANDLE with CloseHandle, including the handles used by stat_path and listing.
 using WinHandle = Handle<void, close_win_handle>;
-/// Owns a FindFirstFileExW search handle. Search handles need FindClose,
-/// not CloseHandle; every successful stat_path holds one of these.
 void close_win_search(void* handle) noexcept;
+/// Closes FindFirstFileExW search handles (used for exact spelling checks) with FindClose.
 using WinSearchHandle = Handle<void, close_win_search>;
 /// Owns what a Win32 call allocated with LocalAlloc (SID strings, descriptors).
 using WinLocal = Handle<void, free_win_local>;

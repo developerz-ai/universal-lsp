@@ -117,13 +117,18 @@ TEST_F(CliLeftOut, ANameThatIsNotFoundMayBeInAFileThatChangedSince) {
     const auto whole = run({"impact", "added"});
     EXPECT_NE(whole.err.find("no symbol matches \"added\" ("), std::string::npos)
         << "an index that has everything adds nothing: " << whole.err;
-    spit(repo() / "src/c.ts", "export function added() {}\n");
+    // More than a question takes in at once; no word of it leads to one of them.
+    for (int i = 0; i < 300; ++i) {
+        spit(repo() / ("src/more" + std::to_string(i) + ".ts"), "export function other() {}\n");
+    }
     const auto r = run({"impact", "added"});
     EXPECT_EQ(r.exit, Exit::verdict_false);
-    EXPECT_NE(r.err.find("no symbol matches \"added\"; 1 file changed on disk since the last sync "
-                         "(run `ulsp sync`)"),
+    EXPECT_NE(r.err.find("no symbol matches \"added\"; 300 files changed on disk since the last "
+                         "sync (run `ulsp sync`)"),
               std::string::npos)
         << r.err;
+    spit(repo() / "src/c.ts", "export function added() {}\n");
+    EXPECT_EQ(run({"impact", "added"}).exit, Exit::ok) << "one of them has the word";
 }
 
 TEST_F(CliLeftOut, TheLineItGivesBringsTheCallerBack) {

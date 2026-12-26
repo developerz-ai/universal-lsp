@@ -59,6 +59,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         const auto file = snap.file_index(p.file);
         if (!file) {
             f.status = "not_found";
+            f.missing = true;
             f.summary = "no indexed file \"" + p.file + "\"";
             f.next.push_back({"map", {{"mode", "\"file_tree\""}}});
             return f;

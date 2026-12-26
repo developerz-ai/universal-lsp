@@ -2,6 +2,7 @@
 
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/index/trace.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -244,6 +245,9 @@ PathSet select_seed(std::span<const std::string> live_paths, const fs::path& roo
                 seed.insert(live);
             }
         }
+    }
+    for (auto& path : indexer::files_of_trace(demand.trace, live_paths, root)) {
+        seed.insert(std::move(path));
     }
     const std::vector<std::string> tokens = query_tokens(demand.query);
     if (tokens.empty()) {

@@ -7,9 +7,9 @@
 //   facts-<seq>.ulf   facts segments, append-only (engine/cache/facts_store)
 //
 // No graph file: the committer's graph-lite graph is derived data — its nodes
-// are the records' node ids, its edges the resolutions — and is rebuilt in one
-// bulk build when a process goes live (indexer::LiveIndex). META keeps the
-// graph's node end, so the rebuilt graph never issues a node id twice.
+// are the records' node ids, its edges the read model's — and takes from there
+// what a change touches (indexer::SavedIndex). META keeps the graph's node end,
+// so no node id is issued twice.
 //
 // Incremental: a checkpoint writes only facts no segment holds yet and only
 // chunks no pack holds yet (an edit rewrites the read-model columns' touched
@@ -121,7 +121,7 @@ struct LoadedCheckpoint {
     FactsMap extracted;
     /// Records dropped because their facts were in a base that no longer has them.
     std::vector<std::string> missing_facts;
-    /// Decodes the RESOLVE section on demand. Null when records were dropped.
+    /// Opens the RESOLVE section on demand. Null when records were dropped.
     indexer::ResolutionLoader resolutions;
     /// index.ulix and the facts segments read.
     std::uint64_t bytes = 0;

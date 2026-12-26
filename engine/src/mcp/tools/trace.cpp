@@ -171,6 +171,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
                     "and `at f(File.ext:N)`)";
         return f;
     }
+    f.missing = !unindexed.empty();
     if (in_workspace == 0) {
         f.status = f.status == "partial" ? f.status : "not_found";
     }

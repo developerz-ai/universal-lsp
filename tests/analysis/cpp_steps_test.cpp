@@ -191,7 +191,18 @@ TEST(CppSteps, ClassesThatAreOpen) {
             return repeated(n, [](int i) { return "class C" + std::to_string(i) + " {\n"; }) +
                    repeated(n, [](int) { return "FOO X(1);\n"; });
         },
-        [](const std::string& text) { (void)parse::prefix_macros(text); }, 1000);
+        [](const std::string& text) {
+            (void)parse::prefix_macros(text, find_grammar("cpp")->language);
+        },
+        1000);
+}
+
+TEST(CppSteps, MalformedEnumMacros) {
+    grows_with_its_input(
+        [](int n) { return repeated(n, [](int) { return "typedef NS_ENUM(int);\n"; }); },
+        [](const std::string& text) {
+            EXPECT_TRUE(parse::prefix_macros(text, find_grammar("objc")->language).empty());
+        });
 }
 
 /// `layers` of `width` classes, each with all of the layer below for its bases, and a name

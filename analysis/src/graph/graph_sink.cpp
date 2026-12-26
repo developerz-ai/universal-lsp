@@ -41,71 +41,89 @@ GraphSink::GraphSink() {
     graph_.reset(g);
 }
 
-GraphSink::~GraphSink() {
-    graph_lite_batch_destroy(restoring_);
+GraphSink::Batch GraphSink::make_batch() {
+    graph_lite_batch* batch = nullptr;
+    check(graph_lite_batch_create(&batch), "make_batch", 0);
+    return Batch(batch);
 }
 
-void GraphSink::begin_restore(GraphId node_end) {
-    if (restoring_ != nullptr || node_count() != 0 || node_end == 0) {
-        throw core::InvariantError("graph::GraphSink::begin_restore",
-                                   "a restore into a non-empty graph, or to node end 0",
-                                   "restore once, into a fresh sink, up to a saved node end");
+void GraphSink::apply(const Batch& batch) const {
+    std::uint64_t refused = 0;
+    const auto applied = graph_lite_batch_apply(graph_.get(), batch.get(), &refused);
+    check(applied, "bring", refused);
+}
+
+void GraphSink::attach(std::shared_ptr<const SavedGraph> saved, FlatSet<GraphId> functions) {
+    const auto end = saved->node_end();
+    if (saved_ != nullptr || node_end_ != 1 || end == 0) {
+        throw core::InvariantError("graph::GraphSink::attach",
+                                   "a saved graph for one that has nodes, or up to node end 0",
+                                   "attach once, to a fresh sink, up to a saved node end");
     }
-    if (node_end > 1) {
+    if (end > 1) {
         graph_lite_id first = 0;
-        check(graph_lite_reserve_node_ids(graph_.get(), node_end - 1, &first), "begin_restore",
-              node_end);
+        check(graph_lite_reserve_node_ids(graph_.get(), end - 1, &first), "attach", end);
         if (first != 1) {
-            throw core::InvariantError("graph::GraphSink::begin_restore",
+            throw core::InvariantError("graph::GraphSink::attach",
                                        "a fresh graph reserved node ids from " +
                                            std::to_string(first) + ", not 1",
-                                       "restore into a graph nothing was added to");
+                                       "attach to a graph nothing was added to");
         }
     }
-    check(graph_lite_batch_create(&restoring_), "begin_restore", 0);
-    node_end_ = node_end;
+    saved_ = std::move(saved);
+    functions_ = std::move(functions);
+    here_.assign(end, Here::nothing);
+    nodes_elsewhere_ = saved_->node_count();
+    edges_elsewhere_ = saved_->edge_count();
+    node_end_ = end;
 }
 
-void GraphSink::restore_node(GraphId id, NodeKind kind) {
-    if (restoring_ == nullptr || id == 0 || id >= node_end_) {
-        throw core::InvariantError("graph::GraphSink::restore_node",
-                                   "node " + std::to_string(id) + " outside [1, " +
-                                       std::to_string(node_end_) + ") or no restore open",
-                                   "begin_restore with the node end the cache saved");
-    }
-    check(graph_lite_batch_add_node(restoring_, id, tag(NodeTag{kind, Provenance::resolved})),
-          "restore_node", id);
-}
-
-void GraphSink::restore_edges(std::span<const EdgeEnds> edges) {
-    if (restoring_ == nullptr) {
-        throw core::InvariantError("graph::GraphSink::restore_edges", "no restore open",
-                                   "call begin_restore first");
-    }
-    if (edges.empty()) {
+void GraphSink::bring_alone(GraphId node, const Batch& batch) const {
+    if (is_here(node, Here::node)) {
         return;
     }
-    graph_lite_id id = 0;
-    check(graph_lite_reserve_edge_ids(graph_.get(), edges.size(), &id), "restore_edges",
-          edges.front().from);
-    for (const auto& e : edges) {
-        check(graph_lite_batch_add_edge(restoring_, id, e.from, e.to,
-                                        tag(EdgeTag{e.kind, e.provenance, e.candidates})),
-              "restore_edges", id);
-        ++id;
-    }
+    const auto kind = functions_.contains(node) ? NodeKind::function : saved_->kind(node);
+    check(graph_lite_batch_add_node(batch.get(), node, tag(NodeTag{kind, Provenance::resolved})),
+          "bring", node);
+    here_[node] = Here::node;
+    --nodes_elsewhere_;
 }
 
-void GraphSink::finish_restore() {
-    if (restoring_ == nullptr) {
-        throw core::InvariantError("graph::GraphSink::finish_restore", "no restore open",
-                                   "call begin_restore first");
+void GraphSink::bring(std::span<const GraphId> nodes) const {
+    const auto batch = make_batch();
+    std::vector<EdgeEnds> edges;
+    std::vector<EdgeEnds> touching;
+    for (const auto node : nodes) {
+        if (is_here(node, Here::edges)) {
+            continue;
+        }
+        bring_alone(node, batch);
+        here_[node] = Here::edges;
+        touching.clear();
+        saved_->add_edges(node, touching);
+        for (const auto& e : touching) {
+            const auto other = e.from == node ? e.to : e.from;
+            if (other != node && is_here(other, Here::edges)) {
+                continue; // it came with that one, and may be gone since
+            }
+            bring_alone(other, batch);
+            edges.push_back(e);
+        }
     }
-    std::uint64_t refused = 0;
-    const auto applied = graph_lite_batch_apply(graph_.get(), restoring_, &refused);
-    graph_lite_batch_destroy(restoring_);
-    restoring_ = nullptr;
-    check(applied, "finish_restore", refused);
+    if (!edges.empty()) {
+        graph_lite_id id = 0;
+        check(graph_lite_reserve_edge_ids(graph_.get(), edges.size(), &id), "bring",
+              edges.front().from);
+        for (const auto& e : edges) {
+            check(graph_lite_batch_add_edge(batch.get(), id++, e.from, e.to,
+                                            tag(EdgeTag{e.kind, e.provenance, e.candidates})),
+                  "bring", e.from);
+        }
+        edges_elsewhere_ -= edges.size();
+    }
+    if (graph_lite_batch_size(batch.get()) != 0) {
+        apply(batch);
+    }
 }
 
 void GraphSink::begin_file() {
@@ -132,11 +150,18 @@ GraphId GraphSink::add_node(NodeKind kind, Provenance provenance) {
 }
 
 void GraphSink::remove_node(GraphId id) {
+    bring(id); // or a node its edges lead to brings them back
     check(graph_lite_remove_node(graph_.get(), id), "remove_node", id);
 }
 
 GraphId GraphSink::add_edge(GraphId from, GraphId to, EdgeKind kind, Provenance provenance,
                             std::uint32_t candidates) {
+    bring(from);
+    if (!is_here(to, Here::node)) {
+        const auto batch = make_batch();
+        bring_alone(to, batch);
+        apply(batch);
+    }
     graph_lite_id id = 0;
     check(graph_lite_add_edge(graph_.get(), from, to, tag(EdgeTag{kind, provenance, candidates}),
                               &id),
@@ -149,6 +174,7 @@ void GraphSink::remove_edge(GraphId id) {
 }
 
 std::vector<GraphId> GraphSink::incident_edges(GraphId node) const {
+    bring(node);
     auto out = list(graph_lite_out_edges, graph_.get(), node);
     const auto in = list(graph_lite_in_edges, graph_.get(), node);
     out.insert(out.end(), in.begin(), in.end());
@@ -159,6 +185,7 @@ std::vector<GraphId> GraphSink::incident_edges(GraphId node) const {
 }
 
 std::vector<GraphId> GraphSink::out_edges(GraphId node) const {
+    bring(node);
     return list(graph_lite_out_edges, graph_.get(), node);
 }
 
@@ -178,6 +205,7 @@ EdgeEnds GraphSink::edge(GraphId id) const {
 }
 
 NodeTag GraphSink::node(GraphId id) const {
+    bring(id);
     graph_lite_tag t = 0;
     check(graph_lite_node_tag(graph_.get(), id, &t), "node", id);
     const auto decoded = node_tag(t);
@@ -191,11 +219,11 @@ NodeTag GraphSink::node(GraphId id) const {
 }
 
 std::size_t GraphSink::node_count() const noexcept {
-    return graph_lite_node_count(graph_.get());
+    return nodes_elsewhere_ + graph_lite_node_count(graph_.get());
 }
 
 std::size_t GraphSink::edge_count() const noexcept {
-    return graph_lite_edge_count(graph_.get());
+    return edges_elsewhere_ + graph_lite_edge_count(graph_.get());
 }
 
 } // namespace ulsp::analysis::graph

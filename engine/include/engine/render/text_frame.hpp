@@ -60,6 +60,9 @@ struct Frame {
     std::string root;
     std::string body;
     std::vector<Call> next;
+    /// Something it was asked about is not in the index. While files are pending, one of them
+    /// may have it (mcp::mark_behind).
+    bool missing = false;
     /// The definitions whose source `body` means to hold.
     std::vector<ShownSource> sources;
     /// Seconds after which a retry can see more (a deadline cut the answer short).
@@ -74,6 +77,8 @@ struct Frame {
 std::string freshness(const indexer::IndexStatus& status);
 
 std::string render(const Frame& frame);
+/// With `next` for its calls: what the one who reads it there can run instead.
+std::string render(const Frame& frame, const std::vector<std::string>& next);
 
 /// A JSON string literal of `text` (quotes, backslashes, control bytes
 /// escaped): the arguments in a `next:` call.

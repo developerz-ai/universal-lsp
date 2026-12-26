@@ -319,7 +319,9 @@ Invented callers are diagnostics, not additional missed truths.
 Measured-result validation recomputes those grading fields and checks that the recorded
 `right` flag and `right` or `wrong` verdict agree with whether `exactFailures` is empty.
 A successful record with an empty or whitespace-only answer cannot complete a measurement,
-even with positive tool-call and token counts and a consistent wrong verdict. Judge
+even with positive tool-call and token counts and a consistent wrong verdict. The eval
+runner records it with `isError: true`, preserves its answer and usage alongside all other
+results in `evals.json`, and returns nonzero. Judge
 preflight rejects such a record before any judge calls and leaves any previous output
 unchanged, even if a valid record precedes it.
 

@@ -109,7 +109,15 @@ export async function snapshotGrading(
   return inputs;
 }
 
-export async function evalsMain(args: string[]): Promise<number> {
+export async function evalsMain(
+  args: string[],
+  deps: {
+    hasCli?: typeof has;
+    call?: typeof timed;
+    target?: typeof resolveTarget;
+    outDir?: () => string;
+  } = {},
+): Promise<number> {
   const p = parseArgs(args, ['--suite', '--arm', '--limit', '--model'], ['--dry-run']);
   const { suites, errors, corpus } = await loadSuites();
   if (errors.length) throw new QaError(`eval suites are invalid:\n  ${errors.join('\n  ')}`);
@@ -131,14 +139,14 @@ export async function evalsMain(args: string[]): Promise<number> {
     ok(`${chosen.length} suites valid — no model was called`);
     return 0;
   }
-  if (!(await has('claude'))) {
+  if (!(await (deps.hasCli ?? has)('claude'))) {
     warn('evals skipped: the `claude` CLI is not installed');
     return 0;
   }
   const inputs = await snapshotGrading(chosen, limit);
   const rows: Row[] = [];
   for (const suite of chosen) {
-    const target = await resolveTarget(suite.repo.split('@')[0] as string);
+    const target = await (deps.target ?? resolveTarget)(suite.repo.split('@')[0] as string);
     const revision = await suiteRevision(suite, corpus);
     using scratch = new Scratch(`evals-${suite.name}`);
     const source = await snapshotTree(target.root, join(scratch.dir, 'source'), target.subdir);
@@ -183,16 +191,18 @@ export async function evalsMain(args: string[]): Promise<number> {
       for (const c of suite.cases.slice(0, limit)) {
         step(`${suite.name}/${c.id} — ${a}`);
         const argv = sessionArgv(setup, cfg, c.question, { model: p.values['--model'] });
-        const t = await timed(argv, {
+        const t = await (deps.call ?? timed)(argv, {
           cwd: root,
           env: sessionEnv(process.env),
           scratch: scratch.dir,
           timeoutMs: CALL_TIMEOUT_MS,
         });
         const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
-        if (!record.isError && !isNonblankAnswer(record.answer))
-          throw new QaError(`${suite.name}/${c.id} (${a}) records a successful run with no answer`);
-        const wrongArm = armProblem(a, record);
+        if (!record.isError && !isNonblankAnswer(record.answer)) {
+          record.isError = true;
+          warn(`${suite.name}/${c.id} (${a}) reported success with no answer; recorded as failed`);
+        }
+        const wrongArm = record.isError ? null : armProblem(a, record);
         if (wrongArm) throw new QaError(`${suite.name}/${c.id} (${a}): ${wrongArm}`);
         const grading = inputs.get(c);
         if (grading === undefined)
@@ -211,7 +221,7 @@ export async function evalsMain(args: string[]): Promise<number> {
       }
     }
   }
-  const out = reportDir(new Date());
+  const out = deps.outDir ? deps.outDir() : reportDir(new Date());
   writeReport(join(out, 'evals.json'), rows);
   console.log(
     markdownTable(

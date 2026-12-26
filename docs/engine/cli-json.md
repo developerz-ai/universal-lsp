@@ -70,6 +70,8 @@ where no edge says why, or whose files were not all read.
 | `uses[]`             | [use](#use)         | -                                                                                                                                                                |
 | `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
 | `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
+| `elsewhere`          | array               | uses by the name another language has for it, at most 20: Java's `UtilKt.other()` of Kotlin's `@JvmName("other") fun run()`                                      |
+| `elsewhere[]`        | [use](#use)         | -                                                                                                                                                                |
 | `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
 | `imports[]`          | [use](#use)         | -                                                                                                                                                                |
 | `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |

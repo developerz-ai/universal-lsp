@@ -232,9 +232,8 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         const auto item = doc.object();
         doc.set(item, "symbol", node_json(doc, snap, each.node));
         doc.set(item, "uses", list(doc, snap, each.uses.unexplained));
-        auto aliases = each.uses.aliases;
-        aliases.insert(aliases.end(), each.uses.elsewhere.begin(), each.uses.elsewhere.end());
-        doc.set(item, "aliases", list(doc, snap, aliases));
+        doc.set(item, "aliases", list(doc, snap, each.uses.aliases));
+        doc.set(item, "elsewhere", list(doc, snap, each.uses.elsewhere));
         doc.set(item, "imports", list(doc, snap, each.uses.taken));
         doc.set(item, "strings", list(doc, snap, each.uses.quoted));
         doc.set(item, "through_overridden",

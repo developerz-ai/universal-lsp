@@ -130,6 +130,11 @@ void CliJson::question_commands() {
         answers(command, {command, "Store.get"}); // `guesses`
     }
     answers("relations", {"relations", "native/put.cpp:put"}); // `overloads`
+    // `elsewhere`: Java's name for a function of Kotlin.
+    spit(repo() / "shop/Named.kt",
+         "package shop\n@JvmName(\"other\")\nfun top(): Int { return 1 }\n");
+    spit(repo() / "shop/By.java",
+         "package shop;\nclass By {\n  int by() { return NamedKt.other(); }\n}\n");
     // `proven_by`: a call of any of the clauses. `imports`: a file that only hands a name on.
     spit(repo() / "lib/area.ex", "defmodule Area do\n  def of(0), do: 0\n  def of(n), do: n\nend\n"
                                  "defmodule Plot do\n  def go(n), do: Area.of(n)\nend\n");
@@ -141,6 +146,9 @@ void CliJson::question_commands() {
     answers("relations", {"relations", "given"});
     answers("impact", {"impact", "given"});
     answers("symbol", {"symbol", "given"});
+    for (const std::string command : {"symbol", "relations", "impact"}) {
+        answers(command, {command, "shop/Named.kt:top"});
+    }
     // `places`, `read_as`, and `place_count`: a class of two files, and another package's.
     spit(repo() / "shop/Gemfile", "");
     spit(repo() / "shop/till.rb", "class Till\n  def self.open = 1\nend\n");

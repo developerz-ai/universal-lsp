@@ -39,15 +39,22 @@ jobs:
           persist-credentials: false
           # `bin/check --changed` compares with origin/main.
           fetch-depth: 0
+      # The checkout as it was where the command was typed: their commit, their changes over it, and
+      # nothing of ours, which a guard over the tracked files would find.
+      - name: Undo the snapshot
+        run: |
+          mv .remote "$RUNNER_TEMP/remote"
+          git reset --quiet --soft HEAD^
+          git rm -r --quiet --cached .remote
       # As the lane of ci.yml that fills this cache compiles, or none of it is a hit.
       - id: plan
         name: Which tree
         run: |
-          case "$(cat .remote/preset)" in
+          case "$(cat "$RUNNER_TEMP/remote/preset")" in
             dev) echo "cache=dev-clang" >> "$GITHUB_OUTPUT"; printf 'CC=clang\nCXX=clang++\n' >> "$GITHUB_ENV" ;;
             release) echo "cache=release" >> "$GITHUB_OUTPUT"; printf 'CC=gcc\nCXX=g++\n' >> "$GITHUB_ENV" ;;
             asan) echo "cache=asan" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::.remote/preset names no tree main fills a cache for"; exit 1 ;;
+            *) echo "::error::the preset names no tree main fills a cache for"; exit 1 ;;
           esac
       - name: Install toolchain
         run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
@@ -75,20 +82,21 @@ jobs:
       # The command finds the tree configured, so that what it builds is what main's cache has.
       - name: Configure
         run: |
-          preset="$(cat .remote/preset)"
+          preset="$(cat "$RUNNER_TEMP/remote/preset")"
           cmake --preset "$preset" -DULSP_DEBUG_INFO="$([ "$preset" = asan ] && echo ON || echo OFF)"
           ccache --zero-stats > /dev/null
       - name: Run the command
         env:
-          OUT: ${{ github.workspace }}/.remote/out
+          OUT: ${{ runner.temp }}/remote/out
         run: |
           mkdir -p "$OUT"
-          bash -eo pipefail .remote/run.sh 2>&1 | tee "$OUT/log.txt"
+          set -o pipefail
+          bash -eo pipefail "$RUNNER_TEMP/remote/run.sh" 2>&1 | tee "$OUT/log.txt"
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: out
-          path: .remote/out
+          path: ${{ runner.temp }}/remote/out
           include-hidden-files: true
           retention-days: 2
       - if: ${{ !cancelled() }}

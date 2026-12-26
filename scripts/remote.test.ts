@@ -105,6 +105,25 @@ describe('bin/dev remote', () => {
     expect(done.stdout).toContain(`${root}/tmp/remote/7/log.txt`);
   });
 
+  it('is red on the runner when the command is, though its log goes through a pipe', async () => {
+    const { jobs } = Bun.YAML.parse(
+      await Bun.file(`${REPO_ROOT}/.github/workflows/remote.yml`).text(),
+    ) as { jobs: { run: { steps: { name?: string; run?: string }[] } } };
+    const step = jobs.run.steps.find(({ name }) => name === 'Run the command');
+    await Bun.write(`${base}/step.sh`, step?.run ?? '');
+    const env = { ...process.env, RUNNER_TEMP: base, OUT: `${base}/out` };
+    for (const [command, code] of [
+      ['echo said; false; echo never', 1],
+      ['echo said', 0],
+    ] as const) {
+      await Bun.write(`${base}/remote/run.sh`, `${command}\n`);
+      // As GitHub starts a step that names no shell.
+      const done = await run(['bash', '-e', `${base}/step.sh`], base, env);
+      expect({ command, code: done.code }).toEqual({ command, code });
+      expect(await Bun.file(`${base}/out/log.txt`).text()).toBe('said\n');
+    }
+  });
+
   it('fails as the command did, and leaves no branch then either', async () => {
     await github('failure');
     const done = await remote('false');

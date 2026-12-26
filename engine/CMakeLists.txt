@@ -22,7 +22,8 @@ add_library(ulsp_plugin
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
     src/plugin/schema_rows.cpp
-    src/plugin/table_readers.cpp)
+    src/plugin/table_readers.cpp
+    src/workspace/path_pattern.cpp)
 add_library(ulsp::plugin ALIAS ulsp_plugin)
 target_include_directories(ulsp_plugin
     PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>

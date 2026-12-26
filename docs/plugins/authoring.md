@@ -540,11 +540,14 @@ fixtures = {
 },
 ```
 
-Globs match at path-component boundaries. Directory scope is the fixture's parent
-and its descendants. Suite scope starts at the nearest ancestor component named in
-`suites`, keeping the nested project prefix: `shop/spec/support/auth.rb` adds
-`shop/spec/`, not `spec/` or `shop/test/`. In `test/nested/spec/support/auth.rb`,
-the nearest anchor is `test/nested/spec/`.
+Globs match at path-component boundaries; negated globs and patterns the path parser
+rejects fail at load. Directory scope is the fixture's parent and its descendants.
+Suite scope uses the outermost ancestor named in `suites` within its project:
+`shop/spec/support/auth.rb` adds `shop/spec/`, not `spec/` or `shop/test/`.
+A language-declared build filename, such as `Gemfile`, marks a nested project boundary.
+Plain `test/` or `spec/` subfolders do not partition a suite: `spec/support/test/x.rb`
+still covers `spec/`, including `spec/models/test/result_spec.rb`. A nested project
+under that suite is excluded.
 
 When a change directly names or transitively reaches such a fixture, `affected`
 adds the runnable files of the same language under its scope to the final

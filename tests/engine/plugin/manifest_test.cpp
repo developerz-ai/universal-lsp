@@ -126,6 +126,11 @@ TEST(EnginePluginManifest, FixtureRulesRefuseUnusableScopes) {
     for (const auto& [row, key] : std::vector<std::pair<std::string, std::string>>{
              {"files = {}, scope = 'directory'", "files"},
              {"files = { '' }, scope = 'directory'", "files[1]"},
+             {"files = { '!**/conftest.py' }, scope = 'directory'", "files[1]"},
+             {"files = { '#comment' }, scope = 'directory'", "files[1]"},
+             {"files = { '   ' }, scope = 'directory'", "files[1]"},
+             {"files = { 'x', '!' }, scope = 'directory'", "files[2]"},
+             {"files = { '/' }, scope = 'directory'", "files[1]"},
              {"files = { 'x' }, scope = 'directory', suites = {}", "suites"},
              {"files = { 'x' }, scope = 'suite'", "suites"},
              {"files = { 'x' }, scope = 'suite', suites = {}", "suites"},

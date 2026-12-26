@@ -91,6 +91,7 @@ protected:
         }
         // A test in the enclosing suite must not be selected by a fixture in the inner suite.
         spit(repo() / "shop/test/parent_test.rb", unit("Parent", "1"));
+        spit(repo() / "shop/test/nested/Gemfile", "gem \"rspec\"\n");
         spit(repo() / "shop/test/embedded/Gemfile", "gem \"rspec\"\n");
         spit(repo() / "shop/test/embedded/test/nested_test.rb", unit("Embedded", "1"));
         spit(repo() / "shop/test/embedded/spec/order_spec.rb",
@@ -183,6 +184,7 @@ TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {
 
 // Helpers remain runnable code files. Fixtures add a suite, never a whole workspace.
 TEST_F(CliAffectedRails, FixturesAddRootSuitesOrTheClosestNestedSuite) {
+    // The nested suite belongs to its own project, unlike a plain test/ subfolder.
     expect_fixture_scopes({{"test", "factories.rb"},
                            {"spec", "support/session.rb"},
                            {"shop/test/nested/spec", "spec_helper.rb"}});
@@ -215,6 +217,44 @@ TEST_F(CliAffectedRails, AMatchingFixtureWithoutASuiteAnchorKeepsTheFallback) {
         const auto doubts = data.require("doubts").elements();
         ASSERT_EQ(doubts.size(), 1U);
         EXPECT_EQ(doubts[0].require("why").as_string(), "test_support");
+    }
+}
+
+TEST_F(CliAffectedRails, PlainTestSubfoldersDoNotPartitionFixtureScopes) {
+    fs::remove_all(repo());
+    spit(repo() / "spec/support/auth.rb", "def auth_value = 1\n");
+    spit(repo() / "spec/support/test/x.rb", "def nested_value = 1\n");
+    spit(repo() / "spec/models/test/result_spec.rb",
+         "describe 'result' do\n  it('works') {}\nend\n");
+    spit(repo() / "spec/plain_spec.rb", "describe 'plain' do\n  it('works') {}\nend\n");
+    spit(repo() / "spec/embedded/Gemfile", "gem 'rspec'\n");
+    spit(repo() / "spec/embedded/spec/inner_spec.rb",
+         "describe 'inner' do\n  it('works') {}\nend\n");
+    spit(repo() / "test/other_test.rb", unit("Other", "1"));
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    for (const auto changed : {"spec/support/auth.rb", "spec/support/test/x.rb"}) {
+        expect_scoped_fixture(changed, {"spec/models/test/result_spec.rb", "spec/plain_spec.rb",
+                                        "spec/support/auth.rb", "spec/support/test/x.rb"});
+    }
+}
+
+TEST_F(CliAffectedRails, ApplicationSupportDirectoriesAreNotTestSupport) {
+    fs::remove_all(repo());
+    spit(repo() / "app/controllers/support/tickets_controller.rb", "def index = 1\n");
+    spit(repo() / "lib/support/empty.rb", "# no definitions\n");
+    spit(repo() / "test/one_test.rb", unit("One", "1"));
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    for (const auto& [changed, why] : std::vector<std::pair<std::string, std::string>>{
+             {"app/controllers/support/tickets_controller.rb", "entry_point"},
+             {"lib/support/empty.rb", "unused_file"}}) {
+        SCOPED_TRACE(changed);
+        const auto r = run({"affected", changed, "--json"});
+        ASSERT_EQ(r.exit, Exit::ok) << r.err;
+        const auto doc = r.json();
+        const auto doubts = doc.root().require("data").require("doubts").elements();
+        ASSERT_EQ(doubts.size(), 1U) << r.out;
+        EXPECT_EQ(doubts[0].require("why").as_string(), why);
+        EXPECT_EQ(r.err.find("which a test framework loads"), std::string::npos) << r.err;
     }
 }
 

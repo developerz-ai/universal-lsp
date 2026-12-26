@@ -51,17 +51,28 @@ bool matches_fixture(const plugin::FixtureRule& rule, std::string_view path) {
 }
 
 // An empty directory anchor is the workspace root. An empty suite anchor is unusable.
-std::string_view fixture_anchor(std::string_view path, const plugin::FixtureRule& rule) {
+std::string_view fixture_anchor(const IndexSnapshot& snap, std::string_view language,
+                                std::string_view path, const plugin::FixtureRule& rule) {
     const auto slash = path.rfind('/');
     auto parent = slash == std::string_view::npos ? std::string_view() : path.substr(0, slash);
     if (rule.scope == plugin::FixtureScope::suite) {
+        std::string_view anchor;
+        const auto* plugin = snap.languages().find_by_name(language);
         while (!parent.empty()) {
             const auto begin = parent.rfind('/') + 1;
             if (std::ranges::find(rule.suites, parent.substr(begin)) != rule.suites.end()) {
+                anchor = parent;
+            }
+            // A plain test/ subfolder is not a project. A declared build file is.
+            if (plugin != nullptr &&
+                std::ranges::any_of(plugin->spec().file_names, [&](const std::string& name) {
+                    return snap.file_index(std::string(parent) + "/" + name).has_value();
+                })) {
                 break;
             }
             parent = begin == 0 ? std::string_view() : parent.substr(0, begin - 1);
         }
+        return anchor;
     }
     return parent;
 }
@@ -69,8 +80,11 @@ std::string_view fixture_anchor(std::string_view path, const plugin::FixtureRule
 } // namespace
 
 bool fixture_declared(const IndexSnapshot& snap, std::uint32_t file) {
+    // Outside test paths only a standalone helper name establishes framework loading.
+    // A directory glob such as **/support/** also matches application code.
+    const auto& path = snap.files()[file]->path;
     return std::ranges::any_of(fixture_rules(snap, file), [&](const plugin::FixtureRule& rule) {
-        return matches_fixture(rule, snap.files()[file]->path);
+        return matches_fixture(rule, std::string_view(path).substr(path.rfind('/') + 1));
     });
 }
 
@@ -156,7 +170,7 @@ const std::vector<std::string>& TestFiles::fixture_scopes(std::uint32_t file) co
     const auto& path = snap_.files()[file]->path;
     for (const auto& rule : fixture_rules(snap_, file)) {
         if (matches_fixture(rule, path)) {
-            const auto anchor = fixture_anchor(path, rule);
+            const auto anchor = fixture_anchor(snap_, snap_.files()[file]->language(), path, rule);
             if (rule.scope == plugin::FixtureScope::directory || !anchor.empty()) {
                 at->second.emplace_back(anchor);
             }
@@ -179,7 +193,7 @@ std::vector<bool> TestFiles::fixture_tests(const std::vector<bool>& touched) con
             const auto& record = *snap_.files()[file];
             for (const auto& rule : fixture_rules(snap_, file)) {
                 if (matches_fixture(rule, record.path)) {
-                    const auto anchor = fixture_anchor(record.path, rule);
+                    const auto anchor = fixture_anchor(snap_, record.language(), record.path, rule);
                     if (rule.scope == plugin::FixtureScope::directory || !anchor.empty()) {
                         scopes[record.language()][&rule].insert(anchor);
                     }
@@ -201,7 +215,8 @@ std::vector<bool> TestFiles::fixture_tests(const std::vector<bool>& touched) con
                 [&](const auto& scoped) {
                     const auto& [rule, anchors] = scoped;
                     if (rule->scope == plugin::FixtureScope::suite) {
-                        return anchors.contains(fixture_anchor(record.path, *rule));
+                        return anchors.contains(
+                            fixture_anchor(snap_, record.language(), record.path, *rule));
                     }
                     const std::string_view path = record.path;
                     return std::ranges::any_of(anchors, [&](std::string_view anchor) {

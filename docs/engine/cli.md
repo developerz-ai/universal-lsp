@@ -101,8 +101,9 @@ Plugin-declared [fixtures](../plugins/authoring.md#framework-loaded-fixtures) ad
 tests to the final selection, whether changed directly or reached through a dependency. Python's
 `conftest.py` adds runnable Python files under its directory, including descendants; a root
 conftest covers the workspace's Python tests. Ruby's `factories.rb`, files in `factories/` or
-`support/`, and `spec_helper.rb` add runnable Ruby files under the nearest `test/` or `spec/`
-ancestor, preserving a nested project's prefix. Sibling suites and other languages are not added
+`support/`, and `spec_helper.rb` add runnable Ruby files under the enclosing `test/` or `spec/`
+suite, including plain `test/` subfolders but excluding nested projects marked by a declared
+build filename such as `Gemfile`. Sibling suites and other languages are not added
 by that rule. Code helpers remain eligible. The sorted, deduplicated union keeps tests found
 outside the fixture scope by the ordinary walk. Scope additions neither change the walk nor count
 toward JSON `sure`.

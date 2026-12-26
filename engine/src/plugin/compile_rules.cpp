@@ -1,5 +1,7 @@
 #include "engine/plugin/compile_rules.hpp"
 
+#include "engine/workspace/gitignore.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <limits>
@@ -196,9 +198,11 @@ std::vector<FixtureRule> fixtures(const Table& root, std::string_view source) {
                     "give at least one nonempty fixture file glob");
         }
         for (std::size_t j = 0; j < rule.files.size(); ++j) {
-            if (rule.files[j].empty()) {
-                fail_at(source, item_key(key + ".files", j), "is empty",
-                        "give a nonempty fixture file glob");
+            const auto pattern = workspace::PathPattern::parse(rule.files[j], "");
+            if (!pattern || pattern->negated()) {
+                fail_at(source, item_key(key + ".files", j),
+                        "is not a positive file glob: '" + rule.files[j] + "'",
+                        "give a nonempty fixture file glob without negation or comments");
             }
         }
         if (rule.scope == FixtureScope::directory && row.find("suites") != nullptr) {

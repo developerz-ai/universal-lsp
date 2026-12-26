@@ -16,10 +16,6 @@ std::string_view type_of(TSNode node) {
     return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
 }
 
-bool has_token(TSNode node, std::string_view token) {
-    return !ts_node_is_null(child_of_type(node, token));
-}
-
 /// `1-2`: what a list of parameters can be given.
 std::string range_of_list(TSNode list) {
     const auto takes = taken_by(list);

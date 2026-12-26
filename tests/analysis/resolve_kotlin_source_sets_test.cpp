@@ -115,6 +115,13 @@ TEST(KotlinSourceSets, ASharedSetIsSeenByEachOfItsPlatforms) {
     EXPECT_FALSE(call("common", "jvm"));
     EXPECT_FALSE(call("jvmAndPosix", "posix"));
     EXPECT_TRUE(call("desktop", "jvm")) << "a name nobody knows says nothing";
+    // `Android` begins as the word between two names does.
+    EXPECT_TRUE(call("android", "jvmAndAndroid"));
+    EXPECT_TRUE(call("android", "androidAndJvm"));
+    EXPECT_TRUE(call("jvm", "nonAndroid"));
+    EXPECT_FALSE(call("js", "jvmAndAndroid"));
+    EXPECT_FALSE(call("android", "nonAndroid"));
+    EXPECT_FALSE(call("linux", "nonAndroidNativeAndLinux"));
 }
 
 // ---- expect and actual ------------------------------------------------------

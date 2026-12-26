@@ -73,11 +73,8 @@ std::uint32_t platforms_named(std::string_view name) {
                         std::isupper(static_cast<unsigned char>(name[3])) != 0;
     name.remove_prefix(others ? 3 : 0);
     while (!name.empty()) {
-        const auto cut = name.find("And");
+        const auto cut = name.find("And", 1); // from 1: `Android` begins so
         std::string each(name.substr(0, cut));
-        if (each.empty()) {
-            return 0;
-        }
         each.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(each.front())));
         const auto set = std::ranges::find_if(kSets, [&](const auto& known) {
             const std::string_view whole = each;

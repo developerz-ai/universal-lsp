@@ -98,27 +98,65 @@ uint64_t expected_offset(const Bytes& file, uint64_t byte) {
     return byte; // padding
 }
 
-// The format lets records share one string offset (our writer never does).
-// A loader may read such a string once, but every cell still owns its own
-// reference: dropping one value leaves the others intact.
+// The format lets records share one string offset, a key's as well as a value's
+// (our writer never does). A loader may read such a string once, but every cell
+// still owns its own reference: dropping one value leaves the others intact.
+// Short strings and long ones, which a load treats apart.
 TEST(GraphLitePersistenceV2, SharedStringOffsetsKeepOwnReferences) {
-    GraphPtr g = make_graph();
-    const auto a = add_node(g.get()), b = add_node(g.get());
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, a, "name", "shared"), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, "name", "other"), GRAPH_LITE_OK);
-    v2::Image image = v2::parse(saved(g.get()));
-    v2::Section& records = image.at(v2::kProperties);
-    records.set64(4 + 1, records.u64(1)); // record 1's value -> record 0's string
-    Result result = load(v2::build(image));
-    ASSERT_EQ(result.status, GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_remove_property(result.graph.get(), GRAPH_LITE_NODE, a, "name"),
-              GRAPH_LITE_OK);
-    char text[16] = {};
-    size_t length = 0;
-    ASSERT_EQ(graph_lite_get_string(result.graph.get(), GRAPH_LITE_NODE, b, "name", text,
-                                    sizeof(text), &length),
-              GRAPH_LITE_OK);
-    EXPECT_STREQ(text, "shared");
+    for (const size_t length : {size_t{0}, size_t{1}, size_t{63}, size_t{64}, size_t{5000}}) {
+        SCOPED_TRACE(length);
+        const std::string value(length, 's');
+        const std::string key(length, 'k');
+        GraphPtr g = make_graph();
+        const auto a = add_node(g.get()), b = add_node(g.get());
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, a, key.c_str(), value.c_str()),
+                  GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, key.c_str(), "other"),
+                  GRAPH_LITE_OK);
+        v2::Image image = v2::parse(saved(g.get()));
+        v2::Section& records = image.at(v2::kProperties);
+        records.set64(4 + 1, records.u64(1)); // record 1's value -> record 0's string
+        records.set64(4 + 2, records.u64(2)); // and its key -> record 0's key
+        Result result = load(v2::build(image));
+        ASSERT_EQ(result.status, GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_remove_property(result.graph.get(), GRAPH_LITE_NODE, a, key.c_str()),
+                  GRAPH_LITE_OK);
+        std::string text(length + 1, '\0');
+        size_t read = 0;
+        ASSERT_EQ(graph_lite_get_string(result.graph.get(), GRAPH_LITE_NODE, b, key.c_str(),
+                                        text.data(), text.size(), &read),
+                  GRAPH_LITE_OK);
+        EXPECT_EQ(read, length);
+        EXPECT_STREQ(text.c_str(), value.c_str());
+    }
+}
+
+// An owner's records ascend by key, whatever the keys have in common and
+// however long they are: twice the same one, and two the wrong way round, are
+// refused at the second record.
+TEST(GraphLitePersistenceV2, KeysOutOfOrderAreRefusedWhateverTheirLength) {
+    for (const size_t length : {size_t{0}, size_t{63}, size_t{64}, size_t{5000}}) {
+        SCOPED_TRACE(length);
+        const std::string stem(length, 'k');
+        GraphPtr g = make_graph();
+        const auto node = add_node(g.get());
+        for (const char* end : {"a", "b"})
+            ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, node, (stem + end).c_str(), 1),
+                      GRAPH_LITE_OK);
+        const v2::Image image = v2::parse(saved(g.get()));
+        const auto keyed = [&image](size_t first, size_t second) {
+            v2::Image changed = image;
+            const v2::Section from = changed.at(v2::kProperties);
+            changed.at(v2::kProperties).set64(2, from.u64(first * 4 + 2));
+            changed.at(v2::kProperties).set64(4 + 2, from.u64(second * 4 + 2));
+            return v2::build(changed);
+        };
+        ASSERT_EQ(load(keyed(0, 1)).status, GRAPH_LITE_OK);
+        const Bytes same = keyed(0, 0);
+        expect_corrupt(same, v2::offset_of(same, v2::kProperties) + 32);
+        const Bytes reversed = keyed(1, 0);
+        expect_corrupt(reversed, v2::offset_of(reversed, v2::kProperties) + 32);
+    }
 }
 
 } // namespace

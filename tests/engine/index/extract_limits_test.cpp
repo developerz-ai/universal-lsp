@@ -7,9 +7,11 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace ulsp::test {
@@ -77,9 +79,23 @@ TEST(EngineExtractLimits, LargeFilesAreParsedInTurn) {
     const auto nothing_cached = [](const analysis::extract::FactsKey&) {
         return std::shared_ptr<const indexer::Extracted>{};
     };
-    for (const auto& out : indexer::run_extract_jobs(repo.path(), requests,
-                                                     analysis::parse::LanguageRegistry::builtin(),
-                                                     nothing_cached, pool, counters, nullptr)) {
+    // Whoever comes to its parse lets the others run, so that one that did not wait comes too.
+    std::atomic<int> parsing{0};
+    std::atomic<int> most{0};
+    const auto beside_another = [&](const std::string&) {
+        const int now = ++parsing;
+        for (int before = most; before < now && !most.compare_exchange_weak(before, now);) {
+        }
+        for (int turn = 0; turn < 100'000 && most == 1; ++turn) {
+            std::this_thread::yield();
+        }
+        --parsing;
+    };
+    const auto all = indexer::run_extract_jobs(
+        repo.path(), requests, analysis::parse::LanguageRegistry::builtin(), nothing_cached, pool,
+        counters, nullptr, beside_another);
+    EXPECT_EQ(most, 1);
+    for (const auto& out : all) {
         ASSERT_EQ(out.kind, indexer::ExtractOutcome::Kind::source);
         EXPECT_FALSE(out.record->extracted->facts().unparsed);
         EXPECT_EQ(out.record->extracted->facts().defs.size(), 1U);

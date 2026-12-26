@@ -5,8 +5,10 @@
 
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/scan_progress.hpp"
 #include "index_fixture.hpp"
 
+#include <cstddef>
 #include <set>
 #include <string>
 #include <utility>
@@ -58,6 +60,14 @@ protected:
         EXPECT_EQ(known.aliases, all.aliases) << spec;
         EXPECT_EQ(known.quoted, all.quoted) << spec;
         return all;
+    }
+
+    /// How many files a scan for `spec` opens: each that it judges it has opened.
+    std::size_t opened_for(const std::string& spec, indexer::NameScan scan) const {
+        indexer::ScanProgress progress;
+        scan.progress = &progress;
+        EXPECT_TRUE(indexer::unexplained_uses(*snap_, node(spec), scan).complete);
+        return progress.files();
     }
 
     std::set<std::string> unexplained(const std::string& spec) const {

@@ -59,6 +59,7 @@ protected:
         for (std::uint32_t file = 0; file < snap_->files().size(); ++file) {
             out += known.may_have_one(file) ? 1U : 0U;
         }
+        EXPECT_EQ(opened_for("app/conf.py:run", by_words()), out) << "the scan asks nobody else";
         return out;
     }
 

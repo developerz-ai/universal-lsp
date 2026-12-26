@@ -58,7 +58,7 @@ protected:
         return out;
     }
 
-    /// The files such a scan opens.
+    /// The files such a scan opens: which, its filter says, and how many, the scan itself.
     std::set<std::string> opened_by(const indexer::NameScan& scan) const {
         std::set<std::string> opened;
         indexer::KnownWords known(*snap_, scan, {"run"});
@@ -67,6 +67,7 @@ protected:
                 opened.insert(snap_->files()[file]->path);
             }
         }
+        EXPECT_EQ(opened_for("app/conf.py:run", scan), opened.size());
         return opened;
     }
 };

@@ -26,12 +26,9 @@ export function readTypeScript(text: string, path: string): { code: string; call
     end = node.end;
   };
   const read = (node: ts.Node) => {
-    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
-      const called = inner(node.expression);
-      const dot = ts.isPropertyAccessExpression(called);
-      const name = dot ? called.name : called;
-      if (ts.isIdentifier(name)) calls.push({ name: name.text, at: name.getStart(source), dot });
-    }
+    const called = calledBy(node);
+    const name = called && nameOf(called);
+    if (name) calls.push({ name: name.text, at: name.getStart(source), dot: name !== called });
     const parts = node.getChildren(source).filter((part) => !ts.isJSDoc(part));
     if (parts.length) parts.forEach(read);
     else if (node.end > end) keep(node);
@@ -40,10 +37,33 @@ export function readTypeScript(text: string, path: string): { code: string; call
   return { code, calls };
 }
 
-/** What `f!(1)` and `(f)(1)` call. */
+/** What a call, a `new`, a tagged template or a decorator calls. A component of a page is no call. */
+function calledBy(node: ts.Node): ts.Expression | undefined {
+  if (ts.isCallExpression(node) || ts.isNewExpression(node)) return inner(node.expression);
+  if (ts.isTaggedTemplateExpression(node)) return inner(node.tag);
+  return ts.isDecorator(node) ? inner(node.expression) : undefined;
+}
+
+/** What is called in `f!(1)`, `(f)(1)`, `(f as F)(1)` and `(0, f)(1)`. */
 function inner(node: ts.Expression): ts.Expression {
-  const wrapped = ts.isNonNullExpression(node) || ts.isParenthesizedExpression(node);
+  if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.CommaToken)
+    return inner(node.right);
+  const wrapped =
+    ts.isParenthesizedExpression(node) ||
+    ts.isNonNullExpression(node) ||
+    ts.isAssertionExpression(node) ||
+    ts.isSatisfiesExpression(node) ||
+    ts.isExpressionWithTypeArguments(node);
   return wrapped ? inner(node.expression) : node;
+}
+
+/** The name in `f`, `x.f` and `x['f']`. */
+function nameOf(called: ts.Expression): ts.Identifier | ts.StringLiteralLike | undefined {
+  if (ts.isIdentifier(called)) return called;
+  if (ts.isPropertyAccessExpression(called))
+    return ts.isIdentifier(called.name) ? called.name : undefined;
+  if (!ts.isElementAccessExpression(called)) return undefined;
+  return ts.isStringLiteralLike(called.argumentExpression) ? called.argumentExpression : undefined;
 }
 
 /** A piece of a string or of a page, or a regular expression. */

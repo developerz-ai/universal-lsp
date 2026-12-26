@@ -90,8 +90,10 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
       names.add(m.index + m[0].length - name.length);
     }
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
-    for (const [, a, b, c] of code.replace(/^\s*import\b.*$/gm, '').matchAll(ELSE))
-      taken.add(a ?? b ?? c ?? '');
+    const calledAt = new Set(calls.map(({ at }) => at));
+    const rest = code.replace(/^\s*import\b.*$/gm, (line) => ' '.repeat(line.length));
+    for (const { 1: a, 2: b, 3: read, index } of rest.matchAll(ELSE))
+      if (!read || !calledAt.has(index + 1)) taken.add(a ?? b ?? read ?? '');
     for (const { name, at, dot } of calls) {
       if (names.has(at) || !LONG.test(name)) continue;
       called.set(name, (called.get(name) ?? new Set()).add(path));

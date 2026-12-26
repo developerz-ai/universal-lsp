@@ -65,6 +65,8 @@ describe('the CodeGraph bench', () => {
     expect(codeOnly("fn a<'a>(x: &'a str) { get(x) }", 'a.rs')).toContain("&'a str) { get(x) }");
     expect(codeOnly(`a('"'); real(c); b('"')`, 'a.go')).toContain('real(c);');
     expect(codeOnly('a(/`/); real(c);', 'a.ts')).toContain('real(c);');
+    const page = codeOnly('<a href="http://b">plain() {real(c)} text</a>', 'a.tsx');
+    expect(page.replace(/\s+/g, ' ')).toBe('<a href= > {real(c)} </a>');
   });
   /** Does `source` call `fixedZone`, by the text search? */
   const calls = (ext: string, source: string) => {
@@ -118,6 +120,15 @@ describe('the CodeGraph bench', () => {
     ['ts', 'for (let i = of / fixedZone(1) / 2; i; i--) {}'],
     ['ts', 'this.#in / fixedZone(1) / 2'],
     ['ts', 'otherCall<{ a(): void }>(fixedZone(1))'],
+    ['ts', 'fixedZone`1`'],
+    ['ts', 'obj.fixedZone`a ${1} b`'],
+    ['ts', 'new fixedZone'],
+    ['ts', "obj['fixedZone'](1)"],
+    ['ts', '(fixedZone as (n: number) => void)(1)'],
+    ['ts', '(<any>fixedZone)(1)'],
+    ['ts', '(fixedZone satisfies F)?.(1)'],
+    ['ts', '(0, obj.fixedZone)(1)'],
+    ['ts', '@fixedZone class A {}'],
     ['tsx', '<a href="http://b">{fixedZone(1)}</a>'],
     ['ts', 'if (a[0]! / fixedZone(1) / 2) b()'],
     ['ts', '(a) / fixedZone(1) / b'],
@@ -150,6 +161,8 @@ describe('the CodeGraph bench', () => {
     ['ts', 'if (fixedZone < 1 && b > (2)) c()'],
     ['ts', 'otherCall<{ fixedZone(): void }>(1)'],
     ['ts', 'interface A { fixedZone(): void }'],
+    ['ts', 'a(fixedZone); b[fixedZone](1)'],
+    ['tsx', '<b>fixedZone(1)</b>'],
     ['ts', 'class A { fixedZone() {} }'],
     ['ts', 'for (items[0].value of /fixedZone(1)/g.exec(input)) {}'],
     ['ts', 'if (a(b)) /fixedZone(1)/.test(c)'],

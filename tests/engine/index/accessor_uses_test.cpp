@@ -179,5 +179,23 @@ TEST_F(AccessorUses, AnAccessorTooManyHaveIsToldAllTheSame) {
     EXPECT_TRUE(uses.accessors);
 }
 
+// `x.size` runs `getSize()` where the language has it so, Kotlin of what Java declares. In TSX, or
+// in Scala, it is another member: no use of the getter, however many have either name.
+TEST_F(AccessorUses, AGetterIsNoPropertyInALanguageWithoutAccessors) {
+    Files files{{"web/box.ts", "class Box {\n  getSize() { return 1; }\n}\nnew Box();\n"},
+                {"web/page.tsx", "export const f = (x: any) => x.size;\n"},
+                {"p/Jay.java", "package p;\nclass Jay {\n  int getSize() { return 1; }\n}\n"},
+                {"p/use.scala", "package p\nobject Use {\n  def f(x: Any) = any(x).size\n}\n"}};
+    std::string many;
+    for (int i = 0; i < 40; ++i) {
+        many += "export class C" + std::to_string(i) + " { size = 1; }\n";
+    }
+    files.emplace_back("web/many.ts", many);
+    load(files);
+    for (const auto* getter : {"web/box.ts:Box.getSize", "p/Jay.java:Jay.getSize"}) {
+        EXPECT_TRUE(scan(getter).elsewhere.empty()) << getter;
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

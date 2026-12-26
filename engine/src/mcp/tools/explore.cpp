@@ -154,7 +154,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         const auto file = snap.row_file(ranking.symbols[i].row);
         auto& g = groups[file];
         g.file = file;
-        g.score += ranking.symbols[i].score;
+        // Several weak matches must not displace a file with one stronger match.
+        g.score = std::max(g.score, ranking.symbols[i].score);
         g.code = g.code || (ranking.symbols[i].named && !ranking.symbols[i].beside);
         g.symbols.push_back(i);
     }

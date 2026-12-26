@@ -194,6 +194,12 @@ TEST(CppSteps, ClassesThatAreOpen) {
         [](const std::string& text) { (void)parse::prefix_macros(text); }, 1000);
 }
 
+TEST(CppSteps, MalformedEnumMacros) {
+    grows_with_its_input(
+        [](int n) { return repeated(n, [](int) { return "typedef NS_ENUM(int);\n"; }); },
+        [](const std::string& text) { EXPECT_TRUE(parse::prefix_macros(text).empty()); });
+}
+
 /// `layers` of `width` classes, each with all of the layer below for its bases, and a name
 /// used in a class on top that none of them has.
 std::string lattice(int width) {

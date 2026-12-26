@@ -64,8 +64,7 @@ public:
                 // `Scan::top` clears `at_start_` after `typedef`, so the generic call
                 // detection does not see a Foundation enum macro: look for it here.
                 const auto rewrite = enum_macro(t, source_);
-                if (rewrite.kind == MacroSpan::Kind::enum_macro &&
-                    tokens_.from(rewrite.end).next().text == "{") { // a function is no enum
+                if (rewrite.kind == MacroSpan::Kind::enum_macro) {
                     passed_ = rewrite.end; // the call itself is not shown to the parser
                     out_.push_back(rewrite);
                     continue;

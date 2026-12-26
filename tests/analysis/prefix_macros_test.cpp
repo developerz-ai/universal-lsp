@@ -247,26 +247,73 @@ TEST(PrefixMacros, FoundationEnumMacrosAreEnumsWithTheirMembers) {
     for (const std::string_view name :
          {"NS_ENUM", "NS_OPTIONS", "NS_CLOSED_ENUM", "NS_ERROR_ENUM"}) {
         SCOPED_TRACE(name);
-        const std::string source =
-            "typedef " + std::string(name) + "(NSInteger, State){ StateOn, StateOff };\n";
-        const auto found = parse::prefix_macros(source);
-        ASSERT_EQ(found.size(), 1U);
-        EXPECT_EQ(found[0].kind, parse::MacroSpan::Kind::enum_macro);
-        EXPECT_EQ(source.substr(found[0].begin, found[0].end - found[0].begin),
-                  std::string(name) + "(NSInteger, State)");
-        EXPECT_EQ(source.substr(found[0].name_begin, found[0].name_end - found[0].name_begin),
-                  "State");
+        for (const std::string_view args :
+             {"(NSInteger, State)", " (NSInteger, State)", "(NSInteger,\nState)",
+              "(\nNSInteger, State)", "/* open */ (NSInteger, /* name */ State /* close */ )",
+              "(NSInteger, // name\n State\n)", "(\r\nNSInteger,\r\n State\r\n)"}) {
+            SCOPED_TRACE(args);
+            const std::string source = "typedef " + std::string(name) + std::string(args) +
+                                       "{ StateOn,\n StateOff };\nvoid after(void) {}\n";
+            const auto found = parse::prefix_macros(source);
+            ASSERT_EQ(found.size(), 1U);
+            EXPECT_EQ(found[0].kind, parse::MacroSpan::Kind::enum_macro);
+            EXPECT_EQ(source.substr(found[0].begin, found[0].end - found[0].begin),
+                      std::string(name) + std::string(args));
+            EXPECT_EQ(source.substr(found[0].name_begin, found[0].name_end - found[0].name_begin),
+                      "State");
 
-        const auto f = extract("objc", source);
-        const auto state = find_def(f, "State");
-        ASSERT_NE(state, kNone) << source;
-        EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
-        for (const std::string_view member : {"StateOn", "StateOff"}) {
-            const auto def = find_def(f, "State." + std::string(member));
-            ASSERT_NE(def, kNone) << source;
-            EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+            const auto f = extract("objc", source);
+            const auto state = find_def(f, "State");
+            ASSERT_NE(state, kNone) << source;
+            EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
+            const auto position = [&](std::uint32_t def, std::string_view word) {
+                const auto begin = source.find(word);
+                const auto end = begin + word.size();
+                const auto line = static_cast<std::uint32_t>(
+                    std::ranges::count(std::string_view(source).substr(0, begin), '\n'));
+                const auto newline = source.rfind('\n', begin);
+                const auto col = begin - (newline == std::string::npos ? 0 : newline + 1);
+                const auto& range = f.defs.name_range[def];
+                EXPECT_EQ(range.bytes.begin, begin);
+                EXPECT_EQ(range.bytes.end, end);
+                EXPECT_EQ(range.start_line, line);
+                EXPECT_EQ(range.end_line, line);
+                EXPECT_EQ(range.start_col, col);
+                EXPECT_EQ(range.end_col, col + word.size());
+            };
+            position(state, "State");
+            for (const std::string_view member : {"StateOn", "StateOff"}) {
+                const auto def = find_def(f, "State." + std::string(member));
+                ASSERT_NE(def, kNone) << source;
+                EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+                position(def, member);
+            }
+            const auto after = find_def(f, "after");
+            ASSERT_NE(after, kNone);
+            position(after, "after");
         }
     }
+}
+
+TEST(PrefixMacros, MalformedEnumMacrosDoNotReadTheNextDeclaration) {
+    for (const std::string_view broken :
+         {"typedef NS_ENUM(int);", "typedef NS_ENUM(int;", "typedef NS_ENUM(int) ",
+          "typedef NS_ENUM(int {", "typedef NS_ENUM(int }", "typedef NS_ENUM(int, 123)",
+          "typedef NS_ENUM(int, Two Words)", "typedef NS_ENUM(int, State, Extra)"}) {
+        SCOPED_TRACE(broken);
+        const std::string source =
+            std::string(broken) + "\ntypedef NS_OPTIONS(int, Valid) { Value };\n";
+        for (const auto& span : parse::prefix_macros(source)) {
+            if (span.kind == parse::MacroSpan::Kind::enum_macro) {
+                EXPECT_EQ(source.substr(span.name_begin, span.name_end - span.name_begin), "Valid");
+            }
+        }
+    }
+    std::string repeated;
+    for (int i = 0; i < 20000; ++i) {
+        repeated += "typedef NS_ENUM(int);\n";
+    }
+    EXPECT_TRUE(parse::prefix_macros(repeated).empty());
 }
 
 // A non-typedef use is a call, not an enum; and the plain spelling still indexes.

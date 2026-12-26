@@ -1,6 +1,5 @@
-// Recognition of Foundation's enum macros, whose rewrite needs the bytes of their
-// arguments (c_tokens.hpp), not just the tokens: a token includes the whitespace it
-// follows, so `(NSInteger` arrives as one token. The rewrite itself is done at the
+// Recognition of Foundation's enum macros using token offsets, so whitespace and
+// comments do not change the spelling recognized. The rewrite is done at the
 // parser seam (parser_pool.cpp); every byte keeps its offset.
 #ifndef ULSP_ANALYSIS_SRC_PARSE_C_TOKENS_ENUM_MACRO_HPP
 #define ULSP_ANALYSIS_SRC_PARSE_C_TOKENS_ENUM_MACRO_HPP
@@ -27,30 +26,37 @@ inline MacroSpan enum_macro(const Token& t, Text source) {
     if (!std::ranges::binary_search(kEnumMacros, t.text)) {
         return {};
     }
-    const auto open = source.find('(', t.at.begin);
-    const auto comma = source.find(',', open);
-    const auto close = source.find(')', comma);
-    if (open == Text::npos || comma == Text::npos || close == Text::npos || open != t.at.end ||
-        close >= source.size()) {
+    auto rest = Tokens(source).from(t.at.end);
+    if (rest.next().text != "(") {
         return {};
     }
-    auto name_begin = comma + 1;
-    auto name_end = close;
-    while (name_begin < name_end && (source[name_begin] == ' ' || source[name_begin] == '\t')) {
-        ++name_begin;
+    int depth = 1;
+    bool type = false;
+    for (auto arg = rest.next();; arg = rest.next()) {
+        if (arg.text.empty() || arg.first || arg.text == ";" || arg.text == "{" ||
+            arg.text == "}" || arg.text == "typedef") {
+            return {}; // never search the next declaration for a missing comma
+        }
+        if (arg.text == "," && depth == 1) {
+            break;
+        }
+        depth += arg.text == "(" ? 1 : arg.text == ")" ? -1 : 0;
+        if (depth == 0) {
+            return {}; // this call closed without a name argument
+        }
+        type = true;
     }
-    while (name_end > name_begin && (source[name_end - 1] == ' ' || source[name_end - 1] == '\t')) {
-        --name_end;
-    }
-    if (name_begin == name_end ||
-        !std::ranges::all_of(source.substr(name_begin, name_end - name_begin), word_char)) {
+    const auto name = rest.next();
+    const auto close = rest.next();
+    if (!type || !name.word || name.first || close.first || close.text != ")" ||
+        rest.next().text != "{") {
         return {};
     }
     return {.begin = t.at.begin,
-            .end = static_cast<std::uint32_t>(close + 1),
+            .end = close.at.end,
             .kind = MacroSpan::Kind::enum_macro,
-            .name_begin = static_cast<std::uint32_t>(name_begin),
-            .name_end = static_cast<std::uint32_t>(name_end)};
+            .name_begin = name.at.begin,
+            .name_end = name.at.end};
 }
 
 } // namespace ulsp::analysis::parse

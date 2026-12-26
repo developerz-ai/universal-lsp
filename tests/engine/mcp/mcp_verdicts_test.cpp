@@ -175,8 +175,12 @@ TEST_F(EngineMcpVerdicts, ARenameLeavesWhatHandsAnotherOn) {
     write_file("gate/names.ts", "export { shut as open } from './shut';\n");
     (void)call("settle", R"({"timeout_ms":8000})");
     const auto rust = call("rename", R"({"handle":"bolts/src/a.rs:Bolt","new_name":"Fresh"})");
+    EXPECT_TRUE(has(rust, "status: preview\n")) << rust.text;
+    EXPECT_TRUE(has(rust, "\n+pub struct Fresh;")) << rust.text;
     EXPECT_FALSE(has(rust, "+pub use a::")) << rust.text;
     const auto script = call("rename", R"({"handle":"gate/shut.ts:open","new_name":"fresh"})");
+    EXPECT_TRUE(has(script, "status: preview\n")) << script.text;
+    EXPECT_TRUE(has(script, "\n+export function fresh() {}")) << script.text;
     EXPECT_FALSE(has(script, "+export { shut as fresh }")) << script.text;
 }
 

@@ -193,6 +193,9 @@ TEST_F(EngineMcpOverrides, ADeleteOfOneOfTheFamilyIsRefused) {
          {std::pair<std::string, std::string>{"Port.step",
                                               "src/fake.ts:3  step() {}  (overrides it)"},
           {"Fake.step", "src/port.ts:2  step(): void;  (it overrides this)"},
+          {"Shape::draw", "cpp/shape.cpp:5  void draw() override;  (overrides it)"},
+          {"Square::draw", "cpp/shape.cpp:2  virtual void draw();  (it overrides this)"},
+          {"Mover.Move", "move/robot.go:5  func (r *Robot) Move(by int) {}  (overrides it)"},
           {"Robot.Move", "move/mover.go:4  Move(n int)  (it overrides this)"}}) {
         const auto r =
             call("edit_symbol", R"({"handle":")" + handle + R"(","op":"delete","apply":true})");

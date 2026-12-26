@@ -164,4 +164,36 @@ RustFound RustPaths::Query::macros_of_crates(FileId file, std::string_view name)
     return out;
 }
 
+bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
+    const auto& facts = ws_.records[item.file].surface();
+    const auto at = facts.defs.range[item.def].bytes.begin;
+    // Only uncertain payloads are stored, sorted by their start offset.
+    const auto after = std::ranges::upper_bound(facts.macro_items, at, {},
+                                                [](const auto& span) { return span.begin; });
+    for (auto entry = after; entry != facts.macro_items.begin();) {
+        --entry;
+        const auto i = static_cast<std::size_t>(entry - facts.macro_items.begin());
+        const auto span = facts.macro_items[i];
+        if (span.end <= at) {
+            continue;
+        }
+        const auto name = facts.str(facts.macro_item_names[i]);
+        // Qualified and imported expansion remains unproven by textual scope alone.
+        if (name.find("::") != std::string_view::npos) {
+            return true;
+        }
+        const auto binding = textual(item.file, name, span.begin, trace);
+        if (binding.doubt || binding.refs.size() != 1) {
+            return true;
+        }
+        const auto ref = binding.refs.front();
+        const auto& record = ws_.records[ref.file];
+        if (record.rust_conditional(ref.def) ||
+            (record.surface().defs.modifiers[ref.def] & extract::modifier::passes_items) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace ulsp::analysis::resolve

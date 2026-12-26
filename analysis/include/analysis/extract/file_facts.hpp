@@ -288,6 +288,9 @@ struct FileFacts {
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
+    /// Item-shaped macro payloads whose emission the workspace binding must prove.
+    std::vector<Span> macro_items;
+    std::vector<StrRef> macro_item_names;
     /// A document's code: each fence of Markdown in a language ulsp reads, in document
     /// order, and that language. A name of one is nothing in another's. Absent for code.
     std::vector<Span> snippets;

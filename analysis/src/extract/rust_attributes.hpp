@@ -58,17 +58,19 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
 struct RustItemRange {
     Span tokens;
     bool known = false;
+    std::string_view macro;
 };
 
 /// Every `macro_rules!` of `root`, in document order.
 std::vector<TSNode> macro_definitions(TSNode root);
 
 /// The item-shaped token trees of `root`, sorted by byte and deduplicated. Calls whose
-/// macro passes `$item:item` through are known; so are those whose tokens read as items
-/// when the macro's definition is not in `root`. `definitions` are the `macro_rules!`
+/// macro passes `$item:item` through are known. Item-shaped arguments of unknown macros
+/// yield candidate ranges. `definitions` are the `macro_rules!`
 /// nodes of this file, in one walk.
 std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
-                                            std::span<const TSNode> definitions);
+                                            std::span<const TSNode> definitions,
+                                            std::stop_token stop = {});
 
 } // namespace ulsp::analysis::extract::detail
 

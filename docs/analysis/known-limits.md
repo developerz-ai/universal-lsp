@@ -345,7 +345,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   `lazy_static!`'s static, `bitflags!`' type, a name built from `$name:ident`) is no definition,
   so a use of it has no answer. Items a call passes through (`cfg_net! { fn connect() {} }`) are
   definitions, and a call to one resolves (`tests/analysis/resolve_rust_macros_test.cpp`,
-  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`). In a macro whose definition the
+  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`). Textual macro bindings in parent
+  module files are checked at the call site too. Qualified and imported macro payloads
+  remain candidates unless extraction proves a local pass-through. In a macro whose definition the
   engine does not know, item-shaped call text yields candidate definitions: an item there is a
   candidate, not certain (`ItemShapedTextInAnUnknownMacroYieldsCandidates`), and every use in
   `select! { x = size() => x }` is still a candidate: `select!` may call `size`. The macros it knows

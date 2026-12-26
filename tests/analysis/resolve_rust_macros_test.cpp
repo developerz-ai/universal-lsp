@@ -1,5 +1,7 @@
 // Rust: which `macro_rules!` a `name!` is, by textual scope, by path and across
 // crates, what a macro's own body names, and the items a call passes through.
+#include "analysis/index/symbol_table.hpp"
+#include "analysis/search/symbol_search.hpp"
 #include "project.hpp"
 #include "support.hpp"
 
@@ -186,6 +188,14 @@ TEST(RustMacros, ItemsPassedThroughAreDefinitionsAndACallResolvesToThem) {
     const auto facts = test::extract("rust", source);
     EXPECT_NE(test::find_def(facts, "connect"), extract::kNone);
     EXPECT_NE(test::find_def(facts, "Socket"), extract::kNone);
+    index::SymbolTable table;
+    table.add_file("src/lib.rs", facts, source);
+    search::SymbolSearch search(table);
+    for (const auto name : {"connect", "Socket"}) {
+        const auto hits = search.search(name);
+        ASSERT_FALSE(hits.empty());
+        EXPECT_EQ(table.name(hits.front().row), name);
+    }
     check({{{{"src/lib.rs", source}}, "src/lib.rs:dial -calls[resolved]-> src/lib.rs:connect"}});
 }
 
@@ -223,6 +233,76 @@ TEST(RustMacros, DeepAndLongArgumentsAreReadInTime) {
         EXPECT_NE(found.find("src/lib.rs:run -calls[resolved]-> src/lib.rs:f\n"),
                   std::string::npos);
     }
+}
+
+TEST(RustMacros, PassThroughUsesTheBindingAtTheCall) {
+    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\n";
+    const std::string discard = "macro_rules! m { ($i:item) => {} }\n";
+    const std::string call = "m! { fn f() {} }\nfn run() { f(); }\n";
+    check({
+        {{{"src/lib.rs", discard + pass + call}}, "src/lib.rs:run -calls[resolved]-> src/lib.rs:f"},
+        {{{"src/lib.rs", pass + "mod a;\n"}, {"src/a.rs", call}},
+         "src/a.rs:run -calls[resolved]-> src/a.rs:f"},
+        {{{"src/lib.rs", "mod a;\n" + pass}, {"src/a.rs", call}},
+         "src/a.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f"},
+        {{{"src/lib.rs", pass + "mod a;\nfn run() { a::f(); }\n"},
+          {"src/a.rs", "m! { pub fn f() {} }\n"}},
+         "src/lib.rs:run -calls[resolved]-> src/a.rs:f"},
+    });
+}
+
+TEST(RustMacros, NestedMacroArgumentsAreNotDirectlyEmittedItems) {
+    const std::string source = "macro_rules! discard { ($i:item) => {} }\n"
+                               "macro_rules! wrapper { ($i:item) => { discard!($i); } }\n"
+                               "wrapper! { fn f() {} }\nfn run() { f(); }\n";
+    EXPECT_EQ(edges({{"src/lib.rs", source}}).find("run -calls[resolved]-> src/lib.rs:f"),
+              std::string::npos);
+}
+
+TEST(RustMacros, KnownCallsHaveNoUncertainRangesToScan) {
+    std::string source = "macro_rules! m { ($i:item) => { $i } }\n";
+    for (int i = 0; i < 1000; ++i) {
+        source += "m! { fn f" + std::to_string(i) + "() {} }\n";
+    }
+    const auto facts = test::extract("rust", source);
+    EXPECT_EQ(facts.defs.size(), 1001U);
+    EXPECT_TRUE(facts.macro_items.empty());
+    EXPECT_TRUE(facts.macro_item_names.empty());
+}
+
+TEST(RustMacros, ParentMacroEditsInvalidatePassedItemLookups) {
+    graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+    test::load(graph, {{"src/lib.rs", "macro_rules! m { ($i:item) => { $i } }\nmod a;\n"},
+                       {"src/a.rs", "m! { fn f() {} }\nfn run() { f(); }\n"}});
+    const std::string resolved = "src/a.rs:run -calls[resolved]-> src/a.rs:f";
+    shows(test::reference_edges(graph), resolved);
+    test::feed(graph, "src/lib.rs", "macro_rules! m { ($i:item) => {} }\nmod a;\n");
+    graph.settle();
+    EXPECT_EQ(test::reference_edges(graph).find(resolved), std::string::npos);
+    test::feed(graph, "src/lib.rs", "macro_rules! m { ($i:item) => { $i } }\nmod a;\n");
+    graph.settle();
+    shows(test::reference_edges(graph), resolved);
+}
+
+TEST(RustMacros, UnknownItemPayloadsHaveNoDelimiterDependency) {
+    for (const auto& call : {"m!(fn f() {});", "m![fn f() {}];", "m!{fn f() {}}"}) {
+        check({{{{"src/lib.rs", std::string(call) + "\nfn run() { f(); }\n"}},
+                "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
+    }
+}
+
+TEST(RustMacros, CalledDefinitionsWithDeepTokenGroupsDoNotUseTheNativeStack) {
+    constexpr int depth = 20000;
+    std::string left;
+    std::string right;
+    for (int i = 0; i < depth; ++i) {
+        left += "(\n";
+        right += ")\n";
+    }
+    const auto facts =
+        test::extract("rust", "macro_rules! m { (" + left + "\n$i:item\n" + right + ") => { " +
+                                  left + "\n$i\n" + right + " }; }\nm! { fn f() {} }\n");
+    EXPECT_NE(test::find_def(facts, "m"), extract::kNone);
 }
 
 } // namespace

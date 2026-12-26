@@ -427,6 +427,18 @@ TEST(FactsCodec, ASurfaceKeepsTheTextItNamesAndNoOther) {
     }
 }
 
+TEST(FactsCodec, PreservesRustMacroPayloadProvenance) {
+    const RoundTrip trip(extracted("rust", "m!(fn f() {});\n"));
+    for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
+        EXPECT_EQ(facts->macro_items, trip.written.facts().macro_items);
+        ASSERT_EQ(facts->macro_item_names.size(), 1U);
+        EXPECT_EQ(facts->str(facts->macro_item_names[0]), "m");
+    }
+    auto broken = trip.written.facts();
+    broken.macro_item_names.clear();
+    expect_refused("a payload without its invoking macro", std::move(broken));
+}
+
 TEST(FactsCodec, PreservesPreprocessorSensitivity) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";

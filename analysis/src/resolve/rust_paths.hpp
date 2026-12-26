@@ -62,6 +62,8 @@ public:
     RustPaths& operator=(const RustPaths&) = delete;
 
     void clear();
+    /// Item-shaped payloads remain candidates unless their visible macro emits them.
+    bool macro_uncertain(SymRef item, RustTrace& trace);
     const RustUses& uses(FileId file);
 
     /// The facts of `file` have a module of the file itself whose `#[path]` is told, or

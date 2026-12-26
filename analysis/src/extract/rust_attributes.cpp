@@ -4,6 +4,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/time_limit.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "interner.hpp"
 #include "rust_macro_items.hpp"
@@ -266,6 +267,7 @@ std::vector<TSNode> macro_definitions(TSNode root) {
     std::vector<TSNode> out;
     parse::TreeCursor cursor(root);
     for (bool more = true; more;) {
+        parse::TimeLimit::check();
         if (Text(ts_node_type(cursor.node())) == "macro_definition") {
             out.push_back(cursor.node());
         }
@@ -281,17 +283,29 @@ std::vector<TSNode> macro_definitions(TSNode root) {
 }
 
 std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
-                                            std::span<const TSNode> definitions) {
-    std::unordered_map<Text, TSNode> local;
+                                            std::span<const TSNode> definitions,
+                                            std::stop_token stop) {
+    struct Binding {
+        TSNode node;
+        Span scope;
+        bool passes;
+    };
+
+    std::unordered_map<Text, std::vector<Binding>> local;
     for (const TSNode definition : definitions) {
         const auto name = ts_node_child_by_field_name(definition, "name", 4);
         if (!ts_node_is_null(name)) {
-            local.try_emplace(parse::node_text(name, source), definition);
+            const auto around = parse::parent_of(definition);
+            local[parse::node_text(name, source)].push_back(
+                {definition,
+                 {ts_node_start_byte(around), ts_node_end_byte(around)},
+                 rust_passes_items(definition, source, stop)});
         }
     }
     std::vector<RustItemRange> out;
     parse::TreeCursor cursor(root);
     for (bool more = true; more;) {
+        parse::TimeLimit::check();
         const auto node = cursor.node();
         if (type_of(node) == "macro_invocation") {
             const auto list = parse::last_named_child(node);
@@ -299,16 +313,34 @@ std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source
             segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
             if (type_of(list) == "token_tree" && !name.empty()) {
                 const auto found = local.find(name.back());
-                const bool pass = found != local.end() && rust_passes_items(found->second, source);
-                const bool unknown = found == local.end() && !rust_known_macro(name.back()) &&
-                                     rust_tokens_are_items(list, source);
+                const Binding* binding = nullptr;
+                const auto at = ts_node_start_byte(node);
+                if (name.size() == 1 && found != local.end()) {
+                    for (const auto& candidate : found->second) {
+                        if (ts_node_end_byte(candidate.node) <= at && candidate.scope.begin <= at &&
+                            at < candidate.scope.end &&
+                            (binding == nullptr || candidate.scope.begin > binding->scope.begin ||
+                             (candidate.scope.begin == binding->scope.begin &&
+                              ts_node_start_byte(candidate.node) >
+                                  ts_node_start_byte(binding->node)))) {
+                            binding = &candidate;
+                        }
+                    }
+                }
+                const bool pass = binding != nullptr && binding->passes &&
+                                  !rust_conditional(binding->node, source);
+                const bool unknown =
+                    (binding == nullptr || rust_conditional(binding->node, source)) &&
+                    !rust_known_macro(name.back()) && rust_tokens_are_items(list, source);
                 if (pass || unknown) {
                     // The braces are the macro's delimiter, not an item: parse what is
                     // between them, on the host text, so nodes keep their offsets.
                     const auto brace = source.substr(ts_node_start_byte(list), 1);
                     if (brace == "{" || brace == "(" || brace == "[") {
-                        out.push_back(
-                            {{ts_node_start_byte(list) + 1, ts_node_end_byte(list) - 1}, pass});
+                        out.push_back({{ts_node_start_byte(list) + 1, ts_node_end_byte(list) - 1},
+                                       pass,
+                                       parse::node_text(
+                                           ts_node_child_by_field_name(node, "macro", 5), source)});
                     }
                 }
             }
@@ -343,12 +375,14 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
         }
         const std::uint32_t begin = ts_node_start_byte(list);
         const std::uint32_t end = ts_node_end_byte(list);
-        return std::ranges::any_of(items, [&](const RustItemRange& r) {
-            return r.known && r.tokens.begin == begin + 1 && r.tokens.end == end - 1;
-        });
+        const auto item = std::ranges::lower_bound(items, begin + 1, {},
+                                                   [](const auto& r) { return r.tokens.begin; });
+        return item != items.end() && item->known && item->tokens.begin == begin + 1 &&
+               item->tokens.end == end - 1;
     };
     parse::TreeCursor cursor(root);
     for (bool more = true; more;) {
+        parse::TimeLimit::check();
         const auto node = cursor.node();
         if (type_of(node) == "macro_invocation") {
             // Where an item may stand: a statement (`m!(..);`, `m! { .. }`). A block's

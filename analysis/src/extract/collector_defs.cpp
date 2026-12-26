@@ -434,6 +434,11 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::inert);
             }
+            if (f.language == "rust" && d.kind == DefKind::macro &&
+                rust_passes_items(d.node, source_)) {
+                defs.modifiers.back() =
+                    static_cast<std::uint16_t>(defs.modifiers.back() | modifier::passes_items);
+            }
             if (d.handed) {
                 defs.modifiers.back() =
                     static_cast<std::uint16_t>(defs.modifiers.back() | modifier::handed);

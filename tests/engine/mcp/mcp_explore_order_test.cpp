@@ -114,6 +114,17 @@ TEST_F(EngineMcpExploreOrder, ANameBesideAFileThatHasItIsTheOneThere) {
     EXPECT_EQ(listed(explore("lib/gate.py open")).size(), 2U);
 }
 
+// `Till open`: the `open` of Till is meant, and Till itself, whose constructor has its name.
+TEST_F(EngineMcpExploreOrder, AClassNamedBesideItsMethodIsShownWithIt) {
+    spit(repo() / "lib/Till.java", "class Till {\n  Till(int n) {}\n\n  void open() {}\n}\n");
+    spit(repo() / "lib/Door.java", "class Door {\n  void open() {}\n}\n");
+    start();
+    const auto r = explore("Till open");
+    EXPECT_TRUE(has(r, "(lib/Till.java:1)")) << r.text;
+    EXPECT_TRUE(has(r, "(lib/Till.java:4)")) << r.text;
+    EXPECT_EQ(listed(r), std::vector<std::string>{"lib/Till.java"}) << r.text;
+}
+
 // A name written as code is what is meant; the plain words around it are English first.
 TEST_F(EngineMcpExploreOrder, WhatIsWrittenAsCodeComesBeforeAPlainWord) {
     spit(repo() / "app/scale.py", "class Scale:\n    def below(self):\n        return 1\n");

@@ -8,6 +8,7 @@
 #include <map>
 #include <string_view>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -96,20 +97,35 @@ void WholeSets::settle(std::uint32_t node, std::vector<QueryEdge>& uses) {
     }
 }
 
-void settle_together(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
-                     std::vector<QueryEdge>& uses) {
-    if (nodes.empty() || std::ranges::none_of(uses, one_of)) {
-        return;
-    }
+namespace {
+
+/// `nodes` and what is one with each, ascending.
+std::vector<std::uint32_t> with_twins(const IndexSnapshot& snap,
+                                      std::span<const std::uint32_t> nodes) {
     std::vector<std::uint32_t> all;
     for (const auto node : nodes) {
         const auto twins = snap.graph().entity(node);
         all.insert(all.end(), twins.begin(), twins.end());
     }
     std::ranges::sort(all);
-    WholeSets(snap, [&](std::uint32_t node) {
-        return std::ranges::binary_search(all, node);
-    }).settle(nodes.front(), uses);
+    return all;
+}
+
+/// settle_together() of `node`, one of `all` (with_twins).
+void settle_in(const IndexSnapshot& snap, const std::vector<std::uint32_t>& all, std::uint32_t node,
+               std::vector<QueryEdge>& uses) {
+    WholeSets(snap, [&](std::uint32_t each) {
+        return std::ranges::binary_search(all, each);
+    }).settle(node, uses);
+}
+
+} // namespace
+
+void settle_together(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                     std::vector<QueryEdge>& uses) {
+    if (!nodes.empty() && std::ranges::any_of(uses, one_of)) {
+        settle_in(snap, with_twins(snap, nodes), nodes.front(), uses);
+    }
 }
 
 std::vector<std::uint32_t> unproven_together(const IndexSnapshot& snap,
@@ -120,13 +136,16 @@ std::vector<std::uint32_t> unproven_together(const IndexSnapshot& snap,
         const auto row = snap.graph().ref(node).row;
         return row == kNoIndex ? std::string_view{} : snap.symbols().name(row);
     };
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> namesakes;
+    for (const auto node : nodes) {
+        namesakes[name(node)].push_back(node);
+    }
+    for (auto& [each, all] : namesakes) {
+        all = with_twins(snap, all);
+    }
     const auto unproven = [&](std::uint32_t node) {
-        std::vector<std::uint32_t> namesakes;
-        std::ranges::copy_if(nodes, std::back_inserter(namesakes), [&](std::uint32_t other) {
-            return other == node || name(other) == name(node);
-        });
         auto uses = uses_of(snap, node);
-        settle_together(snap, namesakes, uses);
+        settle_in(snap, namesakes.at(name(node)), node, uses);
         return std::ranges::none_of(uses, [&](const QueryEdge& e) {
             return e.candidates != 0 && is_dependency(e.kind) && certain(e) && e.node != node;
         });

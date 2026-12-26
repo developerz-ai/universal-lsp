@@ -7,6 +7,7 @@
 #include <tree_sitter/api.h>
 
 #include <optional>
+#include <set>
 #include <string_view>
 
 namespace ulsp::indexer::syntax {
@@ -23,13 +24,36 @@ std::string_view unquoted(std::string_view text);
 /// it returns.
 std::optional<std::string_view> handed_out(std::string_view left, bool lua);
 
+/// The variables of a file that hold what it hands out as its module: `module.exports = name`,
+/// `export default name`, `export { name as default }`, Lua's `return name`. Its statements are
+/// gone through once, for the first place that asks. Borrows the tree of `root` and `text`.
+class ModuleVariables {
+public:
+    ModuleVariables(TSNode root, std::string_view text, bool lua)
+        : root_(root), text_(text), lua_(lua) {}
+
+    bool has(std::string_view name);
+
+    std::string_view text() const noexcept { return text_; }
+
+    bool lua() const noexcept { return lua_; }
+
+private:
+    std::set<std::string_view> read() const;
+
+    TSNode root_;
+    std::string_view text_;
+    bool lua_;
+    std::optional<std::set<std::string_view>> names_;
+};
+
 /// Whether `place` is what the file hands out: `exports`, `module.exports`, or a variable that
-/// holds it. `root` is the file's.
-bool is_module(TSNode place, TSNode root, std::string_view text, bool lua);
+/// holds it.
+bool is_module(TSNode place, ModuleVariables& file);
 
 /// Whether the object or table `value` is what the file hands out: `module.exports = { .. }`,
 /// `export default { .. }`, `return { .. }`, `Object.assign(exports, { .. })`, or by a variable.
-bool becomes_module(TSNode value, TSNode root, std::string_view text, bool lua);
+bool becomes_module(TSNode value, ModuleVariables& file);
 
 /// `api` of `const api = { .. }` and of Lua's `local api = { .. }`, for the object `value`; ""
 /// where no one variable holds it.

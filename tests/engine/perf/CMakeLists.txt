@@ -16,6 +16,7 @@ ulsp_add_test(engine_micro_kernels_test
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(engine_steps_test
         SOURCES steps_test.cpp explore_steps_test.cpp name_steps_test.cpp walk_steps_test.cpp
+                place_steps_test.cpp
         LINK    ulsp::index)
     target_compile_definitions(engine_steps_test PRIVATE
         ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
@@ -33,7 +34,9 @@ if(ULSP_COUNT_STEPS)
         src/index/sure_tests.cpp
         src/index/symbol_parts.cpp src/index/name_answers.cpp src/index/name_syntax.cpp src/index/read_places.cpp
         src/index/syntax_answers.cpp src/index/syntax_text.cpp src/index/test_evidence.cpp
-        src/index/test_files.cpp src/index/trace.cpp src/mcp/tools/explore_blast.cpp
+        src/index/test_files.cpp src/index/trace.cpp src/index/handed_out.cpp
+        src/index/module_objects.cpp src/index/name_exports.cpp src/index/use_lines.cpp
+        src/index/whole_sets.cpp src/mcp/tools/explore_blast.cpp
         src/mcp/tools/explore_sites.cpp)
     ulsp_count_steps(engine_steps_test ulsp_analysis
         src/parse/injections.cpp src/parse/local_captures.cpp src/parse/locals.cpp

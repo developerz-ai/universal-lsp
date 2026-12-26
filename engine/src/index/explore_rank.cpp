@@ -223,7 +223,8 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         }
         const std::string called = with_mark(snap, term.text, query);
         auto rows = resolve_symbol(snap, called);
-        const auto meant = [&](Row r) { return member_of_any(snap, r, types); };
+        // `Till` is the class, and its constructor no more a member that is meant than that is.
+        const auto meant = [&](Row r) { return member_of_any(snap, name_owner(snap, r), types); };
         if (term.kind == QueryTerm::Kind::name && std::ranges::any_of(rows, meant)) {
             std::erase_if(rows, [&](Row r) { return !meant(r); });
         }

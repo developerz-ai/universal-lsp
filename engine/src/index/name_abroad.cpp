@@ -85,25 +85,35 @@ bool named_abroad(const IndexSnapshot& snap, Row row) {
     return seen && std::ranges::find(starts, t.name(row)) == starts.end();
 }
 
-bool FileNames::stands_for_another(Row row) const {
+bool FileNames::stands_for_another(Row row) {
+    if (!analysis::graph::callable(snap_.symbols().kind[row])) {
+        return false;
+    }
+    // That of a file changed since it was indexed may: nothing is explained by it.
+    const auto [known, fresh] = stand_ins_.try_emplace(row, true);
+    if (!fresh) {
+        return known->second;
+    }
     const auto file = snap_.row_file(row);
     const auto def = snap_.row_def(row);
     const auto& record = *snap_.files()[file];
     if (file == file_ && content_ == record.content) {
-        return indexer::stands_for_another(facts_->defs, def, text_);
+        known->second = indexer::stands_for_another(facts_->defs, def, text_);
+    } else if (const auto held =
+                   core::MappedFile::open_beneath(words_.root(), core::path_from_utf8(record.path));
+               held && core::hash128(held.value().view()) == record.content) {
+        known->second =
+            indexer::stands_for_another(record.extracted->surface().defs, def, held.value().view());
     }
-    const auto held =
-        core::MappedFile::open_beneath(words_.root(), core::path_from_utf8(record.path));
-    return held && core::hash128(held.value().view()) == record.content &&
-           indexer::stands_for_another(record.extracted->surface().defs, def, held.value().view());
+    return known->second;
 }
 
 std::optional<NameVerdict> FileNames::abroad_by_facts(const NameSubject& subject,
                                                       std::uint32_t begin) {
     if (const auto named = named_at(begin); !named.empty()) {
-        const Row row = rows_[named.front()];
-        return row != kNoIndex && stands_for_another(row) ? NameVerdict::open
-                                                          : NameVerdict::explained;
+        return indexer::stands_for_another(facts_->defs, named.front(), text_)
+                   ? NameVerdict::open
+                   : NameVerdict::explained;
     }
     const auto ref = reference(subject.name, begin);
     if (!parameters_at(begin).empty() || (ref && facts_->refs.keyword_owner(*ref) != nullptr)) {

@@ -171,9 +171,7 @@ void drop_explained(const IndexSnapshot& snap, SymbolNodes symbol, std::vector<N
         }
     }
     std::erase_if(aliases, [&](const NameUse& use) {
-        const auto at = use.code.find(name);
-        return from.contains(use.file) && at != std::string::npos &&
-               whole_word(use.code, at, at + name.size());
+        return from.contains(use.file) && has_word(use.code, name);
     });
 }
 

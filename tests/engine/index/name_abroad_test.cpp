@@ -104,6 +104,19 @@ TEST_F(NameAbroad, ADeclarationThereStandsForIt) {
                       "n.d.ts:1"}));
 }
 
+// The index has not seen the save: what it says of the declaration then explains nothing.
+TEST_F(NameAbroad, ADeclarationSavedSinceItWasIndexedStandsForItStill) {
+    const std::string native = "using System.Runtime.InteropServices;\nclass Native {\n"
+                               "  [DllImport(\"fast\")]\n"
+                               "  internal static extern int fast_four(int n);\n}\n";
+    load({{"src/fast.c", kFast},
+          {"Native.cs", native},
+          {"Use.cs", "class Use {\n  int Go() { return Native.fast_four(1); }\n}\n"}});
+    ASSERT_EQ(unexplained("src/fast.c:fast_four"), (Places{"Native.cs:4", "Use.cs:2"}));
+    spit(repo() / "Native.cs", "// Saved.\n" + native);
+    EXPECT_EQ(unexplained("src/fast.c:fast_four"), (Places{"Native.cs:5", "Use.cs:2"}));
+}
+
 // C++ gives a name the linker's way in `extern "C"` alone.
 TEST_F(NameAbroad, OnlyWhatCppLinksAsCIsSeen) {
     load({{"src/fast.cpp", "namespace fast {\nint mangled(int n) { return n; }\n"

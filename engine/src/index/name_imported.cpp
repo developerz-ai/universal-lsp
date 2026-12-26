@@ -73,13 +73,15 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
             return {};
         }
     }
-    for (std::uint32_t i = 0; i < refs.size(); ++i) {
-        if (refs.context[i] == RefContext::write && refs.receiver[i].length == 0 &&
-            facts_->str(refs.name[i]) == name) {
-            return {};
+    if (!written_) { // of the file once: it may ask of a type at ten thousand places
+        written_.emplace();
+        for (std::uint32_t i = 0; i < refs.size(); ++i) {
+            if (refs.context[i] == RefContext::write && refs.receiver[i].length == 0) {
+                written_->insert(facts_->str(refs.name[i]));
+            }
         }
     }
-    return name;
+    return written_->contains(name) ? std::string_view{} : name;
 }
 
 NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
@@ -172,12 +174,13 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (const auto told = by_namespace(subject, *ref)) {
             return told;
         }
-        const auto told = proven_type(subject, *ref);
-        if (const auto type = told.empty() ? type_itself(*ref) : told;
-            !type.empty() && subject.member) {
-            return last_part(type) == subject.owner ? SiteMeaning::subject
-                   : excludes(type, subject)        ? SiteMeaning::other
-                                                    : SiteMeaning::open;
+        if (subject.member) {
+            const auto told = proven_type(subject, *ref);
+            if (const auto type = told.empty() ? type_itself(*ref) : told; !type.empty()) {
+                return last_part(type) == subject.owner ? SiteMeaning::subject
+                       : excludes(type, subject)        ? SiteMeaning::other
+                                                        : SiteMeaning::open;
+            }
         }
     }
     if (!may_ask(begin, budget)) {

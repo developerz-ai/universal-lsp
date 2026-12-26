@@ -290,13 +290,52 @@ TEST_F(NameUses, AScanThatLeavesPlacesOutIsNotGoneOnFrom) {
           {"app/a.py", "HOOK = 'error'\nLATER = 'error'\n"}});
     const auto box = node("Box.error");
     const auto quoted = [&](const indexer::NameScan& scan) {
-        return indexer::unexplained_uses(*snap_, box, scan).quoted.size();
+        const auto uses = indexer::unexplained_uses(*snap_, box, scan);
+        EXPECT_EQ(uses.complete, scan.most_parsed != 0) << "a file nobody may parse is not judged";
+        return uses.quoted.size();
     };
     const auto first = [](std::uint32_t, std::uint32_t begin) { return begin < 10; };
-    ASSERT_EQ(quoted({.root = repo()}), 2U);
     indexer::ScanProgress progress;
+    EXPECT_EQ(quoted({.root = repo(), .most_parsed = 0, .progress = &progress}), 0U);
+    EXPECT_EQ(quoted({.root = repo(), .most_parsed = 0, .progress = &progress}), 0U);
+    ASSERT_EQ(quoted({.root = repo()}), 2U);
     EXPECT_EQ(quoted({.root = repo(), .settled = first, .progress = &progress}), 1U);
+    EXPECT_EQ(progress.files(), 0U);
     EXPECT_EQ(quoted({.root = repo(), .progress = &progress}), 2U);
+}
+
+// The limit ended the search for `error` in the middle of app/b.py. With fewer before it, what
+// stands after that place counts, and nobody has judged it.
+TEST_F(NameUses, AFileTheLimitCutShortIsJudgedAgainWhereFewerCameBefore) {
+    const std::string one = "def f(x):\n    return x.error\n";
+    load({{"app/a.py", ""},
+          {"app/b.py", ""},
+          {"app/box.py", "class Box:\n    def error(self):\n        return 1\n\n"
+                         "    def idle(self):\n        return 2\n"},
+          {"app/z.py", ""}});
+    // Written since: no edge tells of a use the index has not seen.
+    spit(repo() / "app/a.py", one);
+    spit(repo() / "app/b.py", one + one + one);
+    const std::vector<std::uint32_t> nodes{node("Box.error"), node("Box.idle")};
+    indexer::ScanProgress progress;
+    indexer::NameScan scan{.root = repo(), .limit = 3, .progress = &progress};
+    const auto errors = [&] { return indexer::unexplained_uses(*snap_, nodes, scan).front(); };
+    scan.expired = [&] { return progress.files() >= 3; };
+    const auto cut = errors();
+    ASSERT_EQ(cut.unexplained.size(), 3U);
+    ASSERT_TRUE(cut.more);
+
+    scan.expired = nullptr;
+    spit(repo() / "app/a.py", "");
+    const auto fewer = errors();
+    EXPECT_EQ(fewer.unexplained.size(), 3U) << "all of app/b.py";
+    EXPECT_TRUE(fewer.more);
+    spit(repo() / "app/a.py", one + one);
+    const auto more = errors();
+    EXPECT_EQ(more.unexplained.size(), 3U) << "the limit, whatever is known of app/b.py";
+    EXPECT_TRUE(more.more);
+    scan.limit = 5;
+    EXPECT_EQ(errors().unexplained.size(), 5U);
 }
 
 /// Says what the test wrote, as the kernel would.

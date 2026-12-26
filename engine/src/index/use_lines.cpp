@@ -9,8 +9,10 @@
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -22,14 +24,17 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
     if (sites.size() < 2) {
         return false;
     }
+    std::set<std::pair<std::uint32_t, std::uint32_t>> places;
+    for (const ReferenceSite& site : sites) {
+        places.emplace(site.begin, site.end); // `a.load().load()`: two of them start in one place
+    }
     const auto& facts = snap.files()[sites.front().file]->extracted->facts();
     std::optional<WrittenWay> first;
-    for (const ReferenceSite& site : sites) {
-        // `a.load().load()`: two of them start in one place.
-        const auto at = std::ranges::find_if(facts.refs.range, [&](const auto& range) {
-            return range.bytes.begin == site.begin && range.bytes.end == site.end;
-        });
-        const auto ref = static_cast<std::uint32_t>(at - facts.refs.range.begin());
+    for (std::uint32_t ref = 0; ref < facts.refs.size() && !places.empty(); ++ref) {
+        const auto at = facts.refs.range[ref].bytes;
+        if (places.erase({at.begin, at.end}) == 0) {
+            continue;
+        }
         const auto way = written_way(facts, ref, false);
         if (first && *first != way) {
             return true;

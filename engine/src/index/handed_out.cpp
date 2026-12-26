@@ -3,11 +3,10 @@
 // a rename that writes the one and not the other breaks every importer. Which end moves is told by
 // who is written: an importer, and the key goes along; nobody, and the key is somebody else's.
 #include "engine/core/error.hpp"
-#include "engine/core/one_line.hpp"
-#include "engine/core/utf8.hpp"
 #include "engine/index/name_family.hpp"
 #include "index/file_text.hpp"
 #include "index/name_verdict.hpp"
+#include "index/text_lines.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -25,19 +24,7 @@ using analysis::index::SymbolTable;
 
 namespace {
 
-/// `text` at `begin` for a reader: the place, its line and that line's code.
-NameUse place_at(std::uint32_t file, std::string_view text, std::uint32_t begin, std::size_t size) {
-    constexpr std::size_t longest = 160;
-    const auto before = text.substr(0, begin);
-    const auto line = before.rfind('\n') + 1; // npos + 1 is 0
-    const auto from = std::min(text.find_first_not_of(" \t", line), text.size());
-    const auto code = text.substr(from, text.find('\n', from) - from);
-    return {file, begin, begin + static_cast<std::uint32_t>(size),
-            static_cast<std::uint32_t>(std::ranges::count(before, '\n')),
-            core::one_line(std::string(core::utf8::head(code, longest)))};
-}
-
-/// What is written, by file.
+/// What is written, by file, ascending.
 using Written = std::map<std::uint32_t, std::vector<std::uint32_t>>;
 
 class HandOuts {
@@ -166,6 +153,7 @@ private:
             return;
         }
         const bool guess = declares && taken && !sure && !whole; // every key is as good as another
+        Lines lines(text.view());
         for (const auto& [begin, place] : places) {
             if (place.defines || place.another) {
                 continue; // renamed as the definition it is, or not this one's
@@ -174,9 +162,9 @@ private:
             const bool follows = (by_module && taken) || held.contains(place.holder) ||
                                  (guess && place.given && gives(file, place));
             if (follows) {
-                out_.follows.push_back(place_at(file, text.view(), begin, subject_.name.size()));
+                out_.follows.push_back(lines.use(file, begin, subject_.name.size()));
             } else if (by_module && !shorthand(begin, place)) {
-                out_.stays.push_back(place_at(file, text.view(), begin, subject_.name.size()));
+                out_.stays.push_back(lines.use(file, begin, subject_.name.size()));
             }
         }
     }
@@ -192,9 +180,11 @@ private:
     /// Whether a place that is written begins in these bytes of `file`.
     bool writes(std::uint32_t file, std::pair<std::uint32_t, std::uint32_t> bytes) const {
         const auto it = written_.find(file);
-        return it != written_.end() && std::ranges::any_of(it->second, [&](std::uint32_t begin) {
-                   return bytes.first <= begin && begin < bytes.second;
-               });
+        if (it == written_.end()) {
+            return false;
+        }
+        const auto at = std::ranges::lower_bound(it->second, bytes.first);
+        return at != it->second.end() && *at < bytes.second;
     }
 
     const IndexSnapshot& snap_;
@@ -229,6 +219,9 @@ HandedOut handed_out(const IndexSnapshot& snap, std::uint32_t node,
     Written by_file;
     for (const SitePlace& place : written) {
         by_file[place.file].push_back(place.begin);
+    }
+    for (auto& [file, places] : by_file) {
+        std::ranges::sort(places);
     }
     return HandOuts(snap, subject, by_file, allowed, scan).run();
 }

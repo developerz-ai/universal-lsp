@@ -2,8 +2,6 @@
 // and what each occurrence comes to (index/name_verdict.hpp).
 #include "engine/index/name_uses.hpp"
 
-#include "engine/core/one_line.hpp"
-#include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
@@ -17,6 +15,7 @@
 #include "index/name_verdict.hpp"
 #include "index/scan_misses.hpp"
 #include "index/scanned_files.hpp"
+#include "index/text_lines.hpp"
 
 #include <algorithm>
 #include <array>
@@ -28,46 +27,6 @@
 
 namespace ulsp::indexer {
 namespace {
-
-constexpr std::size_t shown_bytes = 160;
-
-/// The lines of a text, for places that mostly come in order: each is found once.
-class Lines {
-public:
-    explicit Lines(std::string_view text) : text_(text) { enter(0); }
-
-    NameUse use(std::uint32_t file, std::uint32_t begin, std::size_t length) {
-        if (begin < begin_) {
-            line_ = 0;
-            enter(0);
-        }
-        while (end_ < begin) {
-            ++line_;
-            enter(end_ + 1);
-        }
-        auto line = text_.substr(code_, shown_bytes + 1);
-        line = line.substr(0, line.find_first_of("\r\n", std::min(begin - code_, line.size())));
-        const auto shown = core::utf8::head(line, shown_bytes);
-        std::string code = core::one_line(std::string(shown));
-        if (shown.size() < line.size()) {
-            code += "…";
-        }
-        return {file, begin, begin + static_cast<std::uint32_t>(length), line_, std::move(code)};
-    }
-
-private:
-    void enter(std::size_t begin) {
-        begin_ = begin;
-        end_ = std::min(text_.find('\n', begin), text_.size());
-        code_ = std::min(text_.find_first_not_of(" \t", begin), end_);
-    }
-
-    std::string_view text_;
-    std::size_t begin_ = 0;
-    std::size_t end_ = 0;
-    std::size_t code_ = 0; // the first byte that is no indentation
-    std::uint32_t line_ = 0;
-};
 
 /// The files that import `file`, by index.
 std::set<std::uint32_t> importers(const IndexSnapshot& snap, std::uint32_t file) {
@@ -255,13 +214,16 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         bool stopped = false;
         ScanMisses misses;
         const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
+        const auto counted = [&](std::size_t i) {
+            return out[i].unexplained.size() + (scan.strings_count ? out[i].quoted.size() : 0);
+        };
         const auto add = [&](const FoundUse& found) {
             NameUses& uses = out[found.symbol];
+            if (uses.more) {
+                return; // judged by an earlier scan, which had found less until there
+            }
             (uses.*found.list).push_back(found.use);
-            const std::size_t strings = scan.strings_count ? uses.quoted.size() : 0;
-            if ((found.list == &NameUses::unexplained ||
-                 (scan.strings_count && found.list == &NameUses::quoted)) &&
-                uses.unexplained.size() + strings == scan.limit) {
+            if (resumed.counts(found) && counted(found.symbol) == scan.limit) {
                 uses.more = true;
                 --active;
                 resumed.done_with(found.symbol);
@@ -291,7 +253,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
-            if (const auto judged = resumed.enter(file, text)) {
+            if (const auto judged = resumed.enter(file, text, counted)) {
                 std::ranges::for_each(*judged, add);
                 continue;
             }

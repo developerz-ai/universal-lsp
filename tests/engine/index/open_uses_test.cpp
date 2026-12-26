@@ -327,6 +327,20 @@ TEST_F(AnImportOfTheName, BesideAUseOfAnotherSymbolIsTold) {
     EXPECT_EQ(open(true), std::set<std::string>{"src/user.rs:1"});
 }
 
+// The import that an edge explains goes by the name itself, though a longer one is before it.
+TEST_F(AnImportOfTheName, IsNoOtherNameWhateverStandsBeforeIt) {
+    load({{"src/later.js", "export const createStoreLater = 1;\n"},
+          {"src/store.js", "export default function createStore() {}\n"},
+          {"src/use.js", "import { createStoreLater } from './later'; "
+                         "import createStore from './store';\n"
+                         "createStore(createStoreLater);\n"}});
+    const auto store = node("src/store.js:createStore");
+    auto uses = indexer::unexplained_uses(*snap_, store, {.root = repo()});
+    ASSERT_EQ(uses.aliases.size(), 1U);
+    indexer::drop_explained(*snap_, store, uses.aliases);
+    EXPECT_TRUE(uses.aliases.empty());
+}
+
 // A guess is no use the answer vouches for: the import may be all there is to see.
 TEST_F(AnImportOfTheName, BesideAGuessAloneIsTold) {
     load({{"Cargo.toml", crate},

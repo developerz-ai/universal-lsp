@@ -8,8 +8,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -58,7 +56,7 @@ protected:
         return out;
     }
 
-    /// The files such a scan opens.
+    /// The files such a scan opens: which, its filter says, and how many, the scan itself.
     std::set<std::string> opened_by(const indexer::NameScan& scan) const {
         std::set<std::string> opened;
         indexer::KnownWords known(*snap_, scan, {"run"});
@@ -67,6 +65,7 @@ protected:
                 opened.insert(snap_->files()[file]->path);
             }
         }
+        EXPECT_EQ(opened_for("app/conf.py:run", scan), opened.size());
         return opened;
     }
 };
@@ -173,8 +172,7 @@ TEST_P(NameWordsOf, LeaveOutOnlyWhatIsSaid) {
     std::size_t left_out = 0;
     for (const auto& entry : fs::directory_iterator(fs::path(samples) / GetParam())) {
         const auto path = entry.path().string();
-        std::ifstream in(entry.path(), std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        const std::string text = slurp(entry.path());
         const auto* language = registry.detect(path, text);
         if (!entry.is_regular_file() || path.ends_with(".golden") || language == nullptr) {
             continue;

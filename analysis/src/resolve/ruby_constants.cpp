@@ -76,6 +76,31 @@ bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {
     return any && any_may_hold(owner.def, name);
 }
 
+const std::vector<SymRef>& RubyLookup::top_path(std::string_view receiver, std::string_view name,
+                                                RefContext context) {
+    std::string q(receiver);
+    q += self_.sep;
+    q += name;
+    q += static_cast<char>('0' + static_cast<int>(context));
+    const auto cached = top_.find(q);
+    if (cached != top_.end()) {
+        return cached->second;
+    }
+    std::vector<SymRef> top;
+    const auto qsid = ws_.strings.find(std::string_view(q).substr(0, q.size() - 1));
+    for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
+        ++ws_.candidates_examined;
+        if (e.family == self_.family && e.global && lookup_.reachable(e) &&
+            accepts(context, e.kind)) {
+            top.push_back(e.ref);
+        }
+        if (top.size() > kCandidateCap) {
+            break; // past the cap: no certain answer, and no more to look at
+        }
+    }
+    return top_.emplace(q, std::move(top)).first->second;
+}
+
 Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view name,
                                    RefContext context, std::uint32_t enclosing) {
     const auto owner = lookup_.owner_of(enclosing);
@@ -122,7 +147,12 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
     };
     const auto held = lookup_.find_member(*owner, first, RefContext::type, 0, false);
     if (!held || held->empty()) {
-        return unproven_base_may_hold(*owner, first) ? none : Outcome{};
+        if (!unproven_base_may_hold(*owner, first)) {
+            return {};
+        }
+        auto o = Outcome::of(top_path(receiver, name, context), Provenance::resolved);
+        o.demote(); // a base nobody has read may hold the first name
+        return o.kind == Outcome::Kind::none ? none : o;
     }
     std::vector<SymRef> found;
     for (const auto a : *held) {
@@ -149,28 +179,9 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
     const auto asked = question(first, *owner, RefContext::type);
     if (open_.contains(asked)) {
         // Held only through an ancestor that may not be there: the search goes
-        // on to the top level's path, an answer too. Asked once per file.
-        std::string q(receiver);
-        q += self_.sep;
-        q += name;
-        q += static_cast<char>('0' + static_cast<int>(context));
-        auto cached = top_.find(q);
-        if (cached == top_.end()) {
-            std::vector<SymRef> top;
-            const auto qsid = ws_.strings.find(std::string_view(q).substr(0, q.size() - 1));
-            for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
-                ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && lookup_.reachable(e) &&
-                    accepts(context, e.kind)) {
-                    top.push_back(e.ref);
-                }
-                if (top.size() > kCandidateCap) {
-                    break; // past the cap: no certain answer, and no more to look at
-                }
-            }
-            cached = top_.emplace(q, std::move(top)).first;
-        }
-        found.insert(found.end(), cached->second.begin(), cached->second.end());
+        // on to the top level's path, an answer too.
+        const auto& top = top_path(receiver, name, context);
+        found.insert(found.end(), top.begin(), top.end());
         auto o = Outcome::of(std::move(found), Provenance::resolved);
         o.demote();
         return o;

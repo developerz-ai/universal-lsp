@@ -26,6 +26,8 @@ struct RubyBuiltOn {
 
 /// By family and name.
 using RubyBuiltOnNames = std::map<std::pair<Sid, Sid>, RubyBuiltOn>;
+/// The same -> whether any class or module of the workspace has a constant called so.
+using RubyHeldNames = std::map<std::pair<Sid, Sid>, bool>;
 
 } // namespace ulsp::analysis::resolve
 

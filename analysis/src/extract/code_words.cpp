@@ -268,17 +268,20 @@ bool names_it(std::string_view text, std::size_t at, std::size_t length) {
     if (at > 0 && text[at - 1] == '/') {
         return false; // `'./run'` is a file
     }
+    const auto quote = [&](std::size_t i) {
+        return i < text.size() && std::string_view("\"'`").find(text[i]) != std::string_view::npos;
+    };
+    // Asked first: a long path is walked for its last name, not for each.
+    if (!quote(at + length)) {
+        return false;
+    }
     std::size_t first = at;
     while (first > 0 &&
            (name_byte(text[first - 1]) ||
             std::string_view(".:/#\\-").find(text[first - 1]) != std::string_view::npos)) {
         --first;
     }
-    const auto end = at + length;
-    const auto quote = [&](std::size_t i) {
-        return i < text.size() && std::string_view("\"'`").find(text[i]) != std::string_view::npos;
-    };
-    return first > 0 && quote(first - 1) && quote(end);
+    return first > 0 && quote(first - 1);
 }
 
 bool is_string(std::string_view type) {
@@ -308,16 +311,18 @@ bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_
     if (around.find_first_of(";{}=") != std::string_view::npos) {
         return true;
     }
-    // The whole of it is a call: `shop.liveCounts(1)`.
+    // The whole of it is a call: `shop.liveCounts(1)`. A long path is walked for its last name.
+    const auto last = around.find_last_not_of(" \t\r\n\"'`");
+    if (!text.substr(at + length).starts_with('(') || last == std::string_view::npos ||
+        around[last] != ')') {
+        return false;
+    }
     auto first = at;
     while (first > string.begin && (name_byte(text[first - 1]) || text[first - 1] == '.')) {
         --first;
     }
-    const auto last = around.find_last_not_of(" \t\r\n\"'`");
-    return (first == string.begin ||
-            std::string_view("\"'`").find(text[first - 1]) != std::string_view::npos) &&
-           text.substr(at + length).starts_with('(') && last != std::string_view::npos &&
-           around[last] == ')';
+    return first == string.begin ||
+           std::string_view("\"'`").find(text[first - 1]) != std::string_view::npos;
 }
 
 std::string_view bound_by(std::string_view text, std::size_t at, std::size_t length) {

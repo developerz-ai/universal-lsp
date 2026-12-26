@@ -9,9 +9,8 @@ Ruby, JavaScript, Python, Rust, Go — and C++ callers get a header-only ergonom
 layer over the same entry points. The implementation language is C++; the contract is
 not, because C++ has no stable ABI across compilers or standard library versions.
 
-> **Status (unreleased; the first release is 0.2.0).** No version has been tagged
-> yet (0.1.0 never was). The main line holds the typed node/edge store behind the
-> C ABI: stable, never-reused ids, the CSR base + overlay store described under
+> **Status: 0.2.** The first release was 0.2.0. It holds the typed node/edge store
+> behind the C ABI: stable, never-reused ids, the CSR base + overlay store described under
 > [Storage](#storage) with contiguous forward and reverse adjacency, typed
 > properties, read-only snapshots, id reservation, all-or-nothing batches,
 > embedder-driven compaction, native BFS/DFS traversal with tag-set filters,

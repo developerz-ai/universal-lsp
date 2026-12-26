@@ -226,6 +226,9 @@ index yet has no `epoch`, `files` or `symbols`. `timeoutMs` is for all the folde
 `unknown`, `none_indexed`) says what it is worth, as `tests_known` of
 [`--json`](cli-json.md#impact) does.
 
+`ulsp/impact` and `ulsp/explore` answer from one folder: `folder` (its URI), else the first. A
+`textDocument` names its own. What another folder lacks takes nothing from the answer.
+
 `ulsp/impact` lines are 0-based and encoding-free (no columns). `ulsp/explore` while no index is
 ready answers `ContentModified` with the fix; `ulsp/impact` needs a
 [complete one](#while-the-index-is-not-complete).

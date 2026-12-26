@@ -98,6 +98,31 @@ TEST_F(LspMultiRoot, AFolderThatDoesNotOpenIsItsOwnProblem) {
     EXPECT_EQ(symbol_files("mended").count(uri("lib/mended.py", broken)), 1U);
 }
 
+// It answers from one folder, so what another one lacks takes nothing from it.
+TEST_F(LspMultiRoot, ImpactIsRefusedForWhatItsOwnFolderLacksAlone) {
+    const fs::path broken = scratch_.path() / "broken";
+    fs::create_directories(broken / "ulsp.toml"); // a directory: it cannot be read
+    const std::string folder = lsp::path_to_uri(fs::canonical(broken));
+    notify("workspace/didChangeWorkspaceFolders",
+           R"({"event":{"added":[{"uri":")" + folder + R"(","name":"b"}],"removed":[]}})");
+    ASSERT_EQ(folder_count(), 3U);
+    const Reply first = request("ulsp/impact", R"({"symbol":"parseConfig"})");
+    ASSERT_EQ(first.error(), 0) << first.message();
+    EXPECT_FALSE(first.result().require("items").elements().empty());
+    // A document says which folder, whatever `folder` says beside it.
+    const auto main_ts = uri("src/main.ts");
+    open(main_ts, slurp(repo() / "src/main.ts"), "typescript");
+    std::string named = at(main_ts, 4, 18);
+    named.replace(named.rfind('}'), 1, R"(,"folder":")" + folder + "\"}");
+    EXPECT_EQ(request("ulsp/impact", named).error(), 0);
+
+    const Reply its_own =
+        request("ulsp/impact", R"({"symbol":"parseConfig","folder":")" + folder + "\"}");
+    EXPECT_NE(its_own.message().find("ulsp.toml"), std::string::npos) << its_own.message();
+    const Reply nowhere = request("workspace/symbol", R"({"query":"zzyzxNowhere"})");
+    EXPECT_EQ(nowhere.error(), -32801) << "it may be in the folder that did not open";
+}
+
 // An editor's user reads no `ulsp/status`: what is wrong with a folder is shown to them.
 class LspProblems : public LspFixture {
 protected:

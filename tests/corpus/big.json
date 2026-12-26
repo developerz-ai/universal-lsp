@@ -105,7 +105,7 @@
       "language": "Rust, C++, TypeScript",
       "url": "https://github.com/oven-sh/bun",
       "commit": "f4d77acea0cafb126149762d7b155707ac7d99ec",
-      "symbols": ["install_with_manager", "createInternalModuleRegistry"],
+      "symbols": ["enqueue_dependency_with_main", "createInternalModuleRegistry"],
       "file": "src/js/node/fs.ts",
       "question": "how does Bun.serve handle a request"
     },
@@ -114,7 +114,7 @@
       "language": "C",
       "url": "https://github.com/redis/redis",
       "commit": "a69622cf98a9dc4a18629b7603360e4e1cab0ed8",
-      "symbols": ["dictAddRaw", "processCommand"],
+      "symbols": ["lookupKeyReadWithFlags", "processCommand"],
       "file": "src/dict.c",
       "question": "how are expired keys removed from the database"
     },

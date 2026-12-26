@@ -23,8 +23,9 @@ import { scratchDir } from '../scripts/lib/scratch.ts';
 import { median } from '../scripts/qa/lib/stats.ts';
 import { markdownTable } from '../scripts/qa/lib/table.ts';
 import { copyProject, envFor, freshHome, startRun } from './apart.ts';
-import { type Arm, versionOf } from './codegraph_bench.ts';
-import { definedOnce, readCode, readSources } from './questions.ts';
+import { codeOnly } from './code_only.ts';
+import { type Arm, filesOf, indexed, versionOf } from './codegraph_bench.ts';
+import { definedOnce, readSources } from './questions.ts';
 import { Session } from './session.ts';
 
 /** The question both tools answer first, as in codegraph_bench.ts. */
@@ -32,13 +33,11 @@ const FIRST = 'SetMode';
 const KINDS = ['where is it', 'show it', 'what calls it', 'what breaks if it changes'] as const;
 type Kind = (typeof KINDS)[number];
 
-/** The question at place `i`: all names once, then all again with the next kind. */
-export function questionAt(names: readonly string[], i: number): { kind: Kind; name: string } {
-  const place = i % names.length;
-  const name = names[place];
-  const kind = KINDS[(place + Math.floor(i / names.length)) % KINDS.length];
-  if (!name || !kind || i >= names.length * KINDS.length) throw new Error('no question is left');
-  return { kind, name };
+/** Every question once: all names with one kind each, then all again with the next kind. */
+export function* questionsFor(names: readonly string[]): Generator<{ kind: Kind; name: string }> {
+  for (let pass = 0; pass < KINDS.length; pass++)
+    for (const [place, name] of names.entries())
+      yield { kind: KINDS[(place + pass) % KINDS.length] as Kind, name };
 }
 const ASK: Record<Kind, (name: string) => [tool: string, args: object]> = {
   'where is it': (name) => ['search', { query: name }],
@@ -59,12 +58,18 @@ export function summaryOf(text: string): string | undefined {
 export const nothing = (summary: string) =>
   /^0 (?:matches|symbols?|callers)\b|→ 0 dependents\b/.test(summary);
 
-/** How often the code says a name, its definition aside. */
-export function saidElsewhere(sources: ReadonlyMap<string, string>, name: string): number {
-  const word = new RegExp(`\\b${name}\\b`, 'g');
-  let times = 0;
-  for (const [path, text] of sources) times += readCode(text, path).code.match(word)?.length ?? 0;
-  return times - 1;
+/** How often the code of Go files says each of these names, its definition aside. */
+export function saidElsewhere(
+  sources: ReadonlyMap<string, string>,
+  names: readonly string[],
+): Map<string, number> {
+  const times = new Map(names.map((name) => [name, -1]));
+  for (const [path, text] of sources)
+    for (const [word] of codeOnly(text, path).matchAll(/\w+/g)) {
+      const before = times.get(word);
+      if (before !== undefined) times.set(word, before + 1);
+    }
+  return times;
 }
 
 interface Answer {
@@ -87,25 +92,32 @@ if (import.meta.main) {
   const bin = { ulsp: values['--ulsp'] ?? 'ulsp', codegraph: values['--codegraph'] ?? 'codegraph' };
   const from = realpathSync(args[0] ?? '');
   const sources = readSources(from, /\.go$/);
-  const names = [...definedOnce(sources).keys()];
+  const once = definedOnce(sources);
+  const names = [...once.keys()];
+  const callers = [...(once.get(FIRST) ?? [])].sort();
 
-  /** A fresh copy and home, `init`, and the first question in a new process. */
+  /**
+   * A fresh copy and home, `init`, and the first question in a new process. The clock stops when
+   * its answer is there; the answer has to be whole, or the time says nothing.
+   */
   const fromNothing = (arm: Arm, dir: string, mark: string) => {
     const cwd = copyProject(from, join(dir, 'project'));
     const env = envFor(freshHome(join(dir, 'home')), mark);
     const start = performance.now();
-    const steps =
-      arm === 'ulsp'
-        ? [['init'], ['relations', FIRST, '--allow-heuristic', '--limit', '1000', '--json']]
-        : [
-            ['init', '--yes'],
-            ['callers', FIRST, '--limit', '1000', '--json'],
-          ];
-    for (const argv of steps) {
+    const tool = (...argv: string[]) => {
       const r = spawnSync(bin[arm], argv, { cwd, env, encoding: 'utf8', maxBuffer: 1 << 28 });
       if (r.status !== 0) throw new Error(`${arm} ${argv.join(' ')}: ${r.stderr || r.stdout}`);
-    }
-    return { cwd, env, start, first: performance.now() - start };
+      return r;
+    };
+    const init = arm === 'ulsp' ? tool('init') : tool('init', '--yes');
+    const ask = arm === 'ulsp' ? ['relations', FIRST, '--allow-heuristic'] : ['callers', FIRST];
+    const answer = tool(...ask, '--limit', '1000', '--json').stdout;
+    const first = performance.now() - start;
+    indexed(arm, `${init.stdout}${init.stderr}`);
+    const { files } = filesOf(arm, answer);
+    if (files.join() !== callers.join())
+      throw new Error(`${arm} names ${files}, and the files that call ${FIRST} are ${callers}`);
+    return { cwd, env, start, first };
   };
 
   const rounds = [];
@@ -119,11 +131,15 @@ if (import.meta.main) {
     using scratch = scratchDir('early-answers-');
     using run = startRun();
     const { cwd, env, start, first } = fromNothing('ulsp', scratch.dir, run.mark);
-    const session = await Session.open(bin.ulsp, cwd, env);
+    await using session = await Session.open(bin.ulsp, cwd, env);
     const answers: Answer[] = [];
+    if (first < time) {
+      const summary = `called from ${callers.length} files`;
+      answers.push({ at: first, ms: first, kind: 'what calls it', name: FIRST, summary });
+    }
     let refused = 0;
-    for (let i = 0; ; i++) {
-      const { kind, name } = questionAt(names, i);
+    for (const { kind, name } of questionsFor(names)) {
+      if (name === FIRST && kind === 'what calls it') continue; // it was the first one
       const { ms, text } = await session.call(...ASK[kind](name));
       const at = performance.now() - start;
       if (at > time) break;
@@ -131,7 +147,7 @@ if (import.meta.main) {
       if (summary === undefined) refused++;
       else answers.push({ at, ms, kind, name, summary });
     }
-    const count = answers.length + (first < time ? 1 : 0);
+    const count = answers.length;
     rounds.push({ round, load, codegraph: time, first, count, refused, answers });
     console.error(`${round}: ${count} answers in ${(time / 1000).toFixed(2)} s`);
   }
@@ -139,8 +155,13 @@ if (import.meta.main) {
   const counts = rounds.map((r) => r.count);
   const middle = rounds.find((r) => r.count === median(counts));
   if (!middle) throw new Error('no round');
+  const session = middle.answers.filter((a) => a.at !== middle.first);
   const empty = middle.answers.filter((a) => nothing(a.summary));
-  const disputed = empty.filter((a) => saidElsewhere(sources, a.name) > 0);
+  const elsewhere = saidElsewhere(
+    sources,
+    empty.map((a) => a.name),
+  );
+  const disputed = empty.filter((a) => (elsewhere.get(a.name) ?? 0) > 0);
   if (values['--json']) {
     const versions = { ulsp: versionOf(bin.ulsp), codegraph: versionOf(bin.codegraph) };
     const date = new Date().toISOString();
@@ -153,7 +174,6 @@ if (import.meta.main) {
     writeFileSync(
       values['--list'],
       ['ms from the start\tquestion\tfunction\tanswer']
-        .concat(`${middle.first.toFixed(0)}\twhat calls it\t${FIRST}\t(in a process of its own)`)
         .concat(middle.answers.map((a) => [a.at.toFixed(0), a.kind, a.name, a.summary].join('\t')))
         .join('\n')
         .concat('\n'),
@@ -174,7 +194,7 @@ if (import.meta.main) {
     markdownTable(
       ['Question', 'Answers', 'Median'],
       KINDS.map((kind) => {
-        const of = middle.answers.filter((a) => a.kind === kind).map((a) => a.ms);
+        const of = session.filter((a) => a.kind === kind).map((a) => a.ms);
         return [kind, of.length, `${median(of).toFixed(1)} ms`];
       }),
     ),

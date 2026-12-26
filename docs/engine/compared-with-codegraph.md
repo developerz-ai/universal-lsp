@@ -8,7 +8,7 @@ repositories CodeGraph's own README measures itself on. Measured 2026-12-26 on o
 | [Memory with six projects open](#memory-with-several-projects-open), already indexed          | 294 MB           | 1,074 MB          |
 | [First answer from no index](#from-no-index-to-the-first-answer), smallest project to largest | 0.54 s to 6.31 s | 3.62 s to 42.44 s |
 | [Answers on Gin](#answers-before-codegraphs-first) by the time of CodeGraph's first           | 579              | 1                 |
-| [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 5.5 ms           | **2.5 ms**        |
+| [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 5.9 ms           | **2.5 ms**        |
 | [Explore](#once-everything-is-indexed) once everything is indexed                             | 23.7 ms          | **16.0 ms**       |
 | [Search](#once-everything-is-indexed) once everything is indexed                              | 1.1 ms           | 3.3 ms            |
 
@@ -19,7 +19,7 @@ and was on here).
 ## Memory with several projects open
 
 One agent in each project, opened one after another, every project indexed earlier. Every process of a tool is
-counted. Median of 3 rounds.
+counted. Median of 3 rounds; the last row is one reading, from the first round.
 
 | Projects open | Opened last                 | ulsp                 | CodeGraph              |
 | ------------- | --------------------------- | -------------------- | ---------------------- |
@@ -88,8 +88,10 @@ one agent's session, and answers one question after another, never two at once.
 
 - **The questions** are four kinds in turn, over every function Gin defines exactly once, in alphabetical
   order: where is it, show it, what calls it, what breaks if it changes. No question comes twice.
-- **"Nothing uses it" counts as an answer.** 197 of the 579 say so; the other 382 found something. A text
-  search agrees on 195 of the 197. For the other two (`IsType` and `Number`) ulsp adds "+1 uncertain".
+- **"Nothing calls it" and "0 dependents" count as answers.** 197 of the 579 say so; the other 382 found
+  something. 194 of the 197 are about Gin's own tests, benchmarks and examples, which no code calls. A text
+  search finds the name nowhere else for 195 of the 197. For the other two (`IsType` and `Number`) ulsp adds
+  "+1 uncertain".
 - **Not counted:** 8 replies in each round that say several things share the name, and ask which one is meant.
 - [All 579 answers](early-answers-gin.tsv), with their times.
 - This is one small project, starting from nothing. Once its index is there, CodeGraph answers in milliseconds
@@ -97,16 +99,19 @@ one agent's session, and answers one question after another, never two at once.
 
 ## Once everything is indexed
 
-With all six projects open, 20 functions in each, the same questions to both. Median of 360 answers.
+With all six projects open, 20 functions in each, the same questions to both, three rounds. Median of the
+questions that both answered.
 
 | Question            | ulsp                                | CodeGraph                           |
 | ------------------- | ----------------------------------- | ----------------------------------- |
 | Explore a name      | 23.7 ms, one in twenty over 94.2 ms | 16.0 ms, one in twenty over 41.8 ms |
 | Search for a name   | 1.1 ms, one in twenty over 4.1 ms   | 3.3 ms, one in twenty over 10.4 ms  |
-| Who calls this name | 5.5 ms, one in twenty over 18.1 ms  | 2.5 ms, one in twenty over 7.7 ms   |
+| Who calls this name | 5.9 ms, one in twenty over 18.3 ms  | 2.5 ms, one in twenty over 7.4 ms   |
 
-Only the time was compared here, not what the answers hold: `explore` answers with source code, and the two pick
-different parts of it.
+- **Left out:** 12 of the 120 "who calls this name" questions. To 10 of them ulsp says that several things
+  share the name and asks which one is meant; for 2, CodeGraph does not know the name.
+- **Only the time** was compared here, not what the answers hold: `explore` answers with source code, and the
+  two pick different parts of it.
 
 ## How it was measured
 
@@ -116,12 +121,15 @@ different parts of it.
 - **Machine:** Intel Haswell virtual machine, 8 cores, Linux 6.8. It was never idle: other work shares it, and
   the load average was 3.3 to 10.5. Neither tool was held to a number of cores, because CodeGraph sizes its
   workers to the machine it finds.
-- **Each timed run** gets a fresh copy of the repository, a home directory of its own and no process left from
-  the run before. The tools run one at a time. The other one goes first every round, except in the race for
-  answers, where CodeGraph's time has to be known first.
-- **An index that is not finished gains nothing:** the clock stops at the answer, and a run is refused
-  when an index reports a failure or the same question gets another answer half a second later. Every
-  round has to give the same answer as the first.
+- **Each run that starts from no index** gets a fresh copy of the repository, a home directory of its own and
+  no process left from the run before. For memory and the times once indexed, each tool indexes the six
+  projects once, and every round starts its processes anew on those indexes.
+- **The tools run one at a time.** The other one goes first every round, except in the race for answers, where
+  CodeGraph's time has to be known first.
+- **An index that is not finished gains nothing:** for the first answer, the clock stops at the answer, and a
+  run is refused when an index reports a failure or the same question gets another answer half a second later.
+  Every round has to give the same answer as the first. In the race for answers, only a reply that ulsp marks
+  as whole counts.
 - **Memory** is PSS, read from Linux 6 seconds after an answer: a page that several processes share is split
   between them, so nothing counts twice. 1 MB is 1,000,000 bytes.
 - **ulsp:** `npm i -g @developerz.ai/ulsp`, then `ulsp init`. **CodeGraph:** `npm i -g @colbymchenry/codegraph`,
@@ -142,11 +150,12 @@ The same day, before 1.3.0 came out. A video or a post that says 422 MB, 1,198 M
   and 1,198 MB. Both were open at the same time then, so a page they shared was split between them. Right after
   indexing all six itself, ulsp held 773 MB (one round).
 - **Answers before CodeGraph's first:** 456, 495, 460, 446 and 462, in 3.43 s to 3.77 s. 138 of the median
-  round's 460 were "nothing uses it".
+  round's 460 found nothing.
 - **Two sets of five rounds were thrown away** before those. The first (631, 764, 784, 719, 707) counted
   replies that ask which one is meant. The second (898, 908, 898, 882, 914) counted up to 5.02 s, a
   time CodeGraph had needed when the machine was busier. Since then, each round times CodeGraph itself.
-- **Once indexed:** explore 14.3 ms to CodeGraph's 15.7 ms, search 1.1 to 3.3, callers 5.1 to 2.4.
+- **Once indexed:** explore 14.3 ms to CodeGraph's 15.7 ms, search 1.1 to 3.3, callers 5.1 to 2.4. Replies that
+  ask which one is meant were not left out yet.
 - **From no index to the first answer:**
   [as published then](https://github.com/developerz-ai/universal-lsp/blob/7d50df738415bea553014ddebc7dff0eaaa326eb/docs/engine/compared-with-codegraph.md).
   Gin took 0.85 s and 5.02 s, with more other work on the machine.

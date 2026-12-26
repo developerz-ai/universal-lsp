@@ -13,6 +13,8 @@ interface Waiting {
   reject: (error: Error) => void;
 }
 const TIMEOUT_MS = 3 * 60_000;
+/** A server that has not ended this long after its input closed is stopped. */
+const CLOSE_MS = 5_000;
 
 /** Whole lines of a stream that arrives in pieces. */
 export function lines(each: (line: string) => void) {
@@ -24,10 +26,11 @@ export function lines(each: (line: string) => void) {
   };
 }
 
-export class Session {
+export class Session implements AsyncDisposable {
   readonly #process: ChildProcessWithoutNullStreams;
   readonly #waiting = new Map<number, Waiting>();
   readonly #cwd: string;
+  readonly #exited: Promise<void>;
   #id = 0;
   #errors = '';
 
@@ -42,6 +45,9 @@ export class Session {
       this.#errors = (this.#errors + text).slice(-2000);
     });
     this.#process.stdin.on('error', () => {}); // the exit below says why
+    this.#exited = new Promise((resolve) => {
+      this.#process.on('close', () => resolve());
+    });
     this.#process.on('error', (error) => this.#end(error.message));
     this.#process.on('exit', (code) => this.#end(`the session ended (${code})`));
   }
@@ -49,13 +55,27 @@ export class Session {
   /** Ready for its first question. */
   static async open(bin: string, cwd: string, env: Record<string, string>): Promise<Session> {
     const session = new Session(bin, cwd, env);
-    await session.#ask('initialize', {
-      protocolVersion: '2025-06-18',
-      capabilities: {},
-      clientInfo: { name: 'bench', version: '1' },
-    });
+    try {
+      const { error } = await session.#ask('initialize', {
+        protocolVersion: '2025-06-18',
+        capabilities: {},
+        clientInfo: { name: 'bench', version: '1' },
+      });
+      if (error) throw new Error(`initialize: ${error.message}`);
+    } catch (error) {
+      await session[Symbol.asyncDispose]();
+      throw error;
+    }
     session.#send({ method: 'notifications/initialized' });
     return session;
+  }
+
+  /** Closes the server's input, which ends it, and waits until it is gone. */
+  async [Symbol.asyncDispose]() {
+    this.#process.stdin.end();
+    const timer = setTimeout(() => this.#process.kill('SIGKILL'), CLOSE_MS);
+    await this.#exited;
+    clearTimeout(timer);
   }
 
   /** One question: the text of its answer, and how long it took. */

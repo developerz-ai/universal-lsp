@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { pssOf } from '../../bench/apart.ts';
-import { nothing, questionAt, saidElsewhere, summaryOf } from '../../bench/early_answers_bench.ts';
-import { pickNames, question, unfinished } from '../../bench/open_projects_bench.ts';
+import {
+  nothing,
+  questionsFor,
+  saidElsewhere,
+  summaryOf,
+} from '../../bench/early_answers_bench.ts';
+import {
+  answeredByBoth,
+  answers,
+  pickNames,
+  question,
+  unfinished,
+} from '../../bench/open_projects_bench.ts';
 import { definedOnce } from '../../bench/questions.ts';
 import { lines, Session } from '../../bench/session.ts';
 import { scratchDir } from '../lib/scratch.ts';
@@ -49,18 +60,31 @@ describe('the memory bench', () => {
   });
 });
 
-describe('the early answers bench', () => {
-  it('asks every name once before a name comes again, with another kind', () => {
-    const names = ['a', 'b', 'c', 'd', 'e'];
-    const all = Array.from({ length: 20 }, (_, i) => questionAt(names, i));
-    expect(all.slice(0, 5).map((q) => q.name)).toEqual(names);
-    expect(new Set(all.map((q) => `${q.kind} ${q.name}`)).size).toBe(20);
-    expect(() => questionAt(names, 20)).toThrow('no question is left');
+describe('the times once everything is indexed', () => {
+  it('take no reply for an answer that asks back or does not know the name', () => {
+    expect(answers('ulsp', 'status: ok\nsummary: 0 callers proven')).toBe(true);
+    expect(answers('ulsp', 'status: refused\nsummary: "f" names 2 symbols')).toBe(false);
+    expect(answers('ulsp', 'status: partial\nsummary: 1 caller')).toBe(false);
+    expect(answers('codegraph', 'No callers found for "f"')).toBe(true);
+    expect(answers('codegraph', 'Symbol "f" not found in the codebase')).toBe(false);
   });
-  it('asks no question twice when the names divide by the kinds', () => {
-    const names = ['a', 'b', 'c', 'd'];
-    const all = Array.from({ length: 16 }, (_, i) => questionAt(names, i));
-    expect(new Set(all.map((q) => `${q.kind} ${q.name}`)).size).toBe(16);
+  it('drop a question for both tools when one did not answer it, that kind of it only', () => {
+    const at = (arm: string, kind: 'search' | 'callers', name: string, answered: boolean) => ({
+      ...{ arm, repo: 'gin', kind, name, answered },
+    });
+    const kept = [at('ulsp', 'search', 'f', true), at('codegraph', 'callers', 'g', true)];
+    const dropped = [at('ulsp', 'callers', 'f', false), at('codegraph', 'callers', 'f', true)];
+    expect(answeredByBoth([...kept, ...dropped])).toEqual(kept);
+  });
+});
+
+describe('the early answers bench', () => {
+  it.each([1, 3, 4, 5])('asks every question once, of %i names, all names first', (count) => {
+    const names = ['a', 'b', 'c', 'd', 'e'].slice(0, count);
+    const all = [...questionsFor(names)];
+    expect(all.slice(0, count).map((q) => q.name)).toEqual(names);
+    expect(all).toHaveLength(4 * count);
+    expect(new Set(all.map((q) => `${q.kind} ${q.name}`)).size).toBe(4 * count);
   });
   it('takes a whole answer, and no refusal or half answer', () => {
     expect(summaryOf('status: ok\nsummary: 1 symbol named "f"\n')).toBe('1 symbol named "f"');
@@ -82,8 +106,10 @@ describe('the early answers bench', () => {
       expect(nothing(found)).toBe(false);
   });
   it('finds a name elsewhere in the code, not in comments', () => {
-    expect(saidElsewhere(GO, 'addRoute')).toBe(2);
-    expect(saidElsewhere(GO, 'w')).toBe(0);
+    expect([...saidElsewhere(GO, ['addRoute', 'w'])]).toEqual([
+      ['addRoute', 2],
+      ['w', 0],
+    ]);
   });
 });
 
@@ -97,11 +123,12 @@ describe('a session', () => {
 
   // The server is a script with a shebang, which Windows cannot start.
   const posix = it.skipIf(process.platform === 'win32');
-  const serve = (dir: string, body: string) => {
+  const serve = (dir: string, body: string, first = '') => {
     const bin = join(dir, 'server');
     writeFileSync(
       bin,
       `#!${process.execPath}
+${first}
 const say = (m) => console.log(JSON.stringify({ jsonrpc: '2.0', ...m }));
 for await (const line of console) { const m = JSON.parse(line); ${body} }
 `,
@@ -120,9 +147,35 @@ for await (const line of console) { const m = JSON.parse(line); ${body} }
          content: [{ type: 'text', text: m.result.roots[0].uri }],
          isError: asked.params.name === 'bad' } });`,
     );
-    const session = await Session.open(bin, scratch.dir, env);
+    await using session = await Session.open(bin, scratch.dir, env);
     expect((await session.call('good', {})).text).toBe(`file://${scratch.dir}`);
     await expect(session.call('bad', { a: 1 })).rejects.toThrow('bad {"a":1}: file://');
+  });
+  posix('ends the server when its scope ends, and one that will not open', async () => {
+    using scratch = scratchDir('session-');
+    const pid = join(scratch.dir, 'pid');
+    const body = `if (m.method === 'initialize')
+      say({ id: m.id, ...(process.env['REFUSE'] ? { error: { message: 'no' } } : { result: {} }) });`;
+    const bin = serve(
+      scratch.dir,
+      body,
+      `require('fs').writeFileSync('${pid}', '' + process.pid);`,
+    );
+    const alive = () => {
+      try {
+        return process.kill(Number(readFileSync(pid, 'utf8')), 0);
+      } catch {
+        return false;
+      }
+    };
+    {
+      await using session = await Session.open(bin, scratch.dir, env);
+      expect(session).toBeDefined();
+      expect(alive()).toBe(true);
+    }
+    expect(alive()).toBe(false);
+    await expect(Session.open(bin, scratch.dir, { ...env, REFUSE: '1' })).rejects.toThrow('no');
+    expect(alive()).toBe(false);
   });
   posix('fails when the server ends instead of answering', async () => {
     using scratch = scratchDir('session-');

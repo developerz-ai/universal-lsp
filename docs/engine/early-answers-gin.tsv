@@ -1,5 +1,5 @@
 ms from the start	question	function	answer
-534	what calls it	SetMode	(in a process of its own)
+534	what calls it	SetMode	called from 14 files
 612	where is it	Abort	19 matches for "Abort"; showing 1-19
 625	show it	AbortWithError	1 symbol named "AbortWithError"
 643	what calls it	AbortWithStatus	15 callers within 1 hop (15 certain, 0 uncertain)

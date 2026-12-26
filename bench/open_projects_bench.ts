@@ -8,7 +8,7 @@
 // opened one by one, each by an agent of its own (`<tool> serve --mcp`, started in the project)
 // that asks one `explore` question and stays. After each, the memory of every process of that tool
 // is added up: launchers, helpers and daemons. Every round starts those processes anew. With all of them open the same kinds of question are
-// timed, 20 names a project.
+// timed, 20 names a project; a question counts where both tools answered it.
 //
 // `--from-nothing` opens them without any index, which ulsp then builds itself. CodeGraph is left
 // out there: it asks for `codegraph init` first, which is another process and ends.
@@ -57,6 +57,9 @@ export function question(arm: Arm, kind: Kind, name: string): [tool: string, arg
 }
 /** An answer given while files are still being read. */
 export const unfinished = (text: string) => /^status: partial\b|\bretry_after/m.test(text);
+/** Whether a reply is an answer: "nothing uses it" is one, "which of the two?" and "unknown" are not. */
+export const answers = (arm: Arm, text: string) =>
+  arm === 'ulsp' ? text.startsWith('status: ok\n') : !/^Symbol ".*" not found/.test(text);
 
 interface Reading extends ReturnType<typeof memoryOf> {
   arm: Arm;
@@ -72,6 +75,15 @@ interface Timed {
   kind: Kind;
   name: string;
   ms: number;
+  answered: boolean;
+}
+/** The questions that both tools answered every time: a reply that is no answer is a fast one. */
+export function answeredByBoth<T extends Pick<Timed, 'repo' | 'kind' | 'name' | 'answered'>>(
+  timed: readonly T[],
+): T[] {
+  const key = ({ repo, kind, name }: T) => `${repo} ${kind} ${name}`;
+  const not = new Set(timed.filter((t) => !t.answered).map(key));
+  return timed.filter((t) => !not.has(key(t)));
 }
 const MB = 1e6;
 
@@ -151,8 +163,10 @@ if (import.meta.main) {
         for (const [i, { dir, names }] of repos.entries())
           for (const name of names)
             for (const kind of KINDS) {
-              const answer = await sessions[i]?.call(...question(arm, kind, name));
-              timed.push({ arm, round, repo: dir, kind, name, ms: answer?.ms ?? Number.NaN });
+              const reply = await sessions[i]?.call(...question(arm, kind, name));
+              if (!reply) throw new Error(`no session in ${dir}`);
+              const answered = answers(arm, reply.text);
+              timed.push({ arm, round, repo: dir, kind, name, ms: reply.ms, answered });
             }
     }
 
@@ -179,14 +193,18 @@ if (import.meta.main) {
       ]),
     ),
   );
+  const both = answeredByBoth(timed);
+  const questions = (of: Timed[], kind: Kind) =>
+    of.filter((t) => t.kind === kind && t.arm === 'ulsp' && t.round === 1).length;
   if (timed.length > 0)
     console.log(
       `\n${markdownTable(
-        ['Question', 'ulsp', 'CodeGraph'],
+        ['Question', 'Answered by both', 'ulsp', 'CodeGraph'],
         KINDS.map((kind) => [
           kind,
+          `${questions(both, kind)} of ${questions(timed, kind)}`,
           ...(['ulsp', 'codegraph'] as const).map((arm) => {
-            const ms = timed.filter((t) => t.arm === arm && t.kind === kind).map((t) => t.ms);
+            const ms = both.filter((t) => t.arm === arm && t.kind === kind).map((t) => t.ms);
             return `${median(ms).toFixed(1)} ms, one in twenty over ${percentile(ms, 95).toFixed(1)} ms`;
           }),
         ]),

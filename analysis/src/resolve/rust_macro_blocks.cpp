@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <map>
 #include <tuple>
 #include <utility>
 
@@ -80,8 +81,31 @@ std::optional<std::uint32_t> Lookup::rust_macro_block(std::uint32_t at) {
         };
         std::vector<extract::Span> blocks;
         std::vector<bool> opaque;
+        // An extracted payload is not opaque once its actual macro binding is
+        // proven. Count every call in the block, so a second, non-item call cannot
+        // disappear behind the proven one.
+        std::map<std::pair<std::uint32_t, std::uint32_t>, std::size_t> proven;
+        RustTrace trace;
+        for (const auto span : facts_.macro_items) {
+            const auto row = std::ranges::lower_bound(facts_.defs.range, span.begin, {},
+                                                      [](const auto& r) { return r.bytes.begin; });
+            if (row == facts_.defs.range.end() || row->bytes.begin >= span.end) {
+                continue;
+            }
+            const auto def = static_cast<std::uint32_t>(row - facts_.defs.range.begin());
+            const auto block = facts_.block_of(def);
+            if (!block.empty() && !ws_.rust.macro_uncertain({file_, def}, trace)) {
+                ++proven[{block.begin, block.end}];
+            }
+        }
+        rust_depend(trace);
         for (const auto& block : self_.macro_blocks) {
             blocks.push_back(block.span);
+            if (proven[{block.span.begin, block.span.end}] == block.calls.size() && !block.opaque &&
+                !block.calls.empty()) {
+                opaque.push_back(false);
+                continue;
+            }
             opaque.push_back(block.opaque || std::ranges::any_of(block.calls, [&](Sid name) {
                                  return extract::rust_known_macro(ws_.strings.str(name))
                                             ? is_renamed(name)

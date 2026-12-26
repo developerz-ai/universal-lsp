@@ -5,6 +5,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <stop_token>
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
@@ -18,6 +19,16 @@ bool rust_writes_no_item(TSNode definition, std::string_view source);
 /// The tokens of `tree`, what a macro is given, have a word that declares a name, `fn`,
 /// `let`, `use`, or a call of a macro that may write one.
 bool rust_may_declare(TSNode tree, std::string_view source);
+
+/// Every rule takes item metavariables and forwards all of them directly at item
+/// level, never through another macro. A conservative proof independent of arm selection:
+/// mixed forwarding/discarding rules are not proven without expanding a particular call.
+bool rust_passes_items(TSNode definition, std::string_view source,
+                       const std::stop_token& stop = {});
+
+/// The tokens of `tree`, what a macro is given, read as item-shaped: they hold an item
+/// keyword where an item could start. A hint for unknown macros, not a parse.
+bool rust_tokens_are_items(TSNode tree, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

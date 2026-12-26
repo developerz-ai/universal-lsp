@@ -88,7 +88,9 @@ void RustPaths::Query::declared(const RustSpace& in, std::string_view name, Rust
                 continue;
             }
             out.refs.push_back({in.file, row});
-            conditional = conditional || record.rust_conditional(row) || shown == RustSees::maybe;
+            conditional = conditional || record.rust_conditional(row) ||
+                          paths_.macro_uncertain({in.file, row}, *trace_) ||
+                          shown == RustSees::maybe;
         }
     };
     const bool macros = need && rust_macro_name(*need) && ws_.cargo.proc_macros(in.file);

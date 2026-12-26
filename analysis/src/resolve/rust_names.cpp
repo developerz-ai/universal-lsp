@@ -116,13 +116,15 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     // it out: then the next one out is an answer too, down to the module's.
     std::vector<std::uint32_t> items; // several when `#[cfg]` picks one
     std::vector<std::size_t> ends;    // of each level in `items`, the innermost first
-    bool settled = false;             // the last level holds for certain
+    RustTrace trace;
+    bool settled = false; // the last level holds for certain
     for (std::size_t i = 0; i < locals.size() && !settled;) {
         settled = true;
         for (const auto level = locals[i].first; i < locals.size() && locals[i].first == level;
              ++i) {
             items.push_back(locals[i].second);
-            settled = settled && !self_.rust_conditional(locals[i].second);
+            settled = settled && !self_.rust_conditional(locals[i].second) &&
+                      !ws_.rust.macro_uncertain({file_, locals[i].second}, trace);
         }
         ends.push_back(items.size());
     }
@@ -148,7 +150,6 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     std::ranges::stable_sort(steps, [](const Step& a, const Step& b) {
         return std::tie(b.begin, a.glob) < std::tie(a.begin, b.glob);
     });
-    RustTrace trace;
     bool doubt = false;
     // What a `use` an `#[cfg]` may leave out answered: the next answer out is one too.
     RustFound kept;

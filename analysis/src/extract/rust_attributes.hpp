@@ -4,13 +4,16 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUST_ATTRIBUTES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/support/scoped_rows.hpp"
 
 #include <tree_sitter/api.h>
 
 #include <memory_resource>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -43,12 +46,48 @@ Span rust_item_block(TSNode item, TSNode owner);
 /// Empty for any other item, and where the right side is no path (`type P = &Kind`).
 std::string_view rust_aliased(TSNode item, std::string_view source);
 
+struct RustItemRange;
+
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, with the name when that may write no item: a known
 /// macro's (rust_macro_names.hpp), or one of the project's (rust_macro_items.hpp). The
 /// resolver decides whether it is.
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
-                            std::pmr::memory_resource* scratch);
+                            std::pmr::memory_resource* scratch,
+                            std::span<const RustItemRange> items);
+
+/// A span of a call's tokens that should be read again as items, and whether the
+/// macro that gets them is known to pass items on: `known` rows stay certain, others
+/// are candidates. From syntax alone, with no macro expansion.
+struct RustItemRange {
+    Span tokens;
+    bool known = false;
+    std::string_view macro;
+    Span block;
+};
+
+/// Textual bindings built once per file. Visibility intervals end at the next
+/// declaration in the same scope, so lookup visits only enclosing scopes.
+class RustMacroBindings {
+public:
+    RustMacroBindings(TSNode root, std::string_view source, const std::stop_token& stop);
+
+    struct Binding {
+        TSNode node;
+        bool passes;
+        bool conditional;
+    };
+
+    const Binding* find(std::string_view name, std::uint32_t at) const;
+
+private:
+    std::vector<Binding> bindings_;
+    ScopedRows<std::string_view> visible_;
+};
+
+/// Item-shaped token trees, using the file's already indexed textual bindings.
+std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
+                                            const RustMacroBindings& bindings);
 
 } // namespace ulsp::analysis::extract::detail
 

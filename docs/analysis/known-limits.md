@@ -154,8 +154,11 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
-- **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to
-  write a feature, `f` has no row: no question and no name finds it.
+- **What a Rust macro constructs is not defined here.** An item a macro builds itself (a
+  `derive`'s impl, a name made from `$name:ident`) has no row. Items a call passes through an
+  `$item:item` matcher, tokio's `cfg_net! { fn connect() {} }` among them, do have one and are
+  found by `search` and the outline (`tests/analysis/resolve_rust_macros_test.cpp`,
+  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`).
 - **The definition one edge away is named, not shown.** When the best answer calls the one
   asked for, or is the interface it implements, `explore` prints the call or the name, not
   the signature.
@@ -335,9 +338,18 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `lazy_static!`'s static,
-  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
-  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
+- **What a macro constructs.** An item a macro writes itself (a `derive`'s `impl`,
+  `lazy_static!`'s static, `bitflags!`' type, a name built from `$name:ident`) is no definition,
+  so a use of it has no answer. Items a call passes through (`cfg_net! { fn connect() {} }`) are
+  definitions, and a call to one resolves (`tests/analysis/resolve_rust_macros_test.cpp`,
+  `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`). Textual macro bindings in parent
+  module files are checked at the call site too. Qualified and imported macro payloads
+  resolve when their binding is certain and every arm forwards all its item metavariables.
+  Mixed forwarding/discarding arms stay unproven without selecting an arm by expansion.
+  A macro from an unproven payload cannot prove another payload. In a macro whose definition the
+  engine does not know, item-shaped call text yields candidate definitions: an item there is a
+  candidate, not certain (`ItemShapedTextInAnUnknownMacroYieldsCandidates`), and every use in
+  `select! { x = size() => x }` is still a candidate: `select!` may call `size`. The macros it knows
   to take expressions are listed in `extract/rust_macro_names.cpp`.
 - **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
   `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.

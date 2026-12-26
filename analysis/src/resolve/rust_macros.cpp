@@ -27,8 +27,9 @@ void RustPaths::Query::exported(FileId root, std::string_view name, bool& condit
         const auto same = paths_.layout_.same_crate(e.ref.file, root);
         if (same != RustSees::no) {
             out.refs.push_back(e.ref);
-            conditional =
-                conditional || same == RustSees::maybe || record.rust_conditional(e.ref.def);
+            conditional = conditional || same == RustSees::maybe ||
+                          record.rust_conditional(e.ref.def) ||
+                          paths_.macro_uncertain(e.ref, *trace_);
         }
     }
 }
@@ -91,7 +92,8 @@ RustFound RustPaths::Query::written(FileId file, std::string_view name, std::uin
                 continue;
             }
         }
-        const bool conditional = record.rust_conditional(row) || one.doubt;
+        const bool conditional = record.rust_conditional(row) || one.doubt ||
+                                 paths_.macro_uncertain({file, row}, *trace_);
         out.add(one);
         out.doubt = out.doubt || conditional;
         if (!conditional) {
@@ -162,6 +164,98 @@ RustFound RustPaths::Query::macros_of_crates(FileId file, std::string_view name)
     }
     out.doubt = !out.refs.empty();
     return out;
+}
+
+bool RustPaths::macro_uncertain(SymRef item, RustTrace& trace) {
+    const auto& facts = ws_.records[item.file].surface();
+    const auto at = facts.defs.range[item.def].bytes.begin;
+    if (!proving_payloads_.emplace(item.file, item.def).second) {
+        return true; // a payload cannot prove the macro that would emit itself
+    }
+
+    struct Proof {
+        std::set<std::pair<FileId, std::uint32_t>>& active;
+        SymRef item;
+
+        ~Proof() { active.erase({item.file, item.def}); }
+    } proof{proving_payloads_, item};
+
+    auto [held, added] = macro_payloads_.try_emplace(item.file);
+    if (added) {
+        for (std::uint32_t i = 0; i < facts.macro_items.size(); ++i) {
+            held->second.add(0, facts.macro_items[i].begin, facts.macro_items[i].end, i);
+        }
+        held->second.index();
+    }
+    // Copy enclosing rows before resolving names, which may grow the cache.
+    std::vector<std::uint32_t> enclosing;
+    ws_.candidates_examined += held->second.around(0, at, [&](const auto& entry) {
+        enclosing.push_back(entry.row);
+        return true;
+    });
+    for (const auto i : enclosing) {
+        const auto span = facts.macro_items[i];
+        const auto name = facts.str(facts.macro_item_names[i]);
+        auto owner = extract::definition_at(facts, span.begin);
+        while (owner != kNone && facts.defs.kind[owner] != DefKind::module) {
+            owner = facts.defs.parent[owner];
+        }
+        const RustSpace here{
+            item.file, owner == kNone ? std::string{}
+                                      : std::string(facts.str(facts.defs.qualified_name[owner]))};
+        std::vector<std::string> segments;
+        for (auto rest = name;;) {
+            const auto cut = rest.find("::");
+            segments.emplace_back(rest.substr(0, cut));
+            if (cut == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(cut + 2);
+        }
+        RustFound binding;
+        if (segments.size() > 1) {
+            binding = path(here, segments, extract::RefContext::macro, {}, trace);
+        } else {
+            binding = textual(item.file, name, span.begin, trace);
+            if (binding.refs.empty()) {
+                const auto& imports = uses(item.file);
+                if (const auto sid = ws_.strings.find(name)) {
+                    imports.named.around(*sid, span.begin, [&](const auto& entry) {
+                        const auto& use = imports.all[entry.row];
+                        if (use.space == here.inner) {
+                            binding.add(used(here, use, extract::RefContext::macro, trace));
+                            binding.doubt = binding.doubt || use.conditional;
+                        }
+                        return true;
+                    });
+                }
+                if (binding.refs.empty() && !binding.external) {
+                    imports.globs.around(0, span.begin, [&](const auto& entry) {
+                        const auto& use = imports.all[entry.row];
+                        if (use.space == here.inner) {
+                            binding.add(
+                                through(item.file, use, name, extract::RefContext::macro, trace));
+                            binding.doubt = binding.doubt || use.conditional;
+                        }
+                        return true;
+                    });
+                }
+                if (binding.refs.empty() && !binding.external) {
+                    binding = this->item(here, name, extract::RefContext::macro, here, trace);
+                }
+            }
+        }
+        if (binding.doubt || binding.external || binding.refs.size() != 1) {
+            return true;
+        }
+        const auto ref = binding.refs.front();
+        const auto& record = ws_.records[ref.file];
+        if (record.rust_conditional(ref.def) || macro_uncertain(ref, trace) ||
+            (record.surface().defs.modifiers[ref.def] & extract::modifier::passes_items) == 0) {
+            return true;
+        }
+    }
+    return false;
 }
 
 } // namespace ulsp::analysis::resolve

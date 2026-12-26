@@ -3,18 +3,23 @@
 #include "analysis/extract/rust_macro_names.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/time_limit.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
 
 using Text = std::string_view;
 
-constexpr std::array kItemWords{Text{"const"}, Text{"enum"}, Text{"extern"}, Text{"fn"},
-                                Text{"impl"},  Text{"mod"},  Text{"static"}, Text{"struct"},
-                                Text{"trait"}, Text{"type"}, Text{"union"},  Text{"use"}};
+constexpr std::array kItemWords{Text{"const"},       Text{"enum"}, Text{"extern"}, Text{"fn"},
+                                Text{"impl"},        Text{"mod"},  Text{"static"}, Text{"struct"},
+                                Text{"trait"},       Text{"type"}, Text{"union"},  Text{"use"},
+                                Text{"macro_rules"}, Text{"macro"}};
 
 /// `token` starts an item. The words for a macro are identifiers among tokens.
 bool item_word(TSNode token, Text source) {
@@ -25,6 +30,82 @@ bool item_word(TSNode token, Text source) {
     }
     return std::ranges::find(kItemWords, type) != kItemWords.end();
 }
+
+/// The `$name` of `$name:item`, and whether a rule's matcher and body use it as an
+/// item passed on. `_` marks one that is bound but never handed on.
+class ItemMetavariables {
+public:
+    void matcher(TSNode node, Text source, const std::stop_token& stop) {
+        parse::TreeCursor cursor(node);
+        for (bool more = true; more;) {
+            if (stop.stop_requested()) {
+                return;
+            }
+            parse::TimeLimit::check();
+            const auto token = cursor.node();
+            if (Text(ts_node_type(token)) == "token_binding_pattern") {
+                const auto type = ts_node_child_by_field_name(token, "type", 4);
+                const auto name = ts_node_child_by_field_name(token, "name", 4);
+                if (!ts_node_is_null(type) && !ts_node_is_null(name) &&
+                    parse::node_text(type, source) == "item") {
+                    names_.emplace_back(parse::node_text(name, source), false);
+                }
+            }
+            more = ts_tree_cursor_goto_first_child(cursor.get());
+            while (!more) {
+                if (ts_node_eq(cursor.node(), node)) {
+                    return;
+                }
+                more = ts_tree_cursor_goto_next_sibling(cursor.get());
+                if (!more && !ts_tree_cursor_goto_parent(cursor.get())) {
+                    return;
+                }
+            }
+            more = true;
+        }
+    }
+
+    void body(TSNode node, Text source, const std::stop_token& stop) {
+        parse::TreeCursor cursor(node);
+        for (bool more = true; more;) {
+            if (stop.stop_requested()) {
+                return;
+            }
+            parse::TimeLimit::check();
+            const auto token = cursor.node();
+            if (Text(ts_node_type(token)) == "metavariable") {
+                for (auto& [name, passed] : names_) {
+                    if (name == parse::node_text(token, source)) {
+                        passed = true;
+                    }
+                }
+            }
+            // Only repetitions emit items at this level. A token_tree is a nested
+            // block, literal or another macro's arguments, not a direct emission.
+            const Text type = ts_node_type(token);
+            more = (ts_node_eq(token, node) || type == "token_repetition") &&
+                   ts_tree_cursor_goto_first_child(cursor.get());
+            while (!more) {
+                if (ts_node_eq(cursor.node(), node)) {
+                    return;
+                }
+                more = ts_tree_cursor_goto_next_sibling(cursor.get());
+                if (!more && !ts_tree_cursor_goto_parent(cursor.get())) {
+                    return;
+                }
+            }
+            more = true;
+        }
+    }
+
+    bool all() const {
+        return !names_.empty() &&
+               std::ranges::all_of(names_, [](const auto& entry) { return entry.second; });
+    }
+
+private:
+    std::vector<std::pair<Text, bool>> names_;
+};
 
 /// Reads tokens in order, for the macros called among them.
 class MacroCalls {
@@ -67,6 +148,7 @@ bool writes_no_item(TSNode tokens, Text source, bool binding, int depth) {
     }
     MacroCalls calls;
     for (const TSNode token : parse::children(tokens)) {
+        parse::TimeLimit::check();
         const Text type = ts_node_type(token);
         if (item_word(token, source) || (binding && type == "metavariable")) {
             return false; // `let $x = ..`: the caller's `x`, from here on
@@ -102,12 +184,61 @@ bool rust_writes_no_item(TSNode definition, std::string_view source) {
     return any;
 }
 
+bool rust_passes_items(TSNode definition, std::string_view source, const std::stop_token& stop) {
+    bool any = false;
+    for (const TSNode rule : parse::named_children(definition)) {
+        if (Text(ts_node_type(rule)) != "macro_rule") {
+            continue;
+        }
+        const auto left = ts_node_child_by_field_name(rule, "left", 4);
+        const auto right = ts_node_child_by_field_name(rule, "right", 5);
+        if (ts_node_is_null(left) || ts_node_is_null(right)) {
+            return false;
+        }
+        ItemMetavariables items;
+        items.matcher(left, source, stop);
+        items.body(right, source, stop);
+        if (!items.all()) {
+            return false;
+        }
+        any = true;
+    }
+    return any;
+}
+
+bool rust_tokens_are_items(TSNode tree, std::string_view source) {
+    // A token tree's children are single tokens, including the braces and every
+    // name. What makes it item-shaped is an item keyword after a delimiter.
+    auto text = parse::node_text(tree, source);
+    if (text.size() < 2) {
+        return false;
+    }
+    text.remove_prefix(1);
+    text.remove_suffix(1);
+    for (const auto word : kItemWords) {
+        for (std::size_t at = text.find(word); at != std::string_view::npos;
+             at = text.find(word, at + 1)) {
+            const bool head = at == 0 || text[at - 1] == '\n' || text[at - 1] == '{' ||
+                              text[at - 1] == ' ' || text[at - 1] == '\t';
+            const auto after = at + word.size();
+            const bool whole =
+                after == text.size() ||
+                (!std::isalnum(static_cast<unsigned char>(text[after])) && text[after] != '_');
+            if (head && whole) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool rust_may_declare(TSNode tree, std::string_view source) {
     // Walked, not recursed: what a macro is given nests as deep as its author likes. A
     // call's tokens follow each other in the walk too, its name, `!` and what it is given.
     MacroCalls calls;
     parse::TreeCursor cursor(tree);
     for (bool more = true; more;) {
+        parse::TimeLimit::check();
         const TSNode token = cursor.node();
         if (Text(ts_node_type(token)) == "let" || item_word(token, source) ||
             calls.may_write(token, source)) {

@@ -111,6 +111,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.code_spans->section);
     columns::put_column(out, f.macro_blocks);
     columns::put_column(out, f.macro_names);
+    columns::put_column(out, f.macro_items);
+    columns::put_column(out, f.macro_item_names);
     columns::put_column(out, f.snippets);
     columns::put_column(out, f.snippet_languages);
 
@@ -260,6 +262,8 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     }
     columns::get_column(in, f.macro_blocks);
     read_column(in, f.macro_names, f.macro_blocks.size(), "macro_names");
+    columns::get_column(in, f.macro_items);
+    read_column(in, f.macro_item_names, f.macro_items.size(), "macro_item_names");
     columns::get_column(in, f.snippets);
     read_column(in, f.snippet_languages, f.snippets.size(), "snippet_languages");
     detail::check_strings(in, f);

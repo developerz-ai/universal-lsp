@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,10 @@ core::Cancelled cancelled() {
     return {"extract::extract_file_facts", "stop requested during extraction",
             "none: the job was superseded or cancelled"};
 }
+
+// A pass-through item may itself be inside another macro's token tree: the outer call
+// has to be read before the inner one is visible. Each re-parse opens one level.
+constexpr int kMaxMacroLevels = 16;
 
 struct Status {
     bool partial = false;
@@ -169,6 +174,44 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                          collector, status);
         }
     }
+    // Items a Rust macro passes through are tokens in the host tree: no item query
+    // matches inside a token_tree. Parse that text again as Rust items, over the host
+    // bytes, so its nodes carry host offsets and become ordinary def rows.
+    std::vector<detail::RustItemRange> rust_items;
+    std::optional<detail::RustMacroBindings> rust_bindings;
+    if (language.id() == "rust" && !status.cancelled) {
+        rust_bindings.emplace(root, bytes, context.stop);
+        // Parsed trees stay alive in `injected`: their nodes carry host offsets, and
+        // finalize() reads them. Each level's ranges are discovered from the tree that
+        // was just parsed, so a nested pass-through call is seen too.
+        std::vector<std::pair<TSNode, Span>> roots{{root, {}}};
+        for (int level = 0; level < kMaxMacroLevels && !status.cancelled && !roots.empty();
+             ++level) {
+            std::vector<std::pair<TSNode, Span>> next;
+            for (const auto& [from, host_block] : roots) {
+                for (auto item : detail::rust_item_ranges(from, bytes, *rust_bindings)) {
+                    if (item.block.empty()) {
+                        item.block = host_block;
+                    }
+                    rust_items.push_back(item);
+                    const TSRange range{{0, 0}, {0, 0}, item.tokens.begin, item.tokens.end};
+                    auto parsed = parse::parse({.language = language.ts_language(),
+                                                .bytes = bytes,
+                                                .old_tree = nullptr,
+                                                .included_ranges = {&range, 1}},
+                                               context.stop);
+                    if (!parsed) {
+                        return core::fail(cancelled());
+                    }
+                    injected.push_back(std::move(parsed).value());
+                    const TSNode parsed_root = ts_tree_root_node(injected.back().get());
+                    next.push_back({parsed_root, item.block});
+                    run_language(language, parsed_root, bytes, context, collector, status);
+                }
+            }
+            roots = std::move(next);
+        }
+    }
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
@@ -183,12 +226,64 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // A separately parsed payload has no host ancestors. Restore the invocation's
+    // lexical block only where it is narrower than the definition's own block.
+    std::ranges::sort(rust_items, [](const auto& a, const auto& b) {
+        return std::tie(a.tokens.begin, b.tokens.end) < std::tie(b.tokens.begin, a.tokens.end);
+    });
+    std::vector<std::size_t> enclosing;
+    std::size_t next_item = 0;
+    for (std::size_t d = 0; d < facts.defs.size() && !rust_items.empty(); ++d) {
+        const auto at = facts.defs.range[d].bytes.begin;
+        while (next_item < rust_items.size() && rust_items[next_item].tokens.begin <= at) {
+            while (!enclosing.empty() &&
+                   rust_items[enclosing.back()].tokens.end <= rust_items[next_item].tokens.begin) {
+                enclosing.pop_back();
+            }
+            enclosing.push_back(next_item++);
+        }
+        while (!enclosing.empty() && rust_items[enclosing.back()].tokens.end <= at) {
+            enclosing.pop_back();
+        }
+        if (!enclosing.empty()) {
+            const auto block = rust_items[enclosing.back()].block;
+            if (!block.empty() && facts.defs.block.empty()) {
+                facts.defs.block.resize(facts.defs.size());
+            }
+            if (!block.empty() &&
+                (facts.defs.block[d].empty() || block.begin > facts.defs.block[d].begin)) {
+                facts.defs.block[d] = block;
+            }
+        }
+    }
+    // Only uncertain payloads reach lookup. Known calls pay no per-definition scan.
+    for (const auto& item : rust_items) {
+        if (!item.known) {
+            facts.macro_items.push_back(item.tokens);
+            facts.macro_item_names.push_back({static_cast<std::uint32_t>(facts.strings.size()),
+                                              static_cast<std::uint32_t>(item.macro.size())});
+            facts.strings += item.macro;
+        }
+    }
+    // Ranges are discovered level by level, so restore source order for lookup.
+    // Stable order of equally starting spans is immaterial: they name the same call.
+    std::vector<std::size_t> order(facts.macro_items.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::ranges::sort(order, {}, [&](auto i) { return facts.macro_items[i].begin; });
+    const auto spans = facts.macro_items;
+    const auto names = facts.macro_item_names;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        facts.macro_items[i] = spans[order[i]];
+        facts.macro_item_names[i] = names[order[i]];
+    }
     if (c_family &&
         !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
         return core::fail(cancelled());
     }
     if (facts.language == "rust") {
-        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch, rust_items);
     }
     if (context.words != nullptr) {
         std::vector<Span> guests;
@@ -389,8 +484,9 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(cpp->arity.passed) + v(cpp->arity.function) + v(cpp->arity.least) +
            v(cpp->arity.most) + v(cpp->arity.parameters) + v(cpp->arity.shape) + v(cpp->angled) +
            v(bindings.at) + v(bindings.region) + v(code_spans->text) + v(code_spans->line) +
-           v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(snippets) +
-           v(snippet_languages) + (cpp.allocated() ? sizeof(CppFacts) : 0) +
+           v(code_spans->section) + v(macro_blocks) + v(macro_names) + v(macro_items) +
+           v(macro_item_names) + v(snippets) + v(snippet_languages) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0) +
            (namespace_directives.allocated() ? sizeof(NamespaceDirectives) : 0) +
            (namespace_aliases.allocated() ? sizeof(NamespaceAliases) : 0) +
            (routes.allocated() ? sizeof(Routes) : 0) +

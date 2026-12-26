@@ -140,7 +140,9 @@ still building it, instead of asking for `ulsp init`. Tests:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new
   `facts-<seq>.ulf` (a 1-file edit: ~10 KB). Once more than half the named keys are
-  dead, the live facts are rewritten into one segment and the old ones go.
+  dead, the live facts are rewritten into one segment and the old ones go. Once 64 of them are
+  under 64 KiB, those go into the new one: 300 saves of files of django left 302 segments to open
+  at every start (`engine_facts_parts_test …ManySavesDoNotLeaveAFileEach`).
 - **packs**: only chunks no named pack holds, streamed into one new `pack-<seq>.ulp`.
   A read-model column is one chunk per copy-on-write segment (4096 rows), so an edit
   rewrites the segments it touched — the tail and a tombstone — not the column; other

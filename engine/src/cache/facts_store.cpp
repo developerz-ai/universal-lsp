@@ -3,6 +3,8 @@
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -15,6 +17,15 @@ using analysis::extract::FactsKey;
 using analysis::extract::FactsKeyHash;
 
 constexpr std::uint32_t entries_section = 1;
+
+/// Every checkpoint of a changed file adds a segment, of some KiB for one save. Whoever loads the
+/// cache opens them all, so once there are this many small ones they are written as one.
+constexpr std::size_t most_small_segments = 64;
+constexpr std::uint64_t small_segment = std::uint64_t{64} << 10U;
+
+bool is_small(const FactsSegment& s) noexcept {
+    return s.bytes < small_segment;
+}
 
 } // namespace
 
@@ -68,22 +79,22 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
     });
     std::size_t total = 0;
     std::size_t dead = 0;
-    std::unordered_set<FactsKey, FactsKeyHash> stored;
     for (const auto& s : previous) {
-        for (const auto& k : s.keys) {
-            ++total;
-            if (live.contains(k)) {
-                stored.insert(k);
-            } else {
-                ++dead;
-            }
-        }
+        total += s.keys.size();
+        dead += static_cast<std::size_t>(
+            std::ranges::count_if(s.keys, [&](const FactsKey& k) { return !live.contains(k); }));
     }
     FactsWrite out;
     out.compacted = total != 0 && dead * 2 > total;
     if (out.compacted) {
         previous.clear();
-        stored.clear();
+    } else if (std::ranges::count_if(previous, is_small) >=
+               static_cast<std::ptrdiff_t>(most_small_segments)) {
+        std::erase_if(previous, is_small);
+    }
+    std::unordered_set<FactsKey, FactsKeyHash> stored;
+    for (const auto& s : previous) {
+        stored.insert(s.keys.begin(), s.keys.end());
     }
     std::vector<const indexer::Extracted*> unique;
     for (const auto& [key, ex] : live) {

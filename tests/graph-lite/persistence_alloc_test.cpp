@@ -104,6 +104,28 @@ TEST(GraphLitePersistenceAlloc, RefusedSaveLeavesTheDirectoryAsItWas) {
     FAIL() << "the save never succeeded";
 }
 
+size_t bytes_of_save(const graph_lite_graph* graph, const std::string& path) {
+    const AllocProbe::Tally tally;
+    EXPECT_EQ(graph_lite_save(graph, path.c_str(), nullptr), GRAPH_LITE_OK);
+    return tally.total();
+}
+
+// String values are written from where the graph holds them: once into the
+// strings section and once more into the file's image, never into a copy each.
+TEST(GraphLitePersistenceAlloc, ASaveHoldsTwoCopiesOfItsTexts) {
+    constexpr size_t kTexts = 16;
+    constexpr size_t kLength = size_t{1} << 20;
+    const GraphPtr graph = make_graph();
+    for (size_t i = 0; i < kTexts; ++i) {
+        const std::string text = std::to_string(i) + std::string(kLength, 't');
+        ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, add_node(graph.get()), "text",
+                                        text.c_str()),
+                  GRAPH_LITE_OK);
+    }
+    const TempFile file("texts.bin");
+    EXPECT_LT(bytes_of_save(graph.get(), file.path), (2 * kTexts + 1) * kLength);
+}
+
 TEST(GraphLitePersistenceAlloc, RefusedLoadReleasesTheFile) {
     const GraphPtr graph = sample(20);
     const TempFile file("graph.bin");
@@ -232,6 +254,37 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
             EXPECT_EQ(without.offset, plain.offset) << "section " << kind;
         }
     }
+}
+
+// A key is one string however many records name it. What a load keeps of a
+// record beside its cell is a number, not an entry in a map.
+TEST(GraphLitePersistenceAlloc, ALoadKeepsNoEntryPerRecord) {
+    constexpr size_t kNodes = 20000;
+    const auto bytes_of_load = [](bool properties) {
+        const GraphPtr graph = make_graph();
+        for (size_t i = 0; i < kNodes; ++i) {
+            const graph_lite_id id = add_node(graph.get());
+            if (properties) {
+                EXPECT_EQ(graph_lite_set_int(graph.get(), GRAPH_LITE_NODE, id, "weight", 1),
+                          GRAPH_LITE_OK);
+            }
+        }
+        const TempFile file("keys.bin");
+        EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+        graph_lite_graph* raw = nullptr;
+        size_t bytes = 0;
+        {
+            const AllocProbe::Tally tally;
+            EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+            bytes = tally.total();
+        }
+        graph_lite_graph_destroy(raw);
+        return bytes;
+    };
+    // A dense column's 9 bytes an owner, twice (as the records land, as they
+    // settle), the 16 of a row between the two, the pending rows of a column
+    // before it is dense, and 4 bytes a record for its key.
+    EXPECT_LT(bytes_of_load(true) - bytes_of_load(false), kNodes * 64);
 }
 
 } // namespace

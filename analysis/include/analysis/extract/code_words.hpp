@@ -41,9 +41,14 @@ constexpr bool name_byte(char c) noexcept {
 /// Whether a grammar gives comments, strings or a document's text this node type.
 bool is_prose(std::string_view type);
 
-/// The same of a node in its tree. A string directly in an ERROR node is none: the grammar lost
-/// count of the quotes there, and takes for a string the code between two of them.
-bool is_prose(TSNode node);
+/// Where the grammar lost count of the quotes, and takes for a string the code between two of
+/// them: the first string at or behind an error that a quote opens and that crosses a line. The
+/// largest number where it did not.
+std::uint32_t quotes_lost_at(TSNode root, std::string_view text);
+
+/// The same of a node in its tree, whose quotes_lost_at() is `lost`. A string from there on is
+/// none, nor is one directly in an ERROR node.
+bool is_prose(TSNode node, std::uint32_t lost);
 
 /// A file of markup: what its grammar calls prose names things of other languages, in an
 /// attribute (`onclick="go()"`, `class="btn"`) and in a template's braces. PHP's is what stands

@@ -7,8 +7,14 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#if defined(__APPLE__)
+#include <sys/attr.h>
+#endif
+
 #include <cerrno>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace ulsp::workspace::detail {
@@ -40,6 +46,91 @@ EntryKind kind_of_mode(mode_t mode) {
     return S_ISLNK(mode) ? EntryKind::symlink : EntryKind::other;
 }
 
+#if defined(__APPLE__)
+// The stored name of the entry `name` in the directory `parent`. ATTR_CMN_NAME
+// returns it as a length-prefixed attrreference: one fixed-cost query, no shared
+// directory offset, and no Unicode folding (HFS+/APFS normalize names their own
+// way). Autofs and other filesystems may refuse the query; then the caller does
+// not know the stored spelling and fstatat's answer stands.
+bool stored_name_matches(int parent, const char* name, std::string_view wanted) {
+    struct AttrBuf {
+        std::uint32_t length;
+        attrreference_t ref;
+        // A name can be NAME_MAX characters long and take three bytes each in
+        // UTF-8. The query must be able to answer for every name it is asked
+        // about, or a long name would silently bypass the spelling check.
+        char bytes[NAME_MAX * 3 + 1];
+    } buffer{};
+
+    attrlist attrs{};
+    attrs.bitmapcount = ATTR_BIT_MAP_COUNT;
+    attrs.commonattr = ATTR_CMN_NAME;
+    buffer.length = sizeof buffer;
+    if (::getattrlistat(parent, name, &attrs, &buffer, buffer.length, FSOPT_NOFOLLOW) != 0) {
+        return true;
+    }
+    // attr_dataoffset and attr_length are signed on both compilers. Convert
+    // once, after rejecting negatives, so the bounds check is unsigned and
+    // AppleClang's -Wsign-conversion stays quiet.
+    const auto offset = buffer.ref.attr_dataoffset;
+    const auto raw_length = buffer.ref.attr_length;
+    if (offset < 0 || raw_length < 0) {
+        return true; // a malformed answer is no answer
+    }
+    const auto start = static_cast<std::uint64_t>(static_cast<std::int64_t>(offset));
+    auto length = static_cast<std::uint64_t>(static_cast<std::int64_t>(raw_length));
+    const auto size = static_cast<std::uint64_t>(static_cast<std::int64_t>(buffer.length));
+    if (start > size || length > size - start) {
+        return true;
+    }
+    const char* stored =
+        reinterpret_cast<const char*>(&buffer.ref) + static_cast<std::size_t>(start);
+    // getattrlist counts the terminating NUL in attr_length. Strip it before
+    // comparing, or no name would ever match and every file would look renamed.
+    if (length > 0 && stored[static_cast<std::size_t>(length) - 1] == '\0') {
+        --length;
+    }
+    return wanted == std::string_view(stored, static_cast<std::size_t>(length));
+}
+
+// `fstatat` resolves a stale spelling on a case-insensitive volume. Check the
+// components of the named path against the names their parents store, so
+// `src/a.c` goes stale with `src` -> `Src` too. `parent` is the directory
+// holding the first component, never a filesystem root: directories above the
+// named path carry the caller's spelling, not an index key. If a filesystem
+// cannot answer a query, fstatat's answer stands.
+bool spelling_is_current(int parent, const char* path) {
+    const std::string_view whole(path);
+    std::size_t begin = 0;
+    int directory = parent;
+    core::UniqueFd opened;
+    for (;;) {
+        const std::size_t slash = whole.find('/', begin);
+        const std::string_view part = whole.substr(begin, slash - begin);
+        if (part.empty() || part == "." || part == "..") {
+            return true; // not a name to compare
+        }
+        if (part.find('\0') != std::string_view::npos) {
+            return false;
+        }
+        const std::string name(part);
+        if (!stored_name_matches(directory, name.c_str(), part)) {
+            return false;
+        }
+        if (slash == std::string_view::npos) {
+            return true;
+        }
+        // Comparing names needs search permission, not permission to list the directory.
+        opened = core::open_beneath(directory, name, O_SEARCH);
+        if (!opened.valid()) {
+            return true;
+        }
+        directory = opened.get();
+        begin = slash + 1;
+    }
+}
+#endif // __APPLE__
+
 core::Result<std::optional<PathInfo>> stat_at(int directory, const char* path) {
     struct stat st {};
 
@@ -60,8 +151,24 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     return stat_at(AT_FDCWD, path.c_str());
 }
 
+/// An index key is workspace-relative. Only its components may go stale: the
+/// workspace root and all directories above it were named by the user, and on
+/// a case-insensitive volume their spelling need not match the volume's. Every
+/// component below the root is compared, including a file's leaf, because a
+/// case-only rename leaves the old key answering to fstatat.
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
-    return stat_at(root.fd.get(), rel.c_str());
+    const auto found = stat_at(root.fd.get(), rel.c_str());
+#if defined(__APPLE__)
+    if (found && found.value() && !rel.empty() && rel.front() != '/') {
+        if (!spelling_is_current(root.fd.get(), rel.c_str())) {
+            return std::optional<PathInfo>();
+        }
+    }
+#else
+    (void)root;
+    (void)rel;
+#endif
+    return found;
 }
 
 struct DirReader::State {

@@ -76,12 +76,26 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     std::string_view text = request.bytes;
     std::string blanked;
     if (has_prefix_macros(request.language)) {
-        if (const auto macros = prefix_macros(text); !macros.empty()) {
+        if (const auto macros = prefix_macros(text, request.language); !macros.empty()) {
             blanked = text;
             for (const auto at : macros) {
                 std::replace_if(
                     blanked.begin() + at.begin, blanked.begin() + at.end,
                     [](char c) { return c != '\n'; }, ' '); // a call may take several lines
+                if (at.kind == MacroSpan::Kind::enum_macro) {
+                    // `typedef NS_ENUM(NSInteger, State) { ... }` has no `enum` the grammar
+                    // can read. Give it one in place, keep the name at its own bytes, and
+                    // blank the rest: every offset of the declaration stays the same.
+                    // `enum` ends where the name argument began, then the name itself
+                    // is copied back at its own bytes.
+                    const auto keyword =
+                        at.name_begin - at.begin >= 4 ? 4U : at.name_begin - at.begin;
+                    blanked.replace(at.begin, keyword, "enum", 0, keyword);
+                    for (auto i = at.name_begin; i < at.name_end; ++i) {
+                        blanked[i] = text[i];
+                    }
+                    continue;
+                }
             }
             text = blanked;
         }

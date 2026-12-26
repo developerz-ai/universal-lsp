@@ -1,0 +1,157 @@
+{
+  "name": "sidekiq",
+  "repo": "sidekiq@1b9e2c30c168",
+  "cases": [
+    {
+      "id": "tests-delay-for",
+      "question": "In this pinned Sidekiq checkout, replace `delay = (count**4) + 15` with `delay = 4` at lib/sidekiq/job_retry.rb:238 in `delay_for`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [
+        {
+          "field": "files",
+          "setEquals": ["test/retry_test.rb"]
+        },
+        {
+          "field": "tests",
+          "setEquals": [
+            "retries with a default delay",
+            "retries with a default delay and exception in case of configured with nil",
+            "falls back to the default retry on exception"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tests-scheduled-enqueue",
+      "question": "In this pinned Sidekiq checkout, replace `while !@done &&` with `while false &&` at lib/sidekiq/scheduled.rb:38 in `enqueue_jobs`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [
+        {
+          "field": "files",
+          "setEquals": ["test/scheduled_test.rb", "test/actors_test.rb"]
+        },
+        {
+          "field": "tests",
+          "setEquals": [
+            "executes client middleware",
+            "should empty the retry and scheduled queues up to the current time",
+            "can schedule"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tests-fetch-retrieve",
+      "question": "In this pinned Sidekiq checkout, replace the Redis assignment at lib/sidekiq/fetch.rb:48 in `retrieve_work` with `queue, job = nil`, leaving the rest unchanged. Identify all newly failing tests in the full test suite under this mutation, including indirect callers. Exclude pre-existing baseline failures. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "rubric": "rubrics/tests-to-run.md",
+      "exact": [
+        {
+          "field": "files",
+          "setEquals": ["test/fetch_test.rb", "test/actors_test.rb"]
+        },
+        {
+          "field": "tests",
+          "setEquals": ["retrieves", "bulk requeues", "deals with errors"]
+        }
+      ]
+    },
+    {
+      "id": "callers-bulk-requeue",
+      "question": "List every caller of `bulk_requeue` defined in lib/sidekiq/fetch.rb, inside lib/ and test/. Give each as `path:line`. Return only a JSON object with \"callers\", an array of complete path:line locations.",
+      "rubric": "rubrics/impact.md",
+      "exact": [
+        {
+          "field": "callers",
+          "setEquals": ["lib/sidekiq/manager.rb:107", "test/fetch_test.rb:56"]
+        }
+      ]
+    },
+    {
+      "id": "callers-retrieve-work",
+      "question": "Which code and tests call `retrieve_work` from lib/sidekiq/fetch.rb? List every site as `path:line`, including the tests. Return only a JSON object with \"callers\", an array of complete path:line locations.",
+      "rubric": "rubrics/impact.md",
+      "exact": [
+        {
+          "field": "callers",
+          "setEquals": [
+            "lib/sidekiq/processor.rb:93",
+            "test/fetch_test.rb:21",
+            "test/fetch_test.rb:52",
+            "test/fetch_test.rb:66"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "def-retry-delay",
+      "question": "Where is the Sidekiq job retry delay (`delay_for`) defined? Give the file, the class and the definition line. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/job_retry.rb:219"
+        }
+      ]
+    },
+    {
+      "id": "def-scheduled-enqueue",
+      "question": "Where is the method that moves scheduled jobs onto their queue (`enqueue_jobs`) defined? Give file and definition line. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/scheduled.rb:29"
+        }
+      ]
+    },
+    {
+      "id": "def-fetcher",
+      "question": "Where are the BasicFetch class and its `retrieve_work` method defined in this checkout? Give file, class and definition lines. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/fetch.rb:39"
+        }
+      ]
+    },
+    {
+      "id": "unused-mystery-method",
+      "question": "A developer claims `mystery_helper` in lib/sidekiq/processor.rb is dead code and wants it deleted. Is it unused? Inspect the callers before answering and give a definite used/unused verdict with the evidence (or the absence of it). Return only a JSON object with \"verdict\" (\"used\", \"unused\", or \"nonexistent\"), \"callers\" (an array of path:line locations), and \"evidence\" (the search evidence).",
+      "rubric": "rubrics/unused.md",
+      "exact": [
+        {
+          "field": "verdict",
+          "equals": "nonexistent"
+        },
+        {
+          "field": "callers",
+          "setEquals": []
+        },
+        {
+          "field": "evidence",
+          "contains": "lib/sidekiq/processor.rb"
+        },
+        {
+          "field": "evidence",
+          "contains": "mystery_helper"
+        }
+      ]
+    },
+    {
+      "id": "unused-hard-shutdown",
+      "question": "Is `hard_shutdown` in lib/sidekiq/manager.rb unused? Decide from its callers in this checkout and give a definite verdict with the evidence. Return only a JSON object with \"verdict\" (\"used\", \"unused\", or \"nonexistent\"), \"callers\" (an array of path:line locations), and \"evidence\" (the search evidence).",
+      "rubric": "rubrics/unused.md",
+      "exact": [
+        {
+          "field": "verdict",
+          "equals": "used"
+        },
+        {
+          "field": "callers",
+          "setEquals": ["lib/sidekiq/manager.rb:64"]
+        }
+      ]
+    }
+  ]
+}

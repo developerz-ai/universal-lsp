@@ -11,7 +11,14 @@ export const ARMS = ['grep-baseline', 'codegraph', 'ulsp'] as const;
 export type Arm = (typeof ARMS)[number];
 
 /** A deterministic check on the final answer; the rubric is for the judge, these are not. */
-export type ExactCheck = { contains: string } | { matches: string } | { notContains: string };
+export type ExactCheck =
+  | { contains: string }
+  | { matches: string }
+  | { notContains: string }
+  | { field: string; equals: string }
+  | { field: string; setEquals: string[] }
+  | { field: string; contains: string }
+  | { field: string; includes: string };
 
 export interface EvalCase {
   id: string;
@@ -59,14 +66,46 @@ export function validateSuite(
     if (!Array.isArray(c.exact) || c.exact.length === 0)
       out.push(`${where}: needs at least one exact check`);
     for (const e of c.exact ?? []) {
+      if (typeof e !== 'object' || e === null || Array.isArray(e)) {
+        out.push(`${where}: exact check must be an object`);
+        continue;
+      }
+      const operators = ['contains', 'matches', 'notContains', 'equals', 'setEquals', 'includes'];
+      if (operators.filter((operator) => Object.hasOwn(e, operator)).length !== 1) {
+        out.push(`${where}: exact check needs exactly one operator: ${operators.join(' / ')}`);
+        continue;
+      }
       if ('matches' in e) {
+        if ('field' in e || typeof e.matches !== 'string') {
+          out.push(`${where}: matches needs a string regex and no field`);
+          continue;
+        }
         try {
           new RegExp(e.matches);
         } catch {
           out.push(`${where}: bad regex ${e.matches}`);
         }
-      } else if (!('contains' in e) && !('notContains' in e)) {
-        out.push(`${where}: exact check must be contains / matches / notContains`);
+      } else if ('field' in e) {
+        if (
+          typeof e.field !== 'string' ||
+          !e.field.trim() ||
+          !('equals' in e
+            ? typeof e.equals === 'string'
+            : 'setEquals' in e
+              ? Array.isArray(e.setEquals) && e.setEquals.every((v) => typeof v === 'string')
+              : 'contains' in e
+                ? typeof e.contains === 'string'
+                : 'includes' in e && typeof e.includes === 'string')
+        )
+          out.push(
+            `${where}: field checks need a field and string equals / includes / contains or string-array setEquals`,
+          );
+      } else if (
+        !('contains' in e
+          ? typeof e.contains === 'string'
+          : 'notContains' in e && typeof e.notContains === 'string')
+      ) {
+        out.push(`${where}: text checks need string contains / matches / notContains`);
       }
     }
   }
@@ -75,8 +114,51 @@ export function validateSuite(
 
 export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
   const out: string[] = [];
+  let fields: Record<string, unknown> = {};
+  if (checks.some((c) => 'field' in c)) {
+    try {
+      const parsed: unknown = JSON.parse(
+        answer
+          .trim()
+          .replace(/^```(?:json)?\s*\n/, '')
+          .replace(/\n?```$/, ''),
+      );
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+        return ['answer must be a JSON object'];
+      fields = Object.fromEntries(Object.entries(parsed));
+    } catch {
+      return ['answer must be a JSON object'];
+    }
+  }
   for (const c of checks) {
-    if ('contains' in c && !answer.includes(c.contains)) out.push(`missing "${c.contains}"`);
+    if ('field' in c) {
+      const value = Object.hasOwn(fields, c.field) ? fields[c.field] : undefined;
+      if ('equals' in c && value !== c.equals)
+        out.push(`${c.field} must equal ${JSON.stringify(c.equals)}`);
+      if ('contains' in c && (typeof value !== 'string' || !value.includes(c.contains)))
+        out.push(`${c.field} must contain ${JSON.stringify(c.contains)}`);
+      if ('setEquals' in c) {
+        if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
+          out.push(`${c.field} must be a string array`);
+        } else {
+          for (const expected of new Set(c.setEquals))
+            if (!value.includes(expected))
+              out.push(`${c.field} missing ${JSON.stringify(expected)}`);
+          for (const unexpected of new Set(value))
+            if (!c.setEquals.includes(unexpected))
+              out.push(`${c.field} unexpected ${JSON.stringify(unexpected)}`);
+        }
+      }
+      if (
+        'includes' in c &&
+        (!Array.isArray(value) ||
+          !value.every((v) => typeof v === 'string') ||
+          !value.includes(c.includes))
+      )
+        out.push(`${c.field} must list ${JSON.stringify(c.includes)}`);
+    }
+    if (!('field' in c) && 'contains' in c && !answer.includes(c.contains))
+      out.push(`missing "${c.contains}"`);
     if ('notContains' in c && answer.includes(c.notContains))
       out.push(`contains "${c.notContains}"`);
     if ('matches' in c && !new RegExp(c.matches).test(answer))
@@ -97,6 +179,27 @@ export interface RunRecord {
   wallMs: number;
   turns: number | null;
   isError: boolean;
+}
+
+export interface ResultCounts {
+  toolCalls?: number;
+  tokens?: number;
+  record?: Partial<
+    Pick<RunRecord, 'toolCalls' | 'inputTokens' | 'outputTokens' | 'cacheReadTokens'>
+  > | null;
+}
+
+/** One interpretation of flattened and transcript-only counts for validation and display. */
+export function resultTotals(row: ResultCounts): { toolCalls: number; tokens: number } {
+  return {
+    toolCalls:
+      row.toolCalls ?? Object.values(row.record?.toolCalls ?? {}).reduce((a, b) => a + b, 0),
+    tokens:
+      row.tokens ??
+      (row.record?.inputTokens ?? 0) +
+        (row.record?.outputTokens ?? 0) +
+        (row.record?.cacheReadTokens ?? 0),
+  };
 }
 
 /** Parses `claude -p --output-format stream-json --verbose` lines into one record. */

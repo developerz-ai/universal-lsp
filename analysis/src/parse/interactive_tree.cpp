@@ -94,7 +94,7 @@ core::Result<ReparseKind> InteractiveTree::apply(const TextEdit& edit,
     }
     // An edit can make a word far from it a macro, or no longer one.
     const auto blanked = [&] {
-        return has_prefix_macros(language_) && !prefix_macros(text_).empty();
+        return has_prefix_macros(language_) && !prefix_macros(text_, language_).empty();
     };
     const bool had = blanked();
     TSInputEdit input{};

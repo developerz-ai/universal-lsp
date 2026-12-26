@@ -118,6 +118,15 @@ if(NOT WIN32)
     target_include_directories(engine_marker_dir_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 endif()
 
+# A case-only rename must leave only the on-disk spelling resolvable. This is a
+# bug on case-insensitive volumes (macOS APFS, Windows NTFS), so the guard runs
+# on every platform, outside the Linux-only inotify block below.
+ulsp_add_test(engine_stat_path_case_test
+    SOURCES stat_path_case_test.cpp
+    LINK    ulsp::engine)
+# dir_reader.hpp is engine-private (engine/src/workspace/); its test reaches in.
+target_include_directories(engine_stat_path_case_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     ulsp_add_test(engine_inotify_test
         SOURCES inotify_test.cpp

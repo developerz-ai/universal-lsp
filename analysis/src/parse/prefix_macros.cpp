@@ -1,7 +1,7 @@
 #include "analysis/parse/prefix_macros.hpp"
 
 #include "analysis/grammars.hpp"
-#include "c_tokens.hpp"
+#include "c_tokens_enum_macro.hpp"
 
 #include <algorithm>
 #include <array>
@@ -444,8 +444,11 @@ private:
 
 } // namespace
 
-std::vector<MacroSpan> prefix_macros(std::string_view source) {
-    return Scan(source).run();
+std::vector<MacroSpan> prefix_macros(std::string_view source, const TSLanguage* language) {
+    if (const auto* objc = find_grammar("objc"); objc != nullptr && objc->language == language) {
+        return foundation_enums(source);
+    }
+    return has_prefix_macros(language) ? Scan(source).run() : std::vector<MacroSpan>{};
 }
 
 bool has_prefix_macros(const TSLanguage* language) {
@@ -453,7 +456,7 @@ bool has_prefix_macros(const TSLanguage* language) {
         const auto* grammar = find_grammar(id);
         return grammar != nullptr && grammar->language == language;
     };
-    return is("c") || is("cpp");
+    return is("c") || is("cpp") || is("objc");
 }
 
 } // namespace ulsp::analysis::parse

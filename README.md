@@ -185,7 +185,8 @@ measured against. Method, larger repositories and the gaps:
   whole repository. Where a compiler-grade answer matters, theirs is the more precise.
 - **With another code graph over MCP:** one static binary with no runtime and no telemetry. It says
   `partial` when an answer is, and marks what it only guessed.
-  [Coming from CodeGraph](docs/engine/coming-from-codegraph.md).
+  [Timed against CodeGraph](docs/engine/compared-with-codegraph.md), with where it finds more;
+  [coming from CodeGraph](docs/engine/coming-from-codegraph.md).
 
 It never spawns, proxies to or depends on another server: each language is a set of declarative Lua
 rules over a tree-sitter grammar, compiled into the binary. A language with thin rules gives fewer

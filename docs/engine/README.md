@@ -8,28 +8,29 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 > held to. Build phases in [`../spec.md`](../spec.md) §14; execution plan in
 > `docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`.
 
-| Doc                                                  | Read before                                               |
-| ---------------------------------------------------- | --------------------------------------------------------- |
-| [position-encoding.md](position-encoding.md)         | touching offsets, ranges, or anything that indexes text   |
-| [filesystem-changes.md](filesystem-changes.md)       | the watcher, debounce, or reindex scheduling              |
-| [config.md](config.md)                               | every setting: `ulsp.toml` and the environment variables  |
-| [daemon.md](daemon.md)                               | the process model, the shim, session multiplexing         |
-| [lsp.md](lsp.md)                                     | the LSP front-end: methods, tiers, editor setup           |
-| [mcp.md](mcp.md)                                     | the MCP front-end: protocol versions, lifecycle, tools    |
-| [concurrency.md](concurrency.md)                     | adding a thread, a queue, or shared state                 |
-| [performance.md](performance.md)                     | claiming a speed or memory number, or adding a bench      |
-| [cache.md](cache.md)                                 | the engine cache, checkpoints, warm start, overlays       |
-| [cli.md](cli.md)                                     | the `ulsp` commands, their flags and exit codes           |
-| [cli-json.md](cli-json.md)                           | what each command answers with `--json`, field by field   |
-| [crash-reports.md](crash-reports.md)                 | a crash file, `ulsp report`, or reading a user's crash    |
-| [qa.md](qa.md)                                       | `bin/qa`: smoke, MCP sessions, differential, soak         |
-| [scip-samples.md](scip-samples.md)                   | what SCIP is silent on in C++: read by hand, how to draw  |
-| [evals.md](evals.md)                                 | claiming an agent wins tokens or calls with ulsp          |
-| [releasing.md](releasing.md)                         | cutting a release, or touching `docker/` or its workflows |
-| [stability.md](stability.md)                         | changing a public name, or building on one: the contract  |
-| [distribution.md](distribution.md)                   | install channels, `ulsp install`, `ulsp update`           |
-| [dz-cutover.md](dz-cutover.md)                       | changing anything developerz.ai relies on (dz contract)   |
-| [coming-from-codegraph.md](coming-from-codegraph.md) | moving a repository from CodeGraph                        |
+| Doc                                                      | Read before                                               |
+| -------------------------------------------------------- | --------------------------------------------------------- |
+| [position-encoding.md](position-encoding.md)             | touching offsets, ranges, or anything that indexes text   |
+| [filesystem-changes.md](filesystem-changes.md)           | the watcher, debounce, or reindex scheduling              |
+| [config.md](config.md)                                   | every setting: `ulsp.toml` and the environment variables  |
+| [daemon.md](daemon.md)                                   | the process model, the shim, session multiplexing         |
+| [lsp.md](lsp.md)                                         | the LSP front-end: methods, tiers, editor setup           |
+| [mcp.md](mcp.md)                                         | the MCP front-end: protocol versions, lifecycle, tools    |
+| [concurrency.md](concurrency.md)                         | adding a thread, a queue, or shared state                 |
+| [performance.md](performance.md)                         | claiming a speed or memory number, or adding a bench      |
+| [cache.md](cache.md)                                     | the engine cache, checkpoints, warm start, overlays       |
+| [cli.md](cli.md)                                         | the `ulsp` commands, their flags and exit codes           |
+| [cli-json.md](cli-json.md)                               | what each command answers with `--json`, field by field   |
+| [crash-reports.md](crash-reports.md)                     | a crash file, `ulsp report`, or reading a user's crash    |
+| [qa.md](qa.md)                                           | `bin/qa`: smoke, MCP sessions, differential, soak         |
+| [scip-samples.md](scip-samples.md)                       | what SCIP is silent on in C++: read by hand, how to draw  |
+| [evals.md](evals.md)                                     | claiming an agent wins tokens or calls with ulsp          |
+| [releasing.md](releasing.md)                             | cutting a release, or touching `docker/` or its workflows |
+| [stability.md](stability.md)                             | changing a public name, or building on one: the contract  |
+| [distribution.md](distribution.md)                       | install channels, `ulsp install`, `ulsp update`           |
+| [dz-cutover.md](dz-cutover.md)                           | changing anything developerz.ai relies on (dz contract)   |
+| [compared-with-codegraph.md](compared-with-codegraph.md) | claiming anything about CodeGraph's speed or answers      |
+| [coming-from-codegraph.md](coming-from-codegraph.md)     | moving a repository from CodeGraph                        |
 
 ## Shape
 

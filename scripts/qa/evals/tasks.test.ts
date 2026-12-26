@@ -290,7 +290,8 @@ describe('the checked-in sets and results', () => {
   it('hold verdicts the checker still gives', async () => {
     const dir = join(REPO_ROOT, 'evals/results');
     const sets = new Map((await loadTaskSets()).map((s) => [s.name, s]));
-    for (const file of readdirSync(dir)) {
+    // `<date>-ulsp-<version>.json` is a run of the tasks; a suite's own file is named after it.
+    for (const file of readdirSync(dir).filter((name) => /^\d/.test(name))) {
       const report = (await Bun.file(join(dir, file)).json()) as TaskReport;
       expect(report.rows.length).toBeGreaterThan(0);
       for (const [name, hash] of Object.entries(report.sets)) {

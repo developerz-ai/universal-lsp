@@ -11,12 +11,16 @@ interface Quote {
   lines?: boolean;
   /** What opens and what shuts code inside the string. */
   hole?: [string, string];
+  /** Behind a `:` that no bracket holds, the rest of a hole is text, as in Python's `{x:>9}`. */
+  format?: boolean;
 }
 interface Language {
   comment: '//' | '#';
   block?: 'flat' | 'nested';
   /** Literals one expression can match whole: a character, a TypeScript regular expression. */
   whole?: RegExp;
+  /** Whether such a literal may stand after this code. Without it, it always may. */
+  after?: (code: string) => boolean;
   quotes: [open: RegExp, quote: (m: RegExpExecArray) => Quote][];
 }
 
@@ -64,21 +68,42 @@ const LANGUAGES: Record<string, Language> = {
         /(?:(?<!\w)([a-zA-Z]{1,2}))?("""|'''|"|')/y,
         ([, prefix = '', quote = '']) => ({
           ...{ shut: quote, slash: '\\', lines: quote.length > 1 },
-          ...(/[ft]/i.test(prefix) ? { hole: ['{', '}'] } : {}),
+          ...(/[ft]/i.test(prefix) ? { hole: ['{', '}'], format: true } : {}),
         }),
       ],
     ],
   },
   ts: {
     ...{ comment: '//', block: 'flat' },
-    whole:
-      /(?<=(?:[(,=:[!&|?;]|\breturn)\s*)\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y,
+    ...{
+      whole: /\/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\[\n])+\/[a-z]*/y,
+      after: startsValue,
+    },
     quotes: [
       [/`/y, () => ({ shut: '`', slash: '\\', lines: true, hole: ['${', '}'] })],
       [/["']/y, ([quote]) => ({ shut: quote, slash: '\\' })],
     ],
   },
 };
+
+/**
+ * Whether a value starts after this TypeScript, so that a `/` opens a regular expression there and
+ * does not divide: after an operator, an opening bracket, `=>`, a keyword such as `return`, or the
+ * parenthesis of an `if`. `a!` and `a++` are values themselves.
+ */
+function startsValue(code: string): boolean {
+  const before = code.trimEnd();
+  if (/(?:[\w$)\]"]!|\+\+|--)$/.test(before.slice(-3))) return false;
+  if (/^$|[(,=:[!&|?;{+\-*%~^]$|=>$/.test(before.slice(-2))) return true;
+  const keyword =
+    /(?<![\w$.])(?:return|typeof|case|do|else|in|of|instanceof|void|delete|throw|yield|await)$/;
+  if (keyword.test(before.slice(-12))) return true;
+  if (!before.endsWith(')')) return false;
+  let [i, depth] = [before.length, 0];
+  do depth += { ')': 1, '(': -1 }[before.charAt(--i)] ?? 0;
+  while (depth > 0 && i > 0);
+  return /(?<![\w$.])(?:if|while|for|with)\s*$/.test(before.slice(Math.max(0, i - 12), i));
+}
 
 /** What a scan kept, and where it stopped. */
 type Scanned = [code: string, end: number];
@@ -94,19 +119,30 @@ export function codeOnly(text: string, path: string): string {
   };
 
   /** Code from `i` to the end, or to the `shut` that no `open` in it asked for. */
-  const scan = (i: number, open = '', shut = ''): Scanned => {
-    let [out, depth] = ['', 0];
+  const scan = (i: number, open = '', shut = '', format = false): Scanned => {
+    let [out, depth, brackets] = ['', 0, 0];
+    // What a literal is judged by: the code so far, with a `"` where a literal was.
+    let before = '';
     while (i < text.length) {
-      const skipped = comment(i) ?? literal(i);
+      const note = comment(i);
+      const skipped = note ?? literal(i, before);
       if (skipped) {
         out += ` ${skipped[0]} `;
+        before += note ? ' ' : '"';
         i = skipped[1];
         continue;
       }
       const c = text.charAt(i++);
+      if (format && c === ':' && brackets === 0) {
+        const [code, end] = inside(i, { shut, lines: true, hole: [open, shut], format }) ?? ['', i];
+        return [`${out} ${code}`, end];
+      }
+      if ('([{'.includes(c)) brackets++;
+      else if (')]}'.includes(c)) brackets--;
       if (c === open) depth++;
       else if (c === shut && depth-- === 0) return [out, i];
       out += c;
+      before += c;
     }
     return [out, i];
   };
@@ -127,9 +163,9 @@ export function codeOnly(text: string, path: string): string {
     return ['', text.length];
   };
 
-  const literal = (i: number): Scanned | undefined => {
+  const literal = (i: number, before: string): Scanned | undefined => {
     const whole = language.whole && at(language.whole, i);
-    if (whole) return ['', i + whole[0].length];
+    if (whole && (language.after?.(before) ?? true)) return ['', i + whole[0].length];
     for (const [open, quote] of language.quotes) {
       const m = at(open, i);
       const found = m && inside(i + m[0].length, quote(m));
@@ -139,13 +175,13 @@ export function codeOnly(text: string, path: string): string {
   };
 
   /** The code inside a string opened just before `i`. Nothing when it never shuts: it was no string. */
-  const inside = (i: number, { shut, slash, lines, hole }: Quote): Scanned | undefined => {
+  const inside = (i: number, { shut, slash, lines, hole, format }: Quote): Scanned | undefined => {
     let out = '';
     while (i < text.length) {
       if (text.startsWith(shut, i)) return [out, i + shut.length];
       if (hole?.[0] === '{' && text.startsWith('{{', i)) i += 2;
       else if (hole && text.startsWith(hole[0], i)) {
-        const [code, end] = scan(i + hole[0].length, hole[0].slice(-1), hole[1]);
+        const [code, end] = scan(i + hole[0].length, hole[0].slice(-1), hole[1], format);
         out += ` ${code} `;
         i = end;
       } else if (slash && text.startsWith(slash, i)) i += slash.length + 1;

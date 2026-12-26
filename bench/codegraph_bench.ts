@@ -42,10 +42,13 @@ const FREE =
   /^(?:(?:pub(?:\([^)]*\))?|public|internal|private|export|default|async|unsafe|const)\s+)*(?:func|function|fun|fn|def)\s+(\w+)\s*[(<]/gm;
 /** A name used for something else: declared, given a value or a type, or read as a member. */
 const ELSE =
-  /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!\s*(?:\(|<|::))/g;
+  /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!!?\s*(?:\(|<|::|\?\.\s*[(<]))/g;
 /** A call. Where a line break ends the statement, the parenthesis is on the name's line. */
 const CALL = /(\.?)\b([A-Za-z]\w{5,})(?:<[^()]*>)?[ \t]*\(/g;
-const CALL_ANY_LINE = /(\.?)\b([A-Za-z]\w{5,})\s*(?:(?:::)?<[^()]*>\s*|\?\.\s*)?\(/g;
+const CALL_RUST = /(\.?)\b([A-Za-z]\w{5,})\s*(?:::\s*<[^()]*>\s*)?\(/g;
+const CALL_TYPESCRIPT = /(\.?)\b([A-Za-z]\w{5,})!?\s*(?:\?\.\s*)?(?:<[^()]*>\s*)?\(/g;
+const callOf = (path: string) =>
+  path.endsWith('.rs') ? CALL_RUST : /\.tsx?$/.test(path) ? CALL_TYPESCRIPT : CALL;
 /** A question whose list of files a reader can still check by eye. */
 const MOST_FILES = 20;
 
@@ -78,7 +81,7 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
     for (const [, a, b, c] of code.replace(/^\s*import\b.*$/gm, '').matchAll(ELSE))
       taken.add(a ?? b ?? c ?? '');
-    for (const m of code.matchAll(/\.(tsx?|rs)$/.test(path) ? CALL_ANY_LINE : CALL)) {
+    for (const m of code.matchAll(callOf(path))) {
       const [, dot = '', name = ''] = m;
       if (names.has(m.index + dot.length)) continue;
       called.set(name, (called.get(name) ?? new Set()).add(path));
@@ -115,6 +118,7 @@ export function filesOf(arm: Arm, json: string): { files: string[]; proven?: num
   const proven = incoming.filter((use: { provenance: string }) => use.provenance === 'resolved');
   return { files: paths(incoming), proven: paths(proven).length };
 }
+const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
 const unique = (paths: string[]) => [...new Set(paths)].sort();
 
 /** What each says it indexed: files, and symbols (CodeGraph's nodes also count files and imports). */
@@ -179,7 +183,7 @@ export function compare(truth: string[], samples: Sample[]) {
     const [first] = runs;
     if (!first) throw new Error(`${arm}: no run`);
     const answer = first.answer.files;
-    const other = runs.findIndex((s) => s.answer.files.join() !== answer.join());
+    const other = runs.findIndex((s) => !same(s.answer.files, answer));
     if (other > 0) throw new Error(`${arm}: round ${other + 1} did not answer as round 1 did`);
     const ready = runs.map((s) => s.readyMs);
     return {
@@ -270,7 +274,7 @@ if (import.meta.main) {
         const answer = filesOf(arm, first.out);
         Bun.sleepSync(500);
         const again = filesOf(arm, run(arm, mark, copy, home, ask).out);
-        if (again.files.join() !== answer.files.join())
+        if (!same(again.files, answer.files))
           throw new Error(`${arm} on ${dir}: the first answer was not the last one`);
         const plain = ask.filter((a) => a !== '--allow-heuristic');
         const byDefault =

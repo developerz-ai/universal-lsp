@@ -83,6 +83,9 @@ describe('the CodeGraph bench', () => {
     ['py', 'x = y // fixedZone(60)'],
     ['py', "f'at {fixedZone(60)} px'"],
     ['py', "return'a' + fixedZone(60)"],
+    ['py', "f'{x:{fixedZone(60)}}'"],
+    ['py', "f'{y[1:2]} {fixedZone(60):>9}'"],
+    ['java', '/* a /* b */ fixedZone(1);'],
     ['go', 'a(`x\\`); fixedZone(1); b(`y`)'],
     ['go', "a('\"'); fixedZone(1); b('\"')"],
     ['kt', 'val s = "at ${fixedZone(1)} px"'],
@@ -92,6 +95,13 @@ describe('the CodeGraph bench', () => {
     ['ts', 'fixedZone\n  (1)'],
     ['ts', 'fixedZone?.(1)'],
     ['ts', 'x.split(/`/); fixedZone(1)'],
+    ['ts', 'obj.fixedZone?.(1)'],
+    ['ts', 'obj.fixedZone!(1)'],
+    ['ts', 'a! / fixedZone(1) / b'],
+    ['ts', 'a++ / fixedZone(1) / b'],
+    ['ts', '"a" / fixedZone(1) / b'],
+    ['ts', '(a) / fixedZone(1) / b'],
+    ['tsx', '<b></b>; fixedZone(1); <i></i>'],
     ['tsx', '`${a ? `${fixedZone({ x: 1 })}` : "}"} px`'],
   ])('counts the call in %s, case %#', (ext, source) => {
     expect(calls(ext, source)).toBe(true);
@@ -101,6 +111,8 @@ describe('the CodeGraph bench', () => {
     ['py', "f'{{fixedZone(60)}}'"],
     ['py', '"""\nfixedZone(60)\n"""'],
     ['py', '# fixedZone(60)'],
+    ['py', "f'{x:fixedZone(60)}'"],
+    ['py', "f'{x!r:{w}fixedZone(60)}'"],
     ['go', 'a(`\nfixedZone(1)\n`)'],
     ['go', 'x := fixedZone\n(y)'],
     ['kt', '/* a /* b */ fixedZone(1) */'],
@@ -109,6 +121,10 @@ describe('the CodeGraph bench', () => {
     ['rs', 'let s = r#"a "b" fixedZone(1)"#;'],
     ['rs', 'let s = "a\nfixedZone(1)";'],
     ['ts', "'fixedZone(1)'"],
+    ['ts', 'const r = () => /fixedZone(1)/'],
+    ['ts', 'if (a(b)) /fixedZone(1)/.test(c)'],
+    ['ts', 'return /* a */ /fixedZone(1)/'],
+    ['rs', 'fixedZone!(1)'],
     ['ts', '`fixedZone(1) ${x}`'],
     ['ts', '`\\${fixedZone(1)}`'],
   ])('counts no call in %s, case %#', (ext, source) => {
@@ -131,6 +147,8 @@ describe('the CodeGraph bench', () => {
     expect(compare(truth, [run('ulsp', 100, part), ...theirs]).times).toBeUndefined();
     expect(compare(truth, [...ours, run('codegraph', 900, part)]).times).toBeUndefined();
     expect(() => compare(truth, [...ours, run('ulsp', 100, part), ...theirs])).toThrow('round 4');
+    const comma = [run('ulsp', 100, truth), run('ulsp', 100, ['a.go,b.go'])];
+    expect(() => compare(truth, [...comma, ...theirs])).toThrow('round 2');
   });
   it('takes whole answers only, and counts what ulsp proved', () => {
     const ulsp = (pending: number) =>

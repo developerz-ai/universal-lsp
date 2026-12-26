@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::extract::detail {
@@ -48,6 +49,21 @@ void Collector::add_extents(const FileFacts& f, const Rows& rows, DefExtents& ou
     def_extents({f.defs, rows.def_nodes, source_, std::move(wrappers), context}, out);
 }
 
+void Collector::add_receiver_scopes(FileFacts& f, Interner& intern) {
+    // The outer one first; `object : Port, Desk { }` has a row for each of its types.
+    std::ranges::sort(receiver_scopes_, {}, [](const RawReceiverScope& s) {
+        return std::tuple{ts_node_start_byte(s.block), ~ts_node_end_byte(s.block),
+                          ts_node_start_byte(s.said)};
+    });
+    for (const auto& s : receiver_scopes_) {
+        auto& out = f.namespace_directives.edit();
+        out.name.push_back(intern(parse::node_text(s.said, source_)));
+        out.statement.push_back(span_of(s.said));
+        out.scope.push_back(span_of(s.block));
+        out.scope_kind.push_back(s.called ? CppScope::block : CppScope::type);
+    }
+}
+
 FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers,
                               std::span<const parse::MacroSpan> macros, DefExtents* extents) && {
     FileFacts f;
@@ -80,6 +96,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         given.scope_kind.push_back(CppScope::file);
     }
 
+    add_receiver_scopes(f, intern);
     keep_attributes();
     Rows rows(scratch_);
     rows.macros = macros;

@@ -126,6 +126,10 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::global_scope;
         } else if (name == "scope.other_self") {
             r.kind = RoleKind::other_self_scope;
+        } else if (name == "scope.receiver" || name == "scope.receiver.callee" ||
+                   name == "scope.receiver.type") {
+            r.kind = RoleKind::receiver_scope;
+            r.label = name.substr(14); // ".callee", ".type" or empty
         } else if (name == "scope.pattern") {
             r.kind = RoleKind::pattern_scope;
         } else if (name == "binding") {

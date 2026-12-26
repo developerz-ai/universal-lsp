@@ -178,8 +178,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
     }
     const auto& directives = *f.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {
-        out += "using namespace " + std::string(f.str(directives.name[i])) +
-               span(directives.statement[i]);
+        out += (f.language == "kotlin" ? "runs on " : "using namespace ") +
+               std::string(f.str(directives.name[i])) +
+               span(f.language == "kotlin" ? directives.scope[i] : directives.statement[i]);
     }
     const auto& aliases = *f.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {

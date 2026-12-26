@@ -62,6 +62,13 @@ the behaviour changes, so that change updates it and this page.
   gives, in any file. Two nested types of one qualified name in a file (the parts of a
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`, `PackagePaths`.
+- **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
+  where only that object could have it. `with(x) { }`; a block whose object is a type parameter
+  (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
+  is called with; one written between the brackets, `box({ put() })`. A member of that object which
+  is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
+  of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
+  `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
 
 - **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
   the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that

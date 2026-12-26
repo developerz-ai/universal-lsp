@@ -204,6 +204,13 @@
 //                                         `x.instance_eval { }`): a guarded
 //                                         base taken in it is no enclosing
 //                                         class's
+//   @scope.receiver + @scope.receiver.callee   a block that may run on an object of its
+//                                         own, on which its bare names are looked for
+//                                         first: the type of the last parameter of the
+//                                         function called there says whose (Kotlin's
+//                                         `fun box(block: Box.() -> Unit)`)
+//   @scope.receiver + @scope.receiver.type     the same of a named type: the body of
+//                                         `object : Port { }`, of `fun Port.open()`
 //   @definition.route + @route.<part>     a route and what it is made of
 //                                         (docs/plugins/authoring.md, Routes);
 //                                         parts: route_captures

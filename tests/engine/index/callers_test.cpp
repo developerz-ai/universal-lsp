@@ -199,6 +199,11 @@ TEST_F(Callers, AUseByTheNameAnImportGivesIsASite) {
           {"rs/src/a.rs", "pub fn open_f() -> i32 { 1 }\n"},
           {"rs/src/b.rs", "use crate::a::{open_f as start};\npub fn go() -> i32 { start() }\n"}},
          1},
+        {"KotlinInfix",
+         "kt/a.kt:Int.open_f",
+         {{"kt/a.kt", "package shop\ninfix fun Int.open_f(n: Int) = true\n"},
+          {"kt/b.kt", "package app\nimport shop.open_f as start\nfun go() = 4 start 5\n"}},
+         2},
     };
     for (const auto& c : renamed) {
         for (const auto& [path, text] : c.files) {

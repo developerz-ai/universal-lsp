@@ -41,6 +41,7 @@
 namespace ulsp::analysis::resolve {
 
 class CppLookup;
+class KotlinLookup;
 class RubyLookup;
 class PythonSuper;
 
@@ -129,6 +130,7 @@ private:
     /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
+    KotlinLookup& kotlin();
     RubyLookup& ruby();
     PythonSuper& python_super();
     // cpp_overloads.cpp
@@ -216,9 +218,7 @@ private:
         cpp_made_;
     std::optional<std::vector<std::uint32_t>> cpp_macro_lines_;
 
-    // Preserve the inheritance limit across a base type's named static imports.
-    int member_depth_ = 0;
-
+    int member_depth_ = 0; // the inheritance limit, kept across a base type's static imports
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
     Outcome member(std::string_view receiver, bool path, std::string_view name,
@@ -266,8 +266,6 @@ private:
     Tri csharp_named(std::string_view space, std::uint32_t enclosing);
     /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
     Tri csharp_sees(SymRef e);
-    /// Kotlin: whether `e` is a top-level extension no import or package shows to this file.
-    bool kotlin_unseen_extension(SymRef e);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
@@ -457,6 +455,7 @@ private:
 
     friend class ClosedSets;
     friend class CppLookup;
+    friend class KotlinLookup;
     friend class RubyLookup;
     friend class PythonSuper;
     friend class Overrides;
@@ -479,6 +478,7 @@ private:
     /// What the C++ call being resolved passes; empty: no call, or unknown.
     std::optional<std::uint8_t> passed_;
     std::unique_ptr<CppLookup> cpp_;
+    std::unique_ptr<KotlinLookup> kotlin_;
     std::unique_ptr<RubyLookup> ruby_;
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;

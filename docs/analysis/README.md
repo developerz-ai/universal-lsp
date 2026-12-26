@@ -295,6 +295,15 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates). C++ counts.
+- <a id="kotlin-receivers"></a>**What a bare name of Kotlin is called on**
+  (`resolve/kotlin_lookup.cpp`): the objects that the lambdas around it run on, the innermost
+  first, before the file's and the package's names. Whose object that is, the last parameter of the
+  function given the lambda says (`fun box(block: Box.() -> Unit)`, or an alias of such a type),
+  and with `x.apply { }` and `x.run { }` the type of `x`. An extension called bare
+  (`append("x")` of `fun Headers.append()`) is certain where one of those objects, the receiver of
+  the function around it or a class around it is of its type; anywhere else it is a candidate, and
+  so it is behind a block that runs on an object not known (`with(x) { }`, `types.library_self`),
+  which may have one of the name. A `val` is written by its own class alone.
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each

@@ -110,6 +110,19 @@ std::string kotlin(TSNode function, std::string_view source) {
     return out + ")";
 }
 
+/// `(suspend Box.()->Unit)`, the function type that `typealias Fill = suspend Box.() -> Unit`
+/// names; empty for any other alias.
+std::string kotlin_alias(TSNode alias, std::string_view source) {
+    const auto text = parse::node_text(alias, source);
+    const auto equals = text.find('=');
+    if (equals == std::string_view::npos || text.find("->", equals) == std::string_view::npos) {
+        return {};
+    }
+    std::string out = "(";
+    add(out, text.substr(equals + 1));
+    return out + ")";
+}
+
 /// `(to:Int,_:String)`: what a call has to write before an argument is part of the name.
 std::string swift(TSNode function, std::string_view source) {
     std::string out = "(";
@@ -377,6 +390,8 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
         out = csharp(method, source);
     } else if (language == "kotlin" && kind == "function_declaration") {
         out = kotlin(method, source);
+    } else if (language == "kotlin" && kind == "type_alias") {
+        out = kotlin_alias(method, source);
     } else if (language == "swift" && kind.ends_with("function_declaration")) {
         out = swift(method, source);
     } else if (language == "go" && kind.starts_with("method_")) {

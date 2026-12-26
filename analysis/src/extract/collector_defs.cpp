@@ -449,7 +449,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
             const bool script = f.language == "typescript" || f.language == "tsx";
-            auto called = kind == DefKind::method || script
+            const bool kotlin =
+                f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
+            auto called = kind == DefKind::method || script || kotlin
                               ? parameters_of(f.language, d.node, source_)
                               : std::string{};
             if (called.empty()) {

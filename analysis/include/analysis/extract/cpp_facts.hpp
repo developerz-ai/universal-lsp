@@ -28,6 +28,9 @@ enum class CppScope : std::uint8_t {
 };
 
 /// C++ using-directives as written, with the scope each one sits in.
+/// Kotlin: the blocks whose bare names are looked for on an object first (@scope.receiver),
+/// an outer one before those in it: `scope` is the block, `name` and `statement` the call it is
+/// given to, or with CppScope::type the type of the object.
 struct NamespaceDirectives {
     std::vector<StrRef> name;
     std::vector<Span> statement;

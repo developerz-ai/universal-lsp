@@ -161,6 +161,7 @@ add_library(ulsp_analysis
     src/resolve/invalidation.cpp
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
+    src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp

@@ -104,7 +104,8 @@ public:
     /// Whether reference `ref` of `file` is the symbol by another name.
     bool at(std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
         const auto name = facts.str(facts.refs.name[ref]);
-        if (name == name_ || facts.refs.receiver[ref].length != 0) {
+        const auto receiver = facts.str(facts.refs.receiver[ref]);
+        if (name == name_ || !(receiver.empty() || receiver == analysis::extract::kLeftOperand)) {
             return false; // `shop.start()` is a member's name, which no import gives
         }
         return binds(file, name, most_hops);

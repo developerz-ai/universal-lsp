@@ -66,9 +66,9 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
       imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
       tests_(scratch), providers_(scratch), not_provided_(scratch), literals_(scratch),
       routes_(source), skips_(scratch), patterns_(scratch), bound_types_(scratch),
-      other_self_(scratch), maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch),
-      parameter_reads_(scratch), doc_attributes_(scratch), csharp_records_(scratch),
-      file_scopes_(scratch), global_scopes_(scratch) {}
+      other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch), hidden_(scratch),
+      hidden_reads_(scratch), parameter_reads_(scratch), doc_attributes_(scratch),
+      csharp_records_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {
@@ -114,6 +114,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     RawParam param{};
     TSNode elsewhere{};
     TSNode here{};
+    RawReceiverScope runs{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
@@ -228,6 +229,10 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::other_self_scope:
             other_self_.push_back(span_of(c.node));
             break;
+        case RoleKind::receiver_scope:
+            (role.label.empty() ? runs.block : runs.said) = c.node;
+            runs.called = runs.called || role.label == ".callee";
+            break;
         case RoleKind::pattern_scope:
             patterns_.push_back(span_of(c.node));
             break;
@@ -295,6 +300,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::none:
             break;
         }
+    }
+    if (!ts_node_is_null(runs.block)) {
+        receiver_scopes_.push_back(runs);
     }
     if (!ts_node_is_null(elsewhere) && !ts_node_is_null(here)) {
         elsewhere_.emplace_back(elsewhere, here);

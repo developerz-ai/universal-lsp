@@ -338,39 +338,4 @@ Tri Lookup::csharp_sees(SymRef e) {
     return r;
 }
 
-bool Lookup::kotlin_unseen_extension(SymRef e) {
-    const auto& r = rec(e.file);
-    const auto& there = r.surface();
-    if (r.language != "kotlin" ||
-        (there.defs.modifiers[e.def] & extract::modifier::receiver) == 0 ||
-        there.defs.parent[e.def] != extract::kNone) {
-        return false; // a member extension: its class's scope, not an import, shows it
-    }
-    // Seen: this file's package's, `import p.name` (not `as` another name), `import p.*`.
-    // An explicit import binding the name otherwise (`import ext.foo as name`) outranks
-    // the package and a star import: what it names may be meant instead.
-    const auto package = std::string_view(there.package);
-    const auto name = there.str(there.defs.name[e.def]);
-    // Asked of the file's indexes (imports_by_name, star_packages): the rows that bind
-    // this name, never every import per call.
-    ++ws_.candidates_examined;
-    bool seen = e.file == file_ || r.package == self_.package ||
-                std::ranges::binary_search(self_.star_packages, r.package);
-    bool hidden = false;
-    for (const auto i : self_.imports_by_name.find(consult(name))) {
-        ++ws_.candidates_examined;
-        if (facts_.imports.bound_count[i] == 0) {
-            continue; // bound implicitly, not written: no explicit import of the name
-        }
-        const auto spec = facts_.str(facts_.imports.spec[i]);
-        const bool names_it = package.empty()
-                                  ? spec == name
-                                  : spec.size() == package.size() + 1 + name.size() &&
-                                        spec.starts_with(package) && spec[package.size()] == '.' &&
-                                        spec.ends_with(name);
-        (names_it ? seen : hidden) = true;
-    }
-    return !seen || hidden; // no import shows it to this call, or one shows another by its name
-}
-
 } // namespace ulsp::analysis::resolve

@@ -83,6 +83,11 @@ export const ALLOWLIST: Allowed[] = [
   },
   {
     file: 'engine/src/core/handles.cpp',
+    code: '::FindClose(handle);',
+    reason: "The deleter behind core's FindFirstFileExW search-handle owner.",
+  },
+  {
+    file: 'engine/src/core/handles.cpp',
     code: '(void)::close(fd_);',
     reason: "UniqueFd's release.",
   },

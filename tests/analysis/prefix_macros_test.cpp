@@ -4,6 +4,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/prefix_macros.hpp"
+#include "support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -15,11 +16,14 @@
 namespace {
 
 using namespace ulsp::analysis;
+using extract::kNone;
+using test::extract;
+using test::find_def;
 using Words = std::vector<std::string>;
 
 Words macros(std::string_view source) {
     Words out;
-    for (const auto at : parse::prefix_macros(source)) {
+    for (const auto at : parse::prefix_macros(source, find_grammar("cpp")->language)) {
         out.emplace_back(source.substr(at.begin, at.end - at.begin));
     }
     return out;
@@ -229,10 +233,179 @@ TEST(PrefixMacros, AnEditElsewhereParsesAsAFreshText) {
     EXPECT_EQ(tree.divergences(), 0U);
 }
 
-TEST(PrefixMacros, OnlyCAndCppHaveThem) {
+// A familiar macro name says nothing about its expansion in C or C++.
+TEST(PrefixMacros, FoundationNamesDoNotRewriteCOrCpp) {
+    for (const std::string_view language : {"c", "cpp"}) {
+        for (const std::string_view name :
+             {"NS_ENUM", "NS_OPTIONS", "NS_CLOSED_ENUM", "NS_ERROR_ENUM"}) {
+            const std::string source = "#define " + std::string(name) + "(T,N) struct\ntypedef " +
+                                       std::string(name) + "(int, Ignored) { int value; } Record;";
+            const auto* grammar = find_grammar(language)->language;
+            parse::ParserHandle raw{ts_parser_new()};
+            ASSERT_TRUE(ts_parser_set_language(raw.get(), grammar));
+            parse::TreeHandle want{ts_parser_parse_string(
+                raw.get(), nullptr, source.data(), static_cast<std::uint32_t>(source.size()))};
+            const auto got = parse::parse(
+                {.language = grammar, .bytes = source, .old_tree = nullptr, .included_ranges = {}},
+                {});
+            ASSERT_TRUE(got);
+            EXPECT_TRUE(parse::trees_equal(ts_tree_root_node(want.get()),
+                                           ts_tree_root_node(got.value().get())))
+                << language << ' ' << name;
+        }
+    }
+}
+
+TEST(PrefixMacros, ObjCDoesNotStripGenericPrefixes) {
+    for (const std::string_view source :
+         {"BOOL\n#if FLAG\nf(void);\n#else\ng(void);\n#endif\n",
+          "BOOL\n#if FLAG\nf(void);\n#endif\n", "API void f(void);"}) {
+        const auto* grammar = find_grammar("objc")->language;
+        parse::ParserHandle raw{ts_parser_new()};
+        ASSERT_TRUE(ts_parser_set_language(raw.get(), grammar));
+        parse::TreeHandle want{ts_parser_parse_string(raw.get(), nullptr, source.data(),
+                                                      static_cast<std::uint32_t>(source.size()))};
+        const auto got = parse::parse(
+            {.language = grammar, .bytes = source, .old_tree = nullptr, .included_ranges = {}}, {});
+        ASSERT_TRUE(got);
+        EXPECT_TRUE(
+            parse::trees_equal(ts_tree_root_node(want.get()), ts_tree_root_node(got.value().get())))
+            << source;
+    }
+}
+
+TEST(PrefixMacros, ObjCEnumRewriteAndInteractiveEditsUseTheSameScan) {
+    const auto* grammar = find_grammar("objc")->language;
+    const std::string source = "BOOL\n#if FLAG\nf(void);\n#else\ng(void);\n#endif\n"
+                               "typedef NS_ENUM(int, State) { StateOn };\n";
+    const auto spans = parse::prefix_macros(source, grammar);
+    ASSERT_EQ(spans.size(), 1U);
+    EXPECT_EQ(spans.front().kind, parse::MacroSpan::Kind::enum_macro);
+    EXPECT_EQ(source.substr(spans.front().begin, spans.front().end - spans.front().begin),
+              "NS_ENUM(int, State)");
+    auto doc = parse::InteractiveTree::open(grammar, source, {});
+    ASSERT_TRUE(doc);
+    const auto begin = static_cast<std::uint32_t>(source.find("NS_ENUM"));
+    for (const std::string_view name : {"CUSTOM_", "NS_ENUM"}) {
+        auto& tree = doc.value();
+        ASSERT_TRUE(tree.apply({.begin = begin, .end = begin + 7, .replacement = name}, {}));
+        const auto fresh = parse::parse(
+            {.language = grammar, .bytes = tree.text(), .old_tree = nullptr, .included_ranges = {}},
+            {});
+        ASSERT_TRUE(fresh);
+        EXPECT_TRUE(parse::trees_equal(ts_tree_root_node(tree.tree()),
+                                       ts_tree_root_node(fresh.value().get())));
+    }
+    EXPECT_EQ(doc.value().divergences(), 0U);
+}
+
+TEST(PrefixMacros, OnlyCAndCppAndObjCHaveThem) {
     EXPECT_TRUE(parse::has_prefix_macros(cpp()));
     EXPECT_TRUE(parse::has_prefix_macros(find_grammar("c")->language));
+    EXPECT_TRUE(parse::has_prefix_macros(find_grammar("objc")->language));
     EXPECT_FALSE(parse::has_prefix_macros(find_grammar("java")->language));
+}
+
+// Foundation's typedef macros name an enum. The name argument is kept at its own
+// bytes so the grammar sees `typedef enum State { StateOn, StateOff };`, and what
+// is extracted is an enum with members, not a type with two values.
+TEST(PrefixMacros, FoundationEnumMacrosAreEnumsWithTheirMembers) {
+    for (const std::string_view name :
+         {"NS_ENUM", "NS_OPTIONS", "NS_CLOSED_ENUM", "NS_ERROR_ENUM"}) {
+        SCOPED_TRACE(name);
+        for (const std::string_view args :
+             {"(NSInteger, State)", "(__typeof__(sizeof(struct { int x; })), State)",
+              "(__typeof__(sizeof(struct { int x[2]; struct { int y; } z; })), State)",
+              "(__typeof__((int[]){1, 2}), State)", " (NSInteger, State)", "(NSInteger,\nState)",
+              "(\nNSInteger, State)", "/* open */ (NSInteger, /* name */ State /* close */ )",
+              "(NSInteger, // name\n State\n)", "(\r\nNSInteger,\r\n State\r\n)"}) {
+            SCOPED_TRACE(args);
+            const std::string source = "typedef " + std::string(name) + std::string(args) +
+                                       "{ StateOn,\n StateOff };\nvoid after(void) {}\n";
+            const auto found = parse::prefix_macros(source, find_grammar("objc")->language);
+            ASSERT_EQ(found.size(), 1U);
+            EXPECT_EQ(found[0].kind, parse::MacroSpan::Kind::enum_macro);
+            EXPECT_EQ(source.substr(found[0].begin, found[0].end - found[0].begin),
+                      std::string(name) + std::string(args));
+            EXPECT_EQ(source.substr(found[0].name_begin, found[0].name_end - found[0].name_begin),
+                      "State");
+
+            const auto f = extract("objc", source);
+            const auto state = find_def(f, "State");
+            ASSERT_NE(state, kNone) << source;
+            EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
+            const auto position = [&](std::uint32_t def, std::string_view word) {
+                const auto begin = source.find(word);
+                const auto end = begin + word.size();
+                const auto line = static_cast<std::uint32_t>(
+                    std::ranges::count(std::string_view(source).substr(0, begin), '\n'));
+                const auto newline = source.rfind('\n', begin);
+                const auto col = begin - (newline == std::string::npos ? 0 : newline + 1);
+                const auto& range = f.defs.name_range[def];
+                EXPECT_EQ(range.bytes.begin, begin);
+                EXPECT_EQ(range.bytes.end, end);
+                EXPECT_EQ(range.start_line, line);
+                EXPECT_EQ(range.end_line, line);
+                EXPECT_EQ(range.start_col, col);
+                EXPECT_EQ(range.end_col, col + word.size());
+            };
+            position(state, "State");
+            for (const std::string_view member : {"StateOn", "StateOff"}) {
+                const auto def = find_def(f, "State." + std::string(member));
+                ASSERT_NE(def, kNone) << source;
+                EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+                position(def, member);
+            }
+            const auto after = find_def(f, "after");
+            ASSERT_NE(after, kNone);
+            position(after, "after");
+        }
+    }
+}
+
+TEST(PrefixMacros, MalformedEnumMacrosDoNotReadTheNextDeclaration) {
+    for (const std::string_view broken :
+         {"typedef NS_ENUM(int);", "typedef NS_ENUM(int;", "typedef NS_ENUM(int) ",
+          "typedef NS_ENUM(int {", "typedef NS_ENUM(int }", "typedef NS_ENUM(int, 123)",
+          "typedef NS_ENUM(int, Two Words)", "typedef NS_ENUM(int, State, Extra)",
+          "typedef NS_ENUM(__typeof__(int;", "typedef NS_ENUM(__typeof__(struct { int x; };",
+          "typedef NS_ENUM(__typeof__(int[2)), Broken) { Bad };",
+          "typedef NS_ENUM(__typeof__(struct { int x; )), Broken) { Bad };"}) {
+        SCOPED_TRACE(broken);
+        const std::string source =
+            std::string(broken) + "\ntypedef NS_OPTIONS(int, Valid) { Value };\n";
+        const auto spans = parse::prefix_macros(source, find_grammar("objc")->language);
+        ASSERT_EQ(
+            std::ranges::count(spans, parse::MacroSpan::Kind::enum_macro, &parse::MacroSpan::kind),
+            1);
+        const auto span =
+            std::ranges::find(spans, parse::MacroSpan::Kind::enum_macro, &parse::MacroSpan::kind);
+        EXPECT_EQ(source.substr(span->name_begin, span->name_end - span->name_begin), "Valid");
+    }
+    std::string repeated;
+    for (int i = 0; i < 20000; ++i) {
+        repeated += "typedef NS_ENUM(int);\n";
+    }
+    EXPECT_TRUE(parse::prefix_macros(repeated, find_grammar("objc")->language).empty());
+}
+
+// A non-typedef use is a call, not an enum; and the plain spelling still indexes.
+TEST(PrefixMacros, PlainTypedefEnumsAreUnchanged) {
+    for (const std::string_view source : {"NS_ENUM(NSInteger, State) f(void);"}) {
+        SCOPED_TRACE(source);
+        EXPECT_EQ(parse::prefix_macros(source, find_grammar("objc")->language).size(), 0U);
+    }
+    for (const std::string_view source : {"typedef enum { A, B } State;"}) {
+        const auto f = extract("objc", source);
+        const auto state = find_def(f, "State");
+        ASSERT_NE(state, kNone);
+        EXPECT_EQ(f.defs.kind[state], extract::DefKind::enum_);
+        for (const std::string_view member : {"A", "B"}) {
+            const auto def = find_def(f, "State." + std::string(member));
+            ASSERT_NE(def, kNone);
+            EXPECT_EQ(f.defs.kind[def], extract::DefKind::enum_member) << member;
+        }
+    }
 }
 
 } // namespace

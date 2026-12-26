@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "argument_counts.hpp"
 #include "def_attributes.hpp"
 
 #include <optional>
@@ -15,79 +16,16 @@ std::string_view type_of(TSNode node) {
     return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
 }
 
-bool lists_arguments(std::string_view type) {
-    return type == "argument_list" || type == "value_arguments" || type == "arguments";
-}
-
-/// The first child of that type, a token too; null when there is none.
-TSNode child_of_type(TSNode node, std::string_view wanted) {
-    for (const TSNode child : parse::children(node)) {
-        if (type_of(child) == wanted) {
-            return child;
-        }
-    }
-    return {};
-}
-
 bool has_token(TSNode node, std::string_view token) {
     return !ts_node_is_null(child_of_type(node, token));
 }
 
-/// The arguments in `list`; nullopt when one stands for any number, or cannot be read.
-std::optional<unsigned> passed(TSNode list) {
-    if (ts_node_is_null(list) || ts_node_has_error(list)) {
-        return std::nullopt;
-    }
-    unsigned count = 0;
-    for (const TSNode argument : parse::named_children(list)) {
-        if (ts_node_is_extra(argument)) {
-            continue;
-        }
-        // `...args`. Kotlin's `*args` can only be a `vararg`'s, which takes one or more.
-        if (type_of(argument) == "spread_element") {
-            return std::nullopt;
-        }
-        ++count;
-    }
-    return count;
-}
-
-/// Kotlin's `vararg`, among the modifiers of a parameter.
-bool varies(TSNode modifiers) {
-    for (const TSNode modifier : parse::named_children(modifiers)) {
-        if (type_of(modifier) == "parameter_modifier" && has_token(modifier, "vararg")) {
-            return true;
-        }
-    }
-    return false;
-}
-
 /// `1-2`: what a list of parameters can be given.
 std::string range_of_list(TSNode list) {
-    if (ts_node_is_null(list) || ts_node_has_error(list)) {
-        return {};
-    }
-    unsigned least = 0;
-    unsigned most = 0;
-    bool open = false;
-    bool vararg = false; // Kotlin's: a parameter among the others, that need not be given
-    for (const TSNode child : parse::children(list)) {
-        const auto type = type_of(child);
-        if (type == "formal_parameter" || type == "parameter" || type == "class_parameter") {
-            ++most;
-            least += has_token(child, "=") ? 0U : 1U;
-            vararg =
-                vararg || (type == "class_parameter" && varies(child_of_type(child, "modifiers")));
-        } else if (type == "=") { // Kotlin: beside the parameter it is the default of
-            least -= least == 0 ? 0U : 1U;
-        } else if (type == "parameter_modifiers") {
-            vararg = vararg || varies(child);
-        } else if (type == "spread_parameter" || type == "params") { // Java, C#
-            open = true;
-        }
-    }
-    least -= vararg && least != 0 ? 1U : 0U;
-    return std::to_string(least) + "-" + (open || vararg ? std::string{} : std::to_string(most));
+    const auto takes = taken_by(list);
+    return takes ? std::to_string(takes->least) + "-" +
+                       (takes->most ? std::to_string(*takes->most) : std::string{})
+                 : std::string{};
 }
 
 TSNode parameters_of(TSNode node) {
@@ -110,7 +48,7 @@ std::string constructor_takes(TSNode node) {
     }
     if (type == "enum_constant") {
         const TSNode list = ts_node_child_by_field_name(node, "arguments", 9);
-        const auto count = ts_node_is_null(list) ? std::optional(0U) : passed(list);
+        const auto count = ts_node_is_null(list) ? std::optional(0U) : arguments_in(list);
         return count ? std::to_string(*count) : std::string{};
     }
     if (type == "record_declaration" && !ts_node_is_null(parameters_of(node))) { // Java's
@@ -142,7 +80,7 @@ std::string elixir_function_takes(TSNode node) {
         return "0-0";
     }
     const TSNode list = child_of_type(head, "arguments");
-    const auto taken = type_of(head) == "call" ? passed(list) : std::nullopt;
+    const auto taken = type_of(head) == "call" ? arguments_in(list) : std::nullopt;
     if (!taken) {
         return {};
     }
@@ -170,7 +108,7 @@ ConstructorCall constructor_call(TSNode name) {
         }
     }
     std::string receiver(type == "this" ? kOwnConstructor : kBaseConstructor);
-    if (const auto count = passed(list)) {
+    if (const auto count = arguments_in(list)) {
         receiver += '/';
         receiver += std::to_string(*count);
     }

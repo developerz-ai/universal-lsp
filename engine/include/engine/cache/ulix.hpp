@@ -33,8 +33,9 @@ namespace ulsp::cache {
 ///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
 ///     each file (workspace::FileStat::change_ns). modifier::partial and modifier::getter,
 ///     which move every bit behind them: 18 bits, in a column that holds 32. A number is stored in
-///     as many bytes as it needs, so the width costs none. cpp.arity.bare, which was the upper
-///     half of cpp.arity.parameters.
+///     as many bytes as it needs, so the width costs none. arity.bare, which was the upper
+///     half of cpp.arity.parameters: the arity columns stand before the C++ ones, and Java,
+///     Kotlin, C# and Scala have the first five.
 ///     A FACTS entry's summary says whether the file sets where constants are autoloaded from,
 ///     and whether a framework hands on what a function of it gives; a row's flags that no other
 ///     file has a name for it (symbol_flags::confined).

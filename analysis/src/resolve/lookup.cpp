@@ -6,6 +6,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "inherited_types.hpp"
+#include "overloads.hpp"
 #include "paths.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
@@ -72,17 +73,23 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto& arity = facts_.cpp->arity;
-    const auto call = std::ranges::lower_bound(arity.call, ref);
-    passed_.reset();
-    if (call != arity.call.end() && *call == ref) {
-        passed_ = arity.passed[static_cast<std::size_t>(call - arity.call.begin())];
-    }
+    const auto& arity = *facts_.arity;
+    const auto at = std::ranges::lower_bound(arity.call, ref);
+    const auto passed =
+        at != arity.call.end() && *at == ref
+            ? std::optional(arity.passed[static_cast<std::size_t>(at - arity.call.begin())])
+            : std::nullopt;
+    const bool counted = extract::counts_arguments(self_.language);
+    Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
+    call_ = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
+    passed_ = counted ? std::nullopt : passed;
     QuotedPrograms quoted(*this);
     auto o = quoted.closed(ref)         ? quoted.inside(ref)
              : c_family(self_.language) ? cpp_given(ref)
                                         : resolve_reference(ref);
     quoted.hide(ref, o);
+    Overloads(*this).settle(o);
+    call_ = nullptr;
     if (o.found() &&
         std::ranges::none_of(o.targets, [&](SymRef t) { return takes_arguments(t); })) {
         o.demote(); // some overload this lookup did not see
@@ -283,8 +290,20 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             return o; // before the file's and the package's
         }
     }
+    // A name found that the call cannot mean hides none further out that it can.
+    const Overloads overloads(*this);
+    Outcome refused;
+    const auto ends = [&](const Outcome& o) {
+        return refused.found() ? o.found() && !overloads.refuses(o) : o.kind != Outcome::Kind::none;
+    };
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
-        return o;
+        if (context != RefContext::call || !overloads.refuses(o)) {
+            return o;
+        }
+        if (auto past = overloads.further(o, text); past.kind != Outcome::Kind::none) {
+            return past;
+        }
+        refused = std::move(o);
     }
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.
@@ -310,9 +329,16 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         if (const auto owner = owner_of(enclosing);
             owner && (owner->file != file_ || !names_type)) {
             if (auto found = member_of(*owner, text, context, 0); !found.empty()) {
-                return self_.language == "ruby"
-                           ? ruby().maybe_past(*owner, text, context, enclosing, std::move(found))
-                           : Outcome::of(std::move(found), Provenance::resolved);
+                auto o = self_.language == "ruby"
+                             ? ruby().maybe_past(*owner, text, context, enclosing, std::move(found))
+                             : Outcome::of(std::move(found), Provenance::resolved);
+                if (context != RefContext::call || !overloads.refuses(o)) {
+                    return o;
+                }
+                refused = refused.found() ? std::move(refused) : std::move(o);
+            }
+            if (call_ != nullptr && call_->of_library) {
+                return Outcome::park();
             }
         }
     }
@@ -321,23 +347,26 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
             return o;
         }
     }
-    if (auto o = imported(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
+    if (auto o = imported(name, text, context, enclosing); ends(o)) {
         if (may_hold && !o.found()) {
             auto held = imported(name, text, RefContext::read, enclosing);
             return variable(held) ? held : o;
         }
         return o;
     }
-    if (auto o = same_module(name, context); o.kind != Outcome::Kind::none) {
+    if (auto o = same_module(name, context); ends(o)) {
         return o;
     }
-    if (auto o = nested(text, context, enclosing); o.kind != Outcome::Kind::none) {
+    if (auto o = nested(text, context, enclosing); ends(o)) {
         return o;
     }
     if (self_.language == "csharp") {
         if (auto o = csharp_project_type(name, context, enclosing); o.found()) {
             return o;
         }
+    }
+    if (refused.found()) {
+        return refused;
     }
     if (self_.language == "ruby" && context == RefContext::call) {
         if (auto o = ruby().of_a_block(name, enclosing); o.kind != Outcome::Kind::none) {
@@ -389,6 +418,11 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         }
         if (depth == best_depth) {
             best.push_back({file_, d});
+        }
+    }
+    if (context == RefContext::call) {
+        if (auto refused = Overloads(*this).set_aside(best); !refused.empty()) {
+            best = std::move(refused); // chain() goes on from them
         }
     }
     auto o = Outcome::of(std::move(best), Provenance::resolved);

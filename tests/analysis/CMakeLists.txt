@@ -177,6 +177,7 @@ ulsp_add_test(analysis_resolve_test
             csharp_project_updates_test.cpp csharp_using_items_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
             resolve_kinds_test.cpp resolve_limits_test.cpp resolve_constructors_test.cpp
+            resolve_overloads_test.cpp
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp

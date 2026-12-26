@@ -11,6 +11,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
+#include "analysis/extract/arity.hpp"
 #include "analysis/extract/cpp_facts.hpp"
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/text_ref.hpp"
@@ -311,6 +312,7 @@ struct FileFacts {
     OnDemand<NamespaceDirectives> namespace_directives;
     OnDemand<NamespaceAliases> namespace_aliases;
     OnDemand<CppFacts> cpp;
+    OnDemand<Arity> arity;
     Literals literals;
     TestMarkers tests;
     OnDemand<Routes> routes;

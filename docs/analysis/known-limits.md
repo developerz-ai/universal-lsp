@@ -357,6 +357,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
   `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
   arguments are counted (Java, C#, Kotlin), their types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
+- **Java, Kotlin, C#, Scala: a call that no longer fits has no edge where a base is a library's.**
+  After `load(int)` became `load(int, int)` in a class built on a type that is not here, the
+  callers that still pass one are read as calls of that type's `load`: `impact` does not list
+  them. With every base known they stay, as candidates. Pinned: `Overloads`,
+  `resolve_overloads_test.cpp`.
 - **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
   `super(1)`, and `super(1)` in a class without a name (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
 

@@ -1,0 +1,74 @@
+// Which methods of a name a call can mean in Java, Kotlin, C# and Scala, by how many arguments
+// it passes and where it stands. A class's own method that cannot be meant hides nothing: what
+// the class is built on is asked next, as the compiler asks it. C and C++: cpp_overloads.cpp.
+//
+// Only counts are compared, never types. Where a count is not told, any method may be meant.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP
+
+#include "lookup.hpp"
+#include "tri.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+/// A call being resolved.
+struct Call {
+    /// How many arguments it passes; empty: not told.
+    std::optional<std::uint8_t> passed;
+    /// Where it is written: the file, and the definition around it.
+    FileId file = 0;
+    std::uint32_t from = extract::kNone;
+    /// Set by a lookup: the class asked has methods of the name, none of which can be meant,
+    /// and is built on a type that is not here. That one's is meant.
+    bool of_library = false;
+    /// Set by a lookup: the methods that take it by a default which only what they override says.
+    std::vector<SymRef> by_default{};
+};
+
+/// The methods the call of `lookup`, which outlives this, may mean. Says yes to any when it is
+/// resolving none.
+class Overloads {
+public:
+    explicit Overloads(Lookup& lookup) : in_(lookup) {}
+
+    /// Maybe: a method that takes the call as it stands comes first.
+    Tri takes(SymRef target) const;
+    bool any_takes(const std::vector<SymRef>& targets) const;
+    /// A definition was found, and no call like this one means it.
+    bool refuses(const Outcome& o) const;
+
+    /// Leaves of `found`, the methods of one class, those that take the call. When none does,
+    /// leaves nothing and gives what the class has of the name.
+    std::vector<SymRef> set_aside(std::vector<SymRef>& found) const;
+    /// What a class means whose own methods are `own`, all set aside, when `inherited` take the
+    /// call: its own, when it overrides one and says nothing of the default arguments.
+    std::vector<SymRef> above(const std::vector<SymRef>& own, std::vector<SymRef> inherited) const;
+    /// A base of the class that has `own` is not here: what of `own` may be meant all the same.
+    std::vector<SymRef> past_library(std::vector<SymRef> own) const;
+    /// Nothing above class `cls` takes the call: `own`, or nothing when a type that is not here
+    /// has it.
+    std::vector<SymRef> none_above(SymRef cls, std::string_view name,
+                                   std::vector<SymRef> own) const;
+
+    /// `nearest`, what a scope around the call has, refuses it: what the class that has it
+    /// inherits, or a scope further out. None: neither has one that takes it.
+    Outcome further(const Outcome& nearest, std::string_view name) const;
+
+    /// `o` without what the call cannot mean. In doubt when nothing of it takes the call.
+    void settle(Outcome& o) const;
+
+private:
+    /// `target` is not private, or stands where the call may name it.
+    bool in_sight(SymRef target) const;
+
+    Lookup& in_;
+};
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_OVERLOADS_HPP

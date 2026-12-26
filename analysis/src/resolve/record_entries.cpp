@@ -44,14 +44,19 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
     std::vector<PlacedEntry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
-    const auto& arity = r.surface().cpp->arity;
+    const auto& arity = *r.surface().arity;
     std::vector<std::uint64_t> takes(r.def_name.size());
     for (std::size_t f = 0; f < arity.function.size(); ++f) {
         // A default is also read from a scope a syntax error put it in.
         const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
-        takes[arity.function[f]] =
-            std::uint64_t{arity.parameters[f]} << 32U | std::uint64_t{arity.shape[f]} << 17U |
-            (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U | arity.most[f];
+        // Whether what it overrides may say more of its defaults (Overloads::takes).
+        const auto shape = !arity.shape.empty()
+                               ? std::uint32_t{arity.shape[f]}
+                               : defs.modifiers[arity.function[f]] &
+                                     (extract::modifier::override_ | extract::modifier::partial);
+        takes[arity.function[f]] = arity.types(f) << 32U | std::uint64_t{shape} << 17U |
+                                   (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U |
+                                   arity.most[f];
     }
     for (std::uint32_t d = 0; r.language == "c" && d < defs.size(); ++d) {
         if (extract::names_type(defs.kind[d])) {

@@ -4,6 +4,7 @@
 // member table holds the ones written on it (receiver_members); a C# value takes the
 // extension methods in scope where it is called (csharp_extensions).
 #include "lookup.hpp"
+#include "overloads.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -149,7 +150,8 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
         ++ws_.candidates_examined;
         ++examined;
         const auto& r = rec(e.file);
-        return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]);
+        return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]) &&
+               Overloads(*this).takes(e) != Tri::no;
     };
     // Every entry the scan could reach: one left unexamined means it stopped early.
     std::size_t reachable = extensions->any.size();
@@ -196,9 +198,9 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             }
         }
     }
-    if (members.found()) {
-        // The member when it applies, the extension when it does not (an overload):
-        // the arguments decide, unread.
+    if (members.found() && !Overloads(*this).refuses(members)) {
+        // The member when it applies, the extension when it does not (an overload): both
+        // take as many arguments, and their types decide, unread.
         if (may_apply.empty()) {
             return members;
         }

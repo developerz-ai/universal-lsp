@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/time_limit.hpp"
+#include "argument_counts.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
@@ -250,6 +251,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     std::pmr::unordered_set<std::uint64_t> members(scratch_);
     RubyMethods ruby_methods(source_, other_self_, scratch_);
     CppAccess access(source_);
+    const bool counted = counts_arguments(f.language);
     ItemBlocks item_blocks;
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     DescribedClasses classes(groups);
@@ -458,6 +460,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                              : arguments_told(f.language, kind, d.node);
             }
             defs.parameters.push_back(intern(called));
+            if (counted && callable(kind)) {
+                add_function(f.arity.edit(), static_cast<std::uint32_t>(defs.size() - 1), d.node,
+                             f.language == "csharp" && d.extension);
+            }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());
         if (unnamed[i]) {

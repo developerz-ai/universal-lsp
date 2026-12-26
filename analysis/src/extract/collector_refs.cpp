@@ -1,6 +1,7 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
 #include "analysis/parse/parent_cache.hpp"
+#include "argument_counts.hpp"
 #include "associations.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
@@ -205,6 +206,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
     const bool kotlin = f.language == "kotlin";
+    const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
@@ -425,6 +427,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
             } else if (python && r.context == RefContext::read) {
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
+            }
+            if (counted && context == RefContext::call) {
+                add_call(f.arity.edit(), static_cast<std::uint32_t>(f.refs.size() - 1), r.name);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(

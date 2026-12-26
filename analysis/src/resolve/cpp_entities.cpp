@@ -158,7 +158,7 @@ std::optional<Row> row_of(Workspace& ws, SymRef ref) {
                    .parameters = extract::kUnknownParameters + 1,
                    .shape = written_out(facts, ref.def) ? shape::body : std::uint8_t{0}};
     }
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     const auto at = std::ranges::lower_bound(arity.function, ref.def);
     if (at == arity.function.end() || *at != ref.def) {
         return std::nullopt;
@@ -340,8 +340,8 @@ void cpp_definition_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
             }
         }
     };
-    const auto& arity = facts.cpp->arity;
-    for (std::size_t i = 0; i < arity.function.size(); ++i) {
+    const auto& arity = *facts.arity;
+    for (std::size_t i = 0; i < arity.shape.size(); ++i) { // none in other languages
         if ((arity.shape[i] & shape::body) != 0) {
             declared({file, arity.function[i]});
         }

@@ -44,7 +44,7 @@ void store_and_read(const FileFacts& facts) {
 
 /// How many arguments the only call of `name` passes, by the arity column; 255 for none.
 int passed(const FileFacts& facts, std::string_view name) {
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     for (std::size_t i = 0; i < arity.call.size(); ++i) {
         if (facts.str(facts.refs.name.at(arity.call[i])) == name) {
             return arity.passed[i];

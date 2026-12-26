@@ -76,7 +76,7 @@ TEST(CppEntity, ManyOverloadsAreEachTheirOwn) {
         text += "void to(Row" + std::to_string(i) + ");\n";
     }
     const auto facts = test::extract("cpp", text);
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     ASSERT_EQ(arity.function.size(), overloads);
     std::set<std::uint32_t> names;
     for (std::size_t row = 0; row < overloads; ++row) {

@@ -1,6 +1,7 @@
 // A Kotlin member reached through a path of nested types (`Outer.Inner.f`),
 // and the extensions a value may mean instead of a member or a standard function.
 #include "lookup.hpp"
+#include "overloads.hpp"
 
 #include <algorithm>
 #include <span>
@@ -113,7 +114,7 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
     const auto take = [&](std::span<const SymRef> bucket) {
         for (const auto e : bucket) {
             ++ws_.candidates_examined;
-            if (rec(e.file).family != self_.family) {
+            if (rec(e.file).family != self_.family || Overloads(*this).takes(e) == Tri::no) {
                 continue;
             }
             any = true;

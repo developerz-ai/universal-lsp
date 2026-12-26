@@ -1,6 +1,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
@@ -330,6 +331,10 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     ws_.candidates_examined.step(); // a class asked
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    // A method that cannot take the call hides none that it inherits.
+    const Overloads overloads(*this);
+    const bool calls = call_ != nullptr && context == RefContext::call;
+    auto refused = calls ? overloads.set_aside(found) : std::vector<SymRef>{};
     // Kotlin: the extensions written on exactly this class are of its table too, beside
     // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;
@@ -339,6 +344,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return std::nullopt;
         }
         extended = std::move(*own);
+        std::erase_if(extended, [&](SymRef e) { return calls && overloads.takes(e) == Tri::no; });
     }
     const auto with_extended = [&extended](std::vector<SymRef> members) {
         members.insert(members.end(), extended.begin(), extended.end());
@@ -374,6 +380,9 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         };
         auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
         if (!inherited) {
+            if (auto own = overloads.past_library(refused); !own.empty()) {
+                return with_extended(std::move(own));
+            }
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.
             if (java_overloads) {
@@ -394,6 +403,10 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         if (inherited->empty()) {
             continue;
         }
+        if (calls && !overloads.any_takes(*inherited)) {
+            refused = refused.empty() ? std::move(*inherited) : std::move(refused);
+            continue;
+        }
         if (java_overloads) {
             for (const auto member : *inherited) {
                 if (std::ranges::none_of(std::span(found).first(declared), [&](SymRef local) {
@@ -406,10 +419,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return std::nullopt;
             }
-            return with_extended(std::move(*inherited));
+            return with_extended(overloads.above(refused, std::move(*inherited)));
         }
     }
-    return with_extended(std::move(found));
+    return with_extended(found.empty() && extended.empty() && !refused.empty()
+                             ? overloads.none_above(owner, name, std::move(refused))
+                             : std::move(found));
 }
 
 } // namespace ulsp::analysis::resolve

@@ -43,6 +43,7 @@ add_library(ulsp_analysis
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
     src/extract/collector_tests.cpp
+    src/extract/argument_counts.cpp
     src/extract/associations.cpp
     src/extract/global_paths.cpp
     src/extract/block_scopes.cpp
@@ -167,6 +168,7 @@ add_library(ulsp_analysis
     src/resolve/lookup_global.cpp
     src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
+    src/resolve/overloads.cpp
     src/resolve/package_paths.cpp
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp

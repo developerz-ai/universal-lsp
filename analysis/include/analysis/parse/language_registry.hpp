@@ -371,6 +371,9 @@ public:
     /// (`.h`), or one nobody claims (shebang, modeline).
     bool reads_text(std::string_view path) const;
 
+    /// A language claims files called as `path` is, whatever their text.
+    bool claims_name(std::string_view path) const;
+
     std::span<const std::shared_ptr<const Language>> languages() const noexcept {
         return languages_;
     }

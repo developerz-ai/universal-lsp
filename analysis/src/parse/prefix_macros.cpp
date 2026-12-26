@@ -1,43 +1,17 @@
 #include "analysis/parse/prefix_macros.hpp"
 
-#include "analysis/grammars.hpp"
-#include "analysis/parse/enum_macros.hpp"
-#include "analysis/parse/go_new.hpp"
+#include "c_arguments.hpp"
 #include "c_tokens.hpp"
+#include "c_words.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <iterator>
-#include <string>
+#include <optional>
 #include <unordered_map>
 
 namespace ulsp::analysis::parse {
 namespace {
-
-/// No type comes before one of these: a word that does is a macro.
-constexpr auto kStarts = std::to_array<Text>(
-    {"auto",     "bool",   "char",     "class",     "consteval", "constexpr", "constinit",
-     "decltype", "double", "enum",     "explicit",  "extern",    "float",     "friend",
-     "inline",   "int",    "long",     "namespace", "private",   "protected", "public",
-     "register", "short",  "signed",   "static",    "struct",    "template",  "typedef",
-     "typename", "union",  "unsigned", "using",     "virtual",   "void"});
-static_assert(std::ranges::is_sorted(kStarts), "searched by halves");
-
-/// A declaration goes on being at its start after these.
-constexpr auto kPrefixes = std::to_array<Text>({"consteval", "constexpr", "constinit", "explicit",
-                                                "extern", "friend", "inline", "static", "virtual"});
-static_assert(std::ranges::is_sorted(kPrefixes), "searched by halves");
-
-/// What the declaration of a function goes on with behind its parameters.
-constexpr auto kSuffixes = std::to_array<Text>(
-    {"const", "final", "noexcept", "override", "requires", "throw", "try", "volatile"});
-static_assert(std::ranges::is_sorted(kSuffixes), "searched by halves");
-
-template <std::size_t N>
-bool among(const std::array<Text, N>& words, Text word) {
-    return std::ranges::binary_search(words, word);
-}
 
 /// What a `{` opens.
 enum class Block : std::uint8_t {
@@ -48,7 +22,7 @@ enum class Block : std::uint8_t {
 
 class Scan {
 public:
-    explicit Scan(Text source) : source_(source), tokens_(source) {
+    explicit Scan(Text source, bool c) : source_(source), tokens_(source), c_(c) {
         for (auto& token : read_) {
             token = tokens_.next();
         }
@@ -70,9 +44,14 @@ public:
                     continue; // the declaration still starts
                 }
                 if (quoted_head()) {
-                    texts(ahead(1).at.begin);
+                    untyped_arguments(tokens_, ahead(1).at.begin, out_);
                 }
                 headed_ = !in_class() && block() == Block::declarations;
+            }
+            if (const auto macro = beside()) {
+                passed_ = macro->end;
+                out_.push_back(*macro);
+                continue; // the declaration goes on
             }
             if (typed_by_capitals()) {
                 see(t);
@@ -92,8 +71,9 @@ public:
 private:
     struct Open {
         Block block;
-        Text name; // of a class, or a namespace
-        bool type; // a class
+        Text name;    // of a class, or a namespace
+        bool type;    // a class
+        bool members; // a class, a name or none
     };
 
     /// `( ... )`, and the two tokens behind it.
@@ -122,6 +102,11 @@ private:
         called_ = false;
         based_ = false;
         headed_ = false;
+        typedef_ = false;
+        operator_ = false;
+        function_ = false;
+        first_ = {};
+        words_ = 0;
     }
 
     /// Whether the token after ahead(0) is on another line.
@@ -153,6 +138,9 @@ private:
             // Alone: `FMT_END_NAMESPACE`. In a body it may be a statement.
             return block() == Block::declarations && (next.first || next.text.empty());
         }
+        if (block() == Block::body && (next.word || next.text == "*") && ends_line()) {
+            return true; // `UNLOCK`, a statement, whose `;` is the macro's
+        }
         if (above_capitals()) {
             return true;
         }
@@ -171,6 +159,49 @@ private:
         }
         return among(kStarts, next.text) ||
                declares(next.text == "const" || next.text == "volatile" ? 2 : 1);
+    }
+
+    /// The one at ahead(0) beside what is declared: `int n GUARDED_BY(mu);`,
+    /// `void f() const EXCLUDES(mu) {`, `void f() API;`, `class CAPABILITY("mutex") Mutex {`.
+    std::optional<MacroSpan> beside() const {
+        const auto& t = ahead(0);
+        const bool c_member = c_ && t.word && !open_.empty() && open_.back().members;
+        if (parentheses_ != 0 || at_start_ || based_ || typedef_ || block() == Block::value ||
+            !(capitals(t) || (c_member && !among(kAttributes, t.text)))) {
+            return std::nullopt;
+        }
+        const bool given = ahead(1).text == "(";
+        const auto c = given ? call(ahead(1).at.begin) : Call{t.at.end, ahead(1), ahead(2)};
+        if (c.end == 0 || !(behind_function(c) || (given && (in_head(c) || behind_variable(c))))) {
+            return std::nullopt;
+        }
+        return MacroSpan{t.at.begin, c.end, given ? MacroSpan::Kind::given : MacroSpan::Kind::word};
+    }
+
+    /// `class CAPABILITY("mutex") Mutex {`.
+    bool in_head(const Call& macro) const {
+        const auto then = macro.then.text;
+        return !key_.empty() && previous_ == key_ && key_ != "namespace" && macro.after.word &&
+               (then == "{" || then == ":" || then == "<" || then == "final");
+    }
+
+    bool behind_function(const Call& macro) const {
+        const auto after = macro.after.text;
+        return function_ && block() == Block::declarations &&
+               (previous_ == ")" || among(kSuffixes, previous_)) &&
+               (after == ";" || after == "{" || after == ":" || after == "=" ||
+                among(kSuffixes, after) || capitals(macro.after));
+    }
+
+    /// Behind `Foo n`, `Foo *n` or `char b[4]`, and no function called so: `api Foo NEW(int);`.
+    bool behind_variable(const Call& macro) const {
+        const auto after = macro.after.text;
+        const bool name = previous_word_ && !among(kStarts, previous_) &&
+                          !among(kNoType, previous_) && !among(kNoType, before_) &&
+                          before_ != "::"; // `constexpr ns::Layer STATIC(0);`
+        return !called_ && words_ > 1 && (name || previous_ == "]") &&
+               (after == ";" || after == "," || after == "=" || capitals(macro.after)) &&
+               !parameters(tokens_, ahead(1).at.end, macro.end);
     }
 
     /// The one that opens at `at`.
@@ -239,45 +270,13 @@ private:
         return token.empty() || token == ";" || token == "{" || token == "}";
     }
 
-    /// Of the arguments that open at `at`, those that name no type, each with a comma beside
-    /// it: a list of the others is left.
-    void texts(std::uint32_t at) {
-        auto rest = tokens_.from(at);
-        auto separator = rest.next(); // the `(`, then each `,`
-        bool comma = false;           // in front of the item, where the parser still sees it
-        for (int depth = 1; depth > 0;) {
-            const auto before = separator.at.begin;
-            MacroSpan item{separator.at.end, separator.at.end, MacroSpan::Kind::text};
-            bool type = true;
-            int angles = 0;
-            for (separator = rest.next(); !separator.text.empty(); separator = rest.next()) {
-                const auto word = separator.text;
-                depth += word == "(" ? 1 : word == ")" ? -1 : 0;
-                if (depth == 0 || (word == "," && depth == 1 && angles <= 0)) {
-                    break;
-                }
-                angles += word == "<" ? 1 : word == ">" ? -1 : 0;
-                type = type && (separator.word || angles > 0 || word == ">" || word == "::" ||
-                                word == "*" || word == "&");
-                item.end = separator.at.end;
-            }
-            const bool more = depth > 0;
-            if (type) {
-                comma = more;
-                continue;
-            }
-            item.begin = comma ? before : item.begin;
-            item.end = more && !comma ? separator.at.end : item.end;
-            out_.push_back(item);
-            comma = comma && more;
-        }
-    }
-
     /// `LONG WINAPI f(int)`: a type, and how the function is called after it. Before a
-    /// constructor, `API INLINE X(int)`, both are macros.
+    /// constructor, `API INLINE X(int)`, both are macros, and `_INLINE_ AABB f(int)` starts
+    /// with one: no type is called so.
     bool typed_by_capitals() const {
-        return at_start_ && key_.empty() && capitals(ahead(0)) && capitals(ahead(1)) &&
-               ahead(2).word && ahead(3).text == "(" && !around(ahead(2).text) && !above_capitals();
+        return at_start_ && key_.empty() && capitals(ahead(0)) && !ahead(0).text.starts_with('_') &&
+               capitals(ahead(1)) && ahead(2).word && ahead(3).text == "(" &&
+               !around(ahead(2).text) && !above_capitals();
     }
 
     /// `enum API E : unsigned char {`, where `enum COLOR c : 2;` is a field of two bits.
@@ -326,6 +325,9 @@ private:
 
     void see(const Token& t) {
         if (t.text == "(") {
+            if (parentheses_ == 0 && !called_) { // not the second of `ONE(a) TWO(b)`
+                function_ = words_ > 1 || around(previous_);
+            }
             ++parentheses_;
             called_ = true;
         } else if (t.text == ")") {
@@ -349,18 +351,24 @@ private:
             if (parentheses_ == 0) {
                 start();
             }
-            previous_ = t.text;
+            pass(t);
             return;
         } else if (parentheses_ == 0) {
             top(t);
         }
+        pass(t);
+    }
+
+    void pass(const Token& t) {
+        before_ = previous_;
         previous_ = t.text;
+        previous_word_ = t.word;
     }
 
     /// A token outside parentheses.
     void top(const Token& t) {
         if (t.text == ";" || (t.text == ":" && (previous_ == "public" || previous_ == "private" ||
-                                                previous_ == "protected"))) {
+                                                previous_ == "protected" || labelled()))) {
             start();
         } else if (t.text == "template") {
             template_ = 0;
@@ -376,17 +384,29 @@ private:
             }
             called_ = false; // `NO_WARNING(4251) class API X {`: that was no function's `(`
             at_start_ = false;
-        } else if (t.text == ":" || t.text == "=") {
+        } else if (t.text == ":" || (t.text == "=" && !(operator_ && !called_))) {
             based_ = true;
             at_start_ = false;
         } else {
             if (!key_.empty() && t.word && !based_ && t.text != "final") {
                 name_ = t.text;
             }
+            typedef_ = typedef_ || t.text == "typedef";
+            operator_ = operator_ || t.text == "operator";
             // `extern "C"` too.
             at_start_ = at_start_ &&
                         (among(kPrefixes, t.text) || (t.text == "\"" && previous_ == "extern"));
+            if (!at_start_ && t.text != "const" && t.text != "volatile") {
+                first_ = words_ == 0 ? t.text : first_;
+                ++words_;
+            }
         }
+    }
+
+    /// Whether a `:` now ends the label of a statement: `out:`, `case A:`.
+    bool labelled() const {
+        return block() == Block::body &&
+               (first_ == "case" || first_ == "default" || (words_ == 1 && previous_ == first_));
     }
 
     void open(const Token& t) {
@@ -407,15 +427,16 @@ private:
             block = previous_ == "=" || previous_ == "," || previous_ == "return" ? Block::value
                                                                                   : Block::body;
         }
+        const bool members = block == Block::declarations && !key_.empty() && key_ != "namespace";
         open_.push_back(
-            {.block = block, .name = name, .type = !name.empty() && key_ != "namespace"});
+            {.block = block, .name = name, .type = members && !name.empty(), .members = members});
         if (!name.empty()) {
             ++classes_[name];
         }
         held_.push_back(parentheses_);
         parentheses_ = 0;
         start();
-        previous_ = t.text;
+        pass(t);
     }
 
     /// `f([&] {`: a body inside parentheses.
@@ -434,8 +455,12 @@ private:
     std::uint32_t row_end_ = 0;
     bool row_alone_ = false;
     Text previous_;
-    Text key_;  // `class`, `struct`, ... of the declaration
-    Text name_; // the last word after it
+    Text before_; // the one before that
+    bool previous_word_ = false;
+    Text key_;      // `class`, `struct`, ... of the declaration
+    Text name_;     // the last word after it
+    Text first_;    // of its tokens outside parentheses, but for `static` and its like
+    int words_ = 0; // how many those are
     int parentheses_ = 0;
     int template_ = 0;
     bool in_template_ = false;
@@ -443,54 +468,16 @@ private:
     bool called_ = false; // a `(` in the declaration
     bool based_ = false;  // past its `:` or `=`
     bool headed_ = false; // it starts with a call of a name in capitals
+    bool typedef_ = false;
+    bool operator_ = false; // `operator==`: the `=` is of its name
+    bool function_ = false; // past a `(` behind its name
+    bool c_;
 };
 
 } // namespace
 
-std::vector<MacroSpan> prefix_macros(std::string_view source) {
-    return Scan(source).run();
-}
-
-std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source) {
-    const auto is = [&](std::string_view id) {
-        const auto* grammar = find_grammar(id);
-        return grammar != nullptr && grammar->language == language;
-    };
-    if (is("go")) {
-        return go_new_of_values(source);
-    }
-    const bool c = is("c") || is("cpp");
-    if (!c && !is("objc")) {
-        return {};
-    }
-    auto enums = enum_macros(source);
-    if (!c) {
-        return enums;
-    }
-    if (enums.empty()) {
-        return prefix_macros(source);
-    }
-    // Read with the enums in place: the names in a body that no `enum` opens are statements.
-    const auto prefixes = prefix_macros(without_macros(source, enums));
-    std::vector<MacroSpan> out;
-    out.reserve(enums.size() + prefixes.size());
-    std::ranges::merge(enums, prefixes, std::back_inserter(out), {}, &MacroSpan::begin,
-                       &MacroSpan::begin);
-    return out;
-}
-
-std::string without_macros(std::string_view source, std::span<const MacroSpan> macros) {
-    constexpr Text key = "enum";
-    std::string out(source);
-    for (const auto at : macros) {
-        std::replace_if(
-            out.begin() + at.begin, out.begin() + at.end, [](char c) { return c != '\n'; },
-            ' '); // a call may take several lines
-        if (at.kind == MacroSpan::Kind::enum_) {
-            out.replace(at.begin, key.size(), key); // over a word that is longer
-        }
-    }
-    return out;
+std::vector<MacroSpan> prefix_macros(std::string_view source, bool c) {
+    return Scan(source, c).run();
 }
 
 } // namespace ulsp::analysis::parse

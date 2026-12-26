@@ -25,10 +25,12 @@ struct Token {
     bool first = false; // after a directive: nothing before it is its line's
 };
 
-/// `FMT_API`: three characters or more, capitals, digits and `_`, a capital first.
+/// `FMT_API`, `_WARN_UNUSED_`: three characters or more, capitals, digits and `_`, a capital
+/// before any digit.
 inline bool capitals(const Token& t) {
-    return t.word && t.text.size() >= 3 && t.text[0] >= 'A' && t.text[0] <= 'Z' &&
-           std::ranges::all_of(t.text, [](char c) {
+    const auto first = t.text.find_first_not_of('_');
+    return t.word && t.text.size() >= 3 && first != Text::npos && t.text[first] >= 'A' &&
+           t.text[first] <= 'Z' && std::ranges::all_of(t.text, [](char c) {
                return (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
            });
 }

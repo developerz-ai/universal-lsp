@@ -44,6 +44,7 @@
 #include "engine/core/snapshot.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/index/held_files.hpp"
+#include "engine/index/included_files.hpp"
 #include "engine/index/live_index.hpp"
 #include "engine/workspace/workspace.hpp"
 
@@ -354,6 +355,17 @@ private:
     /// Takes the files to integrate (`only`, as above) out of the pending ones.
     std::set<std::string, std::less<>> take_pending(const std::set<std::string, std::less<>>* only);
     SettleReport integrate_files(const std::set<std::string, std::less<>>& paths);
+
+    struct Batch {
+        std::vector<ExtractRequest> requests;
+        std::vector<core::JobTicket> tickets; // by request
+        std::vector<ExtractOutcome> outcomes; // the same, once extracted
+    };
+
+    void add_request(Batch& batch, const std::string& path, core::FileId file);
+    void extract(Batch& batch);
+    /// Adds what the files of `batch` include and no plugin claims, extracted too.
+    void extract_included(Batch& batch);
     /// Extracts a batch large enough for `bulk_pool`, storing its facts as it goes
     /// (cache/facts_parts.hpp).
     std::vector<ExtractOutcome> extract_bulk(const std::vector<ExtractRequest>& requests);
@@ -395,6 +407,7 @@ private:
     std::uint64_t left_out_version_ = 0;
     std::uint64_t proofs_ = 0; // Workspace::proofs() as published
     HeldFiles held_;
+    IncludedFiles included_;
     std::uint64_t epoch_ = 0;
     std::uint64_t sequence_ = 0;
     /// The workspace epoch up to which its changes are in `pending_`.

@@ -115,6 +115,7 @@ add_library(ulsp_analysis
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
     src/parse/time_limit.cpp
+    src/parse/unseen_macros.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
@@ -157,6 +158,7 @@ add_library(ulsp_analysis
     src/resolve/imports_elixir.cpp
     src/resolve/imports_native.cpp
     src/resolve/imports_swift.cpp
+    src/resolve/included_text.cpp
     src/resolve/inherited_types.cpp
     src/resolve/import_namespaces.cpp
     src/resolve/import_readers.cpp
@@ -349,6 +351,7 @@ add_executable(ulsp_analyze_queries
     src/parse/route_patterns.cpp
     src/parse/siblings.cpp
     src/parse/time_limit.cpp
+    src/parse/unseen_macros.cpp
     "${_generated}/grammar_table.inc"
     "${_generated}/language_table.inc")
 target_include_directories(ulsp_analyze_queries PRIVATE include src/parse "${_generated}")

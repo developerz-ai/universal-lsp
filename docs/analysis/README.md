@@ -27,34 +27,34 @@ include, rather than in `engine/core/handles.hpp`.
 
 ## Layout
 
-| Path                                  | Job                                                                                                                          |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                    |
-| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile            |
-| `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use    |
-| `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster |
-| `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns           |
-| `parse/extractor_version`             | What a file's cached facts are keyed by beside its bytes: queries, rules, grammar, engine version                            |
-| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                              |
-| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                        |
-| `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save |
-| `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                    |
-| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                   |
-| `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                            |
-| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                             |
-| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
-| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                    |
-| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                     |
-| `extract/skip_policy`                 | > 4 MiB, minified or binary ⇒ `unparsed` with a reason                                                                       |
-| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                         |
-| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                   |
-| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                          |
-| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                                        |
-| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                           |
-| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                                   |
-| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                                     |
-| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                                     |
-| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                            |
+| Path                                  | Job                                                                                                                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback                                                                                                         |
+| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline; a file none of them tells, `#include "x.def"` of a C or C++ file does: `resolve/included_text`); lazy query compile |
+| `official_languages`                  | What the build reads from the plugins (detection, query files, tier, rules part of the version); each plugin loads on use                                                                                         |
+| `parse/analyzed_queries`              | tree-sitter's analysis of every official query, made by the build: a process compiles one without it, a hundred times faster                                                                                      |
+| `parse/extraction_text`               | The query texts of a language's extraction, composed of its tags.scm, facts query and the extractor's own patterns                                                                                                |
+| `parse/extractor_version`             | What a file's cached facts are keyed by beside its bytes: queries, rules, grammar, engine version                                                                                                                 |
+| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                                                                                                                   |
+| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets                                                                                                             |
+| `parse/interactive_tree`              | Open-document tree: incremental reparse of error-free text, full reparse of a tree with an error, every 50 edits and on save                                                                                      |
+| `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                                                                                                         |
+| `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                                                                                                        |
+| `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                                                                                                                 |
+| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                                                                                                                  |
+| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                                                                                                        |
+| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                                                                                                         |
+| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                                                                                                          |
+| `extract/skip_policy`                 | > 4 MiB, minified or binary ⇒ `unparsed` with a reason                                                                                                                                                            |
+| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                                                                                                              |
+| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                                                                                                        |
+| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                                                                                                               |
+| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                                                                                                                             |
+| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                                                                                                                |
+| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                                                                                                                        |
+| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                                                                                                                          |
+| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                                                                                                                          |
+| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                                                                                                                 |
 
 ## Extraction rules
 
@@ -288,7 +288,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
   then `include/`, then the one workspace header whose path ends in a spec that
   names a directory (`engine/core/error.hpp`), or for a bare quoted `"lib.h"` the one in a
-  directory named `include`, unless it is vendored or the system has a header of that name; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  directory named `include`, unless the system has a header of that name, or it is of a library
+  vendored here (`deps/lib/`) that the includer is not of; Lua dotted `require` over root, `lua/`, `src/`. A spec that
   names nothing in the workspace is `external`, never parked.
 - **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
   out-of-line `Foo::m` bodies) → imported names (named, then wildcard; in Java
@@ -378,8 +379,12 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   function declares a type called as one of the file, Tier 3 says which it is
   (`local:run.node`, `file:struct:node`: `extract/type_hints.hpp`).
   A function called that no include shows is still the workspace's one function of the
-  name (the linker's rule); anything else unseen, a function that is only read too, is a
-  candidate.
+  name (the linker's rule), unless a header that is not in the workspace may declare another:
+  `luaL_error` behind `<lauxlib.h>` is not proven to be a stub of that name in `tools/`. It is
+  certain where such a header is called as a file that has the function (`<hiredis.h>` with
+  `deps/hiredis/hiredis.c`, `"buffer.h.generated.h"` with `buffer.c`). Anything else unseen, a
+  function that is only read too, is a candidate, and so is a `static` one of a header here that
+  an include which found no file may mean.
 - **C++ bare and `::` names** have their own lookup (`resolve/cpp_lookup.hpp`),
   in the standard's order: block scopes, class scopes with their bases, the
   enclosing namespaces outward with the using-directives in effect, then
@@ -419,11 +424,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the syntax does not settle (a pack, an `#if` between the parentheses) excludes
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
-  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template. Where the template
+  has no body, `Conv<T>` has those written out as candidates.
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
-  there. `rename` lists a friend declaration as a place it cannot prove.
+  there. `rename` lists a friend declaration as a place it cannot prove. In a body
+  `Lock lock(mutex);` makes an object, where each thing in the parentheses can be a value.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by

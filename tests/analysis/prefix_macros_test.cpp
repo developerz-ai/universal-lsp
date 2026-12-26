@@ -17,9 +17,9 @@ namespace {
 using namespace ulsp::analysis;
 using Words = std::vector<std::string>;
 
-Words macros(std::string_view source) {
+Words macros(std::string_view source, bool c = false) {
     Words out;
-    for (const auto at : parse::prefix_macros(source)) {
+    for (const auto at : parse::prefix_macros(source, c)) {
         out.emplace_back(source.substr(at.begin, at.end - at.begin));
     }
     return out;
@@ -84,6 +84,30 @@ TEST(PrefixMacros, AWordADeclarationDoesWithoutIsOne) {
     EXPECT_EQ(macros("LONG WINAPI f(int);"), Words{"WINAPI"}) << "the first is its type";
 }
 
+// Godot's `_WARN_UNUSED_` and `_FORCE_INLINE_`.
+TEST(PrefixMacros, AMacroMayStartWithUnderscores) {
+    for (const std::string word : {"_API", "_FORCE_INLINE_", "__API_2"}) {
+        for (const std::string after :
+             {" void f();", " Foo* f();", " ns::Foo f(int n) { return g(n); }"}) {
+            EXPECT_EQ(macros(word + after), Words{word}) << word << after;
+        }
+        for (const std::string& source :
+             {"class " + word + " X { int n; };", "class " + word + " X : private Y {};",
+              "template <class T> class " + word + " X { class Y { int n; }; };",
+              "class X { " + word + " ns::Foo f(int n) { return g(n); } int a; " + "};"}) {
+            EXPECT_EQ(macros(source), Words{word}) << source;
+            EXPECT_TRUE(parses(source)) << source;
+        }
+    }
+    EXPECT_EQ(macros("_INLINE_ AABB f(int n);"), Words{"_INLINE_"}) << "the second is its type";
+    EXPECT_EQ(macros("class X { _INLINE_ RID f() const { return n; } };"), Words{"_INLINE_"});
+    for (const std::string_view source :
+         {"_Bool f(int);", "__int64 x = 1;", "struct _FOO { int n; };", "_1A void f();",
+          "___ void f();", "struct _FOO *f(void);", "typedef struct _FOO FOO;"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+}
+
 // `Q_PROPERTY(...)` in a class has no `;`: read with what follows, it takes that apart.
 TEST(PrefixMacros, ACallInAClassWithoutASemicolonIsOne) {
     for (const std::string_view after :
@@ -122,10 +146,103 @@ TEST(PrefixMacros, AWordOnALineOfItsOwnIsOneWhateverIsAboveAndBelow) {
     for (const std::string_view source :
          {"BOOL\nIS_OPEN(int n) { return n; }", "MY_TYPE IS_OPEN(int n);", "MY_TYPE\nopen(int n);",
           "PRAGMA(push)\nBOOL f(int);", "class X { MY_TYPE\nIS_OPEN(int n); };",
-          "void f() { MY_CALL\nTWO(1); }", "TYPE(int)\nf(int n);", "TEST(a, b)\n{ f(); }"}) {
+          "TYPE(int)\nf(int n);", "TEST(a, b)\n{ f(); }"}) {
         EXPECT_EQ(macros(source), Words{}) << source;
     }
     EXPECT_EQ(macros("LONG\nWINAPI f(int);"), Words{"WINAPI"}) << "the first is its type";
+}
+
+// jemalloc's `HOOK_EPILOGUE`: what it stands for has the `;`. Read with the next line, the two
+// declare a variable.
+TEST(PrefixMacros, AWordOnALineOfItsOwnInABodyIsAStatement) {
+    for (const std::string after : {"LEAVE\n}", "step();\n}", "TWO(1);\n}", "n = 2;\n}",
+                                    "*n = 2;\n}", "return;\n}", "if (n) {\n  }\n}"}) {
+        for (const std::string before : {"", "n++;\n", "if (n) {\n}\n", "out:\n", "default:\n",
+                                         "case A:\n", "case ns::B:\n"}) {
+            const auto source =
+                "void f(int n) {\n  switch (n) {}\n" + before + "  UNLOCK\n  " + after;
+            EXPECT_EQ(macros(source), Words{"UNLOCK"}) << source;
+        }
+    }
+    for (const std::string_view source :
+         {"void f() {\n  MAX;\n}", "void f() {\n  int n = a ? b :\n  MAX\n  - n;\n}",
+          "void f() {\n  n = MAX\n  + 1;\n}", "void f() {\n  RUN\n  (1);\n}",
+          "int a[] = {\n  ONE\n  TWO\n};", "void f() {\n  LEAVE\n}"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+}
+
+// Clang's thread annotations, abseil's and Qt's: read as what is declared, they take its place.
+TEST(PrefixMacros, AWordBehindWhatIsDeclaredIsOne) {
+    for (const std::string macro : {"KEY(mu)", "KEY(1, \"a\")", "KEY(!mu, a->b)", "KEY(f(a))"}) {
+        for (const std::string declared :
+             {"int n @;", "Foo n @;", "ns::Foo n @;", "Foo* n @;", "Box<int> n @;", "char n[4] @;",
+              "Foo n @ = 1;", "int a, n @;", "struct Foo* n @;", "static Foo n @;", "int f() @;",
+              "int f(int n) const @;", "Foo* f(int n) @ { return g(n); }",
+              "void f() noexcept @ {}"}) {
+            const auto at = declared.find('@');
+            const auto one = declared.substr(0, at) + macro + declared.substr(at + 1);
+            for (const auto& source :
+                 {"class X { " + one + " int z; };", one, "namespace a { " + one + " }"}) {
+                EXPECT_EQ(macros(source), Words{macro}) << source;
+                EXPECT_TRUE(parses(source)) << source;
+            }
+        }
+    }
+    for (const std::string_view source :
+         {"void f() API;", "class X { T& f() const API { return t; } };",
+          "class X { X(int n) API; };", "class X { ~X() API; };",
+          "class X { X(int n) API : n_(n) {} int n_; };", "int f(const char* s, ...) API;",
+          "class X { void f() API override; };",
+          "class X { bool operator==(const X& o) const API; };"}) {
+        EXPECT_EQ(macros(source), Words{"API"}) << source;
+        EXPECT_TRUE(parses(source)) << source;
+    }
+    EXPECT_EQ(macros("class CAPABILITY(\"mutex\") Mutex { int n; };"),
+              Words{"CAPABILITY(\"mutex\")"});
+    EXPECT_EQ(macros("class X { int n KEY(a) ALIGNED(8); };"), (Words{"KEY(a)", "ALIGNED(8)"}));
+}
+
+// neovim's `Boolean magic DictKey(sm);`: a C struct has no functions.
+TEST(PrefixMacros, BehindAMemberOfACStructItIsOneInAnyCase) {
+    for (const std::string_view source :
+         {"typedef struct { Boolean magic DictKey(sm); } Opts;", "struct s { int n DictKey(sm); };",
+          "struct s { char n[4] DictKey(sm); int m; };"}) {
+        EXPECT_EQ(macros(source, true), Words{"DictKey(sm)"}) << source;
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+    for (const std::string_view source :
+         {"struct s { int n __attribute__((packed)); };", "struct s { int (*n)(int); };",
+          "struct s { int n : 3; };", "int run DictKey(sm);"}) {
+        EXPECT_EQ(macros(source, true), Words{}) << source;
+    }
+}
+
+TEST(PrefixMacros, ANameInCapitalsThatIsDeclaredStays) {
+    for (const std::string_view source : {"int MAX(int a, int b);",
+                                          "unsigned long MAX(int);",
+                                          "Foo MAX(a);",
+                                          "const Foo MAX(a);",
+                                          "static Foo MAX(a);",
+                                          "extern Foo MAX(a);",
+                                          "constexpr ns::Foo MAX(0);",
+                                          "struct foo MAX(a);",
+                                          "struct foo *MAX(a);",
+                                          "api Foo MAX(int a);",
+                                          "api Foo MAX(Foo* a);",
+                                          "api Foo MAX();",
+                                          "int max __P((FILE *));",
+                                          "template <class T> Foo MAX(a);",
+                                          "typedef Foo bar MAX(a);",
+                                          "typedef decltype(x) MAX;",
+                                          "int n = MAX(a);",
+                                          "void f() { return foo MAX(a); }",
+                                          "void f() { else foo MAX(a); }",
+                                          "TEST(a, b)\nBENCH(f);",
+                                          "int MAX;",
+                                          "enum { A, B = MAX(1) };"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
 }
 
 TEST(PrefixMacros, ACallThatMayDeclareStays) {

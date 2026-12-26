@@ -1,5 +1,5 @@
 // Macros a C or C++ declaration carries as words: `FMT_API void f();`,
-// `class FMT_API Buffer {`, `FMT_CONSTEXPR Buffer(int n) : size_(n) {`; and what else a macro
+// `class FMT_API Buffer {`, `void f() EXCLUDES(mu);`; and what else a macro
 // lets stand where the grammar has no place for it (MacroSpan::Kind).
 //
 // The grammar runs no preprocessor and has no place for them: it reads the macro as
@@ -31,6 +31,9 @@ struct MacroSpan {
         text,
         /// The `typedef` of `typedef NS_ENUM(long, State) {`: the parser reads `enum` there.
         enum_,
+        /// Beside what is declared, a macro with its arguments, which are values: `GUARDED_BY(mu)`
+        /// of `int n GUARDED_BY(mu);`.
+        given,
     };
 
     std::uint32_t begin = 0;
@@ -40,8 +43,9 @@ struct MacroSpan {
     friend bool operator==(const MacroSpan&, const MacroSpan&) = default;
 };
 
-/// Those of `source`, ascending: what a declaration does without.
-std::vector<MacroSpan> prefix_macros(std::string_view source);
+/// Those of `source`, ascending: what a declaration does without, and a statement that is
+/// nothing but one (`UNLOCK`, and no `;`). `c`: it is C, whose structs have no functions.
+std::vector<MacroSpan> prefix_macros(std::string_view source, bool c = false);
 
 /// What the parser of `language` is not shown of `source`, ascending: in C and C++ those and
 /// an enum's (enum_macros.hpp), in Objective-C an enum's, in Go the `new` of a value

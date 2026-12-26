@@ -106,20 +106,42 @@ Outcome Lookup::cpp_out_of_sight(std::string_view text, RefContext context,
     }
     if (self_.language == "c") {
         // C before 1999 let a function be called undeclared, and the linker finds it by its
-        // name. Whatever else a C file uses, it has read: what is not here came from a
-        // header or a macro nobody indexed.
-        auto o = global(consult(text), context, false, false, enclosing);
+        // name; a header that is not here may declare another one of that name. Whatever else
+        // a C file uses, it has read: what is not here came from a header or a macro nobody
+        // indexed.
+        const auto name = consult(text);
+        auto o = global(name, context, false, false, enclosing);
         if (o.certain() &&
             (context != RefContext::call ||
              rec(o.targets.front().file).surface().defs.kind[o.targets.front().def] !=
-                 DefKind::function)) {
+                 DefKind::function ||
+             cpp().may_be_a_librarys(name))) {
             o.demote();
         }
-        return o.found() || o.kind == Outcome::Kind::over_cap ? o : cpp_macros_elsewhere(text);
+        if (o.found() || o.kind == Outcome::Kind::over_cap) {
+            return o;
+        }
+        if (auto copies = cpp().in_absent_headers(name); !copies.empty()) {
+            o = Outcome::of(std::move(copies), Provenance::heuristic);
+            o.demote();
+            return o;
+        }
+        return cpp_macros_elsewhere(text);
     }
     // Whoever the name alone suggests, and never for certain unless it is this
     // file's own.
     auto o = chain(text, context, enclosing);
+    const auto specialization = [&](SymRef t) {
+        const auto& facts = rec(t.file).surface();
+        return extract::names_type(facts.defs.kind[t.def]) &&
+               facts.str(facts.defs.qualified_name[t.def]).ends_with('>');
+    };
+    if (o.found() && std::ranges::any_of(o.targets, specialization)) {
+        // `Conv<T>` where the template itself has no body: one of those written out for a `T`,
+        // whichever file it is in.
+        o = global(consult(text), context, false, false, enclosing);
+        o.demote();
+    }
     o.demote_if([&](SymRef t) { return t.file != file_ || cpp().excluded(t, at_); });
     return o;
 }

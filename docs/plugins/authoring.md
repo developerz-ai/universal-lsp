@@ -97,7 +97,8 @@ not an extension (fix: write it with the leading dot, e.g. ".toml")
 Two plugins claiming the same plugin name, language id, extension or file name is
 an error naming both. File selection: exact file name first, then the longest
 extension (`x.d.ts` tries `.d.ts` before `.ts`), then the `#!` line, where shebang
-`lua` matches `#!/usr/bin/env lua5.4`.
+`lua` matches `#!/usr/bin/env lua5.4`. A file none of them tells is read in the language of the C
+or C++ file that includes it: `#include "commands.def"`.
 
 An extension two languages use belongs to one of them; the other lists it under
 `shared_extensions` with the `content_markers` that claim a file. `.h` is C's, and C++

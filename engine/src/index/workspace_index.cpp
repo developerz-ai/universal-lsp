@@ -46,6 +46,7 @@ IndexOptions checked(IndexOptions options) {
 
 WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
     : root_(canonical_root(root)), options_(checked(std::move(options))),
+      included_(options_.registry),
       published_(LiveIndex(root_.string(), options_.registry).publish({}, nullptr)),
       committer_(*options_.pool, {.live = LiveIndex(root_.string(), options_.registry)}) {
     if (options_.cache_dir) {

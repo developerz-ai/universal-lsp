@@ -432,6 +432,14 @@ bool LanguageRegistry::reads_text(std::string_view path) const {
     return true;
 }
 
+bool LanguageRegistry::claims_name(std::string_view path) const {
+    const auto base = std::filesystem::path{path}.filename().string();
+    return by_file_name_.contains(base) ||
+           std::ranges::any_of(extensions_of(base), [&](const std::string& extension) {
+               return by_extension_.contains(extension) || by_marker_.contains(extension);
+           });
+}
+
 const Language* LanguageRegistry::detect(std::string_view path, std::string_view text,
                                          const DetectOverrides& overrides) const {
     const auto base = std::filesystem::path{path}.filename().string();

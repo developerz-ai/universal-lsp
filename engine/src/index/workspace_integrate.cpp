@@ -7,6 +7,7 @@
 #include "engine/index/workspace_index.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <stop_token>
 #include <utility>
@@ -187,19 +188,74 @@ WorkspaceIndex::extract_bulk(const std::vector<ExtractRequest>& requests) {
     return outcomes;
 }
 
+void WorkspaceIndex::add_request(Batch& batch, const std::string& path, core::FileId file) {
+    const workspace::FileTable& table = ws_->files();
+    core::JobTicket ticket = ws_->generations().begin(file);
+    const RecordPtr held = held_.record(path);
+    auto included = included_.language(path);
+    if (included.empty() && held != nullptr) {
+        included = included_.kept(*held);
+    }
+    batch.requests.push_back({.path = path,
+                              .content = table.hash(file),
+                              .size = table.stat(file).size,
+                              .node_only = (table.flags(file) & workspace::file_node_only) != 0,
+                              .language = std::string(table.language(file)),
+                              .stop = ticket.stop,
+                              .edit = held != nullptr,
+                              .included = std::move(included)});
+    batch.tickets.push_back(std::move(ticket));
+}
+
+void WorkspaceIndex::extract(Batch& batch) {
+    // Closing supersedes the whole batch: a running job sees its ticket's
+    // token fire, a queued one returns at its first check.
+    const std::stop_callback on_close(options_.stop, [&] {
+        for (const core::JobTicket& ticket : batch.tickets) {
+            ws_->generations().supersede(ticket.file);
+        }
+    });
+    batch.outcomes = batch.requests.size() > bulk_batch
+                         ? extract_bulk(batch.requests)
+                         : run_extract_jobs(root_, batch.requests, *options_.registry, lookup(),
+                                            *options_.pool, counters_, &recent_trees_,
+                                            options_.extract_fault, options_.progress);
+}
+
+void WorkspaceIndex::extract_included(Batch& batch) {
+    PathSet read;
+    for (std::size_t first = 0; first < batch.outcomes.size() && !options_.stop.stop_requested();) {
+        std::vector<RecordPtr> records;
+        for (; first < batch.outcomes.size(); ++first) {
+            if (batch.outcomes[first].kind == ExtractOutcome::Kind::source) {
+                records.push_back(batch.outcomes[first].record);
+                read.insert(records.back()->path);
+            }
+        }
+        Batch more;
+        for (const std::string& path : included_.add(records, ws_->files())) {
+            if (!held_.holds(path) && read.insert(path).second) {
+                add_request(more, path, ws_->files().find(path).value());
+            }
+        }
+        if (more.requests.empty()) {
+            return;
+        }
+        extract(more);
+        std::ranges::move(more.requests, std::back_inserter(batch.requests));
+        std::ranges::move(more.tickets, std::back_inserter(batch.tickets));
+        std::ranges::move(more.outcomes, std::back_inserter(batch.outcomes));
+    }
+}
+
 SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     const workspace::FileTable& table = ws_->files();
-    std::vector<ExtractRequest> requests;
-    std::vector<core::JobTicket> tickets;
+    Batch batch;
     std::vector<std::string> removals;
     for (const std::string& path : paths) {
         const auto id = table.find(path);
         if (id && table.live(*id)) {
-            core::JobTicket ticket = ws_->generations().begin(*id);
-            requests.push_back({path, table.hash(*id), table.stat(*id).size,
-                                (table.flags(*id) & workspace::file_node_only) != 0,
-                                std::string(table.language(*id)), ticket.stop, held_.holds(path)});
-            tickets.push_back(std::move(ticket));
+            add_request(batch, path, *id);
         } else if (held_.holds(path)) {
             removals.push_back(path);
         }
@@ -208,35 +264,22 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     const auto parsed_before = counters_.parsed.load();
     const auto reused_before = counters_.reused.load();
     const auto failed_before = counters_.failed.load();
-    std::vector<ExtractOutcome> outcomes;
-    {
-        // Closing supersedes the whole batch: a running job sees its ticket's
-        // token fire, a queued one returns at its first check.
-        const std::stop_callback on_close(options_.stop, [&] {
-            for (const core::JobTicket& ticket : tickets) {
-                ws_->generations().supersede(ticket.file);
-            }
-        });
-        outcomes = requests.size() > bulk_batch
-                       ? extract_bulk(requests)
-                       : run_extract_jobs(root_, requests, *options_.registry, lookup(),
-                                          *options_.pool, counters_, &recent_trees_,
-                                          options_.extract_fault, options_.progress);
-    }
+    extract(batch);
+    extract_included(batch);
     if (options_.stop.stop_requested()) {
         throw core::Cancelled("indexer::WorkspaceIndex", "stopped while integrating files",
                               "none: the index is closing, the files stay pending");
     }
     std::vector<std::shared_ptr<FileRecord>> upserts;
-    for (std::size_t i = 0; i < outcomes.size(); ++i) {
-        ExtractOutcome& outcome = outcomes[i];
-        const std::string& path = requests[i].path;
+    for (std::size_t i = 0; i < batch.outcomes.size(); ++i) {
+        ExtractOutcome& outcome = batch.outcomes[i];
+        const std::string& path = batch.requests[i].path;
         if (!outcome.problem.empty()) {
             log(core::LogLevel::warn, "'" + path + "': " + outcome.problem);
         }
         if (outcome.kind != ExtractOutcome::Kind::cancelled) {
             const core::Hash128 read = outcome.record ? outcome.record->content : outcome.read;
-            if (read != requests[i].content) {
+            if (read != batch.requests[i].content) {
                 // Caught mid-write. Its event is still to come, and must not find
                 // the table holding the very bytes the writer puts back.
                 ws_->read_as(path, read);
@@ -246,7 +289,7 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
         switch (outcome.kind) {
         case ExtractOutcome::Kind::source:
         case ExtractOutcome::Kind::config:
-            if (ws_->generations().is_current(tickets[i])) {
+            if (ws_->generations().is_current(batch.tickets[i])) {
                 upserts.push_back(std::move(outcome.record));
             } else {
                 pending_.insert(path); // superseded mid-flight: integrate the newer bytes later

@@ -18,7 +18,7 @@ target_compile_definitions(engine_checkpoint_job_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_live_index_test
-    SOURCES live_index_test.cpp held_files_test.cpp
+    SOURCES live_index_test.cpp held_files_test.cpp included_files_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_live_index_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")

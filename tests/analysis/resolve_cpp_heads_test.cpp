@@ -122,6 +122,33 @@ TEST(CppHeads, AnAliasOfAnotherBlockIsNotMeant) {
     EXPECT_FALSE(holds(found, "main.cpp:7")) << testing::PrintToString(found);
 }
 
+/// Godot's `class _WARN_UNUSED_ SelfList { class List {...}; };`: the class in it is no other
+/// file's `List`.
+TEST(CppHeads, AMacroBeforeAClassesNameLeavesWhatIsInItThere) {
+    for (const std::string macro : {"WARN", "_WARN_UNUSED_"}) {
+        const Files files{{"self_list.hpp", "#pragma once\nclass " + macro +
+                                                " SelfList {\npublic:\n" +
+                                                "  class List {\n    int n; };\n};\n"},
+                          {"list.hpp", "#pragma once\nclass " + macro + " List {\npublic:\n" +
+                                           "  int size() { return 0; }\n};\n"},
+                          {"main.cpp", "#include \"self_list.hpp\"\n#include \"list.hpp\"\n"
+                                       "int run(List *all) { return all->size(); }\n"}};
+        EXPECT_EQ(targets(files), (Targets{"list.hpp:2", "list.hpp:4"})) << macro;
+    }
+}
+
+/// Godot's LightStorage: a macro and a type with a path before each method.
+TEST(CppHeads, AMacroBeforeAMethodLeavesTheClassWhole) {
+    EXPECT_EQ(targets_in("struct Row {\n  int kind;\n};\n"
+                         "class Storage {\n"
+                         "  _INL_ ns::Kind kind(void *p) {\n    Row *r = find(p);\n"
+                         "    return r->kind;\n  }\n"
+                         "  _INL_ ns::Kind other(void *p) {\n    return kind(p);\n  }\n"
+                         "};\n",
+                         "main.cpp:Storage::other"),
+              Targets{"main.cpp:5"});
+}
+
 /// `int test::open() {` in a file that reads a `namespace test`: a `struct test` of another
 /// program is not what it names. Where no namespace of the name is read, it may be.
 TEST(CppHeads, ANamespaceInViewIsNoClassOfAnotherProgram) {

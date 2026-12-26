@@ -109,11 +109,35 @@ TEST(HeaderLanguage, ConstructsOnlyCppHasMakeItCpp) {
     }
 }
 
+// Godot's basis.h and print_string.h: no `class X {`, no namespace, no template. In C nothing
+// a type begins with is followed by a reference, a template's arguments or a path, and no
+// function by `const`.
+TEST(HeaderLanguage, AReferenceOrAConstMemberMakesItCpp) {
+    for (const std::string_view text :
+         {"class Text;\nstruct [[nodiscard]] Basis {\n  Basis inverse() const { return *this; "
+          "}\n};\n",
+          "struct X {\n  bool operator==(int n) const {\n    return n == 1;\n  }\n};\n",
+          "class String;\nextern void print_line(const String &p_string);\n",
+          "void f(const String& s);\n", "int f(const Span<Variant> &p_vars);\n",
+          "void f(const ns::Text *t);\n"}) {
+        EXPECT_EQ(header(text), "cpp") << text;
+    }
+}
+
 TEST(HeaderLanguage, WhatCAllowsStaysC) {
     for (const std::string_view text :
-         {"", "int f(void);\n", "struct class { int namespace; };\n",
-          "struct namespace {\n int x;\n};\n", "struct class *class_create(int template);\n",
-          "typedef int class;\nclass x;\n", "struct s { int public : 1; int private : 2; };\n",
+         {"",
+          "int f(void);\n",
+          "struct [[nodiscard]] s {\n  int a;\n};\n",
+          "int f(int const *a, const int b);\nstatic int g(int a) { return (const int)a < 1; }\n",
+          "static int f(const int a, int b) { return a & b && a < b; }\n",
+          "static int f(void) { return sizeof(const int) & 4; }\n",
+          "static int f(void) { return *(int const){1}; }\n",
+          "struct class { int namespace; };\n",
+          "struct namespace {\n int x;\n};\n",
+          "struct class *class_create(int template);\n",
+          "typedef int class;\nclass x;\n",
+          "struct s { int public : 1; int private : 2; };\n",
           "enum class { red };\nstruct s { enum class kind : 4; };\n",
           "static int f(int template, int n) { return template < n; }\n",
           "int x[2] = { [0] = 1 };\n[[gnu::packed]] struct s { int a; };\n",

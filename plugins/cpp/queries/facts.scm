@@ -24,6 +24,8 @@
 (function_declarator
   declarator: (parenthesized_declarator (identifier) @name)) @definition.function
 (preproc_include path: (_) @import.source) @import
+; An `#include` in a list (plugins/c/queries/facts.scm).
+((ERROR "#include") @import . (string_literal) @import.source)
 (type_identifier) @name @reference.type
 ; `Store` of `Store::open()`, `Store::kMax` and `int Store::size() {`: the class, the enum
 ; or the alias a path leads through. Of a namespace it is no use, which the resolver tells.

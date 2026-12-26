@@ -23,6 +23,17 @@
 > each of them an error. The parser is given spaces for that `new` (`parse/go_new.cpp`), and reads
 > an expression in parentheses. What may be a type, `new(limit)`, stays. That `new` has no highlight.
 
+> **Amended 2026-12-26**: a name in capitals may start with `_` (Godot's `_FORCE_INLINE_`), and
+> three more things are blanked. Behind what is declared, a macro with its arguments or, behind a
+> function's parameters, without: `int n GUARDED_BY(mu);`, `void f() const EXCLUDES(mu) {`,
+> `void f() API;`. The grammar took the macro for the name, and the name for an error. In a C
+> struct, which has no functions, the macro may be in any case (`int n DictKey(sm);`); what is in
+> capitals and takes `int a` or `T* b` is a function. Between `class` and the name, one with
+> arguments: `class CAPABILITY("mutex") Mutex {`. In a body, one alone on its line above another
+> statement: `UNLOCK` above `leave();` declared a variable. What the arguments name are uses.
+> Parse errors before and after, no file with more: godot without `thirdparty/` 11 838 and 6 473
+> (3 874 files), neovim 2 918 and 1 368 (510), redis 2 745 and 2 679 (856).
+
 ## Context
 
 - tree-sitter runs no preprocessor. `API void f();` reads as a declaration of type
@@ -64,8 +75,9 @@ Parse errors, before and after, by the scratch harness of this change:
   for, and a definition's name is part of its id
   ([0009](0009-symbol-key-and-wire-identity.md)). A path into `lib` finds them all the same: the
   resolver sees both files (`resolve/cpp_opened.cpp`, 2026-12-24).
-- A macro in lower case, one with arguments outside a class (`DEPRECATED("x") void f();`) or
-  one after a declarator is read as before. So is `TYPE(int) f();`, whose macro is a type.
+- A macro in lower case, one with arguments in front of a declaration outside a class
+  (`DEPRECATED("x") void f();`) or one without behind a variable (`int n UNUSED;`) is read as
+  before. So is `TYPE(int) f();`, whose macro is a type.
 
 ## Alternatives rejected
 

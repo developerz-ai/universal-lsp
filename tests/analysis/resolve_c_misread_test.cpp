@@ -113,4 +113,50 @@ TEST(CMisread, AnOperatorOfTheLanguageIsNoFunction) {
                 "sizeof", "main.cpp"));
 }
 
+/// jemalloc's `HOOK_EPILOGUE` (src/hook.c), alone on a line behind another.
+TEST(CMisread, AMacroThatIsAStatementIsUsedWhateverIsAround) {
+    const std::string source = "static int busy;\n"
+                               "#define UNLOCK busy = 0;\n"
+                               "#define LEAVE busy = 2;\n"
+                               "void step(int n);\n"
+                               "void run(int *n) {\n"
+                               "  *n = 2;\n"
+                               "  UNLOCK\n"
+                               "  LEAVE\n"
+                               "}\n"
+                               "void other(int *n) {\n"
+                               "  UNLOCK\n"
+                               "  step(1);\n"
+                               "}\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_EQ(uses(source, path), (Targets{path + ":2", path + ":3"})) << path;
+        EXPECT_EQ(uses(source, path, "other"), (Targets{path + ":2", path + ":4"})) << path;
+    }
+}
+
+/// neovim's `Boolean magic DictKey(sm);` (src/nvim/api/keysets_defs.h), clang's `GUARDED_BY`.
+TEST(CMisread, AMacroBehindAFieldLeavesItItsName) {
+    const std::string source = "#define KEY(x)\n"
+                               "#define DictKey(x)\n"
+                               "typedef struct {\n"
+                               "  int magic KEY(sm);\n"
+                               "  int smart DictKey(sc);\n"
+                               "} Opts;\n"
+                               "int run(Opts *o) { return o->magic + o->smart; }\n";
+    EXPECT_EQ(uses(source), (Targets{"main.c:4", "main.c:5", "main.c:6"}));
+    EXPECT_EQ(uses(source, "main.c", "Opts.magic"), Targets{"main.c:1"});
+    EXPECT_EQ(uses(source, "main.c", "Opts.smart"), Targets{"main.c:2"});
+    EXPECT_FALSE(defined(source, "Opts.KEY"));
+    const std::string guarded = "#define GUARDED_BY(x)\n#define REQUIRES(x)\n"
+                                "class Till {\n"
+                                "  Mutex mu_;\n"
+                                "  int sum_ GUARDED_BY(mu_);\n"
+                                "  void add() REQUIRES(mu_) { sum_ = 1; }\n"
+                                "};\n";
+    EXPECT_EQ(uses(guarded, "main.cpp", "Till::sum_"), (Targets{"main.cpp:1", "main.cpp:4"}));
+    EXPECT_EQ(uses(guarded, "main.cpp", "Till::add"),
+              (Targets{"main.cpp:2", "main.cpp:4", "main.cpp:5"}));
+    EXPECT_FALSE(defined(guarded, "Till::GUARDED_BY", "main.cpp"));
+}
+
 } // namespace

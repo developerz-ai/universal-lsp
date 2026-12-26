@@ -124,6 +124,7 @@ struct Resolved {
     std::vector<Sid> consulted;
     PackedEdges edges;
     std::vector<KeywordTarget> keyword_targets;
+    std::vector<RegisteredCallSite> registered_calls; // by (reference, target)
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;

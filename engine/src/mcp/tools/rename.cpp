@@ -1,14 +1,7 @@
-// `rename` (write): renames a symbol at its definition and at every reference
-// the resolver proved means it. What is not proven stops it: a reference the
-// index only guessed (a candidate edge, a heuristic receiver, a caller that
-// also uses another symbol of the name), and a use of the name no edge explains
-// (index/name_uses.hpp) — either one renamed wrongly or left behind breaks the
-// code. So does another definition that may be the symbol's too (index/symbol_parts.hpp):
-// a C# partial class is not renamed by halves. A method is renamed with what it overrides and
-// what overrides it (index/name_family.hpp), and a base that is not indexed and may declare it
-// stops it. The caller reads the listed lines and says which are which: `allow_heuristic` renames
-// them, `keep` leaves them. A use through an accessor of another language (`cart.getSize()` of
-// Kotlin's `size`) is proven and not the name: `keep` alone passes it.
+// Rename a symbol's definitions and uses, including its override family. Unproven uses or
+// definitions and potentially unindexed bases block apply unless allowed by `allow_heuristic`.
+// A use under another spelling (a cross-language accessor or a framework call) is never edited.
+// Only `keep` can exclude those uses from the refusal.
 #include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
@@ -83,22 +76,20 @@ public:
             f.next.push_back(p_.apply ? again().with("apply", "true") : again());
             return f;
         }
-        detail::OpenSites open; // not proven, and not kept
+        detail::OpenSites open;
         std::size_t kept = 0;
         for (const Site& s : sites_) {
             if (s.kind == Site::Kind::proven) {
                 continue;
             }
-            const bool keep = p_.keep.covers(snap_.files()[s.file]->path, s.line);
-            kept += keep ? 1 : 0;
-            if (!keep) {
+            if (p_.keep.covers(snap_.files()[s.file]->path, s.line)) {
+                ++kept;
+            } else {
                 open.push_back(&s);
             }
         }
         const std::size_t pending = snap_.status().pending;
         const bool unread = !uses_.complete || uses_.more || pending != 0;
-        // A guess can be allowed, what nobody looked at cannot: a part of the uses written breaks
-        // the others.
         const bool blocked = !accessors_.empty() || !otherwise_.empty() || unread ||
                              (!p_.allow_heuristic && (!open.empty() || !family_.outside.empty()));
         std::string notes = detail::renamed_with_it(snap_, family_) +
@@ -183,9 +174,13 @@ private:
             if (text == nullptr) {
                 return false;
             }
-            const auto at = indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
+            const auto* language = snap_.languages().find(snap_.files()[s.file]->language());
+            const bool registered = !s.as.empty() && language != nullptr &&
+                                    language->rules().run_target(s.as) == old_name_;
+            const auto at = registered ? analysis::extract::Span{s.begin, s.end}
+                                       : indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
             if (std::string_view(*text).substr(at.begin, at.end - at.begin) != old_name_) {
-                if (indexer::says_otherwise(snap_, family_, s, *text) &&
+                if ((registered || indexer::says_otherwise(snap_, family_, s, *text)) &&
                     !p_.keep.covers(snap_.files()[s.file]->path, s.line + 1)) {
                     otherwise_.push_back(
                         {s.file, s.begin, s.end, s.line, detail::line_at(*text, s.begin)});
@@ -202,7 +197,6 @@ private:
                      s.certain ? Site::Kind::proven : Site::Kind::candidate,
                      {}});
         }
-        // Who says what the unproven ones are is told of every one.
         const bool all = p_.allow_heuristic || !p_.keep.empty();
         auto scan = detail::name_scan_to_write(env_, all ? std::numeric_limits<std::size_t>::max()
                                                          : scan_limit);
@@ -221,13 +215,29 @@ private:
                     use.file, use.begin, use.line + 1, Site::Kind::proven, {}};
             }
         }
-        for (const auto& use : uses_.unexplained) {
-            found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
-                                                          Site::Kind::unexplained, use.code});
-        }
-        for (const auto& use : uses_.again) {
-            found.try_emplace({use.file, use.begin}, Site{use.file, use.begin, use.line + 1,
-                                                          Site::Kind::definition, use.code});
+        for (const auto* list : {&uses_.unexplained, &uses_.again}) {
+            for (const auto& use : *list) {
+                const auto& file = *snap_.files()[use.file];
+                const auto* lang = snap_.languages().find(file.language());
+                const auto kind =
+                    list == &uses_.again ? Site::Kind::definition : Site::Kind::unexplained;
+                if (kind == Site::Kind::unexplained && lang && !lang->rules().runs.empty()) {
+                    const auto* text = text_of(use.file, f);
+                    if (!text) {
+                        return false;
+                    }
+                    const auto word =
+                        std::string_view(*text).substr(use.begin, use.end - use.begin);
+                    if (word != old_name_ && lang->rules().run_target(word) == old_name_) {
+                        if (!p_.keep.covers(file.path, use.line + 1)) {
+                            otherwise_.push_back(use);
+                        }
+                        continue;
+                    }
+                }
+                found.try_emplace({use.file, use.begin},
+                                  Site{use.file, use.begin, use.line + 1, kind, use.code});
+            }
         }
         for (auto& [place, site] : found) {
             const auto* text = text_of(site.file, f);
@@ -242,7 +252,6 @@ private:
         return true;
     }
 
-    /// Moves the names that files hand it out by along with who takes it from them.
     bool hand_out(render::Frame& f) {
         auto keys = detail::follow_hand_outs(
             snap_, node_, p_.allow_heuristic, p_.keep, detail::name_scan(env_, scan_limit),
@@ -284,7 +293,6 @@ private:
             renamed.push_back(&s);
             places.push_back({s.file, s.begin});
         }
-        // Read to the end, whatever the search took: these are the edits themselves.
         auto scan = detail::name_scan(env_, scan_limit);
         scan.expired = [this] { return env_.deadline.stop().stop_requested(); };
         const auto spelled = indexer::renamed_spellings(snap_, node_, places, p_.new_name, scan);
@@ -330,7 +338,6 @@ private:
                          "allow_heuristic:true renames the rest with the proven ones\n";
     }
 
-    /// What was not looked at, and how to go on: allow_heuristic does not pass it.
     std::string not_read(std::size_t pending) const {
         std::string out;
         if (pending != 0) {

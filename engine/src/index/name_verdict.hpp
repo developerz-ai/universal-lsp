@@ -118,6 +118,8 @@ public:
     std::optional<ProvenPlace> proven(const AskedName& name, std::uint32_t begin);
     /// The same by what is indexed of the file; nothing where only its syntax tells.
     std::optional<NameVerdict> by_facts(const NameSubject& subject, std::uint32_t begin);
+    NameVerdict registered(const NameSubject& subject, const std::string& written,
+                           std::uint32_t begin);
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 

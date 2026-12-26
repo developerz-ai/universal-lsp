@@ -47,10 +47,10 @@ struct CallbackPath {
     std::string display; // "imports.resolvers[2].fn"
 };
 
-enum class FieldType : std::uint8_t { string, integer, boolean, function, list, record };
+enum class FieldType : std::uint8_t { string, integer, boolean, function, list, record, named_map };
 
 /// One schema row. `path` is dotted from the root; `[]` stands for "each item"
-/// ("languages[].extensions[]").
+/// ("languages[].extensions[]"), and `[*]` for each value of a named map.
 struct FieldSpec {
     std::string_view path;
     FieldType type;

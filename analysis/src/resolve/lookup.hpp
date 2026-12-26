@@ -60,6 +60,7 @@ public:
     ~Lookup();
 
     Outcome resolve(std::uint32_t ref);
+    Outcome registered_call(std::uint32_t ref, const Outcome& ordinary);
 
     /// The bare-name chain (no receiver) for `name` seen from `enclosing`.
     Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing);

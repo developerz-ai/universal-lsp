@@ -103,6 +103,7 @@ public:
     const extract::FileFacts& surface(FileId file) const;
     std::vector<ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
+    std::span<const RegisteredCallSite> registered_calls(FileId file) const;
 
 private:
     /// A file's imports, resolved and indexed; returns their spec stems. Past `limit` the

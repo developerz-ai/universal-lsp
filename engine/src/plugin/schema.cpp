@@ -58,6 +58,7 @@ std::string_view expected(const FieldSpec& spec) {
     case list:
         return "a list";
     case record:
+    case named_map:
         return "a table of named keys";
     }
     return "?";
@@ -79,6 +80,8 @@ std::string example(const FieldSpec& spec) {
     }
     case record:
         return "{ key = value }";
+    case named_map:
+        return "{ method = { \"enqueue\" } }";
     }
     return "?";
 }
@@ -115,7 +118,7 @@ public:
         for (std::size_t i = 0; i < table.keys.size(); ++i) {
             const std::string child = join(spec_path, table.keys[i]);
             const std::string shown = join(key, table.keys[i]);
-            const FieldSpec* spec = spec_for(child);
+            const FieldSpec* spec = is_child(spec_path, child) ? spec_for(child) : nullptr;
             if (spec == nullptr) {
                 const auto removed =
                     std::ranges::find(removed_keys(), std::string_view(child), &RemovedKey::path);
@@ -161,6 +164,7 @@ private:
             case list:
                 return table != nullptr && table->keys.empty();
             case record:
+            case named_map:
                 return table != nullptr && table->items.empty();
             }
             return false;
@@ -185,6 +189,11 @@ private:
             const FieldSpec* item = spec_for(std::string(spec.path) + "[]");
             for (std::size_t i = 0; i < table->items.size(); ++i) {
                 check_node(table->items[i], *item, key + "[" + std::to_string(i + 1) + "]");
+            }
+        } else if (spec.type == named_map && table != nullptr) {
+            const FieldSpec* item = spec_for(std::string(spec.path) + "[*]");
+            for (std::size_t i = 0; i < table->keys.size(); ++i) {
+                check_node(table->values[i], *item, join(key, table->keys[i]));
             }
         } else if (spec.type == record && table != nullptr) {
             check_record(*table, spec.path, key);
@@ -218,6 +227,8 @@ std::string type_text(const FieldSpec& spec) {
     case list:
     case record:
         return "table";
+    case named_map:
+        return "map of " + type_text(*spec_for(std::string(spec.path) + "[*]"));
     }
     return "?";
 }
@@ -315,7 +326,8 @@ std::string render_schema_markdown() {
         "# Plugin manifest schema\n\n"
         "`plugin.lua` returns one table. Every key below is checked when the plugin loads: an "
         "unknown key, a wrong type or a missing required key refuses the plugin with an error "
-        "naming the key and the fix. `[]` means \"each item of the list\". \"Required\" is "
+        "naming the key and the fix. `[]` means \"each item of the list\". `[*]` means \"each "
+        "value of a named map\". \"Required\" is "
         "relative to the enclosing table. How to use each tier: "
         "[authoring.md](authoring.md).\n\n"
         "A **stable** key keeps its name and meaning until the next major version of the engine. "
@@ -333,7 +345,7 @@ std::string render_schema_markdown() {
            "([authoring.md](authoring.md#tier-1-queries))\n";
     out += "\n## Top level\n\n" + markdown_table(children(""));
     for (const FieldSpec* top : children("")) {
-        if (top->type != list && top->type != record) {
+        if (top->type != list && top->type != record && top->type != named_map) {
             continue;
         }
         std::vector<const FieldSpec*> section;

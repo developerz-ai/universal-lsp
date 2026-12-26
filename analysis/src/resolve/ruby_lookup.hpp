@@ -74,6 +74,7 @@ public:
                       bool on_class);
     /// `o`, what `receiver.name` gave: an instance method is no answer on a class.
     void class_call(std::string_view receiver, Outcome& o);
+    Outcome registered_call(std::uint32_t ref, std::string_view target);
     /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
     bool extended(SymRef cls, int depth = 0);
 

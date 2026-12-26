@@ -6,11 +6,14 @@
 
 #include "analysis/graph/saved_graph.hpp"
 #include "engine/cache/stored_resolutions.hpp"
+#include "engine/core/error.hpp"
 #include "engine/index/read_model.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string_view>
+#include <tuple>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -36,7 +39,20 @@ public:
     }
 
     analysis::resolve::FileResolution resolution(FileId file) const override {
-        return resolutions_->resolution(file);
+        auto out = resolutions_->resolution(file);
+        for (const auto& site : record(file).resolved.registered_calls) {
+            const auto target = symbol_of(site.target_node);
+            if (!target || target->def == analysis::extract::kNone) {
+                throw core::InvariantError("indexer::SavedIndex::resolution",
+                                           "registered call has no live definition",
+                                           "save call sites with their target nodes");
+            }
+            out.registered_calls.push_back({site.reference, *target, site.certain});
+        }
+        std::ranges::sort(out.registered_calls, {}, [](const auto& site) {
+            return std::tuple{site.reference, site.target.file, site.target.def};
+        });
+        return out;
     }
 
     bool may_have(FileId file, std::string_view name) const override;

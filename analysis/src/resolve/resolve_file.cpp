@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -104,6 +105,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ws.asking = ws.speaker = file;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
+    rec.registered_calls.clear();
+    const auto& rules = rules_of(ws, facts.language);
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {
         switch (o.kind) {
@@ -160,7 +163,29 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
-            take(facts.refs.enclosing[r], *kind, lookup.resolve(r), facts.str(facts.refs.name[r]));
+            const auto name = facts.str(facts.refs.name[r]);
+            const auto ordinary = lookup.resolve(r);
+            const auto added = lookup.registered_call(r, ordinary);
+            take(facts.refs.enclosing[r], *kind, ordinary, name);
+            if (added.found() || added.kind == Outcome::Kind::over_cap) {
+                take(facts.refs.enclosing[r], EdgeKind::calls, added, rules.run_target(name));
+            }
+            // Keep exact ordinary calls to the same method names too: scope edges conflate
+            // their evidence with that of the DSL calls, including calls to namesakes.
+            const bool written_directly =
+                *kind == EdgeKind::calls && std::ranges::any_of(rules.runs, [&](const auto& rule) {
+                    return rule.target == name;
+                });
+            const auto& sites = added.found() ? added : ordinary;
+            if ((added.found() || written_directly ||
+                 (ordinary.certain() && ordinary.provenance == Provenance::resolved &&
+                  !rules.run_target(name).empty())) &&
+                sites.found()) {
+                const bool certain = sites.certain() && sites.provenance != Provenance::heuristic;
+                for (const auto target : sites.targets) {
+                    rec.registered_calls.push_back({r, target, certain});
+                }
+            }
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
@@ -181,6 +206,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);
+    std::ranges::sort(rec.registered_calls, {}, [](const RegisteredCallSite& site) {
+        return std::tuple{site.reference, site.target.file, site.target.def};
+    });
     const auto dup = std::ranges::unique(edges);
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());

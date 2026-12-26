@@ -161,6 +161,10 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
     }
     const auto& table = snap.symbols();
     const std::string_view name = table.name(subject.row);
+    const auto* language = snap.languages().find(table.language(subject.row));
+    const bool tracked = language != nullptr &&
+                         std::ranges::any_of(language->rules().runs,
+                                             [&](const auto& rule) { return rule.target == name; });
     std::set<std::uint32_t> sources;
     const auto entity = snap.graph().entity(node);
     const auto ours = [&](std::uint32_t target) {
@@ -203,12 +207,39 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
                                 return s.second.certain;
                             })->second;
         const auto& facts = snap.files()[file]->extracted->facts();
+        if (tracked && facts.language == table.language(subject.row)) {
+            for (const auto& exact : snap.files()[file]->resolved.registered_calls) {
+                const auto target = snap.graph().dense(exact.target_node);
+                if (!target || !ours(*target) || exact.reference >= facts.refs.size()) {
+                    continue;
+                }
+                const auto scope = scopes.find(facts.refs.enclosing[exact.reference]);
+                if (scope == scopes.end()) {
+                    continue;
+                }
+                const auto& range = facts.refs.range[exact.reference];
+                const auto written = facts.str(facts.refs.name[exact.reference]);
+                sites.push_back({.file = file,
+                                 .begin = range.bytes.begin,
+                                 .end = range.bytes.end,
+                                 .certain = exact.certain,
+                                 .source = scope->second.node,
+                                 .line = range.start_line});
+                if (written != name) {
+                    sites.back().as = written;
+                }
+            }
+        }
         for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
             // A keyword label names a parameter, never a symbol of its own name.
             if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
                 continue;
             }
             const bool import = facts.refs.context[i] == RefContext::import;
+            if (tracked && facts.language == table.language(subject.row) &&
+                facts.refs.context[i] == RefContext::call) {
+                continue; // only a per-reference result identifies a call to this name
+            }
             const auto scope = scopes.find(facts.refs.enclosing[i]);
             if (!import && scope == scopes.end()) {
                 continue;
@@ -220,8 +251,8 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             sites.back().shared = source.shared;
         }
     }
-    std::sort(sites.begin(), sites.end(), [](const ReferenceSite& a, const ReferenceSite& b) {
-        return std::tie(a.file, a.begin, a.certain) < std::tie(b.file, b.begin, b.certain);
+    std::ranges::sort(sites, {}, [](const ReferenceSite& site) {
+        return std::tuple{site.file, site.begin, site.as.empty(), !site.certain};
     });
     sites.erase(std::unique(sites.begin(), sites.end(),
                             [](const ReferenceSite& a, const ReferenceSite& b) {

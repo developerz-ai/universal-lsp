@@ -29,6 +29,7 @@ enum Section : std::uint8_t {
     facts_section = 9,
     search_section = 10,
     keyword_targets_section = 12,
+    registered_calls_section = 13,
 };
 
 constexpr std::uint8_t records_format = 1;
@@ -143,6 +144,24 @@ std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& record
     return w.take();
 }
 
+std::string encode_registered_calls(const std::vector<indexer::RecordPtr>& records) {
+    ByteWriter w;
+    for (std::uint32_t i = 0; i < records.size(); ++i) {
+        const auto& sites = records[i]->resolved.registered_calls;
+        if (sites.empty()) {
+            continue;
+        }
+        w.u32(i);
+        w.u32(static_cast<std::uint32_t>(sites.size()));
+        for (const auto& site : sites) {
+            w.u32(site.reference);
+            w.u64(site.target_node);
+            w.u8(site.certain ? 1 : 0);
+        }
+    }
+    return w.take();
+}
+
 std::string encode_languages(const LanguageVersions& languages) {
     ByteWriter w;
     w.u32(static_cast<std::uint32_t>(languages.size()));
@@ -201,6 +220,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     ulix.add(records_section, encode_cold_block(encode_records(records)));
     if (const auto targets = encode_keyword_targets(records); !targets.empty()) {
         ulix.add(keyword_targets_section, encode_cold_block(targets));
+    }
+    if (const auto sites = encode_registered_calls(records); !sites.empty()) {
+        ulix.add(registered_calls_section, encode_cold_block(sites));
     }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
@@ -335,6 +357,12 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                                           : std::string_view{},
                            "KEYWORD_TARGETS");
         auto next = targets.done() ? n : targets.u32();
+        std::string calls_scratch;
+        const auto stored_calls = file.section(registered_calls_section);
+        ByteReader calls(stored_calls ? decode_cold_block(*stored_calls, calls_scratch)
+                                      : std::string_view{},
+                         "REGISTERED_CALLS");
+        auto next_call = calls.done() ? n : calls.u32();
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
@@ -377,6 +405,29 @@ CheckpointReader::load(const indexer::FactsLookup& base,
                     targets.fail("invalid record ordinal");
                 }
             }
+            if (i == next_call) {
+                const auto count = calls.count(13);
+                if (config || count == 0) {
+                    calls.fail("registered calls require a source file and at least one site");
+                }
+                auto& sites = rec->resolved.registered_calls;
+                sites.reserve(count);
+                for (std::uint32_t j = 0; j < count; ++j) {
+                    indexer::RegisteredCallSite site{calls.u32(), calls.u64(), false};
+                    const auto certainty = calls.u8();
+                    if (site.reference == analysis::extract::kNone || site.target_node == 0 ||
+                        site.target_node >= out.state.meta.node_end || certainty > 1 ||
+                        (!sites.empty() && sites.back().order() >= site.order())) {
+                        calls.fail("invalid registered call reference, target, order or certainty");
+                    }
+                    site.certain = certainty == 1;
+                    sites.push_back(site);
+                }
+                next_call = calls.done() ? n : calls.u32();
+                if (next_call <= i || next_call > n || (next_call == n && !calls.done())) {
+                    calls.fail("invalid record ordinal");
+                }
+            }
             if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);
                 continue;
@@ -395,6 +446,10 @@ CheckpointReader::load(const indexer::FactsLookup& base,
             targets.fail("invalid record ordinal");
         }
         targets.expect_done();
+        if (next_call != n) {
+            calls.fail("invalid record ordinal");
+        }
+        calls.expect_done();
         r.expect_done();
     }
     if (!out.missing_facts.empty()) {
@@ -402,6 +457,15 @@ CheckpointReader::load(const indexer::FactsLookup& base,
     }
     out.state.model =
         adopt_view(file_, out.state.records, file.section(search_section).value_or(""));
+    for (const auto& record : out.state.records) {
+        for (const auto& site : record->resolved.registered_calls) {
+            const auto target = out.state.model->graph.dense(site.target_node);
+            if (!target || out.state.model->graph.ref(*target).row == indexer::kNoIndex) {
+                throw CacheRejected("cache::load_checkpoint",
+                                    "REGISTERED_CALLS target is not a definition");
+            }
+        }
+    }
     if (file.section(resolve_section)) {
         out.resolutions = [mapping = file_] {
             return std::make_shared<const StoredResolutions>(*mapping->section(resolve_section),

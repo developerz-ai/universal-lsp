@@ -65,6 +65,24 @@ TEST_F(EngineMcpRailsRename, AnAssociationStopsItUntilItIsKept) {
     }
 }
 
+TEST_F(EngineMcpRailsRename, AnEnqueueTokenIsNeverAnEdit) {
+    const std::string job = "class Job\n  def perform = 1\nend\n";
+    const std::string use = "require_relative 'job'\nJob.perform_later\n";
+    write_file("lib/job.rb", job);
+    write_file("lib/run.rb", use);
+    warm();
+    for (const std::string more :
+         {"", R"(,"apply":true)", R"(,"apply":true,"allow_heuristic":true)"}) {
+        const auto r =
+            call("rename", R"({"handle":"lib/job.rb:Job#perform","new_name":"work")" + more + "}");
+        EXPECT_TRUE(r.text.starts_with(more.empty() ? "status: preview\n" : "status: refused\n"))
+            << r.text;
+        EXPECT_NE(r.text.find("another spelling"), std::string::npos) << r.text;
+        EXPECT_EQ(slurp(repo() / "lib/job.rb"), job);
+        EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
+    }
+}
+
 // The call it offers goes on: allow_heuristic, which it offered, is refused all the same.
 TEST_F(EngineMcpRailsRename, WhatItOffersNextIsNotRefusedAgain) {
     for (const std::string more : {"", R"(,"allow_heuristic":true)", R"(,"apply":true)"}) {

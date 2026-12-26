@@ -82,6 +82,45 @@ SideCase bare(const char* what, const std::string& methods, std::string_view met
 const std::string kBoth = "  def self.status\n  end\n  def status\n  end\n";
 const std::string kGuess = "candidate rec.rb:2, candidate rec.rb:6";
 
+TEST(RubyRegisteredCalls, ReachTheInstanceOnTheWrittenClass) {
+    const Files jobs{{"jobs.rb", "class One\n  def self.perform = 0\n  def perform = 1\nend\n"
+                                 "class Two\n  def perform = 2\nend\n"
+                                 "class Other\n  def self.perform_async = 3\nend\n"},
+                     {"use.rb", "require_relative 'jobs'\n"
+                                "def go\n  One.perform_later\n  Two.perform_in(1)\n"
+                                "  Missing.perform_at(1)\n  Other.perform_async\nend\n"}};
+    EXPECT_EQ(called(jobs, "go", "perform"), "certain jobs.rb:3, certain jobs.rb:6");
+    EXPECT_EQ(called(jobs, "go", "perform_async"), "certain jobs.rb:9");
+}
+
+TEST(RubyRegisteredCalls, RefreshesAnExistingCallWhenItsTargetChanges) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    const std::string empty = "class Job\nend\n";
+    test::load(g, {{"job.rb", empty}, {"use.rb", "require_relative 'job'\nJob.perform_now(1)\n"}});
+    const auto& r = g.resolver();
+    const auto use = r.find("use.rb");
+    ASSERT_TRUE(use);
+    EXPECT_TRUE(r.registered_calls(*use).empty());
+    test::feed(g, "job.rb", "class Job\n  def perform = 1\nend\n");
+    g.settle();
+    ASSERT_EQ(r.registered_calls(*use).size(), 1U);
+    EXPECT_TRUE(r.registered_calls(*use).front().certain);
+    test::feed(g, "job.rb", empty);
+    g.settle();
+    EXPECT_TRUE(r.registered_calls(*use).empty());
+}
+
+TEST(RubyRegisteredCalls, UnseenClassIsOnlyACandidateAndOverrideWins) {
+    const Files unrequired{{"job.rb", "class Job\n  def perform = 1\nend\n"},
+                           {"use.rb", "def go\n  Job.perform_at(1)\nend\n"}};
+    EXPECT_EQ(called(unrequired, "go", "perform"), "candidate job.rb:2");
+    const Files override{{"job.rb", "class Job\n  def perform = 1\n"
+                                    "  def self.perform_at(n) = n\nend\n"
+                                    "def go\n  Job.perform_at(1)\nend\n"}};
+    EXPECT_EQ(called(override, "go", "perform"), "");
+    EXPECT_EQ(called(override, "go", "perform_at"), "certain job.rb:3");
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Calls, RubySides,
     ::testing::Values(

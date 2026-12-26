@@ -52,7 +52,7 @@ TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
     EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
               expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
                      "description, languages, grammar, queries, extraction, imports, autoload, "
-                     "associations, receivers, reopened, entrypoints, tests, completion, "
+                     "associations, runs, receivers, reopened, entrypoints, tests, completion, "
                      "types (docs/plugins/schema.md))"));
 }
 
@@ -361,6 +361,23 @@ TEST(EnginePluginSchema, ASafeCallNeedsANullishType) {
                               "object = 'object', property = 'property', optional = true }")}}));
 }
 
+TEST(EnginePluginSchema, RunsIsAnOptionalMapOfMethodNamesToSpellings) {
+    const auto with_runs = [](const std::string& text) {
+        return manifest("x", "runs = " + text + ",\n");
+    };
+    EXPECT_NO_THROW((void)test::from_files({{"plugin.lua", with_runs("{}")}}));
+    EXPECT_NO_THROW((void)test::from_files(
+        {{"plugin.lua", with_runs("{ ['deliver!'] = { 'later', 'now' } }")}}));
+    EXPECT_NE(load_error(with_runs("{ { 'later' } }")).find("key 'runs' must be"),
+              std::string::npos);
+    EXPECT_NE(load_error(with_runs("{ work = { 1 } }")).find("key 'runs.work[1]' must be"),
+              std::string::npos);
+    EXPECT_NE(load_error(with_runs("{ work = { '' } }")).find("key 'runs.work[1]' is empty"),
+              std::string::npos);
+    EXPECT_NE(load_error(with_runs("{ a = { 'later' }, b = { 'later' } }")).find("runs.b[1]"),
+              std::string::npos);
+}
+
 TEST(EnginePluginSchema, NoPluginLua) {
     try {
         (void)test::from_files({});
@@ -378,8 +395,9 @@ TEST(EnginePluginSchema, TableIsWellFormed) {
     std::set<std::string_view> seen;
     for (const FieldSpec& row : schema()) {
         EXPECT_TRUE(seen.insert(row.path).second) << "duplicate row " << row.path;
-        if (row.type == FieldType::list) {
-            const std::string item = std::string(row.path) + "[]";
+        if (row.type == FieldType::list || row.type == FieldType::named_map) {
+            const std::string item =
+                std::string(row.path) + (row.type == FieldType::list ? "[]" : "[*]");
             EXPECT_TRUE(std::any_of(schema().begin(), schema().end(),
                                     [&](const FieldSpec& r) { return r.path == item; }))
                 << row.path << " has no [] row";
@@ -392,7 +410,11 @@ TEST(EnginePluginSchema, TableIsWellFormed) {
         const auto p = std::find_if(schema().begin(), schema().end(),
                                     [&](const FieldSpec& r) { return r.path == parent; });
         ASSERT_NE(p, schema().end()) << row.path << " has no parent row " << parent;
-        EXPECT_TRUE(p->type == FieldType::list || p->type == FieldType::record) << row.path;
+        const auto child = row.path.substr(cut);
+        EXPECT_EQ(p->type, child == "[]"    ? FieldType::list
+                           : child == "[*]" ? FieldType::named_map
+                                            : FieldType::record)
+            << row.path;
         EXPECT_FALSE(row.summary.empty()) << row.path;
     }
     for (const ProvisionalKey& key : provisional_keys()) {

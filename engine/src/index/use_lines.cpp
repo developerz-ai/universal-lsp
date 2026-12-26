@@ -7,6 +7,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -54,13 +55,28 @@ public:
             return {}; // a file is imported, not named
         }
         const std::string name(snap_.symbols().name(row));
-        auto sites = named(edge.user, name);
+        const auto* lang = snap_.languages().find(snap_.symbols().language(row));
+        const bool tracked =
+            lang != nullptr && std::ranges::any_of(lang->rules().runs, [&](const auto& rule) {
+                return rule.target == name;
+            });
+        std::vector<ReferenceSite> sites;
+        if (tracked) {
+            const auto [it, fresh] = exact_.try_emplace(edge.used);
+            if (fresh) {
+                it->second = reference_sites(snap_, edge.used);
+            }
+            std::ranges::copy_if(it->second, std::back_inserter(sites),
+                                 [&](const auto& site) { return site.source == edge.user; });
+        } else {
+            sites = named(edge.user, name);
+        }
         if (sites.empty() && name.ends_with('=')) { // Ruby's `x.level = 1` calls `level=`
             sites = named(edge.user, name.substr(0, name.size() - 1));
         }
         if (sites.empty()) {
             sites = otherwise(edge);
-        } else if (written_apart(snap_, sites)) {
+        } else if (!tracked && written_apart(snap_, sites)) {
             leave_others(edge.used, name, sites);
         }
         std::vector<std::uint32_t> out;
@@ -130,6 +146,7 @@ private:
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     std::map<std::uint32_t, std::vector<ReferenceSite>> otherwise_; // by symbol
+    std::map<std::uint32_t, std::vector<ReferenceSite>> exact_;
 };
 
 } // namespace

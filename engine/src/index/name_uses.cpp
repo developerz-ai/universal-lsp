@@ -193,6 +193,17 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         };
         for (const auto i : members) {
             want(subjects[i]->name, i);
+            if (!pass.abroad && subjects[i]->member) {
+                if (const auto* language = snap.languages().find(subjects[i]->language)) {
+                    for (const auto& run : language->rules().runs) {
+                        if (run.target == subjects[i]->name) {
+                            for (const auto& word : run.spellings) {
+                                want(word, i);
+                            }
+                        }
+                    }
+                }
+            }
             if (!subjects[i]->attribute.empty()) {
                 want(subjects[i]->attribute, i);
             }
@@ -261,6 +272,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             Lines lines(text);
             std::optional<FileNames> names; // read only when a word is found
             const bool own = speech(snap.files()[file]->language()) == group;
+            const auto* language = snap.languages().find(snap.files()[file]->language());
             const auto found = [&](std::size_t w, std::uint32_t begin) {
                 auto& asking = asked[w].symbols();
                 if (asking.empty() || expired() || (scan.settled && scan.settled(file, begin))) {
@@ -271,14 +283,31 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 }
                 const auto length = asked[w].text().size();
                 const auto end = begin + static_cast<std::uint32_t>(length);
+                const auto written_name = asked[w].text();
+                const auto registered_target = language == nullptr
+                                                   ? std::string_view{}
+                                                   : language->rules().run_target(written_name);
+                const bool exact_word =
+                    language != nullptr &&
+                    (!registered_target.empty() ||
+                     std::ranges::any_of(language->rules().runs, [&](const auto& rule) {
+                         return rule.target == written_name;
+                     }));
                 std::optional<NameUse> use; // the same for each of them
                 const auto judge = [&](std::size_t i) {
                     const bool attribute = asked[w].text() == subjects[i]->attribute;
-                    if (names->unread() ? attribute
-                                        : names->is_attribute(*subjects[i], begin) != attribute) {
+                    const bool registered = written_name != subjects[i]->name && !attribute;
+                    if (registered ? (!own || registered_target != subjects[i]->name)
+                                   : (names->unread() ? attribute
+                                                      : names->is_attribute(*subjects[i], begin) !=
+                                                            attribute)) {
                         return; // its other name is found there too
                     }
                     const auto told = names->in_time(std::optional(NameVerdict::open), [&] {
+                        if (registered) {
+                            return std::optional(
+                                names->registered(*subjects[i], std::string(written_name), begin));
+                        }
                         auto by_facts = names->by_facts(*subjects[i], begin);
                         if (!by_facts && scan.imports_told &&
                             names->told_by_a_use(*subjects[i], begin, end)) {
@@ -312,7 +341,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                     }
                 };
                 const auto proven =
-                    own ? names->in_time(std::optional<ProvenPlace>{},
+                    own && !exact_word
+                        ? names->in_time(std::optional<ProvenPlace>{},
                                          [&] { return names->proven(asked[w], begin); })
                         : std::nullopt;
                 if (const auto few = proven ? asked[w].concerned(*proven) : std::nullopt) {

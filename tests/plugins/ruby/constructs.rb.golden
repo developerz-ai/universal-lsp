@@ -232,7 +232,6 @@ ref inherit Test @176:28-176:32 in=AreaTest recv=Minitest
 ref call belongs_to @199:3-199:13 in=Widget
 ref constant Bar @199:14-199:18 in=Widget
 ref call belongs_to @200:3-200:13 in=Widget
-ref constant Other @200:14-200:20 in=Widget
 ref constant Foo::Bar @200:35-200:43 in=Widget
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point

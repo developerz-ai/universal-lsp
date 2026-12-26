@@ -9,16 +9,4 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # names the offenders in its `Fix: bin/fmt` line, and rewriting the whole tree
 # would touch sources other editors are still working on.
 
-# scripts/lib/bun-version.ts requires the pinned .bun-version. A stale `bun`
-# shim on PATH would make the fix die before clang-format runs. Ask mise where
-# the pinned install lives (it uses MISE_DATA_DIR, not this run's HOME).
-BUN=bun
-needed=$(cat .bun-version)
-if [[ $(bun --version) != "$needed" ]] && command -v mise >/dev/null; then
-  root=$(mise where "bun@$needed" 2>/dev/null || true)
-  if [[ -n "$root" && -x "$root/bin/bun" ]]; then
-    BUN="$root/bin/bun"
-  fi
-fi
-
-exec "$BUN" run scripts/format.ts "$@"
+exec bun run scripts/format.ts "$@"

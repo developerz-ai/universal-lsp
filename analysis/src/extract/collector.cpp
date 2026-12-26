@@ -73,6 +73,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     TSNode name{};
     std::uint32_t name_at = 0;
     std::uint32_t name_capture = parse::kNoCapture;
+    std::uint32_t ref_capture = parse::kNoCapture;
     std::uint32_t qualifier_at = 0;
     TSNode name_path{};
     TSNode name_arguments{};
@@ -169,12 +170,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         case RoleKind::ref_parameter_read:
             ref = role.kind == RoleKind::ref_parameter_read ? direct_parameter_read(c.node, source_)
                                                             : c.node;
-            // Only a text-transform predicate on this capture is an override of
-            // the name's source text. `rewrite` leaves text unchanged otherwise.
-            name_text = query.rewrite(match.pattern, c.id, parse::node_text(c.node, source_));
-            if (name_text == parse::node_text(c.node, source_)) {
-                name_text.clear();
-            }
+            ref_capture = c.id;
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
@@ -311,13 +307,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         const TSNode spelled = ts_node_is_null(name) ? ref : name;
-        // A text-transform predicate on the @name capture overrides the emitted
-        // name. The @reference capture has the same node in the association
-        // patterns, so apply it to the emitted text and keep only a real change.
-        if (name_capture != parse::kNoCapture) {
-            name_text =
-                query.rewrite(match.pattern, name_capture, parse::node_text(spelled, source_));
-        }
+        // Rewrite only the capture whose text is emitted, never both captures.
+        name_text = query.rewrite(match.pattern, ts_node_is_null(name) ? ref_capture : name_capture,
+                                  parse::node_text(spelled, source_));
         if (name_text == parse::node_text(spelled, source_)) {
             name_text.clear();
         }

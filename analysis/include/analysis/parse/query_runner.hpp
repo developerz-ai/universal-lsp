@@ -153,8 +153,8 @@ public:
                               std::string_view text) const;
 
     /// `text` with the pattern's text-transform predicates for `capture`
-    /// applied in query order (`#strip!` and `#camelize!`); `text` unchanged when
-    /// the pattern transforms nothing.
+    /// applied in query order (`#strip!` and `#camelize!`); empty without allocating
+    /// when the pattern has no transform for this capture.
     std::string rewrite(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const;
 
     /// A pattern's leading run, lifted out of what tree-sitter runs: `capture`

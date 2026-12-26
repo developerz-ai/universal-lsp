@@ -395,14 +395,20 @@ std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
 
 std::string CompiledQuery::rewrite(std::uint32_t pattern, std::uint32_t capture,
                                    std::string_view text) const {
-    std::string out(text);
+    std::string out;
+    bool initialized = false;
     for (const auto& p : patterns_.at(pattern).predicates) {
-        if (p.capture != capture) {
+        if (p.capture != capture ||
+            (p.op != PredicateOp::camelize && !(p.op == PredicateOp::strip && p.regex))) {
             continue;
+        }
+        if (!initialized) {
+            out.assign(text);
+            initialized = true;
         }
         if (p.op == PredicateOp::strip && p.regex) {
             out = std::regex_replace(out, *p.regex, "");
-        } else if (p.op == PredicateOp::camelize) {
+        } else {
             out = detail::camelize(out);
         }
     }

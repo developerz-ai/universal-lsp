@@ -35,17 +35,13 @@ struct RubyAncestor {
 
 using RubyAncestors = std::vector<RubyAncestor>;
 
-/// Several entries for one Ruby constant are a reopened module or class: keeps the one in
-/// Zeitwerk's file for the constant, its home (ruby_constants.cpp).
-void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs);
-
-/// `refs` is one definition at Zeitwerk's expected path for `constant`: a lone
-/// autoloaded constant is as sure as a require (ruby_constants.cpp).
-bool zeitwerk_certain(Workspace& ws, const std::vector<SymRef>& refs);
-
 class RubyLookup {
 public:
     explicit RubyLookup(Lookup& lookup);
+
+    /// Only an unpruned singleton at its Zeitwerk path is certain. Path checks
+    /// are cached by target for this lookup's lifetime (ruby_constants.cpp).
+    bool zeitwerk_certain(const std::vector<SymRef>& refs);
 
     // ruby_methods.cpp
     /// Reference `ref` is what is asked for from here on. A class and its instances each
@@ -192,8 +188,9 @@ private:
     std::set<Question> doubts_; // a module that is not here may stand before the answer
     std::map<std::uint64_t, RubyAncestors> order_; // file << 32 | def
     std::map<std::pair<std::uint64_t, bool>, bool> prepended_;
-    std::set<Question> open_;               // a guarded base's only: may be none
-    StringMap<std::vector<SymRef>> top_;    // past a guarded base: what a name finds
+    std::set<Question> open_;            // a guarded base's only: may be none
+    StringMap<std::vector<SymRef>> top_; // past a guarded base: what a name finds
+    std::map<std::pair<FileId, std::uint32_t>, bool> zeitwerk_; // target -> autoload path
     FlatMap<std::uint32_t, bool> unpinned_; // a class of this file -> a base may hold any name
     std::map<std::pair<std::uint32_t, Sid>, bool> may_hold_; // any_may_hold(), by class and name
 };

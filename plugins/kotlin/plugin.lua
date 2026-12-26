@@ -36,7 +36,7 @@ return {
       { token = "suspend", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
       { token = "val", modifiers = { "readonly" } },
-      { token = "expect", modifiers = { "partial" } },
+      { token = "expect", modifiers = { "partial", "abstract" } },
       { token = "actual", modifiers = { "partial" } },
     },
   },

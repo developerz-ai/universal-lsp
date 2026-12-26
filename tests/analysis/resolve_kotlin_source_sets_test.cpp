@@ -1,4 +1,6 @@
-// What one Kotlin file sees of another.
+// What one Kotlin file sees of another: nothing that is private to it, nothing of a source set
+// that is never compiled with its own, and by an import what any module declares. The `actual`
+// of an `expect` answers for it.
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -113,6 +115,47 @@ TEST(KotlinSourceSets, ASharedSetIsSeenByEachOfItsPlatforms) {
     EXPECT_FALSE(call("common", "jvm"));
     EXPECT_FALSE(call("jvmAndPosix", "posix"));
     EXPECT_TRUE(call("desktop", "jvm")) << "a name nobody knows says nothing";
+}
+
+// ---- expect and actual ------------------------------------------------------
+
+TEST(KotlinExpect, AnActualAnswersForTheExpect) {
+    for (const auto path : {in_ktor, in_gradle}) {
+        const Files files{
+            {path("common", "P.kt"), "package shop\n"
+                                     "internal expect fun proxy(url: String): String?\n"
+                                     "expect val limit: Int\n"
+                                     "expect class Lock { fun lock() }\n"
+                                     "expect fun String.cut(): String\n"
+                                     "fun connect(url: String) = proxy(url)\n"},
+            {path("jvm", "P.jvm.kt"), "package shop\n"
+                                      "internal actual fun proxy(url: String): String? = null\n"
+                                      "internal fun proxy(url: Int): String? = null\n"
+                                      "actual val limit = 1\n"
+                                      "actual class Lock { actual fun lock() {} }\n"
+                                      "actual fun String.cut() = this\n"
+                                      "fun near() = proxy(\"x\")\n"}};
+        const auto common = path("common", "P.kt") + ":";
+        const auto jvm = path("jvm", "P.jvm.kt") + ":";
+        for (const auto* each : {"proxy", "limit", "Lock.lock", "String.cut"}) {
+            EXPECT_TRUE(has(uses(files, jvm + each),
+                            std::string("-overrides[resolved]-> ") + common + each + "\n"))
+                << each << "\n"
+                << uses(files, jvm + each);
+        }
+        EXPECT_EQ(uses(files, common + "connect"), "-calls[resolved]-> " + common + "proxy\n");
+    }
+}
+
+TEST(KotlinExpect, WithNoExpectOfItsParametersThereIsNoEdge) {
+    const Files files{{in_ktor("common", "P.kt"), "package shop\n"
+                                                  "expect fun proxy(url: String): String?\n"
+                                                  "fun plain() {}\n"},
+                      {in_ktor("jvm", "P.kt"), "package shop\n"
+                                               "actual fun proxy(url: Int): String? = null\n"
+                                               "actual fun plain() {}\n"}};
+    EXPECT_EQ(uses(files, in_ktor("jvm", "P.kt") + ":proxy"), "");
+    EXPECT_EQ(uses(files, in_ktor("jvm", "P.kt") + ":plain"), "");
 }
 
 // ---- another module ---------------------------------------------------------

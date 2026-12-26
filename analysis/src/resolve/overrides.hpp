@@ -128,6 +128,9 @@ private:
     /// Methods `own` of `cls`, called `name`, over the properties they are the accessors of.
     void of_properties(SymRef cls, Sid name, const std::vector<std::uint32_t>& own);
     bool accesses(SymRef property) const;
+    // overrides_expected.cpp
+    /// Kotlin's `actual` definition `def` over the `expect` one of its name.
+    void expected(std::uint32_t def);
     // elixir_callbacks.cpp
     void elixir(std::uint32_t def);
     /// The function `own` has the arguments of `asked`, which a behaviour or protocol asks for.

@@ -117,7 +117,7 @@ ulsp_add_test(analysis_crowded_names_test
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
-    SOURCES invalidation_test.cpp
+    SOURCES invalidation_test.cpp resolve_kotlin_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test

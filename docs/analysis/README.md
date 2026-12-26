@@ -308,7 +308,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the top of another file, nor what is compiled for other platforms only. A source set is told by
   the path, `src/jvmMain/kotlin` or `jvm/src`, and its platforms by its name (`common`, `jvm`,
   `jvmAndPosix`, `nonJvm`, `iosArm64`): it sees the sets that are compiled for each of its own.
-  A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing.
+  A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing. An `actual` function,
+  property or member has an `overrides` edge to its `expect` one, where the parameters are the same,
+  and so is used where that is (`resolve/overrides_expected.cpp`).
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each

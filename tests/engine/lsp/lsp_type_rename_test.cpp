@@ -29,7 +29,7 @@ const std::vector<TypeRename>& type_renames() {
         {"Java", "java", "till/Till.java", "class |Till {\n  |Till() {}\n  |Till(int n) {}\n}\n",
          "till/Use.java", "class Use {\n  Till run() { return new Till(3); }\n}\n"},
         {"Csharp", "csharp", "till/Till.cs",
-         "class |Till {\n  public |Till(int n) {}\n  ~Till() {}\n}\n", "till/Use.cs",
+         "class |Till {\n  public |Till(int n) {}\n  ~|Till() {}\n}\n", "till/Use.cs",
          "class Use {\n  Till Run() { return new Till(3); }\n}\n"},
         {"Cpp", "cpp", "till/till.hpp",
          "#pragma once\nclass |Till {\npublic:\n  explicit |Till(int n);\n  ~Till();\n"
@@ -37,6 +37,10 @@ const std::vector<TypeRename>& type_renames() {
          "till/till.cpp",
          "#include \"till.hpp\"\nTill::Till(int n) {}\nTill::~Till() {}\n"
          "int Till::count() const { return 1; }\n"},
+        {"CppInItsClass", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {\n  ~|Till() { shut(); }\n  void shut() {}\n"
+         "  |Till& operator=(const Till& other) { return *this; }\n};\n",
+         "till/use.cpp", "#include \"till.hpp\"\nvoid run() { Till till; }\n"},
     };
     return kCases;
 }
@@ -149,6 +153,26 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
     EXPECT_NE(std::string(reply.message()).find("may be this symbol's (till/b.cs:2)"),
               std::string::npos)
         << reply.message();
+}
+
+/// What runs an operator is not found, so a rename of one would leave it behind.
+class LspOperatorRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/till.hpp", text_);
+        LspNavigation::SetUp();
+    }
+
+    std::string text_ = "struct Till {\n  bool operator==(int) const { return true; }\n};\n";
+};
+
+TEST_F(LspOperatorRename, IsRefused) {
+    const auto here = uri("till/till.hpp");
+    open(here, text_, "cpp");
+    const auto reply =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                           position(1, 9) + R"(,"newName":"same"})");
+    EXPECT_NE(reply.error(), 0);
 }
 
 /// A property that a file of another language uses by its getter.

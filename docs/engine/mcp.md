@@ -493,7 +493,10 @@ left closed has it (a stat shows that it is still the one whose words were index
 about the source that is left out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
-code, not a proof. A receiver is ruled out only by a type that is known all the way, never
+code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
+`operator==`, the end of a scope a destructor, `till[0]` Python's `__getitem__`. Which one is not worked
+out, so the answer says that nothing looked for it, `unreferenced` leaves it out and `rename` refuses.
+A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
 TypeScript casts to `any`. A name built at run time and a caller outside the workspace stay invisible.

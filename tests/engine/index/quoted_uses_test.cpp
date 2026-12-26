@@ -58,6 +58,9 @@ TEST_F(QuotedUses, WhereTheGrammarLostCountOfTheQuotesIsUnexplained) {
                                "  echo \"Couldn't find gcloud, curl, or wget.  Bailing out.\"\n"
                                "fi\nopen_till\n"}});
     EXPECT_EQ(told("open_till"), (std::set<std::string>{"nested.sh:9"}));
+    load({{"inside_out.sh", head + "f() {\n  cp \"${u//'x/'/gs}\"\n  echo \"Couldn't\"\n"
+                                   "  open_till now\n  # like BIN\"\n  tar \"$t\"\n}\n"}});
+    EXPECT_EQ(told("open_till"), (std::set<std::string>{"inside_out.sh:8"}));
     // What is well formed around it is read as ever: a comment and a sentence use nothing.
     load({{"said.sh", head + "# open_till opens it\nhelp() {\n  echo \"no open_till here\"\n}\n"
                              "cp \"${u//'https://x/'/gs://}\" b\n"}});

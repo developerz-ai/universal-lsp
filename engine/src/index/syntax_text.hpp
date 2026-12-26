@@ -8,6 +8,7 @@
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/once.hpp"
 
+#include <cstdint>
 #include <deque>
 #include <optional>
 #include <stop_token>
@@ -27,6 +28,8 @@ public:
         analysis::parse::TreeHandle tree;
         /// The host text it covers; empty: all of it.
         std::vector<TSRange> ranges;
+        /// extract::quotes_lost_at() of it.
+        std::uint32_t quotes_lost = 0;
 
     private:
         friend class SyntaxText;

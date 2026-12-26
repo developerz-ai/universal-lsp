@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -109,7 +110,8 @@ class Prose {
 public:
     /// `markup`: text is a page's, which names things, and no prose.
     Prose(TSNode root, std::string_view text, bool markup)
-        : text_(text), markup_(markup), errors_(ts_node_has_error(root)) {
+        : text_(text), markup_(markup), errors_(ts_node_has_error(root)),
+          lost_(quotes_lost_at(root, text)) {
         parse::TreeCursor cursor(root);
         std::vector<TSNode> above;
         std::uint32_t at = ts_node_start_byte(root);
@@ -143,7 +145,7 @@ public:
 private:
     void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
         if (begin < end && lists_ == 0 && kind_of(node) == Kind::prose &&
-            (!errors_ || is_prose(node))) {
+            (!errors_ || is_prose(node, lost_))) {
             spans_.push_back({.begin = begin, .end = end});
         }
     }
@@ -172,6 +174,7 @@ private:
     std::string_view text_;
     bool markup_;
     bool errors_;
+    std::uint32_t lost_;
     std::size_t lists_ = 0;   // open around the cursor
     std::vector<Kind> known_; // by grammar symbol
     std::vector<Span> spans_;
@@ -190,10 +193,57 @@ bool is_prose(std::string_view type) {
            });
 }
 
-bool is_prose(TSNode node) {
+std::uint32_t quotes_lost_at(TSNode root, std::string_view text) {
+    constexpr auto never = std::numeric_limits<std::uint32_t>::max();
+    if (!ts_node_has_error(root)) {
+        return never;
+    }
+    TSNode error = root;
+    for (bool inner = true; inner && !ts_node_is_error(error) && !ts_node_is_missing(error);) {
+        inner = false;
+        for (const TSNode child : parse::children(error)) {
+            if (ts_node_has_error(child)) {
+                error = child;
+                inner = true;
+                break;
+            }
+        }
+    }
+    const auto crosses_a_line = [&](TSNode node) {
+        if (std::string_view(ts_node_type(node)).find("string") == std::string_view::npos) {
+            return false;
+        }
+        const auto whole = parse::node_text(node, text);
+        const auto line = whole.find('\n');
+        return line != std::string_view::npos && line != 0 && whole[line - 1] != '\\' &&
+               (whole.front() == '"' || whole.front() == '\'') &&
+               !(whole[1] == whole[0] && whole[2] == whole[0]); // `"""` is meant to
+    };
+    parse::TreeCursor cursor(root);
+    for (;;) {
+        const TSNode node = cursor.node();
+        const bool behind = ts_node_end_byte(node) > ts_node_start_byte(error);
+        if (behind && crosses_a_line(node)) {
+            return ts_node_start_byte(node);
+        }
+        if (behind && ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return never;
+            }
+        }
+    }
+}
+
+bool is_prose(TSNode node, std::uint32_t lost) {
     const std::string_view type = ts_node_type(node);
     if (!is_prose(type) || type.find("comment") != std::string_view::npos) {
         return is_prose(type);
+    }
+    if (ts_node_start_byte(node) >= lost) {
+        return false;
     }
     TSNode around = parse::parent_of(node);
     while (!ts_node_is_null(around) && is_prose(std::string_view(ts_node_type(around)))) {

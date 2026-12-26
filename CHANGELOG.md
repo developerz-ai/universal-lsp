@@ -445,7 +445,7 @@ Hand-written while there was no release automation. Everything here ships in 0.1
 - External ABI reference bindings (Ruby, JavaScript, Python probes under
   `bindings/`) that load graph-lite through its C ABI (#26).
 - PR cadence standard: fleet work batched into at most five PRs per day
-  ([pr-cadence.md](docs/standards/pr-cadence.md), #42).
+  ([pr-cadence.md](https://github.com/developerz-ai/universal-lsp/blob/v1.3.0/docs/standards/pr-cadence.md), #42).
 - Public-tree guard (`scripts/public-tree.test.ts`): no internal host, private
   reference or home directory in the tree (#33).
 - ADRs 0005–0014 and spec amendments for plan 101: language tiers, graph-lite CSR

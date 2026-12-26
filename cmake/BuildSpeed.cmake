@@ -118,7 +118,13 @@ endfunction()
 # 18 GB of a 20 GB dev tree, most of the link time and two thirds of its memory. gdb finds
 # the .dwo files by themselves, from the repo root. ELF only; a sanitized build keeps line
 # tables alone, inside (CMakePresets.json), because its reports read them from the binary.
-if(UNIX AND NOT APPLE AND ULSP_SANITIZE STREQUAL "OFF")
+#
+# CI's own builds make none (ci.yml): nobody opens a debugger there. It was 14% of what clang
+# took for a dev object, 30% of what gcc did, 21% of a release one, and most of their size.
+option(ULSP_DEBUG_INFO "Debug info in what is compiled: OFF where nobody debugs it" ON)
+if(NOT ULSP_DEBUG_INFO)
+    add_compile_options("$<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-g0>")
+elseif(UNIX AND NOT APPLE AND ULSP_SANITIZE STREQUAL "OFF")
     check_cxx_compiler_flag("-gsplit-dwarf" ULSP_HAS_SPLIT_DWARF)
     if(ULSP_HAS_SPLIT_DWARF)
         add_compile_options("$<$<CONFIG:Debug>:-gsplit-dwarf>")

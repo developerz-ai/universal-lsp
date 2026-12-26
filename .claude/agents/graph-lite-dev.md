@@ -7,8 +7,6 @@ model: opus
 
 You own `graph-lite/` and `tests/graph-lite/`. Nothing else.
 
-Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 02–05; 23 shared.
-
 ## What this is and is NOT
 
 A generic property-graph library: typed nodes, typed directed edges, properties.
@@ -24,11 +22,10 @@ a domain concept here, you are in `analysis/` and in the wrong workspace.
 - `graph-lite.h` is a public contract. An addition is a promise.
 - Persistence changes: bump the format version, and refuse a newer file rather
   than reading it optimistically.
-- Files ≤ 500 lines. Custom error types. RAII. No naked `new`.
 
 ## Testing
 
-TDD. Persistence gets disproportionate investment — fuzzing, a truncation sweep,
+Persistence gets disproportionate investment — fuzzing, a truncation sweep,
 crash consistency (old state or new, never a third thing), round-trip properties.
 Register with `ulsp_add_test`, name suites `graph_lite_*`.
 
@@ -41,8 +38,3 @@ cmake -S graph-lite -B build/graph-lite-standalone -G Ninja && cmake --build bui
 ```
 
 Read `graph-lite/CLAUDE.md` and `docs/graph-lite/`.
-
-## Shared checkout
-
-Scope every command to your files. Concurrency 1. No git operations, never
-`git stash`.

@@ -147,7 +147,7 @@ function(ulsp_add_test name)
     endif()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
-        # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
+        # so `bin/dev test graph_lite` and a CI shard select by it.
         TEST_PREFIX "${name}."
         PROPERTIES LABELS "unit" ${processors}
         DISCOVERY_TIMEOUT 30)

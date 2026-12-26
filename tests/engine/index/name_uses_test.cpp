@@ -237,6 +237,14 @@ const std::vector<Case> cases{
                       "        link_all();\n    }\n}\n"}},
      "src/lib.rs:link_all",
      {"src/till.rs:2"}},
+    {"TypeScriptGlobalOfADeclaredModule",
+     {{"types/bun.d.ts",
+       "declare module \"bun\" {\n  interface Server {\n    stop(): void;\n  }\n}\n"},
+      {"src/a.ts", "export function run(s: Bun.Server) {\n  s.stop();\n}\n"},
+      {"src/b.ts", "import * as http from \"node:http\";\n"
+                   "export function run(s: http.Server, t: Deno.Server, u: Server) {}\n"}},
+     "types/bun.d.ts:Server",
+     {"src/a.ts:1"}},
     {"PythonImportInAnotherFunction",
      {{"app/till.py", "def link_all():\n    return 1\n\n\n"
                       "def a():\n    from os import link_all\n    return link_all()\n\n\n"

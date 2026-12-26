@@ -354,29 +354,6 @@ bool FileNames::same_template(std::string_view qualified, const NameSubject& sub
            (astray(qualified, part) || astray(subject.qualified, ours));
 }
 
-bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject) {
-    const auto& t = snap_.symbols();
-    // A variable of the package's other files, or one a star import brings.
-    if (std::ranges::any_of(snap_.exact(name), [&](Row row) {
-            const auto kind = t.kind[row];
-            return t.name(row) == name && kind != NodeKind::method && kind != NodeKind::field &&
-                   speech(t.language(row)) == speech(language_->id());
-        })) {
-        return true;
-    }
-    if (language_->id() != "go") {
-        return false;
-    }
-    // A package is called what its files say, not what its path ends in: `shop/v2`.
-    const auto& imports = facts_->imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        if (imports.bound_count[i] == 0 && brings(subject, i)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
     const auto type = head(written);
     // No owner: a module's method, or one of a class without a name. What includes the

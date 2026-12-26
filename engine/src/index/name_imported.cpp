@@ -4,6 +4,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace ulsp::indexer {
 
@@ -11,6 +12,26 @@ using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
 using analysis::graph::NodeKind;
+
+namespace {
+
+/// `Bun` in `Bun.Server` of a file that imports nothing, where `declare module "bun"` declares
+/// `Server`: a library's global is called what its module is, and the runtime gives it.
+bool module_global(const IndexSnapshot& snap, const NameSubject& subject, std::string_view name) {
+    const auto small = [](unsigned char c) { return std::tolower(c); };
+    return std::ranges::any_of(subject.nodes, [&](std::uint32_t node) {
+        const auto& ref = snap.graph().ref(node);
+        if (ref.row == kNoIndex) {
+            return false;
+        }
+        const auto& facts = snap.files()[ref.file]->extracted->surface();
+        const auto module = facts.ambient_module(snap.row_def(ref.row));
+        return module != kNone &&
+               std::ranges::equal(facts.str(facts.defs.name[module]), name, {}, small, small);
+    });
+}
+
+} // namespace
 
 std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
     const auto rows = binding(subject.name, begin);
@@ -59,6 +80,32 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
         }
     }
     return name;
+}
+
+bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject) {
+    if (module_global(snap_, subject, name)) {
+        return true;
+    }
+    const auto& t = snap_.symbols();
+    // A variable of the package's other files, or one a star import brings.
+    if (std::ranges::any_of(snap_.exact(name), [&](Row row) {
+            const auto kind = t.kind[row];
+            return t.name(row) == name && kind != NodeKind::method && kind != NodeKind::field &&
+                   speech(t.language(row)) == speech(language_->id());
+        })) {
+        return true;
+    }
+    if (language_->id() != "go") {
+        return false;
+    }
+    // A package is called what its files say, not what its path ends in: `shop/v2`.
+    const auto& imports = facts_->imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        if (imports.bound_count[i] == 0 && brings(subject, i)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 std::optional<SiteMeaning> FileNames::by_namespace(const NameSubject& subject, std::uint32_t ref) {

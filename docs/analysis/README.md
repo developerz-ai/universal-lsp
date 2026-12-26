@@ -238,7 +238,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   reference not modelled (a package, a transitive one): a candidate.
   How near two projects are (`resolve/csharp_kin.cpp`) needs less than that proof: a reference is
   followed whatever `$(Property)` its path starts with, by the name of a package or an assembly,
-  and through other projects. Of the types a name may be in one scope the nearest project's are
+  and through other projects. Where several projects have that name, or a `Compile` item is
+  `$(Shared)test/**/*.cs`, the path says not which is meant: a candidate. Of the types a name may be in one scope the nearest project's are
   meant. Where no reference leads, nothing of the other project is: none of its members, its
   extensions, nor a type of its global namespace, which else would have its name everywhere. A
   project file that imports another may reference any: a candidate. With no project

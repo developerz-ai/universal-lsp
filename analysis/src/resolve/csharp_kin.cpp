@@ -2,6 +2,7 @@
 // proof that the compiler sees a definition; which of two that a name may mean is nearer needs
 // less.
 #include "csharp_projects.hpp"
+#include "msbuild_items.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -47,6 +48,11 @@ std::string small(std::string_view name) {
     return out;
 }
 
+void sort_unique(std::vector<std::size_t>& projects) {
+    std::ranges::sort(projects);
+    projects.erase(std::ranges::unique(projects).begin(), projects.end());
+}
+
 } // namespace
 
 /// Paths and names in any case: on Windows they are one.
@@ -60,16 +66,19 @@ void CSharpProjects::read_kin() {
         by_dir_[projects_[i].dir].push_back(i);
         by_file[small(paths::basename(projects_[i].path))].push_back(i);
     }
-    // The projects at `path`, or with `anywhere` those whose path ends so.
+    // The project at `path`; with `anywhere` the one whose path ends so, if it is one alone.
     const auto add = [&](Project& p, std::string_view path, bool anywhere) {
+        std::vector<std::size_t> found;
         for (const auto q : by_file[small(paths::basename(path))]) {
             const std::string_view whole = projects_[q].path;
             const auto above = whole.size() - std::min(whole.size(), path.size());
             if (same_name(whole.substr(above), path) &&
                 (above == 0 || (anywhere && whole[above - 1] == '/'))) {
-                p.named.push_back(q);
+                found.push_back(q);
             }
         }
+        auto& to = found.size() == 1 ? p.named : p.perhaps;
+        to.insert(to.end(), found.begin(), found.end());
     };
     const auto include = [&](std::size_t project, std::string glob) {
         const auto file = paths::basename(glob);
@@ -84,8 +93,8 @@ void CSharpProjects::read_kin() {
                 continue;
             }
             for (const auto& op : doc->references) {
-                if (op.remove || op.update) {
-                    continue;
+                if (op.remove || op.update || op.does == Tri::no) {
+                    continue; // `ReferenceOutputAssembly="false"`: built before, and not seen
                 }
                 for (const auto& v : op.values) {
                     const auto literal = msbuild_literal(v) ? paths::join(p.dir, v) : std::nullopt;
@@ -115,17 +124,40 @@ void CSharpProjects::read_kin() {
                 }
             }
         }
-        std::ranges::sort(p.named);
-        p.named.erase(std::ranges::unique(p.named).begin(), p.named.end());
+        sort_unique(p.named);
+        sort_unique(p.perhaps);
     }
+}
+
+Tri CSharpProjects::compiles(const Project& p, std::string_view file) const {
+    const auto match = [&](std::string_view v) {
+        if (msbuild_literal(v)) {
+            const auto path = paths::join(p.dir, v);
+            return path ? glob_matches(*path, file) : Tri::no;
+        }
+        const auto path = tail(v); // which of the directories of that name is it?
+        return path ? tri_min(glob_matches("**/" + std::string(*path), file), Tri::maybe) : Tri::no;
+    };
+    auto state = Tri::no;
+    in_msbuild_order(
+        p.docs, &MsBuildDoc::compile,
+        [&](const ItemOp& op) {
+            if (op.update || (op.remove && !op.certain)) {
+                return; // under a condition another build has it
+            }
+            const auto named = names_of(op, match);
+            state = op.remove ? tri_min(state, tri_not(named)) : tri_max(state, named);
+        },
+        [&] { state = tri_max(state, default_item(p, file)); });
+    return state;
 }
 
 std::uint32_t CSharpProjects::compiled_by(std::string_view file) {
     link_if_stale();
-    std::vector<std::size_t> out;
+    std::vector<std::size_t> asked;
     for (auto dir = paths::dirname(file);; dir = paths::dirname(dir)) {
         if (const auto it = by_dir_.find(dir); it != by_dir_.end()) {
-            out = it->second;
+            asked = it->second;
             break;
         }
         if (dir.empty()) {
@@ -138,61 +170,82 @@ std::uint32_t CSharpProjects::compiled_by(std::string_view file) {
             continue;
         }
         for (const auto& [project, glob] : ending->second) {
-            if (file.find(fixed_part(glob)) != std::string_view::npos &&
-                glob_matches(glob, file) != Tri::no) {
-                out.push_back(project);
+            if (file.find(fixed_part(glob)) != std::string_view::npos) {
+                asked.push_back(project);
             }
         }
     }
-    std::ranges::sort(out);
-    out.erase(std::ranges::unique(out).begin(), out.end());
+    sort_unique(asked);
+    Group group;
+    for (const auto project : asked) {
+        const auto is = compiles(projects_[project], file);
+        if (is != Tri::no) {
+            (is == Tri::yes ? group.first : group.second).push_back(project);
+        }
+    }
     const auto next = static_cast<std::uint32_t>(groups_.size());
-    return groups_.try_emplace(std::move(out), next).first->second;
+    return groups_.try_emplace(std::move(group), next).first->second;
 }
 
-const std::vector<bool>& CSharpProjects::reached(std::size_t project) {
+const std::vector<Tri>& CSharpProjects::reached(std::size_t project) {
     const auto [it, added] = reached_.try_emplace(project);
-    if (added) {
-        it->second.resize(projects_.size());
-        it->second[project] = true;
-        std::vector<std::size_t> pending{project};
+    if (!added) {
+        return it->second;
+    }
+    auto& out = it->second;
+    out.resize(projects_.size(), Tri::no);
+    // First all that is told, then what one reference in doubt adds.
+    for (const auto as : {Tri::yes, Tri::maybe}) {
+        std::vector<std::size_t> pending;
+        const auto visit = [&](std::size_t q) {
+            if (out[q] == Tri::no) {
+                out[q] = as;
+                pending.push_back(q);
+            }
+        };
+        visit(project);
+        for (std::size_t p = 0; as == Tri::maybe && p < out.size(); ++p) {
+            if (out[p] == Tri::yes) {
+                std::ranges::for_each(projects_[p].perhaps, visit);
+            }
+        }
         while (!pending.empty()) {
-            const auto p = pending.back();
+            const auto& p = projects_[pending.back()];
             pending.pop_back();
-            for (const auto q : projects_[p].named) {
-                if (!it->second[q]) {
-                    it->second[q] = true;
-                    pending.push_back(q);
-                }
+            std::ranges::for_each(p.named, visit);
+            if (as == Tri::maybe) {
+                std::ranges::for_each(p.perhaps, visit);
             }
         }
     }
-    return it->second;
+    return out;
 }
 
 CSharpProjects::Kin CSharpProjects::kin(std::uint32_t here, std::uint32_t there) {
     if (here == there) {
         return Kin::own;
     }
-    const auto of = [&](std::uint32_t group) -> const std::vector<std::size_t>& {
+    const auto of = [&](std::uint32_t group) -> const Group& {
         return std::ranges::find(groups_, group, &decltype(groups_)::value_type::second)->first;
     };
-    const auto& mine = of(here);
-    const auto& theirs = of(there);
+    const auto& [mine, mine_perhaps] = of(here);
+    const auto& [theirs, theirs_perhaps] = of(there);
     if (mine.empty() || theirs.empty()) {
         return Kin::maybe;
     }
-    auto best = Kin::none;
+    auto best = mine_perhaps.empty() && theirs_perhaps.empty() ? Kin::none : Kin::maybe;
     for (const auto p : mine) {
         if (std::ranges::binary_search(theirs, p)) {
             return Kin::own;
         }
         const auto& sees = reached(p);
-        if (std::ranges::any_of(theirs, [&](std::size_t q) { return sees[q]; })) {
-            best = Kin::linked;
+        for (const auto q : theirs) {
+            best = std::max(best, sees[q] == Tri::yes     ? Kin::linked
+                                  : sees[q] == Tri::maybe ? Kin::maybe
+                                                          : Kin::none);
         }
         for (std::size_t q = 0; best == Kin::none && q < sees.size(); ++q) {
-            best = sees[q] && projects_[q].vague ? Kin::maybe : best;
+            best = sees[q] != Tri::no && projects_[q].vague ? Kin::maybe : best;
         }
     }
     return best;

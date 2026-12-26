@@ -1,0 +1,580 @@
+ms from the start	question	function	answer
+534	what calls it	SetMode	(in a process of its own)
+612	where is it	Abort	19 matches for "Abort"; showing 1-19
+625	show it	AbortWithError	1 symbol named "AbortWithError"
+643	what calls it	AbortWithStatus	15 callers within 1 hop (15 certain, 0 uncertain)
+645	what breaks if it changes	AbortWithStatusJSON	1 changed → 1 dependents in 2 files; tests: 1 proven
+646	where is it	AbortWithStatusPureJSON	2 matches for "AbortWithStatusPureJSON"; showing 1-2
+668	show it	AddParam	1 symbol named "AddParam"
+694	what breaks if it changes	BSON	4 changed → 16 dependents in 6 files; tests: 2 proven, 3 possible, +16 uncertain
+696	where is it	BasePath	2 matches for "BasePath"; showing 1-2
+704	show it	BasicAuth	1 symbol named "BasicAuth"
+711	what calls it	BasicAuthForProxy	2 callers within 1 hop (2 certain, 0 uncertain)
+712	what breaks if it changes	BasicAuthForRealm	1 changed → 4 dependents in 2 files; tests: 1 proven, +1 uncertain
+712	where is it	Benchmark404	2 matches for "Benchmark404"; showing 1-2
+717	show it	Benchmark404Many	1 symbol named "Benchmark404Many"
+720	what calls it	Benchmark5Params	0 callers proven within 1 hop
+724	what breaks if it changes	BenchmarkBytesConvBytesToStr	1 changed → 0 dependents in 1 files; tests: 1 proven
+724	where is it	BenchmarkBytesConvBytesToStrRaw	1 matches for "BenchmarkBytesConvBytesToStrRaw"; showing 1-1
+728	show it	BenchmarkBytesConvStrToBytes	1 symbol named "BenchmarkBytesConvStrToBytes"
+732	what calls it	BenchmarkBytesConvStrToBytesRaw	0 callers proven within 1 hop
+736	what breaks if it changes	BenchmarkDefaultLogFormatter	1 changed → 0 dependents in 1 files; tests: 1 proven
+737	where is it	BenchmarkGetMapFromFormData	1 matches for "BenchmarkGetMapFromFormData"; showing 1-1
+742	show it	BenchmarkGithub	1 symbol named "BenchmarkGithub"
+746	what calls it	BenchmarkLoggerMiddleware	0 callers proven within 1 hop
+750	what breaks if it changes	BenchmarkManyHandlers	1 changed → 0 dependents in 1 files; tests: 1 proven
+750	where is it	BenchmarkManyRoutesFirst	1 matches for "BenchmarkManyRoutesFirst"; showing 1-1
+755	show it	BenchmarkManyRoutesLast	1 symbol named "BenchmarkManyRoutesLast"
+760	what calls it	BenchmarkMapFormFull	0 callers proven within 1 hop
+768	what breaks if it changes	BenchmarkMapFormName	1 changed → 0 dependents in 1 files; tests: 1 proven
+769	where is it	BenchmarkOneRoute	5 matches for "BenchmarkOneRoute"; showing 1-5
+774	show it	BenchmarkOneRouteHTML	1 symbol named "BenchmarkOneRouteHTML"
+779	what calls it	BenchmarkOneRouteJSON	0 callers proven within 1 hop
+788	what breaks if it changes	BenchmarkOneRouteSet	1 changed → 0 dependents in 1 files; tests: 1 proven
+791	where is it	BenchmarkOneRouteString	1 matches for "BenchmarkOneRouteString"; showing 1-1
+797	show it	BenchmarkParallelGithub	1 symbol named "BenchmarkParallelGithub"
+806	what calls it	BenchmarkParallelGithubDefault	0 callers proven within 1 hop
+812	what breaks if it changes	BenchmarkParseAccept	1 changed → 0 dependents in 1 files; tests: 1 proven
+813	where is it	BenchmarkPathClean	2 matches for "BenchmarkPathClean"; showing 1-2
+822	show it	BenchmarkPathCleanLong	1 symbol named "BenchmarkPathCleanLong"
+829	what calls it	BenchmarkRecoveryMiddleware	0 callers proven within 1 hop
+833	what breaks if it changes	BenchmarkSliceValidationError	1 changed → 0 dependents in 1 files; tests: 1 proven
+834	where is it	BenchmarkStack	1 matches for "BenchmarkStack"; showing 1-1
+848	show it	BindHeader	1 symbol named "BindHeader"
+860	what calls it	BindJSON	2 callers within 1 hop (2 certain, 0 uncertain)
+862	what breaks if it changes	BindPlain	1 changed → 1 dependents in 2 files; tests: 1 proven
+865	where is it	BindQuery	10 matches for "BindQuery"; showing 1-10
+878	show it	BindTOML	1 symbol named "BindTOML"
+882	what calls it	BindWith	1 callers within 1 hop (1 certain, 0 uncertain)
+884	what breaks if it changes	BindXML	1 changed → 1 dependents in 2 files; tests: 1 proven
+885	where is it	BindYAML	5 matches for "BindYAML"; showing 1-5
+899	show it	ByName	1 symbol named "ByName"
+904	what calls it	ByType	5 callers within 1 hop (5 certain, 0 uncertain)
+907	what breaks if it changes	BytesToString	1 changed → 51 dependents in 14 files; tests: 19 proven, 8 possible; more past depth 3, +69 uncertain
+908	where is it	ClientIP	7 matches for "ClientIP"; showing 1-7
+920	show it	Close	1 symbol named "Close"
+922	what breaks if it changes	Cookie	1 changed → 1 dependents in 2 files; tests: 1 proven, maybe more
+923	where is it	Copy	11 matches for "Copy"; showing 1-11
+929	show it	CreateTestContext	1 symbol named "CreateTestContext"
+933	what calls it	CreateTestContextOnly	1 callers within 1 hop (1 certain, 0 uncertain)
+935	what breaks if it changes	CreateTestResponseRecorder	1 changed → 3 dependents in 1 files; tests: 1 proven
+936	where is it	CustomRecovery	6 matches for "CustomRecovery"; showing 1-6
+943	show it	CustomRecoveryWithWriter	1 symbol named "CustomRecoveryWithWriter"
+944	what breaks if it changes	DataFromReader	1 changed → 2 dependents in 2 files; tests: 1 proven
+945	where is it	Deadline	2 matches for "Deadline"; showing 1-2
+958	show it	DefaultPostForm	1 symbol named "DefaultPostForm"
+975	what calls it	DefaultQuery	5 callers within 1 hop (5 certain, 0 uncertain)
+977	what breaks if it changes	Delete	1 changed → 1 dependents in 2 files; tests: 1 proven, 20 possible
+978	where is it	Delims	5 matches for "Delims"; showing 1-5
+995	show it	Dir	1 symbol named "Dir"
+999	what calls it	DisableBindValidation	1 callers within 1 hop (1 certain, 0 uncertain)
+1000	what breaks if it changes	DisableConsoleColor	1 changed → 2 dependents in 2 files; tests: 1 proven
+1002	where is it	Done	3 matches for "Done"; showing 1-3
+1006	show it	EnableJsonDecoderDisallowUnknownFields	1 symbol named "EnableJsonDecoderDisallowUnknownFields"
+1012	what calls it	EnableJsonDecoderUseNumber	1 callers within 1 hop (1 certain, 0 uncertain)
+1090	what breaks if it changes	Engine	4 changed → 510 dependents in 28 files; tests: 19 proven, 3 possible (200 listed); more past depth 3, +9 uncertain
+1092	where is it	Enum	13 matches for "Enum"; showing 1-13
+1098	show it	EnumDescriptor	1 symbol named "EnumDescriptor"
+1100	what breaks if it changes	ErrorLogger	1 changed → 1 dependents in 2 files; tests: 1 proven
+1101	where is it	ErrorLoggerT	1 matches for "ErrorLoggerT"; showing 1-1
+1105	what calls it	ExampleContext_Next	0 callers proven within 1 hop
+1108	what breaks if it changes	ExampleContext_ShouldBind_customDates	1 changed → 0 dependents in 1 files; tests: 1 proven
+1109	where is it	ExampleCreateTestContext_redirect	1 matches for "ExampleCreateTestContext_redirect"; showing 1-1
+1124	show it	File	1 symbol named "File"
+1136	what calls it	FileAttachment	4 callers within 1 hop (4 certain, 0 uncertain)
+1138	what breaks if it changes	FileFromFS	1 changed → 4 dependents in 5 files; tests: 3 proven, 16 possible, +1 uncertain
+1139	where is it	Flush	6 matches for "Flush"; showing 1-6
+1150	show it	ForceConsoleColor	1 symbol named "ForceConsoleColor"
+1167	what calls it	FormFile	8 callers within 1 hop (8 certain, 0 uncertain); 1 unexplained use of the name
+1168	what breaks if it changes	FullPath	1 changed → 1 dependents in 2 files; tests: 1 proven
+1170	where is it	GetBool	2 matches for "GetBool"; showing 1-2
+1183	show it	GetDuration	1 symbol named "GetDuration"
+1195	what calls it	GetError	1 callers within 1 hop (1 certain, 0 uncertain)
+1196	what breaks if it changes	GetErrorSlice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1198	where is it	GetFloat32	4 matches for "GetFloat32"; showing 1-4
+1212	show it	GetFloat32Slice	1 symbol named "GetFloat32Slice"
+1226	what calls it	GetFloat64	1 callers within 1 hop (1 certain, 0 uncertain)
+1228	what breaks if it changes	GetFloat64Slice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1229	where is it	GetHeader	1 matches for "GetHeader"; showing 1-1
+1242	show it	GetInt	1 symbol named "GetInt"
+1253	what calls it	GetInt16	1 callers within 1 hop (1 certain, 0 uncertain)
+1257	what breaks if it changes	GetInt16Slice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1259	where is it	GetInt32	4 matches for "GetInt32"; showing 1-4
+1279	show it	GetInt32Slice	1 symbol named "GetInt32Slice"
+1294	what calls it	GetInt64	1 callers within 1 hop (1 certain, 0 uncertain)
+1295	what breaks if it changes	GetInt64Slice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1297	where is it	GetInt8	4 matches for "GetInt8"; showing 1-4
+1309	show it	GetInt8Slice	1 symbol named "GetInt8Slice"
+1321	what calls it	GetIntSlice	1 callers within 1 hop (1 certain, 0 uncertain)
+1325	what breaks if it changes	GetLabel	1 changed → 0 dependents in 1 files; tests: unknown
+1326	where is it	GetOptionalgroup	1 matches for "GetOptionalgroup"; showing 1-1
+1339	show it	GetPostForm	1 symbol named "GetPostForm"
+1354	what calls it	GetPostFormArray	3 callers within 1 hop (3 certain, 0 uncertain)
+1355	what breaks if it changes	GetPostFormMap	1 changed → 2 dependents in 2 files; tests: 1 proven
+1356	where is it	GetQuery	3 matches for "GetQuery"; showing 1-3
+1371	show it	GetQueryArray	1 symbol named "GetQueryArray"
+1387	what calls it	GetQueryMap	2 callers within 1 hop (2 certain, 0 uncertain)
+1388	what breaks if it changes	GetRawData	1 changed → 2 dependents in 2 files; tests: 1 proven
+1389	where is it	GetReps	1 matches for "GetReps"; showing 1-1
+1394	show it	GetRequiredField	1 symbol named "GetRequiredField"
+1407	what calls it	GetString	1 callers within 1 hop (1 certain, 0 uncertain)
+1408	what breaks if it changes	GetStringMap	1 changed → 1 dependents in 2 files; tests: 1 proven
+1409	where is it	GetStringMapString	4 matches for "GetStringMapString"; showing 1-4
+1423	show it	GetStringMapStringSlice	1 symbol named "GetStringMapStringSlice"
+1440	what calls it	GetStringSlice	1 callers within 1 hop (1 certain, 0 uncertain)
+1441	what breaks if it changes	GetTime	1 changed → 1 dependents in 2 files; tests: 1 proven
+1442	where is it	GetType	2 matches for "GetType"; showing 1-2
+1455	show it	GetUint	1 symbol named "GetUint"
+1468	what calls it	GetUint16	1 callers within 1 hop (1 certain, 0 uncertain)
+1472	what breaks if it changes	GetUint16Slice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1473	where is it	GetUint32	4 matches for "GetUint32"; showing 1-4
+1487	show it	GetUint32Slice	1 symbol named "GetUint32Slice"
+1499	what calls it	GetUint64	1 callers within 1 hop (1 certain, 0 uncertain)
+1502	what breaks if it changes	GetUint64Slice	1 changed → 1 dependents in 2 files; tests: 1 proven
+1506	where is it	GetUint8	4 matches for "GetUint8"; showing 1-4
+1520	show it	GetUint8Slice	1 symbol named "GetUint8Slice"
+1533	what calls it	GetUintSlice	1 callers within 1 hop (1 certain, 0 uncertain)
+1536	what breaks if it changes	HTML	2 changed → 38 dependents in 14 files; tests: 9 proven, at least 12 possible, +4 uncertain
+1541	where is it	HandleContext	10 matches for "HandleContext"; showing 1-10
+1561	show it	HandlerName	1 symbol named "HandlerName"
+1574	what calls it	HandlerNames	1 callers within 1 hop (1 certain, 0 uncertain)
+1576	what breaks if it changes	IndentedJSON	2 changed → 15 dependents in 12 files; tests: 7 proven, 1 possible, +11 uncertain
+1578	where is it	IsAborted	2 matches for "IsAborted"; showing 1-2
+1584	show it	IsDebugging	1 symbol named "IsDebugging"
+1589	what calls it	IsOutputColor	2 callers within 1 hop (2 certain, 0 uncertain)
+1594	what breaks if it changes	IsType	1 changed → 0 dependents in 1 files; tests: unknown, +1 uncertain
+1595	where is it	IsWebsocket	1 matches for "IsWebsocket"; showing 1-1
+1608	show it	JSONP	1 symbol named "JSONP"
+1614	what calls it	LatencyColor	2 callers within 1 hop (2 certain, 0 uncertain)
+1616	what breaks if it changes	Logger	1 changed → 33 dependents in 6 files; tests: 4 proven, 1 possible; more past depth 3, +1 uncertain
+1618	where is it	LoggerWithConfig	6 matches for "LoggerWithConfig"; showing 1-6
+1624	show it	LoggerWithFormatter	1 symbol named "LoggerWithFormatter"
+1629	what calls it	LoggerWithWriter	4 callers within 1 hop (4 certain, 0 uncertain)
+1630	what breaks if it changes	MapFormWithTag	1 changed → 2 dependents in 2 files; tests: 1 proven
+1631	where is it	MarshalYAML	1 matches for "MarshalYAML"; showing 1-1
+1639	what calls it	MethodColor	2 callers within 1 hop (2 certain, 0 uncertain)
+1641	what breaks if it changes	Mode	1 changed → 6 dependents in 6 files; tests: 5 proven, 1 possible, +2 uncertain
+1642	where is it	MultipartForm	7 matches for "MultipartForm"; showing 1-7
+1654	show it	MustBindWith	1 symbol named "MustBindWith"
+1668	what calls it	MustGet	8 callers within 1 hop (8 certain, 0 uncertain)
+1669	what breaks if it changes	Negotiate	2 changed → 8 dependents in 2 files; tests: 1 proven, maybe more
+1669	where is it	NegotiateFormat	1 matches for "NegotiateFormat"; showing 1-1
+1699	show it	New	1 symbol named "New"
+1768	what calls it	Next	26 callers within 1 hop (26 certain, 0 uncertain)
+1788	what breaks if it changes	Number	3 changed → 0 dependents in 3 files; tests: 2 proven, +1 uncertain; uses of 1 changed names no edge explains
+1789	where is it	PDF	6 matches for "PDF"; showing 1-6
+1798	what calls it	ParseForm	3 callers within 1 hop (3 certain, 0 uncertain)
+1803	what breaks if it changes	ParseMultipartForm	1 changed → 19 dependents in 4 files; tests: 1 proven, 4 possible; more past depth 3, +60 uncertain
+1804	where is it	PerformRequest	2 matches for "PerformRequest"; showing 1-2
+1828	show it	PostForm	1 symbol named "PostForm"
+1844	what calls it	PostFormArray	1 callers within 1 hop (1 certain, 0 uncertain)
+1845	what breaks if it changes	PostFormMap	1 changed → 1 dependents in 2 files; tests: 1 proven
+1848	where is it	ProtoBuf	18 matches for "ProtoBuf"; showing 1-18
+1854	what calls it	Push	1 callers within 1 hop (0 certain, 1 uncertain)
+1860	what breaks if it changes	Pusher	2 changed → 3 dependents in 3 files; tests: 2 proven, 20 possible
+1861	where is it	Query	55 matches for "Query"; showing 1-20
+1876	show it	QueryArray	1 symbol named "QueryArray"
+1889	what calls it	QueryMap	1 callers within 1 hop (1 certain, 0 uncertain)
+1890	what breaks if it changes	RandStringBytesMaskImprSrcSB	1 changed → 1 dependents in 1 files; tests: 1 proven
+1891	where is it	Readdir	3 matches for "Readdir"; showing 1-3
+1908	show it	Recovery	1 symbol named "Recovery"
+1913	what calls it	RecoveryWithWriter	10 callers within 1 hop (10 certain, 0 uncertain)
+1914	what breaks if it changes	Redirect	2 changed → 17 dependents in 12 files; tests: 7 proven, 1 possible, +11 uncertain
+1915	where is it	RemoteIP	3 matches for "RemoteIP"; showing 1-3
+1922	show it	ResetColor	1 symbol named "ResetColor"
+1935	what calls it	RunListener	3 callers within 1 hop (3 certain, 0 uncertain)
+1937	what breaks if it changes	RunQUIC	1 changed → 1 dependents in 2 files; tests: 1 proven
+1938	where is it	SSEvent	1 matches for "SSEvent"; showing 1-1
+1956	show it	SaveUploadedFile	1 symbol named "SaveUploadedFile"
+2030	what calls it	Scheme	4 callers within 1 hop (4 certain, 0 uncertain)
+2032	what breaks if it changes	SecureJSON	2 changed → 16 dependents in 12 files; tests: 7 proven, 1 possible, +11 uncertain
+2035	where is it	SecureJsonPrefix	2 matches for "SecureJsonPrefix"; showing 1-2
+2049	show it	Set	1 symbol named "Set"
+2118	what calls it	SetAccepted	2 callers within 1 hop (2 certain, 0 uncertain)
+2119	what breaks if it changes	SetCookie	1 changed → 3 dependents in 2 files; tests: 1 proven
+2120	where is it	SetCookieData	2 matches for "SetCookieData"; showing 1-2
+2131	show it	SetFuncMap	1 symbol named "SetFuncMap"
+2134	what calls it	SetMeta	2 callers within 1 hop (2 certain, 0 uncertain)
+2142	what breaks if it changes	SetMode	1 changed → 48 dependents in 14 files; tests: 13 proven
+2143	where is it	SetSameSite	1 matches for "SetSameSite"; showing 1-1
+2156	show it	SetTrustedProxies	1 symbol named "SetTrustedProxies"
+2158	what calls it	SetType	4 callers within 1 hop (4 certain, 0 uncertain)
+2159	what breaks if it changes	ShouldBind	1 changed → 5 dependents in 3 files; tests: 2 proven
+2161	where is it	ShouldBindBodyWith	13 matches for "ShouldBindBodyWith"; showing 1-13
+2175	show it	ShouldBindBodyWithJSON	1 symbol named "ShouldBindBodyWithJSON"
+2196	what calls it	ShouldBindBodyWithPlain	1 callers within 1 hop (1 certain, 0 uncertain)
+2198	what breaks if it changes	ShouldBindBodyWithTOML	1 changed → 1 dependents in 2 files; tests: 1 proven
+2202	where is it	ShouldBindBodyWithXML	2 matches for "ShouldBindBodyWithXML"; showing 1-2
+2219	show it	ShouldBindBodyWithYAML	1 symbol named "ShouldBindBodyWithYAML"
+2234	what calls it	ShouldBindHeader	1 callers within 1 hop (1 certain, 0 uncertain)
+2235	what breaks if it changes	ShouldBindJSON	1 changed → 2 dependents in 3 files; tests: 2 proven
+2237	where is it	ShouldBindPlain	2 matches for "ShouldBindPlain"; showing 1-2
+2253	show it	ShouldBindQuery	1 symbol named "ShouldBindQuery"
+2265	what calls it	ShouldBindTOML	1 callers within 1 hop (1 certain, 0 uncertain)
+2278	what breaks if it changes	ShouldBindUri	1 changed → 4 dependents in 2 files; tests: 1 proven, 21 possible, +3 uncertain
+2280	where is it	ShouldBindWith	6 matches for "ShouldBindWith"; showing 1-6
+2295	show it	ShouldBindXML	1 symbol named "ShouldBindXML"
+2306	what calls it	ShouldBindYAML	1 callers within 1 hop (1 certain, 0 uncertain)
+2316	what breaks if it changes	Size	3 changed → 19 dependents in 7 files; tests: 8 proven, 16 possible; more past depth 3, +2 uncertain; uses of 1 changed names no edge explains
+2317	where is it	StaticFileFS	4 matches for "StaticFileFS"; showing 1-4
+2320	show it	StatusCodeColor	1 symbol named "StatusCodeColor"
+2331	what calls it	Stream	2 callers within 1 hop (2 certain, 0 uncertain)
+2335	what breaks if it changes	StringToBytes	1 changed → 37 dependents in 10 files; tests: 3 proven, 23 possible; more past depth 3, +15 uncertain
+2336	where is it	TOML	28 matches for "TOML"; showing 1-20
+2340	show it	TestAddRoute	1 symbol named "TestAddRoute"
+2342	what calls it	TestAddRouteFails	0 callers proven within 1 hop
+2343	what breaks if it changes	TestAny	1 changed → 0 dependents in 1 files; tests: 1 proven
+2344	where is it	TestBadFileDescriptor	1 matches for "TestBadFileDescriptor"; showing 1-1
+2346	show it	TestBadListener	1 symbol named "TestBadListener"
+2347	what calls it	TestBadTrustedCIDRs	0 callers proven within 1 hop
+2348	what breaks if it changes	TestBadUnixSocket	1 changed → 0 dependents in 1 files; tests: 1 proven
+2349	where is it	TestBasicAuth	9 matches for "TestBasicAuth"; showing 1-9
+2351	show it	TestBasicAuth401	1 symbol named "TestBasicAuth401"
+2352	what calls it	TestBasicAuth401WithCustomRealm	0 callers proven within 1 hop
+2354	what breaks if it changes	TestBasicAuthAuthorizationHeader	1 changed → 0 dependents in 1 files; tests: 1 proven
+2355	where is it	TestBasicAuthFails	1 matches for "TestBasicAuthFails"; showing 1-1
+2357	show it	TestBasicAuthForProxy407	1 symbol named "TestBasicAuthForProxy407"
+2358	what calls it	TestBasicAuthForProxySucceed	0 callers proven within 1 hop
+2359	what breaks if it changes	TestBasicAuthSearchCredential	1 changed → 0 dependents in 1 files; tests: 1 proven
+2359	where is it	TestBasicAuthSucceed	1 matches for "TestBasicAuthSucceed"; showing 1-1
+2361	show it	TestBindMiddleware	1 symbol named "TestBindMiddleware"
+2361	what calls it	TestBindUri	0 callers proven within 1 hop
+2362	what breaks if it changes	TestBindUriError	1 changed → 0 dependents in 1 files; tests: 1 proven
+2363	where is it	TestBindWith	1 matches for "TestBindWith"; showing 1-1
+2364	show it	TestBindingBSON	1 symbol named "TestBindingBSON"
+2365	what calls it	TestBindingDefault	0 callers proven within 1 hop
+2366	what breaks if it changes	TestBindingDefaultMsgPack	1 changed → 0 dependents in 1 files; tests: 1 proven
+2366	where is it	TestBindingDefaultValueFormPost	1 matches for "TestBindingDefaultValueFormPost"; showing 1-1
+2368	show it	TestBindingForm	1 symbol named "TestBindingForm"
+2369	what calls it	TestBindingForm2	0 callers proven within 1 hop
+2370	what breaks if it changes	TestBindingFormDefaultValue	1 changed → 0 dependents in 1 files; tests: 1 proven
+2371	where is it	TestBindingFormDefaultValue2	1 matches for "TestBindingFormDefaultValue2"; showing 1-1
+2372	show it	TestBindingFormEmbeddedStruct	1 symbol named "TestBindingFormEmbeddedStruct"
+2373	what calls it	TestBindingFormEmbeddedStruct2	0 callers proven within 1 hop
+2374	what breaks if it changes	TestBindingFormFilesMultipart	1 changed → 0 dependents in 1 files; tests: 1 proven
+2375	where is it	TestBindingFormFilesMultipartFail	1 matches for "TestBindingFormFilesMultipartFail"; showing 1-1
+2376	show it	TestBindingFormForTime	1 symbol named "TestBindingFormForTime"
+2377	what calls it	TestBindingFormForTime2	0 callers proven within 1 hop
+2378	what breaks if it changes	TestBindingFormForType	1 changed → 0 dependents in 1 files; tests: 1 proven
+2379	where is it	TestBindingFormInvalidName	2 matches for "TestBindingFormInvalidName"; showing 1-2
+2380	show it	TestBindingFormInvalidName2	1 symbol named "TestBindingFormInvalidName2"
+2380	what calls it	TestBindingFormMultipart	0 callers proven within 1 hop
+2382	what breaks if it changes	TestBindingFormMultipartForMap	1 changed → 0 dependents in 1 files; tests: 1 proven
+2384	where is it	TestBindingFormMultipartForMapFail	1 matches for "TestBindingFormMultipartForMapFail"; showing 1-1
+2385	show it	TestBindingFormPost	1 symbol named "TestBindingFormPost"
+2386	what calls it	TestBindingFormPostForMap	0 callers proven within 1 hop
+2388	what breaks if it changes	TestBindingFormPostForMapFail	1 changed → 0 dependents in 1 files; tests: 1 proven
+2388	where is it	TestBindingFormQueryMethod	3 matches for "TestBindingFormQueryMethod"; showing 1-3
+2390	show it	TestBindingFormQueryMethodInvalidBody	1 symbol named "TestBindingFormQueryMethodInvalidBody"
+2393	what calls it	TestBindingFormQueryMethodWithoutBody	0 callers proven within 1 hop
+2394	what breaks if it changes	TestBindingFormStringMap	1 changed → 0 dependents in 1 files; tests: 1 proven
+2395	where is it	TestBindingFormStringSliceMap	1 matches for "TestBindingFormStringSliceMap"; showing 1-1
+2396	show it	TestBindingJSON	1 symbol named "TestBindingJSON"
+2397	what calls it	TestBindingJSONDisallowUnknownFields	0 callers proven within 1 hop
+2398	what breaks if it changes	TestBindingJSONNilBody	1 changed → 0 dependents in 1 files; tests: 1 proven
+2399	where is it	TestBindingJSONSlice	1 matches for "TestBindingJSONSlice"; showing 1-1
+2400	show it	TestBindingJSONStringMap	1 symbol named "TestBindingJSONStringMap"
+2401	what calls it	TestBindingJSONUseNumber	0 callers proven within 1 hop
+2402	what breaks if it changes	TestBindingJSONUseNumber2	1 changed → 0 dependents in 1 files; tests: 1 proven
+2403	where is it	TestBindingMsgPack	2 matches for "TestBindingMsgPack"; showing 1-2
+2405	show it	TestBindingMsgPackNilRequestAndBody	1 symbol named "TestBindingMsgPackNilRequestAndBody"
+2406	what calls it	TestBindingNilRequestAndBody	0 callers proven within 1 hop
+2408	what breaks if it changes	TestBindingProtoBuf	1 changed → 0 dependents in 1 files; tests: 1 proven
+2409	where is it	TestBindingProtoBufFail	1 matches for "TestBindingProtoBufFail"; showing 1-1
+2410	show it	TestBindingQuery	1 symbol named "TestBindingQuery"
+2411	what calls it	TestBindingQuery2	0 callers proven within 1 hop
+2414	what breaks if it changes	TestBindingQueryBoolFail	1 changed → 0 dependents in 1 files; tests: 1 proven
+2415	where is it	TestBindingQueryFail	2 matches for "TestBindingQueryFail"; showing 1-2
+2417	show it	TestBindingQueryFail2	1 symbol named "TestBindingQueryFail2"
+2419	what calls it	TestBindingQueryStringMap	0 callers proven within 1 hop
+2421	what breaks if it changes	TestBindingRecursiveStruct	1 changed → 0 dependents in 1 files; tests: 1 proven
+2422	where is it	TestBindingTOML	2 matches for "TestBindingTOML"; showing 1-2
+2424	show it	TestBindingTOMLFail	1 symbol named "TestBindingTOMLFail"
+2425	what calls it	TestBindingXML	0 callers proven within 1 hop
+2428	what breaks if it changes	TestBindingXMLFail	1 changed → 0 dependents in 1 files; tests: 1 proven
+2428	where is it	TestBindingYAML	3 matches for "TestBindingYAML"; showing 1-3
+2430	show it	TestBindingYAMLFail	1 symbol named "TestBindingYAMLFail"
+2432	what calls it	TestBindingYAMLStringMap	0 callers proven within 1 hop
+2433	what breaks if it changes	TestBsonBindingValidates	1 changed → 0 dependents in 1 files; tests: 1 proven
+2433	where is it	TestBytesToString	2 matches for "TestBytesToString"; showing 1-2
+2435	show it	TestBytesToStringEmpty	1 symbol named "TestBytesToStringEmpty"
+2436	what calls it	TestCatchAllAfterSlash	0 callers proven within 1 hop
+2437	what breaks if it changes	TestChooseData	1 changed → 0 dependents in 1 files; tests: 1 proven
+2437	where is it	TestColorForLatency	1 matches for "TestColorForLatency"; showing 1-1
+2438	show it	TestColorForMethod	1 symbol named "TestColorForMethod"
+2439	what calls it	TestColorForStatus	0 callers proven within 1 hop
+2440	what breaks if it changes	TestConcurrentHandleContext	1 changed → 0 dependents in 1 files; tests: 1 proven
+2441	where is it	TestContextAbortWithError	1 matches for "TestContextAbortWithError"; showing 1-1
+2491	show it	TestContextAbortWithStatus	1 symbol named "TestContextAbortWithStatus"
+2495	what calls it	TestContextAbortWithStatusJSON	0 callers proven within 1 hop
+2499	what breaks if it changes	TestContextAbortWithStatusPureJSON	1 changed → 0 dependents in 1 files; tests: 1 proven
+2501	where is it	TestContextAddParam	1 matches for "TestContextAddParam"; showing 1-1
+2504	show it	TestContextAutoBindJSON	1 symbol named "TestContextAutoBindJSON"
+2506	what calls it	TestContextAutoShouldBindJSON	0 callers proven within 1 hop
+2507	what breaks if it changes	TestContextBadAutoBind	1 changed → 0 dependents in 1 files; tests: 1 proven
+2508	where is it	TestContextBadAutoShouldBind	1 matches for "TestContextBadAutoShouldBind"; showing 1-1
+2510	show it	TestContextBindHeader	1 symbol named "TestContextBindHeader"
+2512	what calls it	TestContextBindPlain	0 callers proven within 1 hop
+2514	what breaks if it changes	TestContextBindRequestTooLarge	1 changed → 0 dependents in 1 files; tests: 1 proven
+2515	where is it	TestContextBindWithJSON	1 matches for "TestContextBindWithJSON"; showing 1-1
+2518	show it	TestContextBindWithQuery	1 symbol named "TestContextBindWithQuery"
+2519	what calls it	TestContextBindWithTOML	0 callers proven within 1 hop
+2521	what breaks if it changes	TestContextBindWithXML	1 changed → 0 dependents in 1 files; tests: 1 proven
+2522	where is it	TestContextBindWithYAML	1 matches for "TestContextBindWithYAML"; showing 1-1
+2525	show it	TestContextBodyAllowedForStatus	1 symbol named "TestContextBodyAllowedForStatus"
+2526	what calls it	TestContextClientIP	0 callers proven within 1 hop
+2528	what breaks if it changes	TestContextClientIPWithMultipleHeaders	1 changed → 0 dependents in 1 files; tests: 1 proven
+2529	where is it	TestContextClientIPWithSingleHeader	1 matches for "TestContextClientIPWithSingleHeader"; showing 1-1
+2531	show it	TestContextContentType	1 symbol named "TestContextContentType"
+2531	what calls it	TestContextCopy	0 callers proven within 1 hop
+2533	what breaks if it changes	TestContextCopyCopiesAccepted	1 changed → 0 dependents in 1 files; tests: 1 proven
+2533	where is it	TestContextCopyCopiesErrors	1 matches for "TestContextCopyCopiesErrors"; showing 1-1
+2535	show it	TestContextCopyCopiesSameSite	1 symbol named "TestContextCopyCopiesSameSite"
+2536	what calls it	TestContextCopyNilErrorsAndAccepted	0 callers proven within 1 hop
+2538	what breaks if it changes	TestContextCopyShouldNotCancel	1 changed → 0 dependents in 1 files; tests: 1 proven
+2540	where is it	TestContextDefaultQueryOnEmptyRequest	1 matches for "TestContextDefaultQueryOnEmptyRequest"; showing 1-1
+2542	show it	TestContextError	1 symbol named "TestContextError"
+2593	what calls it	TestContextFile	0 callers proven within 1 hop
+2596	what breaks if it changes	TestContextFileNotFound	1 changed → 0 dependents in 1 files; tests: 1 proven
+2597	where is it	TestContextFileSimple	1 matches for "TestContextFileSimple"; showing 1-1
+2600	show it	TestContextFormFile	1 symbol named "TestContextFormFile"
+2601	what calls it	TestContextFormFileFailed	0 callers proven within 1 hop
+2603	what breaks if it changes	TestContextGetCookie	1 changed → 0 dependents in 1 files; tests: 1 proven
+2606	where is it	TestContextGetDuration	1 matches for "TestContextGetDuration"; showing 1-1
+2608	show it	TestContextGetError	1 symbol named "TestContextGetError"
+2610	what calls it	TestContextGetErrorSlice	0 callers proven within 1 hop
+2611	what breaks if it changes	TestContextGetFloat32	1 changed → 0 dependents in 1 files; tests: 1 proven
+2612	where is it	TestContextGetFloat32Slice	1 matches for "TestContextGetFloat32Slice"; showing 1-1
+2614	show it	TestContextGetFloat64	1 symbol named "TestContextGetFloat64"
+2615	what calls it	TestContextGetFloat64Slice	0 callers proven within 1 hop
+2616	what breaks if it changes	TestContextGetInt	1 changed → 0 dependents in 1 files; tests: 1 proven
+2618	where is it	TestContextGetInt16	2 matches for "TestContextGetInt16"; showing 1-2
+2620	show it	TestContextGetInt16Slice	1 symbol named "TestContextGetInt16Slice"
+2622	what calls it	TestContextGetInt32	0 callers proven within 1 hop
+2624	what breaks if it changes	TestContextGetInt32Slice	1 changed → 0 dependents in 1 files; tests: 1 proven
+2628	where is it	TestContextGetInt64	2 matches for "TestContextGetInt64"; showing 1-2
+2630	show it	TestContextGetInt64Slice	1 symbol named "TestContextGetInt64Slice"
+2631	what calls it	TestContextGetInt8	0 callers proven within 1 hop
+2632	what breaks if it changes	TestContextGetInt8Slice	1 changed → 0 dependents in 1 files; tests: 1 proven
+2633	where is it	TestContextGetIntSlice	1 matches for "TestContextGetIntSlice"; showing 1-1
+2635	show it	TestContextGetRawData	1 symbol named "TestContextGetRawData"
+2636	what calls it	TestContextGetRawDataNilBody	0 callers proven within 1 hop
+2638	what breaks if it changes	TestContextGetString	1 changed → 0 dependents in 1 files; tests: 1 proven
+2639	where is it	TestContextGetStringMap	3 matches for "TestContextGetStringMap"; showing 1-3
+2641	show it	TestContextGetStringMapString	1 symbol named "TestContextGetStringMapString"
+2642	what calls it	TestContextGetStringMapStringSlice	0 callers proven within 1 hop
+2644	what breaks if it changes	TestContextGetStringSlice	1 changed → 0 dependents in 1 files; tests: 1 proven
+2644	where is it	TestContextGetTime	1 matches for "TestContextGetTime"; showing 1-1
+2646	show it	TestContextGetUint	1 symbol named "TestContextGetUint"
+2649	what calls it	TestContextGetUint16	0 callers proven within 1 hop
+2651	what breaks if it changes	TestContextGetUint16Slice	1 changed → 0 dependents in 1 files; tests: 1 proven
+2651	where is it	TestContextGetUint32	2 matches for "TestContextGetUint32"; showing 1-2
+2653	show it	TestContextGetUint32Slice	1 symbol named "TestContextGetUint32Slice"
+2654	what calls it	TestContextGetUint64	0 callers proven within 1 hop
+2656	what breaks if it changes	TestContextGetUint64Slice	1 changed → 0 dependents in 1 files; tests: 1 proven
+2658	where is it	TestContextGetUint8	2 matches for "TestContextGetUint8"; showing 1-2
+2660	show it	TestContextGetUint8Slice	1 symbol named "TestContextGetUint8Slice"
+2662	what calls it	TestContextGetUintSlice	0 callers proven within 1 hop
+2666	what breaks if it changes	TestContextGolangContext	1 changed → 0 dependents in 1 files; tests: 1 proven
+2667	where is it	TestContextHandler	4 matches for "TestContextHandler"; showing 1-4
+2671	show it	TestContextHandlerName	1 symbol named "TestContextHandlerName"
+2721	what calls it	TestContextHandlerNames	0 callers proven within 1 hop
+2723	what breaks if it changes	TestContextHandlers	1 changed → 0 dependents in 1 files; tests: 1 proven
+2724	where is it	TestContextHeaders	1 matches for "TestContextHeaders"; showing 1-1
+2727	show it	TestContextInitQueryCache	1 symbol named "TestContextInitQueryCache"
+2728	what calls it	TestContextIsAborted	0 callers proven within 1 hop
+2730	what breaks if it changes	TestContextMultipartForm	1 changed → 0 dependents in 1 files; tests: 1 proven
+2731	where is it	TestContextNegotiationFormat	5 matches for "TestContextNegotiationFormat"; showing 1-5
+2734	show it	TestContextNegotiationFormat2	1 symbol named "TestContextNegotiationFormat2"
+2736	what calls it	TestContextNegotiationFormatCustom	0 callers proven within 1 hop
+2738	what breaks if it changes	TestContextNegotiationFormatWithAccept	1 changed → 0 dependents in 1 files; tests: 1 proven
+2739	where is it	TestContextNegotiationFormatWithWildcardAccept	1 matches for "TestContextNegotiationFormatWithWildcardAccept"; showing 1-1
+2741	show it	TestContextNegotiationNotSupport	1 symbol named "TestContextNegotiationNotSupport"
+2743	what calls it	TestContextNegotiationWithBSON	0 callers proven within 1 hop
+2744	what breaks if it changes	TestContextNegotiationWithHTML	1 changed → 0 dependents in 1 files; tests: 1 proven
+2745	where is it	TestContextNegotiationWithJSON	1 matches for "TestContextNegotiationWithJSON"; showing 1-1
+2748	show it	TestContextNegotiationWithPROTOBUF	1 symbol named "TestContextNegotiationWithPROTOBUF"
+2750	what calls it	TestContextNegotiationWithTOML	0 callers proven within 1 hop
+2751	what breaks if it changes	TestContextNegotiationWithXML	1 changed → 0 dependents in 1 files; tests: 1 proven
+2752	where is it	TestContextNegotiationWithYAML	1 matches for "TestContextNegotiationWithYAML"; showing 1-1
+2754	show it	TestContextNext	1 symbol named "TestContextNext"
+2755	what calls it	TestContextPostFormMultipart	0 callers proven within 1 hop
+2756	what breaks if it changes	TestContextPostFormQueryMethod	1 changed → 0 dependents in 1 files; tests: 1 proven
+2757	where is it	TestContextQuery	3 matches for "TestContextQuery"; showing 1-3
+2760	show it	TestContextQueryAndPostForm	1 symbol named "TestContextQueryAndPostForm"
+2762	what calls it	TestContextQueryMethodInvalidForm	0 callers proven within 1 hop
+2763	what breaks if it changes	TestContextRenderAPIJSON	1 changed → 0 dependents in 1 files; tests: 1 proven
+2765	where is it	TestContextRenderAndEscapeAttachment	1 matches for "TestContextRenderAndEscapeAttachment"; showing 1-1
+2769	show it	TestContextRenderAttachment	1 symbol named "TestContextRenderAttachment"
+2821	what calls it	TestContextRenderData	0 callers proven within 1 hop
+2822	what breaks if it changes	TestContextRenderDataFromReader	1 changed → 0 dependents in 1 files; tests: 1 proven
+2823	where is it	TestContextRenderDataFromReaderNoHeaders	1 matches for "TestContextRenderDataFromReaderNoHeaders"; showing 1-1
+2826	show it	TestContextRenderFile	1 symbol named "TestContextRenderFile"
+2829	what calls it	TestContextRenderFileFromFS	0 callers proven within 1 hop
+2831	what breaks if it changes	TestContextRenderHTML	1 changed → 0 dependents in 1 files; tests: 1 proven
+2832	where is it	TestContextRenderHTML2	1 matches for "TestContextRenderHTML2"; showing 1-1
+2882	show it	TestContextRenderHTMLString	1 symbol named "TestContextRenderHTMLString"
+2886	what calls it	TestContextRenderHTMLWithoutRenderer	0 callers proven within 1 hop
+2888	what breaks if it changes	TestContextRenderIfErr	1 changed → 0 dependents in 1 files; tests: 1 proven
+2890	where is it	TestContextRenderIndentedJSON	1 matches for "TestContextRenderIndentedJSON"; showing 1-1
+2893	show it	TestContextRenderJSON	1 symbol named "TestContextRenderJSON"
+2894	what calls it	TestContextRenderJSONP	0 callers proven within 1 hop
+2896	what breaks if it changes	TestContextRenderJSONPWithoutCallback	1 changed → 0 dependents in 1 files; tests: 1 proven
+2899	where is it	TestContextRenderNoContentAPIJSON	1 matches for "TestContextRenderNoContentAPIJSON"; showing 1-1
+2901	show it	TestContextRenderNoContentAsciiJSON	1 symbol named "TestContextRenderNoContentAsciiJSON"
+2902	what calls it	TestContextRenderNoContentData	0 callers proven within 1 hop
+2904	what breaks if it changes	TestContextRenderNoContentHTML	1 changed → 0 dependents in 1 files; tests: 1 proven
+2905	where is it	TestContextRenderNoContentHTMLString	1 matches for "TestContextRenderNoContentHTMLString"; showing 1-1
+2907	show it	TestContextRenderNoContentIndentedJSON	1 symbol named "TestContextRenderNoContentIndentedJSON"
+2908	what calls it	TestContextRenderNoContentJSON	0 callers proven within 1 hop
+2909	what breaks if it changes	TestContextRenderNoContentPDF	1 changed → 0 dependents in 1 files; tests: 1 proven
+2910	where is it	TestContextRenderNoContentSecureJSON	1 matches for "TestContextRenderNoContentSecureJSON"; showing 1-1
+2912	show it	TestContextRenderNoContentString	1 symbol named "TestContextRenderNoContentString"
+2913	what calls it	TestContextRenderNoContentXML	0 callers proven within 1 hop
+2967	what breaks if it changes	TestContextRenderPDF	1 changed → 0 dependents in 1 files; tests: 1 proven, maybe more
+2968	where is it	TestContextRenderProtoBuf	1 matches for "TestContextRenderProtoBuf"; showing 1-1
+2970	show it	TestContextRenderPureJSON	1 symbol named "TestContextRenderPureJSON"
+2973	what calls it	TestContextRenderRedirectAll	0 callers proven within 1 hop
+2975	what breaks if it changes	TestContextRenderRedirectWith201	1 changed → 0 dependents in 1 files; tests: 1 proven
+2978	where is it	TestContextRenderRedirectWithAbsolutePath	1 matches for "TestContextRenderRedirectWithAbsolutePath"; showing 1-1
+2982	show it	TestContextRenderRedirectWithRelativePath	1 symbol named "TestContextRenderRedirectWithRelativePath"
+2983	what calls it	TestContextRenderSSE	0 callers proven within 1 hop
+2985	what breaks if it changes	TestContextRenderSecureJSON	1 changed → 0 dependents in 1 files; tests: 1 proven
+2986	where is it	TestContextRenderString	1 matches for "TestContextRenderString"; showing 1-1
+3030	show it	TestContextRenderTOML	1 symbol named "TestContextRenderTOML"
+3031	what calls it	TestContextRenderUTF8Attachment	0 callers proven within 1 hop
+3032	what breaks if it changes	TestContextRenderUTF8AttachmentWithSpaces	1 changed → 0 dependents in 1 files; tests: 1 proven
+3033	where is it	TestContextRenderXML	1 matches for "TestContextRenderXML"; showing 1-1
+3085	show it	TestContextRenderYAML	1 symbol named "TestContextRenderYAML"
+3087	what calls it	TestContextReset	0 callers proven within 1 hop
+3089	what breaks if it changes	TestContextResetInHandler	1 changed → 0 dependents in 1 files; tests: 1 proven
+3091	where is it	TestContextScheme	4 matches for "TestContextScheme"; showing 1-4
+3093	show it	TestContextSchemeForwardedSslUsesLastValue	1 symbol named "TestContextSchemeForwardedSslUsesLastValue"
+3095	what calls it	TestContextSchemeWebSocket	0 callers proven within 1 hop
+3096	what breaks if it changes	TestContextSchemeWithoutEngine	1 changed → 0 dependents in 1 files; tests: 1 proven
+3097	where is it	TestContextSetCookie	3 matches for "TestContextSetCookie"; showing 1-3
+3100	show it	TestContextSetCookieData	1 symbol named "TestContextSetCookieData"
+3101	what calls it	TestContextSetCookiePathEmpty	0 callers proven within 1 hop
+3143	what breaks if it changes	TestContextSetGet	1 changed → 0 dependents in 1 files; tests: 1 proven, maybe more
+3144	where is it	TestContextSetGetAnyKey	1 matches for "TestContextSetGetAnyKey"; showing 1-1
+3147	show it	TestContextSetGetBool	1 symbol named "TestContextSetGetBool"
+3148	what calls it	TestContextSetGetPanicsWhenKeyNotComparable	0 callers proven within 1 hop
+3149	what breaks if it changes	TestContextSetGetValues	1 changed → 0 dependents in 1 files; tests: 1 proven
+3151	where is it	TestContextShouldBindBodyWith	7 matches for "TestContextShouldBindBodyWith"; showing 1-7
+3153	show it	TestContextShouldBindBodyWithJSON	1 symbol named "TestContextShouldBindBodyWithJSON"
+3154	what calls it	TestContextShouldBindBodyWithNilBody	0 callers proven within 1 hop
+3155	what breaks if it changes	TestContextShouldBindBodyWithPlain	1 changed → 0 dependents in 1 files; tests: 1 proven
+3156	where is it	TestContextShouldBindBodyWithTOML	1 matches for "TestContextShouldBindBodyWithTOML"; showing 1-1
+3158	show it	TestContextShouldBindBodyWithXML	1 symbol named "TestContextShouldBindBodyWithXML"
+3159	what calls it	TestContextShouldBindBodyWithYAML	0 callers proven within 1 hop
+3160	what breaks if it changes	TestContextShouldBindHeader	1 changed → 0 dependents in 1 files; tests: 1 proven
+3161	where is it	TestContextShouldBindPlain	1 matches for "TestContextShouldBindPlain"; showing 1-1
+3163	show it	TestContextShouldBindWithJSON	1 symbol named "TestContextShouldBindWithJSON"
+3164	what calls it	TestContextShouldBindWithQuery	0 callers proven within 1 hop
+3165	what breaks if it changes	TestContextShouldBindWithTOML	1 changed → 0 dependents in 1 files; tests: 1 proven
+3166	where is it	TestContextShouldBindWithXML	1 matches for "TestContextShouldBindWithXML"; showing 1-1
+3169	show it	TestContextShouldBindWithYAML	1 symbol named "TestContextShouldBindWithYAML"
+3170	what calls it	TestContextStream	0 callers proven within 1 hop
+3172	what breaks if it changes	TestContextStreamWithClientGone	1 changed → 0 dependents in 1 files; tests: 1 proven
+3173	where is it	TestContextTypedError	1 matches for "TestContextTypedError"; showing 1-1
+3176	show it	TestContextWithFallbackDeadlineFromRequestContext	1 symbol named "TestContextWithFallbackDeadlineFromRequestContext"
+3177	what calls it	TestContextWithFallbackDoneFromRequestContext	0 callers proven within 1 hop
+3179	what breaks if it changes	TestContextWithFallbackErrFromRequestContext	1 changed → 0 dependents in 1 files; tests: 1 proven
+3180	where is it	TestContextWithFallbackValueFromRequestContext	1 matches for "TestContextWithFallbackValueFromRequestContext"; showing 1-1
+3182	show it	TestContextWithKeysMutex	1 symbol named "TestContextWithKeysMutex"
+3184	what calls it	TestCopyConcurrentWithSet	0 callers proven within 1 hop
+3186	what breaks if it changes	TestCountParams	1 changed → 0 dependents in 1 files; tests: 1 proven
+3187	where is it	TestCreateDefaultRouter	1 matches for "TestCreateDefaultRouter"; showing 1-1
+3189	show it	TestCreateEngine	1 symbol named "TestCreateEngine"
+3191	what calls it	TestCreateTestContextStatusRequiresFlush	0 callers proven within 1 hop
+3192	what breaks if it changes	TestCreateTestContextWithRouteParams	1 changed → 0 dependents in 1 files; tests: 1 proven
+3193	where is it	TestCustomJsonCodec	1 matches for "TestCustomJsonCodec"; showing 1-1
+3195	show it	TestCustomRecovery	1 symbol named "TestCustomRecovery"
+3196	what calls it	TestCustomRecoveryWithWriter	0 callers proven within 1 hop
+3198	what breaks if it changes	TestCustomUnmarshalStruct	1 changed → 0 dependents in 1 files; tests: 1 proven
+3198	where is it	TestDELETE	1 matches for "TestDELETE"; showing 1-1
+3200	show it	TestDebugPrint	1 symbol named "TestDebugPrint"
+3201	what calls it	TestDebugPrintError	0 callers proven within 1 hop
+3203	what breaks if it changes	TestDebugPrintFunc	1 changed → 0 dependents in 1 files; tests: 1 proven
+3203	where is it	TestDebugPrintLoadTemplate	1 matches for "TestDebugPrintLoadTemplate"; showing 1-1
+3205	show it	TestDebugPrintRouteFunc	1 symbol named "TestDebugPrintRouteFunc"
+3206	what calls it	TestDebugPrintRoutes	0 callers proven within 1 hop
+3207	what breaks if it changes	TestDebugPrintWARNINGDefault	1 changed → 0 dependents in 1 files; tests: 1 proven
+3208	where is it	TestDebugPrintWARNINGDefaultWithUnsupportedVersion	1 matches for "TestDebugPrintWARNINGDefaultWithUnsupportedVersion"; showing 1-1
+3210	show it	TestDebugPrintWARNINGNew	1 symbol named "TestDebugPrintWARNINGNew"
+3211	what calls it	TestDebugPrintWARNINGSetHTMLTemplate	0 callers proven within 1 hop
+3212	what breaks if it changes	TestDefaultLogFormatter	1 changed → 0 dependents in 1 files; tests: 1 proven
+3213	where is it	TestDefaultLogFormatterPadding	1 matches for "TestDefaultLogFormatterPadding"; showing 1-1
+3218	show it	TestDefaultModeUnderGoTest	1 symbol named "TestDefaultModeUnderGoTest"
+3219	what calls it	TestDefaultValidator	0 callers proven within 1 hop
+3220	what breaks if it changes	TestDir	1 changed → 0 dependents in 1 files; tests: 1 proven
+3221	where is it	TestDir_listDirectory	1 matches for "TestDir_listDirectory"; showing 1-1
+3222	show it	TestDisableBindValidation	1 symbol named "TestDisableBindValidation"
+3224	what calls it	TestDisableConsoleColor	0 callers proven within 1 hop
+3226	what breaks if it changes	TestEmptyWildcardName	1 changed → 0 dependents in 1 files; tests: 1 proven
+3226	where is it	TestEnableJsonDecoderDisallowUnknownFields	1 matches for "TestEnableJsonDecoderDisallowUnknownFields"; showing 1-1
+3228	show it	TestEnableJsonDecoderUseNumber	1 symbol named "TestEnableJsonDecoderUseNumber"
+3229	what calls it	TestEngineHandleContext	0 callers proven within 1 hop
+3230	what breaks if it changes	TestEngineHandleContextManyReEntries	1 changed → 0 dependents in 1 files; tests: 1 proven
+3231	where is it	TestEngineHandleContextNoRouteWithEngineMiddleware	1 matches for "TestEngineHandleContextNoRouteWithEngineMiddleware"; showing 1-1
+3234	show it	TestEngineHandleContextNoRouteWithGroupMiddleware	1 symbol named "TestEngineHandleContextNoRouteWithGroupMiddleware"
+3235	what calls it	TestEngineHandleContextPreventsMiddlewareReEntry	0 callers proven within 1 hop
+3236	what breaks if it changes	TestEngineHandleContextUseEscapedPathOverride	1 changed → 0 dependents in 1 files; tests: 1 proven
+3240	where is it	TestEngineHandleContextUseEscapedPathPercentEncoded	1 matches for "TestEngineHandleContextUseEscapedPathPercentEncoded"; showing 1-1
+3242	show it	TestEngineHandleContextUseRawPathPercentEncoded	1 symbol named "TestEngineHandleContextUseRawPathPercentEncoded"
+3243	what calls it	TestEngineHandleMethodNotAllowedCornerCase	0 callers proven within 1 hop
+3244	what breaks if it changes	TestError	1 changed → 0 dependents in 1 files; tests: 1 proven
+3245	where is it	TestErrorLogger	1 matches for "TestErrorLogger"; showing 1-1
+3247	show it	TestErrorSlice	1 symbol named "TestErrorSlice"
+3249	what calls it	TestErrorUnwrap	0 callers proven within 1 hop
+3251	what breaks if it changes	TestEscapedColon	1 changed → 0 dependents in 1 files; tests: 1 proven
+3251	where is it	TestFileDescriptor	1 matches for "TestFileDescriptor"; showing 1-1
+3253	show it	TestFileSystem_Open	1 symbol named "TestFileSystem_Open"
+3255	what calls it	TestFileSystem_Open_err	0 callers proven within 1 hop
+3256	what breaks if it changes	TestFilterFlags	1 changed → 0 dependents in 1 files; tests: 1 proven
+3257	where is it	TestForceConsoleColor	1 matches for "TestForceConsoleColor"; showing 1-1
+3259	show it	TestFormBindingFail	1 symbol named "TestFormBindingFail"
+3260	what calls it	TestFormBindingIgnoreField	0 callers proven within 1 hop
+3263	what breaks if it changes	TestFormBindingMultipartFail	1 changed → 0 dependents in 1 files; tests: 1 proven
+3264	where is it	TestFormMultipartBindingBindError	1 matches for "TestFormMultipartBindingBindError"; showing 1-1
+3266	show it	TestFormMultipartBindingBindOneFile	1 symbol named "TestFormMultipartBindingBindOneFile"
+3268	what calls it	TestFormMultipartBindingBindTwoFiles	0 callers proven within 1 hop
+3271	what breaks if it changes	TestFormMultipartBindingEmptyFilePart	1 changed → 0 dependents in 1 files; tests: 1 proven
+3273	where is it	TestFormMultipartBindingFail	1 matches for "TestFormMultipartBindingFail"; showing 1-1
+3275	show it	TestFormPostBindingFail	1 symbol named "TestFormPostBindingFail"
+3276	what calls it	TestFunction	0 callers proven within 1 hop
+3281	what breaks if it changes	TestFunctionName	1 changed → 0 dependents in 1 files; tests: 1 proven
+3282	where is it	TestGET	4 matches for "TestGET"; showing 1-4
+3285	show it	TestGetMapFromFormData	1 symbol named "TestGetMapFromFormData"
+3286	what calls it	TestGetMinVer	0 callers proven within 1 hop
+3288	what breaks if it changes	TestGetRequestHeaderValue	1 changed → 0 dependents in 1 files; tests: 1 proven
+3288	where is it	TestGithubAPI	1 matches for "TestGithubAPI"; showing 1-1
+3289	show it	TestGroup	1 symbol named "TestGroup"
+3290	what calls it	TestH2c	0 callers proven within 1 hop
+3291	what breaks if it changes	TestHEAD	1 changed → 0 dependents in 1 files; tests: 1 proven
+3292	where is it	TestHandle	2 matches for "TestHandle"; showing 1-2
+3294	show it	TestHasRequestContext	1 symbol named "TestHasRequestContext"
+3295	what calls it	TestHeaderBinding	0 callers proven within 1 hop
+3297	what breaks if it changes	TestInterceptedHeader	1 changed → 0 dependents in 1 files; tests: 1 proven
+3297	where is it	TestIsASCII	1 matches for "TestIsASCII"; showing 1-1
+3298	show it	TestIsDebugging	1 symbol named "TestIsDebugging"
+3299	what calls it	TestIsOutputColor	0 callers proven within 1 hop
+3310	what breaks if it changes	TestIssue4818_MethodNotAllowedManyTrees	1 changed → 0 dependents in 1 files; tests: 1 proven
+3312	where is it	TestIssue4818_MethodNotAllowedStillWorks	1 matches for "TestIssue4818_MethodNotAllowedStillWorks"; showing 1-1
+3322	show it	TestIssue4818_skippedNodesOverflow_Panic	1 symbol named "TestIssue4818_skippedNodesOverflow_Panic"
+3324	what calls it	TestJSONBindingBindBody	0 callers proven within 1 hop
+3325	what breaks if it changes	TestJSONBindingBindBodyMap	1 changed → 0 dependents in 1 files; tests: 1 proven
+3325	where is it	TestJoinPaths	1 matches for "TestJoinPaths"; showing 1-1
+3327	show it	TestLastChar	1 symbol named "TestLastChar"
+3329	what calls it	TestLateRouteRegistrationSkippedNodes	0 callers proven within 1 hop
+3330	what breaks if it changes	TestListOfRoutes	1 changed → 0 dependents in 1 files; tests: 1 proven
+3330	where is it	TestListener	1 matches for "TestListener"; showing 1-1
+3332	show it	TestLiteralColonWithDirectServeHTTP	1 symbol named "TestLiteralColonWithDirectServeHTTP"
+3333	what calls it	TestLiteralColonWithHTTPServer	0 callers proven within 1 hop
+3336	what breaks if it changes	TestLiteralColonWithHandler	1 changed → 0 dependents in 1 files; tests: 1 proven
+3337	where is it	TestLiteralColonWithRun	1 matches for "TestLiteralColonWithRun"; showing 1-1
+3339	show it	TestLoadHTMLFSDebugMode	1 symbol named "TestLoadHTMLFSDebugMode"
+3340	what calls it	TestLoadHTMLFSFuncMap	0 callers proven within 1 hop
+3342	what breaks if it changes	TestLoadHTMLFSReleaseMode	1 changed → 0 dependents in 1 files; tests: 1 proven
+3343	where is it	TestLoadHTMLFSTestMode	1 matches for "TestLoadHTMLFSTestMode"; showing 1-1
+3345	show it	TestLoadHTMLFSUsingTLS	1 symbol named "TestLoadHTMLFSUsingTLS"

@@ -274,7 +274,11 @@ wrong answer has not, and the caller will build on it. So:
   but not executed by the gate; treat a Windows regression as unverified until a Windows
   runner exists.
 
-  **POSIX:** Saves use a private staging directory with an eight-character
+  **POSIX:** A destination that exists is replaced by one `renameat`. A new one is
+  published without overwriting: by `renameat2(RENAME_NOREPLACE)` on Linux, and by a
+  hard link on macOS and where the kernel or the filesystem has no such rename
+  (NFS, many FUSE mounts); a filesystem with neither returns `GRAPH_LITE_ERR_IO`.
+  Saves use a private staging directory with an eight-character
   DOS-compatible name, so VFAT does not create an alternative short alias for it.
   Filesystem aliases of the staging directory are detected before any file bytes
   are written. A directory open failure leaves the old file intact. The parent

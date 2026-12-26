@@ -577,3 +577,7 @@ target_link_libraries(ulsp_daemon
 if(WIN32)
     target_link_libraries(ulsp_daemon PRIVATE advapi32)
 endif()
+
+foreach(_target ulsp_index ulsp_install ulsp_update ulsp_daemon)
+    ulsp_small_where_cold(${_target})
+endforeach()

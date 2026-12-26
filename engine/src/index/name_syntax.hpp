@@ -10,10 +10,12 @@
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/module_objects.hpp"
 #include "index/syntax_answers.hpp"
 #include "index/syntax_text.hpp"
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
@@ -130,6 +132,8 @@ private:
     const analysis::parse::LocalsIndex* locals(const Tree& tree);
     /// Where the variable `node` names is declared, nullopt when it names none.
     std::optional<std::uint32_t> local(const Tree& tree, TSNode node);
+    /// Of one of the trees of parsed().
+    syntax::ModuleVariables& module_of(const Tree& tree);
 
     ReadPlaces& places_;
     const analysis::parse::Language& language_;
@@ -140,6 +144,7 @@ private:
     std::stop_token stop_;
     std::shared_ptr<SyntaxAnswers> answers_;
     std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
+    std::map<const Tree*, syntax::ModuleVariables> modules_;
 };
 
 } // namespace ulsp::indexer

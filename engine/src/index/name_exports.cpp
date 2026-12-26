@@ -60,6 +60,12 @@ bool encloses(std::string_view type) {
 
 } // namespace
 
+syntax::ModuleVariables& NameSyntax::module_of(const Tree& tree) {
+    const bool lua = tree.language->id() == "lua" || tree.language->id() == "luau";
+    return modules_.try_emplace(&tree, ts_tree_root_node(tree.tree.get()), text_, lua)
+        .first->second;
+}
+
 std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uint32_t end) {
     const Tree* tree = covering(begin);
     if (tree == nullptr || !tree->tree) {
@@ -118,7 +124,7 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
         }
         // `const api = { open: make }; module.exports = api;`
         if (type == "variable_declarator" && ts_node_eq(field(up, "value"), node) &&
-            is_module(field(up, "name"), ts_tree_root_node(tree->tree.get()), text_, lua)) {
+            is_module(field(up, "name"), module_of(*tree))) {
             return by(key.empty() ? whole_module : key);
         }
         // `export default make()`, `new Make()`, `make.with(1)`: something else is.
@@ -168,14 +174,14 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
     const std::string_view type = ts_node_type(up);
     if (std::string_view(ts_node_type(node)) == "shorthand_property_identifier") {
         return HandOut{.given = true,
-                       .module = becomes_module(up, root, text_, lua),
+                       .module = becomes_module(up, module_of(*tree)),
                        .value = of(node),
                        .holder = holder_of(up, text_, lua)};
     }
     if (type == "method_definition" && ts_node_eq(field(up, "name"), node)) { // `{ open() {} }`
         const TSNode object = analysis::parse::parent_of(up);
         return HandOut{.given = true,
-                       .module = becomes_module(object, root, text_, lua),
+                       .module = becomes_module(object, module_of(*tree)),
                        .value = of(node),
                        .holder = holder_of(object, text_, lua)};
     }
@@ -195,7 +201,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
         }
         const TSNode object = analysis::parse::parent_of(up);
         return HandOut{.given = true,
-                       .module = becomes_module(object, root, text_, lua),
+                       .module = becomes_module(object, module_of(*tree)),
                        .value = of(value),
                        .holder = holder_of(object, text_, lua)};
     }
@@ -213,7 +219,7 @@ std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t e
             return std::nullopt;
         }
         const bool module =
-            is_module(object, root, text_, lua) && !local(*tree, object); // no parameter `api`
+            is_module(object, module_of(*tree)) && !local(*tree, object); // no parameter `api`
         const auto through = node_text(object, text_);
         const auto holder = std::ranges::all_of(through, name_byte) ? through : std::string_view{};
         if (!module && holder.empty()) {

@@ -1,0 +1,171 @@
+// What is asked at each place of a name, or of each symbol of an answer, costs the same in a large
+// file as in a small one, counted in steps (steps.hpp). Each of these went through the whole file,
+// or the whole list, for every one of them.
+#include "../index/index_fixture.hpp"
+#include "engine/index/name_family.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/use_lines.hpp"
+#include "engine/index/whole_sets.hpp"
+#include "index/named_programs.hpp"
+#include "index/test_files.hpp"
+#include "steps.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+std::string repeated(int times, const std::string& text) {
+    std::string out;
+    for (int i = 0; i < times; ++i) {
+        out += text;
+    }
+    return out;
+}
+
+class PlaceSteps : public IndexFixture {
+protected:
+    void load(int n, const std::vector<std::pair<std::string, std::string>>& files) {
+        fs::remove_all(repo());
+        for (const auto& [path, text] : files) {
+            spit(repo() / path, text);
+        }
+        index_ = open(options(scratch_.path() / ("cache" + std::to_string(n))));
+        snap_ = index_->settle().snapshot;
+    }
+
+    std::uint32_t node(const std::string& spec) const {
+        const auto rows = indexer::resolve_symbol(*snap_, spec);
+        EXPECT_FALSE(rows.empty()) << spec;
+        return rows.empty() ? 0 : snap_->row_node(rows.front());
+    }
+
+    /// The steps of asking what starts `programs`, and how many places each has.
+    std::uint64_t steps_to_start(const std::vector<std::string>& programs, std::size_t places) {
+        std::vector<std::uint32_t> files;
+        for (const auto& path : programs) {
+            files.push_back(snap_->file_index(path).value());
+        }
+        const auto root = repo();
+        const indexer::TestFiles tests(*snap_);
+        const indexer::NamedPrograms named(*snap_, root, tests);
+        std::vector<indexer::NamedPrograms::Starts> starts;
+        const auto taken = steps_of([&] { starts = named.starts_of(files, nullptr); });
+        EXPECT_TRUE(std::ranges::all_of(
+            starts, [&](const auto& each) { return each.places.size() == places && !each.open; }));
+        return taken;
+    }
+
+    std::unique_ptr<indexer::WorkspaceIndex> index_;
+    indexer::SnapshotPtr snap_;
+};
+
+// A bundle is one line, and `config` stands in it at every step.
+TEST_F(PlaceSteps, AProgramsNameInALongLine) {
+    const auto cost = [&](int words) {
+        load(words, {{"tools/config.py", "#!/usr/bin/env python\n"},
+                     {"web/app.js", repeated(words, "run(config );") + "\n"}});
+        return steps_to_start({"tools/config.py"}, 0); // none is where a file's name can be
+    };
+    EXPECT_LE(growth(cost, 250), linear);
+}
+
+TEST_F(PlaceSteps, ProgramsCalledByTheirDirectories) {
+    const auto cost = [&](int programs) {
+        std::vector<std::pair<std::string, std::string>> files;
+        std::vector<std::string> mains;
+        for (int i = 0; i < programs; ++i) {
+            const auto directory = "cmd/show" + std::to_string(i) + "/";
+            mains.push_back(directory + "main.go");
+            files.emplace_back(mains.back(), "package main\n\nfunc main() {}\n");
+            files.emplace_back(directory + "run_test.go",
+                               "package main\n\nfunc TestRun(t *testing.T) {}\n");
+        }
+        load(programs, files);
+        return steps_to_start(mains, 1);
+    };
+    EXPECT_LE(growth(cost, 30), linear);
+}
+
+// One function that calls another a thousand times: whether it writes the name in one way.
+TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
+    const auto cost = [&](int calls) {
+        load(calls, {{"app/till.py", "def shut():\n    return 1\n\n\ndef evening():\n" +
+                                         repeated(calls, "    shut()\n")}});
+        const indexer::UseEdge edge{node("evening"), node("shut")};
+        std::vector<std::vector<std::uint32_t>> lines;
+        const auto taken = steps_of(
+            [&] { lines = indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}); });
+        EXPECT_EQ(lines.front().size(), static_cast<std::size_t>(calls));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
+// `Kind.tills` is the class's own, unless something in the file is assigned to `Kind`.
+TEST_F(PlaceSteps, ATypeAskedByItsName) {
+    const auto cost = [&](int uses) {
+        load(uses, {{"app/kind.py", "class Kind:\n    tills = 1\n\n\n"
+                                    "class Other:\n    tills = 2\n\n\ndef evening(x):\n" +
+                                        repeated(uses, "    Kind.tills.shut()\n") +
+                                        "    x.tills.shut()\n"}});
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of(
+            [&] { sites = indexer::settled_sites(*snap_, node("Kind.tills"), {.root = repo()}); });
+        EXPECT_EQ(std::ranges::count(sites, true, &indexer::ReferenceSite::certain), uses);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 250), linear);
+}
+
+// `api.shut()` may read what the file hands out, if `api` is that. The statements that would say
+// so were gone through for each.
+TEST_F(PlaceSteps, WhatAFileHandsOut) {
+    const auto cost = [&](int calls) {
+        load(calls, {{"src/till.js", "function shut() {}\nmodule.exports = { shut };\n" +
+                                         repeated(calls, "api.shut();\n")}});
+        indexer::HandedOut handed;
+        const auto taken = steps_of([&] {
+            handed =
+                indexer::handed_out(*snap_, node("src/till.js:shut"), {}, true, {.root = repo()});
+        });
+        EXPECT_TRUE(handed.follows.empty() && handed.stays.empty());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 60), linear);
+}
+
+// `impact` of a branch asks of all it changed which has no use proven by them together.
+TEST_F(PlaceSteps, SymbolsAskedAboutTogether) {
+    const auto cost = [&](int symbols) {
+        std::string text;
+        for (int i = 0; i < symbols; ++i) {
+            const auto n = std::to_string(i);
+            text += "def shut" + n + "():\n    return 1\n\n\nclass Till" + n +
+                    ":\n    def shut(self):\n        return 1\n\n\n";
+        }
+        load(symbols, {{"app/till.py", text}});
+        std::vector<std::uint32_t> nodes;
+        for (const auto row : snap_->rows_of_file(0)) {
+            nodes.push_back(snap_->row_node(row));
+        }
+        std::vector<std::uint32_t> unproven;
+        const auto taken = steps_of([&] { unproven = indexer::unproven_together(*snap_, nodes); });
+        EXPECT_EQ(unproven, nodes);
+        EXPECT_EQ(nodes.size(), static_cast<std::size_t>(symbols) * 3);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 60), linear);
+}
+
+} // namespace
+} // namespace ulsp::test

@@ -51,19 +51,41 @@ bool for_a_tool(std::string_view path) {
            path.find("/.") < path.rfind('/');
 }
 
+/// Whether a string of its line is open at a place of `text`. Asked of in the order of the text,
+/// which is then gone through once: a bundle is one line, with a common word at each step.
+class OpenStrings {
+public:
+    explicit OpenStrings(std::string_view text) : text_(text) {}
+
+    bool at(std::size_t place) {
+        constexpr std::string_view quotes = "\"'`";
+        for (; at_ < place; ++at_) {
+            if (text_[at_] == '\n') {
+                open_ = 0;
+            } else if (const auto quote = quotes.find(text_[at_]);
+                       quote != std::string_view::npos) {
+                open_ ^= 1U << quote;
+            }
+        }
+        return open_ != 0;
+    }
+
+private:
+    std::string_view text_;
+    std::size_t at_ = 0;
+    unsigned open_ = 0; // a bit for each kind of quote, set after an odd number of them
+};
+
 /// Whether the word from `begin` to `end` stands where the name of a file does: next to a quote, a
 /// slash or a dot, or somewhere in a string of its line. `end` of `"builder/end.ru"` does, and no
 /// `end` of a method.
-bool names_a_file(std::string_view text, std::size_t begin, std::size_t end) {
+bool names_a_file(std::string_view text, std::size_t begin, std::size_t end, OpenStrings& strings) {
     constexpr std::string_view beside = "\"'`/.";
     if ((begin != 0 && beside.find(text[begin - 1]) != std::string_view::npos) ||
         (end < text.size() && beside.find(text[end]) != std::string_view::npos)) {
         return true;
     }
-    const auto line = text.substr(0, begin).rfind('\n') + 1; // npos + 1 is 0
-    return std::ranges::any_of(std::string_view("\"'`"), [&](char quote) {
-        return std::ranges::count(text.substr(line, begin - line), quote) % 2 != 0;
-    });
+    return strings.at(begin);
 }
 
 /// Where a name was found. A word that is everywhere (`end`, `config`) is looked at only where it
@@ -137,7 +159,11 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
                          const std::function<bool()>& expired) const {
     std::vector<Starts> out(files.size());
     std::vector<Found> found(files.size());
-    std::unordered_map<std::string_view, std::vector<Wanted>> wanted; // by first word
+    std::unordered_map<std::string_view, std::vector<Wanted>> wanted;      // by first word
+    std::unordered_map<std::string_view, std::vector<std::size_t>> beside; // by whole directory
+    const auto whole_directory = [](std::string_view path) {
+        return path.substr(0, path.rfind('/') + 1); // npos + 1 is 0
+    };
     for (std::size_t i = 0; i < files.size(); ++i) {
         const std::string_view path = snap_.files()[files[i]]->path;
         const auto directory = directory_of(path);
@@ -151,14 +177,17 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
         if (!by_directory && !first_word(directory).empty()) {
             wanted[first_word(directory)].push_back({directory, i, true});
         }
-        if (by_directory) { // `go run .`: a test beside it need not write anything
-            for (std::uint32_t file = 0; file < snap_.files().size(); ++file) {
-                const std::string_view other = snap_.files()[file]->path;
-                if (tests_.is_test(file) &&
-                    other.substr(0, other.rfind('/') + 1) == path.substr(0, path.rfind('/') + 1)) {
-                    found[i].any.push_back({file, 0});
-                    found[i].as_file.push_back({file, 0});
-                }
+        if (by_directory) {
+            beside[whole_directory(path)].push_back(i);
+        }
+    }
+    // `go run .`: a test beside it need not write anything.
+    for (std::uint32_t file = 0; !beside.empty() && file < snap_.files().size(); ++file) {
+        const auto programs = beside.find(whole_directory(snap_.files()[file]->path));
+        if (programs != beside.end() && tests_.is_test(file)) {
+            for (const auto i : programs->second) {
+                found[i].any.push_back({file, 0});
+                found[i].as_file.push_back({file, 0});
             }
         }
     }
@@ -178,6 +207,7 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
         }
         const FileText held({.root = root_}, record.path);
         const auto text = held.view();
+        OpenStrings strings(text);
         for (std::size_t at = 0; at < text.size();) {
             if (!name_byte(text[at])) {
                 ++at;
@@ -199,7 +229,7 @@ NamedPrograms::starts_of(std::span<const std::uint32_t> files,
                     continue;
                 }
                 Found& of = found[each.program];
-                const bool as_file = names_a_file(text, here, end);
+                const bool as_file = names_a_file(text, here, end, strings);
                 if (data) {
                     of.in_data = true;
                     of.in_data_as_file = of.in_data_as_file || as_file;

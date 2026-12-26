@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -334,9 +335,10 @@ private:
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
-    std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
-    std::optional<SpansAt> names_;      // of the definitions
-    std::vector<std::uint32_t> titles_; // of those, the tests by their titles
+    std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
+    std::map<Row, bool> stand_ins_;                     // stands_for_another(), by row asked of
+    std::optional<SpansAt> names_;                      // of the definitions
+    std::vector<std::uint32_t> titles_;                 // of those, the tests by their titles
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
 

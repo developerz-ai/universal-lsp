@@ -76,14 +76,21 @@ std::string_view held(TSNode value, std::string_view text) {
     return {};
 }
 
-/// Whether the file with the tree `root` hands out what its variable `name` holds as the module:
-/// `module.exports = name`, `export default name`, `export { name as default }`, Lua's
-/// `return name`.
-bool is_handed_out(TSNode root, std::string_view name, std::string_view text, bool lua) {
-    for (const TSNode statement : analysis::parse::named_children(root)) {
+} // namespace
+
+bool ModuleVariables::has(std::string_view name) {
+    if (!names_) {
+        names_ = read();
+    }
+    return names_->contains(name);
+}
+
+std::set<std::string_view> ModuleVariables::read() const {
+    std::set<std::string_view> out;
+    for (const TSNode statement : analysis::parse::named_children(root_)) {
         const std::string_view type = ts_node_type(statement);
         TSNode value{};
-        if (lua && type == "return_statement") {
+        if (lua_ && type == "return_statement") {
             value = ts_node_named_child(statement, 0);
         } else if (type == "export_statement" &&
                    (has_token(statement, "default") || has_token(statement, "="))) {
@@ -95,10 +102,9 @@ bool is_handed_out(TSNode root, std::string_view name, std::string_view text, bo
             }
             for (const TSNode each : analysis::parse::named_children(clause)) {
                 const TSNode alias = field(each, "alias");
-                if (!ts_node_is_null(alias) && node_text(alias, text) == whole_module &&
-                    ts_node_is_null(field(statement, "source")) &&
-                    node_text(field(each, "name"), text) == name) {
-                    return true;
+                if (!ts_node_is_null(alias) && node_text(alias, text_) == whole_module &&
+                    ts_node_is_null(field(statement, "source"))) {
+                    out.insert(node_text(field(each, "name"), text_));
                 }
             }
         } else if (type == "expression_statement") {
@@ -107,33 +113,33 @@ bool is_handed_out(TSNode root, std::string_view name, std::string_view text, bo
             while (!ts_node_is_null(value) &&
                    std::string_view(ts_node_type(value)) == "assignment_expression") {
                 module = module ||
-                         handed_out(node_text(field(value, "left"), text), false) == whole_module;
+                         handed_out(node_text(field(value, "left"), text_), false) == whole_module;
                 value = field(value, "right");
             }
             value = module ? value : TSNode{};
         }
-        if (!ts_node_is_null(value) && held(value, text) == name) {
-            return true;
+        if (!ts_node_is_null(value)) {
+            out.insert(held(value, text_));
         }
     }
-    return false;
+    return out;
 }
 
-} // namespace
-
-bool is_module(TSNode place, TSNode root, std::string_view text, bool lua) {
+bool is_module(TSNode place, ModuleVariables& file) {
     if (ts_node_is_null(place)) {
         return false;
     }
-    const auto written = node_text(place, text);
-    if (!lua && handed_out(written, false) == whole_module) {
+    const auto written = node_text(place, file.text());
+    if (!file.lua() && handed_out(written, false) == whole_module) {
         return true;
     }
     return !written.empty() && written.find_first_of(".,[( \n") == std::string_view::npos &&
-           is_handed_out(root, written, text, lua);
+           file.has(written);
 }
 
-bool becomes_module(TSNode value, TSNode root, std::string_view text, bool lua) {
+bool becomes_module(TSNode value, ModuleVariables& file) {
+    const auto text = file.text();
+    const bool lua = file.lua();
     for (TSNode up = analysis::parse::parent_of(value); !ts_node_is_null(up);
          value = up, up = analysis::parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
@@ -144,14 +150,14 @@ bool becomes_module(TSNode value, TSNode root, std::string_view text, bool lua) 
             return lua && std::string_view(ts_node_type(analysis::parse::parent_of(up))) == "chunk";
         }
         if (type == "variable_declarator") {
-            return is_module(field(up, "name"), root, text, lua);
+            return is_module(field(up, "name"), file);
         }
         if (type == "assignment_expression" || type == "assignment_statement") {
             const TSNode left = lua ? ts_node_named_child(up, 0) : field(up, "left");
             if (ts_node_eq(left, value)) {
                 return false;
             }
-            if (is_module(left, root, text, lua)) {
+            if (is_module(left, file)) {
                 return true;
             }
             continue; // `module.exports = api = { .. }`
@@ -160,8 +166,7 @@ bool becomes_module(TSNode value, TSNode root, std::string_view text, bool lua) 
             const TSNode first = ts_node_named_child(up, 0);
             up = analysis::parse::parent_of(up);
             const auto called = node_text(ts_node_child(up, 0), text);
-            if (called == "Object.assign" && !ts_node_eq(first, value) &&
-                is_module(first, root, text, lua)) {
+            if (called == "Object.assign" && !ts_node_eq(first, value) && is_module(first, file)) {
                 return true;
             }
             if (called != "Object.assign" && called != "Object.freeze" &&

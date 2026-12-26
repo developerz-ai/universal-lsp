@@ -99,6 +99,7 @@ std::vector<Site> family_references(Service& service, Places& places, const File
                                          stop));
     }
     std::vector<std::vector<Site>> each;
+    each.reserve(symbols.size());
     for (const Symbol& one : symbols) {
         each.push_back(references(service, places, one, true, stop));
     }

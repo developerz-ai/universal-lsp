@@ -36,7 +36,7 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
             continue;
         }
         const auto way = written_way(facts, ref, false);
-        if (first && *first != way) {
+        if (first.value_or(way) != way) {
             return true;
         }
         first = way;

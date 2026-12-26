@@ -125,7 +125,7 @@ FileFacts sample_facts() {
     return f;
 }
 
-cache::CheckpointState sample_state() {
+cache::CheckpointState sample_state(bool include_registered_calls = false) {
     const core::Hash128 content{11, 12};
     const std::string docs = indexer::encode_docs({"doc head", ""});
     auto record = std::make_shared<indexer::FileRecord>();
@@ -138,6 +138,9 @@ cache::CheckpointState sample_state() {
     record->file_node = 1;
     record->def_nodes = {2, 3};
     record->resolved.keyword_targets = {{1, 2, 0}};
+    if (include_registered_calls) {
+        record->resolved.registered_calls = {{0, 2, true}, {1, 2, false}};
+    }
     auto config = std::make_shared<indexer::FileRecord>();
     config->path = "tsconfig.json";
     config->content = {16, 17};
@@ -220,12 +223,24 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
 
     const auto loaded = cache::load_checkpoint(dir.path(), {});
     ASSERT_EQ(loaded.state.records.size(), 2U);
+    EXPECT_TRUE(loaded.state.records[0]->resolved.registered_calls.empty());
     EXPECT_NO_THROW((void)loaded.state.records[0]->extracted->facts()) << "the sample is valid";
 
     ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format) << "pin the new format's bytes here";
     EXPECT_EQ(layout_hash(dir.path()), pinned.rbegin()->second)
         << "what a checkpoint stores changed: raise `ulix_format` (engine/cache/ulix.hpp), "
            "then add its line here";
+}
+
+TEST(CacheLayout, RegisteredCallsRestoreWithoutDecodingFacts) {
+    const TempDir dir;
+    cache::write_checkpoint(dir.path(), sample_state(true), {});
+    const auto loaded = cache::load_checkpoint(dir.path(), {});
+    ASSERT_EQ(loaded.state.records.size(), 2U);
+    EXPECT_FALSE(loaded.state.records[0]->extracted->decoded());
+    EXPECT_EQ(loaded.state.records[0]->resolved.registered_calls,
+              (std::vector<indexer::RegisteredCallSite>{{0, 2, true}, {1, 2, false}}));
+    EXPECT_TRUE(loaded.state.records[1]->resolved.registered_calls.empty());
 }
 
 } // namespace

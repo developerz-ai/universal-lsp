@@ -2,6 +2,7 @@
 // setter, an attribute of a page, a YAML file.
 #include "engine/index/architecture.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -53,6 +54,27 @@ TEST_F(SpelledUses, ASetterIsCalledByItsAttribute) {
     EXPECT_EQ(quoted("Note::title="), (Places{"use.rb:4"}));
     EXPECT_EQ(told("Note::body="), (Places{"set.rb:3", "use.rb:3"}));
     EXPECT_EQ(quoted("Note::body="), (Places{"use.rb:5"}));
+}
+
+TEST_F(SpelledUses, RegisteredCallsAreUsesOnlyOfTheirReceiver) {
+    load({{"one.rb", "class One\n  def perform = 1\nend\n"},
+          {"two.rb", "class Two\n  def perform = 2\nend\n"},
+          {"use.rb", "require_relative 'one'\nrequire_relative 'two'\n"
+                     "def go(job)\n  One.perform_later\n  Two.perform_async\n"
+                     "  One.new.perform\n  job.perform_now\n  # One.perform_in(2)\n"
+                     "  perform_async = nil\nend\n"}});
+    EXPECT_EQ(listed("One#perform"), (Places{"use.rb:4", "use.rb:6"}));
+    EXPECT_EQ(listed("Two#perform"), (Places{"use.rb:5"}));
+    EXPECT_EQ(unexplained("One#perform"), (Places{"use.rb:7"}));
+    const auto sites = indexer::reference_sites(*snap_, node("One#perform"));
+    ASSERT_EQ(sites.size(), 2U);
+    EXPECT_EQ(sites.front().as, "perform_later");
+    EXPECT_EQ(sites.front().end - sites.front().begin, 13U);
+    const auto text = slurp(repo() / "use.rb");
+    auto changed = text;
+    changed.replace(changed.find("One.perform_later"), 3, "two");
+    spit(repo() / "use.rb", changed);
+    EXPECT_EQ(unexplained("One#perform"), (Places{"use.rb:4", "use.rb:6", "use.rb:7"}));
 }
 
 const Files kPage{{"app/javascript/controllers/chat_controller.js",

@@ -103,6 +103,7 @@ std::unique_ptr<FileRecord> FileRecords::read(FileId file) {
     const auto again = std::ranges::unique(record->consulted);
     record->consulted.erase(again.begin(), again.end());
     record->edges = PackedEdges(resolution.edges);
+    record->registered_calls = std::move(resolution.registered_calls);
     record->parked = resolution.parked;
     record->over_cap = resolution.over_cap;
     record->external = resolution.external;

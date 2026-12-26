@@ -95,6 +95,10 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"associations.singular[].many", string, true, "The ending, e.g. `ies`.", {}},
     {"associations.singular[].one", string, true, "What takes its place, e.g. `y`.", {}},
 
+    {"runs", named_map, false, "Ruby: a class call under a registered spelling runs an instance method of that class. References retain the framework's written token, which rename must not edit.", {}},
+    {"runs[*]", list, false, "The key is the instance method name. The value lists exact class-call spellings, each assigned to at most one method.", {}},
+    {"runs[*][]", string, false, "A nonempty framework call spelling.", {}},
+
     {"receivers", record, false, "Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.", {}},
     {"receivers.member_access", list, false, "Member-access spellings beyond `.`, `?.` and `::`.", {}},
     {"receivers.member_access[]", string, false, "`arrow`: `obj->m` (C, C++, PHP). `colon`: `obj:m` (Lua).", member_access_names},
@@ -289,6 +293,7 @@ constexpr std::array provisional_rows = std::to_array<ProvisionalKey>({
     {"entrypoints.named", "new in 1.3: which programs are started by their file's name alone is still being learned"},
     {"autoload", "one autoloader has it, Zeitwerk; a second may need other keys"},
     {"associations", "one framework has it, Rails; a second may need other keys"},
+    {"runs", "currently resolves Ruby class calls"},
     {"receivers", "how a receiver's type is read from its spelling still changes with each language it learns"},
     {"tests", "new in 1.3: what `affected` has to be told still grows with each framework it learns"},
     {"reopened", "what tells two packages of a repository apart may need more than the names of files"},

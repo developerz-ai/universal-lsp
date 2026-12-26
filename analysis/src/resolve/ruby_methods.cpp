@@ -119,6 +119,75 @@ void RubyLookup::ask(std::uint32_t ref) {
     }
 }
 
+Outcome Lookup::registered_call(std::uint32_t ref, const Outcome& ordinary) {
+    const auto& refs = facts_.refs;
+    if (self_.language != "ruby" || refs.context[ref] != RefContext::call) {
+        return {};
+    }
+    const auto name = facts_.str(refs.name[ref]);
+    const auto target = rules_of(ws_, facts_.language).run_target(name);
+    QuotedPrograms quoted(*this);
+    if (target.empty() || quoted.closed(ref)) {
+        return {};
+    }
+    consult(name);
+    consult(target);
+    if (ordinary.certain() && ordinary.provenance == Provenance::resolved) {
+        return {};
+    }
+    const auto passed = std::exchange(passed_, std::nullopt);
+    const auto at = std::exchange(at_, refs.range[ref].bytes.begin);
+    auto out = ruby().registered_call(ref, target);
+    passed_ = passed;
+    at_ = at;
+    quoted.hide(ref, out);
+    if (refs.guarded[ref] != 0) {
+        out.demote();
+    }
+    return out;
+}
+
+Outcome RubyLookup::registered_call(std::uint32_t ref, std::string_view target) {
+    const auto receiver = lookup_.facts_.str(lookup_.facts_.refs.receiver[ref]);
+    if (!names_constant(receiver)) {
+        return {};
+    }
+    const auto enclosing = scope_of(lookup_.facts_, ref);
+    const auto classes = lookup_.types_named(receiver, enclosing);
+    if (!classes.found()) {
+        return classes;
+    }
+    const auto side = std::exchange(on_class_, false);
+    const auto value = std::exchange(on_a_value_, false);
+    std::vector<SymRef> methods;
+    bool doubt = !classes.certain() || classes.provenance != Provenance::resolved;
+    for (const auto owner : classes.targets) {
+        if (rec(owner.file).surface().defs.kind[owner.def] != DefKind::class_) {
+            continue;
+        }
+        auto found = lookup_.member_of(owner, target, RefContext::call, 0);
+        const auto asked = question(target, owner, RefContext::call);
+        doubt = doubt || doubts_.contains(asked) || open_.contains(asked);
+        for (const auto m : found) {
+            if (m.def != extract::kNone &&
+                rec(m.file).surface().defs.kind[m.def] == DefKind::method &&
+                !rec(m.file).is_static(m.def)) {
+                methods.push_back(m);
+            }
+        }
+    }
+    on_class_ = side;
+    on_a_value_ = value;
+    auto out = Outcome::of(std::move(methods), classes.provenance);
+    if (doubt) {
+        out.demote();
+    }
+    if (out.found() || out.kind == Outcome::Kind::over_cap) {
+        out.count = std::max(out.count, classes.count);
+    }
+    return out;
+}
+
 void RubyLookup::keep_asked(std::vector<SymRef>& found) const {
     const auto other = [&](SymRef m) { return other_side(m); };
     if (!std::ranges::all_of(found, other)) {

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <map>
 #include <span>
 #include <system_error>
 
@@ -303,6 +304,35 @@ AssociationRules associations(const Table& root, std::string_view source) {
     return out;
 }
 
+std::vector<RunRule> runs(const Table& table, std::string_view source) {
+    std::vector<RunRule> out;
+    std::map<std::string, std::string> assigned;
+    for (const auto& target : table.keys) {
+        const auto key = "runs." + target;
+        if (target.empty()) {
+            fail_at(source, key, "is empty", "name the instance method that runs");
+        }
+        auto words = strings_at(table, target);
+        for (std::size_t i = 0; i < words.size(); ++i) {
+            if (words[i].empty()) {
+                fail_at(source, item_key(key, i), "is empty", "name the framework call");
+            }
+            const auto [at, added] = assigned.try_emplace(words[i], target);
+            if (!added && at->second != target) {
+                fail_at(source, item_key(key, i), "already names " + at->second,
+                        "assign each spelling to only one instance method");
+            }
+        }
+        if (!words.empty()) {
+            std::ranges::sort(words);
+            const auto duplicates = std::ranges::unique(words);
+            words.erase(duplicates.begin(), duplicates.end());
+            out.push_back({target, std::move(words)});
+        }
+    }
+    return out;
+}
+
 CompletionRules completion(const Table& root) {
     CompletionRules out;
     const Table* table = table_at(root, "completion");
@@ -358,6 +388,9 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.imports = imports(root, source);
     rules.autoload = autoload(root, source);
     rules.associations = associations(root, source);
+    if (const Table* t = table_at(root, "runs")) {
+        rules.runs = runs(*t, source);
+    }
     rules.receivers = receivers(root, source);
     rules.reopened = reopened(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {

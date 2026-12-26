@@ -231,6 +231,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::extract {
@@ -443,6 +444,10 @@ struct ExtractionRules {
     std::vector<plugin::SingularEnding> singular;
     ReopenedRules reopened;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
+    std::vector<plugin::RunRule> runs;
+
+    /// The registered instance method for this exact written class-call token.
+    std::string_view run_target(std::string_view spelling) const;
 };
 
 } // namespace ulsp::analysis::extract

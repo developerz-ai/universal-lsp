@@ -133,6 +133,28 @@ std::optional<std::uint32_t> FileNames::reference(const std::string& name, std::
     return it == at.end() ? std::nullopt : std::optional(it->second);
 }
 
+NameVerdict FileNames::registered(const NameSubject& subject, const std::string& written,
+                                  std::uint32_t begin) {
+    const auto ref = reference(written, begin);
+    if (!ref || facts_->refs.context[*ref] != RefContext::call) {
+        return NameVerdict::explained;
+    }
+    const auto& record = *snap_.files()[file_];
+    if (content_ != record.content) {
+        const auto receiver = facts_->str(facts_->refs.receiver[*ref]);
+        const bool other = subject.namesake_in(receiver) && excludes(receiver, subject);
+        return other ? NameVerdict::explained : NameVerdict::open;
+    }
+    const auto& sites = record.resolved.registered_calls;
+    const auto first = std::ranges::lower_bound(sites, *ref, {}, &RegisteredCallSite::reference);
+    for (auto it = first; it != sites.end() && it->reference == *ref; ++it) {
+        if (const auto node = snap_.graph().dense(it->target_node); node && it->certain) {
+            return subject.has_node(*node) ? NameVerdict::known : NameVerdict::explained;
+        }
+    }
+    return NameVerdict::open;
+}
+
 const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32_t scope) {
     const auto [it, fresh] = reach_.try_emplace({&subject, scope});
     Reach& out = it->second;
@@ -147,6 +169,12 @@ const FileNames::Reach& FileNames::reach(const NameSubject& subject, std::uint32
             const NodeRef& to = snap_.graph().ref(e.node);
             if (to.row == kNoIndex || !is_dependency(e.kind) || t.name(to.row) != subject.name) {
                 continue;
+            }
+            if ((e.kind == EdgeKind::calls || e.kind == EdgeKind::calls_candidate) &&
+                std::ranges::any_of(language_->rules().runs, [&](const auto& rule) {
+                    return rule.target == subject.name;
+                })) {
+                continue; // a registered call edge never proves a literal spelling
             }
             const auto part = subject.part(to.row);
             out.unsure = out.unsure || !certain(e);
@@ -411,6 +439,11 @@ std::optional<NameVerdict> FileNames::by_facts(const NameSubject& subject, std::
         return verdict;
     }
     const auto ref = reference(subject.name, begin);
+    if (ref && facts_->refs.context[*ref] == RefContext::call &&
+        std::ranges::any_of(language_->rules().runs,
+                            [&](const auto& rule) { return rule.target == subject.name; })) {
+        return registered(subject, subject.name, begin);
+    }
     return ref ? by_reference(subject, *ref) : std::nullopt;
 }
 

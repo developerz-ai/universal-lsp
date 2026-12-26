@@ -334,6 +334,11 @@ struct TypeRuleTables {
     std::vector<TypeWrapperRule> wrappers;
 };
 
+struct RunRule {
+    std::string target;
+    std::vector<std::string> spellings;
+};
+
 struct Rules {
     ExtractionTable extraction;
     ImportRules imports;
@@ -346,6 +351,7 @@ struct Rules {
     CompletionRules completion;
     /// Absent: the language has no Tier 3.
     std::optional<TypeRuleTables> types;
+    std::vector<RunRule> runs;
 };
 
 /// Compiles the tier tables of a schema-validated plugin.lua `root`. Throws

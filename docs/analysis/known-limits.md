@@ -239,6 +239,11 @@ A use of such a container is proven where something says that its places are of 
 project file, a gem, a Rails application, a `require` of the one by the other. In a bare directory of
 Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
+When Ruby can resolve the receiver to a class, Active Job's `perform_later` and `perform_now` and
+Sidekiq's `perform_async`, `perform_in` and `perform_at` count as calls of that class's instance
+`perform`. An unresolved receiver gives no proven call. Rename does not rewrite these framework
+method names.
+
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
@@ -251,8 +256,6 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
   alone it would hide the use it is.
-- **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
-  `perform_async`. A plugin has no way yet to say that one method of a class runs another.
 
 - **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
   entry points are not read, so a parameter that no `conftest.py`, class or import explains is a

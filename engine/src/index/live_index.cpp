@@ -146,6 +146,11 @@ ResolvedTables LiveIndex::resolved_tables(FileId file) const {
         out.keyword_targets.push_back(
             {target.reference, materializer.node(target.callee), target.parameter});
     }
+    for (const auto& site : code_graph_->resolver().registered_calls(file)) {
+        out.registered_calls.push_back(
+            {site.reference, materializer.node(site.target), site.certain});
+    }
+    std::ranges::sort(out.registered_calls, {}, &RegisteredCallSite::order);
     return out;
 }
 

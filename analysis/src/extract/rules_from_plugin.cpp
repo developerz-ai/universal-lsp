@@ -2,6 +2,7 @@
 
 #include "engine/plugin/official.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <type_traits>
@@ -93,6 +94,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
         .family = rt.family,
         .elsewhere = rt.elsewhere};
     r.singular = plugin.rules.associations.singular;
+    r.runs = plugin.rules.runs;
     const auto& opened = plugin.rules.reopened;
     r.reopened.kinds = opened.kinds;
     r.reopened.apart_by_method = has(opened.apart_by, 0);
@@ -100,6 +102,15 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     r.reopened.package_files = opened.package_files;
     r.reopened.nested_packages = opened.nested_packages;
     return r;
+}
+
+std::string_view ExtractionRules::run_target(std::string_view spelling) const {
+    for (const auto& rule : runs) {
+        if (std::ranges::binary_search(rule.spellings, spelling)) {
+            return rule.target;
+        }
+    }
+    return {};
 }
 
 void append_framed(std::string& out, std::string_view part) {
@@ -150,7 +161,7 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
                  keywords, wrappers, annotations, provider_files, name_visibility, receivers,
-                 singular, reopened, match_limit] = rules;
+                 singular, reopened, match_limit, runs] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
     static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
@@ -196,6 +207,13 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     }
     if (!annotations.empty()) { // the same
         out.list(annotations, [&out](const std::string& type) { out.add(type); });
+    }
+    if (!runs.empty()) {
+        out.add(std::string_view("runs"));
+        out.list(runs, [&out](const plugin::RunRule& rule) {
+            out.add(rule.target);
+            out.list(rule.spellings, [&out](const std::string& word) { out.add(word); });
+        });
     }
     return std::move(out).take();
 }

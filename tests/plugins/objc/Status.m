@@ -23,6 +23,8 @@ typedef NS_ERROR_ENUM(OrderErrorDomain, OrderError) {
     OrderErrorLocked
 };
 
+// What is read of Objective-C is definitions and calls (docs/plugins/languages.md): a type and an
+// enumerator that are named, as here, are no uses yet.
 static OrderState StateOf(BOOL paid) {
     return paid ? OrderStatePaid : OrderStateOpen;
 }

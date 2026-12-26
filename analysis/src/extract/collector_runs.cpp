@@ -27,16 +27,23 @@ Collector::NameRuns Collector::name_runs(const Rows& rows) const {
         }
         if (j - i > 1) {
             NameRuns::Run r{.names_begin = static_cast<std::uint32_t>(out.names.size()),
-                            .last = static_cast<std::uint32_t>(j - 1),
-                            .first = rows.emitted[i]};
+                            .last = static_cast<std::uint32_t>(j - 1)};
+            std::uint32_t end = 0; // of the rows its names have; one too long to give has none
             for (auto k = i; k < j; ++k) {
                 out.run[k] = static_cast<std::uint32_t>(out.runs.size());
                 out.names.emplace_back(ts_node_start_byte(rows.kept[k]->name),
                                        static_cast<std::uint32_t>(k));
-                r.count += rows.emitted_count[k];
+                if (rows.own[k] != kNone && rows.own[k] == rows.emitted[k]) {
+                    r.first = std::min(r.first, rows.own[k]);
+                    r.count += rows.emitted_count[k];
+                    end = rows.own[k] + rows.emitted_count[k];
+                }
             }
             r.names_end = static_cast<std::uint32_t>(out.names.size());
-            if (rows.emitted[j - 1] + rows.emitted_count[j - 1] - r.first != r.count) {
+            if (r.count == 0) {
+                r.first = rows.emitted[i]; // what is around them
+                r.count = 1;
+            } else if (end - r.first != r.count) {
                 throw core::InvariantError("extract::Collector::name_runs",
                                            "the rows of one declaration's " +
                                                std::to_string(r.count) + " names are not one run",

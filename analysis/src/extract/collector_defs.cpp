@@ -280,6 +280,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                     : std::string(parse::node_text(d.name, source_, d.name_cut));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
+            rows.own.push_back(kNone);
             rows.emitted_count.push_back(1);
             rows.emitted.push_back(around);
             continue;
@@ -471,6 +472,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         } else {
             emit(d.qualifier_more);
         }
+        rows.own.push_back(first == defs.size() ? kNone : first);
         rows.emitted_count.push_back(std::max(1U, static_cast<std::uint32_t>(defs.size()) - first));
         rows.emitted.push_back(d.member ? around : first == defs.size() ? parent : first);
     }

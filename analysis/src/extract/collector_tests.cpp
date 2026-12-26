@@ -200,8 +200,9 @@ void Collector::add_tests(FileFacts& f, Interner& intern, const Rows& rows) {
             return span_key(other.node) != span_key(p->node);
         });
         const auto row = rows.by_node_span.find(span_key(p->node));
-        if (row != rows.by_node_span.end()) {
-            const auto def = rows.emitted[row->second];
+        // One whose name is too long to give is no definition: nothing can ask for it.
+        const auto def = row == rows.by_node_span.end() ? kNone : rows.own[row->second];
+        if (def != kNone) {
             const bool all =
                 std::any_of(p, next, [](const RawProvider& o) { return o.everywhere; });
             f.tests.kind.push_back(all ? TestKind::everywhere : TestKind::provider);

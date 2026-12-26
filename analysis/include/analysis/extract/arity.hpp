@@ -4,8 +4,10 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_ARITY_HPP
 #define ULSP_ANALYSIS_EXTRACT_ARITY_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -52,6 +54,14 @@ struct Arity {
     std::vector<std::uint32_t> bare;
     /// cpp_shape bits.
     std::vector<std::uint8_t> shape;
+
+    /// How many arguments the call at reference row `ref` passes; nullopt where it is not told.
+    std::optional<std::uint8_t> passes(std::uint32_t ref) const {
+        const auto at = std::ranges::lower_bound(call, ref);
+        return at != call.end() && *at == ref
+                   ? std::optional(passed[static_cast<std::size_t>(at - call.begin())])
+                   : std::nullopt;
+    }
 
     /// What tells function `row` from its overloads: kUnknownParameters, or both hashes. Each has
     /// all its bits: 300 overloads of one name are 45 000 pairs, of which 16 bits took two for one.

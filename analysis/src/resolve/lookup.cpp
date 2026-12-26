@@ -83,12 +83,8 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto& arity = *facts_.arity;
-    const auto at = std::ranges::lower_bound(arity.call, ref);
-    const auto passed =
-        at != arity.call.end() && *at == ref
-            ? std::optional(arity.passed[static_cast<std::size_t>(at - arity.call.begin())])
-            : facts_.refs.passed(ref);
+    const auto told = facts_.arity->passes(ref);
+    const auto passed = told ? told : facts_.refs.passed(ref);
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language);
     Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
@@ -368,7 +364,9 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
                 if (context != RefContext::call || !overloads.refuses(o)) {
                     return o;
                 }
-                refused = refused.found() ? std::move(refused) : std::move(o);
+                if (!refused.found()) {
+                    refused = std::move(o);
+                }
             }
             if (call_ != nullptr && call_->of_library) {
                 return Outcome::park();

@@ -257,6 +257,17 @@ INSTANTIATE_TEST_SUITE_P(
     name_of);
 
 // `private[shop]` is seen in all of the package.
+// What a call passes is asked of it alone. `make` is not here, so what `box()` gives is looked
+// for where `put(1, 2)` is resolved, and `box` takes no two arguments.
+TEST(OverloadsInKotlin, ACallOnTheWayPassesWhatItPasses) {
+    const auto found = calls({{"a.kt", "package shop\nclass Till\nclass Use {\n"
+                                       "  private fun Till.box() = make { size = 1 }\n"
+                                       "  fun Till.run() {\n    box().put(1, 2).apply {\n"
+                                       "      check(1, 2)\n      put(3, 4)\n    }\n  }\n}\n"}},
+                             "a.kt");
+    EXPECT_EQ(found, Lines{"Use.run -calls[resolved]-> a.kt:Use.box"});
+}
+
 TEST(OverloadsInScala, AQualifiedPrivateIsNone) {
     EXPECT_EQ(
         calls({{"a.scala", "package shop\nobject Low {\n"

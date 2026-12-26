@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cctype>
 #include <iterator>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -158,6 +159,17 @@ const KotlinLookup::Receiver& KotlinLookup::receiver(std::uint32_t block) {
 }
 
 KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
+    // The name that is asked for stays the one being resolved, and what its call passes is
+    // passed to none of those on the way.
+    const auto from = in_.at_;
+    auto* const call = std::exchange(in_.call_, nullptr);
+    auto out = taken_by(callee);
+    in_.at_ = from;
+    in_.call_ = call;
+    return out;
+}
+
+KotlinLookup::Receiver KotlinLookup::taken_by(std::uint32_t callee) {
     const auto& refs = in_.facts_.refs;
     const auto begin = [&](const extract::Range& range) { return range.bytes.begin; };
     auto at = std::ranges::lower_bound(refs.range, callee, {}, begin);
@@ -169,12 +181,7 @@ KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
         return {}; // a local function
     }
     const auto ref = static_cast<std::uint32_t>(at - refs.range.begin());
-    // The name that is asked for stays the one being resolved.
-    const auto from = in_.at_;
-    auto* const call = in_.call_;
     const auto o = in_.resolve(ref);
-    in_.at_ = from;
-    in_.call_ = call;
     const auto name = in_.facts_.str(refs.name[ref]);
     const bool on_value = refs.receiver[ref].length != 0;
     const auto* rules = in_.self_.type_rules;
@@ -194,7 +201,6 @@ KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
             const auto type = via == extract::TypeVia::type
                                   ? std::optional(Wrappers::read(hint, here))
                                   : in_.follow(hint, here, via == extract::TypeVia::call_result);
-            in_.at_ = from;
             return type ? of_type(*type) : Receiver{.kind = Receiver::Kind::unknown};
         }
         if (const auto type = on_value ? std::nullopt : rules->library_block(name)) {

@@ -65,6 +65,7 @@ private:
     const Receiver& receiver(std::uint32_t block);
     /// That of a lambda given to the call whose name begins at byte `callee`.
     Receiver given_to(std::uint32_t callee);
+    Receiver taken_by(std::uint32_t callee); // the same, and leaves the lookup in its call
     Receiver of_type(const TypeIn& type);
     /// The one that the last parameter of `function` gives to a lambda.
     Receiver last_parameter(SymRef function);

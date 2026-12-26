@@ -336,7 +336,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     if (!rust) {
         auto o = qualified(receiver, name, context, enclosing);
-        o = path ? std::move(o) : members(std::move(o));
+        if (!path) {
+            o = members(std::move(o));
+        }
         ClosedSets(*this).of_path(o);
         if (self_.imports_by_name.find(receiver_sid).empty()) {
             o.demote_if([&](SymRef t) { return unimported(t); });

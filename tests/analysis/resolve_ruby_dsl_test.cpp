@@ -138,4 +138,12 @@ TEST(RubyGems, OneProjectIsOneGem) {
     EXPECT_EQ(edges_from(files, "ItTest::test_it", "instantiates"), "test/models/craft.rb:Craft");
 }
 
+// `read.(1)` calls with no name written.
+TEST(RubyDsl, ACallWithoutANameIsNoReasonToStop) {
+    const Files files{{"till.rb",
+                       "class Till\n  def open(&block)\n    read = lambda { |key| key }\n"
+                       "    read.(1, &block)\n    instance_eval(&block)\n  end\nend\n"}};
+    EXPECT_EQ(edges_from(files, "Till::open"), "");
+}
+
 } // namespace

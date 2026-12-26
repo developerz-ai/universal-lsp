@@ -428,7 +428,9 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             continue;
         }
         if (calls && !overloads.any_takes(*inherited)) {
-            refused = refused.empty() ? std::move(*inherited) : std::move(refused);
+            if (refused.empty()) {
+                refused = std::move(*inherited);
+            }
             continue;
         }
         if (java_overloads) {

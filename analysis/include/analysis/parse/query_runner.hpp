@@ -232,6 +232,9 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
 
 /// The text a node spans in `source`.
 inline std::string_view node_text(TSNode node, std::string_view source) {
+    if (ts_node_is_null(node)) {
+        return {}; // a field this one has not: the `method` of Ruby's `read.(1)`
+    }
     const auto begin = ts_node_start_byte(node);
     const auto end = ts_node_end_byte(node);
     return begin >= end || end > source.size() ? std::string_view{}

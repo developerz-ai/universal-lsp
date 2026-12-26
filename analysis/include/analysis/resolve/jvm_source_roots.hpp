@@ -41,9 +41,11 @@ struct JvmSourceRoots {
     /// of another project too, where one alone has any.
     template <typename Candidate, typename Path>
     void restrict(std::vector<Candidate>& candidates, Path path, bool external) const {
-        std::erase_if(candidates, [&](const Candidate& candidate) {
-            return !sees_platforms(platforms, platforms_of(path(candidate)));
-        });
+        if (platforms != 0) { // else it sees them all
+            std::erase_if(candidates, [&](const Candidate& candidate) {
+                return !sees_platforms(platforms, platforms_of(path(candidate)));
+            });
+        }
         if (external && !candidates.empty()) {
             const auto module = jvm_module(path(candidates.front()));
             if (candidates.size() == 1 ||

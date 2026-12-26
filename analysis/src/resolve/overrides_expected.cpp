@@ -48,8 +48,8 @@ void Overrides::expected(std::uint32_t def) {
             found.push_back(e.ref);
         }
     }
-    jvm_source_roots(ws_.files.path(file_), self_.language, ws_.languages)
-        .restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+    ws_.jvm_roots(ws_.files.path(file_), self_.language)
+        ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
     std::vector<SymRef> maybe;
     for (const auto each : found) {
         const auto alike = same({file_, def}, each);

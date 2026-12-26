@@ -301,8 +301,8 @@ Outcome SharedPackages::of_file_class(std::string_view type, std::string_view na
         }
     }
     std::erase_if(files, [&](FileId file) { return !names_file_class(ws, in_.rec(file), whole); });
-    jvm_source_roots(ws.files.path(in_.file_), self.language, ws.languages)
-        .restrict(files, [&](FileId file) { return ws.files.path(file); }, true);
+    ws.jvm_roots(ws.files.path(in_.file_), self.language)
+        ->restrict(files, [&](FileId file) { return ws.files.path(file); }, true);
     if (files.empty()) {
         return {};
     }

@@ -4,6 +4,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "analysis/resolve/saved.hpp"
 #include "autoload.hpp"
@@ -193,6 +194,16 @@ struct Workspace {
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
 
+    /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
+    std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,
+                                                    std::string_view language) {
+        if (roots_of_ != path) {
+            roots_ = std::make_shared<JvmSourceRoots>(jvm_source_roots(path, language, languages));
+            roots_of_ = path;
+        }
+        return roots_;
+    }
+
     /// Forgets all that is for one batch.
     void clear_answers() {
         edited.clear();
@@ -209,10 +220,15 @@ struct Workspace {
         ruby_built_on.clear();
         ruby_held.clear();
         provided.clear();
+        roots_of_.reset();
         platforms.clear();
         rust_opaque.clear();
         autoload.clear_answers();
     }
+
+private:
+    std::optional<std::string> roots_of_;
+    std::shared_ptr<const JvmSourceRoots> roots_;
 };
 
 } // namespace ulsp::analysis::resolve

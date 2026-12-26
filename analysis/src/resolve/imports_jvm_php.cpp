@@ -41,10 +41,10 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {
         }
     }
     if (found.empty()) {
-        return {}; // most names: the roots are not worth building
+        return {};
     }
-    jvm_source_roots(ws_.files.path(file_), self_.language, ws_.languages)
-        .restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+    ws_.jvm_roots(ws_.files.path(file_), self_.language)
+        ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
     auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
     ClosedSets(*this).of_places(o); // Kotlin's `expect` and `actual`
     return o;
@@ -179,7 +179,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     if (static_import) {
         spec.remove_prefix(7);
     }
-    const auto roots = jvm_source_roots(r.importer, r.language, ws.languages);
+    const auto roots = ws.jvm_roots(r.importer, r.language);
     const auto family = ws.strings.intern(ws.languages.family(r.language));
     out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
@@ -189,11 +189,11 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
             std::vector<FileId> jvm;
             std::ranges::copy_if(files, std::back_inserter(jvm),
                                  [&](FileId file) { return ws.records[file].family == family; });
-            out.targets = visible_files(ws, roots, std::move(jvm), false);
+            out.targets = visible_files(ws, *roots, std::move(jvm), false);
         }
         if (out.targets.empty()) {
-            out.targets =
-                visible_files(ws, roots, declaring_files(ws, spec, family, r.language, true), true);
+            out.targets = visible_files(ws, *roots,
+                                        declaring_files(ws, spec, family, r.language, true), true);
             // An owner wildcard resolves member names using its complete path.
             out.original = spec;
         }
@@ -202,7 +202,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         out.declaring_only = !static_import;
         const auto declaration = static_import ? spec.substr(0, spec.rfind('.')) : spec;
         out.targets = visible_files(
-            ws, roots, declaring_files(ws, declaration, family, r.language, r.language == "java"),
+            ws, *roots, declaring_files(ws, declaration, family, r.language, r.language == "java"),
             true);
     }
     out.external = out.targets.empty();

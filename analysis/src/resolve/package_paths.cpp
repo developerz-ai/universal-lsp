@@ -90,8 +90,8 @@ Outcome PackagePaths::declared(std::string_view package, std::string_view name,
         unknown.kind = Outcome::Kind::over_cap;
         return unknown;
     }
-    jvm_source_roots(ws.files.path(in_.file_), in_.self_.language, ws.languages)
-        .restrict(found, [&](SymRef ref) { return ws.files.path(ref.file); }, true);
+    ws.jvm_roots(ws.files.path(in_.file_), in_.self_.language)
+        ->restrict(found, [&](SymRef ref) { return ws.files.path(ref.file); }, true);
     return Outcome::of(std::move(found), Provenance::resolved);
 }
 

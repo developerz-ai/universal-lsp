@@ -5,6 +5,7 @@
 // pool, so no request waits for it. See docs/engine/cache.md.
 #include "analysis/search/symbol_search.hpp"
 #include "engine/cache/cold_block.hpp"
+#include "engine/cache/location.hpp"
 #include "engine/cache/mapped_search.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/core/error.hpp"
@@ -212,9 +213,20 @@ std::shared_ptr<const ReadModel> with_search(const ReadModel& model, cache::Mapp
 } // namespace
 
 void WorkspaceIndex::log_stamp() const {
-    if (!usage_->problem().empty()) {
+    if (usage_ && !usage_->problem().empty()) {
         log(core::LogLevel::warn, "cannot stamp the cache's last use: " + usage_->problem());
     }
+}
+
+void WorkspaceIndex::restore_cache_dir(const std::filesystem::path& dir) {
+    std::error_code ec;
+    if (!std::filesystem::exists(dir / cache::last_used_file, ec)) {
+        cache::ensure_private_dir(dir);
+        usage_.emplace(dir, root_, options_.clock->wall_now());
+        log_stamp();
+    }
+    // What is gone was mapped and is known here: it is written again.
+    cache::forget_lost(dir, packs_);
 }
 
 void WorkspaceIndex::begin_checkpoint(core::BackgroundPool& writer) {
@@ -224,6 +236,7 @@ void WorkspaceIndex::begin_checkpoint(core::BackgroundPool& writer) {
                                    "ask for a checkpoint only of an index that has one");
     }
     load_answers(); // a base-started index writes its own copy of the records
+    restore_cache_dir(*options_.cache_dir);
     auto job = std::make_shared<CheckpointJob>();
     cache::CheckpointState& state = job->state;
     state.meta.engine_version = std::string(version_string());
@@ -422,9 +435,25 @@ bool WorkspaceIndex::cache_readable() const {
     }
 }
 
+bool WorkspaceIndex::checkpoint_lost() const {
+    std::error_code ec;
+    return own_checkpoint_ && !checkpointing() && options_.cache_dir &&
+           !std::filesystem::exists(*options_.cache_dir / cache::index_file, ec) && !ec;
+}
+
 void WorkspaceIndex::start_writing() {
+    if (checkpointing()) { // to what is gone
+        overtake_checkpoint();
+        try {
+            end_checkpoint();
+        } catch (const std::exception& e) {
+            log(core::LogLevel::info, std::string("the checkpoint under way failed: ") + e.what());
+        }
+    }
+    checkpoint_not_before_ = {};
     options_.write_cache = true;
     own_checkpoint_.reset(); // the file there is not this index's
+    cache_complete_ = false; // or there is none: readers and reloads wait for one
     dirty_ = true;
 }
 

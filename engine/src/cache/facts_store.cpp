@@ -106,7 +106,7 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
     if (unique.empty()) {
         return out;
     }
-    out.segments.push_back(store_segment(dir, sequence, encode_segment(unique)));
+    out.segments.push_back(store_segment(dir, sequence, encode_segment(unique), fault));
     out.written = out.segments.back().bytes;
     return out;
 }

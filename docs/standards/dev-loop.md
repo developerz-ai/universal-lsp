@@ -395,7 +395,7 @@ compiled and linted, at its seconds for each, dealt out as the plan now does. Re
 | engine PR, most objects to compile, 750 files to lint    | 16    | ~10       | clang-tidy, 8 jobs                            |
 | … with macOS and Windows beside it                       | 18    | ~13       | clang-tidy, 6 jobs                            |
 | a flag or a pin that makes every object of `dev` another | 16+   | 17        | dev shard 1, which has the vendored C as well |
-| the merge to `main`                                      | —     | 27        | Windows and gcc, whole                        |
+| the merge to `main`                                      | —     | 30        | gcc and Windows, whole                        |
 
 What would bring the third row under ten: clang-tidy 22, which Ubuntu 26.04 has. Over 40 files it took 410 s of
 CPU where 18 took 614. It finds 30 things in the checks we enforce that 18 does not, and has 41 new checks

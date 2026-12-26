@@ -109,13 +109,21 @@ async function test(
     const refresh = ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'];
     await quietly(refresh, held);
     const suites = suitesOf(`${tree}/compile_commands.json`);
+    if (suites.length === 0) {
+      fail(
+        `build/${preset}/compile_commands.json names no test suite, so nothing says what to build ` +
+          `for '${pattern}'. Fix: bin/dev build ${preset}, then the same command; the reader is ` +
+          'suitesOf in scripts/lib/suites.ts',
+      );
+      process.exit(1);
+    }
     const writers = suites.filter((suite) => suite.golden).map((suite) => suite.target);
     pattern ??= `^(${writers.sort().join('|')})\\.`;
     const selected = selectTargets(pattern, suites, plainTests(tree), languageParams());
     if (selected.kind === 'none') {
       fail(
-        `no test name matches '${pattern}'. A ctest name is <target>.<Suite>.<Test>; list them all ` +
-          `with: bin/dev build ${preset} && ctest --preset ${preset} -N`,
+        `no test in tests/ matches '${pattern}'. A name is <target>.<Suite>.<Test>, and case ` +
+          `counts. Find it: grep -rnE 'TEST(_F|_P)?\\(.*<word>' tests/`,
       );
       process.exit(1);
     }

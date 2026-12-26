@@ -2,6 +2,7 @@
 // and the extensions a value may mean instead of a member or a standard function.
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 
 #include <algorithm>
 #include <span>
@@ -115,7 +116,8 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
     const auto take = [&](std::span<const SymRef> bucket) {
         for (const auto e : bucket) {
             ++ws_.candidates_examined;
-            if (rec(e.file).family != self_.family || !kotlin_sees(ws_, ws_.speaker, e)) {
+            if (rec(e.file).family != self_.family || !kotlin_sees(ws_, ws_.speaker, e) ||
+                Overloads(*this).takes(e) == Tri::no) {
                 continue;
             }
             any = true;

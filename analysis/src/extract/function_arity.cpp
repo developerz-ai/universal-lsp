@@ -12,13 +12,13 @@
 
 namespace ulsp::analysis::extract {
 
-std::optional<Arity> arity_of(const FileFacts& facts, std::uint32_t def) {
-    if (!counts_arguments(facts.language)) {
+std::optional<Takes> takes_of(const FileFacts& facts, std::uint32_t def) {
+    if (!named_by_arity(facts.language)) {
         return std::nullopt;
     }
     const auto told = facts.arguments_of(def); // `1-2`
     const auto* const end = told.data() + told.size();
-    Arity out;
+    Takes out;
     const auto least = std::from_chars(told.data(), end, out.least);
     if (least.ec != std::errc{} || least.ptr == end || *least.ptr != '-') {
         return std::nullopt;
@@ -191,7 +191,7 @@ std::string function_takes(std::string_view language, DefKind kind, TSNode node,
 }
 
 std::uint8_t arguments_passed(std::string_view language, TSNode name, std::string_view source) {
-    if (!counts_arguments(language)) {
+    if (!named_by_arity(language)) {
         return 0;
     }
     const auto passed = language == "erlang"

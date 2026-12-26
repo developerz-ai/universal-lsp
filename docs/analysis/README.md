@@ -304,8 +304,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no signature, so overloads share one name (several of them ⇒
-  candidates). C++ counts, and so do Elixir and Erlang, where `join/1` and `join/2` are two
-  functions (`extract/function_arity.cpp`, `resolve/counted_calls.cpp`): a call that says how many
+  candidates). C++, Java, Kotlin, C# and Scala count the arguments of a call
+  ([below](#overloads-over-a-hierarchy)), and so do Elixir and Erlang, where `join/1` and `join/2`
+  are two functions (`extract/function_arity.cpp`, `resolve/counted_calls.cpp`): a call that says how many
   arguments it passes (a pipe adds one, `&join/2` says it, a default takes one less) goes to the
   function that takes them, and is a guess where none here does.
 - <a id="kotlin-receivers"></a>**What a bare name of Kotlin is called on**
@@ -438,13 +439,22 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   (`NamespaceAliases`), so `lib::f` finds the `f` behind a use of it, and no other `f`.
 - **C++ overloads** (`resolve/cpp_overloads.cpp`): of several functions, those
   that take as many arguments as the call passes stay, defaults and variadics
-  counted (`CppArity`); one left is certain. Types are not compared: two that
+  counted (`Arity`); one left is certain. Types are not compared: two that
   both take the call are candidates, and so is one that cannot take it. A count
   the syntax does not settle (a pack, an `#if` between the parentheses) excludes
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
   a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template. Where the template
   has no body, `Conv<T>` has those written out as candidates.
+- <a id="overloads-over-a-hierarchy"></a>**Overloads over a hierarchy** (`resolve/overloads.cpp`:
+  Java, Kotlin, C#, Scala): a class's method that cannot take as many arguments as a call passes,
+  or that is private to another class, hides nothing: the one of a base or of the scope around it
+  that takes the call is meant. Where none does and a base is a library's, that one's is meant and
+  the call has no edge; where all bases are known, the method that does not fit is a candidate.
+  Defaults, varargs, a trailing lambda and the receiver of an extension are counted; a count the
+  syntax does not settle (a spread, Scala's `using` list) excludes nothing, and neither do a
+  method that overrides one and may have its defaults from there, or Scala's `f(a, b)` for a
+  function of one tuple. Types are not compared.
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
@@ -519,7 +529,7 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   edge from a method to the nearest one of its name on each way up its class's bases, 64 deep at
   most). In Python, Ruby, PHP, Dart, GDScript and JavaScript a class has one method of a name, so a
   proven base is proof. In Java, C#, Kotlin, Swift and C++ the parameters have to be the same types,
-  each as its own file names it (`Defs::parameters`, C++'s `CppArity`): other types are no
+  each as its own file names it (`Defs::parameters`, C++'s `Arity`): other types are no
   override, a type parameter or an alias leaves a `heuristic` edge, unless `override` is written,
   every base is known and one method can be meant. A C++ method that says nothing is `virtual` where
   one that it overrides is; below a base that is not here, that is a guess. A Rust

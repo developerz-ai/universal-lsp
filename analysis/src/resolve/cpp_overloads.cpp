@@ -12,7 +12,6 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-using extract::CppArity;
 using extract::DefKind;
 
 struct Takes {
@@ -23,7 +22,7 @@ struct Takes {
 
 /// Empty when the file's syntax does not say.
 std::optional<Takes> takes(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto& arity = facts.cpp->arity;
+    const auto& arity = *facts.arity;
     const auto at = std::ranges::lower_bound(arity.function, def);
     if (at == arity.function.end() || *at != def) {
         return std::nullopt;

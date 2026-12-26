@@ -147,14 +147,14 @@ TEST(KotlinExtensionMembers, AnotherClassOfTheSameNameDoesNotTakeIt) {
     EXPECT_EQ(found.find("-calls["), std::string::npos) << found;
 }
 
-// A member the class declares or inherits wins in Kotlin when it applies; the
-// arguments decide, unread: both are candidates, neither certain.
+// A member the class declares or inherits wins in Kotlin when it applies; where both take as
+// many arguments their types decide, unread: both are candidates, neither certain.
 TEST(KotlinExtensionMembers, NeverOneCertainAnswerOverARealMember) {
     for (const auto* store : {"package shop\nclass Store { fun shout() {} }\n",
                               "package shop\nopen class Base { fun shout() {} }\n"
                               "class Store : Base()\n"}) {
         const Files files{{"shop/Store.kt", store},
-                          {"shop/Ext.kt", "package shop\nfun Store.shout(n: Int) {}\n"},
+                          {"shop/Ext.kt", "package shop\nfun Store.shout(n: Int = 1) {}\n"},
                           {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
         const auto found = calls(files, "shop/App.kt:f");
         EXPECT_EQ(found.find("-calls["), std::string::npos) << store << found;

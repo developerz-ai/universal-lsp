@@ -393,7 +393,7 @@ bool KotlinLookup::called_bare(SymRef extension, std::uint32_t enclosing) {
     return false;
 }
 
-bool KotlinLookup::unseen_extension(SymRef e) {
+bool KotlinLookup::unseen_extension(SymRef e, std::string_view called) {
     const auto& self = in_.self_;
     const auto& r = in_.rec(e.file);
     const auto& there = r.surface();
@@ -401,7 +401,7 @@ bool KotlinLookup::unseen_extension(SymRef e) {
         there.defs.parent[e.def] != kNone) {
         return false; // a member extension: its class's scope, not an import, shows it
     }
-    // Seen: this file's package's, `import p.name` (not `as` another name), `import p.*`.
+    // Seen: this file's package's, `import p.name`, called as that binds it, `import p.*`.
     // An explicit import binding the name otherwise (`import ext.foo as name`) outranks
     // the package and a star import: what it names may be meant instead.
     const auto package = std::string_view(there.package);
@@ -412,7 +412,7 @@ bool KotlinLookup::unseen_extension(SymRef e) {
     bool seen = e.file == in_.file_ || r.package == self.package ||
                 std::ranges::binary_search(self.star_packages, r.package);
     bool hidden = false;
-    for (const auto i : self.imports_by_name.find(in_.consult(name))) {
+    for (const auto i : self.imports_by_name.find(in_.consult(called))) {
         ++in_.ws_.candidates_examined;
         if (in_.facts_.imports.bound_count[i] == 0) {
             continue; // bound implicitly, not written: no explicit import of the name
@@ -445,6 +445,7 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
     const auto& refs = in_.facts_.refs;
     const auto enclosing = scope_of(in_.facts_, ref);
     const bool bare = refs.receiver[ref].length == 0;
+    const auto called_as = in_.facts_.str(refs.name[ref]);
     const bool write = refs.context[ref] == RefContext::write;
     const auto dropped = std::erase_if(o.targets, [&](SymRef t) {
         return !kotlin_sees(in_.ws_, in_.file_, t) || (write && never_written(t, enclosing));
@@ -466,7 +467,7 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
     if (bare && !o.in_doubt && o.targets.size() > 1 && std::ranges::all_of(o.targets, extension)) {
         std::vector<SymRef> called; // `fun A.set()`, `fun B.set()`: the one for what is around
         std::ranges::copy_if(o.targets, std::back_inserter(called), [&](SymRef t) {
-            return !unseen_extension(t) && called_bare(t, enclosing);
+            return !unseen_extension(t, called_as) && called_bare(t, enclosing);
         });
         if (called.size() == 1) {
             o = Outcome::of(std::move(called), Provenance::resolved);
@@ -474,8 +475,8 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
         }
     }
     o.demote_if([&](SymRef t) {
-        return t.def != kNone &&
-               (unseen_extension(t) || (bare && extension(t) && !called_bare(t, enclosing)));
+        return t.def != kNone && (unseen_extension(t, called_as) ||
+                                  (bare && extension(t) && !called_bare(t, enclosing)));
     });
 }
 

@@ -60,9 +60,11 @@ void reduce_to_surface(extract::FileFacts& f) {
         auto& cpp = f.cpp.edit();
         cpp.argument_call = {};
         cpp.argument_type = {};
-        cpp.arity.call = {};
-        cpp.arity.passed = {};
         cpp.given = {};
+    }
+    if (f.arity.allocated()) {
+        f.arity.edit().call = {};
+        f.arity.edit().passed = {};
     }
     f.defs.doc = {}; // text to show, no part of any lookup (shifted_facts.cpp)
     kept.clear();

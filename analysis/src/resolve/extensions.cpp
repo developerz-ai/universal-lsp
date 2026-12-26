@@ -6,6 +6,7 @@
 #include "imports.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "package_paths.hpp"
 
 #include <algorithm>
@@ -160,7 +161,8 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
         const auto& defs = r.surface().defs;
         const bool of_another_file = // `file static class Ext`
             e.file != file_ && defs.visibility[e.def] == extract::Visibility::file;
-        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file;
+        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file &&
+               Overloads(*this).takes(e) != Tri::no;
     };
     // Every entry the scan could reach: one left unexamined means it stopped early.
     std::size_t reachable = extensions->any.size();
@@ -207,9 +209,9 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             }
         }
     }
-    if (members.found()) {
-        // The member when it applies, the extension when it does not (an overload):
-        // the arguments decide, unread.
+    if (members.found() && !Overloads(*this).refuses(members)) {
+        // The member when it applies, the extension when it does not (an overload): both
+        // take as many arguments, and their types decide, unread.
         if (may_apply.empty()) {
             return members;
         }

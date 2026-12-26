@@ -19,6 +19,7 @@ add_library(ulsp_analysis
     src/extract/collector_attributes.cpp
     src/extract/collector_locals.cpp
     src/extract/collector_refs.cpp
+    src/extract/collector_runs.cpp
     src/extract/bound_imports.cpp
     src/extract/cpp_access.cpp
     src/extract/cpp_arguments.cpp
@@ -43,6 +44,7 @@ add_library(ulsp_analysis
     src/extract/routes.cpp
     src/extract/collector_routes.cpp
     src/extract/collector_tests.cpp
+    src/extract/argument_counts.cpp
     src/extract/associations.cpp
     src/extract/function_arity.cpp
     src/extract/global_paths.cpp
@@ -176,6 +178,7 @@ add_library(ulsp_analysis
     src/resolve/lookup_global.cpp
     src/resolve/lookup_nested.cpp
     src/resolve/outcome.cpp
+    src/resolve/overloads.cpp
     src/resolve/package_paths.cpp
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp

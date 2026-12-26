@@ -13,11 +13,11 @@
 namespace ulsp::indexer {
 namespace {
 
-using analysis::extract::Arity;
+using analysis::extract::Takes;
 
-std::optional<Arity> arity(const IndexSnapshot& snap, Row row) {
-    return analysis::extract::counts_arguments(snap.symbols().language(row))
-               ? analysis::extract::arity_of(snap.files()[snap.row_file(row)]->extracted->surface(),
+std::optional<Takes> arity(const IndexSnapshot& snap, Row row) {
+    return analysis::extract::named_by_arity(snap.symbols().language(row))
+               ? analysis::extract::takes_of(snap.files()[snap.row_file(row)]->extracted->surface(),
                                              snap.row_def(row))
                : std::nullopt;
 }

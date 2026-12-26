@@ -64,7 +64,7 @@ constexpr bool callable(DefKind kind) noexcept {
 
 /// The languages where `join/1` and `join/2` are two functions: how many arguments one takes is
 /// part of its name. HEEx is written in Elixir.
-constexpr bool counts_arguments(std::string_view language) noexcept {
+constexpr bool named_by_arity(std::string_view language) noexcept {
     return language == "elixir" || language == "erlang" || language == "heex";
 }
 

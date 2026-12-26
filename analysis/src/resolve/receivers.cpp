@@ -3,6 +3,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "package_paths.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
@@ -340,8 +341,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (self_.imports_by_name.find(receiver_sid).empty()) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
-        if (o.kind != Outcome::Kind::none) {
-            return o;
+        if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {
+            return o; // else what the type of the name inherits
         }
     }
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says

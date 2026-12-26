@@ -11,6 +11,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
+#include "analysis/extract/arity.hpp"
 #include "analysis/extract/cpp_facts.hpp"
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/text_ref.hpp"
@@ -137,7 +138,7 @@ struct Refs {
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
 
     /// How many arguments call `row` passes, in the languages where that says which function of
-    /// the name is meant (counts_arguments); nullopt where it is not told.
+    /// the name is meant (named_by_arity); nullopt where it is not told.
     std::optional<std::uint8_t> passed(std::uint32_t row) const {
         const bool told = context[row] == RefContext::call && mixin[row] != 0;
         return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
@@ -321,6 +322,7 @@ struct FileFacts {
     OnDemand<NamespaceDirectives> namespace_directives;
     OnDemand<NamespaceAliases> namespace_aliases;
     OnDemand<CppFacts> cpp;
+    OnDemand<Arity> arity;
     Literals literals;
     TestMarkers tests;
     OnDemand<Routes> routes;
@@ -384,7 +386,7 @@ struct FileFacts {
     }
 
     /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
-    /// counts_arguments() a function.
+    /// named_by_arity() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
         return said.starts_with('(') ? std::string_view{} : said;
@@ -416,14 +418,14 @@ struct FileFacts {
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
 /// The least and the most arguments a function takes.
-struct Arity {
+struct Takes {
     unsigned least = 0;
     unsigned most = 0;
 };
 
-/// How many `def` takes, where that is part of its name (counts_arguments); nullopt where the
+/// How many `def` takes, where that is part of its name (named_by_arity); nullopt where the
 /// file does not say it plainly, and for what is no function.
-std::optional<Arity> arity_of(const FileFacts& facts, std::uint32_t def);
+std::optional<Takes> takes_of(const FileFacts& facts, std::uint32_t def);
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);

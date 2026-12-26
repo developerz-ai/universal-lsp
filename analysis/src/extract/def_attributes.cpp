@@ -15,6 +15,10 @@ namespace {
 // pathological one (a decorator with a huge argument) must not cost more.
 constexpr int kMaxHeadTokens = 64;
 
+bool is(TSNode node, std::string_view type) {
+    return !ts_node_is_null(node) && type == ts_node_type(node);
+}
+
 TSNode body_of(TSNode def) {
     TSNode body = ts_node_child_by_field_name(def, "body", 4);
     if (ts_node_is_null(body)) {
@@ -63,6 +67,9 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
         }
         const char* field = ts_tree_cursor_current_field_name(cursor.get());
         const bool body = field != nullptr && std::string_view(field) == "body";
+        if (is(node, "access_qualifier") && parse::node_text(node, source) != "[this]") {
+            out.visibility = Visibility::package; // Scala's `private[shop]`, by the word before
+        }
         if (!body && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
@@ -82,10 +89,6 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
 } // namespace
 
 namespace {
-
-bool is(TSNode node, std::string_view type) {
-    return !ts_node_is_null(node) && type == ts_node_type(node);
-}
 
 /// The argument a module's name is the last of: all of `Web::Helpers`.
 TSNode ruby_argument(TSNode name) {

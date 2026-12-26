@@ -81,7 +81,8 @@ TEST(Resolve, JavaStaticImportsFollowMemberAccessibility) {
                                 "src/p/Child.java:Child.run"))
             << test::reference_edges(g);
         test::load(g, {{"src/p/Base.java", "package p; public class Base { "
-                                           "public static void run() {} static void run(char c) {} "
+                                           "public static void run(long v) {} "
+                                           "static void run(char c) {} "
                                            "protected static void run(boolean b) {} }"}});
         EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
                                 "src/p/Base.java:Base.run"))
@@ -162,14 +163,13 @@ TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverlo
     }
 }
 
-TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicability) {
+TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesThatTakeAsMany) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
-        g,
-        {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
-         {"src/p/B.java", "package p; public class B { public static void run(int x, int y) {} }"},
-         {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
-                               "class Main { void go() { run(1, 2); } }"}});
+        g, {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
+            {"src/p/B.java", "package p; public class B { public static void run(int x) {} }"},
+            {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
+                                  "class Main { void go() { run(1); } }"}});
     for (const auto* owner : {"A", "B"}) {
         EXPECT_TRUE(has_edge(g, std::string("src/app/Main.java:Main.go "
                                             "-calls_candidate[heuristic of 2]-> src/p/") +

@@ -90,6 +90,7 @@ FileFacts sample_facts() {
 
     f.namespace_directives.edit() = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases.edit() = {{name}, {label}, {span}, {scope}, {CppScope::type}};
+    f.arity.edit() = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {37}, {cpp_shape::body}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
     cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
@@ -104,7 +105,6 @@ FileFacts sample_facts() {
     cpp.inline_namespaces = {0};
     cpp.argument_call = {0};
     cpp.argument_type = {label};
-    cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {37}, {cpp_shape::body}};
     cpp.given = {{1}, {label}, {2}};
     cpp.angled = {0};
     cpp.include_once = true;

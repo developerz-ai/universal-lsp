@@ -1,0 +1,242 @@
+#include "overloads.hpp"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+using extract::DefKind;
+using extract::kNone;
+using extract::RefContext;
+using extract::Visibility;
+
+struct Counts {
+    std::uint8_t least = 0;
+    std::uint8_t most = extract::kAnyArity;
+};
+
+std::optional<Counts> counts_of(const FileRecord& there, std::uint32_t def) {
+    const auto& arity = *there.surface().arity;
+    const auto at = std::ranges::lower_bound(arity.function, def);
+    if (at == arity.function.end() || *at != def) {
+        return std::nullopt;
+    }
+    const auto row = static_cast<std::size_t>(at - arity.function.begin());
+    return Counts{.least = arity.least[row], .most = arity.most[row]};
+}
+
+/// The methods every object has by its language's root type, which nothing here declares.
+bool of_root(std::string_view name) {
+    constexpr std::array names{
+        std::string_view{"equals"},      std::string_view{"hashCode"},
+        std::string_view{"toString"},    std::string_view{"getClass"},
+        std::string_view{"clone"},       std::string_view{"finalize"},
+        std::string_view{"notify"},      std::string_view{"notifyAll"},
+        std::string_view{"wait"},        std::string_view{"Equals"},
+        std::string_view{"GetHashCode"}, std::string_view{"GetType"},
+        std::string_view{"ToString"},    std::string_view{"MemberwiseClone"},
+    };
+    return std::ranges::find(names, name) != names.end();
+}
+
+/// Private by its word, or in a C# class by the want of one.
+bool is_private(const FileRecord& there, std::uint32_t def) {
+    const auto& defs = there.surface().defs;
+    const auto owner = defs.parent[def];
+    if (owner == kNone || !extract::names_type(defs.kind[owner])) {
+        return false; // a Kotlin file's own
+    }
+    return defs.visibility[def] == Visibility::private_ ||
+           (there.language == "csharp" && defs.visibility[def] == Visibility::unspecified &&
+            defs.kind[owner] != DefKind::interface);
+}
+
+std::uint32_t outermost(const extract::Defs& defs, std::uint32_t def) {
+    while (def != kNone && defs.parent[def] != kNone) {
+        def = defs.parent[def];
+    }
+    return def;
+}
+
+} // namespace
+
+bool Overloads::in_sight(SymRef target) const {
+    const auto& there = in_.rec(target.file);
+    if (!is_private(there, target.def)) {
+        return true;
+    }
+    const auto& call = *in_.call_;
+    const auto& here = in_.rec(call.file);
+    const auto& defs = here.surface().defs;
+    const auto owner = there.surface().defs.parent[target.def];
+    if (there.language == "java") { // of all the types in one that stands alone
+        return target.file == call.file && call.from != kNone &&
+               outermost(defs, call.from) == outermost(defs, owner);
+    }
+    // C# may write the class in several files, Scala its companion beside it.
+    const bool shared = target.file == call.file || there.language == "csharp";
+    for (auto around = call.from; around != kNone && shared; around = defs.parent[around]) {
+        if (here.def_qname[around] == there.def_qname[owner]) {
+            return true;
+        }
+    }
+    return false;
+}
+
+Tri Overloads::takes(SymRef target) const {
+    if (in_.call_ == nullptr || target.def == kNone) {
+        return Tri::yes;
+    }
+    if (!in_sight(target)) {
+        return Tri::no;
+    }
+    const auto& there = in_.rec(target.file);
+    const auto passed = in_.call_->passed;
+    // Java calls what Kotlin's class file has: the receiver of an extension is an argument.
+    if (!passed ||
+        (there.language != in_.rec(in_.call_->file).language && there.language != "java")) {
+        return Tri::yes;
+    }
+    const auto counts = counts_of(there, target.def);
+    if (!counts || (counts->least <= *passed &&
+                    (*passed <= counts->most || counts->most == extract::kAnyArity))) {
+        return Tri::yes;
+    }
+    if (std::ranges::find(in_.call_->by_default, target) != in_.call_->by_default.end()) {
+        return Tri::yes;
+    }
+    // What it overrides, or in C# its other part, may say the default of an argument left out.
+    const auto said_elsewhere =
+        there.language == "csharp" ? extract::modifier::partial : extract::modifier::override_;
+    if (*passed < counts->least && there.language != "java" &&
+        (there.surface().defs.modifiers[target.def] & said_elsewhere) != 0) {
+        return Tri::maybe;
+    }
+    // Scala makes one of `f(a, b)`, and of `f()`, where `f` takes one argument.
+    return there.language == "scala" && counts->most == 1 ? Tri::maybe : Tri::no;
+}
+
+bool Overloads::any_takes(const std::vector<SymRef>& targets) const {
+    return std::ranges::any_of(targets, [&](SymRef t) { return takes(t) == Tri::yes; });
+}
+
+bool Overloads::refuses(const Outcome& o) const {
+    return in_.call_ != nullptr && o.found() && !any_takes(o.targets);
+}
+
+std::vector<SymRef> Overloads::set_aside(std::vector<SymRef>& found) const {
+    if (in_.call_ == nullptr) {
+        return {};
+    }
+    if (any_takes(found)) {
+        std::erase_if(found, [&](SymRef t) { return takes(t) != Tri::yes; });
+        return {};
+    }
+    return std::exchange(found, {});
+}
+
+std::vector<SymRef> Overloads::above(const std::vector<SymRef>& own,
+                                     std::vector<SymRef> inherited) const {
+    const auto most = [&](SymRef t) {
+        const auto counts = counts_of(in_.rec(t.file), t.def);
+        return counts ? std::optional(counts->most) : std::nullopt;
+    };
+    std::vector<SymRef> overriding;
+    for (const auto mine : own) {
+        if (takes(mine) == Tri::maybe && std::ranges::any_of(inherited, [&](SymRef base) {
+                return takes(base) == Tri::yes && most(base) == most(mine);
+            })) {
+            overriding.push_back(mine);
+        }
+    }
+    if (overriding.empty()) {
+        return inherited;
+    }
+    in_.call_->by_default = overriding;
+    return overriding;
+}
+
+std::vector<SymRef> Overloads::past_library(std::vector<SymRef> own) const {
+    if (own.empty()) {
+        return own;
+    }
+    std::erase_if(own, [&](SymRef t) { return takes(t) != Tri::maybe; });
+    in_.call_->of_library = in_.call_->of_library || own.empty();
+    return own;
+}
+
+std::vector<SymRef> Overloads::none_above(SymRef cls, std::string_view name,
+                                          std::vector<SymRef> own) const {
+    const auto kind = in_.rec(cls.file).surface().defs.kind[cls.def];
+    if (of_root(name) || kind == DefKind::enum_) { // `Color.valueOf("red")`
+        return past_library(std::move(own));
+    }
+    std::erase_if(own, [&](SymRef t) { return !in_sight(t); });
+    return own;
+}
+
+Outcome Overloads::further(const Outcome& nearest, std::string_view name) const {
+    const auto& defs = in_.facts_.defs;
+    const auto sid = in_.consult(name);
+    for (auto o = nearest; refuses(o);) {
+        const auto scope = defs.parent[o.targets.front().def];
+        if (scope == kNone) {
+            break; // beside the types of the file
+        }
+        if (extract::names_type(defs.kind[scope])) {
+            auto found = in_.member_of({in_.file_, scope}, name, RefContext::call, 0);
+            if (any_takes(found)) {
+                return Outcome::of(std::move(found), graph::Provenance::resolved);
+            }
+            if (in_.call_->of_library) {
+                return Outcome::park();
+            }
+        }
+        o = in_.local(sid, RefContext::call, defs.parent[scope]);
+        if (o.found() && !refuses(o)) {
+            return o;
+        }
+    }
+    return {};
+}
+
+void Overloads::settle(Outcome& o) const {
+    if (in_.call_ == nullptr || !o.found()) {
+        return;
+    }
+    const bool of_library = in_.call_->of_library && !o.certain();
+    const auto extends = [&](SymRef t) {
+        const auto& defs = in_.rec(t.file).surface().defs;
+        return t.def != kNone && (defs.modifiers[t.def] & extract::modifier::receiver) != 0;
+    };
+    auto left = o.targets;
+    std::erase_if(left,
+                  [&](SymRef t) { return takes(t) == Tri::no || (of_library && !extends(t)); });
+    if (left.empty()) {
+        const bool seen =
+            std::ranges::any_of(o.targets, [&](SymRef t) { return t.def == kNone || in_sight(t); });
+        if (in_.call_->of_library || !seen) {
+            o = Outcome::park();
+        } else {
+            o.demote(); // the code is being written, or read wrong
+        }
+        return;
+    }
+    if (left.size() != o.targets.size()) {
+        const bool closed = o.closed;
+        const bool in_doubt = o.in_doubt || !closed;
+        o = Outcome::of(std::move(left), graph::Provenance::resolved);
+        if (in_doubt) {
+            o.demote();
+        } else {
+            o.closed = !o.certain();
+        }
+    }
+    if (!any_takes(o.targets)) {
+        o.demote();
+    }
+}
+
+} // namespace ulsp::analysis::resolve

@@ -31,7 +31,7 @@ TSNode last_name(TSNode node) {
     }
 }
 
-/// CppArity::parameters: never kUnknownParameters.
+/// Arity::parameters: never kUnknownParameters.
 std::uint32_t types_hash(std::string_view types) {
     return std::max(static_cast<std::uint32_t>(core::hash64(types)), kUnknownParameters + 1);
 }
@@ -323,7 +323,7 @@ void CppArities::finish(FileFacts& facts) {
     std::ranges::sort(internal_);
     std::ranges::sort(defined_);
     std::ranges::stable_sort(templated_, {}, &Template::name);
-    auto& out = facts.cpp.edit().arity;
+    auto& out = facts.arity.edit();
     std::ranges::stable_sort(calls_, {}, &Call::name);
     const auto& refs = facts.refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {

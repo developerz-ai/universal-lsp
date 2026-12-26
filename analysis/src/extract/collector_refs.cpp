@@ -1,12 +1,12 @@
 // The reference rows of a file: one per name and owner, in document order, the
 // most specific context of each.
 #include "analysis/parse/parent_cache.hpp"
+#include "argument_counts.hpp"
 #include "associations.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
 #include "def_attributes.hpp"
-#include "engine/core/error.hpp"
 #include "function_arity.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
@@ -88,65 +88,6 @@ std::uint32_t Collector::extended_type(const FileFacts& f, TSNode owner, TSNode 
     return kNone;
 }
 
-// `var a = f(), b = g()` (Swift): one node, a row of one kind per name. What
-// follows a name, up to the next, is that name's; what precedes every name (a
-// type, an attribute), each name's.
-Collector::NameRuns Collector::name_runs(const Rows& rows) const {
-    NameRuns out(scratch_);
-    out.run.assign(rows.kept.size(), kNone);
-    const auto alike = [&](const RawDef& d, const RawDef& head) {
-        return !ts_node_is_null(d.node) && !ts_node_is_null(d.name) &&
-               ts_node_eq(d.node, head.node) && d.kind == head.kind;
-    };
-    for (std::size_t i = 0; i < rows.kept.size();) {
-        const auto& head = *rows.kept[i];
-        auto j = i + 1;
-        while (j < rows.kept.size() && alike(head, head) && alike(*rows.kept[j], head)) {
-            ++j;
-        }
-        if (j - i > 1) {
-            NameRuns::Run r{.names_begin = static_cast<std::uint32_t>(out.names.size()),
-                            .last = static_cast<std::uint32_t>(j - 1),
-                            .first = rows.emitted[i]};
-            for (auto k = i; k < j; ++k) {
-                out.run[k] = static_cast<std::uint32_t>(out.runs.size());
-                out.names.emplace_back(ts_node_start_byte(rows.kept[k]->name),
-                                       static_cast<std::uint32_t>(k));
-                r.count += rows.emitted_count[k];
-            }
-            r.names_end = static_cast<std::uint32_t>(out.names.size());
-            if (rows.emitted[j - 1] + rows.emitted_count[j - 1] - r.first != r.count) {
-                throw core::InvariantError("extract::Collector::name_runs",
-                                           "the rows of one declaration's " +
-                                               std::to_string(r.count) + " names are not one run",
-                                           "emit the rows of one node's names one after another");
-            }
-            std::sort(out.names.begin() + r.names_begin, out.names.end());
-            out.runs.push_back(r);
-        }
-        i = j;
-    }
-    return out;
-}
-
-Collector::Owning Collector::name_owning(const Rows& rows, const NameRuns& runs,
-                                         std::uint32_t around, std::uint32_t at) {
-    const auto in = runs.run[around];
-    if (in == kNone) {
-        return {.row = around, .first = rows.emitted[around], .count = rows.emitted_count[around]};
-    }
-    const auto& r = runs.runs[in];
-    const auto begin = runs.names.begin() + r.names_begin;
-    const auto end = runs.names.begin() + r.names_end;
-    const auto after = std::upper_bound(
-        begin, end, at, [](std::uint32_t a, const auto& name) { return a < name.first; });
-    if (after == begin) {
-        return {.row = r.last, .first = r.first, .count = r.count};
-    }
-    const auto owner = std::prev(after)->second;
-    return {.row = owner, .first = rows.emitted[owner], .count = rows.emitted_count[owner]};
-}
-
 namespace {
 
 /// Swift's `return .red`: of whatever type is wanted there, so any enum's case may be
@@ -210,6 +151,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
     const bool kotlin = f.language == "kotlin";
+    const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     const MemberSyntax syntax{.arrow = receivers.arrow,
@@ -445,6 +387,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                 call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
             } else if (python && r.context == RefContext::read) {
                 record_keyword_owner(f.refs, r.name, source_, call_refs);
+            }
+            if (counted && context == RefContext::call) {
+                add_call(f.arity.edit(), static_cast<std::uint32_t>(f.refs.size() - 1), r.name);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(

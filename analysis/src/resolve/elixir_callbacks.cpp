@@ -14,8 +14,8 @@ using graph::Provenance;
 namespace modifier = extract::modifier;
 
 Tri Overrides::takes_as_many(std::uint32_t own, SymRef asked) const {
-    const auto mine = extract::arity_of(facts_, own);
-    const auto its = extract::arity_of(rec(asked.file).surface(), asked.def);
+    const auto mine = extract::takes_of(facts_, own);
+    const auto its = extract::takes_of(rec(asked.file).surface(), asked.def);
     if (!mine || !its) {
         return Tri::maybe;
     }

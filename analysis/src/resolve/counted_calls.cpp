@@ -9,9 +9,9 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-std::optional<extract::Arity> arity(Workspace& ws, SymRef ref) {
+std::optional<extract::Takes> arity(Workspace& ws, SymRef ref) {
     return ref.def == extract::kNone ? std::nullopt
-                                     : extract::arity_of(ws.records[ref.file].surface(), ref.def);
+                                     : extract::takes_of(ws.records[ref.file].surface(), ref.def);
 }
 
 } // namespace
@@ -23,7 +23,7 @@ void move_miscounted(Workspace& ws, std::vector<SymRef>& found, std::optional<st
     }
     // The default of `def join(a, b \\ nil)` is that of every clause of `join/2`.
     std::map<std::pair<Sid, unsigned>, unsigned> least;
-    const auto function = [&](SymRef ref, const extract::Arity& takes) {
+    const auto function = [&](SymRef ref, const extract::Takes& takes) {
         return std::pair(ws.records[ref.file].def_qname[ref.def], takes.most);
     };
     for (const auto ref : found) {
@@ -38,6 +38,18 @@ void move_miscounted(Workspace& ws, std::vector<SymRef>& found, std::optional<st
     });
     into.insert(into.end(), miscounted.begin(), miscounted.end());
     found.erase(miscounted.begin(), miscounted.end());
+}
+
+void add_miscounted(Outcome& o, std::vector<SymRef>& miscounted) {
+    if (o.certain() || o.closed || miscounted.empty()) {
+        return;
+    }
+    // None takes that many: it is being written, or `import` brings another in.
+    std::erase_if(miscounted,
+                  [&](SymRef t) { return std::ranges::find(o.targets, t) != o.targets.end(); });
+    o.targets.insert(o.targets.end(), miscounted.begin(), miscounted.end());
+    o = Outcome::of(std::move(o.targets), graph::Provenance::heuristic);
+    o.demote();
 }
 
 bool same_function(Workspace& ws, SymRef a, SymRef b) {

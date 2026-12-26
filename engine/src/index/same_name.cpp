@@ -29,12 +29,11 @@ std::vector<std::uint32_t> SameNames::of(Row row) {
 bool SameNames::open_parameters(Row function) {
     const auto [it, fresh] = open_.try_emplace(function);
     if (fresh) {
-        const auto& arity =
-            snap_.files()[snap_.row_file(function)]->extracted->surface().cpp->arity;
+        const auto& arity = *snap_.files()[snap_.row_file(function)]->extracted->surface().arity;
         const auto def = snap_.row_def(function);
         const auto at = std::ranges::lower_bound(arity.function, def);
         it->second = at == arity.function.end() || *at != def ||
-                     arity.parameters[static_cast<std::size_t>(at - arity.function.begin())] ==
+                     arity.types(static_cast<std::size_t>(at - arity.function.begin())) ==
                          analysis::extract::kUnknownParameters;
     }
     return it->second;

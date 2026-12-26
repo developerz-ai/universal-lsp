@@ -9,9 +9,8 @@
 // out. Every name a lookup touches is recorded in `consulted`, which is what
 // lets the reverse index re-resolve exactly the files a change can affect.
 //
-// Here: that order, what a receiver is, and what any step asks of one language and forgets.
-// What keeps answers from one reference to the next is a class of its own, made at its first
-// use: cpp_lookup.hpp, ruby_lookup.hpp. What a lookup says and may land on is outcome.hpp.
+// Here: that order, what a receiver is, and what any step asks of one language and forgets. What
+// keeps answers for the next reference is a class of its own (cpp_lookup.hpp, ruby_lookup.hpp).
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
@@ -41,6 +40,7 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Call;
 class CppLookup;
 class KotlinLookup;
 class RubyLookup;
@@ -133,8 +133,7 @@ private:
     RubyLookup& ruby();
     PythonSuper& python_super();
     // cpp_overloads.cpp
-    /// The C++ call being resolved can mean `target`, by the number of its
-    /// arguments; true when either count is unknown or `target` is no function.
+    /// The C++ call being resolved can mean `target`; true when either count is unknown.
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
@@ -434,7 +433,6 @@ private:
 
     /// Whether this file may land on it: an internal name of another only in a header it includes.
     bool reachable(const NameEntry& e);
-
     /// In a document each snippet has a language: Go's `abs` is not what Python calls.
     bool same_language(SymRef target) const;
 
@@ -457,6 +455,7 @@ private:
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;
+    friend class Overloads;
     friend class PackagePaths;
     friend class Wrappers;
     friend class Providers;
@@ -474,6 +473,7 @@ private:
     /// What the call being resolved passes, where that tells functions apart; empty: unknown.
     std::optional<std::uint8_t> passed_;
     std::vector<SymRef> miscounted_; // the functions in its place that take more or fewer
+    Call* call_ = nullptr;           // in other languages, those of overloads.hpp
     std::unique_ptr<CppLookup> cpp_;
     std::unique_ptr<KotlinLookup> kotlin_;
     std::unique_ptr<RubyLookup> ruby_;

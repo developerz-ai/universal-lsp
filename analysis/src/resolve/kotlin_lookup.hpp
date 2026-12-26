@@ -77,8 +77,8 @@ private:
     /// Whether an object that `extension` can be called on is around `enclosing`.
     bool called_bare(SymRef extension, std::uint32_t enclosing);
 
-    /// `ref` is an extension no import or package shows to this file.
-    bool unseen_extension(SymRef ref);
+    /// `ref` is an extension that no import or package shows to this file as `called`.
+    bool unseen_extension(SymRef ref, std::string_view called);
     /// A `val` that is given its value where it is declared, or in its class.
     bool never_written(SymRef ref, std::uint32_t enclosing) const;
 

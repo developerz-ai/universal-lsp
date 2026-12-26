@@ -122,6 +122,11 @@ INSTANTIATE_TEST_SUITE_P(
               "use std::collections::HashMap;\n"},
         Shape{"Closure", "fn caller() { all().iter().map(|r| r.grade()).count(); }\n"},
         Shape{"OptionMap", "fn caller() { maybe().map(|r| r.grade()); }\n"},
+        Shape{"ClosureThroughAGuard",
+              "fn caller(all: &RefCell<Vec<Row>>) {\n"
+              "    all.borrow_mut().retain(|r| r.grade() > 1);\n}\n",
+              "use std::cell::RefCell;\n"},
+        Shape{"ClosureThroughABox", "fn caller(r: Box<Option<Row>>) { r.map(|r| r.grade()); }\n"},
         Shape{"Arc", "fn caller(r: std::sync::Arc<Row>) { r.grade(); }\n"},
         Shape{"ArcNew", "fn caller() { let r = Arc::new(sync_load()); r.grade(); }\n",
               "use std::sync::Arc;\n"},
@@ -202,6 +207,8 @@ INSTANTIATE_TEST_SUITE_P(
               "fn caller(e: Result<Other, Row>) { if let Err(r) = e { r.grade(); } }\n"},
         Shape{"AShadow", "fn caller(o: Option<Row>, r: Other) {\n"
                          "    if let Some(r) = o {} r.grade();\n}\n"},
+        Shape{"AClosureOfNoMethodInIt",
+              "fn caller(r: Box<Option<Row>>) { r.weigh(|r| r.grade()); }\n"},
         Shape{"NotAwaited", "fn caller() { let r = load(); r.grade(); }\n"},
         Shape{"NotUnwrapped", "fn caller() { let r = maybe(); r.grade(); }\n"},
         Shape{"ASwappedAlias", "fn caller(s: Swapped<Row, Other>) { s.unwrap().grade(); }\n",

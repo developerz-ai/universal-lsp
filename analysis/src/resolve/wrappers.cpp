@@ -132,7 +132,10 @@ std::optional<std::optional<TypeIn>> Wrappers::gives(const types::WrapperRule& r
         return std::optional<TypeIn>{};
     }
     if (!passed.empty()) {
-        return lists(rule.passes, passed) ? argument(type) : std::nullopt;
+        if (!lists(rule.passes, passed)) {
+            return std::nullopt; // the outer one: `rule` says nothing, what is behind it may
+        }
+        return argument(type);
     }
     if (lists(rule.gives, plain)) {
         return argument(type);

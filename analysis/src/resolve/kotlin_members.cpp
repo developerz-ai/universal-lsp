@@ -1,8 +1,11 @@
 // A Kotlin member reached through a path of nested types (`Outer.Inner.f`),
-// and the extensions a value may mean instead of a member or a standard function.
+// the extensions a value may mean instead of a member or a standard function, and what of
+// another file is seen at all.
+#include "analysis/resolve/jvm_source_roots.hpp"
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
+#include "workspace.hpp"
 
 #include <algorithm>
 #include <span>
@@ -11,6 +14,31 @@ namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 using graph::Provenance;
+
+bool kotlin_sees(Workspace& ws, FileId from, SymRef ref) {
+    if (ref.file == from || ref.def == extract::kNone) {
+        return true;
+    }
+    const auto& there = ws.records[ref.file];
+    if (there.language == "kotlin") {
+        const auto& defs = there.surface().defs;
+        auto top = ref.def;
+        while (defs.parent[top] != extract::kNone) {
+            top = defs.parent[top];
+        }
+        if (defs.visibility[top] == extract::Visibility::private_) {
+            return false;
+        }
+    }
+    const auto platforms = [&](FileId file) {
+        const auto [known, fresh] = ws.platforms.try_emplace(file);
+        if (fresh) {
+            known->second = platforms_of(ws.files.path(file));
+        }
+        return known->second;
+    };
+    return sees_platforms(platforms(from), platforms(ref.file));
+}
 
 Outcome Lookup::nested_type_member(std::string_view type, std::string_view member,
                                    RefContext context, std::uint32_t enclosing) {

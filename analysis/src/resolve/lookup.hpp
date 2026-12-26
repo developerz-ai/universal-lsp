@@ -405,6 +405,7 @@ private:
     /// Where the innermost block of the module around `at` begins that calls a macro
     /// which may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
+    RustOpaqueBlocks rust_opaque_blocks();
     bool rust_macro_renamed(Sid name); // a standard one may be another in this file
     /// Macro `name`, called at `at`, is one of the workspace, all of which write no item.
     bool rust_macro_inert(Sid name, std::uint32_t at);
@@ -484,7 +485,7 @@ private:
     FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
     FlatSet<Sid> rust_stems_;        // in stems_
     bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
-    std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
+    const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use
     std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
     static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle
     std::uint8_t walks_ = 0;

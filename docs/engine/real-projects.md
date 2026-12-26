@@ -100,10 +100,8 @@ uses a symbol, the symbol's name has to stand on that line. A constructor called
 or an import under another name, counts as wrong there, so 100 % is not the aim. A lower number than
 the last release's is a defect until it is explained.
 
-Compare a binary with one made the same way. A release is built by Clang with link-time
-optimisation (`docker build -f docker/release.Dockerfile -o out .`), and a plain `bin/dev build release`
-of the same source is slower: beside a published binary it looks like a regression that is none. And
-run both on a machine that does nothing else.
+Take the times on a machine that does nothing else, and of binaries made the same way: what is
+published comes of `docker build -f docker/release.Dockerfile -o out .`.
 
 Nothing is written to a clone, and no project's own code is run. To try ulsp on a repository of
 yours, `ulsp init` in it is all: [what an index costs](performance.md).

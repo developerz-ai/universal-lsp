@@ -19,6 +19,7 @@
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "ruby_built_on.hpp"
+#include "rust_macro_blocks.hpp"
 #include "rust_paths.hpp"
 #include "work_count.hpp"
 
@@ -186,6 +187,8 @@ struct Workspace {
     RubyBuiltOnNames ruby_built_on;
     RubyHeldNames ruby_held;
     ProvidedNames provided;
+    FlatMap<FileId, std::uint32_t> platforms;                       // platforms_of its path
+    FlatMap<FileId, std::shared_ptr<const RustOpaque>> rust_opaque; // Lookup::rust_macro_block
 
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
@@ -206,6 +209,8 @@ struct Workspace {
         ruby_built_on.clear();
         ruby_held.clear();
         provided.clear();
+        platforms.clear();
+        rust_opaque.clear();
         autoload.clear_answers();
     }
 };

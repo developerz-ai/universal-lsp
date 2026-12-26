@@ -20,9 +20,9 @@ bool rust_writes_no_item(TSNode definition, std::string_view source);
 /// `let`, `use`, or a call of a macro that may write one.
 bool rust_may_declare(TSNode tree, std::string_view source);
 
-/// A rule of `definition`, a `macro_rules!`, takes `$name:item` in its matcher and hands
-/// that metavariable directly on at item level (not inside another macro call): what the call
-/// writes between the braces is the caller's items. Read from the syntax, with no expansion.
+/// Every rule takes item metavariables and forwards all of them directly at item
+/// level, never through another macro. A conservative proof independent of arm selection:
+/// mixed forwarding/discarding rules are not proven without expanding a particular call.
 bool rust_passes_items(TSNode definition, std::string_view source,
                        const std::stop_token& stop = {});
 

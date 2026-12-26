@@ -159,6 +159,8 @@ private:
     std::optional<Elsewhere> elsewhere_;
     FlatMap<FileId, std::shared_ptr<const RustUses>> uses_;
     std::map<Key, Answer> answers_;
+    FlatMap<FileId, ScopedRows<int>> macro_payloads_;
+    std::set<std::pair<FileId, std::uint32_t>> proving_payloads_;
 };
 
 } // namespace ulsp::analysis::resolve

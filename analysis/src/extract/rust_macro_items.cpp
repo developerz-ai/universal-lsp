@@ -16,9 +16,10 @@ namespace {
 
 using Text = std::string_view;
 
-constexpr std::array kItemWords{Text{"const"}, Text{"enum"}, Text{"extern"}, Text{"fn"},
-                                Text{"impl"},  Text{"mod"},  Text{"static"}, Text{"struct"},
-                                Text{"trait"}, Text{"type"}, Text{"union"},  Text{"use"}};
+constexpr std::array kItemWords{Text{"const"},       Text{"enum"}, Text{"extern"}, Text{"fn"},
+                                Text{"impl"},        Text{"mod"},  Text{"static"}, Text{"struct"},
+                                Text{"trait"},       Text{"type"}, Text{"union"},  Text{"use"},
+                                Text{"macro_rules"}, Text{"macro"}};
 
 /// `token` starts an item. The words for a macro are identifiers among tokens.
 bool item_word(TSNode token, Text source) {
@@ -97,8 +98,9 @@ public:
         }
     }
 
-    bool any() const {
-        return std::ranges::any_of(names_, [](const auto& entry) { return entry.second; });
+    bool all() const {
+        return !names_.empty() &&
+               std::ranges::all_of(names_, [](const auto& entry) { return entry.second; });
     }
 
 private:
@@ -191,12 +193,15 @@ bool rust_passes_items(TSNode definition, std::string_view source, const std::st
         const auto left = ts_node_child_by_field_name(rule, "left", 4);
         const auto right = ts_node_child_by_field_name(rule, "right", 5);
         if (ts_node_is_null(left) || ts_node_is_null(right)) {
-            continue;
+            return false;
         }
         ItemMetavariables items;
         items.matcher(left, source, stop);
         items.body(right, source, stop);
-        any = any || items.any();
+        if (!items.all()) {
+            return false;
+        }
+        any = true;
     }
     return any;
 }

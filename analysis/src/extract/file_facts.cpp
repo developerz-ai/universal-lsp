@@ -18,6 +18,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -177,18 +178,21 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // matches inside a token_tree. Parse that text again as Rust items, over the host
     // bytes, so its nodes carry host offsets and become ordinary def rows.
     std::vector<detail::RustItemRange> rust_items;
+    std::optional<detail::RustMacroBindings> rust_bindings;
     if (language.id() == "rust" && !status.cancelled) {
-        const auto definitions = detail::macro_definitions(root);
+        rust_bindings.emplace(root, bytes, context.stop);
         // Parsed trees stay alive in `injected`: their nodes carry host offsets, and
         // finalize() reads them. Each level's ranges are discovered from the tree that
         // was just parsed, so a nested pass-through call is seen too.
-        std::vector<TSNode> roots{root};
+        std::vector<std::pair<TSNode, Span>> roots{{root, {}}};
         for (int level = 0; level < kMaxMacroLevels && !status.cancelled && !roots.empty();
              ++level) {
-            std::vector<TSNode> next;
-            for (const TSNode from : roots) {
-                for (const auto& item :
-                     detail::rust_item_ranges(from, bytes, definitions, context.stop)) {
+            std::vector<std::pair<TSNode, Span>> next;
+            for (const auto& [from, host_block] : roots) {
+                for (auto item : detail::rust_item_ranges(from, bytes, *rust_bindings)) {
+                    if (item.block.empty()) {
+                        item.block = host_block;
+                    }
                     rust_items.push_back(item);
                     const TSRange range{{0, 0}, {0, 0}, item.tokens.begin, item.tokens.end};
                     auto parsed = parse::parse({.language = language.ts_language(),
@@ -201,7 +205,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
                     }
                     injected.push_back(std::move(parsed).value());
                     const TSNode parsed_root = ts_tree_root_node(injected.back().get());
-                    next.push_back(parsed_root);
+                    next.push_back({parsed_root, item.block});
                     run_language(language, parsed_root, bytes, context, collector, status);
                 }
             }
@@ -223,6 +227,36 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // A separately parsed payload has no host ancestors. Restore the invocation's
+    // lexical block only where it is narrower than the definition's own block.
+    std::ranges::sort(rust_items, [](const auto& a, const auto& b) {
+        return std::tie(a.tokens.begin, b.tokens.end) < std::tie(b.tokens.begin, a.tokens.end);
+    });
+    std::vector<std::size_t> enclosing;
+    std::size_t next_item = 0;
+    for (std::size_t d = 0; d < facts.defs.size() && !rust_items.empty(); ++d) {
+        const auto at = facts.defs.range[d].bytes.begin;
+        while (next_item < rust_items.size() && rust_items[next_item].tokens.begin <= at) {
+            while (!enclosing.empty() &&
+                   rust_items[enclosing.back()].tokens.end <= rust_items[next_item].tokens.begin) {
+                enclosing.pop_back();
+            }
+            enclosing.push_back(next_item++);
+        }
+        while (!enclosing.empty() && rust_items[enclosing.back()].tokens.end <= at) {
+            enclosing.pop_back();
+        }
+        if (!enclosing.empty()) {
+            const auto block = rust_items[enclosing.back()].block;
+            if (!block.empty() && facts.defs.block.empty()) {
+                facts.defs.block.resize(facts.defs.size());
+            }
+            if (!block.empty() &&
+                (facts.defs.block[d].empty() || block.begin > facts.defs.block[d].begin)) {
+                facts.defs.block[d] = block;
+            }
+        }
+    }
     // Only uncertain payloads reach lookup. Known calls pay no per-definition scan.
     for (const auto& item : rust_items) {
         if (!item.known) {
@@ -250,7 +284,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         return core::fail(cancelled());
     }
     if (facts.language == "rust") {
-        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch, rust_items);
     }
     if (context.words != nullptr) {
         std::vector<Span> guests;

@@ -305,4 +305,80 @@ TEST(RustMacros, CalledDefinitionsWithDeepTokenGroupsDoNotUseTheNativeStack) {
     EXPECT_NE(test::find_def(facts, "m"), extract::kNone);
 }
 
+TEST(RustMacros, PayloadsKeepTheirHostBlock) {
+    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\n";
+    const auto facts = test::extract("rust", pass + "fn run() { { m! { fn f() {} } } f(); }");
+    const auto f = test::find_def(facts, "run::f");
+    ASSERT_NE(f, extract::kNone);
+    EXPECT_FALSE(facts.defs.block[f].empty());
+    EXPECT_LT(facts.defs.block[f].end,
+              (pass + "fn run() { { m! { fn f() {} } } f(); }").find("f();"));
+    check({{{{"src/lib.rs", pass + "fn run() { { m! { fn f() {} } } f(); }"}},
+            "!run -calls[resolved]-> src/lib.rs:run::f"},
+           {{{"src/lib.rs", pass + "fn run() { { m! { fn f() {} } f(); } }"}},
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:run::f"},
+           {{{"src/lib.rs", pass + "fn run() { { unknown! { m! { fn f() {} } } } f(); }"}},
+            "!run -calls[resolved]-> src/lib.rs:run::f"}});
+}
+
+TEST(RustMacros, EveryMatchingArmMustForwardAllItems) {
+    for (const auto* rules :
+         {"($i:item) => {}; ($i:item $j:item) => { $i $j }", "($i:item $j:item) => { $i }"}) {
+        check({{{{"src/lib.rs", std::string("macro_rules! m { ") + rules +
+                                    " }\nm! { fn f() {} } fn run() { f(); }"}},
+                "!run -calls[resolved]-> src/lib.rs:f"}});
+    }
+}
+
+TEST(RustMacros, QualifiedAndImportedForwardersProvePayloads) {
+    const std::string pass = "#[macro_export] macro_rules! m { ($i:item) => { $i } }\n";
+    check({{{{"src/lib.rs", pass + "crate::m! { fn f() {} } fn run() { f(); }"}},
+            "src/lib.rs:run -calls[resolved]-> src/lib.rs:f"},
+           {{{"src/lib.rs", pass + "mod a;"},
+             {"src/a.rs", "use crate::m as imported; imported! { fn f() {} } fn run() { f(); }"}},
+            "src/a.rs:run -calls[resolved]-> src/a.rs:f"},
+           {{{"src/lib.rs", pass + "mod a;"},
+             {"src/a.rs", "fn run() { use crate::*; m! { fn f() {} } f(); }"}},
+            "src/a.rs:run -calls[resolved]-> src/a.rs:run::f"}});
+}
+
+TEST(RustMacros, UnknownPayloadCannotProveAnotherPayload) {
+    check({{{{"src/lib.rs", "unknown! { fn marker() {} macro_rules! m { ($i:item) => { $i } } }"
+                            "m! { fn f() {} } fn run() { f(); }"}},
+            "!run -calls[resolved]-> src/lib.rs:f"}});
+    const auto facts = test::extract("rust", "unknown! { macro_rules! inner { () => {} } }");
+    EXPECT_NE(test::find_def(facts, "inner"), extract::kNone);
+}
+
+TEST(RustMacros, SiblingPayloadLookupsOnlyVisitEnclosingSpans) {
+    const auto examined = [](int count) {
+        std::string source;
+        std::string calls = "fn run() { ";
+        for (int i = 0; i < count; ++i) {
+            const auto name = "f" + std::to_string(i);
+            source += "unknown! { fn " + name + "() {} }\n";
+            calls += name + "(); ";
+        }
+        graph::CodeGraph graph{parse::LanguageRegistry::builtin()};
+        test::load(graph, {{"Cargo.toml", kApp}, {"src/lib.rs", source + calls + "}"}});
+        return graph.resolver().stats().candidates_examined;
+    };
+    EXPECT_LT(examined(160) - examined(80), 80U * 20U);
+}
+
+TEST(RustMacros, RedefinitionsUseOnlyTheVisiblePredecessor) {
+    std::string source;
+    for (int i = 0; i < 500; ++i) {
+        source += "macro_rules! m { ($i:item) => { $i } }\n";
+        source += "m! { fn f" + std::to_string(i) + "() {} }\n";
+        source += "macro_rules! m { ($i:item) => {} }\n";
+        source += "m! { fn absent" + std::to_string(i) + "() {} }\n";
+    }
+    const auto facts = test::extract("rust", source);
+    EXPECT_EQ(facts.defs.size(), 1500U);
+    EXPECT_TRUE(facts.macro_items.empty());
+    EXPECT_NE(test::find_def(facts, "f499"), extract::kNone);
+    EXPECT_EQ(test::find_def(facts, "absent499"), extract::kNone);
+}
+
 } // namespace

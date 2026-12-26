@@ -125,6 +125,8 @@ void RustPaths::clear() {
     elsewhere_.reset();
     uses_.clear();
     answers_.clear();
+    macro_payloads_.clear();
+    proving_payloads_.clear();
 }
 
 const RustUses& RustPaths::uses(FileId file) {

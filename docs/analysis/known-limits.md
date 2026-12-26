@@ -347,7 +347,9 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   definitions, and a call to one resolves (`tests/analysis/resolve_rust_macros_test.cpp`,
   `ItemsPassedThroughAreDefinitionsAndACallResolvesToThem`). Textual macro bindings in parent
   module files are checked at the call site too. Qualified and imported macro payloads
-  remain candidates unless extraction proves a local pass-through. In a macro whose definition the
+  resolve when their binding is certain and every arm forwards all its item metavariables.
+  Mixed forwarding/discarding arms stay unproven without selecting an arm by expansion.
+  A macro from an unproven payload cannot prove another payload. In a macro whose definition the
   engine does not know, item-shaped call text yields candidate definitions: an item there is a
   candidate, not certain (`ItemShapedTextInAnUnknownMacroYieldsCandidates`), and every use in
   `select! { x = size() => x }` is still a candidate: `select!` may call `size`. The macros it knows

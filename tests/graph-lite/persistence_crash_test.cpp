@@ -326,3 +326,41 @@ TEST(GraphLitePersistenceCrash, AnInterruptedWriteOrFlushIsMadeAgain) {
     for (const char* call : {"write", "fsync_file", "fsync_directory"})
         EXPECT_EQ(hits[call], 1) << call;
 }
+
+// A load that cannot read the file says so. It used to take a refused read of
+// the first bytes for a file that has none, and call it CORRUPT: an embedder
+// that rebuilds what is corrupt then throws a good file away.
+TEST(GraphLitePersistenceCrash, ARefusedReadIsNoVerdictOnTheFile) {
+    TempDirectory directory;
+    const std::string path = directory.path + "/snapshot.bin";
+    ASSERT_EQ(graph_lite_save(new_graph().get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto load = [&path] {
+        graph_lite_graph* raw = nullptr;
+        const graph_lite_status status = graph_lite_load(path.c_str(), &raw, nullptr);
+        EXPECT_EQ(raw != nullptr, status == GRAPH_LITE_OK);
+        graph_lite_graph_destroy(raw);
+        return status;
+    };
+    // Mapped (one read, the header) and, once anyone may write it, copied (two).
+    for (const auto extra : {std::filesystem::perms::none, std::filesystem::perms::group_write}) {
+        std::filesystem::permissions(path, extra, std::filesystem::perm_options::add);
+        int reads = 0;
+        bool finished = false;
+        for (long step = 1; step < 100 && !finished; ++step) {
+            graph_lite_test_fail_at_step(step);
+            const graph_lite_status status = load();
+            const char* hit = graph_lite_test_faulted_call();
+            graph_lite_test_fail_at_step(0);
+            finished = hit == nullptr;
+            if (finished || std::string(hit) != "pread")
+                continue;
+            ++reads;
+            EXPECT_EQ(status, GRAPH_LITE_ERR_IO) << "read " << reads;
+            graph_lite_test_interrupt_at_step(step);
+            EXPECT_EQ(load(), GRAPH_LITE_OK) << "read " << reads << ", interrupted";
+            graph_lite_test_fail_at_step(0);
+        }
+        EXPECT_TRUE(finished);
+        EXPECT_EQ(reads, extra == std::filesystem::perms::none ? 1 : 2);
+    }
+}

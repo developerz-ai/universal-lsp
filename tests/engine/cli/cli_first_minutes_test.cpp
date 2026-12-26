@@ -231,5 +231,32 @@ TEST_F(CliUnwritable, AReadOnlyCheckoutIsIndexedWithoutAMarker) {
 }
 #endif
 
+// What is read in part leaves the graph without something, and a log is where nobody looks.
+TEST_F(CliFirstMinutes, WhatCouldNotBeReadIsSaid) {
+    spit(repo() / "tsconfig.json", "{ \"compilerOptions\": ");
+    spit(repo() / "a.ts", "export const total = 1;\n");
+    const auto said = run({"init"});
+    EXPECT_EQ(said.exit, Exit::ok) << said.err;
+    EXPECT_NE(said.out.find("note: "), std::string::npos) << said.out;
+    EXPECT_NE(said.out.find("tsconfig.json"), std::string::npos) << said.out;
+    spit(repo() / "tsconfig.json", "{ \"compilerOptions\": [ ");
+    const auto again = run({"sync", "--json"}).json();
+    EXPECT_EQ(again.root().require("data").require("problems").elements().size(), 1U);
+    spit(repo() / "tsconfig.json", "{}");
+    EXPECT_EQ(run({"sync"}).out.find("note: "), std::string::npos);
+}
+
+// A key of a file that is no UTF-8 is a name all the same, and a line of JSON is UTF-8.
+TEST_F(CliFirstMinutes, AnExportIsTextWhateverIsInTheFiles) {
+    spit(repo() / "marked.json", "{\"a\xE2\x82z\": 1}\n");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto r = run({"export", "--jsonl", "-"});
+    EXPECT_NE(r.out.find("\"name\":\"a\xEF\xBF\xBDz\""), std::string::npos) << r.out;
+    std::istringstream lines(r.out);
+    for (std::string line; std::getline(lines, line);) {
+        EXPECT_NO_THROW(static_cast<void>(rpc::JsonDoc::parse(line))) << line;
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

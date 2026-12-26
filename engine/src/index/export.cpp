@@ -86,7 +86,7 @@ std::string escaped(std::string_view name) {
         return std::string(name);
     }
     std::string out = "`";
-    for (const char c : name) {
+    for (const char c : core::utf8::repaired(name)) { // protobuf has no other text
         out += c == '`' ? "``" : std::string(1, c);
     }
     return out + "`";

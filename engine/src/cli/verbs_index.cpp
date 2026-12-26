@@ -11,7 +11,9 @@
 
 #include <chrono>
 #include <ranges>
+#include <string>
 #include <system_error>
+#include <vector>
 
 namespace ulsp::cli {
 namespace {
@@ -40,6 +42,20 @@ std::string left_out_section(const indexer::IndexStatus& status) {
     }
     return "left out of the index (a line under [index] in ulsp.toml brings one back):\n" +
            render::left_out_lines(*status.left_out, "  ");
+}
+
+/// What was read in part or not at all, a file whose references took too long among it: the graph
+/// lacks what is in there, and nobody would look for that in a log.
+std::string problem_lines(const std::vector<std::string>& problems) {
+    constexpr std::size_t shown = 5;
+    std::string out;
+    for (const auto& problem : problems | std::views::take(shown)) {
+        out += "note: " + problem + "\n";
+    }
+    if (problems.size() > shown) {
+        out += "note: +" + std::to_string(problems.size() - shown) + " more, with --json\n";
+    }
+    return out;
 }
 
 Answer update(Session& s, Mode mode) {
@@ -82,6 +98,11 @@ Answer update(Session& s, Mode mode) {
     d.set(s.data(), "elapsed_ms", d.integer(ms));
     d.set(s.data(), "complete", d.boolean(complete));
     d.set(s.data(), "marker", d.boolean(marker));
+    const auto problems = d.array();
+    for (const auto& problem : report.apply.problems) {
+        d.push(problems, d.string(problem));
+    }
+    d.set(s.data(), "problems", problems);
 
     Answer a;
     a.exit = complete ? Exit::ok : Exit::verdict_false;
@@ -108,9 +129,10 @@ Answer update(Session& s, Mode mode) {
         a.summary += "; incomplete: some files were superseded mid-index";
         a.next.emplace_back("ulsp sync " + core::shell_word(s.root().string()));
     }
-    if (counts) {
-        a.text = a.summary + "\n" + left_out_section(snap.status());
-        a.lists_left_out = true;
+    if (counts || !report.apply.problems.empty()) {
+        a.text = a.summary + "\n" + (counts ? left_out_section(snap.status()) : std::string()) +
+                 problem_lines(report.apply.problems);
+        a.lists_left_out = counts;
     }
     return a;
 }

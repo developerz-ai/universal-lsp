@@ -2,6 +2,7 @@
 
 #include "engine/core/count.hpp"
 #include "engine/core/one_line.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <array>
@@ -109,7 +110,7 @@ std::string quote(std::string_view text) {
     static constexpr std::array<char, 16> hex{'0', '1', '2', '3', '4', '5', '6', '7',
                                               '8', '9', 'a', 'b', 'c', 'd', 'e', 'f'};
     std::string out = "\"";
-    for (const char c : text) {
+    for (const char c : core::utf8::repaired(text)) { // a name is what its file has: any bytes
         const auto byte = static_cast<unsigned char>(c);
         if (c == '"' || c == '\\') {
             out += '\\';

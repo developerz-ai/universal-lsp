@@ -110,6 +110,21 @@
 ((declaration declarator: (_) @name.declarator) @definition.variable
   (#not-has-ancestor? @definition.variable function_definition lambda_expression compound_statement))
 
+; In an `#if`, where a statement may stand too, the grammar reads `Box *(*open)(Box *from);` as a
+; product that nobody uses. It declares a pointer to a function, and `Box` is a type.
+((expression_statement (binary_expression
+  left: (identifier)
+  operator: "*"
+  right: (call_expression function: (parenthesized_expression
+    (pointer_expression operator: "*" argument: (identifier) @name))))) @definition.variable
+  (#not-has-ancestor? @definition.variable function_definition lambda_expression compound_statement))
+((expression_statement (binary_expression
+  left: (identifier) @name
+  operator: "*"
+  right: (call_expression function: (parenthesized_expression
+    (pointer_expression operator: "*" argument: (identifier) @reference.skip))))) @reference.type
+  (#not-has-ancestor? @reference.type function_definition lambda_expression compound_statement))
+
 ; `Info* Suite::get() {`: its definition is the function around it, whatever it returns
 ; (function_of, analysis/src/extract/cpp_declarators.hpp).
 (function_declarator

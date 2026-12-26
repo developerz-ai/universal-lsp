@@ -48,6 +48,28 @@ bool is_argument_block(std::string_view type) {
     return type == "block" || type == "case_block" || type == "colon_argument";
 }
 
+/// Adds what `part` of a call passes; false where that is not told.
+bool add_part(TSNode part, std::string_view kind, std::optional<unsigned>& count) {
+    if (lists_arguments(kind)) {
+        count = arguments_in(part);
+        return count.has_value();
+    }
+    if (kind == "annotated_lambda" || is_argument_block(kind)) {
+        count = count.value_or(0) + 1;
+    }
+    return true;
+}
+
+std::optional<unsigned> listed_in(TSNode suffix) {
+    std::optional<unsigned> count;
+    for (const TSNode part : parse::named_children(suffix)) {
+        if (!add_part(part, type_of(part), count)) {
+            return std::nullopt;
+        }
+    }
+    return count;
+}
+
 /// What the call of `name` passes in its first list. Kotlin's `f(1) { }` passes the block too.
 std::optional<unsigned> passed_by(TSNode name) {
     auto call = parse::parent_of(name);
@@ -62,17 +84,14 @@ std::optional<unsigned> passed_by(TSNode name) {
         type != "call_expression") {
         return std::nullopt;
     }
-    const auto suffix = child_of_type(call, "call_suffix");
     std::optional<unsigned> count;
-    for (const TSNode part : parse::named_children(ts_node_is_null(suffix) ? call : suffix)) {
+    for (const TSNode part : parse::named_children(call)) {
         const auto kind = type_of(part);
-        if (lists_arguments(kind)) {
-            count = arguments_in(part);
-            if (!count) {
-                return std::nullopt;
-            }
-        } else if (kind == "annotated_lambda" || is_argument_block(kind)) {
-            count = count.value_or(0) + 1;
+        if (kind == "call_suffix") {
+            return listed_in(part); // Kotlin's: what the call has beside its callee
+        }
+        if (!add_part(part, kind, count)) {
+            return std::nullopt;
         }
     }
     return count;
@@ -100,20 +119,17 @@ TSNode child_of_type(TSNode node, std::string_view wanted) {
 }
 
 std::optional<unsigned> arguments_in(TSNode list) {
-    if (ts_node_is_null(list) || ts_node_has_error(list) || has_token(list, "using")) {
+    if (ts_node_is_null(list) || ts_node_has_error(list)) {
         return std::nullopt;
     }
     unsigned count = 0;
-    for (const TSNode argument : parse::named_children(list)) {
-        if (ts_node_is_extra(argument)) {
-            continue;
-        }
+    for (const TSNode child : parse::children(list)) {
         // `...args`. Kotlin's `*args` and Scala's `args: _*` can only be of a parameter that
         // takes any number.
-        if (type_of(argument) == "spread_element") {
+        if (const auto type = type_of(child); type == "using" || type == "spread_element") {
             return std::nullopt;
         }
-        ++count;
+        count += ts_node_is_named(child) && !ts_node_is_extra(child) ? 1U : 0U;
     }
     return count;
 }

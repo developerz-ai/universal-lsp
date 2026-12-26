@@ -137,3 +137,15 @@ struct meter {
 int read_meter(const struct meter* m) {
     return m->unit + main_meter.unit;
 }
+
+#ifdef HOOKS
+struct meter* (*open_meter)(struct meter* from);
+Meter* (*copy_meter)(Meter* from);
+API Meter* (*spare_of)(Meter* from)ATTR;
+Meter* first_meter(Meter* from);
+
+int product(int a, int (*b)(int), int c) {
+    a* (*b)(c);
+    return a;
+}
+#endif

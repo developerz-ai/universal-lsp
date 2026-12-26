@@ -130,6 +130,7 @@ where no edge says why, or whose files were not all read.
 | `elapsed_ms`       | integer         | how long it took                                          |
 | `complete`         | boolean         | false: files changed meanwhile, `ulsp sync` takes them in |
 | `marker`           | boolean         | `.ulsp/index.json` was written                            |
+| `problems`         | array           | what was read in part or not at all, a sentence for each  |
 
 ## `index snapshot`
 

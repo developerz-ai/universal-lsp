@@ -24,6 +24,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa big [project...] [--against bin]` | 22 large public projects at one commit each: a cold index, an agent's questions, places held to the code, an older binary beside it and what only that one finds. [real-projects.md](real-projects.md).                                                                                                                                                                                                                                                                                                                           |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
+| `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
 | `bin/qa soak [minutes]`                   | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
 | `bin/qa load [minutes]`                   | One shared daemon, generated repositories (100 to 4000 files) opened cold together, agents that write files and ask for every one of them in the next calls, a session killed mid-request every 5 s. p50/p99 per repository, daemon memory over time; fails on a stale answer, a lost call, a repository never served, a run without a kill, or a daemon that died or is gone at the end.                                                                                                                                         |
 | `bin/qa daemon-soak <repo...>`            | Real repositories on one daemon of the run's own for an hour (`--minutes`, default 60): branch switches, two SIGKILLs mid-session, an upgrade with sessions live (`--upgrade-from <old binary>`), idle offload and reload, an exhausted watch limit (`--watch-limit N`). [Below](#the-daemon-soak).                                                                                                                                                                                                                               |
@@ -169,6 +170,28 @@ a cause in one record with a one-sentence reason. An "ours wrong" names its `fix
 the test that pins it or the issue tracking it. `scripts/qa/triage.test.ts` holds
 every file to that, so the cutover gate (no open "ours wrong") is a lookup, not a
 memory.
+
+## Files that call a function
+
+`bin/qa recall tokio okhttp` asks each repository about the functions that are defined exactly once
+there and called from the most files: 50 free functions and 50 methods (`--names`). The files that
+call one are found by a text search outside comments, strings and imports, by the rule of
+[`bench/codegraph_bench.ts`](../../bench/codegraph_bench.ts), which asks one such question for each
+project. Every column counts files, once for each function asked about:
+
+| Column            | A file                                                                          |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `files that call` | the text search finds a call in                                                 |
+| `found`           | of those, `relations --allow-heuristic` names                                   |
+| `proven`          | of those, named for a use whose target ulsp resolved                            |
+| `by default`      | of those, `relations` lists with no flag                                        |
+| `another use`     | ulsp names, where the name stands in another way: an import, a value, a comment |
+| `no use`          | ulsp names, where the name does not stand at all                                |
+
+It gates nothing. A text search takes `x.starts_with()` on a string for a call of the project's own
+`starts_with`, so a method whose name a library has too looks missed in most of its files, rightly.
+Read each file it prints as missed before you call it one: the free functions are the cleaner
+number. `tmp/qa/<date>/recall.json` has every answer.
 
 ## Ground truth (`bin/qa scip`)
 

@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import { codeOnly } from '../../bench/code_only.ts';
-import { compare, filesOf, indexed, order, pickQuestion } from '../../bench/codegraph_bench.ts';
+import {
+  askable,
+  compare,
+  filesOf,
+  indexed,
+  order,
+  pickQuestion,
+} from '../../bench/codegraph_bench.ts';
 
 describe('the CodeGraph bench', () => {
   it('lets the other tool go first every round', () => {
@@ -34,6 +41,23 @@ describe('the CodeGraph bench', () => {
     sources.set('h.go', 'func nextOne() {}\nfunc v() { pkg.nextOne() }');
     expect(pickQuestion(sources)).toEqual({ name: 'nextOne', files: ['h.go'] });
     expect(() => pickQuestion(new Map([['a.go', 'func plain() {}']]))).toThrow('rule');
+  });
+  it('counts every form of a Kotlin function, so an overload is no second question', () => {
+    const files = (more: string) =>
+      askable(
+        new Map([
+          ['a.kt', `fun mergeAll(x: Int) = 1\n${more}`],
+          ['b.kt', 'mergeAll(1)'],
+        ]),
+      ).map(({ name, home, files: calling }) => [name, home, calling]);
+    expect(files('')).toEqual([['mergeAll', 'a.kt', ['b.kt']]]);
+    for (const other of [
+      'fun <T> mergeAll(x: T) = 1',
+      'fun <K, V> Map<K, V>.mergeAll() = 1',
+      'fun <reified T : Comparable<T>> Box<T>?.mergeAll() = 1',
+      'suspend fun a.b.Box.mergeAll() = 1',
+    ])
+      expect(files(other)).toEqual([]);
   });
   it('keeps code when it drops comments and strings', () => {
     const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ d';
@@ -85,7 +109,9 @@ describe('the CodeGraph bench', () => {
   });
   /** Does `source` call `fixedZone`, by the text search? */
   const calls = (ext: string, source: string) => {
-    const define = { py: 'def fixedZone(x): pass', rs: 'fn fixedZone() {}' }[ext];
+    const define = {
+      ...{ py: 'def fixedZone(x): pass', rs: 'fn fixedZone() {}', kt: 'fun fixedZone() {}' },
+    }[ext];
     const sources = new Map([
       [`a.${ext}`, define ?? 'func fixedZone() {}'],
       [`b.${ext}`, 'fixedZone(1)'],
@@ -222,7 +248,10 @@ describe('the CodeGraph bench', () => {
           ],
         },
       });
-    expect(filesOf('ulsp', ulsp(0))).toEqual({ files: ['a.go', 'b.go', 'c.go'], proven: 2 });
+    expect(filesOf('ulsp', ulsp(0))).toEqual({
+      files: ['a.go', 'b.go', 'c.go'],
+      proven: ['a.go', 'b.go'],
+    });
     expect(() => filesOf('ulsp', ulsp(3))).toThrow('not whole');
     const theirs = (truncated: boolean) =>
       JSON.stringify({ truncated, callers: [{ filePath: 'b.go' }, { filePath: 'b.go' }] });

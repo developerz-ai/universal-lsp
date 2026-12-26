@@ -50,6 +50,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./diff-codegraph.ts')).diffMain(args),
   },
   {
+    usage: 'bin/qa recall <repo...> [--names N]',
+    about: 'of the files that call a function by a text search, how many ulsp names and proves',
+    valued: ['--names'],
+    args: [1, Number.POSITIVE_INFINITY],
+    run: async (args) => (await import('./recall.ts')).recallMain(args),
+  },
+  {
     usage: 'bin/qa soak [minutes] [--repo r] [--clients N]',
     about: 'one MCP process, concurrent clients, edit storm; RSS slope + p99',
     valued: ['--repo', '--clients'],

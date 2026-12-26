@@ -427,6 +427,8 @@ struct ExtractionRules {
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).
     std::vector<std::string> wrappers;
+    /// Node types that stand beside a definition, before it, and are of its head (`annotation`).
+    std::vector<std::string> annotations;
     /// Base names of the files whose `@provider`s every file of their directory and below it
     /// is handed (`conftest.py`); of any other file, those that import them.
     std::vector<std::string> provider_files;

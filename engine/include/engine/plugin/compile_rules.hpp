@@ -194,6 +194,7 @@ struct ExtractionTable {
     std::string setter_suffix;
     std::vector<KeywordToken> keywords;
     std::vector<std::string> wrappers;
+    std::vector<std::string> annotations;
     std::vector<std::string> provider_files;
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };

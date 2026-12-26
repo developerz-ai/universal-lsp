@@ -79,6 +79,9 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
             frame(out, one);
         }
     }
+    if (!r.annotations.empty()) {
+        frame_all(out, r.annotations);
+    }
     return out;
 }
 

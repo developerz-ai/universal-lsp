@@ -59,6 +59,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"extraction.keywords[].modifiers[]", string, false, "A modifier. `partial`: this definition is one part of several (C# `partial`, Kotlin `expect` and `actual`), see `reopened`.", modifier_names},
     {"extraction.wrappers", list, false, "Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.", {}},
     {"extraction.wrappers[]", string, false, "A node type.", {}},
+    {"extraction.annotations", list, false, "Node types that stand beside a definition, right before it, and whose tokens belong to its head, e.g. Dart's `annotation`.", {}},
+    {"extraction.annotations[]", string, false, "A node type.", {}},
     {"extraction.provider_files", list, false, "Base names of the files whose `@provider`s every file of their directory and below is handed, e.g. `conftest.py`.", {}},
     {"extraction.provider_files[]", string, false, "A base name.", {}},
     {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},

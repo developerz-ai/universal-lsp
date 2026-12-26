@@ -217,7 +217,8 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, provider_files, names, receivers, singular, reopened, limit] = rules;
+               wrappers, annotations, provider_files, names, receivers, singular, reopened, limit] =
+            rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
@@ -226,9 +227,9 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // No extraction reads them.
         static_cast<void>(std::tie(constructors, separator, reopened, foreign, family, elsewhere));
         const auto all =
-            std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names, limit, arrow,
-                     colon, type_call, literal, any_case, new_method, order, self, package, members,
-                     callable, unseen, globals, agreeing, singular);
+            std::tie(qualifier, module_qualifier, setter, keywords, wrappers, annotations, names,
+                     limit, arrow, colon, type_call, literal, any_case, new_method, order, self,
+                     package, members, callable, unseen, globals, agreeing, singular);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -239,7 +240,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 22;
+    constexpr std::size_t rules = 23;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";

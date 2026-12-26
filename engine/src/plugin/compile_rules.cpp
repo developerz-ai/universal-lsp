@@ -60,6 +60,7 @@ ExtractionTable extraction(const Table& root, std::string_view source) {
         out.keywords.push_back(std::move(k));
     }
     out.wrappers = strings_at(*table, "wrappers");
+    out.annotations = strings_at(*table, "annotations");
     out.provider_files = strings_at(*table, "provider_files");
     for (std::size_t i = 0; i < out.provider_files.size(); ++i) {
         const std::string& name = out.provider_files[i];

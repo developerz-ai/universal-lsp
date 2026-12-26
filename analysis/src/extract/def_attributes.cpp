@@ -4,9 +4,11 @@
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
+#include "doc_comments.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <ranges>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -186,6 +188,16 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
                 break;
             }
             scan_head(wrapper, ts_node_start_byte(def), source, rules, out);
+        }
+        if (!rules.annotations.empty()) {
+            for (const TSNode before : std::views::reverse(parse::siblings_before(def))) {
+                if (std::ranges::find(rules.annotations, ts_node_type(before)) !=
+                    rules.annotations.end()) {
+                    scan_head(before, ts_node_end_byte(before), source, rules, out);
+                } else if (!is_comment(before)) {
+                    break;
+                }
+            }
         }
     }
     if (ruby_singleton(def)) {

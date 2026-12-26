@@ -433,6 +433,7 @@ extraction = {
     { token = "async", modifiers = { "async" } },
   },
   wrappers = { "export_statement" },                  -- parents whose head tokens count
+  annotations = { "annotation" },                     -- Dart: what stands beside it, before it
   name_visibility = "capitalized_is_public",          -- Go; "underscore_is_private": Python
 },
 ```

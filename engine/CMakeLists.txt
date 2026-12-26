@@ -448,6 +448,7 @@ add_library(ulsp_index
     src/lsp/rename_macros.cpp
     src/lsp/rename_local.cpp
     src/lsp/rename_refusals.cpp
+    src/lsp/rename_sites.cpp
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp

@@ -208,6 +208,16 @@ struct SitePlace {
 std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t node,
                                        std::span<const SitePlace> places, const NameScan& scan);
 
+/// The listed references of one symbol.
+struct SymbolPlaces {
+    std::uint32_t node = 0;
+    std::span<const SitePlace> places;
+};
+
+/// The same of each of `asked`: a file with places of several is read once.
+std::vector<std::vector<SiteMeaning>>
+site_meanings(const IndexSnapshot& snap, std::span<const SymbolPlaces> asked, const NameScan& scan);
+
 /// reference_sites with each meaning applied: what cannot be the symbol left out,
 /// `certain` where the text proves it or the edge stands alone. Only files with a site
 /// in doubt are read, and one changed since it was indexed keeps what the index says.

@@ -238,6 +238,24 @@ TEST_F(LspFamilyRename, AnOverrideAndItsBaseAreRenamedFromEither) {
     }
 }
 
+// The places of all of them are read in one go: what is beside one of them is still another's.
+TEST_F(LspFamilyRename, ACallOfAnotherMethodBesideEachOfThemStays) {
+    const std::string shapes = "package gate;\n\nclass Base {\n  void draw() {}\n}\n\nclass Other "
+                               "{\n  void draw() {}\n}\n\n"
+                               "class One extends Base {\n  @Override void draw() {}\n"
+                               "  static void go(One a, Other o) { a.draw(); o.draw(); }\n}\n\n"
+                               "class Two extends Base {\n  @Override void draw() {}\n"
+                               "  static void go(Two b, Other o) { o.draw(); b.draw(); }\n}\n";
+    spit(repo() / "gate/Base.java", shapes);
+    settle_index();
+    const auto reply = rename("gate/Base.java", shapes, "java", "draw");
+    ASSERT_EQ(reply.error(), 0) << reply.message();
+    auto now = with(shapes, "draw", "Fresh");
+    now = with(now, "o.Fresh", "o.draw");
+    now = with(now, "class Other {\n  void Fresh", "class Other {\n  void draw");
+    EXPECT_EQ(edited(reply, uri("gate/Base.java"), shapes), now);
+}
+
 TEST_F(LspFamilyRename, WhatHandsTheNameOnIsWritten) {
     const auto reply = rename("gate/fake.ts", fake_, "typescript", "Fake");
     ASSERT_EQ(reply.error(), 0) << reply.message();

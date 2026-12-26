@@ -21,6 +21,8 @@ return {
       -- so none of those is a marker. No C struct has a `:` between its name and its `{`,
       -- whatever stands around the name (`struct API alignas(8) D final : private B<4> {`):
       -- what a conditional or a `case` has there is another statement's, or in brackets.
+      -- Nor is a C type `const T&`, `const T<U>` or `const a::T`, or a function's head
+      -- followed by `const`. `struct [[nodiscard]] X {` is C23.
       shared_extensions = { ".h" },
       content_markers = {
         "std :: *", "namespace * {", "namespace * ::", "using namespace *",
@@ -31,6 +33,7 @@ return {
         "struct * ... : ... * {", "struct * ... : ... > {",
         "template < >", "template < typename *", "template < class *",
         "enum class * {", "enum class * : * {",
+        "const * &", "const * <", "const * :: *", "const {",
       },
       aliases = { "c++", "cxx" },
     },

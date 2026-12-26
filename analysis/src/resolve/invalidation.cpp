@@ -3,6 +3,7 @@
 #include "definition_readers.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "provided_as.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -411,6 +412,11 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     // file's scope (a Tier 3 member path, a callee's declared type) named it.
     dependents_of_bindings(ws, before.source ? &before.source->surface() : nullptr, facts,
                            changed(before.imports, after.imports), dirty);
+    // And who is handed what this file imports (Providers::to_all) asked for it by the file.
+    if (before.imports != after.imports ||
+        (before.source && import_specs(before.source->surface()) != import_specs(facts))) {
+        askers.add(std::string_view(brought_by(path)));
+    }
     // A C# `global using` puts a namespace in scope in every file: whoever asked
     // whether that namespace is (csharp_in_scope) resolves again.
     for (const auto spec : changed(before.project_usings, after.project_usings)) {

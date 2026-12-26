@@ -15,6 +15,7 @@
 #include "file_set.hpp"
 #include "go_modules.hpp"
 #include "member_writes.hpp"
+#include "provided_as.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 #include "ruby_built_on.hpp"
@@ -184,6 +185,7 @@ struct Workspace {
     /// For the same batch.
     RubyBuiltOnNames ruby_built_on;
     RubyHeldNames ruby_held;
+    ProvidedNames provided;
 
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
@@ -203,6 +205,7 @@ struct Workspace {
         csharp_answers = {};
         ruby_built_on.clear();
         ruby_held.clear();
+        provided.clear();
         autoload.clear_answers();
     }
 };

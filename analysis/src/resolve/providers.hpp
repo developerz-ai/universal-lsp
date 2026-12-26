@@ -27,11 +27,10 @@ public:
 private:
     /// The files here whose providers this one is handed, the nearest first.
     std::vector<FileId> shared_files() const;
-    /// What the functions are called themselves, whatever they are handed as, each once.
-    std::vector<std::string_view> own_names(std::span<const SymRef> providers) const;
+    /// Workspace::providers of the family of the file, which asks for them by this.
+    const ProvidedAs& provided(std::string_view name);
     /// Those of `providers` that the module `file` imports as `name`.
-    std::vector<SymRef> imported(FileId file, std::span<const SymRef> providers,
-                                 std::string_view name);
+    std::vector<SymRef> imported(FileId file, const ProvidedAs& providers, std::string_view name);
     /// The name `provider` is handed by.
     std::string_view handed_as(SymRef provider) const;
     /// One of a class is for the tests of that class.

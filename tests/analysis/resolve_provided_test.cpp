@@ -341,4 +341,25 @@ TEST(PytestFixtures, ANearerOneIsTakenWhenItIsSaved) {
     EXPECT_EQ(users(g, "tests/conftest.py:store"), uses);
 }
 
+// Nothing in the tests names one that is for every test: who asks again is told by the file that
+// hands it on.
+TEST(PytestFixtures, OneForEveryTestComesAndGoesWithAnImport) {
+    CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"shop/fixtures.py", "import pytest\n\n\n@pytest.fixture(autouse=True)\n"
+                                        "def clean(): ...\n"},
+                   {"tests/conftest.py", "import pytest\n"},
+                   {"tests/unit/test_a.py", "def test_one(): ...\n"},
+                   {"apart/test_b.py", "def test_two(): ...\n"}});
+    EXPECT_EQ(users(g, "shop/fixtures.py:clean"), Found{});
+    for (const auto* import :
+         {"from shop.fixtures import clean\n", "from shop.fixtures import *\n"}) {
+        test::feed(g, "tests/conftest.py", import);
+        g.settle();
+        EXPECT_EQ(users(g, "shop/fixtures.py:clean"), Found{"tests/unit/test_a.py"}) << import;
+        test::feed(g, "tests/conftest.py", "import pytest\n");
+        g.settle();
+        EXPECT_EQ(users(g, "shop/fixtures.py:clean"), Found{}) << import;
+    }
+}
+
 } // namespace

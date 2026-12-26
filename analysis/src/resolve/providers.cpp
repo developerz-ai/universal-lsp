@@ -43,33 +43,34 @@ std::vector<FileId> Providers::shared_files() const {
     }
 }
 
-std::vector<std::string_view> Providers::own_names(std::span<const SymRef> providers) const {
-    std::vector<std::string_view> out;
-    for (const auto p : providers) {
-        const auto& there = at_.rec(p.file).surface();
-        out.push_back(there.str(there.defs.name[p.def]));
+const ProvidedAs& Providers::provided(std::string_view name) {
+    auto& ws = at_.ws_;
+    const auto [known, fresh] = ws.provided.try_emplace({at_.self_.family, at_.consult(name)});
+    auto& out = known->second;
+    if (fresh) {
+        out.all = ws.providers(known->first.first, known->first.second);
+        for (const auto p : out.all) {
+            ws.candidates_examined.step();
+            out.by_file[p.file].push_back(p);
+            out.names.insert(ws.strings.str(at_.rec(p.file).def_name[p.def]));
+        }
     }
-    std::ranges::sort(out);
-    const auto again = std::ranges::unique(out);
-    out.erase(again.begin(), again.end());
     return out;
 }
 
-std::vector<SymRef> Providers::imported(FileId file, std::span<const SymRef> providers,
+std::vector<SymRef> Providers::imported(FileId file, const ProvidedAs& providers,
                                         std::string_view name) {
     auto found = at_.in_exports(std::span(&file, 1), name, RefContext::call).targets;
-    std::erase_if(found, [&](SymRef each) {
-        return each.file == file || std::ranges::find(providers, each) == providers.end();
-    });
+    std::erase_if(found,
+                  [&](SymRef each) { return each.file == file || !providers.contains(each); });
     return found;
 }
 
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
-    const auto all = at_.ws_.providers(at_.self_.family, at_.consult(name));
-    if (all.empty()) {
+    const auto& given = provided(name);
+    if (given.all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
-    const auto names = own_names(all); // `@fixture(name="store") def make_store()`
     // `def store(store)` takes the one further out: not itself, nor one above it in its file,
     // whose name it took.
     const auto itself = [&](SymRef p) {
@@ -79,15 +80,18 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
     std::vector<SymRef> found;
     const auto add = [&](const std::vector<SymRef>& some) {
         for (const auto each : some) {
-            if (!itself(each) && std::ranges::find(all, each) != all.end()) {
+            if (!itself(each) && given.contains(each)) {
                 found.push_back(each);
             }
         }
     };
     const auto& defs = at_.facts_.defs;
     for (auto p = enclosing; p != extract::kNone && found.empty(); p = defs.parent[p]) {
-        for (std::size_t n = 0; extract::names_type(defs.kind[p]) && n < names.size(); ++n) {
-            add(at_.member_of({at_.file_, p}, names[n], RefContext::call, 0));
+        if (!extract::names_type(defs.kind[p])) {
+            continue;
+        }
+        for (const auto own : given.names) { // `@fixture(name="store") def make_store()`
+            add(at_.member_of({at_.file_, p}, own, RefContext::call, 0));
         }
     }
     std::vector<FileId> files{at_.file_}; // the nearest first
@@ -96,14 +100,17 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
         if (!found.empty()) {
             break;
         }
-        for (const auto p : all) { // of several the file has, an `if` says which
+        for (const auto p : given.of(file)) { // of several the file has, an `if` says which
             at_.ws_.candidates_examined.step();
-            if (p.file == file && !itself(p) && of_module(p)) {
+            if (!itself(p) && of_module(p)) {
                 found.push_back(p);
             }
         }
-        for (std::size_t n = 0; found.empty() && n < names.size(); ++n) {
-            add(imported(file, all, names[n])); // `from shop.fixtures import store`
+        for (const auto own : given.names) { // `from shop.fixtures import store`
+            if (!found.empty()) {
+                break;
+            }
+            add(imported(file, given, own));
         }
     }
     if (!found.empty()) {
@@ -114,7 +121,7 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
     // One no import here shows: a plugin's, which a setting or a package's metadata loads. What
     // stands beside tests, or in another directory's file for its own, is handed to nobody here.
     const auto& shared = rules_of(at_.ws_, at_.self_.language).provider_files;
-    for (const auto p : all) {
+    for (const auto p : given.all) {
         const auto& tests = at_.rec(p.file).surface().tests.kind;
         if (p.file != at_.file_ && of_module(p) && std::ranges::none_of(tests, extract::runs) &&
             std::ranges::find(shared, paths::basename(at_.ws_.files.path(p.file))) ==
@@ -154,36 +161,37 @@ std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
                extract::names_type(defs.kind[defs.parent[p.def]]);
     };
     auto files = shared_files();
+    for (const auto file : files) {
+        at_.consult(brought_by(at_.ws_.files.path(file)));
+    }
     files.push_back(at_.file_);
     std::set<std::string_view> names;                           // each is handed to every test here
     std::set<std::pair<std::uint32_t, std::string_view>> asked; // by a class, kNone for the file
-    std::vector<SymRef> away;                                   // what one of the files may import
-    for (const auto p : at_.ws_.providers(at_.self_.family, at_.consult(kEverywhere))) {
-        at_.ws_.candidates_examined.step();
-        if (in_class(p)) {
-            asked.emplace(defs.parent[p.def], handed_as(p));
-        } else if (of_module(p) && std::ranges::find(files, p.file) != files.end()) {
-            names.insert(handed_as(p));
-        } else if (of_module(p)) {
-            away.push_back(p);
-        }
-    }
-    const auto functions = own_names(away);
-    for (const auto name : functions) {
-        at_.consult(name); // a file that brings none of them here may do so later
-    }
+    const auto& given = provided(kEverywhere);
     for (const auto file : files) {
-        const auto& facts = at_.rec(file).surface();
-        const bool star = !at_.rec(file).wildcard_imports.empty();
-        std::set<std::string_view> bound;
-        for (const auto name : facts.imports.bound_names) {
-            bound.insert(facts.str(name));
+        for (const auto p : given.of(file)) {
+            at_.ws_.candidates_examined.step();
+            if (in_class(p)) {
+                asked.emplace(defs.parent[p.def], handed_as(p));
+            } else if (of_module(p)) {
+                names.insert(handed_as(p));
+            }
         }
-        for (const auto name : functions) {
-            if (star || bound.contains(name)) {
-                for (const auto p : imported(file, away, name)) {
-                    names.insert(handed_as(p));
-                }
+        const auto bring = [&](std::string_view name) {
+            for (const auto p : imported(file, given, name)) {
+                names.insert(handed_as(p));
+            }
+        };
+        if (!at_.rec(file).wildcard_imports.empty()) {
+            for (const auto name : given.names) {
+                bring(name);
+            }
+            continue;
+        }
+        const auto& facts = at_.rec(file).surface();
+        for (const auto bound : facts.imports.bound_names) {
+            if (const auto name = facts.str(bound); given.names.contains(name)) {
+                bring(name);
             }
         }
     }
@@ -191,8 +199,7 @@ std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
     // how a directory switches one off. And of a class, its own.
     for (const auto name : names) {
         asked.emplace(extract::kNone, name);
-        for (const auto p : at_.ws_.providers(at_.self_.family, at_.consult(name))) {
-            at_.ws_.candidates_examined.step();
+        for (const auto p : provided(name).of(at_.file_)) {
             if (in_class(p)) {
                 asked.emplace(defs.parent[p.def], name);
             }

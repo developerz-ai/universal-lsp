@@ -83,12 +83,18 @@ bool RubyLookup::on_another(std::string_view given) {
         if (extract::ruby_evaluates(method)) {
             return true;
         }
-        for (const auto& e : ws_.names.by_name(lookup_.consult(method))) {
-            ws_.candidates_examined.step();
-            if (e.family == self_.family && (rec(e.ref.file).surface().defs.modifiers[e.ref.def] &
-                                             extract::modifier::rebinds) != 0) {
-                return true;
-            }
+        const auto sid = lookup_.consult(method);
+        const auto [known, fresh] = ws_.ruby_rebinding.try_emplace({self_.family, sid}, false);
+        if (fresh) { // `each` and `run` have hundreds of definitions, and blocks everywhere
+            known->second = std::ranges::any_of(ws_.names.by_name(sid), [&](const NameEntry& e) {
+                ws_.candidates_examined.step();
+                return e.family == self_.family &&
+                       (rec(e.ref.file).surface().defs.modifiers[e.ref.def] &
+                        extract::modifier::rebinds) != 0;
+            });
+        }
+        if (known->second) {
+            return true;
         }
     }
     return false;

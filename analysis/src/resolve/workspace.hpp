@@ -187,6 +187,7 @@ struct Workspace {
     /// For the same batch.
     RubyBuiltOnNames ruby_built_on;
     RubyHeldNames ruby_held;
+    RubyRebindingNames ruby_rebinding;
     ProvidedNames provided;
     FlatMap<FileId, std::uint32_t> platforms;                       // platforms_of its path
     FlatMap<FileId, std::shared_ptr<const RustOpaque>> rust_opaque; // Lookup::rust_macro_block
@@ -219,6 +220,7 @@ struct Workspace {
         csharp_answers = {};
         ruby_built_on.clear();
         ruby_held.clear();
+        ruby_rebinding.clear();
         provided.clear();
         roots_of_.reset();
         platforms.clear();

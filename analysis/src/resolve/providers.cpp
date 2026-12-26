@@ -43,7 +43,7 @@ std::vector<FileId> Providers::shared_files() const {
     }
 }
 
-const ProvidedAs& Providers::provided(std::string_view name) {
+ProvidedAs& Providers::provided(std::string_view name) {
     auto& ws = at_.ws_;
     const auto [known, fresh] = ws.provided.try_emplace({at_.self_.family, at_.consult(name)});
     auto& out = known->second;
@@ -58,6 +58,23 @@ const ProvidedAs& Providers::provided(std::string_view name) {
     return out;
 }
 
+const std::vector<SymRef>& Providers::of_plugins(ProvidedAs& given) const {
+    if (!given.of_plugins) {
+        std::vector<SymRef> out;
+        std::ranges::copy_if(given.all, std::back_inserter(out), [&](SymRef p) {
+            at_.ws_.candidates_examined.step();
+            const auto& there = at_.rec(p.file);
+            const auto& shared = rules_of(at_.ws_, there.language).provider_files;
+            const auto file = paths::basename(at_.ws_.files.path(p.file));
+            return of_module(p) &&
+                   std::ranges::none_of(there.surface().tests.kind, extract::runs) &&
+                   std::ranges::find(shared, file) == shared.end();
+        });
+        given.of_plugins = std::move(out);
+    }
+    return *given.of_plugins;
+}
+
 std::vector<SymRef> Providers::imported(FileId file, const ProvidedAs& providers,
                                         std::string_view name) {
     auto found = at_.in_exports(std::span(&file, 1), name, RefContext::call).targets;
@@ -67,7 +84,7 @@ std::vector<SymRef> Providers::imported(FileId file, const ProvidedAs& providers
 }
 
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
-    const auto& given = provided(name);
+    auto& given = provided(name);
     if (given.all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
     }
@@ -118,14 +135,11 @@ Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
         ClosedSets(at_).of_module(o);
         return o;
     }
-    // One no import here shows: a plugin's, which a setting or a package's metadata loads. What
-    // stands beside tests, or in another directory's file for its own, is handed to nobody here.
-    const auto& shared = rules_of(at_.ws_, at_.self_.language).provider_files;
-    for (const auto p : given.all) {
-        const auto& tests = at_.rec(p.file).surface().tests.kind;
-        if (p.file != at_.file_ && of_module(p) && std::ranges::none_of(tests, extract::runs) &&
-            std::ranges::find(shared, paths::basename(at_.ws_.files.path(p.file))) ==
-                shared.end()) {
+    for (const auto p : of_plugins(given)) {
+        if (found.size() > kCandidateCap) {
+            break; // too many to name, however many more there are
+        }
+        if (p.file != at_.file_) {
             found.push_back(p);
         }
     }

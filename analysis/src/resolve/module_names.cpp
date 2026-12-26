@@ -8,6 +8,8 @@
 #include "paths.hpp"
 #include "records.hpp"
 
+#include <algorithm>
+#include <span>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -85,6 +87,24 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
         return self_.imports[row].external;
     });
+}
+
+Tri Lookup::behind_import(std::string_view path, std::uint32_t enclosing) const {
+    if (!sees_by_import()) {
+        return Tri::no;
+    }
+    // `import a.b` binds the whole of `a.b`.
+    for (auto end = path.find('.'); end != std::string_view::npos; end = path.find('.', end + 1)) {
+        const auto name = ws_.strings.find(path.substr(0, end));
+        std::vector<std::uint32_t> seen;
+        const auto rows =
+            name ? imports_in_view(*name, enclosing, seen) : std::span<const std::uint32_t>{};
+        if (!rows.empty()) {
+            const auto external = [&](std::uint32_t row) { return self_.imports[row].external; };
+            return std::ranges::all_of(rows, external) ? Tri::yes : Tri::maybe;
+        }
+    }
+    return Tri::no;
 }
 
 bool Lookup::binds_module(std::uint32_t row, std::string_view bound) const {

@@ -207,12 +207,18 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o.kind != Outcome::Kind::none) {
             return o;
         }
+        const auto outside = behind_import(receiver, enclosing);
+        if (outside == Tri::yes) {
+            Outcome o; // `shapely.geometry.Point.empty()`: the library's, whatever `Point` is here
+            o.kind = Outcome::Kind::external;
+            return o;
+        }
         if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
             // `p.repo.run()` of a parameter `p`: its member, whatever class is called `repo`.
             // In Java and Kotlin a class stands there behind its package alone (PackagePaths).
             if (o.certain() &&
-                (self_.language == "java" || self_.language == "kotlin" ||
+                (outside == Tri::maybe || self_.language == "java" || self_.language == "kotlin" ||
                  unimported(o.targets.front()) ||
                  held_in_function(receiver.substr(0, receiver.find_first_of(".-?!&")),
                                   enclosing))) {

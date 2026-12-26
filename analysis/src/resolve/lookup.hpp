@@ -332,6 +332,8 @@ private:
     bool sees_by_import() const;
     /// `target`, found by its qualified name alone, is another file's in such a language.
     bool unimported(SymRef target) const;
+    /// `path` leads through a name an import binds; yes: of nothing in the workspace.
+    Tri behind_import(std::string_view path, std::uint32_t enclosing) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.

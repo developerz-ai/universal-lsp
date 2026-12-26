@@ -126,6 +126,17 @@ const RubyLookup::Bases& RubyLookup::bases_of(std::uint32_t owner) {
 
 bool RubyLookup::any_may_hold(std::uint32_t owner, std::string_view name) {
     const auto sid = lookup_.consult(name);
+    const auto [held, first] = ws_.ruby_held.try_emplace({self_.family, sid}, false);
+    if (first) {
+        held->second = std::ranges::any_of(ws_.names.by_name(sid), [&](const NameEntry& e) {
+            ++ws_.candidates_examined;
+            return e.family == self_.family && accepts(RefContext::constant, e.kind) &&
+                   rec(e.ref.file).surface().defs.parent[e.ref.def] != extract::kNone;
+        });
+    }
+    if (!held->second) {
+        return false; // no class of the workspace has a constant called so
+    }
     const auto has = [&](SymRef cls) {
         return !lookup_.direct_members(cls, name, RefContext::constant, false).empty();
     };

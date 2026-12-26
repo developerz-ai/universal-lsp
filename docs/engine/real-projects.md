@@ -23,30 +23,30 @@ file each run asks about, is [`tests/corpus/big.json`](../../tests/corpus/big.js
 
 22 projects:
 
-| Project                                                       | Written in           | Commit         | Asked about                                                                 |
-| ------------------------------------------------------------- | -------------------- | -------------- | --------------------------------------------------------------------------- |
-| [rails](https://github.com/rails/rails)                       | Ruby                 | `24b33779f469` | `ActiveRecord::Persistence#save`, `ActiveSupport::Notifications.instrument` |
-| [django](https://github.com/django/django)                    | Python               | `bb4be85f88aa` | `QuerySet.filter`, `Model.save`                                             |
-| [laravel](https://github.com/laravel/framework)               | PHP                  | `140cabc12ca4` | `Illuminate\Container\Container`, `Builder`                                 |
-| [elixir](https://github.com/elixir-lang/elixir)               | Elixir               | `3e5c396f9fba` | `GenServer.call`, `Enum.reduce`                                             |
-| [ktor](https://github.com/ktorio/ktor)                        | Kotlin               | `9e23fdd59899` | `HttpClient`, `ApplicationCall`                                             |
-| [spring-boot](https://github.com/spring-projects/spring-boot) | Java                 | `f92bec5ab820` | `SpringApplication.run`, `AutoConfigurationImportSelector`                  |
-| [aspnetcore](https://github.com/dotnet/aspnetcore)            | C#                   | `62f6ef6d1138` | `WebApplication`, `HttpContext`                                             |
-| [kubernetes](https://github.com/kubernetes/kubernetes)        | Go                   | `f8fc52c04da3` | `Scheduler.scheduleOne`, `Kubelet.syncPod`                                  |
-| [rust-analyzer](https://github.com/rust-lang/rust-analyzer)   | Rust                 | `7a25ec2e3a79` | `Analysis`, `InferenceContext`                                              |
-| [godot](https://github.com/godotengine/godot)                 | C++                  | `1d0a6fe97e8e` | `Node::add_child`, `SceneTree`                                              |
-| [vscode](https://github.com/microsoft/vscode)                 | TypeScript           | `bec937b61579` | `InstantiationService`, `TextModel`                                         |
-| [bun](https://github.com/oven-sh/bun)                         | C++, Zig, TypeScript | `f4d77acea0ca` | `Lockfile`, `WebCore::Blob`                                                 |
-| [redis](https://github.com/redis/redis)                       | C                    | `a69622cf98a9` | `dictFind`, `processCommand`                                                |
-| [neovim](https://github.com/neovim/neovim)                    | C, Lua               | `fcdf812a063b` | `nvim_buf_set_lines`, `lsp.start`                                           |
-| [swift-nio](https://github.com/apple/swift-nio)               | Swift                | `f033a1d06891` | `ByteBuffer.writeInteger`, `EventLoopFuture.flatMap`                        |
-| [flutter](https://github.com/flutter/flutter)                 | Dart                 | `df2f99c347cf` | `RenderObject.markNeedsLayout`, `Navigator.pushNamed`                       |
-| [symfony](https://github.com/symfony/symfony)                 | PHP                  | `8acd3be956c0` | `HttpKernel.handle`, `ContainerBuilder.compile`                             |
-| [react](https://github.com/facebook/react)                    | JavaScript with Flow | `599f5cd016e1` | `scheduleUpdateOnFiber`, `flushPassiveEffects`                              |
-| [tokio](https://github.com/tokio-rs/tokio)                    | Rust                 | `5b726c6fd0b0` | `Runtime::block_on`, `JoinHandle::abort`                                    |
-| [spark](https://github.com/apache/spark)                      | Scala                | `e946d51d6f20` | `RDD.mapPartitions`, `SparkContext.runJob`                                  |
-| [home-assistant](https://github.com/home-assistant/core)      | Python               | `7181639c4a69` | `HomeAssistant.async_create_task`, `Entity.async_write_ha_state`            |
-| [typescript](https://github.com/microsoft/TypeScript)         | Go, TypeScript       | `89f33179f436` | `Checker.checkSourceFile`, `NewProgram`                                     |
+| Project                                                       | Written in            | Commit         | Asked about                                                                 |
+| ------------------------------------------------------------- | --------------------- | -------------- | --------------------------------------------------------------------------- |
+| [rails](https://github.com/rails/rails)                       | Ruby                  | `24b33779f469` | `ActiveRecord::Persistence#save`, `ActiveSupport::Notifications.instrument` |
+| [django](https://github.com/django/django)                    | Python                | `bb4be85f88aa` | `QuerySet.filter`, `Model.save`                                             |
+| [laravel](https://github.com/laravel/framework)               | PHP                   | `140cabc12ca4` | `Illuminate\Container\Container`, `Illuminate\Database\Eloquent\Builder`    |
+| [elixir](https://github.com/elixir-lang/elixir)               | Elixir                | `3e5c396f9fba` | `GenServer.call`, `Enum.reduce`                                             |
+| [ktor](https://github.com/ktorio/ktor)                        | Kotlin                | `9e23fdd59899` | `HttpClientConfig`, `ApplicationCall`                                       |
+| [spring-boot](https://github.com/spring-projects/spring-boot) | Java                  | `f92bec5ab820` | `SpringApplication.run`, `AutoConfigurationImportSelector`                  |
+| [aspnetcore](https://github.com/dotnet/aspnetcore)            | C#                    | `62f6ef6d1138` | `WebApplication`, `Microsoft.AspNetCore.Http.HttpContext`                   |
+| [kubernetes](https://github.com/kubernetes/kubernetes)        | Go                    | `f8fc52c04da3` | `Scheduler.ScheduleOne`, `Kubelet.SyncPod`                                  |
+| [rust-analyzer](https://github.com/rust-lang/rust-analyzer)   | Rust                  | `7a25ec2e3a79` | `AnalysisHost`, `InferenceContext`                                          |
+| [godot](https://github.com/godotengine/godot)                 | C++                   | `1d0a6fe97e8e` | `Node::add_child`, `SceneTree`                                              |
+| [vscode](https://github.com/microsoft/vscode)                 | TypeScript            | `bec937b61579` | `TextModel.getValueInRange`, `TextModel.getLineContent`                     |
+| [bun](https://github.com/oven-sh/bun)                         | Rust, C++, TypeScript | `f4d77acea0ca` | `install_with_manager`, `createInternalModuleRegistry`                      |
+| [redis](https://github.com/redis/redis)                       | C                     | `a69622cf98a9` | `dictAddRaw`, `processCommand`                                              |
+| [neovim](https://github.com/neovim/neovim)                    | C, Lua                | `fcdf812a063b` | `nvim_buf_set_lines`, `lsp.start`                                           |
+| [swift-nio](https://github.com/apple/swift-nio)               | Swift                 | `f033a1d06891` | `ByteBuffer.writeInteger`, `EventLoopFuture.whenComplete`                   |
+| [flutter](https://github.com/flutter/flutter)                 | Dart                  | `df2f99c347cf` | `RenderObject.markNeedsLayout`, `Navigator.pushNamed`                       |
+| [symfony](https://github.com/symfony/symfony)                 | PHP                   | `8acd3be956c0` | `HttpKernel.handle`, `ContainerBuilder.compile`                             |
+| [react](https://github.com/facebook/react)                    | JavaScript with Flow  | `599f5cd016e1` | `flushSyncWorkOnAllRoots`, `commitRoot`                                     |
+| [tokio](https://github.com/tokio-rs/tokio)                    | Rust                  | `5b726c6fd0b0` | `Runtime::block_on`, `JoinHandle::abort`                                    |
+| [spark](https://github.com/apache/spark)                      | Scala                 | `e946d51d6f20` | `DAGScheduler.submitJob`, `TaskSchedulerImpl.resourceOffers`                |
+| [home-assistant](https://github.com/home-assistant/core)      | Python                | `7181639c4a69` | `HomeAssistant.async_create_task`, `Entity.async_write_ha_state`            |
+| [typescript](https://github.com/microsoft/TypeScript)         | Go, TypeScript        | `89f33179f436` | `Checker.checkSourceFile`, `Checker.getTypeOfExpression`                    |
 
 <!-- /projects -->
 

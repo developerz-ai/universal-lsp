@@ -59,5 +59,32 @@ TEST(EngineExtractLimits, OneThatIsStoppedByAnExceptionIsAFailedFileToo) {
     }));
 }
 
+// TypeScript's checker is 1.5 MiB, a test suite of VS Code 2.5: written by people, and asked about.
+// Several of them take turns on a pool that has a thread for each.
+TEST(EngineExtractLimits, LargeFilesAreParsedInTurn) {
+    const TempDir repo;
+    std::string text;
+    while (text.size() < (std::size_t{3} << 19)) {
+        text += "// what a line of a long file says, and nothing else\n";
+    }
+    std::vector<indexer::ExtractRequest> requests(4);
+    for (std::size_t i = 0; i < requests.size(); ++i) {
+        requests[i].path = "large" + std::to_string(i) + ".go";
+        repo.write(requests[i].path, "package large\n" + text + "func last() {}\n");
+    }
+    core::BackgroundPool pool(4);
+    indexer::ExtractCounters counters;
+    const auto nothing_cached = [](const analysis::extract::FactsKey&) {
+        return std::shared_ptr<const indexer::Extracted>{};
+    };
+    for (const auto& out : indexer::run_extract_jobs(repo.path(), requests,
+                                                     analysis::parse::LanguageRegistry::builtin(),
+                                                     nothing_cached, pool, counters, nullptr)) {
+        ASSERT_EQ(out.kind, indexer::ExtractOutcome::Kind::source);
+        EXPECT_FALSE(out.record->extracted->facts().unparsed);
+        EXPECT_EQ(out.record->extracted->facts().defs.size(), 1U);
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

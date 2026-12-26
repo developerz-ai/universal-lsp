@@ -16,8 +16,8 @@ TEST(SkipPolicy, ParsesOrdinarySource) {
 }
 
 TEST(SkipPolicy, SkipsOverOneMebibyte) {
-    EXPECT_EQ(classify(std::string(std::size_t{1} << 20, '\n')), SkipReason::none);
-    EXPECT_EQ(classify(std::string((std::size_t{1} << 20) + 1, '\n')), SkipReason::too_large);
+    EXPECT_EQ(classify(std::string(std::size_t{4} << 20, '\n')), SkipReason::none);
+    EXPECT_EQ(classify(std::string((std::size_t{4} << 20) + 1, '\n')), SkipReason::too_large);
 }
 
 TEST(SkipPolicy, MinifiedNeedsALongLineAndALongAverage) {

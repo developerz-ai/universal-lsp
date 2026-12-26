@@ -5,8 +5,8 @@ namespace {
 
 using analysis::extract::name_byte;
 
-/// The longest run of name bytes in `name`. Where the name is written, that run is a word of the
-/// text, whole: inside the name another byte ends it, and at its ends no name byte may follow.
+/// The longest run of name bytes in `name`. Wherever the name is written, that run is a whole word
+/// of the text: another byte ends it inside the name, and no name byte may touch the name itself.
 std::string_view longest_word(std::string_view name) {
     std::string_view longest;
     for (std::size_t i = 0; i < name.size();) {

@@ -35,6 +35,8 @@ struct ReferenceSite {
     std::string as{};
     /// Not `certain` for want of a look alone (settled_sites): nothing speaks against its edge.
     bool unread = false;
+    /// Not `certain` though its edge is: the source reaches another symbol of the name as well.
+    bool shared = false;
 };
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover

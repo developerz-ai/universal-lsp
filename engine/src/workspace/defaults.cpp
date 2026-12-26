@@ -123,13 +123,6 @@ std::vector<std::string> gitattributes_excludes(std::string_view text) {
     return out;
 }
 
-IndexDepth depth_for_size(std::uint64_t size) noexcept {
-    if (size <= max_parse_bytes) {
-        return IndexDepth::parse;
-    }
-    return size <= max_index_bytes ? IndexDepth::file_only : IndexDepth::skip;
-}
-
 bool looks_binary(std::string_view contents) noexcept {
     return contents.substr(0, binary_window).find('\0') != std::string_view::npos;
 }

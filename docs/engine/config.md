@@ -226,9 +226,9 @@ the fuzz target is `fuzz_git_index`.
 Not read: the index of a repository nested in the workspace that is not a submodule, and a
 submodule's own. Names decide there.
 
-Size tiers: ≤ 1 MiB parsed; ≤ 4 MiB indexed as a file node only; larger, not
-indexed or hashed at all. Minified files (a mean line over 300 bytes) are file-node-only
-regardless of size. So is a file whose parse takes over 10 s of processor time, listed
+A file of up to 4 MiB is parsed; a larger one is not indexed or hashed at all. Of those over
+1 MiB one is parsed at a time, since a syntax tree takes a hundred times the text while its file
+is read. Minified files (a mean line over 300 bytes) are file nodes only, regardless of size. So is a file whose parse takes over 10 s of processor time, listed
 under `failures` in `ulsp status --json`: no file somebody wrote does, and one nested tens
 of thousands deep would hold a worker for minutes. Loading a language's plugin and compiling its
 queries, which its first file sets off, is not counted. Looking up a file's references may take 10 s

@@ -229,7 +229,7 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
-            if ((site.import && !shadowed) || (!site.certain && !guesses)) {
+            if ((site.import && !shadowed) || (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
             const NodeRef& source = snap.graph().ref(site.source);

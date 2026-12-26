@@ -14,7 +14,19 @@ return {
   description = "TypeScript 5 with JSX (React, Next.js)",
 
   languages = {
-    { id = "tsx", extensions = { ".tsx" } },
+    {
+      id = "tsx",
+      extensions = { ".tsx" },
+      -- JavaScript with the types of Flow (React): most of what it writes is TypeScript too, and
+      -- the JavaScript grammar loses half the functions of such a file. Each is a syntax error in
+      -- a file without types.
+      shared_extensions = { ".js", ".jsx", ".mjs" },
+      content_markers = {
+        "import type {", "import type * from", "import typeof", "export type * =",
+        "export type {", "type * = {", "opaque type * =", "function * ( * :", "function * ( ) :",
+        "function * ( ... ) :",
+      },
+    },
   },
 
   grammar = { official = "tsx" },

@@ -173,6 +173,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
     struct Source {
         std::uint32_t node = 0;
         bool certain = false;
+        bool shared = false;
     };
 
     // By file, then scope: a file is read once, however many of its functions use it.
@@ -190,7 +191,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         }
         const NodeRef& from = snap.graph().ref(e.node);
         const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
-        files[from.file][scope] = {e.node, certain(e) && !ambiguous};
+        files[from.file][scope] = {e.node, certain(e) && !ambiguous, certain(e) && ambiguous};
     }
     std::vector<ReferenceSite> sites;
     for (const auto& [file, scopes] : files) {
@@ -216,6 +217,7 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             const auto& range = facts.refs.range[i];
             sites.push_back({file, range.bytes.begin, range.bytes.end, source.certain, source.node,
                              range.start_line, import});
+            sites.back().shared = source.shared;
         }
     }
     std::sort(sites.begin(), sites.end(), [](const ReferenceSite& a, const ReferenceSite& b) {

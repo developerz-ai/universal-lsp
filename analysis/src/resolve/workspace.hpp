@@ -183,6 +183,7 @@ struct Workspace {
 
     /// For the same batch.
     RubyBuiltOnNames ruby_built_on;
+    RubyHeldNames ruby_held;
 
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
@@ -201,6 +202,7 @@ struct Workspace {
         bases_proven.clear();
         csharp_answers = {};
         ruby_built_on.clear();
+        ruby_held.clear();
         autoload.clear_answers();
     }
 };

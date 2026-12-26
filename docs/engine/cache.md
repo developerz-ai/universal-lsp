@@ -301,15 +301,20 @@ open, on close (eviction, process exit) and after a checkpoint. A query never
 writes it. An overlay base's stamp is touched by whoever reads it.
 
 **A replaced root is never reused.** On open, a stamp naming the same path but a
-different device/inode/birth — the directory was deleted and recreated, another repo
+different inode or birth — the directory was deleted and recreated, another repo
 was cloned there — discards the index (`load_report().discarded` says so) and the
 workspace rebuilds. The stamp keeps the old identity until a checkpoint of the new
 tree is written, so a read-only verb in between discards it again rather than
 trusting it. Ordinary edits inside a living root are not this: they go through
 reconcile on every open, however long the cache sat unused
 (`engine_cache_usage_test…ACacheReopenedAfterDaysReconcilesWhatChangedMeanwhile`).
-Limit: on a filesystem without birth times, a recycled inode number on the same
-device reads as the same tree.
+Limit: on a filesystem without birth times, a recycled inode number reads as the same
+tree, and reconcile alone tells what changed.
+
+The device is written and not compared (`cache::same_tree`). btrfs, NFS, overlay and every
+other mount without a disk of its own get a number in the order they are mounted: after a
+reboot, and on a second machine that shares the home, the same directory has another one.
+Versions before 1.4 took that for another tree, rebuilt the index, and swept the cache.
 
 **The sweep** walks `<cache home>/ulsp/` and looks only at entries named like a cache,
 whichever version wrote them. One goes when

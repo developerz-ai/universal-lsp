@@ -6,6 +6,12 @@
 #include "index_fixture.hpp"
 
 #include <chrono>
+#include <memory>
+#include <utility>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace ulsp::test {
 namespace {
@@ -43,7 +49,8 @@ TEST_F(CacheUsageTest, OpeningRecordsTheRootItsIdentityAndTheLastUse) {
     EXPECT_TRUE(stamp.replaced().empty());
     const auto u = usage();
     EXPECT_EQ(u.root, fs::canonical(repo()).string());
-    EXPECT_EQ(u.identity, *cache::root_identity(repo()));
+    EXPECT_TRUE(cache::same_tree(u.identity, *cache::root_identity(repo())));
+    EXPECT_EQ(u.identity.device, cache::root_identity(repo())->device);
     EXPECT_EQ(u.last_used, now_);
 }
 
@@ -83,7 +90,8 @@ TEST_F(CacheUsageTest, AReplacedRootIsDiscardedOnOpenAndNeverReused) {
         EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "only_new").size(), 1U);
         ASSERT_TRUE(index->checkpoint().has_value());
     }
-    EXPECT_EQ(usage().identity, *cache::root_identity(repo())) << "the checkpoint re-stamps";
+    EXPECT_TRUE(cache::same_tree(usage().identity, *cache::root_identity(repo())))
+        << "the checkpoint re-stamps";
     auto again = open();
     EXPECT_EQ(again->load_report().source, LoadReport::Source::own);
     EXPECT_TRUE(again->load_report().discarded.empty()) << again->load_report().discarded;
@@ -98,6 +106,55 @@ TEST_F(CacheUsageTest, AReplacedRootStaysDiscardedUntilACheckpointRestamps) {
     { const auto reader = open(std::move(o)); }
     EXPECT_EQ(open()->load_report().source, LoadReport::Source::none);
 }
+
+// The number of a device is handed out as it is mounted: btrfs, NFS, a disk image, a second
+// machine that shares the home. The same directory has another one after a reboot.
+TEST_F(CacheUsageTest, TheSameTreeOnADeviceWithAnotherNumberKeepsItsIndex) {
+    first_checkpoint();
+    auto moved = usage();
+    ASSERT_NE(moved.identity.birth_ns, 0) << "this file system knows no birth: see SameTree";
+    moved.identity.device += 7;
+    cache::write_usage(cache(), moved.root, moved.identity, now_);
+    const auto index = open();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(index->load_report().discarded, "");
+    EXPECT_EQ(usage().identity.device, cache::root_identity(repo())->device)
+        << "a version before 1.4 sweeps by it";
+}
+
+TEST(CacheUsage, SameTreeIsByInodeAndBirth) {
+    const cache::RootIdentity tree{.device = 1, .inode = 5, .birth_ns = 100};
+    EXPECT_TRUE(cache::same_tree(tree, tree));
+    EXPECT_TRUE(cache::same_tree(tree, {.device = 2, .inode = 5, .birth_ns = 100}))
+        << "mounted again";
+    EXPECT_FALSE(cache::same_tree(tree, {.device = 1, .inode = 5, .birth_ns = 101}))
+        << "inode recycled";
+    EXPECT_FALSE(cache::same_tree(tree, {.device = 1, .inode = 6, .birth_ns = 100}))
+        << "copied beside";
+    // A file system, or a kernel, that knows no birth.
+    EXPECT_TRUE(cache::same_tree(tree, {.device = 1, .inode = 5, .birth_ns = 0}));
+    EXPECT_TRUE(cache::same_tree({.device = 1, .inode = 5}, {.device = 2, .inode = 5}));
+    EXPECT_FALSE(cache::same_tree({.device = 1, .inode = 5}, {.device = 1, .inode = 6}));
+}
+
+#if !defined(_WIN32)
+// An image or a CI step with the cache of an earlier one, mounted read-only.
+TEST_F(CacheUsageTest, AStampThatCannotBeWrittenCostsNoIndex) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root writes everywhere";
+    }
+    first_checkpoint();
+    fs::remove(cache() / cache::last_used_file);
+    fs::permissions(cache(), fs::perms::owner_read | fs::perms::owner_exec);
+    auto o = options();
+    o.write_cache = false;
+    std::unique_ptr<indexer::WorkspaceIndex> index;
+    EXPECT_NO_THROW(index = open(std::move(o)));
+    fs::permissions(cache(), fs::perms::owner_all);
+    ASSERT_NE(index, nullptr);
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
+}
+#endif
 
 TEST_F(CacheUsageTest, ACacheReopenedAfterDaysReconcilesWhatChangedMeanwhile) {
     first_checkpoint();

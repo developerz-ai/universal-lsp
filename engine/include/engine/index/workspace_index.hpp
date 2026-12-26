@@ -375,6 +375,8 @@ private:
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
+    /// Why the last use of the cache is not noted, if it is not: no answer depends on it.
+    void log_stamp() const;
     /// Begins a checkpoint of the index as it is; `writer` runs its last part.
     void begin_checkpoint(core::BackgroundPool& writer);
     void read_committer(const std::shared_ptr<CheckpointJob>& job);

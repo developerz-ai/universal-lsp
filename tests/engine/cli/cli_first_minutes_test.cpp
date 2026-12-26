@@ -209,6 +209,21 @@ TEST_F(CliUnwritable, ACacheThatCannotBeWrittenIsNamedWithTheFix) {
     EXPECT_TRUE(has(run({"doctor"}).out, "FAIL  cache: ")) << run({"doctor"}).out;
 }
 
+// The index of an image or of an earlier CI step. Nothing in it needs to be written to be asked.
+TEST_F(CliUnwritable, AnIndexThatCanOnlyBeReadIsAsked) {
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto wanted = run({"explore", "open_store"});
+    ASSERT_EQ(wanted.exit, Exit::ok) << wanted.err;
+    fs::remove(xdg() / "ulsp" / ".sweep"); // so one is due
+    fs::remove(cache_dir() / "last-used");
+    close(cache_dir());
+    close(xdg() / "ulsp");
+    const auto asked = run({"explore", "open_store"});
+    EXPECT_EQ(asked.exit, Exit::ok) << asked.err;
+    EXPECT_EQ(asked.out, wanted.out);
+    EXPECT_EQ(asked.err, "");
+}
+
 TEST_F(CliUnwritable, AReadOnlyCheckoutIsIndexedWithoutAMarker) {
     close(repo());
     const auto r = run({"init"});

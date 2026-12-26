@@ -211,6 +211,12 @@ std::shared_ptr<const ReadModel> with_search(const ReadModel& model, cache::Mapp
 
 } // namespace
 
+void WorkspaceIndex::log_stamp() const {
+    if (!usage_->problem().empty()) {
+        log(core::LogLevel::warn, "cannot stamp the cache's last use: " + usage_->problem());
+    }
+}
+
 void WorkspaceIndex::begin_checkpoint(core::BackgroundPool& writer) {
     if (!options_.cache_dir) {
         throw core::InvariantError("indexer::WorkspaceIndex::begin_checkpoint",
@@ -352,6 +358,7 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
     replaced_ += held_.records().size(); // what was encoded, and the layout before
     if (usage_) {
         usage_->note_written(options_.clock->wall_now()); // names the root as it is now
+        log_stamp();
     }
     core::release_free_heap(); // the encoded sections were a transient
     return written.bytes;

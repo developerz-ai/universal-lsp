@@ -2,6 +2,7 @@
 
 #include "engine/cache/checkpoint.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/core/units.hpp"
 #include "engine/session/cache_writer.hpp"
 
@@ -113,7 +114,7 @@ void inspect(CacheEntry& e, const SweepPolicy& policy) {
                 e.reason = "its workspace root " + e.root + " is gone";
                 return;
             }
-            if (recorded && *recorded != *now_there) {
+            if (recorded && !same_tree(*recorded, *now_there)) {
                 e.state = CacheState::replaced;
                 e.reason = "another tree now sits at " + e.root;
                 return;
@@ -397,7 +398,8 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
 
 std::optional<SweepReport> sweep_if_due(const fs::path& base, const SweepPolicy& policy) {
     std::error_code ec;
-    if (policy.ttl == seconds{0} || !fs::is_directory(fs::symlink_status(base, ec))) {
+    if (policy.ttl == seconds{0} || !fs::is_directory(fs::symlink_status(base, ec)) ||
+        core::writing_refused(base)) { // a cache home for reading: nothing goes there
         return std::nullopt;
     }
     const auto gate = SweepGate::claim(base, policy.now);

@@ -4,16 +4,16 @@ Two different questions wear the word "check", and answering the inner-loop one
 with the outer-loop command is the largest avoidable waste of wall clock here —
 an agent pays it on **every edit**.
 
-| Question                                          | Command                     | Cost      |
-| ------------------------------------------------- | --------------------------- | --------- |
-| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s      |
-| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s     |
-| is the repo green?                                | `bin/check`                 | 17-47 min |
-| can this be released?                             | `bin/check --deep`          | hours     |
+| Question                                   | Command                     | Cost      |
+| ------------------------------------------ | --------------------------- | --------- |
+| did my last edit format + pass the guards? | `bin/check --files <paths>` | < 3s      |
+| may I push?                                | `bin/check --changed`       | below     |
+| is the whole repo green here?              | `bin/check`                 | 17-47 min |
+| can this be released?                      | `bin/check --deep`          | hours     |
 
 `bin/check` configures five build trees (dev, graph-lite standalone, dev-lite, release,
-asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing,
-in the background. Alone, before the 2026-12-16 rework, it took about 17 minutes on 8 cores and 23 GB, and 40 to 47
+asan) and runs the suite twice, once under ASan and UBSan. No push needs it: before a release, or to
+reproduce a red job, in the background. Alone, before the 2026-12-16 rework, it took about 17 minutes on 8 cores and 23 GB, and 40 to 47
 on a machine shared with other builds; nobody has timed it since. An ASan suite at `-O1` and
 lighter links cut its largest parts, clang-tidy adds to it once per worktree.
 
@@ -28,8 +28,10 @@ is narrowed to them; only the repo guards read the whole tree.
 `bin/check --changed` formats and lints the changed files, and runs the script tests that can
 tell something of them: all of them when a script, a workflow, a document or the build changed,
 and for C++ and plugin rules alone the nine that read those
-(`READS_PRODUCT` in `scripts/lib/narrow.ts`). With nothing changed since `origin/main` it says so
-and stops. The full gate and CI run every step whole.
+(`READS_PRODUCT` in `scripts/lib/narrow.ts`). When the change reaches what is built, it then builds
+the dev tree and runs its **whole** suite, not a part by subsystem: 15 minutes of CPU, so two or more
+minutes on 8 cores. One suite is `bin/dev test <regex>`. With nothing changed since `origin/main` it
+says so and stops. The full gate and CI run every step whole.
 
 ## Sharing a machine, and a checkout
 
@@ -78,7 +80,9 @@ before anything runs (`bunfig.toml`, `scripts/lib/bun-version.ts`): `bun upgrade
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
 `bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
-(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bin/dev help` lists every other command, `bin/dev <command> --help` explains one.
+(`.devcontainer/`): it builds `docker/ci.Dockerfile`, which has everything `bin/check` runs. (CI's jobs
+run on GitHub's own `ubuntu-latest`.) `bin/dev help` lists every other command, `bin/dev <command> --help`
+explains one.
 
 ## Before you push
 
@@ -135,7 +139,7 @@ over its budget is a bug to fix, not a cost to absorb.
 | ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
 | Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `bun run scripts/ctest.ts --preset dev-lite -R <regex>` |
 | `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                                           |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                                    |
+| `bin/check --changed`                     | ≤ 30 s                     | of a change that builds nothing; a C++ one adds the dev build and suite                            |
 | Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                                               |
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                                |
 | A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                                                |
@@ -407,14 +411,17 @@ under the present rules 32 would, and run the shorter part (replayed over the hi
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
 fires on correct code, which `-Werror` turns into a failed build.
 
-`bin/stop` removes daemon sockets left under `$XDG_RUNTIME_DIR/ulsp/`.
+A daemon of a build you replaced: `ulsp daemon stop`. A killed one leaves nothing to clean
+([daemon.md](../engine/daemon.md)).
 
 ## Worktrees
 
-A second branch in flight lives under `.claude/worktrees/` of the main checkout:
+A second branch in flight, or a workstream of a [large one](large-work.md), lives under
+`.claude/worktrees/` of the main checkout:
 
 ```bash
 bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
+bin/dev worktree add wip/a --from feat/b   # new, from another branch than main
 bin/dev worktree list                      # each one, and whether somebody uses it
 bin/dev worktree rm fix-utf16-surrogate --dry-run
 ```
@@ -427,7 +434,8 @@ moves. Commits, and changed, untracked and other ignored files are kept. It prin
 It refuses while the worktree is locked, a build runs in it, or a process works in it (the
 last is checked on Linux only).
 
-`bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
+`bin/dev doctor` lists the stale ones: merged into `origin/main`, part of a merged pull request (as the
+branches of its workstreams are), or upstream deleted.
 `bin/dev doctor --fix` moves those that are clean **and** merged into
 `.claude/worktrees-quarantine/`, and prints why it kept the others. A locked worktree is in
 use and is never touched. Doctor lists stale local branches for manual review.
@@ -477,14 +485,9 @@ exactly the state being asked about.
 
 ## Blind spots, stated on purpose
 
-`--changed` is scoped. It will not show:
-
-- a break in a subsystem the diff did not touch or fan out to;
-- anything only the sanitizer build catches;
-- anything only an integration test covers.
-
-The first is found by the full gate before a release, the others by the pull request's CI.
-Undocumented it would be a trap.
+`--changed` will not show what only the sanitizers, clang-tidy, gcc, a release build, macOS or Windows
+catch. The pull request's CI has all of them but gcc's dev suite and, for code that names no system,
+macOS and Windows: `main` runs those. Undocumented it would be a trap.
 
 ## Fail one, fix one
 

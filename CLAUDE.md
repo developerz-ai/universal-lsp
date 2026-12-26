@@ -1,10 +1,14 @@
 # Universal LSP + graph-lite
 
-One C++ language server for many languages (Lua-declared plugins, no external
-language-server processes), plus **graph-lite** — the embeddable graph library it
-runs on. Both ship from `main`, each under its own version. Scope: [`spec.md`](docs/spec.md).
+Two products, one repo, both shipped from `main`, each under its own version, and one direction of
+dependency. **Universal LSP** (Apache-2.0) is one C++ language server for many languages: stdio LSP + MCP +
+batch CLI, tree-sitter parsing, native scope/type engines, Lua plugins, no external process. It runs on
+**graph-lite** (MIT), an embeddable property graph: CSR storage, native traversal, mmap-friendly
+persistence, a C ABI as its public surface. graph-lite depends on nothing. Scope: [`spec.md`](docs/spec.md).
 
-**This repo is AI-first.** Agents write the code; humans review at the PR.
+**This repo is AI-first.** Agents write the code; humans review at the PR. **Agents are the primary client
+too, editors the compatible one**: design request shapes for "what breaks if I change this" as much as for
+hover-on-cursor.
 
 ## Response rules
 
@@ -33,27 +37,11 @@ The long form, with reasons: [`working-here.md`](docs/standards/working-here.md)
 | **Simplicity** | Minimum code that solves the stated problem: no speculative abstraction, no config knob nobody asked for, no error handling for impossible cases. An interface when the SECOND implementation actually arrives. |
 | **Surgical** | Every changed line traces to the request. No drive-by reformatting. Match surrounding style. |
 | **TDD, verifiable done** | Convert the task to a command that proves it. Write the failing test, then the code. Bug → reproducing test first. Refactor → green before AND after. |
-| **Ship the guard with the fix** | A test, an assertion at the seam, a `scripts/lint/` rule — in the SAME PR. |
-| **Never ship a fix you know is wrong** | Never silence a failing test, a warning, or a guard to get green. If the quick fix is chosen anyway, pin the known-bad behaviour with a test; never a bare `TODO`. |
-| **One path, replaced completely** | No shims, no dual paths, no feature flags, no `v2` beside `v1`. Public contracts (the LSP surface, MCP tool names, the graph-lite header, the persistence format) are one-way doors; name them and think before shipping. |
+| **Ship the guard and the doc with the fix** | A test, an assertion at the seam, a `scripts/lint/` rule — in the SAME PR. |
+| **Never ship a fix you know is wrong** | If the quick fix is chosen anyway, pin the known-bad behaviour with a test; never a bare `TODO`. |
+| **One path, replaced completely** | No shims, no `v2` beside `v1`. Public contracts (the LSP surface, MCP tool names, the graph-lite header, the persistence format) are one-way doors; name them and think before shipping. |
 | **RAII** for every lifecycle-heavy resource, **custom error types** | Never a bare `throw std::runtime_error`. |
-| **Files ≤ 500 lines** | One file, one job. Guard: `scripts/lint/max-file-loc.ts`. |
-| **No new warning suppressions** | `-Werror` is on. Fix the code, not the flag. |
-
-## The project
-
-Two products, one repo, one direction of dependency: **Universal LSP** (Apache-2.0: stdio LSP + MCP + batch CLI, tree-sitter parsing, native scope/type engines, Lua plugins) depends on **graph-lite** (MIT: embeddable property graph, CSR storage, native traversal, mmap-friendly persistence; **its public surface is a C ABI**, `graph-lite.h`), which depends on nothing.
-
-**The doctrine that outranks instinct:**
-
-- **No external processes at runtime** (hard boundaries, below). A language degrades to
-  fewer features when its plugin rules are thin — never because something is not installed.
-- **graph-lite knows nothing about this consumer.** No LSP concept in its API,
-  internals, tests, or docs. Guards enforce it.
-- **graph-lite's contract is C, not C++.** Every embedder binds `graph-lite.h` through an
-  FFI; `graph-lite.hpp` is a convenience layered on top, never the other way around ([ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md)).
-- **Agents are the primary client, editors the compatible one.** Design request
-  shapes for "what breaks if I change this" as much as for hover-on-cursor.
+| **Files ≤ 500 lines** | One file, one job. |
 
 ## Layout
 
@@ -71,20 +59,16 @@ C++20, no Boost; CMake presets only, never a hand-rolled `cmake` invocation that
 
 ## The loop
 
-Run the tightest tier that answers your question.
+Run the tightest tier that answers your question. What each runs, and why: [`dev-loop.md`](docs/standards/dev-loop.md).
 
-| Tier | Command | Scope | Budget |
+| After | Command | Runs | Takes |
 | --- | --- | --- | --- |
-| Tightest | `bin/check --files <paths>` | format + guards for those files | < 3s |
-| Scoped | `bin/check --changed` | the affected subsystems, dependents included | < 30s |
-| Full gate | `bin/check` | everything, sanitizers included | 17-47 min |
+| an edit | `bin/check --files <paths>` | format + guards for those files | seconds |
+| a slice, before a push | `bin/check --changed` | the script tests it needs; for C++ the dev build and suite | seconds; C++ minutes |
+| — | the PR's CI | the affected lanes: sanitizers, clang-tidy, macOS, Windows | nothing here |
+| before a release | `heavy bin/check`, then `bin/check --deep` | everything; then fuzz, soak, TSan, ground truth, which no workflow runs | 17-47 min; hours |
 
-**Do NOT run the whole of `bin/check` to push**, `--changed` is enough. The PR's CI runs the
-affected lanes too, with sanitizers, clang-tidy, macOS and Windows, on free machines. A break
-outside the change's reach only the whole gate sees: `heavy bin/check`, before a release.
-
-**Before a release: `bin/check --deep`.** Hours, and no workflow runs it. Never Rust's ground
-truth here, it runs a corpus project's build scripts: `rust-truth.yml`, at the tag.
+Rust's ground truth never runs here, it executes a corpus project's build scripts: `rust-truth.yml`, at the tag.
 
 **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command.
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.
@@ -95,30 +79,30 @@ Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.
 bin/setup                       # prerequisites → configure build/dev (.clangd reads its compile db)
 bin/dev build [preset]          # build (dev | asan | release)
 bin/dev test [regex]            # build + run the suite, just matching tests, or --rerun-failed
-bin/stop                        # stop dev daemon, clear runtime sockets
-bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
-bin/check [--files … | --changed | --fast | --deep]
+bin/dev worktree add <branch>   # a second branch, under .claude/worktrees/; --from <branch>: a workstream of it
+bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines merged worktrees
 bin/fmt                         # clang-format --write over tracked C/C++
-bin/pr threads <N>              # open review threads; --template f writes a replies file to fill
-bin/pr reply <N> <f>            # check every line of f, then reply to + resolve each thread (--dry-run)
-bin/pr wait <N>                 # until CI and the review spoke
-bin/pr ci <N>                   # each failed CI job's digest; --rerun-failed
+bin/pr wait <N>                 # until CI and the review spoke; `ci <N>`: each failed job's digest
+bin/pr threads <N>              # open review threads; --template f writes a replies file, `reply <N> f` answers
 bin/pr merge <N> [--wait]       # squash-merge at the head, only when CLEAN with 0 open threads
 bun run scripts/lint/index.ts   # repo guards only
 bun test scripts/               # the guards' own tests + the change detector's
-bun run scripts/help.ts         # the full catalog; `bin/dev help` adds asan, tsan, bench, run, clean, deps, build-times
+bin/dev help                    # everything else: asan, tsan, bench, run, clean, disk, bin/qa …
 ```
 
 ## Hard boundaries
 
+These outrank instinct.
+
 - Never spawn, proxy to or depend on another language server, binary, or network service
-  at runtime. This is the product's whole thesis.
-- Never make graph-lite depend on anything in this repo — no include, no link, no
-  concept name.
-- Never put a C++ type, an exception, or a published struct layout in
-  `graph-lite.h`. It is an ABI every binding pins; changing an entry point breaks
-  them silently, at load time.
-- Never disable a guard, a warning, or a test to get green.
+  at runtime. This is the product's whole thesis: a language degrades to fewer features when
+  its plugin rules are thin, never because something is not installed.
+- Never make graph-lite depend on anything in this repo: no include, no link, no concept name
+  in its API, internals, tests or docs. Guards enforce it.
+- Never put a C++ type, an exception, or a published struct layout in `graph-lite.h`. It is the
+  contract, an ABI every binding pins: changing an entry point breaks them silently, at load time.
+  `graph-lite.hpp` is a convenience on top ([ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md)).
+- Never disable a guard, a warning (`-Werror` is on, no new suppressions), or a test to get green.
 - Never introduce a feature flag or a second code path "for safety".
 - Never commit a secret, a personal path, or a machine-specific value.
 - Rejected for good: a query language for graph-lite, SQL recursive CTEs for traversal, TCP
@@ -151,16 +135,19 @@ Mechanism and cost of each: `docs/standards/working-here.md`.
 | [`testing.md`](docs/standards/testing.md) | adding a test suite |
 | [`code-style.md`](docs/standards/code-style.md) | the C++ conventions the linters do not encode |
 | [`gotchas.md`](docs/gotchas.md) | you have a symptom and want the cause |
+| [`releasing.md`](docs/engine/releasing.md) | a release, or a version number |
 | [`docs/architecture/decisions/`](docs/architecture/decisions/) | reopening a settled design question |
 
 Inherited conventions: `../gold-standards-in-ai/docs/` (a sibling checkout).
 
-## PR conventions
+## Pull requests
 
-- Branch: `<type>/<slug>` — `feat/csr-storage`, `fix/utf16-surrogate-offset`.
-- Commits: conventional (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`).
-- One concern per PR. Cap ~110 changed files: automated review skips past a limit.
-- `Closes #N` in the body. Plan slices group into PR batches (≤ 5 PRs/day, `docs/standards/pr-cadence.md`); one tracking issue per batch.
-- Never push red: `bin/check --changed` first. Never merge before CI is green.
-- Work review threads with bin/pr (threads → template → reply).
-- A PR with 0 checks registered is not a passing PR: wait for them.
+- **Few and whole.** One agent's work is one PR (`/feature`). More than that is one integration branch, one
+  worktree per workstream, one PR, then a release (`/large-work`): [`large-work.md`](docs/standards/large-work.md).
+- An agent given a worktree commits on its branch there and does not push; one given none runs no git command
+  that writes. Never `git stash`: one stack for every worktree.
+- Branch `<type>/<slug>`: `feat/csr-storage`, `fix/utf16-surrogate-offset`. Commits conventional (`feat:`, `fix:`,
+  `perf:`, `docs:`, `chore:`, `test:`, `refactor:`); the PR's title too, it becomes the commit and the changelog line.
+- `Closes #N` in the body, for every issue it settles.
+- Never push red: `bin/check --changed` first. Never merge before CI is green, and 0 checks registered is not
+  green: wait for them.

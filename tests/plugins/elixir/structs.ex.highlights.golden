@@ -62,3 +62,17 @@
 18:52-18:59 enumMember field: 
 18:59-18:64 variable field
 19:1-19:4 keyword end
+21:1-21:10 keyword defmodule
+21:11-21:16 namespace Mixed
+21:17-21:19 keyword do
+22:3-22:12 keyword defstruct
+22:14-22:17 enumMember :id
+22:19-22:25 enumMember name: 
+22:25-22:27 string ""
+22:29-22:34 enumMember age: 
+22:34-22:35 number 0
+23:3-23:15 keyword defexception
+23:17-23:25 enumMember :message
+23:27-23:33 enumMember code: 
+23:33-23:34 number 1
+24:1-24:4 keyword end

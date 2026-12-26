@@ -10,7 +10,7 @@ defmodule Shop.Pricer do # defs: module Shop.Pricer
 end
 
 defmodule Shop.Item do # defs: module Shop.Item
-  defstruct [:sku, price: 0] # defs: field Shop.Item.sku
+  defstruct [:sku, price: 0] # defs: field Shop.Item.sku | field Shop.Item.price
 
   @behaviour Shop.Pricer
   @limit 8 # defs: constant Shop.Item.limit

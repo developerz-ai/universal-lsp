@@ -59,7 +59,7 @@ Receiver stated_receiver(TSNode qualifier, std::string_view source, bool rust, b
     // carry every prefix of it, which is quadratic in a file's width. The
     // lexical reader applies the same bound (`8 * kReach`), so keep an explicit
     // @qualifier to it too. A shortened qualifier is an expression's (`?`).
-    if (!name || text.size() > 8U * kReach) {
+    if (!name || text.size() > std::size_t{8} * kReach) {
         return {.text = "?"};
     }
     return {.text = text,

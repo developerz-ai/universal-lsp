@@ -25,15 +25,16 @@ struct ConstructorCall {
     bool head = false;
 };
 
-ConstructorCall constructor_call(TSNode name);
+/// Scala has no word for it in its grammar: `this(1)` calls the name `this`.
+ConstructorCall constructor_call(std::string_view language, TSNode name, std::string_view source);
 
 /// Where the call by `name` stands: `name`, but for a head's.
 Range place_of(const ConstructorCall& call, TSNode name, std::string_view source, parse::Cut cut);
 
 /// How many arguments the constructor at `node` takes, or the enum's constant passes
-/// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin.
-/// Empty: not told, or none of these.
-std::string arguments_told(std::string_view language, TSNode node);
+/// (FileFacts::arguments_of), where a class may have several constructors: Java, C#, Kotlin,
+/// Scala. Empty: not told, or none of these.
+std::string arguments_told(std::string_view language, TSNode node, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

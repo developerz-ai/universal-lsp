@@ -285,8 +285,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             continue; // no method of a class with a name: what it calls is not known
         }
         // `super(1)`: a constructor of the base, by no name of its own.
-        const auto made =
-            r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
+        const auto made = r.context == RefContext::call && !ruby
+                              ? constructor_call(f.language, r.name, source_)
+                              : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
         const auto name = super      ? f.defs.name[owning.first]
                           : on_outer ? f.defs.name[outer]

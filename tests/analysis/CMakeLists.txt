@@ -399,7 +399,8 @@ if(ULSP_COUNT_STEPS)
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
         src/resolve/definition_readers.cpp src/resolve/extensions.cpp
         src/resolve/import_readers.cpp src/resolve/imported_names.cpp
-        src/resolve/invalidation.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
+        src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
+        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
         src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
         src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
         src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp

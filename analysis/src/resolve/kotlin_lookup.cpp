@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <iterator>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -462,6 +463,16 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
         return t.def != kNone && in_.rec(t.file).language == "kotlin" &&
                (in_.rec(t.file).surface().defs.modifiers[t.def] & modifier::receiver) != 0;
     };
+    if (bare && !o.in_doubt && o.targets.size() > 1 && std::ranges::all_of(o.targets, extension)) {
+        std::vector<SymRef> called; // `fun A.set()`, `fun B.set()`: the one for what is around
+        std::ranges::copy_if(o.targets, std::back_inserter(called), [&](SymRef t) {
+            return !unseen_extension(t) && called_bare(t, enclosing);
+        });
+        if (called.size() == 1) {
+            o = Outcome::of(std::move(called), Provenance::resolved);
+            return;
+        }
+    }
     o.demote_if([&](SymRef t) {
         return t.def != kNone &&
                (unseen_extension(t) || (bare && extension(t) && !called_bare(t, enclosing)));

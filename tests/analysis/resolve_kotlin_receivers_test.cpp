@@ -264,6 +264,24 @@ TEST(KotlinReceivers, AnExtensionOfAGenericOrNestedTypeKeepsItsReceiver) {
     }
 }
 
+// An import names an extension without its receiver, which may be a library's type.
+TEST(KotlinReceivers, AnExtensionIsImportedByItsName) {
+    const Files files{{"kb/lib/V.kt", "package kb.lib\n"
+                                      "val Project.libs: Int get() = 1\n"
+                                      "fun Project.setup() {}\n"
+                                      "fun Other.setup() {}\n"},
+                      {"kb/use/J.kt", "package kb.use\n"
+                                      "import kb.lib.libs\n"
+                                      "import kb.lib.setup\n"
+                                      "fun Project.go() { setup(); println(libs) }\n"
+                                      "fun away() { setup(); println(libs) }\n"}};
+    EXPECT_EQ(uses(files, "kb/use/J.kt:Project.go"),
+              "-calls[resolved]-> kb/lib/V.kt:Project.setup\n"
+              "-reads[resolved]-> kb/lib/V.kt:Project.libs\n");
+    const auto away = uses(files, "kb/use/J.kt:away");
+    EXPECT_FALSE(has(away, "[resolved]")) << away;
+}
+
 TEST(KotlinReceivers, SuchAnExtensionIsCalledOnAValueOfTheType) {
     const Files files{{"a.kt", "package shop\n"
                                "class Id(val t: Int)\n"

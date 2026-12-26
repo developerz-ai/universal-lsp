@@ -81,6 +81,11 @@ the behaviour changes, so that change updates it and this page.
   is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
   of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
   `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
+- **Kotlin: `import shop.*` of a package that two modules share is one module's.** Where the source
+  sets are directories (`app/jvm/test/Use.kt`, not `src/jvmTest/kotlin`), it means the files of the
+  package in the nearest directory above that has any: with a `shop` in `app/jvm/test` too, what
+  `host/common/src` declares in it has no use there. `import shop.start` finds it. Pinned:
+  `KotlinImports.PinnedAPackageOfTwoModulesIsTheNearestOne`.
 
 - **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
   the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that

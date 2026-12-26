@@ -54,4 +54,35 @@ TEST(KotlinExtensionSteps, SeeingAnExtensionDoesNotScanEveryImport) {
         << " among 1000";
 }
 
+// What a bare call in a lambda is called on is asked of the lambdas around it alone: what one more
+// call adds does not grow with the lambdas of the file.
+TEST(KotlinReceiverSteps, ABareCallDoesNotScanEveryLambda) {
+    const auto cost = [](int lambdas, int calls) {
+        std::string app = "package app\nclass Box { fun put() {} }\n"
+                          "fun box(block: Box.() -> Unit) {}\n"
+                          "fun g() {\n";
+        for (int i = 0; i < lambdas; ++i) {
+            app += "  box { }\n";
+        }
+        app += "}\nfun f() = box {\n";
+        for (int i = 0; i < calls; ++i) {
+            app += "  put()\n";
+        }
+        app += "}\n";
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        const auto taken = ulsp::test::steps_of([&] { test::load(g, {{"app/App.kt", app}}); });
+        const auto edges = g.dump_edges();
+        EXPECT_EQ(std::ranges::count(edges, "app/App.kt:f -calls[resolved]-> app/App.kt:Box.put"),
+                  calls > 0 ? 1 : 0);
+        return taken;
+    };
+    const auto added = [&](int lambdas) { return cost(lambdas, 200) - cost(lambdas, 100); };
+    const std::uint64_t alone = added(0);
+    const std::uint64_t among_many = added(1000);
+    EXPECT_GT(alone, 0U);
+    EXPECT_LE(2 * among_many, 3 * alone)
+        << "100 more calls: " << alone << " steps with no other lambda, " << among_many
+        << " among 1000";
+}
+
 } // namespace

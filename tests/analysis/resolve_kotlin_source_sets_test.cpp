@@ -186,4 +186,15 @@ TEST(KotlinImports, OfTwoModulesNeitherIsMeantForCertain) {
     EXPECT_FALSE(has(found, "-calls[")) << found;
 }
 
+// docs/analysis/known-limits.md: `use` calls `start`, and nothing says so.
+TEST(KotlinImports, PinnedAPackageOfTwoModulesIsTheNearestOne) {
+    Files files{{"host/common/src/T.kt", "package shop\nfun start() {}\n"},
+                {"app/jvm/test/E.kt", "package shop\nclass Engine\n"},
+                {"app/jvm/test/Use.kt", "package app\nimport shop.*\nfun use() = start()\n"}};
+    EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"), "");
+    files["app/jvm/test/Use.kt"] = "package app\nimport shop.start\nfun use() = start()\n";
+    EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"),
+              "-calls[resolved]-> host/common/src/T.kt:start\n");
+}
+
 } // namespace

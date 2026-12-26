@@ -269,6 +269,11 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   (`parse/go_new.hpp`): where the text can be nothing else, `new(limit + 1)` or `new(max(a, b))`, it
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
+- **Bash: two calls in a file where the grammar lost count of the quotes** (`kubernetes`,
+  `cluster/gce/util.sh`): `create-firewall-rule` (`:3390`) and `delete-all-firewall-rules` (`:4095`)
+  are told as unused, where six others of that file are listed as unexplained. Each stands under a
+  comment, and without the comment the second one is listed. The cause is not found; a short text of
+  that shape does not show it.
 
 ## `affected`
 

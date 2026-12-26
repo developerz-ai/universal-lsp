@@ -15,10 +15,31 @@ using Kind = RenameSite::Kind;
 
 constexpr std::size_t listed = 60;
 
-} // namespace
-
 std::string place_of(const indexer::IndexSnapshot& snap, const RenameSite& site) {
     return snap.files()[site.file]->path + ":" + std::to_string(site.line);
+}
+
+} // namespace
+
+std::vector<std::string>
+places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
+               std::initializer_list<const std::vector<indexer::NameUse>*> proven) {
+    std::vector<std::string> out;
+    const auto add = [&](std::uint32_t file, std::uint32_t line) {
+        auto place = snap.files()[file]->path + ":" + std::to_string(line);
+        if (std::ranges::find(out, place) == out.end()) {
+            out.push_back(std::move(place));
+        }
+    };
+    for (const RenameSite* site : open) {
+        add(site->file, site->line);
+    }
+    for (const auto* uses : proven) {
+        for (const auto& use : *uses) {
+            add(use.file, use.line + 1);
+        }
+    }
+    return out;
 }
 
 std::string open_reason(const OpenSites& open, bool more) {

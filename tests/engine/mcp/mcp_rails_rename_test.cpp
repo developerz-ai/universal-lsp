@@ -65,6 +65,22 @@ TEST_F(EngineMcpRailsRename, AnAssociationStopsItUntilItIsKept) {
     }
 }
 
+// The call it offers goes on: allow_heuristic, which it offered, is refused all the same.
+TEST_F(EngineMcpRailsRename, WhatItOffersNextIsNotRefusedAgain) {
+    for (const std::string more : {"", R"(,"allow_heuristic":true)", R"(,"apply":true)"}) {
+        const auto r = call("rename", std::string("{") + kArgs + more + "}");
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 1U) << r.text;
+        EXPECT_NE(next.front().arguments.find(
+                      R"("keep":["app/models/invoice.rb:2","app/models/shop.rb:2"])"),
+                  std::string::npos)
+            << r.text;
+        const auto kept = call(next.front().tool, next.front().arguments);
+        EXPECT_TRUE(kept.text.starts_with("status: preview\n")) << kept.text;
+        EXPECT_EQ(kept.text.find("apply is refused"), std::string::npos) << kept.text;
+    }
+}
+
 TEST_F(EngineMcpRailsRename, KeptItGoesOnAndNamesTheFileToMove) {
     const auto r = call("rename", std::string("{") + kArgs +
                                       R"(,"apply":true,"keep":["app/models/invoice.rb:2",)"

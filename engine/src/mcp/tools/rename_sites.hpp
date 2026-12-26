@@ -4,9 +4,11 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_SITES_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/index/name_uses.hpp"
 #include "mcp/tools/write_plan.hpp"
 
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -26,8 +28,10 @@ struct RenameSite {
 /// Those that are not proven, and not kept: by file, then offset.
 using OpenSites = std::vector<const RenameSite*>;
 
-/// `path:line`, as `keep` takes it.
-std::string place_of(const indexer::IndexSnapshot& snap, const RenameSite& site);
+/// The lines of `open` and of the uses in `proven`, `path:line` as `keep` takes it, each once.
+std::vector<std::string>
+places_to_keep(const indexer::IndexSnapshot& snap, const OpenSites& open,
+               std::initializer_list<const std::vector<indexer::NameUse>*> proven);
 
 /// `3 uses are not proven to mean this symbol and 1 place is of another definition ...`, for a
 /// summary; `more`: there may be more uses. "" for none.

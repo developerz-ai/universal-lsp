@@ -102,6 +102,8 @@ jobs:
       - name: Approve each release PR's held runs
         run: |
           set -euo pipefail
+          # Every workflow a release PR starts: another one would stay held, a red run with no job.
+          # Guard: scripts/workflow-triggers.test.ts.
           expected='ci.yml pr-title.yml'
           failed=0
           fail() {

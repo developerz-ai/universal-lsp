@@ -119,6 +119,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     limit_bindings(f, rows.def_nodes, rows.ref_nodes,
                    bindings_into(f, source_, receivers, rows.member_rows, rows.ref_nodes,
                                  rows.receivers_at, intern));
+    hide_untyped_locals(f, intern, rows);
     own_attributes(f, intern, rows);
     drop_local_writes(f, rows);
     add_imports(f, intern);

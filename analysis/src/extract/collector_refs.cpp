@@ -435,9 +435,28 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
             f.refs.guarded.push_back(r.guarded && (!base || owned || singleton) ? 1 : 0);
             f.refs.mixin.push_back(mixin);
+            if (go && !hides && hidden_reads_.contains(span)) {
+                rows.of_locals.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));
+            }
             if (local_write) {
                 rows.local_writes.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));
             }
+        }
+    }
+}
+
+void Collector::hide_untyped_locals(FileFacts& f, Interner& intern, const Rows& rows) const {
+    std::pmr::unordered_map<std::string, std::vector<std::uint32_t>> bindings(scratch_);
+    for (std::uint32_t b = 0; b < f.bindings.size() && !rows.of_locals.empty(); ++b) {
+        bindings[std::string(f.str(f.bindings.name[b]))].push_back(b);
+    }
+    for (const auto r : rows.of_locals) {
+        const std::string name(f.str(f.refs.receiver[r]));
+        const auto of_name = bindings.find(name);
+        if (of_name == bindings.end() ||
+            !f.binding_at(of_name->second, f.refs.enclosing[r], f.refs.range[r].bytes.begin)
+                 .visible) {
+            f.refs.receiver[r] = intern("?" + name);
         }
     }
 }

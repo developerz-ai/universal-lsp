@@ -233,6 +233,9 @@ private:
     /// Once the bindings are read: the writes of a local (`@reference.local`)
     /// leave, so none resolves to an outer name the local hides.
     static void drop_local_writes(FileFacts& f, const Rows& rows);
+    /// Go: `row.id` of a variable `row` that no binding tells the type of reads no field of a
+    /// type `row`, of this file or another: its receiver becomes `?row`, which names nothing.
+    void hide_untyped_locals(FileFacts& f, Interner& intern, const Rows& rows) const;
     /// Python: adds to those `self.side` in a class that has no base and assigns it, for it
     /// is the instance's own and no other class's `side`; with a base it is a kOwnAttribute.
     static void own_attributes(FileFacts& f, Interner& intern, Rows& rows);
@@ -365,8 +368,8 @@ private:
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
               emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch), receivers_at(scratch), local_writes(scratch), ordinals(scratch),
-              line_starts(scratch), line_spans(scratch) {}
+              ref_nodes(scratch), receivers_at(scratch), of_locals(scratch), local_writes(scratch),
+              ordinals(scratch), line_starts(scratch), line_spans(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
@@ -382,6 +385,8 @@ private:
         // Per row: where its receiver is spelled, as read; the name's start when
         // the receiver is not text of the source (`?`, a type parameter's `?T`).
         std::pmr::vector<std::uint32_t> receivers_at;
+        // Go: rows with a local variable for a receiver, which is no type called the same.
+        std::pmr::vector<std::uint32_t> of_locals;
         // Rows writing a local: what they assign types it, then they leave.
         std::pmr::vector<std::uint32_t> local_writes;
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals; // by definition_key

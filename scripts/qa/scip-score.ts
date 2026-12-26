@@ -45,13 +45,7 @@ export interface TruthRef {
 }
 
 export type SymbolKind =
-  | 'type'
-  | 'function'
-  | 'term'
-  | 'parameter'
-  | 'type-parameter'
-  | 'namespace'
-  | 'other';
+  'type' | 'function' | 'term' | 'parameter' | 'type-parameter' | 'namespace' | 'other';
 
 /** The kind of a SCIP symbol, from its last descriptor's suffix (scip.proto §Symbol). */
 export function symbolKind(symbol: string): SymbolKind {

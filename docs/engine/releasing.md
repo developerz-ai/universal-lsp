@@ -17,13 +17,13 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
 ## Two products, two versions
 
-|                | Engine (`ulsp`)                                          | graph-lite                                                     |
-| -------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
-| Tag            | `vX.Y.Z`                                                 | `graph-lite-vX.Y.Z`                                            |
-| Commits        | everything outside `graph-lite/`                         | anything touching `graph-lite/`                                |
-| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                     | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
-| Version stated | `engine/include/engine/version.h`, which CMake reads     | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
-| "Latest"       | a stable release takes it; a prerelease never            | never                                                          |
+|                | Engine (`ulsp`)                                      | graph-lite                                                     |
+| -------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| Tag            | `vX.Y.Z`                                             | `graph-lite-vX.Y.Z`                                            |
+| Commits        | everything outside `graph-lite/`                     | anything touching `graph-lite/`                                |
+| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                 | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
+| Version stated | `engine/include/engine/version.h`, which CMake reads | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
+| "Latest"       | a stable release takes it; a prerelease never        | never                                                          |
 
 `.release-please-manifest.json` holds the last released version of each. The
 [`version-sync`](../../scripts/lint/version-sync.ts) guard fails the gate when a

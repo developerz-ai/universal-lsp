@@ -103,6 +103,11 @@ away; then the others, by path. `--sure` prints the first part alone (`sure` in 
 few, and right to run while you work; a test may break that is not among them, so no pipeline should
 run them alone. Where the list is every test file, the line on stderr has both numbers.
 
+A model of Rails is not tied to all that names another one for `has_many :lines`: the methods of
+`Order` that call `lines` use a line, and `Order.find(id)` does not. A test that writes
+`order.lines` may, and nothing says what `order` is. So `--sure` leaves out the tests that only name
+such a class, and says so: a line on stderr, and `by_association` in `--json`, name the classes.
+
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
 

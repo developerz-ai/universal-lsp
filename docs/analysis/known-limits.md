@@ -151,6 +151,10 @@ the behaviour changes, so that change updates it and this page.
   edge to a class**; one in a concern is a guess, whoever includes it. English plurals are Active
   Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
+  **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
+  `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one under a
+  `class_name:`, whose name the index does not have. Both say which classes have such an
+  association. Pinned: `AssociationUsers`.
 
 - **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
   ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may

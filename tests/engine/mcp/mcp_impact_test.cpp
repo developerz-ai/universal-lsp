@@ -341,4 +341,42 @@ TEST_F(EngineMcpImpactFull, ManyDependentsLeaveTheirRoomToTheTests) {
     EXPECT_NE(r.next().front().arguments.find("cursor"), std::string::npos) << r.text;
 }
 
+class EngineMcpImpactRails : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "app/models/line.rb", "class Line < ActiveRecord::Base\nend\n");
+        spit(repo() / "app/models/order.rb",
+             "class Order < ActiveRecord::Base\n  has_many :lines\n\n  def size\n"
+             "    lines.count\n  end\nend\n");
+        for (const auto& [name, call] :
+             {std::pair{"size", "Order.new.size"}, std::pair{"sign", "Order.new.sign"}}) {
+            spit(repo() / "test" / (std::string(name) + "_test.rb"),
+                 "class OrderTest < Minitest::Test\n  def test_" + std::string(name) +
+                     "\n    assert " + call + "\n  end\nend\n");
+        }
+        start();
+    }
+};
+
+// Order has lines: what names Order was a proven dependent of Line, and all that has an order too.
+TEST_F(EngineMcpImpactRails, WhatHasAnAssociationIsFollowedToWhatCallsIt) {
+    const auto r = call("impact", R"({"handles":["app/models/line.rb:Line"],"depth":3})");
+    EXPECT_TRUE(has(r, "app/models/order.rb")) << r.text;
+    EXPECT_TRUE(has(r, "tests (1 proven, 1 possible):\n- test/size_test.rb\n"
+                       "- possible: test/sign_test.rb (a guessed edge)\n"))
+        << r.text;
+    const auto relations = [&](const std::string& depth) {
+        return call("relations", R"({"handle":"app/models/line.rb:Line",)"
+                                 R"("direction":"references","depth":)" +
+                                     depth + "}");
+    };
+    const auto far = relations("3");
+    EXPECT_TRUE(has(far, "app/models/order.rb")) << far.text;
+    EXPECT_TRUE(has(far, "test/size_test.rb")) << far.text;
+    EXPECT_FALSE(has(far, "test/sign_test.rb")) << far.text;
+    const auto near = relations("1");
+    EXPECT_TRUE(has(near, "app/models/order.rb")) << near.text;
+    EXPECT_FALSE(has(near, "size")) << "of one hop the edges are told as they are\n" << near.text;
+}
+
 } // namespace

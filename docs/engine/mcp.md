@@ -657,7 +657,9 @@ one of these, in the headline, in the risk and over the list
 | `none in the index`                | no file the index has is a test                                                |
 
 Proven edges are followed to the end, whatever `depth` says: it bounds the dependents that are
-listed, and a test six calls away breaks as one beside the change does.
+listed, and a test six calls away breaks as one beside the change does. A class that has a changed
+model by an association (Rails' `has_many :lines`) is listed, and followed to what calls `lines` in
+it; what only names that class is counted among the uncertain dependents.
 
 A test is **possible** when a guessed edge leads there within the depth (three hops in `explore`),
 when it writes the name of a changed symbol where no edge says what that means, or when it makes an

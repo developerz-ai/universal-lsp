@@ -307,6 +307,8 @@ or `all` is true and `total` 0.
 | `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file    |
 | `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
 | `sure[]`              | string            | a path                                                                                                |
+| `by_association`      | array             | classes with an association to what changed: a test that only names one is not in `sure` for that     |
+| `by_association[]`    | [symbol](#symbol) | -                                                                                                     |
 | `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
 | `not_indexed`         | array             | files given that the index does not have                                                              |
 | `not_indexed[]`       | string            | a path                                                                                                |

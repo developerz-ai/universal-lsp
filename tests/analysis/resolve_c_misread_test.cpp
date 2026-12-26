@@ -113,6 +113,15 @@ TEST(CMisread, AnOperatorOfTheLanguageIsNoFunction) {
                 "sizeof", "main.cpp"));
 }
 
+/// docs/analysis/known-limits.md: `constexpr size_t LIMIT = 4;` reads the same.
+TEST(CMisread, PinnedABareMacroBehindAVariableIsTakenForIt) {
+    const std::string source = "int n UNUSED = 1;\nint run(void) { return n; }\n";
+    for (const std::string path : {"main.c", "main.cpp"}) {
+        EXPECT_TRUE(defined(source, "UNUSED", path)) << path;
+        EXPECT_FALSE(defined(source, "n", path)) << path;
+    }
+}
+
 /// jemalloc's `HOOK_EPILOGUE` (src/hook.c), alone on a line behind another.
 TEST(CMisread, AMacroThatIsAStatementIsUsedWhateverIsAround) {
     const std::string source = "static int busy;\n"

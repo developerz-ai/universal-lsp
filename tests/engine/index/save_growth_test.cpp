@@ -10,10 +10,12 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_diff.hpp"
 #include "engine/index/workspace_index.hpp"
+#include "index_fixture.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -104,6 +106,7 @@ class Edited {
 public:
     explicit Edited(int packages) : pool_(2) {
         write_workspace(root(), packages);
+        clock_.pass(std::chrono::hours{1}); // or a slow run reads them all once more in between
         indexer::IndexOptions o;
         o.registry = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
         o.pool = &pool_;
@@ -143,7 +146,7 @@ private:
         return work;
     }
 
-    core::SystemClock clock_;
+    PassingClock clock_;
     TempDir scratch_;
     FakeKernel kernel_;
     core::BackgroundPool pool_;

@@ -114,6 +114,7 @@ target_compile_definitions(engine_read_race_test PRIVATE ULSP_POLYGLOT_FIXTURE="
 ulsp_add_test(engine_save_growth_test
     SOURCES save_growth_test.cpp ../perf/counted_alloc.cpp
     LINK    ulsp::index)
+target_compile_definitions(engine_save_growth_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 # Replaces the global allocator to count bytes per warm-start phase.
 ulsp_add_test(engine_memory_test

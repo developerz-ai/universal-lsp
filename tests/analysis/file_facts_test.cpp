@@ -349,6 +349,25 @@ TEST(FileFacts, FlagsSyntaxErrors) {
     EXPECT_FALSE(extract("python", "def fine():\n    pass\n").syntax_errors);
 }
 
+// What of Flow is no TypeScript (`?T`, a cast, variance, an exact object) is an error where it
+// stands, and no function around it or after it is lost.
+TEST(FileFacts, AFlowFilesOwnSyntaxLosesNoFunction) {
+    const auto facts =
+        extract("tsx", "type Work = {| +lanes: number, done: ?() => void |};\n"
+                       "export function begin(fiber: Fiber, then: ?(w: Work) => void): Work {\n"
+                       "  const work = ((fiber: any): Work);\n  return work;\n}\n"
+                       "function mark<A>(fn: () => A): A {\n  return (fn(): any);\n}\n"
+                       "export function finish(root: ?Root): boolean {\n"
+                       "  mark(() => begin(root, null));\n  return true;\n}\n");
+    std::string found;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.defs.kind[d] == extract::DefKind::function) {
+            found += std::string(facts.str(facts.defs.name[d])) + " ";
+        }
+    }
+    EXPECT_EQ(found, "begin mark finish ");
+}
+
 TEST(FileFacts, SkipsOversizedAndMinifiedInputUnparsed) {
     const std::string big((std::size_t{4} << 20) + 1, 'a');
     const auto large = extract("javascript", big);

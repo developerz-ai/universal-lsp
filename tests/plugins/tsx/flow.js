@@ -6,14 +6,14 @@ import type {Fiber, Lanes} from './types';
 import {type Root, schedule} from './root';
 
 export type Work = {
-  +fiber: Fiber,
+  fiber: Fiber,
   lanes: Lanes,
-  callback: ?() => void,
+  callback: null | (() => void),
 };
 
 let current: Work | null = null;
 
-export function begin(fiber: Fiber, callback: ?(work: Work) => void): Work {
+export function begin(fiber: Fiber, callback: null | ((work: Work) => void)): Work {
   const work: Work = {fiber, lanes: 0, callback: null};
   current = work;
   if (callback != null) {
@@ -23,7 +23,7 @@ export function begin(fiber: Fiber, callback: ?(work: Work) => void): Work {
 }
 
 function mark<A>(root: Root, lanes: Lanes, fn: () => A): A {
-  schedule((root: any), lanes);
+  schedule(root, lanes);
   return fn();
 }
 

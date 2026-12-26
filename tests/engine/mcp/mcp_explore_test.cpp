@@ -88,6 +88,27 @@ TEST_F(EngineMcpExplore, TheNameTwoWordsSpellComesFirst) {
                       "**Source Code**"));
 }
 
+TEST_F(EngineMcpExplore, TheBestMatchSurvivesAOneFileBudget) {
+    const auto r =
+        call("explore", R"({"query":"Session Manager","max_files":1,"budget_chars":5000})");
+    ASSERT_FALSE(r.is_error) << r.text;
+    EXPECT_TRUE(has(r, "status: ok")) << r.text;
+    EXPECT_TRUE(has(r, "**`app/session_manager.py`**")) << r.text;
+    EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
+    EXPECT_FALSE(has(r, "**`app/request.py`**")) << r.text;
+    EXPECT_FALSE(has(r, "2\t    session = None")) << r.text;
+}
+
+TEST_F(EngineMcpExplore, TheBestMatchSourcePrecedesSeveralWeakerMatches) {
+    const auto r =
+        call("explore", R"({"query":"Session Manager","max_files":2,"budget_chars":5000})");
+    ASSERT_FALSE(r.is_error) << r.text;
+    EXPECT_TRUE(has(r, "status: ok")) << r.text;
+    EXPECT_TRUE(leads(r, "**`app/session_manager.py`**", "**`app/request.py`**"));
+    EXPECT_TRUE(has(r, "1\tclass SessionManager:")) << r.text;
+    EXPECT_TRUE(has(r, "2\t    session = None")) << r.text;
+}
+
 // Ruby ends names with `!` and `?`. Beside other words a `?` ends the question.
 TEST_F(EngineMcpExplore, AMarkAtTheEndOfTheOnlyWordIsOfTheName) {
     write_file("lib/helpers.rb", "module Helpers\n  def let(name)\n    name\n  end\n\n"

@@ -263,7 +263,6 @@ std::string rust_restriction(TSNode item, std::string_view source) {
 
 /// Every `macro_rules!` in `root`, in document order.
 std::vector<TSNode> macro_definitions(TSNode root) {
-    using Text = std::string_view;
     std::vector<TSNode> out;
     parse::TreeCursor cursor(root);
     for (bool more = true; more;) {

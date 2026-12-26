@@ -1,6 +1,7 @@
 #include "mcp/tools/common.hpp"
 
 #include "analysis/index/symbol_table.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
 
@@ -58,6 +59,7 @@ bool is_test_path(std::string_view path) {
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
     return {.root = env.root,
             .limit = limit,
+            .threads = core::default_thread_count(),
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,

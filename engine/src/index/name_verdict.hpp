@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -68,9 +69,12 @@ public:
         if (bytes > left_) {
             return false;
         }
-        left_ -= bytes;
+        left_ -= endless() ? 0 : bytes;
         return true;
     }
+
+    /// There is no limit: any number of threads may take from it.
+    bool endless() const noexcept { return left_ == std::numeric_limits<std::size_t>::max(); }
 
 private:
     std::size_t left_;

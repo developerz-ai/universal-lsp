@@ -54,7 +54,7 @@ void AskedName::add(std::size_t symbol, const NameSubject& subject) {
     }
 }
 
-std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& place) {
+std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& place) const {
     const auto& t = snap_.symbols();
     const auto& g = snap_.graph();
     if (special_) {
@@ -102,7 +102,8 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
     return out;
 }
 
-const std::optional<AskedName::Symbols>& AskedName::relatives(const std::string& type) {
+const std::optional<AskedName::Symbols>& AskedName::relatives(const std::string& type) const {
+    const std::scoped_lock lock(relatives_mutex_); // what is in the map stays where it is
     const auto [it, fresh] = relatives_.try_emplace(type);
     if (!fresh) {
         return it->second;

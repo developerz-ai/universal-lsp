@@ -1,4 +1,5 @@
 #include "engine/core/hash.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/reference_sites.hpp"
@@ -184,6 +185,7 @@ indexer::NameScan name_scan(Service& service, const Symbol& symbol, std::size_t 
                             const std::stop_token& stop) {
     return {.root = symbol.folder->root,
             .limit = limit,
+            .threads = core::default_thread_count(),
             .expired = [stop] { return stop.stop_requested(); },
             .stop = stop,
             .buffer = [&service, &symbol](std::string_view path) -> std::optional<std::string> {

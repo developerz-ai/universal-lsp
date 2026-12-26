@@ -1,0 +1,147 @@
+// A scan judges its files on several threads (NameScan::threads), and says what it says on one:
+// the same places, in the same order, for the same symbols, wherever the limit or the time ends it.
+#include "engine/core/error.hpp"
+#include "engine/index/scan_progress.hpp"
+#include "name_uses_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+constexpr std::size_t several = 4;
+
+class NameThreads : public NameUses {
+protected:
+    /// The samples of every plugin, twice over: names that several files have.
+    void load_samples() {
+        fs::remove_all(repo());
+        for (const auto& entry : fs::recursive_directory_iterator(ULSP_PLUGIN_SAMPLES)) {
+            const auto file = entry.path();
+            if (entry.is_regular_file() && file.extension() != ".golden" &&
+                file.filename() != "CMakeLists.txt") {
+                for (const char* copy : {"a", "b"}) {
+                    spit(repo() / copy / file.lexically_relative(ULSP_PLUGIN_SAMPLES), slurp(file));
+                }
+            }
+        }
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+        ASSERT_GT(snap_->files().size(), 100U);
+    }
+
+    std::vector<std::uint32_t> every_symbol() const {
+        std::vector<std::uint32_t> out;
+        for (analysis::index::Row row = 0; row < snap_->symbols().size(); ++row) {
+            if (snap_->symbols().live(row)) {
+                out.push_back(snap_->row_node(row));
+            }
+        }
+        return out;
+    }
+
+    /// `each` of `got` is what `want` has.
+    void expect_same(const std::vector<std::uint32_t>& nodes,
+                     const std::vector<indexer::NameUses>& want,
+                     const std::vector<indexer::NameUses>& got) const {
+        ASSERT_EQ(want.size(), got.size());
+        std::size_t found = 0;
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            const auto& [a, b] = std::pair(want[i], got[i]);
+            const bool same = a.unexplained == b.unexplained && a.along == b.along &&
+                              a.again == b.again && a.aliases == b.aliases &&
+                              a.elsewhere == b.elsewhere && a.taken == b.taken &&
+                              a.quoted == b.quoted && a.overridden == b.overridden &&
+                              a.unread == b.unread && a.languages == b.languages &&
+                              a.more == b.more && a.complete == b.complete && a.left == b.left;
+            EXPECT_TRUE(same) << snap_->symbols().qualified_name(snap_->graph().ref(nodes[i]).row);
+            found += a.unexplained.size() + a.quoted.size();
+        }
+        EXPECT_GT(found, 0U);
+    }
+};
+
+TEST_F(NameThreads, SeveralSayWhatOneDoes) {
+    load_samples();
+    const auto nodes = every_symbol();
+    ASSERT_GT(nodes.size(), 1000U);
+    for (const std::size_t limit : {1U, 3U, 50U}) {
+        indexer::NameScan scan{.root = repo(),
+                               .limit = limit,
+                               .strings_count = limit == 1,
+                               .indexed_words = limit != 50,
+                               .again = limit == 50};
+        const auto one = indexer::unexplained_uses(*snap_, nodes, scan);
+        scan.threads = several;
+        expect_same(nodes, one, indexer::unexplained_uses(*snap_, nodes, scan));
+    }
+}
+
+// Cut short and asked again, until all of it is read, each time on several threads.
+TEST_F(NameThreads, AScanCutShortGoesOnToTheSameAnswer) {
+    load_samples();
+    const auto nodes = every_symbol();
+    indexer::NameScan scan{.root = repo(), .limit = 2, .strings_count = true, .threads = several};
+    const auto all = indexer::unexplained_uses(*snap_, nodes, scan);
+    indexer::ScanProgress progress;
+    scan.progress = &progress;
+    std::vector<indexer::NameUses> uses;
+    int calls = 0;
+    bool done = false;
+    while (!done && ++calls < 200) {
+        const auto had = progress.files();
+        scan.expired = [&, had] { return progress.files() >= had + 50; };
+        uses = indexer::unexplained_uses(*snap_, nodes, scan);
+        done = std::ranges::all_of(uses, &indexer::NameUses::complete);
+        ASSERT_TRUE(done || progress.files() > had) << "after " << calls << " calls";
+    }
+    EXPECT_GT(calls, 2);
+    expect_same(nodes, all, uses);
+}
+
+// A client that gives up has the work stop: each thread is done with the file it is at.
+TEST_F(NameThreads, NothingIsOpenedOnceTheTimeIsUp) {
+    load_samples();
+    std::atomic<std::size_t> opened{0};
+    std::atomic<std::size_t> opened_late{0};
+    std::atomic<bool> over{false};
+    const auto uses =
+        indexer::unexplained_uses(*snap_, every_symbol(),
+                                  {.root = repo(),
+                                   .threads = several,
+                                   .expired = [&] { return over.load(); },
+                                   .buffer = [&](std::string_view) -> std::optional<std::string> {
+                                       opened_late += over ? 1U : 0U;
+                                       over = over || ++opened >= 40;
+                                       return std::nullopt;
+                                   }});
+    EXPECT_FALSE(std::ranges::all_of(uses, &indexer::NameUses::complete));
+    EXPECT_LE(opened_late, several);
+}
+
+// What one of them throws is the scan's, as it is on one thread.
+TEST_F(NameThreads, AnErrorOfOneOfThemIsTheScans) {
+    load_samples();
+    std::atomic<std::size_t> opened{0};
+    const indexer::NameScan scan{.root = repo(),
+                                 .threads = several,
+                                 .buffer = [&](std::string_view) -> std::optional<std::string> {
+                                     if (++opened == 60) {
+                                         throw core::IoError("test", "no", "none");
+                                     }
+                                     return std::nullopt;
+                                 }};
+    EXPECT_THROW((void)indexer::unexplained_uses(*snap_, every_symbol(), scan), core::IoError);
+}
+
+} // namespace
+} // namespace ulsp::test

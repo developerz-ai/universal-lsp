@@ -6,6 +6,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_WORKSPACE_WORDS_HPP
 #define ULSP_ENGINE_SRC_INDEX_WORKSPACE_WORDS_HPP
 
+#include "engine/core/once.hpp"
 #include "engine/index/index_snapshot.hpp"
 
 #include <filesystem>
@@ -28,7 +29,7 @@ public:
         : snap_(snap), root_(std::move(root)), speech_(speech(language)) {}
 
     /// `spec` as a file of `language` writes it: `os.path`, `@scope/pkg/x`,
-    /// `std::fmt`, `App\Models\User`. False when it may be the workspace's.
+    /// `std::fmt`, `App\Models\User`. False when it may be the workspace's. From any thread.
     bool outside(std::string_view spec, std::string_view language);
 
     const std::filesystem::path& root() const noexcept { return root_; }
@@ -45,7 +46,7 @@ private:
     const IndexSnapshot& snap_;
     std::filesystem::path root_;
     std::string_view speech_;
-    bool ready_ = false;
+    core::Once read_;
     std::unordered_set<std::string> stems_;
     std::unordered_set<std::string> dirs_;
     std::unordered_set<std::string> pairs_; // `a/b`: b directly in the directory a

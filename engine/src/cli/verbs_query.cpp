@@ -7,6 +7,7 @@
 #include "cli/command_line.hpp"
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/architecture.hpp"
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
@@ -74,6 +75,7 @@ constexpr std::size_t uses_wanted = 20;
 indexer::NameScan name_scan(const Session& s) {
     return {.root = s.root(),
             .limit = uses_wanted,
+            .threads = core::default_thread_count(),
             .expired = [deadline = mcp::Deadline(
                             s.env().clock, mcp::default_deadline)] { return deadline.passed(); },
             .indexed_words = true,

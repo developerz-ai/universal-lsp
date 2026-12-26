@@ -48,6 +48,7 @@ add_library(ulsp_engine
     src/core/file_lock.cpp
     src/core/hash.cpp
     src/core/heap.cpp
+    src/core/helpers.cpp
     src/core/interactive_pool.cpp
     src/core/log.cpp
     src/core/private_dir.cpp
@@ -340,6 +341,7 @@ add_library(ulsp_index
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
+    src/index/file_judge.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
     src/index/history.cpp

@@ -50,6 +50,11 @@ the behaviour changes, so that change updates it and this page.
   the includer is not beside it; of several in a row inside one `{ }`, only the last. One that
   comes when its includer was read by an earlier daemon waits until that file changes, and one
   that is no longer included stays until the index is rebuilt.
+- **C and C++: `int n UNUSED;` is a variable `UNUSED`**, and `n` has no use: a bare word in
+  capitals behind a variable reads as the name in `constexpr size_t LIMIT = 4;` does. One with
+  arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
+  One in redis, neovim and godot together. Pinned:
+  `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.

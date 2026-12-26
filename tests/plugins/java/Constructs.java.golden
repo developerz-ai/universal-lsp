@@ -169,7 +169,7 @@ ref call abs @124:46-124:49 in=Constructs.total
 ref call area @124:55-124:59 in=Constructs.total recv=item rtype=local:Constructs.Shape
 ref read repo @126:28-126:32 in=Constructs.total
 ref call open @126:33-126:37 in=Constructs.total recv=repo rtype=Repo
-ref call save @127:21-127:25 in=Constructs.total recv=session
+ref call save @127:21-127:25 in=Constructs.total recv=?session
 ref type RuntimeException @128:18-128:34 in=Constructs.total
 ref type Error @128:37-128:42 in=Constructs.total
 ref instantiate IllegalStateException @129:23-129:44 in=Constructs.total
@@ -187,7 +187,7 @@ ref type Object @156:24-156:30 in=Constructs.name
 ref type Square @158:18-158:24 in=Constructs.name
 ref call side @158:54-158:58 in=Constructs.name recv=square
 ref type Circle @159:18-159:24 in=Constructs.name
-ref read radius @159:44-159:50 in=Constructs.name recv=circle
+ref read radius @159:44-159:50 in=Constructs.name recv=?circle
 ref read String @160:24-160:30 in=Constructs.name
 ref call valueOf @160:31-160:38 in=Constructs.name recv=String
 ref type String @164:29-164:35 in=Constructs.main

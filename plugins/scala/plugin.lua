@@ -18,6 +18,7 @@ return {
   queries = {
     tags = "queries/tags.scm",
     facts = "queries/facts.scm",
+    locals = "queries/locals.scm",
     highlights = "queries/highlights.scm",
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",

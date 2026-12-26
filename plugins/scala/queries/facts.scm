@@ -5,6 +5,10 @@
 ; Its paths are read from the statement: no node spans one.
 (import_declaration) @import
 
+; `functions.pick(1)` and `functions(1)` of a variable: no object or method of its name.
+(field_expression value: (identifier) @reference.local)
+(call_expression function: (identifier) @reference.local)
+
 ; ScalaTest / MUnit: test("name") { ... }, it("name") { ... },
 ; describe("name") { ... }.
 (call_expression

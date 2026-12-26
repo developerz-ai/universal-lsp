@@ -46,7 +46,7 @@ def class OrderSuite @40:1-46:2 name@40:7-40:17 sig="class OrderSuite extends An
   def method OrderSuite.adds a line @41:3-45:4 name@41:8-41:21 sig="test(\"adds a line\") {"
 ref call getOrElse @19:33-19:42 in=Regions.current recv=sys.env
 ref inherit Pricer @31:26-31:32 in=FlatPricer
-ref call price @38:55-38:60 in=total recv=pricer
+ref call price @38:55-38:60 in=total recv=?pricer
 ref inherit AnyFunSuite @40:26-40:37 in=OrderSuite
 ref call test @41:3-41:7 in=OrderSuite.adds a line
 ref instantiate Order @42:21-42:26 in=OrderSuite.adds a line

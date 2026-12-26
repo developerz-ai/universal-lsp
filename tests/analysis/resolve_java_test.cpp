@@ -373,4 +373,22 @@ TEST(Resolve, JavaCaseLabelsNeverScanAnotherLanguagesConstants) {
     EXPECT_EQ(case_label_work(400), case_label_work(0));
 }
 
+// A variable is no class called the same, whatever says its type.
+TEST(Resolve, JavaALocalIsNoTypeOfItsName) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g,
+               {{"tools.java", "class tools { static int pick(int n) { return n; } }\n"},
+                {"Use.java", "class Use {\n"
+                             "  int parameter(Rows tools) { return tools.pick(1); }\n"
+                             "  int held(Rows r) { var tools = r; return tools.pick(2); }\n"
+                             "  int meant() { return tools.pick(3); }\n}\n"
+                             "class Base { protected Rows tools; }\n"
+                             "class Low extends Base { int own() { return tools.pick(4); } }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_EQ(edge.find("-calls[resolved]->") != std::string::npos,
+                  edge.starts_with("Use.java:Use.meant -calls"))
+            << edge;
+    }
+}
+
 } // namespace

@@ -112,4 +112,40 @@ TEST(ResolveScala, ThisCallsAnotherConstructor) {
                             "Plain.this -calls[resolved]-> a.scala:Plain.run"}));
 }
 
+// catalyst's InMemoryCatalog has a field `functions`, WholeStageCodegenExec a pattern variable;
+// `object functions` is what most of sql's users call through.
+TEST(ResolveScala, AVariableIsNoObjectOfItsName) {
+    const Files files{
+        {"functions.scala", "package shop\nobject functions { def pick(a: Int): Int = a }\n"},
+        {"Use.scala",
+         "package shop\nclass Catalog {\n  protected val functions = load()\n"
+         "  def own(n: Int) = functions.pick(n)\n}\n"
+         "class Low extends Catalog { def inherited(n: Int) = functions.pick(n) }\n"
+         "class Plan(all: Rows) {\n"
+         "  def pattern() = all.map { case (i, functions) if functions.pick(1) => i }\n"
+         "  def parameter(functions: Rows) = functions.pick(1)\n"
+         "  def closure() = all.map { functions => functions.pick(1) }\n"
+         "  def held() = { val functions = all; functions.pick(1) }\n"
+         "  def loop() = for (functions <- all) yield functions.pick(1)\n"
+         "  def meant() = functions.pick(1)\n}\n"}};
+    const auto edges = out_of(files, "Use.scala");
+    for (const auto& edge : edges) {
+        const bool certain = edge.find("-calls[") != std::string::npos;
+        EXPECT_EQ(certain, edge.starts_with("Plan.meant ")) << edge;
+    }
+    EXPECT_EQ(
+        std::ranges::count(edges, "Plan.meant -calls[resolved]-> functions.scala:functions.pick"),
+        1);
+}
+
+// `def run(f: Int => Int) = f(1)` calls its parameter, no method `f` of the class.
+TEST(ResolveScala, ABareCallOfAVariableIsNoMethod) {
+    EXPECT_EQ(out_of({{"a.scala", "class Use {\n  def f(n: Int): Int = n\n"
+                                  "  def run(f: Int => Int): Int = f(1)\n"
+                                  "  def own(): Int = f(1)\n"
+                                  "  def nested(): Int = { def f(n: Int) = n; f(1) }\n}\n"}},
+                     "a.scala"),
+              Lines{"Use.own -calls[resolved]-> a.scala:Use.f"});
+}
+
 } // namespace

@@ -1,5 +1,6 @@
 #include "kotlin_lookup.hpp"
 
+#include "analysis/resolve/jvm_source_roots.hpp"
 #include "lookup.hpp"
 #include "override_types.hpp"
 #include "package_paths.hpp"
@@ -102,7 +103,7 @@ bool kotlin_sees(Workspace& ws, FileId from, SymRef ref) {
             return false;
         }
     }
-    return true;
+    return sees_platforms(platforms_of(ws.files.path(from)), platforms_of(ws.files.path(ref.file)));
 }
 
 KotlinLookup::KotlinLookup(Lookup& lookup) : in_(lookup) {

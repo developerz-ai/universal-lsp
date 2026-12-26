@@ -20,64 +20,6 @@ namespace ulsp::analysis::resolve {
 
 using extract::RefContext;
 
-// The JVM source roots `importer` sees. In a Gradle/Maven source set
-// (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): the
-// roots of each language of the family in its set and in `main`, since a package
-// spans main and test and Kotlin and Java; nothing above `<p>`, which is another
-// tree (`all` = true: every root counts). Elsewhere: the importer's ancestors,
-// nearest first (`all` = false: the nearest root holding the name wins).
-JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view language,
-                                const parse::LanguageRegistry& languages) {
-    const auto family = languages.family(language);
-    for (auto at = importer.find("src/"); at != std::string_view::npos;
-         at = importer.find("src/", at + 1)) {
-        if (at != 0 && importer[at - 1] != '/') {
-            continue;
-        }
-        const auto set_end = importer.find('/', at + 4);
-        const auto lang_end =
-            set_end == std::string_view::npos ? set_end : importer.find('/', set_end + 1);
-        if (lang_end == std::string_view::npos) {
-            break;
-        }
-        const auto lang = importer.substr(set_end + 1, lang_end - set_end - 1);
-        if (languages.find(lang) == nullptr || languages.family(lang) != family) {
-            continue;
-        }
-        const std::string project(importer.substr(0, at));
-        const auto set = importer.substr(at + 4, set_end - at - 4);
-        JvmSourceRoots out{.dirs = {}, .all = true};
-        // Kotlin Multiplatform's `jvmTest` sees `jvmMain`, `commonTest` and `commonMain`.
-        const std::string target(set.substr(0, set.size() - (set.ends_with("Test") ? 4 : 0)));
-        std::vector<std::string> sets{std::string(set), "main"};
-        if (set.ends_with("Test")) {
-            sets.insert(sets.end(), {target + "Main", "commonTest", "commonMain"});
-        } else if (set.ends_with("Main")) {
-            sets.emplace_back("commonMain");
-        }
-        for (const auto& s : sets) {
-            for (const auto& each : languages.languages()) {
-                if (each->family() != family) {
-                    continue;
-                }
-                auto dir = project;
-                dir.append("src/").append(s).append("/").append(each->id());
-                if (std::ranges::find(out.dirs, dir) == out.dirs.end()) {
-                    out.dirs.push_back(std::move(dir));
-                }
-            }
-        }
-        return out;
-    }
-    JvmSourceRoots out;
-    for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
-        out.dirs.emplace_back(dir);
-        if (dir.empty()) {
-            return out;
-        }
-    }
-}
-
 // `package shop` is one in src/test/kotlin/shop and src/main/java/shop, whatever the
 // directories: a test names what it tests without importing it.
 Outcome Lookup::jvm_package(Sid name, extract::RefContext context) {

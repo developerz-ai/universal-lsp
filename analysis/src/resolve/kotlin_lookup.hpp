@@ -25,7 +25,8 @@ namespace ulsp::analysis::resolve {
 
 class Lookup;
 
-/// Whether file `from` can name `ref` at all, of Kotlin: not what is private to another file.
+/// Whether file `from` can name `ref` at all, of Kotlin: not what is private to another file, nor
+/// what is only compiled for other platforms.
 bool kotlin_sees(Workspace& ws, FileId from, SymRef ref);
 
 class KotlinLookup {

@@ -61,4 +61,58 @@ TEST(KotlinFilePrivate, APublicOneOfTheNameIsMeant) {
     EXPECT_EQ(uses(files, "app/Use.kt:f"), "-calls[resolved]-> b/B.kt:load\n");
 }
 
+// ---- source sets ------------------------------------------------------------
+
+/// `path` for a source set, as ktor names them and as Gradle does.
+std::string in_ktor(const std::string& set, const std::string& file) {
+    return "net/" + set + "/src/" + file;
+}
+
+std::string in_gradle(const std::string& set, const std::string& file) {
+    return "net/src/" + set + "Main/kotlin/" + file;
+}
+
+TEST(KotlinSourceSets, SiblingsDoNotSeeEachOther) {
+    for (const auto path : {in_ktor, in_gradle}) {
+        const Files files{
+            {path("common", "Pages.kt"), "package shop.net\nclass Pages\nfun help() {}\n"},
+            {path("posix", "Options.kt"),
+             "package shop.net\nfun assign(d: Int, size: Int) {}\nfun only() {}\n"},
+            {path("jvm", "Options.kt"), "package shop.net\nfun assign(size: Int) {}\n"
+                                        "fun Pages.close() {}\n"},
+            {path("jvm", "Bind.kt"), "package shop.net\nfun bind() { assign(1); help() }\n"
+                                     "fun alone() { only() }\n"},
+            {path("common", "Use.kt"), "package shop.net\nfun use(p: Pages) { p.close() }\n"}};
+        const auto bind = path("jvm", "Bind.kt");
+        EXPECT_EQ(uses(files, bind + ":bind"), "-calls[resolved]-> " + path("common", "Pages.kt") +
+                                                   ":help\n" + "-calls[resolved]-> " +
+                                                   path("jvm", "Options.kt") + ":assign\n");
+        EXPECT_EQ(uses(files, bind + ":alone"), "") << bind;
+        EXPECT_EQ(uses(files, path("common", "Use.kt") + ":use"), "") << bind;
+    }
+}
+
+TEST(KotlinSourceSets, ASharedSetIsSeenByEachOfItsPlatforms) {
+    const auto call = [](const std::string& from, const std::string& to) {
+        const Files files{{in_ktor(from, "A.kt"), "package shop\nfun a() { b() }\n"},
+                          {in_ktor(to, "B.kt"), "package shop\nfun b() {}\n"},
+                          {in_ktor("common", "C.kt"), "package shop\n"}};
+        return has(uses(files, in_ktor(from, "A.kt") + ":a"), "-calls[resolved]->");
+    };
+    EXPECT_TRUE(call("jvm", "jvmAndPosix"));
+    EXPECT_TRUE(call("linux", "jvmAndPosix"));
+    EXPECT_TRUE(call("macosArm64", "darwin"));
+    EXPECT_TRUE(call("linuxX64", "nix"));
+    EXPECT_TRUE(call("js", "web"));
+    EXPECT_TRUE(call("js", "nonJvm"));
+    EXPECT_TRUE(call("jvm", "common"));
+    EXPECT_FALSE(call("jvm", "nonJvm"));
+    EXPECT_FALSE(call("jvm", "nix"));
+    EXPECT_FALSE(call("nix", "jvm"));
+    EXPECT_FALSE(call("jvm", "wasmJs"));
+    EXPECT_FALSE(call("common", "jvm"));
+    EXPECT_FALSE(call("jvmAndPosix", "posix"));
+    EXPECT_TRUE(call("desktop", "jvm")) << "a name nobody knows says nothing";
+}
+
 } // namespace

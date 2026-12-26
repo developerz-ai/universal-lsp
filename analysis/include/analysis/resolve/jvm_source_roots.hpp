@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -12,14 +13,29 @@
 
 namespace ulsp::analysis::resolve {
 
+/// The platforms that the source set of a Kotlin Multiplatform file is compiled for, a bit each:
+/// all for `common/src/A.kt` and `src/commonMain/kotlin/A.kt`, one for `jvm/src/A.kt`. 0: its
+/// path does not say.
+[[nodiscard]] std::uint32_t platforms_of(std::string_view path);
+
+/// Whether a file sees another by their platforms: what is compiled for each of its own.
+/// `jvm` sees `jvmAndPosix` and `common`, and neither of them `jvm`.
+[[nodiscard]] constexpr bool sees_platforms(std::uint32_t own, std::uint32_t there) noexcept {
+    return own == 0 || there == 0 || (own & ~there) == 0;
+}
+
 struct JvmSourceRoots {
     std::vector<std::string> dirs;
     bool all = false;
+    std::uint32_t platforms = 0; // of the file they are of
 
     /// Keep the languages and source sets inside a source-set project, or the
     /// closest ancestor containing a candidate for a flat source tree.
     template <typename Candidate, typename Path>
     void restrict(std::vector<Candidate>& candidates, Path path, bool unique_external) const {
+        std::erase_if(candidates, [&](const Candidate& candidate) {
+            return !sees_platforms(platforms, platforms_of(path(candidate)));
+        });
         if (unique_external && candidates.size() == 1) {
             return;
         }

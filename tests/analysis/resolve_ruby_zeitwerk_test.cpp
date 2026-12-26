@@ -35,6 +35,8 @@ TEST(RubyZeitwerk, EachUseIndependentlyResolvesToItsRailsTarget) {
     }
     expect(found, "app/models/uses.rb:Caller::run -calls[resolved]-> "
                   "app/models/foo/bar.rb:Foo::Bar::call");
+    expect(found, "app/models/uses.rb:Caller::run -references[resolved]-> "
+                  "app/models/foo/bar.rb:Foo::Bar");
     EXPECT_EQ(found.find("-> app/models/bar.rb:Bar"), std::string::npos) << found;
 }
 
@@ -73,6 +75,36 @@ TEST(RubyZeitwerk, SingletonGlobalBareConstantIsProven) {
     expect(edges({{"app/models/bar.rb", "class Bar; end\n"},
                   {"use.rb", "class Widget\n  belongs_to :bar\nend\n"}}),
            "use.rb:Widget -references[resolved]-> app/models/bar.rb:Bar");
+}
+
+TEST(RubyZeitwerk, LocalConstantsIncludeWorkspaceReopenings) {
+    for (const bool nested : {false, true}) {
+        SCOPED_TRACE(nested);
+        const std::string prefix = nested ? "module Foo\n" : "";
+        const std::string suffix = nested ? "end\n" : "";
+        const std::string home = nested ? "app/models/foo/bar.rb" : "app/models/bar.rb";
+        const std::string qname = nested ? "Foo::Bar" : "Bar";
+        const std::string owner = nested ? "Foo::Widget" : "Widget";
+        const auto found = edges(
+            {{home, prefix + "class Bar; end\nclass Widget\n  belongs_to :bar\nend\n" + suffix},
+             {"patch.rb", prefix + "class Bar; end\n" + suffix}});
+        for (const auto& path : {home, std::string("patch.rb")}) {
+            expect(found, home + ":" + owner + " -references_candidate[heuristic of 2]-> " + path +
+                              ":" + qname);
+        }
+        EXPECT_EQ(found.find("-references[resolved]"), std::string::npos) << found;
+    }
+}
+
+TEST(RubyZeitwerk, LocalSingletonConstantIsProven) {
+    expect(edges({{"app/models/bar.rb", "class Bar; end\nclass Widget\n  belongs_to :bar\nend\n"}}),
+           "app/models/bar.rb:Widget -references[resolved]-> app/models/bar.rb:Bar");
+}
+
+TEST(RubyZeitwerk, EnclosingNamespaceRemainsProvenWhenReopened) {
+    expect(edges({{"lib/rack/files.rb", "module Rack\nclass Files\ndef run; Rack; end\nend\nend\n"},
+                  {"lib/rack/patch.rb", "module Rack; end\n"}}),
+           "lib/rack/files.rb:Rack::Files::run -references[resolved]-> lib/rack/files.rb:Rack");
 }
 
 TEST(RubyZeitwerk, ExplicitTargetOverridesInferenceWithOtherOptions) {

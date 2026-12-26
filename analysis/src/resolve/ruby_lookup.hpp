@@ -42,6 +42,8 @@ public:
     /// Only an unpruned singleton at its Zeitwerk path is certain. Path checks
     /// are cached by target for this lookup's lifetime (ruby_constants.cpp).
     bool zeitwerk_certain(const std::vector<SymRef>& refs);
+    /// A file-local constant does not hide reopenings of its exact workspace name.
+    Outcome local_constant(Outcome found, std::uint32_t enclosing);
 
     // ruby_methods.cpp
     /// Reference `ref` is what is asked for from here on. A class and its instances each

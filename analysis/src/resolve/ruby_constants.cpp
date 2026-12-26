@@ -47,6 +47,37 @@ bool RubyLookup::zeitwerk_certain(const std::vector<SymRef>& refs) {
     return home;
 }
 
+Outcome RubyLookup::local_constant(Outcome found, std::uint32_t enclosing) {
+    if (!found.certain()) {
+        return found;
+    }
+    const auto target = found.targets.front();
+    const auto& defs = self_.surface().defs;
+    // A lexical nesting names this exact namespace body, even when another file
+    // reopens it. A sibling constant has no such binding to its local definition.
+    for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
+        if (target == SymRef{lookup_.file_, scope}) {
+            return found;
+        }
+    }
+    const auto entries = ws_.names.by_qname(rec(target.file).def_qname[target.def]);
+    if (entries.size() > std::size_t{4} * kCandidateCap) {
+        Outcome o;
+        o.kind = Outcome::Kind::over_cap;
+        o.count = static_cast<std::uint32_t>(entries.size());
+        return o;
+    }
+    std::vector<SymRef> all;
+    for (const auto& e : entries) {
+        ++ws_.candidates_examined;
+        if (e.family == self_.family && lookup_.reachable(e) &&
+            accepts(RefContext::constant, e.kind) && lookup_.same_language(e)) {
+            all.push_back(e.ref);
+        }
+    }
+    return Outcome::of(std::move(all), Provenance::resolved);
+}
+
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
     const auto asked = question(text, owner, context);

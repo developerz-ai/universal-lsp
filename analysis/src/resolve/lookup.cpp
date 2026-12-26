@@ -274,7 +274,9 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
-        return o;
+        return self_.language == "ruby" && context == RefContext::constant
+                   ? ruby().local_constant(std::move(o), enclosing)
+                   : o;
     }
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.

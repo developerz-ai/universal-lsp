@@ -165,6 +165,9 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
             })) {
             continue;
         }
+        if (!overridden_beside(snap, node).empty()) {
+            continue; // a mixin's, that runs where the other is called
+        }
         if (entrypoints.covers(t.language(r), path, t.name(r))) {
             continue;
         }

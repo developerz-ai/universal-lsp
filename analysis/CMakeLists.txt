@@ -188,6 +188,7 @@ add_library(ulsp_analysis
     src/resolve/module_names.cpp
     src/resolve/override_rules.cpp
     src/resolve/overrides.cpp
+    src/resolve/overrides_mixed.cpp
     src/resolve/overrides_across.cpp
     src/resolve/proven_bases.cpp
     src/resolve/providers.cpp

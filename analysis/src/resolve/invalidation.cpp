@@ -137,6 +137,13 @@ std::vector<PlacedEntry> entries_seen(const FileRecord& record) {
 
 } // namespace
 
+static std::vector<Sid> mixin_names(const FileRecord& record) {
+    std::vector<Sid> out;
+    std::ranges::transform(record.mixins, std::back_inserter(out), &std::pair<Sid, BaseRow>::first);
+    std::ranges::sort(out);
+    return out;
+}
+
 FileSurface surface_of(Workspace& ws, const FileRecord& record) {
     const auto& facts = record.surface();
     return {.source = record.source,
@@ -152,6 +159,7 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
             .project_usings = project_usings(facts),
             .member_writes = record.member_writes,
             .class_bases = record.class_bases,
+            .mixins = mixin_names(record),
             .file_class = record.file_class};
 }
 
@@ -430,6 +438,10 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     for (const auto& base : changed(before.bases, after.bases)) {
         askers.add(std::get<0>(base));
         askers.add(std::get<1>(base));
+    }
+    // Who asked which classes have it (Overrides::of_mixins) did so by its last name.
+    for (const auto name : changed(before.mixins, after.mixins)) {
+        askers.add(name);
     }
     // A keyword label consulted its own text: it binds again when the
     // parameter it names appears, disappears, moves or changes eligibility.

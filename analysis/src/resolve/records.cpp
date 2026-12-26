@@ -28,6 +28,11 @@ void learn_autoload(Workspace& ws, std::string_view language) {
     }
 }
 
+/// `Till` of `\Shop\Till`.
+static std::string_view php_last(std::string_view name) {
+    return name.substr(name.rfind('\\') + 1); // npos + 1 is 0
+}
+
 /// `Base as B`: what a file calls B its module calls Base. `class C(B)` is built on that.
 static std::multimap<std::string_view, std::string_view>
 renamed_imports(const extract::FileFacts& facts) {
@@ -38,6 +43,14 @@ renamed_imports(const extract::FileFacts& facts) {
         const auto here = facts.str(im.bound_names[k]);
         if (!there.empty() && there != here) {
             out.emplace(here, there);
+        }
+    }
+    for (std::uint32_t i = 0; facts.language == "php" && i < im.size(); ++i) {
+        const auto there = php_last(facts.str(im.spec[i])); // `use Shop\Till as Drawer;`
+        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+            if (const auto here = facts.str(im.bound_names[im.first_bound[i] + k]); here != there) {
+                out.emplace(here, there);
+            }
         }
     }
     return out;
@@ -96,7 +109,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
-    if (r.language == "ruby" || r.language == "python") {
+    if (r.language == "ruby" || r.language == "python" || r.language == "php") {
         const auto& refs = r.surface().refs;
         const auto renamed = renamed_imports(r.surface());
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
@@ -104,13 +117,14 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                 r.surface().quoted_at(refs.range[i].bytes.begin) != kNone) {
                 continue;
             }
-            const auto written = r.surface().str(refs.name[i]);
+            const auto whole = r.surface().str(refs.name[i]);
+            const auto written = r.language == "php" ? php_last(whole) : whole;
             r.mixins.emplace_back(ws.strings.intern(written), BaseRow{i});
             const auto [first, last] = renamed.equal_range(written);
             for (auto it = first; it != last; ++it) {
                 r.mixins.emplace_back(ws.strings.intern(it->second), BaseRow{i});
             }
-            if (r.language == "python") {
+            if (r.language != "ruby") {
                 continue; // a class has one body
             }
             if (const auto holder = ruby_holder(r.surface(), i); !holder.empty()) {

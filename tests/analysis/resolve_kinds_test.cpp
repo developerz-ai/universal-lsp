@@ -151,7 +151,7 @@ TEST(Kinds, APhpTraitGivesWhatAnInterfaceOnlyDeclares) {
                                 "class Store implements Taps { use Tapping; }\n"
                                 "function f(Store $s) { $s->tap(); }\n"}};
     EXPECT_EQ(into(files, "a.php:Tapping::tap"), "a.php:f -calls[resolved]\n");
-    EXPECT_EQ(into(files, "a.php:Taps::tap"), "");
+    EXPECT_EQ(into(files, "a.php:Taps::tap"), "a.php:Tapping::tap -overrides[resolved]\n");
 }
 
 TEST(Kinds, ARubyConstantInADocumentIsReadInItsClass) {

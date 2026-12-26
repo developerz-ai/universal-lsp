@@ -415,6 +415,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const std::uint8_t mixin =
             ruby && mixes && r.context == RefContext::inherit
                 ? ruby_mixin(r.name, source_, singleton)
+            : f.language == "php" && r.context == RefContext::inherit ? php_mixin(r.name)
             : r.context == RefContext::call ? arguments_passed(f.language, r.name, source_)
                                             : std::uint8_t{0};
         if (const auto on = r.provided ? decorated_by(r.name) : TSNode{}; !ts_node_is_null(on)) {

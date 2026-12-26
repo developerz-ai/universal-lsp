@@ -163,7 +163,12 @@ a rename of one neither takes the other along nor refuses for it:
 
 - **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
   `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
-  type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
+  type that gets a method from an embedded one, and of a mixin of Scala. A module of Ruby and a
+  trait of PHP have one: over the method of the class that some class of the workspace has beside
+  them (`resolve/overrides_mixed.cpp`). In Python any class may be such a mixin, and to ask for
+  each who takes it in would read 2% of the project's files at every change: there is no edge, and
+  `relations` of the mixin's method says whose users may call it (`indexer::overridden_beside`).
+  Pinned: `MixinOverrides`, `AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf`.
 - **An object without a class has none**: a Java anonymous class, Kotlin's `object : Port { }`, a
   lambda for an interface of one method. In TypeScript and JavaScript an object literal has one
   where its type is written: on the variable, on the result, behind `satisfies`, for the parameter

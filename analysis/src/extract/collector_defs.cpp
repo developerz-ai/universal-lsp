@@ -427,6 +427,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 rust_writes_no_item(d.node, source_)) {
                 defs.modifiers.back() |= modifier::inert;
             }
+            if (std::string_view(ts_node_type(d.node)) == "trait_declaration") {
+                defs.modifiers.back() |= modifier::mixin;
+            }
             if (d.handed) {
                 defs.modifiers.back() |= modifier::handed;
             }

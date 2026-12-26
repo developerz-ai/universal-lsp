@@ -225,6 +225,7 @@ constructs.php:Example\Shop\Color::DEFAULT -reads[resolved]-> constructs.php:Exa
 constructs.php:Example\Shop\Color::jsonSerialize -reads_candidate[heuristic of 1]-> constructs.php:Example\Shop\Audited::value
 constructs.php:Example\Shop\Color::label -reads[resolved]-> constructs.php:Example\Shop\Color::Green
 constructs.php:Example\Shop\Color::label -reads[resolved]-> constructs.php:Example\Shop\Color::Red
+constructs.php:Example\Shop\Describes::area -overrides[resolved]-> constructs.php:Example\Shop\Shape::area
 constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Describes::area
 constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Shape::area
 constructs.php:Example\Shop\Describes::describe -calls_candidate[heuristic of 3]-> constructs.php:Example\Shop\Square::area

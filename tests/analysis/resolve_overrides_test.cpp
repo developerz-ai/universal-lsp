@@ -281,7 +281,7 @@ TEST(Overrides, RubyAsksItsAncestors) {
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n"
                    "  def step; end\nend\nclass Fake < Port\n"
                    "  include Loud\n  def step; end\nend\n"}},
-         "Fake::step>Loud::step"},
+         "Fake::step>Loud::step Loud::step>Port::step"},
         {"one that is not here does not come between",
          {{"a.rb", "class Port\n  def step; end\nend\nclass Fake < Port\n  include Gone\n"
                    "  def step; end\nend\n"}},
@@ -293,7 +293,7 @@ TEST(Overrides, RubyAsksItsAncestors) {
         {"under a condition, and what is behind it",
          {{"a.rb", "module Loud\n  def step; end\nend\nclass Port\n  def step; end\nend\n"
                    "class Fake < Port\n  include Loud if ENV['x']\n  def step; end\nend\n"}},
-         "Fake::step>Loud::step? Fake::step>Port::step"},
+         "Fake::step>Loud::step? Fake::step>Port::step Loud::step>Port::step"},
         {"a class that another file opens again",
          {{"a.rb", "class Port\n  def step; end\nend\nclass Fake < Port\nend\n"},
           {"b.rb", "class Fake\n  def step; end\nend\n"}},

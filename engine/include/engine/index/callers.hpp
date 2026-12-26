@@ -56,6 +56,11 @@ std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_
 /// Empty: none that the index has.
 std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node);
 
+/// The methods that `node`, one of a class other classes are built on, may run instead of without
+/// overriding them: `save` of a mixin, and of the model beside it in `class Page(Mixin, Model)`.
+/// Page alone ties the two, and may be in any file: no edge says it.
+std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uint32_t node);
+
 /// What overrides or implements `node`, and what overrides that, the nearest first: a change of
 /// the method is one of them all. Of a method that only runs the change none is: `Sub.run` has
 /// no part in what `Base.run` calls. An edge is certain where every step to it is.

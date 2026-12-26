@@ -143,6 +143,11 @@ std::uint8_t ruby_mixin(TSNode name, std::string_view source, bool extended) {
                                      (listed ? kMixinListed : 0U));
 }
 
+std::uint8_t php_mixin(TSNode name) {
+    return static_cast<std::uint8_t>(is(parse::parent_of(name), "use_declaration") ? Mixin::included
+                                                                                   : Mixin::none);
+}
+
 Span signature_span(TSNode def, TSNode name, std::string_view source) {
     const auto begin = ts_node_start_byte(def);
     auto end = ts_node_end_byte(def);

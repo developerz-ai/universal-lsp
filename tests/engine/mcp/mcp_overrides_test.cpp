@@ -108,6 +108,30 @@ TEST_F(EngineMcpOverrides, AZeroOfAnOverrideNamesTheCallersOfItsBase) {
     EXPECT_TRUE(has(unseen, "it overrides a method that is not indexed")) << unseen.text;
 }
 
+class EngineMcpMixins : public ulsp::test::McpFixture {};
+
+// Neither class of the two names the other: `Exact`, which has both, runs Loud's for Lookup's.
+TEST_F(EngineMcpMixins, AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf) {
+    spit(repo() / "py/base.py", "class Root:\n    def run(self):\n        return self.prepare()\n\n"
+                                "    def prepare(self):\n        return 1\n\n\n"
+                                "class Lookup(Root):\n    pass\n");
+    spit(repo() / "py/loud.py", "class Loud:\n    def prepare(self):\n        return 2\n\n"
+                                "    def rest(self):\n        return 3\n\n\n"
+                                "class Alone:\n    def prepare(self):\n        return 4\n");
+    spit(repo() / "py/exact.py", "from py.base import Lookup\nfrom py.loud import Loud\n\n\n"
+                                 "class Louder(Loud):\n    pass\n\n\n"
+                                 "class Exact(Louder, Lookup):\n    pass\n");
+    start();
+    const auto r = call("relations", R"({"handle":"Loud.prepare"})");
+    EXPECT_FALSE(has(r, "none found")) << r.text;
+    EXPECT_TRUE(has(r, "1 user of Root.prepare (py/base.py:5), which it overrides, may call it"))
+        << r.text;
+    EXPECT_FALSE(has(call("relations", R"({"handle":"Alone.prepare"})"), "which it overrides"));
+    const auto unused = call("map", R"({"mode":"unreferenced","focus":["py/"]})");
+    EXPECT_FALSE(has(unused, "Loud.prepare")) << unused.text;
+    EXPECT_TRUE(has(unused, "Loud.rest")) << unused.text;
+}
+
 // Nobody calls `halt` on either: that zero is one, whatever overrides what.
 TEST_F(EngineMcpOverrides, ABaseNobodyCallsAddsNobody) {
     const auto r = call("relations", R"({"handle":"Fake.halt"})");

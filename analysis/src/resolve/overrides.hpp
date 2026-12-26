@@ -30,6 +30,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -134,6 +135,13 @@ private:
     Tri takes_as_many(std::uint32_t own, SymRef asked) const;
     /// The modules that `module` says `use` of, whose macro may say `@behaviour` in it.
     const std::vector<SymRef>& used(std::uint32_t module);
+
+    // overrides_mixed.cpp
+    /// The methods of a Ruby module or a PHP trait over those of the classes it is mixed into.
+    void of_mixins();
+    bool of_a_mixin(std::uint32_t def) const;
+    /// PHP: the methods `name` that classes with `use` of `trait` have from their bases.
+    std::vector<SymRef> beside_trait(SymRef trait, std::string_view name, std::set<Key>& asked);
 
     // go_interfaces.cpp
     struct GoType {

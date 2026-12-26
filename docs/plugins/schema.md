@@ -27,6 +27,7 @@ A **stable** key keeps its name and meaning until the next major version of the 
 | `imports`     | table         | no       | stable      | Tier 2: how an import's spec resolves to a file. What is an import, an `@import` capture in `facts` says.                                                                                                                                      |
 | `receivers`   | table         | no       | provisional | Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.                                                                                                                                |
 | `entrypoints` | table         | no       | stable      | Where execution starts: roots for dead-code and reachability answers.                                                                                                                                                                          |
+| `fixtures`    | list of table | no       | stable      | Shared test setup: add same-language runnable files in each matched scope to affected tests. No usable match, including a missing suite ancestor, keeps the conservative fallback.                                                             |
 | `completion`  | table         | no       | stable      | Static completion sources.                                                                                                                                                                                                                     |
 | `types`       | table         | no       | provisional | Tier 3: type rules, one row per node type (docs/plugins/authoring.md, Tier 3). A construct no row describes is unknown, never guessed.                                                                                                         |
 
@@ -122,6 +123,17 @@ Where execution starts: roots for dead-code and reachability answers.
 | ----------------------- | -------------- | -------- | --------- | -------------------------------------------------- |
 | `entrypoints.files`     | list of string | no       | stable    | Globs over workspace-relative paths, e.g. `bin/*`. |
 | `entrypoints.functions` | list of string | no       | stable    | Function names that are entry points, e.g. `main`. |
+
+## `fixtures`
+
+Shared test setup: add same-language runnable files in each matched scope to affected tests. No usable match, including a missing suite ancestor, keeps the conservative fallback.
+
+| Key                 | Type                                | Required | Stability | Meaning                                                                                                                                                                              |
+| ------------------- | ----------------------------------- | -------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fixtures[]`        | table                               | no       | stable    | One fixture scope rule.                                                                                                                                                              |
+| `fixtures[].files`  | list of string                      | yes      | stable    | Nonempty globs over workspace-relative fixture paths; `*` stays within a component and `**` crosses directories.                                                                     |
+| `fixtures[].scope`  | string: one of `directory`, `suite` | yes      | stable    | `directory`: the fixture's parent directory and descendants, including the workspace root. `suite`: the nearest enclosing directory named in `suites`, retaining its project prefix. |
+| `fixtures[].suites` | list of string                      | no       | stable    | Required and nonempty for `suite`, forbidden for `directory`: exact directory component names, not paths or globs.                                                                   |
 
 ## `completion`
 

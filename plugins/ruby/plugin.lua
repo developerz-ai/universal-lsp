@@ -53,6 +53,13 @@ return {
     files = { "bin/*", "exe/*", "config.ru", "Rakefile", "config/routes.rb", "app/controllers/**/*.rb", "app/jobs/**/*.rb" },
   },
 
+  fixtures = {
+    {
+      files = { "**/factories.rb", "**/factories/**", "**/support/**", "**/spec_helper.rb" },
+      scope = "suite", suites = { "test", "spec" },
+    },
+  },
+
   completion = {
     keywords = {
       "BEGIN", "END", "alias", "and", "begin", "break", "case", "class", "def", "defined?", "do",

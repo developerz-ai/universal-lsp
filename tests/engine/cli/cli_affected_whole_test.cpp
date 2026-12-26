@@ -17,18 +17,45 @@ class CliAffectedWhole : public CliFixture {
 protected:
     /// What `affected changed` answers in a repository of `files` alone.
     CliRun affected(const Files& files, const std::string& changed) {
+        index(files);
+        return run({"affected", changed});
+    }
+
+    void index(const Files& files) {
         fs::remove_all(repo());
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
-        EXPECT_EQ(run({"init"}).exit, Exit::ok);
-        return run({"affected", changed});
+        ASSERT_EQ(run({"init"}).exit, Exit::ok);
     }
 
     static void expect_whole(const CliRun& r, const std::string& tests) {
         EXPECT_EQ(r.out, tests);
         EXPECT_EQ(r.exit, Exit::ok) << r.err;
         EXPECT_EQ(r.err, "");
+    }
+
+    static std::vector<std::string_view> strings(const rpc::JsonValue& array) {
+        std::vector<std::string_view> out;
+        for (const auto& value : array.elements()) {
+            out.push_back(value.as_string());
+        }
+        return out;
+    }
+
+    void expect_bounded(std::vector<std::string_view> args,
+                        const std::vector<std::string_view>& tests,
+                        const std::vector<std::string_view>& sure = {}) {
+        args.push_back("--json");
+        const auto r = run(args);
+        ASSERT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_EQ(r.err, "");
+        const auto doc = r.json();
+        const auto data = doc.root().require("data");
+        EXPECT_EQ(strings(data.require("paths")), tests);
+        EXPECT_FALSE(data.require("all").as_bool()) << r.out;
+        EXPECT_TRUE(data.require("doubts").elements().empty()) << r.out;
+        EXPECT_EQ(strings(data.require("sure")), sure);
     }
 
     /// Nothing bounds the change, for `reason`: `tests` are all there are.
@@ -285,16 +312,101 @@ TEST_F(CliAffectedWhole, AClassNothingNamesBoundsNothing) {
                  "class AdminPolicy (app/admin_policy.rb:1)");
 }
 
-// pytest hands `one` to every test with a parameter called so.
-TEST_F(CliAffectedWhole, AFixtureBoundsNothing) {
-    Files files = python("tests/conftest.py", "@pytest.fixture\ndef one():\n    return leaf()\n");
-    files.emplace_back("tests/test_one.py", "def test_one(one):\n    assert one\n");
-    for (const std::string changed : {"pkg/leaf.py", "tests/conftest.py"}) {
-        SCOPED_TRACE(changed);
-        expect_every(affected(files, changed),
-                     "tests/conftest.py\ntests/test_one.py\ntests/test_other.py\n",
-                     "function one (tests/conftest.py:5), which a test framework loads");
-    }
+// pytest loads a conftest for its directory and descendants, not its siblings.
+TEST_F(CliAffectedWhole, AFixtureAddsOnlyItsDirectoryToTheWalk) {
+    Files files{{"tests/one/conftest.py", "@pytest.fixture\ndef one():\n    return 1\n"},
+                {"tests/test_other.py", "def test_other():\n    assert True\n"}};
+    files.emplace_back("tests/conftest.py", "@pytest.fixture\ndef parent():\n    return 2\n");
+    files.emplace_back("tests/two/conftest.py", "@pytest.fixture\ndef two():\n    return 3\n");
+    files.emplace_back("tests/one/test_one.py", "def test_one(one):\n    assert one\n");
+    files.emplace_back("tests/one/deeper/test_child.py", "def test_child():\n    assert True\n");
+    files.emplace_back("tests/two/test_two.py", "def test_two(two):\n    assert two\n");
+    files.emplace_back("tests/one_extra/test_prefix.py", "def test_prefix():\n    assert True\n");
+    files.emplace_back("tests/one/test_foreign.rb",
+                       "describe 'foreign' do\n  it('works') {}\nend\n");
+    ASSERT_NO_FATAL_FAILURE(index(files));
+    const std::vector<std::string_view> one{
+        "tests/one/conftest.py", "tests/one/deeper/test_child.py", "tests/one/test_one.py"};
+    expect_whole(run({"affected", "tests/one/conftest.py"}),
+                 "tests/one/conftest.py\ntests/one/deeper/test_child.py\ntests/one/test_one.py\n");
+    expect_bounded({"affected", "tests/one/conftest.py"}, one, {"tests/one/conftest.py"});
+    expect_bounded({"affected", "tests/two/conftest.py"},
+                   {"tests/two/conftest.py", "tests/two/test_two.py"}, {"tests/two/conftest.py"});
+    const std::vector<std::string_view> parent{
+        "tests/conftest.py",     "tests/one/conftest.py",          "tests/one/deeper/test_child.py",
+        "tests/one/test_one.py", "tests/one_extra/test_prefix.py", "tests/test_other.py",
+        "tests/two/conftest.py", "tests/two/test_two.py"};
+    expect_bounded({"affected", "tests/conftest.py"}, parent, {"tests/conftest.py"});
+    expect_bounded(
+        {"affected", "tests/one/conftest.py", "tests/conftest.py", "tests/two/conftest.py"}, parent,
+        {"tests/conftest.py", "tests/one/conftest.py", "tests/two/conftest.py"});
+}
+
+TEST_F(CliAffectedWhole, AReachedFixtureKeepsTheOutsideNameWalkHitButNotItsSibling) {
+    Files files =
+        python("tests/local/conftest.py", "@pytest.fixture\ndef local():\n    return leaf()\n");
+    files.emplace_back("tests/local/test_local.py", "def test_local(local):\n    assert local\n");
+    files.emplace_back("tests/sibling/conftest.py", "def sibling_value():\n    return 1\n");
+    files.emplace_back("pkg/next.py",
+                       "from pkg.leaf import leaf\n\ndef next_value():\n    return leaf()\n");
+    files.emplace_back("outside/test_late.py",
+                       "def test_late(plugin):\n    assert plugin.next_value()\n");
+    ASSERT_NO_FATAL_FAILURE(index(files));
+    // The helper is reached by an edge; framework loading and name-only calls prove no more.
+    expect_bounded({"affected", "pkg/leaf.py"},
+                   {"outside/test_late.py", "tests/local/conftest.py", "tests/local/test_local.py"},
+                   {"tests/local/conftest.py"});
+}
+
+TEST_F(CliAffectedWhole, RootAndEmptyFixtureScopesAreBoundedEvenOutsideTestPaths) {
+    const Files files{{"conftest.py", "@pytest.fixture\ndef root_value():\n    return 1\n"},
+                      {"empty/conftest.py", "@pytest.fixture\ndef empty_value():\n    return 2\n"},
+                      {"test_root.py", "def test_root(root_value):\n    assert root_value\n"},
+                      {"nested/tests/test_child.py", "def test_child():\n    assert True\n"},
+                      {"empty_extra/test_other.py", "def test_other():\n    assert True\n"},
+                      {"tests/foreign_test.rb", "describe 'foreign' do\n  it('works') {}\nend\n"}};
+    ASSERT_NO_FATAL_FAILURE(index(files));
+    expect_bounded({"affected", "conftest.py"},
+                   {"empty_extra/test_other.py", "nested/tests/test_child.py", "test_root.py"});
+    expect_bounded({"affected", "empty/conftest.py"}, {});
+}
+
+TEST_F(CliAffectedWhole, ACodeHelperWithoutAUsableFixtureDeclarationKeepsTheFallback) {
+    const Files files{{"tests/support/session.py", "def session_value():\n    return 1\n"},
+                      {"tests/test_one.py", "def test_one():\n    assert True\n"}};
+    ASSERT_NO_FATAL_FAILURE(index(files));
+    const auto r = run({"affected", "tests/support/session.py", "--json"});
+    ASSERT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_NE(r.err.find("which a test framework loads"), std::string::npos) << r.err;
+    const auto doc = r.json();
+    const auto data = doc.root().require("data");
+    EXPECT_TRUE(data.require("all").as_bool());
+    EXPECT_EQ(strings(data.require("paths")),
+              (std::vector<std::string_view>{"tests/support/session.py", "tests/test_one.py"}));
+    const auto doubts = data.require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "test_support");
+}
+
+TEST_F(CliAffectedWhole, ARealStartInAMatchedFixtureStillListsEveryTest) {
+    const Files files{{"tests/local/conftest.py", "def main():\n    return 1\n"},
+                      {"tests/local/test_local.py", "def test_local():\n    assert True\n"},
+                      {"tests/outside/test_other.py", "def test_other():\n    assert True\n"}};
+    ASSERT_NO_FATAL_FAILURE(index(files));
+    const auto r = run({"affected", "tests/local/conftest.py", "--json"});
+    ASSERT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_NE(r.err.find("which a request, a process or a framework may start"), std::string::npos)
+        << r.err;
+    const auto doc = r.json();
+    const auto data = doc.root().require("data");
+    EXPECT_TRUE(data.require("all").as_bool());
+    EXPECT_EQ(strings(data.require("paths")),
+              (std::vector<std::string_view>{"tests/local/conftest.py", "tests/local/test_local.py",
+                                             "tests/outside/test_other.py"}));
+    const auto doubts = data.require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "entry_point");
+    EXPECT_EQ(doubts[0].require("path").as_string(), "tests/local/conftest.py");
 }
 
 TEST_F(CliAffectedWhole, AChangedFileNothingUsesBoundsNothingAndADocumentBreaksNothing) {
@@ -305,8 +417,20 @@ TEST_F(CliAffectedWhole, AChangedFileNothingUsesBoundsNothingAndADocumentBreaksN
                                     "def main():\n    one()\n\nmain()\n```\n");
     expect_every(affected(files, "config/app.yml"), "tests/test_other.py\n",
                  "nothing indexed uses the changed file (config/app.yml)");
-    expect_every(run({"affected", "tests/fixtures/users.yml"}), "tests/test_other.py\n",
-                 "file (tests/fixtures/users.yml), which a test framework loads");
+    const auto yaml = run({"affected", "tests/fixtures/users.yml", "--json"});
+    ASSERT_EQ(yaml.exit, Exit::ok) << yaml.err;
+    EXPECT_NE(yaml.err.find("file (tests/fixtures/users.yml), which a test framework loads"),
+              std::string::npos)
+        << yaml.err;
+    const auto doc = yaml.json();
+    const auto data = doc.root().require("data");
+    EXPECT_TRUE(data.require("all").as_bool());
+    EXPECT_EQ(strings(data.require("paths")),
+              (std::vector<std::string_view>{"tests/test_other.py"}));
+    EXPECT_TRUE(data.require("sure").elements().empty());
+    const auto doubts = data.require("doubts").elements();
+    ASSERT_EQ(doubts.size(), 1U);
+    EXPECT_EQ(doubts[0].require("why").as_string(), "test_support");
     // A test may read it, and that is said.
     const auto readme = run({"affected", "README.md"});
     EXPECT_EQ(readme.out, "");

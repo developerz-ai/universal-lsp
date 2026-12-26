@@ -85,6 +85,13 @@ public:
     /// Every file that `runs`, by path.
     std::vector<std::string> all() const;
 
+    /// A usable fixture rule matched, even if its scope contains no runnable files.
+    bool fixture(std::uint32_t file) const;
+
+    /// Runnable files in the union of scopes of touched fixtures, without reaching them.
+    /// Empty when no usable fixture rule matched any touched file.
+    std::vector<bool> fixture_tests(const std::vector<bool>& touched) const;
+
     /// Whether there is one.
     bool any_runs() const;
 
@@ -105,8 +112,12 @@ private:
     /// `Gemfile`, `Rakefile`: a file its whole name makes what it is, a tool's and no runner's.
     bool built_with(std::string_view language, std::string_view path) const;
 
+    /// Empty means no usable match; an empty string inside means workspace-root scope.
+    const std::vector<std::string>& fixture_scopes(std::uint32_t file) const;
+
     const IndexSnapshot& snap_;
     mutable std::map<std::string, Rule, std::less<>> rules_;
+    mutable std::map<std::uint32_t, std::vector<std::string>> fixture_scopes_;
 };
 
 } // namespace ulsp::indexer

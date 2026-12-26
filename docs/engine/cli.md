@@ -97,6 +97,16 @@ From the change, and from everything that depends on it, `affected` follows
 What a test file defines leads to other tests alone, and the method of a class in it to whoever names
 that class: a `run` of its own is no `x.run` of the program.
 
+Plugin-declared [fixtures](../plugins/authoring.md#framework-loaded-fixtures) add their bounded
+tests to the final selection, whether changed directly or reached through a dependency. Python's
+`conftest.py` adds runnable Python files under its directory, including descendants; a root
+conftest covers the workspace's Python tests. Ruby's `factories.rb`, files in `factories/` or
+`support/`, and `spec_helper.rb` add runnable Ruby files under the nearest `test/` or `spec/`
+ancestor, preserving a nested project's prefix. Sibling suites and other languages are not added
+by that rule. Code helpers remain eligible. The sorted, deduplicated union keeps tests found
+outside the fixture scope by the ordinary walk. Scope additions neither change the walk nor count
+toward JSON `sure`.
+
 **"Every test file" is every one that ulsp recognises**: a file with a test in it, by the rule of
 its language's plugin (Rust's `mod tests`, `it "adds" do`), and a file of code with the path of a
 test (`tests/`, `spec/`, `test_x.py`, `x.test.ts`), its helpers too. A test of a language whose
@@ -112,8 +122,15 @@ It is listed, and `all` of `--json` is true, when
 | a changed path is not in the index: deleted, excluded, a lockfile, a build file (`package.json`), of a language without a plugin | `not_indexed`                  |
 | nothing indexed uses a changed file: a configuration, a template                                                                 | `doubts[].why`: `unused_file`  |
 | the change reaches what is started from outside the code: a route, `main`, a class nothing names                                 | `doubts[].why`: `entry_point`  |
-| it reaches a fixture or a factory, which a test framework hands to tests that do not name it                                     | `doubts[].why`: `test_support` |
+| it reaches a fixture or factory without a usable plugin scope declaration, which a framework loads without a written dependency  | `doubts[].why`: `test_support` |
 | over 200 places spell a name and may mean it, or a file took too long to read                                                    | `doubts[].why`: `unread_uses`  |
+
+An unmatched fixture, including a YAML fixture, retains this fallback. A suite-scoped declaration
+with no matching ancestor is unusable. A usable scope with no runnable files adds nothing and
+does not trigger fallback. Implicit loading of a fixture with a usable scope does not by itself
+set `all` or warn that every test is listed. Independent reasons still force that result,
+including an entry point in the matched fixture itself, a changed path not in the index, or
+unread uses.
 
 The line on stderr has the first of these that holds, in this order, and how many others were met by
 then: the search ends with the first place where the program starts. A place that proven edges lead

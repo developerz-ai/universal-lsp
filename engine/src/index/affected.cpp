@@ -20,9 +20,10 @@
 #include <ranges>
 #include <set>
 #include <tuple>
-#include <utility>
 
 namespace ulsp::indexer {
+bool fixture_declared(const IndexSnapshot& snap, std::uint32_t file);
+
 namespace {
 
 using analysis::graph::EdgeKind;
@@ -50,9 +51,7 @@ public:
         AffectedTests out;
         out.all = ask_.unknown;
         walk(changed, out);
-        if (out.all) {
-            out.files = tests_.all();
-        }
+        out.files = out.all ? tests_.all() : list();
         return out;
     }
 
@@ -66,13 +65,11 @@ private:
                 }
             }
         }
-        bool whole = false;
         do {
             const auto from = reached_.size();
             follow();
-            out.files = list();
-            whole = every_test_is_listed();
-            if (whole && !out.all) {
+            mark_listed();
+            if (!out.all && every_test_is_listed()) {
                 return; // nothing can be missing from that
             }
             // Whatever is found from here on, somebody starts it: every test file it is. The names
@@ -83,13 +80,12 @@ private:
                 out.deeper = deeper_;
                 return;
             }
-        } while (!whole && read_names());
+        } while (read_names());
         out.deeper = deeper_;
         out.doubts = doubts(changed);
         out.all = out.all || !out.doubts.empty();
     }
 
-    /// `node` runs, or may, what was changed.
     void reach(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed = kNoIndex) {
         if (seen_[node] == kNoIndex) {
             mark(node, depth, guessed);
@@ -97,7 +93,6 @@ private:
         }
     }
 
-    /// The same for what is no hop away: who holds `node` is as near as it is.
     void hold(std::uint32_t node, std::uint32_t depth, std::uint32_t guessed) {
         if (node != kNoIndex && seen_[node] == kNoIndex) {
             mark(node, depth, guessed);
@@ -149,7 +144,6 @@ private:
         return false;
     }
 
-    /// The edges of everything reached, to their end.
     void follow() {
         while (!queue_.empty()) {
             const auto node = queue_.front();
@@ -172,7 +166,6 @@ private:
         }
     }
 
-    /// Who can run `node` without writing its name.
     void held_by(std::uint32_t node, std::uint32_t depth, bool proven) {
         const NodeRef ref = g_.ref(node);
         const auto file = snap_.file_node(ref.file);
@@ -214,7 +207,6 @@ private:
                (analysis::graph::names_type(t_.kind[owner]) || t_.kind[row] == NodeKind::method);
     }
 
-    /// What `row` is declared in, or the type it is a member of from outside.
     Row owner_of(Row row) const {
         const Row type = member_of(snap_, row);
         return type != SymbolTable::kNoRow ? type : t_.parent[row];
@@ -284,13 +276,11 @@ private:
         }
     }
 
-    /// What the code at `begin` is in.
     std::uint32_t around(std::uint32_t file, std::uint32_t begin) {
         const auto row = rows_in_.try_emplace(file, snap_, file).first->second.at(begin);
         return row ? snap_.row_node(*row) : snap_.file_node(file);
     }
 
-    /// Whether a place outside a changed file, reached or not, may use a member of it.
     bool leaves(std::uint32_t file) {
         std::vector<std::uint32_t> members;
         for (const auto node : reached_) {
@@ -319,14 +309,20 @@ private:
         });
     }
 
-    std::vector<std::string> list() {
+    void mark_listed() {
         listed_.assign(touched_.size(), false);
-        std::vector<std::string> out;
-        for (std::uint32_t file = 0; file < touched_.size(); ++file) { // in the order of paths
+        for (std::uint32_t file = 0; file < touched_.size(); ++file) {
             listed_[file] = touched_[file] && tests_.reached(file, [&](std::uint32_t test) {
                 return seen_[test] != kNoIndex;
             });
-            if (listed_[file]) {
+        }
+    }
+
+    std::vector<std::string> list() const {
+        const auto fixtures = tests_.fixture_tests(touched_);
+        std::vector<std::string> out;
+        for (std::uint32_t file = 0; file < listed_.size(); ++file) { // in the order of paths
+            if (listed_[file] || (!fixtures.empty() && fixtures[file])) {
                 out.push_back(snap_.files()[file]->path);
             }
         }
@@ -347,13 +343,11 @@ private:
         return any;
     }
 
-    /// Whether `node` is started from outside the code, whatever else is reached.
     bool starts(std::uint32_t node) {
         const NodeRef ref = g_.ref(node);
         return ref.row == kNoIndex ? starts_.at_file(ref.file) : starts_.at(ref.row);
     }
 
-    /// Whether what starts `node`, which was reached, may be nothing here.
     bool started_outside(std::uint32_t node) {
         if (starts(node)) {
             return true; // a test may run the program, whoever else calls its `main`
@@ -377,27 +371,32 @@ private:
                !is_a_test(ref.row);
     }
 
-    /// A doubt for each node reached, from the `from`th on, that `doubted` holds for. A file by
-    /// itself is one more only where no definition in it is.
+    /// Doubts from `from` onward, using a file node only if no definition was reported.
     std::vector<Doubt> among_reached(std::size_t from,
-                                     const std::function<bool(std::uint32_t)>& doubted) const {
+                                     const std::function<bool(std::uint32_t)>& doubted) {
         std::vector<Doubt> out;
         std::set<std::uint32_t> files;
         for (const bool file_nodes : {false, true}) {
             for (const auto node : reached_ | std::views::drop(from)) {
                 const NodeRef ref = g_.ref(node);
-                const bool beside_tests = tests_.by_path(ref.file);
-                if ((ref.row == kNoIndex) != file_nodes ||
-                    (file_nodes && files.contains(ref.file)) ||
-                    (beside_tests && tests_.has(ref.file)) || // a runner starts what is in it
+                const bool fixture = tests_.fixture(ref.file);
+                const bool support =
+                    !fixture && (tests_.by_path(ref.file) || fixture_declared(snap_, ref.file));
+                const bool bounded =
+                    fixture && // implicit fixture loading is not a program start
+                    (ref.row == kNoIndex
+                         ? std::ranges::none_of(snap_.rows_of_file(ref.file),
+                                                [&](Row row) { return starts_.at(row); })
+                         : !starts(node));
+                if ((ref.row == kNoIndex) != file_nodes || bounded ||
+                    (file_nodes && files.contains(ref.file)) || (support && tests_.has(ref.file)) ||
                     !doubted(node)) {
                     continue;
                 }
                 files.insert(ref.file);
-                out.push_back(
-                    {.node = node,
-                     .kind = beside_tests ? DoubtKind::test_support : DoubtKind::entry_point,
-                     .guessed = guessed_[node]});
+                out.push_back({.node = node,
+                               .kind = support ? DoubtKind::test_support : DoubtKind::entry_point,
+                               .guessed = guessed_[node]});
             }
         }
         sort(out);
@@ -422,12 +421,14 @@ private:
         for (const auto node : changed) {
             const auto file = node == kNoIndex ? kNoIndex : g_.ref(node).file;
             if (file == kNoIndex || doubted.contains(file) || left_[file] || tests_.has(file) ||
+                tests_.fixture(file) ||
                 analysis::index::is_document(snap_.files()[file]->language()) || leaves(file)) {
                 continue;
             }
+            const bool support = tests_.by_path(file) || fixture_declared(snap_, file);
+            out.push_back({snap_.file_node(file),
+                           support ? DoubtKind::test_support : DoubtKind::unused_file});
             doubted.insert(file);
-            out.push_back({snap_.file_node(file), tests_.by_path(file) ? DoubtKind::test_support
-                                                                       : DoubtKind::unused_file});
         }
         out.insert(out.end(), unread_names_.begin(), unread_names_.end());
         sort(out);

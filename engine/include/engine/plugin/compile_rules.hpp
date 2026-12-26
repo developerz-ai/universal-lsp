@@ -76,6 +76,16 @@ struct EntrypointRules {
     std::vector<std::string> functions;
 };
 
+enum class FixtureScope : std::uint8_t { directory, suite };
+
+inline constexpr std::array<std::string_view, 2> fixture_scope_names{"directory", "suite"};
+
+struct FixtureRule {
+    std::vector<std::string> files;
+    FixtureScope scope{};
+    std::vector<std::string> suites;
+};
+
 struct Snippet {
     std::string label;
     std::string body;
@@ -232,6 +242,7 @@ struct Rules {
     ImportRules imports;
     ReceiverTable receivers;
     EntrypointRules entrypoints;
+    std::vector<FixtureRule> fixtures;
     CompletionRules completion;
     /// Absent: the language has no Tier 3.
     std::optional<TypeRuleTables> types;

@@ -92,6 +92,14 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"entrypoints.functions", list, false, "Function names that are entry points, e.g. `main`.", {}},
     {"entrypoints.functions[]", string, false, "A function name.", {}},
 
+    {"fixtures", list, false, "Shared test setup: add same-language runnable files in each matched scope to affected tests. No usable match, including a missing suite ancestor, keeps the conservative fallback.", {}},
+    {"fixtures[]", record, false, "One fixture scope rule.", {}},
+    {"fixtures[].files", list, true, "Nonempty globs over workspace-relative fixture paths; `*` stays within a component and `**` crosses directories.", {}},
+    {"fixtures[].files[]", string, false, "A nonempty glob.", {}},
+    {"fixtures[].scope", string, true, "`directory`: the fixture's parent directory and descendants, including the workspace root. `suite`: the nearest enclosing directory named in `suites`, retaining its project prefix.", fixture_scope_names},
+    {"fixtures[].suites", list, false, "Required and nonempty for `suite`, forbidden for `directory`: exact directory component names, not paths or globs.", {}},
+    {"fixtures[].suites[]", string, false, "One directory component name.", {}},
+
     {"completion", record, false, "Static completion sources.", {}},
     {"completion.keywords", list, false, "Language keywords.", {}},
     {"completion.keywords[]", string, false, "A keyword.", {}},

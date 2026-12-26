@@ -15,8 +15,8 @@ enum class SkipReason : std::uint8_t { none, too_large, minified, binary };
 std::string_view to_string(SkipReason reason) noexcept;
 
 struct SkipPolicy {
-    /// Larger files are not parsed (spec: > 1 MiB).
-    std::size_t max_bytes = std::size_t{1} << 20;
+    /// Larger files are not parsed: the engine does not even index them (workspace/defaults.hpp).
+    std::size_t max_bytes = std::size_t{4} << 20;
     /// Minified: some line at least this long ...
     std::size_t minified_line_bytes = 1000;
     /// ... and an average line length at least this long. Both, so one long

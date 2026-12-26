@@ -235,4 +235,27 @@ TEST(LanguageRegistry, ExtractorVersionChangesWithReceiverRules) {
     EXPECT_NE(registry.find("python")->extractor_version(), base);
 }
 
+// The JavaScript grammar loses half the functions of a file with types: 70 of 131 in React's
+// largest.
+TEST(LanguageRegistry, JavaScriptWithTheTypesOfFlowIsReadAsTsx) {
+    for (const std::string text :
+         {"import type {Fiber} from './types';\n", "import type Fiber from './types';\n",
+          "import typeof Fiber from './types';\n", "export type {Fiber};\n",
+          "export type Lanes = number;\n", "type Work = {lanes: number};\n",
+          "function run(root: Root) {}\n", "function run(): void {}\n",
+          "async function run(root, lanes: Lanes) {}\nfunction all(a, b = c()): A {}\n"}) {
+        EXPECT_EQ(detected("src/a.js", text), "tsx") << text;
+        EXPECT_EQ(detected("src/a.mjs", text), "tsx") << text;
+    }
+    for (const std::string text :
+         {"import type from './types';\n", "import type, {Fiber} from './types';\n",
+          "const type = {lanes: 1};\ntype = {};\n", "export const type = 1;\n",
+          "// function run(root: Root) {}\nconst a = 'import type {A}';\n",
+          "const run = on ? function (a) { return a; } : null;\n",
+          "switch (a) { case run(b): break; }\nconst o = {run(a, b) {}, c: run()};\n"}) {
+        EXPECT_EQ(detected("src/a.js", text), "javascript") << text;
+    }
+    EXPECT_EQ(detected("src/a.cjs", "type Work = {};\n"), "javascript") << "a build's output";
+}
+
 } // namespace

@@ -65,4 +65,33 @@ TEST(RubyBuiltOn, AConstantFarUpAnUnprovenBaseLeavesTheTopLevelsInDoubt) {
     }
 }
 
+/// `count` modules that each have a `Base`: more than a walk reads.
+std::string bases(int count) {
+    std::string out;
+    for (int i = 0; i < count; ++i) {
+        out += "module M" + std::to_string(i) + "\n  class Base\n  end\nend\n";
+    }
+    return out;
+}
+
+const std::string kTest = "class T < Lib::Base\n  def f\n    Shop::Till.new\n  end\nend\n";
+
+// Three of four constant paths in the tests of Rails: `ActiveSupport::TimeZone` in a class on some
+// `TestCase`. No class of the project has an `ActiveSupport` of its own, whatever that base is.
+TEST(RubyBuiltOn, AConstantThatNoClassHoldsIsTheTopLevels) {
+    const auto found = edges({{"bases.rb", bases(300)},
+                              {"till.rb", "module Shop\n  class Till\n  end\nend\n"},
+                              {"t.rb", kTest}});
+    expect(found, "t.rb:T::f -instantiates[resolved]-> till.rb:Shop::Till");
+}
+
+// Some class has a `Shop` of its own, and the bases were too many to read.
+TEST(RubyBuiltOn, WhereABaseMayHoldItTheTopLevelsIsAGuess) {
+    const auto found = edges({{"bases.rb", bases(300)},
+                              {"other.rb", "class Mall\n  module Shop\n  end\nend\n"},
+                              {"till.rb", "module Shop\n  class Till\n  end\nend\n"},
+                              {"t.rb", kTest}});
+    expect(found, "t.rb:T::f -instantiates_candidate[heuristic of 1]-> till.rb:Shop::Till");
+}
+
 } // namespace

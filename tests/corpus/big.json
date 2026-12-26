@@ -24,7 +24,7 @@
       "language": "PHP",
       "url": "https://github.com/laravel/framework",
       "commit": "140cabc12ca4dacf61c87e63390694dafa89ff8f",
-      "symbols": ["Illuminate\\Container\\Container", "Builder"],
+      "symbols": ["Illuminate\\Container\\Container", "Illuminate\\Database\\Eloquent\\Builder"],
       "file": "src/Illuminate/Container/Container.php",
       "question": "how does the container resolve a dependency"
     },
@@ -42,7 +42,7 @@
       "language": "Kotlin",
       "url": "https://github.com/ktorio/ktor",
       "commit": "9e23fdd59899757c87b2c282f31adc4b849e7512",
-      "symbols": ["HttpClient", "ApplicationCall"],
+      "symbols": ["HttpClientConfig", "ApplicationCall"],
       "file": "ktor-client/ktor-client-core/common/src/io/ktor/client/HttpClient.kt",
       "question": "how does the client pipeline send a request"
     },
@@ -60,7 +60,7 @@
       "language": "C#",
       "url": "https://github.com/dotnet/aspnetcore",
       "commit": "62f6ef6d113884f6d3362c15f1270e97d99f4667",
-      "symbols": ["WebApplication", "HttpContext"],
+      "symbols": ["WebApplication", "Microsoft.AspNetCore.Http.HttpContext"],
       "file": "src/DefaultBuilder/src/WebApplication.cs",
       "question": "how does routing match an endpoint"
     },
@@ -69,7 +69,7 @@
       "language": "Go",
       "url": "https://github.com/kubernetes/kubernetes",
       "commit": "f8fc52c04da30d6a4862554adf53178bdba72402",
-      "symbols": ["Scheduler.scheduleOne", "Kubelet.syncPod"],
+      "symbols": ["Scheduler.ScheduleOne", "Kubelet.SyncPod"],
       "file": "pkg/scheduler/schedule_one.go",
       "question": "how does the scheduler pick a node for a pod"
     },
@@ -78,7 +78,7 @@
       "language": "Rust",
       "url": "https://github.com/rust-lang/rust-analyzer",
       "commit": "7a25ec2e3a7927483fe7a61937c6dbc4c47ed87c",
-      "symbols": ["Analysis", "InferenceContext"],
+      "symbols": ["AnalysisHost", "InferenceContext"],
       "file": "crates/ide/src/lib.rs",
       "question": "how does goto definition resolve a name"
     },
@@ -96,16 +96,16 @@
       "language": "TypeScript",
       "url": "https://github.com/microsoft/vscode",
       "commit": "bec937b615796a34883bad40427d3127aabb484d",
-      "symbols": ["InstantiationService", "TextModel"],
+      "symbols": ["TextModel.getValueInRange", "TextModel.getLineContent"],
       "file": "src/vs/platform/instantiation/common/instantiationService.ts",
       "question": "how does the extension host activate an extension"
     },
     {
       "name": "bun",
-      "language": "C++, Zig, TypeScript",
+      "language": "Rust, C++, TypeScript",
       "url": "https://github.com/oven-sh/bun",
       "commit": "f4d77acea0cafb126149762d7b155707ac7d99ec",
-      "symbols": ["Lockfile", "WebCore::Blob"],
+      "symbols": ["install_with_manager", "createInternalModuleRegistry"],
       "file": "src/js/node/fs.ts",
       "question": "how does Bun.serve handle a request"
     },
@@ -114,7 +114,7 @@
       "language": "C",
       "url": "https://github.com/redis/redis",
       "commit": "a69622cf98a9dc4a18629b7603360e4e1cab0ed8",
-      "symbols": ["dictFind", "processCommand"],
+      "symbols": ["dictAddRaw", "processCommand"],
       "file": "src/dict.c",
       "question": "how are expired keys removed from the database"
     },
@@ -132,7 +132,7 @@
       "language": "Swift",
       "url": "https://github.com/apple/swift-nio",
       "commit": "f033a1d0689152221d207c59d6be15ba88f18d9d",
-      "symbols": ["ByteBuffer.writeInteger", "EventLoopFuture.flatMap"],
+      "symbols": ["ByteBuffer.writeInteger", "EventLoopFuture.whenComplete"],
       "file": "Sources/NIOCore/ByteBuffer-int.swift",
       "question": "how does the event loop run a scheduled task"
     },
@@ -159,7 +159,7 @@
       "language": "JavaScript with Flow",
       "url": "https://github.com/facebook/react",
       "commit": "599f5cd016e136d27f191af4312be13d20284397",
-      "symbols": ["scheduleUpdateOnFiber", "flushPassiveEffects"],
+      "symbols": ["flushSyncWorkOnAllRoots", "commitRoot"],
       "file": "packages/react-reconciler/src/ReactFiberWorkLoop.js",
       "question": "how do effects run after a commit"
     },
@@ -177,7 +177,7 @@
       "language": "Scala",
       "url": "https://github.com/apache/spark",
       "commit": "e946d51d6f205ee3a0bb21790752955ee93eecd9",
-      "symbols": ["RDD.mapPartitions", "SparkContext.runJob"],
+      "symbols": ["DAGScheduler.submitJob", "TaskSchedulerImpl.resourceOffers"],
       "file": "core/src/main/scala/org/apache/spark/rdd/RDD.scala",
       "question": "how does the scheduler retry a failed task"
     },
@@ -195,7 +195,7 @@
       "language": "Go, TypeScript",
       "url": "https://github.com/microsoft/TypeScript",
       "commit": "89f33179f4362995cc4a9d523e49493f52127b31",
-      "symbols": ["Checker.checkSourceFile", "NewProgram"],
+      "symbols": ["Checker.checkSourceFile", "Checker.getTypeOfExpression"],
       "file": "tsc/internal/compiler/program.go",
       "question": "how does the checker infer the type arguments of a call"
     }

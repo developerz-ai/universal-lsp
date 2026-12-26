@@ -24,6 +24,42 @@ std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_
     });
 }
 
+std::string_view FileNames::type_itself(std::uint32_t ref) {
+    const auto& refs = facts_->refs;
+    const auto name = facts_->str(refs.receiver[ref]);
+    const auto& t = snap_.symbols();
+    bool found = false;
+    for (const Row row : snap_.exact(name)) {
+        if (t.name(row) != name || speech(t.language(row)) != speech(language_->id())) {
+            continue;
+        }
+        const Row up = t.parent[row];
+        const bool constructor = up != kNoIndex && t.name(up) == name && names_type(t.kind[up]);
+        if (!constructor && !names_type(t.kind[row])) {
+            return {};
+        }
+        found = true;
+    }
+    const auto from_outside = [&](std::uint32_t import) {
+        return outside(facts_->str(facts_->imports.spec[import]));
+    };
+    if (!found || std::ranges::any_of(binding(name), from_outside)) {
+        return {};
+    }
+    for (auto scope = refs.enclosing[ref]; scope != kNone; scope = facts_->defs.parent[scope]) {
+        if (facts_->parameter(scope, name) != kNone) {
+            return {};
+        }
+    }
+    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+        if (refs.context[i] == RefContext::write && refs.receiver[i].length == 0 &&
+            facts_->str(refs.name[i]) == name) {
+            return {};
+        }
+    }
+    return name;
+}
+
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
                                               bool certain, ParseBudget& budget) {
     const auto& refs = facts_->refs;
@@ -43,7 +79,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
         }
-        if (const auto type = proven_type(subject, *ref); !type.empty() && subject.member) {
+        const auto told = proven_type(subject, *ref);
+        if (const auto type = told.empty() ? type_itself(*ref) : told;
+            !type.empty() && subject.member) {
             return last_part(type) == subject.owner ? SiteMeaning::subject
                    : excludes(type, subject)        ? SiteMeaning::other
                                                     : SiteMeaning::open;

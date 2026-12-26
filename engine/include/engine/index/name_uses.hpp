@@ -211,7 +211,7 @@ std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t 
 /// reference_sites with each meaning applied: what cannot be the symbol left out,
 /// `certain` where the text proves it or the edge stands alone. Only files with a site
 /// in doubt are read, and one changed since it was indexed keeps what the index says.
-/// `guesses` false leaves the uncertain sites as they are, for an answer that lists them
+/// `guesses` false leaves the sites of uncertain edges as they are, for an answer that lists them
 /// as such: a method called `filter` has thousands, each a file to parse.
 std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
                                          const NameScan& scan, bool guesses = true);

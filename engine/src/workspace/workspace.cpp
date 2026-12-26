@@ -262,7 +262,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (const auto& [path, stat] : scan.candidates) {
         scan.gone.erase(path);
         const auto id = table_.find(path);
-        if (depth_for_size(stat.size) == IndexDepth::skip) {
+        if (stat.size > max_index_bytes) {
             skip(path, SkippedFile{stat, SkipKind::too_large, verified}, scan);
             continue;
         }
@@ -308,7 +308,7 @@ void Workspace::commit(const watch::Batch& batch) {
             drop_skip(it);
         }
         std::uint8_t flags = 0;
-        if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->minified) {
+        if (reads[i].content->minified) {
             flags |= file_node_only;
         }
         observed.push_back({path, stat, *reads[i].content, flags, config_->language(git_path)});

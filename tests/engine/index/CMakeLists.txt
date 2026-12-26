@@ -187,7 +187,7 @@ ulsp_add_test(engine_name_uses_test
     LISTED_CASES
     SOURCES asked_name_test.cpp asked_words_test.cpp name_guesses_test.cpp name_members_test.cpp
         name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
-        open_uses_test.cpp
+        open_uses_test.cpp use_lines_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp quoted_uses_test.cpp ruby_uses_test.cpp

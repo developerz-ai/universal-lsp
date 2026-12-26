@@ -132,6 +132,9 @@ public:
     /// `path::name` through the ancestors of the class around it.
     Outcome inherited_path(std::string_view path, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    /// What the top level has under `path::name`. Asked once per file.
+    const std::vector<SymRef>& top_path(std::string_view path, std::string_view name,
+                                        extract::RefContext context);
 
 private:
     // ruby_constants.cpp

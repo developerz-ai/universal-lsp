@@ -226,11 +226,15 @@ bool type_parameter(std::string_view text, std::string_view name) {
     }
     return any_place(text, name, [&](std::string_view rest, std::size_t at) {
         const auto previous = before(text, at);
-        const bool listed =
-            previous == "<" || previous == "," || previous == "[" || previous == "where";
+        const auto in_list = [](std::string_view word) { return word == "<" || word == ","; };
+        const bool listed = in_list(previous) || previous == "[" || previous == "where";
+        // `template <class T>`; `class T:` alone declares a class, Python's.
+        const bool of_template =
+            previous == "typename" ||
+            (previous == "class" &&
+             in_list(before(text, static_cast<std::size_t>(previous.data() - text.data()))));
         return (listed && rest.starts_with(':') && !rest.starts_with("::")) ||
-               rest.starts_with("extends ") || rest.starts_with("super ") ||
-               previous == "typename" || (previous == "class" && !rest.starts_with('{')) ||
+               rest.starts_with("extends ") || rest.starts_with("super ") || of_template ||
                (previous == "[" && !rest.empty() && name_byte(rest.front())) ||
                (rest.starts_with('=') &&
                 rest.substr(1, 24).find("TypeVar(") != std::string_view::npos);

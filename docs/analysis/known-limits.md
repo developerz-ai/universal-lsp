@@ -551,8 +551,9 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 - **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
   submodule's, is not read: a committed `deps/` in there is left out and reported with no
   tracked file.
-- **Reported as `unparsed`, without a list**: files over 1 MiB, and minified ones (a mean
-  line over 300 bytes). They are file nodes; what they call is not known.
+- **Reported as `unparsed`, without a list**: minified files (a mean line over 300 bytes). They
+  are file nodes; what they call is not known. A file over 4 MiB is not indexed at all, and
+  `ulsp status` names it.
 
 ## Recall
 

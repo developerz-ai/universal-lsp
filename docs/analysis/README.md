@@ -45,7 +45,7 @@ include, rather than in `engine/core/handles.hpp`.
 | `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                   |
 | `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                    |
 | `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                                     |
-| `extract/skip_policy`                 | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                                       |
+| `extract/skip_policy`                 | > 4 MiB, minified or binary ⇒ `unparsed` with a reason                                                                       |
 | `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes                         |
 | `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                                   |
 | `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                                          |

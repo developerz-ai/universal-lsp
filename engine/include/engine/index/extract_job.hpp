@@ -47,7 +47,7 @@ struct ExtractRequest {
     std::string path;
     core::Hash128 content;  // from the file table
     std::uint64_t size = 0; // scheduling cost
-    bool node_only = false; // too large / generated: a file node, never parsed
+    bool node_only = false; // minified: a file node, never parsed
     std::string language;   // config override, "" for detection
     std::stop_token stop;   // the file's generation ticket
     /// The file is already indexed: this is an edit, so its tree is worth

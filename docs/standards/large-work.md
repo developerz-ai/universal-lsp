@@ -53,7 +53,7 @@ Git: small conventional commits that each build. No push, no issue, pull request
 `git stash`, nothing in another checkout.
 
 The machine is shared by <n> agents: `bin/check --files` after an edit, one suite at a time, every
-larger build or test through `heavy`, `heavy bin/check --changed` once at the end. Never the whole
+larger build or test through `heavy` or `bin/dev remote`, `heavy bin/check --changed` once at the end. Never the whole
 gate: the pull request's CI is that. Scratch files in <dir>, a private `XDG_CACHE_HOME` for every
 ulsp you run. Wall time is noise here: count instructions or work, before and after.
 

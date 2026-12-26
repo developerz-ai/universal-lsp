@@ -65,6 +65,20 @@ CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/dev test
 Each worktree keeps its own build tree and logs while reusing the compiler cache.
 Ctrl-C or a `timeout` ends everything the command started.
 
+**When this machine is too slow or too busy, borrow one.** `bin/dev remote` runs one command on a GitHub
+runner (4 cores, Linux), on your commits and uncommitted changes, with main's compiler cache:
+
+```bash
+bin/dev remote "bin/dev test '^engine_mcp'"        # in the background: it takes minutes
+bin/dev remote --preset release 'bin/dev build release && cp build/release/ulsp "$OUT/"'
+```
+
+It exits as the command did, and what that wrote to `$OUT` is in `tmp/remote/<run>/`. The next run from
+the branch starts with the objects of this one. **The snapshot and its log are public**, so a file git
+does not know stays here until `git add`. It takes one of the 20 jobs the org may run at once, and a
+second command from the same branch cancels the first. It proves nothing to CI: a pull request's own run
+does (`.github/workflows/remote.yml` saves no cache and reads only).
+
 ## First 5 minutes
 
 ```bash

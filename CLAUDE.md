@@ -81,6 +81,7 @@ bin/dev build [preset]          # build (dev | asan | release)
 bin/dev test [regex]            # build + run the suite, just matching tests, or --rerun-failed
 bin/dev worktree add <branch>   # a second branch, under .claude/worktrees/; --from <branch>: a workstream of it
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines merged worktrees
+bin/dev remote '<command>'      # that command on a GitHub runner, on this checkout; the log is public
 bin/fmt                         # clang-format --write over tracked C/C++
 bin/pr wait <N>                 # until CI and the review spoke; `ci <N>`: each failed job's digest
 bin/pr threads <N>              # open review threads; --template f writes a replies file, `reply <N> f` answers

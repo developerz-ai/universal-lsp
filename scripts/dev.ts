@@ -415,6 +415,13 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('worktree', argv),
   },
   {
+    usage: 'bin/dev remote [--preset dev|asan|release] <command>',
+    about:
+      'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. Public',
+    raw: true,
+    run: (_, argv) => script('remote', argv),
+  },
+  {
     usage: 'bin/dev help',
     about: 'this list, and every other command of the repo',
     run: () => script('help', []),

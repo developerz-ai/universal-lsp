@@ -10,7 +10,7 @@ import { scratchDir } from '../lib/scratch.ts';
  * Two jobs of one pull request against a `gh` that serves what the first one packed: what the
  * second finds, what it hands on, and that a missing donor is never an error.
  */
-async function bench(event = 'pull_request') {
+async function bench(event = 'pull_request', ref = 'refs/heads/main') {
   const scratch = scratchDir('ulsp-handover-test-');
   const root = scratch.dir;
   const served = join(root, 'served');
@@ -43,6 +43,7 @@ cp -r $7 "$9"
         DONOR_RUNS: '[12, 11]',
         GITHUB_RUN_ID: '20',
         GITHUB_EVENT_NAME: event,
+        GITHUB_REF: ref,
       };
       return run(['bun', 'run', `${REPO_ROOT}/scripts/ci/handover.ts`, ...argv], REPO_ROOT, env);
     };
@@ -232,6 +233,19 @@ describe('the handover between CI runs', () => {
     expect(refused.stderr).toContain("only a pull request's run takes a donor's files");
     const part = await job.attempt('take', job.dir, 'part-asan', '1/2');
     expect(part.stderr).toContain("only a pull request's run takes a donor's files");
+  });
+
+  it('gives to a branch of bin/dev remote, whose workflow saves no cache', async () => {
+    using b = await bench('push', 'refs/heads/remote/feat/a');
+    const job = b.job('taker');
+    expect((await job.attempt('fetch', job.dir, 'objects-dev-clang')).code).toBe(0);
+    const { jobs, permissions } = Bun.YAML.parse(
+      await Bun.file(`${REPO_ROOT}/.github/workflows/remote.yml`).text(),
+    ) as { jobs: { run: { steps: { uses?: string }[] } }; permissions: Record<string, string> };
+    const caches = jobs.run.steps.flatMap(({ uses = '' }) => (uses.includes('/cache') ? uses : []));
+    expect(caches.length).toBeGreaterThan(0);
+    for (const uses of caches) expect(uses).toStartWith('actions/cache/restore@');
+    expect(permissions).toEqual({ contents: 'read', actions: 'read' });
   });
 
   it("lays the parts the run's other jobs made, and leaves them to those to hand on", async () => {

@@ -9,9 +9,10 @@
  * every branch restores, out of the repository's quota.
  *
  * THE TRUST BOUNDARY, held here: main's caches hold only work main's own runs did. `fetch`
- * refuses to run for any event but a pull request, so nothing a pull request made (an earlier
- * push may hold code no reviewer saw) can be laid in a directory main then saves; main
- * compiles and lints its own (ci.yml `fill`, `tidy`). Within one pull request a donor is a run of
+ * refuses to run for any event but a pull request, or a push of `bin/dev remote` (remote.yml, which
+ * saves no cache), so nothing a pull request made (an earlier push may hold code no reviewer saw)
+ * can be laid in a directory main then saves; main compiles and lints its own (ci.yml `fill`,
+ * `tidy`). Within one pull request a donor is a run of
  * a commit the head still holds (donor-runs.ts), and even so only cache entries are laid, known
  * by name (ENTRY): never a configuration, which could name a command for the compiler cache to
  * run, nor a link or a device. The jobs that take entries also read no configuration from the
@@ -100,10 +101,10 @@ async function digests(dir: string): Promise<Record<string, string>> {
 
 /** Holds the trust boundary above. */
 function onlyOnPulls(what: string): void {
-  const event = process.env.GITHUB_EVENT_NAME;
-  if (event !== 'pull_request')
+  const { GITHUB_EVENT_NAME: event, GITHUB_REF: ref = '' } = process.env;
+  if (event !== 'pull_request' && !(event === 'push' && ref.startsWith('refs/heads/remote/')))
     throw new HandoverError(
-      `${what} in a '${event}' run: only a pull request's run takes a donor's files, ` +
+      `${what} in a '${event}' run of ${ref}: only a pull request's run takes a donor's files, ` +
         "or one could reach main's caches. Fix: give this step `if: github.event_name == 'pull_request'`.",
     );
 }

@@ -172,7 +172,7 @@ ulsp_add_test(analysis_resolve_test
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
-            resolve_kotlin_receivers_test.cpp
+            resolve_kotlin_receivers_test.cpp resolve_kotlin_source_sets_test.cpp
             resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
             csharp_projects_test.cpp resolve_csharp_projects_test.cpp
             csharp_project_updates_test.cpp csharp_using_items_test.cpp

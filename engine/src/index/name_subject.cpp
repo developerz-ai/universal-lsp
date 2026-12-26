@@ -206,7 +206,10 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
     }
     const auto& facts = snap.files()[snap.row_file(row)]->extracted->surface();
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
-    file_only = visibility == analysis::extract::Visibility::file;
+    const bool top = t.parent[row] == analysis::index::SymbolTable::kNoRow;
+    file_only = visibility == analysis::extract::Visibility::file || // Kotlin's `private val x`:
+                (visibility == analysis::extract::Visibility::private_ && top &&
+                 enforces_private(language));
     titled = std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(row));
     for (std::uint32_t i = 0; i < facts.tests.size(); ++i) {
         provider = provider || (facts.tests.def[i] == snap.row_def(row) &&

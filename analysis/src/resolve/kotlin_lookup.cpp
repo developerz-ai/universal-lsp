@@ -87,6 +87,24 @@ bool lists(const std::vector<std::string>& names, std::string_view name) {
 
 } // namespace
 
+bool kotlin_sees(Workspace& ws, FileId from, SymRef ref) {
+    if (ref.file == from || ref.def == kNone) {
+        return true;
+    }
+    const auto& there = ws.records[ref.file];
+    if (there.language == "kotlin") {
+        const auto& defs = there.surface().defs;
+        auto top = ref.def;
+        while (defs.parent[top] != kNone) {
+            top = defs.parent[top];
+        }
+        if (defs.visibility[top] == extract::Visibility::private_) {
+            return false;
+        }
+    }
+    return true;
+}
+
 KotlinLookup::KotlinLookup(Lookup& lookup) : in_(lookup) {
     const auto& scopes = in_.facts_.namespace_directives->scope;
     std::vector<std::uint32_t> open;
@@ -427,7 +445,7 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
     const bool bare = refs.receiver[ref].length == 0;
     const bool write = refs.context[ref] == RefContext::write;
     const auto dropped = std::erase_if(o.targets, [&](SymRef t) {
-        return write && never_written(t, enclosing);
+        return !kotlin_sees(in_.ws_, in_.file_, t) || (write && never_written(t, enclosing));
     });
     if (o.targets.empty()) {
         o = Outcome::park();

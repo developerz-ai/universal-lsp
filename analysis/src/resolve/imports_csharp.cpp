@@ -51,8 +51,10 @@ std::vector<SymRef> types_named(Workspace& ws, const FileRecord& importer,
     }
     for (const auto& entry : ws.names.by_qname(*sid)) {
         ++ws.candidates_examined;
+        const bool seen = // `file class Row` is its file's
+            !ws.file_local(entry) || &ws.records[entry.ref.file] == &importer;
         if (entry.family == importer.family && entry.global && entry.kind != DefKind::module &&
-            accepts(RefContext::type, entry.kind) && accepts(context, entry.kind)) {
+            accepts(RefContext::type, entry.kind) && accepts(context, entry.kind) && seen) {
             out.push_back(entry.ref);
         }
     }

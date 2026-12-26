@@ -1,7 +1,7 @@
 // Kotlin's part of a lookup: what a bare name is called on where nothing says it. A lambda may
 // run on an object of its own (`fun box(block: Box.() -> Unit)`), a function on its receiver, a
 // class has its members: a name is asked of each, the innermost first, before the file's and the
-// package's.
+// package's. And what one file sees of another at all.
 //
 // The blocks that may have an object of their own are facts of the file (NamespaceDirectives);
 // whose it is, the function that is given the block says, in whatever file it is declared.
@@ -24,6 +24,9 @@
 namespace ulsp::analysis::resolve {
 
 class Lookup;
+
+/// Whether file `from` can name `ref` at all, of Kotlin: not what is private to another file.
+bool kotlin_sees(Workspace& ws, FileId from, SymRef ref);
 
 class KotlinLookup {
 public:

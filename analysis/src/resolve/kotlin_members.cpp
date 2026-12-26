@@ -1,5 +1,6 @@
 // A Kotlin member reached through a path of nested types (`Outer.Inner.f`),
 // and the extensions a value may mean instead of a member or a standard function.
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -79,8 +80,9 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
 
 bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
                                std::string_view name, std::vector<SymRef>* out) {
-    // One conservative rule, whatever the extension's file, visibility or imports: it
-    // may be meant unless its receiver is proven another class than the value's.
+    // One conservative rule, whatever the extension's file or imports: it may be meant
+    // unless the caller never sees it, or its receiver is proven another class than the
+    // value's.
     const auto* extensions = ws_.names.extensions(consult(name));
     if (extensions == nullptr) {
         return false;
@@ -113,7 +115,7 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
     const auto take = [&](std::span<const SymRef> bucket) {
         for (const auto e : bucket) {
             ++ws_.candidates_examined;
-            if (rec(e.file).family != self_.family) {
+            if (rec(e.file).family != self_.family || !kotlin_sees(ws_, ws_.speaker, e)) {
                 continue;
             }
             any = true;

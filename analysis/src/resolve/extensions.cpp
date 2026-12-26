@@ -3,6 +3,7 @@
 // written, so a class of the same name elsewhere never takes it. A Kotlin class's
 // member table holds the ones written on it (receiver_members); a C# value takes the
 // extension methods in scope where it is called (csharp_extensions).
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -71,11 +72,11 @@ std::optional<std::vector<SymRef>> Lookup::receiver_members(SymRef owner, std::s
         ++ws_.candidates_examined;
         const auto& r = rec(e.file);
         const auto& defs = r.surface().defs;
-        // A private one is its file's (or its class's), and a lookup may stand in another
-        // file than the call it answers (a callee's type, walked where it is declared):
-        // left to the candidates.
+        // A private one is its file's, or its class's, which the lookup does not tell.
+        const bool of_class = defs.parent[e.def] != extract::kNone;
         if (r.family != self_.family || !accepts(context, defs.kind[e.def]) ||
-            defs.visibility[e.def] == extract::Visibility::private_) {
+            (of_class && defs.visibility[e.def] == extract::Visibility::private_) ||
+            !kotlin_sees(ws_, ws_.speaker, e)) {
             continue;
         }
         Lookup there(ws_, e.file, r.surface(), consulted_, stems_);
@@ -149,7 +150,10 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
         ++ws_.candidates_examined;
         ++examined;
         const auto& r = rec(e.file);
-        return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]);
+        const auto& defs = r.surface().defs;
+        const bool of_another_file = // `file static class Ext`
+            e.file != file_ && defs.visibility[e.def] == extract::Visibility::file;
+        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file;
     };
     // Every entry the scan could reach: one left unexamined means it stopped early.
     std::size_t reachable = extensions->any.size();
@@ -223,9 +227,10 @@ Lookup::Reach Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
     const auto& defs = rec(e.file).surface().defs;
     // Private (a class member's default), protected or private protected in a static
     // class: its class's own, never an extension of a call outside it.
-    if (const auto v = defs.visibility[e.def];
-        v != extract::Visibility::public_ && v != extract::Visibility::internal &&
-        (e.file != file_ || !encloses(facts_, defs.parent[e.def], enclosing))) {
+    const auto v = defs.visibility[e.def];
+    const bool of_file = v == extract::Visibility::file; // `file static class`: the file's own
+    if (v != extract::Visibility::public_ && v != extract::Visibility::internal &&
+        (e.file != file_ || !(of_file || encloses(facts_, defs.parent[e.def], enclosing)))) {
         return Reach::no;
     }
     // In scope by its namespace's name, and seen: declared in an assembly the call's

@@ -54,6 +54,15 @@
 ; (Program.cs) is seen by that file alone.
 (local_function_statement name: (identifier) @name) @definition.function
 (global_statement (local_function_statement) @scope.file)
+; `file class Row { }`: no other file sees it, nor what is in it.
+([
+  (class_declaration (modifier) @_m)
+  (struct_declaration (modifier) @_m)
+  (record_declaration (modifier) @_m)
+  (interface_declaration (modifier) @_m)
+  (enum_declaration (modifier) @_m)
+  (delegate_declaration (modifier) @_m)
+] @scope.file (#eq? @_m "file"))
 (event_field_declaration
   (variable_declaration (variable_declarator name: (identifier) @name))) @definition.field
 (event_declaration name: (identifier) @name) @definition.field

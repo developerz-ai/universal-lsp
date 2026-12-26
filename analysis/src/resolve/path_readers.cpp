@@ -56,7 +56,7 @@ bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_vie
     for (std::uint32_t i = 0; i < facts.imports.size() && (shows || told || !moved); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         auto spelled = import_stems(spec);
-        std::ranges::move(entry_stems(record.language, path, spec, ws.config),
+        std::ranges::move(entry_stems(record.language, path, spec, ws),
                           std::back_inserter(spelled));
         std::erase_if(spelled, [&](const std::string& stem) { return !stems.contains(stem); });
         if (spelled.empty()) {

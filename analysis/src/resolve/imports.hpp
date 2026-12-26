@@ -53,10 +53,10 @@ ImportResolution resolve_statement(Workspace& ws, const FileRecord& record, std:
 /// of them may change what the spec resolves to when it appears or vanishes.
 std::vector<std::string> import_stems(std::string_view spec);
 
-/// Stems of files a spec depends on without spelling them: a crate's root, a Go
-/// module's own directory, the entry points a workspace package declares.
+/// Stems of files a spec depends on without spelling them: a crate's root, the directory
+/// a Go module is in, the entry points a workspace package declares.
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const ProjectConfig& config);
+                                     std::string_view spec, const Workspace& ws);
 
 /// The names `path` can satisfy in import_stems(): its stem, its directory.
 std::vector<std::string_view> file_stems(std::string_view path);

@@ -1,8 +1,7 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
 // (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `imports`, `main`),
-// go.mod (`module`), composer.json (PSR-4 `autoload`) and
-// compile_commands.json (include directories). Never a
-// compiler or a package manager invocation — the doctrine is no external
+// composer.json (PSR-4 `autoload`) and compile_commands.json (include directories).
+// Never a compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
 //
 // All stored paths are workspace-relative. A document that does not parse is
@@ -81,8 +80,6 @@ public:
     const PackageJson* package_named(std::string_view name) const;
     /// The nearest package.json above `file`, whose `imports` it may name.
     const PackageJson* package_around(std::string_view file) const;
-    /// (module path, go.mod directory) of the module containing `file`.
-    std::pair<std::string_view, std::string_view> go_module_for(std::string_view file) const;
     /// The PSR-4 rules (`autoload` and `autoload-dev`) of the composer.json
     /// nearest above `file`, longest prefix first; empty when there is none.
     const std::vector<Psr4>& psr4_for(std::string_view file) const;
@@ -104,7 +101,6 @@ private:
     std::string root_;
     std::map<std::string, TsConfig, std::less<>> tsconfigs_;
     std::map<std::string, PackageJson, std::less<>> packages_;
-    std::map<std::string, std::string, std::less<>> go_modules_;
     std::map<std::string, CompileDb, std::less<>> compile_dbs_;
     std::vector<std::string> all_include_dirs_; // of every compile_dbs_, each once
     std::map<std::string, std::vector<Psr4>, std::less<>> composer_;

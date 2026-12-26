@@ -217,7 +217,7 @@ soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended v
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod, Cargo.toml, composer.json,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, go.work, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
 
@@ -264,8 +264,11 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   `f` or one it imports by name); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`, and what a module imports at its top it exports (`from pkg import Repo`
-  where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go `go.mod`
-  module path → package directory (no `_test.go`), bound under the name its package clause says
+  where `pkg/__init__.py` has `from .store import Repo`); Rust: see _Rust paths_ below; Go: the
+  module with the longest path that starts the import's (`resolve/go_modules.hpp`): the importer's
+  own, one a `replace` with a local path leads to, or any other of the repository, also where
+  neither a go.work nor a `replace` says so; of two with one path, the one a go.work uses. In it the
+  package's directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
   `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
   Kotlin file whose class that is (_Languages that share packages_ below). The resolver

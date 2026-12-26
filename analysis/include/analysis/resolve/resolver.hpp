@@ -41,11 +41,11 @@ public:
     Resolver(Resolver&&) = delete;
     Resolver& operator=(Resolver&&) = delete;
 
-    /// tsconfig.json, package.json, go.mod, compile_commands.json, composer.json, Rust's
-    /// Cargo.toml, and C#'s .csproj, Directory.Build.props and .targets, read as data.
-    /// Every file re-resolves on the next resolve(), unless a Cargo.toml changed nothing
-    /// that is read of it (false). A document that does not parse fails with ConfigError
-    /// and is dropped, but for C#'s and Rust's: one is kept as a document of unknown
+    /// tsconfig.json, package.json, go.mod, go.work, compile_commands.json, composer.json,
+    /// Rust's Cargo.toml, and C#'s .csproj, Directory.Build.props and .targets, read as data.
+    /// Every file re-resolves on the next resolve(), unless a Cargo.toml, go.mod or go.work
+    /// changed nothing that is read of it (false). A document that does not parse fails with
+    /// ConfigError and is dropped, but for C#'s and Rust's: one is kept as a document of unknown
     /// content, whose projects compile any file perhaps and whose packages name no crate
     /// for certain, since dropping it would answer as if it did not exist.
     core::Result<bool> set_config(std::string_view path, std::string_view content);

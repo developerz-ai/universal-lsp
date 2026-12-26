@@ -1,5 +1,5 @@
 // Import rules for the module systems that need build-file data or a module
-// tree: TS/JS (tsconfig, package.json), Go (go.mod), C/C++ (include paths).
+// tree: TS/JS (tsconfig, package.json), Go (go_modules.hpp), C/C++ (include paths).
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
@@ -225,14 +225,14 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
 }
 
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const ProjectConfig& config) {
+                                     std::string_view spec, const Workspace& ws) {
+    const auto& config = ws.config;
     if (language == "rust") {
         return {"lib", "main"};
     }
     if (language == "go") {
-        const auto [module, dir] = config.go_module_for(importer);
-        return spec == module ? std::vector{std::string(paths::basename(dir))}
-                              : std::vector<std::string>{};
+        const auto dir = ws.go.package_dir(importer, spec);
+        return dir ? std::vector{std::string(paths::basename(*dir))} : std::vector<std::string>{};
     }
     std::vector<std::string> out;
     const bool js = language == "typescript" || language == "tsx" || language == "javascript";
@@ -307,14 +307,7 @@ ImportResolution resolve_go(const ImportRequest& r, Workspace& ws) {
     out.implicit_binding = std::string(go_package(r.spec));
     // `import . "shop/store"` shows its names bare.
     out.wildcard = std::ranges::find(r.bound, ".") != r.bound.end();
-    const auto [module, mod_dir] = ws.config.go_module_for(r.importer);
-    std::optional<std::string> dir;
-    if (!module.empty() && r.spec == module) {
-        dir = std::string(mod_dir);
-    } else if (!module.empty() && r.spec.starts_with(module) && r.spec.size() > module.size() &&
-               r.spec[module.size()] == '/') {
-        dir = paths::join(mod_dir, r.spec.substr(module.size() + 1));
-    }
+    const auto dir = ws.go.package_dir(r.importer, r.spec);
     if (!dir) {
         out.external = true;
         return out;

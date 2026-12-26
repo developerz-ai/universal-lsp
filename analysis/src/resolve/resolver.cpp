@@ -256,7 +256,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file, std::chrono::mil
             for (auto& s : import_stems(spec)) {
                 stems.push_back(std::move(s));
             }
-            for (auto& s : entry_stems(rec.language, path, spec, ws.config)) {
+            for (auto& s : entry_stems(rec.language, path, spec, ws)) {
                 stems.push_back(std::move(s));
             }
             rec.imports.push_back(std::move(res));

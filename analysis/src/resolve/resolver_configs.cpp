@@ -15,7 +15,7 @@ constexpr std::string_view kAutoloading = "ruby";
 
 bool Resolver::is_config(std::string_view path) noexcept {
     return ProjectConfig::is_config(path) || CSharpProjects::is_config(path) ||
-           CargoCrates::is_config(path);
+           CargoCrates::is_config(path) || GoModules::is_config(path);
 }
 
 core::Result<bool> Resolver::set_config(std::string_view path, std::string_view content) {
@@ -30,6 +30,8 @@ void Resolver::remove_config(std::string_view path) {
         ws_->csharp.remove(path);
     } else if (CargoCrates::is_config(path)) {
         ws_->cargo.remove(path);
+    } else if (GoModules::is_config(path)) {
+        ws_->go.remove(path);
     } else {
         ws_->config.remove(path);
     }
@@ -38,6 +40,7 @@ void Resolver::remove_config(std::string_view path) {
 core::Result<bool> Resolver::restore_config(std::string_view path, std::string_view content) {
     return CSharpProjects::is_config(path) ? ws_->csharp.set(path, content)
            : CargoCrates::is_config(path)  ? ws_->cargo.set(path, content)
+           : GoModules::is_config(path)    ? ws_->go.set(path, content)
                                            : ws_->config.set(path, content);
 }
 

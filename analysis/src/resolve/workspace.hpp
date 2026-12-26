@@ -13,6 +13,7 @@
 #include "edited_files.hpp"
 #include "file_records.hpp"
 #include "file_set.hpp"
+#include "go_modules.hpp"
 #include "member_writes.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
@@ -94,6 +95,8 @@ struct Workspace {
     CSharpProjects csharp;
     /// The crates of the workspace, and what each one's code may name.
     CargoCrates cargo;
+    /// The Go modules of the workspace: where an import path leads.
+    GoModules go;
     /// Null: every file there is was given here.
     std::shared_ptr<const Saved> saved;
     FileRecords records;

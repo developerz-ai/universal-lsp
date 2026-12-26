@@ -470,7 +470,7 @@ of its target into scope (Ruby `require`).
 
 Languages whose resolution needs project semantics resolve natively in
 `analysis/src/resolve` (JS/TS: tsconfig and package.json; Python: packages and
-relative dots; Rust: Cargo.toml and module files; Go: go.mod; C/C++: include dirs; and
+relative dots; Rust: Cargo.toml and module files; Go: go.mod and go.work; C/C++: include dirs; and
 every language with `unseen_names = "package"` and no resolver of its own, as Java and Kotlin:
 the package path, in its own files and those of its `family`). Their plugins declare the import
 forms only; declaring

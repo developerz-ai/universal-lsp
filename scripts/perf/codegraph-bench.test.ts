@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
-import { codeOnly, filesOf, indexed, order, pickQuestion } from '../../bench/codegraph_bench.ts';
+import { codeOnly } from '../../bench/code_only.ts';
+import { compare, filesOf, indexed, order, pickQuestion } from '../../bench/codegraph_bench.ts';
 
 describe('the CodeGraph bench', () => {
   it('lets the other tool go first every round', () => {
@@ -35,7 +36,7 @@ describe('the CodeGraph bench', () => {
     expect(() => pickQuestion(new Map([['a.go', 'func plain() {}']]))).toThrow('rule');
   });
   it('keeps code when it drops comments and strings', () => {
-    const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ `a\nb` d';
+    const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ d';
     expect(codeOnly(rust, 'a.rs').replace(/\s+/g, ' ')).toBe('#[test] fn a() { get( ); } d');
   });
   it('keeps the code between two templates that hold code', () => {
@@ -65,12 +66,71 @@ describe('the CodeGraph bench', () => {
     expect(codeOnly(`a('"'); real(c); b('"')`, 'a.go')).toContain('real(c);');
     expect(codeOnly('a(/`/); real(c);', 'a.ts')).toContain('real(c);');
   });
-  it('counts a call with a space before its parenthesis', () => {
+  /** Does `source` call `fixedZone`, by the text search? */
+  const calls = (ext: string, source: string) => {
+    const define = { py: 'def fixedZone(x): pass', rs: 'fn fixedZone() {}' }[ext];
     const sources = new Map([
-      ['a.py', 'def fixed_zone (offset):\n  pass'],
-      ['b.py', 'fixed_zone (60)'],
+      [`a.${ext}`, define ?? 'func fixedZone() {}'],
+      [`b.${ext}`, 'fixedZone(1)'],
+      [`c.${ext}`, source],
     ]);
-    expect(pickQuestion(sources)).toEqual({ name: 'fixed_zone', files: ['b.py'] });
+    return pickQuestion(sources).files.includes(`c.${ext}`);
+  };
+  it.each([
+    ['py', 'fixedZone (60)'],
+    ['py', '(fixedZone\n  (60))'],
+    ['py', 'fixedZone \\\n  (60)'],
+    ['py', 'x = y // fixedZone(60)'],
+    ['py', "f'at {fixedZone(60)} px'"],
+    ['py', "return'a' + fixedZone(60)"],
+    ['go', 'a(`x\\`); fixedZone(1); b(`y`)'],
+    ['go', "a('\"'); fixedZone(1); b('\"')"],
+    ['kt', 'val s = "at ${fixedZone(1)} px"'],
+    ['swift', 'let s = "at \\(fixedZone(1)) px"'],
+    ['rs', "fn a<'a>(x: &'a str) { fixedZone(x) }"],
+    ['rs', 'fixedZone::<u8>\n(1)'],
+    ['ts', 'fixedZone\n  (1)'],
+    ['ts', 'fixedZone?.(1)'],
+    ['ts', 'x.split(/`/); fixedZone(1)'],
+    ['tsx', '`${a ? `${fixedZone({ x: 1 })}` : "}"} px`'],
+  ])('counts the call in %s: %s', (ext, source) => {
+    expect(calls(ext, source)).toBe(true);
+  });
+  it.each([
+    ['py', "s = 'a \\\nfixedZone(60)'"],
+    ['py', "f'{{fixedZone(60)}}'"],
+    ['py', '"""\nfixedZone(60)\n"""'],
+    ['py', '# fixedZone(60)'],
+    ['go', 'a(`\nfixedZone(1)\n`)'],
+    ['go', 'x := fixedZone\n(y)'],
+    ['kt', '/* a /* b */ fixedZone(1) */'],
+    ['java', '/* a /* b */ int x; // fixedZone(1)'],
+    ['swift', 'let s = #"\\(fixedZone(1))"#'],
+    ['rs', 'let s = r#"a "b" fixedZone(1)"#;'],
+    ['rs', 'let s = "a\nfixedZone(1)";'],
+    ['ts', "'fixedZone(1)'"],
+    ['ts', '`fixedZone(1) ${x}`'],
+    ['ts', '`\\${fixedZone(1)}`'],
+  ])('counts no call in %s: %s', (ext, source) => {
+    expect(calls(ext, source)).toBe(false);
+  });
+  it('gives a speed only where both answers are whole, and one answer for all rounds', () => {
+    const run = (arm: 'ulsp' | 'codegraph', readyMs: number, files: string[]) => ({
+      ...{ repo: 'gin', round: 1, arm, initMs: 1, readyMs, answer: { files } },
+      ...{ files: 1, symbols: 1, left: 0, load: 0 },
+    });
+    const truth = ['a.go', 'b.go'];
+    const ours = [100, 200, 300].map((ms) => run('ulsp', ms, truth));
+    const theirs = [900, 1000, 1100].map((ms) => run('codegraph', ms, [...truth, 'c.go']));
+    expect(compare(truth, [...ours, ...theirs])).toMatchObject({
+      ulsp: { ms: 200, found: 2, missed: [] },
+      codegraph: { ms: 1000, found: 2, extra: ['c.go'] },
+      times: 5,
+    });
+    const part = ['a.go'];
+    expect(compare(truth, [run('ulsp', 100, part), ...theirs]).times).toBeUndefined();
+    expect(compare(truth, [...ours, run('codegraph', 900, part)]).times).toBeUndefined();
+    expect(() => compare(truth, [...ours, run('ulsp', 100, part), ...theirs])).toThrow('round 4');
   });
   it('takes whole answers only, and counts what ulsp proved', () => {
     const ulsp = (pending: number) =>

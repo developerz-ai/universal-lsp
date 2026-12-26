@@ -23,6 +23,7 @@ import { cli } from '../scripts/lib/cli.ts';
 import { scratchDir } from '../scripts/lib/scratch.ts';
 import { median } from '../scripts/qa/lib/stats.ts';
 import { markdownTable } from '../scripts/qa/lib/table.ts';
+import { codeOnly } from './code_only.ts';
 
 /** CodeGraph's benchmark table, smallest first, and the language of each. */
 export const REPOS = [
@@ -42,61 +43,14 @@ const FREE =
 /** A name used for something else: declared, given a value or a type, or read as a member. */
 const ELSE =
   /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!\s*(?:\(|<|::))/g;
+/** A call. Where a line break ends the statement, the parenthesis is on the name's line. */
+const CALL = /(\.?)\b([A-Za-z]\w{5,})(?:<[^()]*>)?[ \t]*\(/g;
+const CALL_ANY_LINE = /(\.?)\b([A-Za-z]\w{5,})\s*(?:(?:::)?<[^()]*>\s*|\?\.\s*)?\(/g;
 /** A question whose list of files a reader can still check by eye. */
 const MOST_FILES = 20;
 
 /** Who goes first this round: they swap. */
 export const order = (round: number): Arm[] => (round % 2 ? [...ARMS] : [...ARMS].reverse());
-
-/** What is not code, up to where it ends. A lone backtick, `{` and `}` are for the scan to follow. */
-const SKIP =
-  /("""|''')[\s\S]*?\1|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<!:)\/\/[^\n]*|(?<=^|\s)#(?!\[)[^\n]*|[`{}]/gm;
-
-/**
- * Source without comments and strings: a name left in it is code. Of a TypeScript template only
- * what stands inside `${}` stays. `'` opens a string in TypeScript and Python alone: elsewhere it holds
- * one character, or in Rust opens a lifetime.
- */
-export function codeOnly(text: string, path: string): string {
-  const typescript = /\.tsx?$/.test(path);
-  const quoted = typescript || path.endsWith('.py');
-  /** Code from `at` to the end, or to the `}` that closes the template's `${`. */
-  const code = (at: number, inTemplate: boolean): [string, number] => {
-    const skip = new RegExp(SKIP);
-    skip.lastIndex = at;
-    let [out, from, depth] = ['', at, 0];
-    for (let m = skip.exec(text); m; m = skip.exec(text)) {
-      const [part] = m;
-      if (part === '{') depth++;
-      else if (part === '}') {
-        if (inTemplate && depth === 0) return [out + text.slice(from, m.index), m.index + 1];
-        depth--;
-      } else if (/^'(?!'')/.test(part) && !quoted && !/^'(?:\\.[^']*|[^\\])'$/u.test(part)) {
-        skip.lastIndex = m.index + 1;
-      } else {
-        const [kept, end] = part === '`' ? template(m.index + 1) : [' ', skip.lastIndex];
-        out += `${text.slice(from, m.index)} ${kept} `;
-        from = skip.lastIndex = end;
-      }
-    }
-    return [out + text.slice(from), text.length];
-  };
-  /** The code inside a template that opened just before `at`, and where the template ends. */
-  const template = (at: number): [string, number] => {
-    let out = '';
-    for (let i = at; i < text.length; i++) {
-      if (text[i] === '`') return [out, i + 1];
-      if (text[i] === '\\') i++;
-      else if (typescript && text.startsWith('${', i)) {
-        const [inner, end] = code(i + 2, true);
-        out += ` ${inner} `;
-        i = end - 1;
-      }
-    }
-    return [' ', at]; // it never closes, so it opened nothing
-  };
-  return code(0, false)[0];
-}
 
 /**
  * The question for a repository, by rule: of the functions defined exactly once whose name is more
@@ -124,7 +78,7 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
     for (const [, a, b, c] of code.replace(/^\s*import\b.*$/gm, '').matchAll(ELSE))
       taken.add(a ?? b ?? c ?? '');
-    for (const m of code.matchAll(/(\.?)\b([A-Za-z]\w{5,})(?:::<[^()]*>|<[^()]*>)?[ \t]*\(/g)) {
+    for (const m of code.matchAll(/\.(tsx?|rs)$/.test(path) ? CALL_ANY_LINE : CALL)) {
       const [, dot = '', name = ''] = m;
       if (names.has(m.index + dot.length)) continue;
       called.set(name, (called.get(name) ?? new Set()).add(path));
@@ -214,6 +168,37 @@ interface Sample extends ReturnType<typeof indexed> {
   load: number;
 }
 
+/**
+ * One repository's row: each tool's times, and its answer beside the files a text search names.
+ * One answer stands for all the times, so a round that answers differently is refused. How many
+ * times sooner ulsp answered is given only where both answers are whole.
+ */
+export function compare(truth: string[], samples: Sample[]) {
+  const of = (arm: Arm) => {
+    const runs = samples.filter((s) => s.arm === arm);
+    const [first] = runs;
+    if (!first) throw new Error(`${arm}: no run`);
+    const answer = first.answer.files;
+    const other = runs.findIndex((s) => s.answer.files.join() !== answer.join());
+    if (other > 0) throw new Error(`${arm}: round ${other + 1} did not answer as round 1 did`);
+    const ready = runs.map((s) => s.readyMs);
+    return {
+      ms: median(ready),
+      spread: [Math.min(...ready), Math.max(...ready)],
+      files: first.files,
+      symbols: first.symbols,
+      found: truth.filter((f) => answer.includes(f)).length,
+      missed: truth.filter((f) => !answer.includes(f)),
+      extra: answer.filter((f) => !truth.includes(f)),
+      proven: first.answer.proven,
+      byDefault: first.byDefault,
+    };
+  };
+  const [ulsp, codegraph] = [of('ulsp'), of('codegraph')];
+  const whole = [ulsp, codegraph].every((a) => a.missed.length === 0);
+  return { ulsp, codegraph, times: whole ? codegraph.ms / ulsp.ms : undefined };
+}
+
 if (import.meta.main) {
   const { args, values } = cli({
     usage:
@@ -253,7 +238,7 @@ if (import.meta.main) {
 
   const started = new Date().toISOString();
   const samples: Sample[] = [];
-  const about: Record<string, { commit: string; name: string; files: string[] }> = {};
+  const rows = [];
   for (const { dir, ext } of repos) {
     const from = realpathSync(join(args[0] ?? '', dir));
     const git = (...argv: string[]) =>
@@ -264,7 +249,7 @@ if (import.meta.main) {
     const question = pickQuestion(
       new Map(paths.map((p) => [p, readFileSync(join(from, p), 'utf8')])),
     );
-    about[dir] = { commit: git('rev-parse', 'HEAD').trim(), ...question };
+    const commit = git('rev-parse', 'HEAD').trim();
     for (let round = 1; round <= rounds; round++) {
       for (const arm of order(round)) {
         using scratch = scratchDir('codegraph-bench-');
@@ -287,9 +272,6 @@ if (import.meta.main) {
         const again = filesOf(arm, run(arm, mark, copy, home, ask).out);
         if (again.files.join() !== answer.files.join())
           throw new Error(`${arm} on ${dir}: the first answer was not the last one`);
-        const before = samples.find((s) => s.repo === dir && s.arm === arm);
-        if (before && before.answer.files.join() !== answer.files.join())
-          throw new Error(`${arm} on ${dir}: round ${round} did not answer as round 1 did`);
         const plain = ask.filter((a) => a !== '--allow-heuristic');
         const byDefault =
           arm === 'ulsp'
@@ -303,32 +285,10 @@ if (import.meta.main) {
         console.error(`${dir} ${round} ${arm} ${((init.ms + first.ms) / 1000).toFixed(2)} s`);
       }
     }
+    const runs = samples.filter((s) => s.repo === dir);
+    rows.push({ repo: dir, commit, ...question, ...compare(question.files, runs) });
   }
 
-  const rows = repos.map(({ dir }) => {
-    const truth = about[dir]?.files ?? [];
-    const of = (arm: Arm) => {
-      const runs = samples.filter((s) => s.repo === dir && s.arm === arm);
-      const ready = runs.map((s) => s.readyMs);
-      const answer = runs[0]?.answer.files ?? [];
-      return {
-        ms: median(ready),
-        spread: [Math.min(...ready), Math.max(...ready)],
-        files: runs[0]?.files ?? 0,
-        symbols: runs[0]?.symbols ?? 0,
-        found: truth.filter((f) => answer.includes(f)).length,
-        missed: truth.filter((f) => !answer.includes(f)),
-        extra: answer.filter((f) => !truth.includes(f)),
-        proven: runs[0]?.answer.proven,
-        byDefault: runs[0]?.byDefault,
-      };
-    };
-    const [ulsp, codegraph] = [of('ulsp'), of('codegraph')];
-    /** How many times sooner ulsp answered: only where both answers are whole. */
-    const whole = [ulsp, codegraph].every((a) => a.missed.length === 0);
-    const times = whole ? codegraph.ms / ulsp.ms : undefined;
-    return { repo: dir, ...about[dir], ulsp, codegraph, times };
-  });
   if (values['--json']) {
     const version = (arm: Arm) =>
       /\d+\.\d+\.\d+/.exec(spawnSync(bin[arm], ['--version'], { encoding: 'utf8' }).stdout)?.[0];
@@ -352,12 +312,12 @@ if (import.meta.main) {
       rows.map((r) => [
         ...[
           r.repo,
-          r.name ?? '',
+          r.name,
           sec(r.ulsp.ms),
           sec(r.codegraph.ms),
           r.times?.toFixed(1) ?? 'not claimed',
         ],
-        ...[r.ulsp, r.codegraph].map((a) => `${a.found} of ${r.files?.length} +${a.extra.length}`),
+        ...[r.ulsp, r.codegraph].map((a) => `${a.found} of ${r.files.length} +${a.extra.length}`),
       ]),
     ),
   );

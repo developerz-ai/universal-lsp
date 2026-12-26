@@ -29,6 +29,7 @@ TEST_F(CliUnused, WhatOverridesALibrarysMethodIsNotUnused) {
     const auto r = run({"map", "--mode", "unreferenced", "over"});
     EXPECT_NE(r.out.find("A.spareJava"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("I.spareDart"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("or they override what is not indexed"), std::string::npos) << r.out;
     for (const char* overrides : {"zapJava", "zapKotlin", "ZapSharp", "zapSwift", "zapScala",
                                   "zapScript", "zap_python", "zapPhp", "zapDart", "zapGetter"}) {
         EXPECT_EQ(r.out.find(overrides), std::string::npos) << overrides << "\n" << r.out;

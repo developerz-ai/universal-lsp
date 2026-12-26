@@ -114,4 +114,42 @@ TEST(CppNotFunctions, ATestNamedByATextIsATest) {
     EXPECT_EQ(targets_in(source, "main.cpp:fixed"), (Targets{"main.cpp:1", "main.cpp:3"}));
 }
 
+// --- `Lock lock(mutex);`
+
+/// Godot's `MutexLock mutex_lock(mutex);`: every value in the parentheses reads as a parameter.
+TEST(CppNotFunctions, AnObjectMadeInABodyIsNoFunction) {
+    const std::string types = "struct Row { int id; };\nstruct Lock { Lock(Row); void drop(); };\n";
+    const std::vector<std::string> none{"Row",        "Row::id",    "Lock",
+                                        "Lock::Lock", "Lock::drop", "run"};
+    for (const std::string made :
+         {"Lock lock(row);", "Lock lock(row, ns::kOne);", "Lock lock(make(row));",
+          "Lock lock(rows[0], row);", "Lock lock(static_cast<Row>(row));",
+          "const Lock &lock(row.id);", "static Lock lock(row);", "Lock *lock(row);"}) {
+        for (const std::string body : {"@", "if (row) { @ }", "\n#if A\n @\n#endif\n"}) {
+            const auto at = body.find('@');
+            const auto source = types + "void run(Row row, Row *rows) { " + body.substr(0, at) +
+                                made + body.substr(at + 1) + " }\n";
+            EXPECT_EQ(definitions(source), none) << source;
+        }
+    }
+    EXPECT_EQ(targets_in(types + "void run(Row row) {\n  Lock lock(row);\n  lock.drop();\n}\n"),
+              (Targets{"main.cpp:1", "main.cpp:2"}));
+    EXPECT_EQ(targets_in("struct Mutex {};\nstruct Lock { Lock(Mutex&); };\nclass Till {\n"
+                         "  Mutex mutex;\n  void run() { Lock lock(mutex); }\n};\n",
+                         "main.cpp:Till::run"),
+              (Targets{"main.cpp:2", "main.cpp:4"}))
+        << "what it is made of is used";
+}
+
+TEST(CppNotFunctions, AFunctionDeclaredInABodyStays) {
+    for (const std::string declared :
+         {"int row(int);", "void row(int n);", "Row row();", "Row row(const Row&);",
+          "Row row(Row*);", "extern Row row(Row);", "Row row(Box<int>);"}) {
+        const auto names = definitions("void run() { " + declared + " }\n");
+        EXPECT_EQ(names, (std::vector<std::string>{"run", "run::row"})) << declared;
+    }
+    EXPECT_EQ(definitions("Row row(Key);\nclass Till {\n  Row row(Key);\n};\n"),
+              (std::vector<std::string>{"row", "Till", "Till::row"}));
+}
+
 } // namespace

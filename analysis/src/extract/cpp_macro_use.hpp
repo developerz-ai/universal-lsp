@@ -1,5 +1,5 @@
 // Where C++ code reads as the declaration of a function and is none: a macro in a class, with
-// a `;` or without, and what a class only makes its friend.
+// a `;` or without, what a class only makes its friend, and an object made in a body.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_CPP_MACRO_USE_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_MACRO_USE_HPP
 
@@ -21,6 +21,11 @@ bool cpp_macro_use(TSNode name, std::string_view source);
 /// `friend int scale(const Dec& d);`: a function that is another scope's, declared there. No
 /// ordinary lookup finds it by this (C++ [namespace.memdef]). One with a body is defined here.
 bool cpp_befriended(TSNode name);
+
+/// `Lock lock(mutex);`, `Row row(make(id), rows[0]);` in a body: an object made of values, each
+/// of which reads as a parameter without a name. Where one of them is a type the language has a
+/// function there; nobody declares one in a body so.
+bool cpp_object(TSNode name);
 
 /// What `macro` uses, `Q_PROPERTY(Row row READ row)`, which the parser was not shown: the
 /// macro, the type it is given first, and each name behind a word in capitals. What the others

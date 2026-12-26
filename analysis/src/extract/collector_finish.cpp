@@ -87,7 +87,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     f.partial = routes_partial_; // a bound cut the file's routes
     if (f.language == "cpp") {
         std::erase_if(defs_, [&](const RawDef& d) { // facts.scm has the macro's use
-            return callable(d.kind) && (cpp_macro_use(d.name, source_) || cpp_befriended(d.name));
+            return callable(d.kind) &&
+                   (cpp_macro_use(d.name, source_) || cpp_befriended(d.name) || cpp_object(d.name));
         });
     }
     title_tests();

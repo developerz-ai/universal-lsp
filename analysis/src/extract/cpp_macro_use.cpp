@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "cpp_declarators.hpp"
 #include "text_scan.hpp"
 
 #include <algorithm>
@@ -49,6 +50,74 @@ bool cpp_befriended(TSNode name) {
         up = parse::parent_of(up);
     }
     return !ts_node_is_null(up) && type(parse::parent_of(up)) == "friend_declaration";
+}
+
+namespace {
+
+/// Whether a value can read so as a parameter: `mutex`, `ns::kOne`, `make(id)`, `rows[0]`,
+/// `row.id`. Not so `int`, `const Row&`, `Row*`, `Row row` and `Box<int>`.
+bool may_be_a_value(TSNode parameter) {
+    if (type_of(parameter) != "parameter_declaration") {
+        return false;
+    }
+    for (const TSNode child : parse::named_children(parameter)) {
+        if (type_of(child) == "ERROR") {
+            return true; // the `.` of `row.id`
+        }
+        if (type_of(child) == "type_qualifier") {
+            return false;
+        }
+    }
+    auto type = field_of(parameter, Field::type);
+    while (type_of(type) == "qualified_identifier") {
+        type = field_of(type, Field::name);
+    }
+    const auto declarator = type_of(field_of(parameter, Field::declarator));
+    return declarator.empty()
+               ? type_of(type) == "type_identifier"
+               : (type_of(type) == "type_identifier" || type_of(type) == "template_type") &&
+                     (declarator == "abstract_function_declarator" ||
+                      declarator == "abstract_array_declarator");
+}
+
+} // namespace
+
+bool cpp_object(TSNode name) {
+    const auto function = parse::parent_of(name);
+    if (type_of(name) != "identifier" || type_of(function) != "function_declarator") {
+        return false;
+    }
+    const auto parameters = field_of(function, Field::parameters);
+    if (ts_node_named_child_count(parameters) == 0 ||
+        !ts_node_eq(parse::last_named_child(function), parameters)) {
+        return false; // `Row row();`, `auto row(id) -> Row;`
+    }
+    for (const TSNode parameter : parse::named_children(parameters)) {
+        if (!ts_node_is_extra(parameter) && !may_be_a_value(parameter)) {
+            return false;
+        }
+    }
+    auto declaration = parse::parent_of(function);
+    while (type_of(declaration) == "pointer_declarator" ||
+           type_of(declaration) == "reference_declarator") {
+        declaration = parse::parent_of(declaration);
+    }
+    if (type_of(declaration) != "declaration" ||
+        ts_node_is_null(field_of(declaration, Field::type))) {
+        return false;
+    }
+    for (const TSNode child : parse::named_children(declaration)) {
+        if (type_of(child) == "storage_class_specifier" &&
+            ts_node_type(ts_node_child(child, 0)) == std::string_view("extern")) {
+            return false;
+        }
+    }
+    auto up = parse::parent_of(declaration);
+    while (!ts_node_is_null(up) && type_of(up) != "compound_statement" &&
+           type_of(up) != "declaration_list" && type_of(up) != "field_declaration_list") {
+        up = parse::parent_of(up); // an `#if`, a `case`
+    }
+    return !ts_node_is_null(up) && type_of(up) == "compound_statement";
 }
 
 std::vector<MacroUse> cpp_called(std::string_view source, parse::MacroSpan macro) {

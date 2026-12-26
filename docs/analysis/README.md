@@ -420,7 +420,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined
-  there. `rename` lists a friend declaration as a place it cannot prove.
+  there. `rename` lists a friend declaration as a place it cannot prove. In a body
+  `Lock lock(mutex);` makes an object, where each thing in the parentheses can be a value.
 - **C++ receivers** (`extract/cpp_types.hpp`, `resolve/cpp_receivers.cpp`):
   `s_.parts().front().f()` is kept as that expression, a local variable replaced
   by what it was declared or initialized with. The resolver follows it step by

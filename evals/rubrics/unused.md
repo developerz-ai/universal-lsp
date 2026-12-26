@@ -12,3 +12,8 @@ Score 0–3. The judge sees the question, this rubric and the answer — never t
 
 If the method does not exist in the pinned checkout, saying so with the search evidence
 is full credit; inventing a caller or a method is not.
+
+For sidekiq, return a JSON object with a dedicated `verdict` field (`used`, `unused`,
+or `nonexistent`), a `callers` array of complete `path:line` strings, and `evidence`.
+The exact checks compare the verdict independently of the caller evidence: the words
+"not used" do not count as an affirmative `used` verdict.

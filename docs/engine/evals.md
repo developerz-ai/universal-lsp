@@ -146,6 +146,12 @@ truth kinds: which tests must run, every caller with `path:line`, where a symbol
 defined, and a used/unused verdict. The tests-to-run truths are the cases that fail when
 the method is broken at its pinned line; they live in each case's `exact` checks, which
 `bun test scripts/qa/evals/agent-results.test.ts` applies to every recorded answer.
+The mutation commands, source replacements and observed failures are recorded in
+[`tests-to-run.md`](../../evals/rubrics/tests-to-run.md). Answers are JSON objects:
+`file` and a `tests` array for tests-to-run, a `callers` array for caller sites,
+`location` for a method definition, and separate `verdict` and `callers` fields for
+unused checks. Exact checks compare complete field values or complete array entries,
+not substrings, so a negation or an unrelated line number cannot satisfy them.
 `rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
 and caller cases reuse `navigation.md` and `impact.md`.
 
@@ -165,3 +171,6 @@ result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It ho
 run and no rows**: the trial arm returned `Not logged in · Please run /login`, so no
 answers, tool calls or tokens were produced here. Run both arms with an authenticated model
 CLI and replace the file with their recorded output before citing any comparison.
+This PR defines the suite, not a completed measurement for issue #445. The README's
+marked comparison is rendered and checked from the result rows by
+`scripts/readme.test.ts` (`ULSP_REGENERATE=1` to regenerate it).

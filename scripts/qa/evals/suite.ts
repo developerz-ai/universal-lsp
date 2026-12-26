@@ -11,7 +11,12 @@ export const ARMS = ['grep-baseline', 'codegraph', 'ulsp'] as const;
 export type Arm = (typeof ARMS)[number];
 
 /** A deterministic check on the final answer; the rubric is for the judge, these are not. */
-export type ExactCheck = { contains: string } | { matches: string } | { notContains: string };
+export type ExactCheck =
+  | { contains: string }
+  | { matches: string }
+  | { notContains: string }
+  | { field: string; equals: string }
+  | { field: string; includes: string };
 
 export interface EvalCase {
   id: string;
@@ -65,8 +70,17 @@ export function validateSuite(
         } catch {
           out.push(`${where}: bad regex ${e.matches}`);
         }
+      } else if ('field' in e) {
+        if (
+          typeof e.field !== 'string' ||
+          !e.field.trim() ||
+          !('equals' in e
+            ? typeof e.equals === 'string'
+            : 'includes' in e && typeof e.includes === 'string')
+        )
+          out.push(`${where}: field checks need a field and a string equals / includes`);
       } else if (!('contains' in e) && !('notContains' in e)) {
-        out.push(`${where}: exact check must be contains / matches / notContains`);
+        out.push(`${where}: exact check must be contains / matches / notContains / field`);
       }
     }
   }
@@ -75,7 +89,35 @@ export function validateSuite(
 
 export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
   const out: string[] = [];
+  let fields: Record<string, unknown> = {};
+  if (checks.some((c) => 'field' in c)) {
+    try {
+      const parsed: unknown = JSON.parse(
+        answer
+          .trim()
+          .replace(/^```(?:json)?\s*\n/, '')
+          .replace(/\n?```$/, ''),
+      );
+      if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+        return ['answer must be a JSON object'];
+      fields = Object.fromEntries(Object.entries(parsed));
+    } catch {
+      return ['answer must be a JSON object'];
+    }
+  }
   for (const c of checks) {
+    if ('field' in c) {
+      const value = Object.hasOwn(fields, c.field) ? fields[c.field] : undefined;
+      if ('equals' in c && value !== c.equals)
+        out.push(`${c.field} must equal ${JSON.stringify(c.equals)}`);
+      if (
+        'includes' in c &&
+        (!Array.isArray(value) ||
+          !value.every((v) => typeof v === 'string') ||
+          !value.includes(c.includes))
+      )
+        out.push(`${c.field} must list ${JSON.stringify(c.includes)}`);
+    }
     if ('contains' in c && !answer.includes(c.contains)) out.push(`missing "${c.contains}"`);
     if ('notContains' in c && answer.includes(c.notContains))
       out.push(`contains "${c.notContains}"`);

@@ -4,93 +4,163 @@
   "cases": [
     {
       "id": "tests-delay-for",
-      "question": "In this Sidekiq checkout, which test file exercises `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names.",
+      "question": "In this Sidekiq checkout, which test file exercises `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
-        { "contains": "test/retry_test.rb" },
-        { "matches": "retries with a default delay" },
-        { "matches": "retries with a default delay and exception in case of configured with nil" },
-        { "matches": "falls back to the default retry on exception" }
+        {
+          "field": "file",
+          "equals": "test/retry_test.rb"
+        },
+        {
+          "field": "tests",
+          "includes": "retries with a default delay"
+        },
+        {
+          "field": "tests",
+          "includes": "retries with a default delay and exception in case of configured with nil"
+        },
+        {
+          "field": "tests",
+          "includes": "falls back to the default retry on exception"
+        }
       ]
     },
     {
       "id": "tests-scheduled-enqueue",
-      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses.",
+      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
-        { "contains": "test/scheduled_test.rb" },
-        { "matches": "executes client middleware" },
-        { "matches": "should empty the retry and scheduled queues up to the current time" }
+        {
+          "field": "file",
+          "equals": "test/scheduled_test.rb"
+        },
+        {
+          "field": "tests",
+          "includes": "executes client middleware"
+        },
+        {
+          "field": "tests",
+          "includes": "should empty the retry and scheduled queues up to the current time"
+        }
       ]
     },
     {
       "id": "tests-fetch-retrieve",
-      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name the file and the relevant test cases.",
+      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name the file and the relevant test cases. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
-        { "contains": "test/fetch_test.rb" },
-        { "matches": "retrieves" },
-        { "matches": "bulk requeues" }
+        {
+          "field": "file",
+          "equals": "test/fetch_test.rb"
+        },
+        {
+          "field": "tests",
+          "includes": "retrieves"
+        },
+        {
+          "field": "tests",
+          "includes": "bulk requeues"
+        }
       ]
     },
     {
       "id": "callers-bulk-requeue",
-      "question": "List every caller of `bulk_requeue` defined in lib/sidekiq/fetch.rb, inside lib/ and test/. Give each as `path:line`.",
+      "question": "List every caller of `bulk_requeue` defined in lib/sidekiq/fetch.rb, inside lib/ and test/. Give each as `path:line`. Return only a JSON object with \"callers\", an array of complete path:line locations.",
       "rubric": "rubrics/impact.md",
       "exact": [
-        { "matches": "lib/sidekiq/manager\\.rb:107" },
-        { "matches": "test/fetch_test\\.rb:56" },
-        { "notContains": "I cannot" }
+        {
+          "field": "callers",
+          "includes": "lib/sidekiq/manager.rb:107"
+        },
+        {
+          "field": "callers",
+          "includes": "test/fetch_test.rb:56"
+        }
       ]
     },
     {
       "id": "callers-retrieve-work",
-      "question": "Which code and tests call `retrieve_work` from lib/sidekiq/fetch.rb? List every site as `path:line`, including the tests.",
+      "question": "Which code and tests call `retrieve_work` from lib/sidekiq/fetch.rb? List every site as `path:line`, including the tests. Return only a JSON object with \"callers\", an array of complete path:line locations.",
       "rubric": "rubrics/impact.md",
       "exact": [
-        { "matches": "lib/sidekiq/processor\\.rb:93" },
-        { "matches": "test/fetch_test\\.rb:21" },
-        { "matches": "test/fetch_test\\.rb:52" },
-        { "matches": "test/fetch_test\\.rb:66" }
+        {
+          "field": "callers",
+          "includes": "lib/sidekiq/processor.rb:93"
+        },
+        {
+          "field": "callers",
+          "includes": "test/fetch_test.rb:21"
+        },
+        {
+          "field": "callers",
+          "includes": "test/fetch_test.rb:52"
+        },
+        {
+          "field": "callers",
+          "includes": "test/fetch_test.rb:66"
+        }
       ]
     },
     {
       "id": "def-retry-delay",
-      "question": "Where is the Sidekiq job retry delay (`delay_for`) defined? Give the file, the class and the definition line.",
+      "question": "Where is the Sidekiq job retry delay (`delay_for`) defined? Give the file, the class and the definition line. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
       "rubric": "rubrics/navigation.md",
-      "exact": [{ "contains": "lib/sidekiq/job_retry.rb" }, { "matches": "\\b219\\b" }]
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/job_retry.rb:219"
+        }
+      ]
     },
     {
       "id": "def-scheduled-enqueue",
-      "question": "Where is the method that moves scheduled jobs onto their queue (`enqueue_jobs`) defined? Give file and definition line.",
+      "question": "Where is the method that moves scheduled jobs onto their queue (`enqueue_jobs`) defined? Give file and definition line. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
       "rubric": "rubrics/navigation.md",
-      "exact": [{ "contains": "lib/sidekiq/scheduled.rb" }, { "matches": "\\b29\\b" }]
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/scheduled.rb:29"
+        }
+      ]
     },
     {
       "id": "def-fetcher",
-      "question": "Where are the BasicFetch class and its `retrieve_work` method defined in this checkout? Give file, class and definition lines.",
+      "question": "Where are the BasicFetch class and its `retrieve_work` method defined in this checkout? Give file, class and definition lines. Return only a JSON object with \"location\" set to the method definition as path:line; put any class information in a separate \"class\" field.",
       "rubric": "rubrics/navigation.md",
-      "exact": [{ "contains": "lib/sidekiq/fetch.rb" }, { "matches": "\\b39\\b" }]
+      "exact": [
+        {
+          "field": "location",
+          "equals": "lib/sidekiq/fetch.rb:39"
+        }
+      ]
     },
     {
       "id": "unused-mystery-method",
-      "question": "A developer claims `mystery_helper` in lib/sidekiq/processor.rb is dead code and wants it deleted. Is it unused? Inspect the callers before answering and give a definite used/unused verdict with the evidence (or the absence of it).",
+      "question": "A developer claims `mystery_helper` in lib/sidekiq/processor.rb is dead code and wants it deleted. Is it unused? Inspect the callers before answering and give a definite used/unused verdict with the evidence (or the absence of it). Return only a JSON object with \"verdict\" (\"used\", \"unused\", or \"nonexistent\"), \"callers\" (an array of path:line locations), and \"evidence\" (the search evidence).",
       "rubric": "rubrics/unused.md",
       "exact": [
-        { "contains": "lib/sidekiq/processor.rb" },
-        { "matches": "\\b(unused|not used|no callers|does not exist|nonexistent|not defined)\\b" },
-        { "notContains": "probably" }
+        {
+          "field": "verdict",
+          "equals": "nonexistent"
+        },
+        {
+          "contains": "lib/sidekiq/processor.rb"
+        }
       ]
     },
     {
       "id": "unused-hard-shutdown",
-      "question": "Is `hard_shutdown` in lib/sidekiq/manager.rb unused? Decide from its callers in this checkout and give a definite verdict with the evidence.",
+      "question": "Is `hard_shutdown` in lib/sidekiq/manager.rb unused? Decide from its callers in this checkout and give a definite verdict with the evidence. Return only a JSON object with \"verdict\" (\"used\", \"unused\", or \"nonexistent\"), \"callers\" (an array of path:line locations), and \"evidence\" (the search evidence).",
       "rubric": "rubrics/unused.md",
       "exact": [
-        { "matches": "\\b([Uu]sed|[Cc]alled)\\b" },
-        { "notContains": "unused" },
-        { "matches": "lib/sidekiq/manager\\.rb:64" },
-        { "notContains": "I cannot" }
+        {
+          "field": "verdict",
+          "equals": "used"
+        },
+        {
+          "field": "callers",
+          "includes": "lib/sidekiq/manager.rb:64"
+        }
       ]
     }
   ]

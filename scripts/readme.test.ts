@@ -74,6 +74,42 @@ function table(rows: string[][]): string {
   return [line(header), line(widths.map((w) => '-'.repeat(w))), ...rest.map(line)].join('\n');
 }
 
+interface AgentResults {
+  measured: boolean;
+  rows: Array<{ arm: string; right: boolean; missed: string[]; toolCalls: number; tokens: number }>;
+}
+
+function agentPart(results: AgentResults): string {
+  const source = '[`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json)';
+  const method = '[docs/engine/evals.md](docs/engine/evals.md)';
+  if (!results.measured) {
+    if (results.rows.length) throw new Error('unmeasured result has answer rows');
+    return `A model-in-the-loop eval on sidekiq pinned at \`1b9e2c30c168\` is defined in
+[\`evals/suites/sidekiq.json\`](evals/suites/sidekiq.json), with the method in ${method}.
+No run has been recorded: ${source} holds no answers or measurements.
+This suite does not establish an agent-quality comparison or complete issue #445.
+`;
+  }
+  const rows = ['grep-baseline', 'ulsp'].map((arm) => {
+    const selected = results.rows.filter((row) => row.arm === arm);
+    if (!selected.length) throw new Error(`measured result is missing ${arm}`);
+    const sum = (value: (row: AgentResults['rows'][number]) => number) =>
+      selected.reduce((total, row) => total + value(row), 0);
+    return [
+      arm,
+      `${sum((r) => Number(r.right))}/${selected.length}`,
+      String(sum((r) => r.missed.length)),
+      String(sum((r) => r.toolCalls)),
+      String(sum((r) => r.tokens)),
+    ];
+  });
+  return `A model-in-the-loop eval on sidekiq pinned at \`1b9e2c30c168\`: recorded totals from ${source}.
+Method: ${method}. These rows describe this run, not a general quality guarantee.
+
+${table([['Arm', 'Right', 'Missed facts', 'Tool calls', 'Tokens'], ...rows])}
+`;
+}
+
 function languagesPart(languages: Language[]): string {
   const reporting = (kind: string) =>
     languages
@@ -224,38 +260,32 @@ describe('README', () => {
     expect(screen.match(/^```/gm)).toHaveLength(2);
   });
 
-  it('states the sidekiq definition and the run status the recorded result holds', async () => {
-    expect(readme, 'README must lead to the result file and its method').toContain(
-      'evals/results/sidekiq-agent.json',
+  it('renders the agent comparison from recorded rows, not keywords in a link', async () => {
+    await expectPart(
+      'agent',
+      agentPart(await Bun.file(`${REPO_ROOT}/evals/results/sidekiq-agent.json`).json()),
     );
-    expect(readme, 'README must lead to the result file and its method').toContain(
-      'docs/engine/evals.md',
-    );
-    const results = (await Bun.file(`${REPO_ROOT}/evals/results/sidekiq-agent.json`).json()) as {
-      measured?: boolean;
-      rows?: unknown[];
+  });
+
+  it('renders both measured arms with actual totals and rejects missing arms', () => {
+    const row = { right: true, missed: [], toolCalls: 3, tokens: 100 };
+    const results = {
+      measured: true,
+      rows: [
+        { arm: 'grep-baseline', ...row },
+        { arm: 'ulsp', ...row, right: false, missed: ['definition'], tokens: 40 },
+      ],
     };
-    const claim = readme.slice(
-      readme.indexOf('A model-in-the-loop eval'),
-      readme.indexOf('## Build from source'),
+    const rendered = agentPart(results);
+    expect(rendered).toContain(
+      table([
+        ['Arm', 'Right', 'Missed facts', 'Tool calls', 'Tokens'],
+        ['grep-baseline', '1/1', '0', '3', '100'],
+        ['ulsp', '0/1', '1', '3', '40'],
+      ]),
     );
-    expect(claim.length).toBeGreaterThan(0);
-    if (results.measured === true && (results.rows?.length ?? 0) > 0) {
-      expect(claim, 'a measured run may be cited as a result, with its numbers').toMatch(
-        /recorded|measured|result|comparison/i,
-      );
-      expect(claim, 'a measured run must not be called unrecorded').not.toContain(
-        'No run has been recorded',
-      );
-    } else {
-      expect(results.rows, 'a synthetic fixture must hold no answer rows').toEqual([]);
-      expect(claim, 'an unmeasured run must not be cited as a measurement').toContain(
-        'No run has been recorded',
-      );
-      expect(claim, 'an unmeasured run must not be said to have recorded results').not.toMatch(
-        /recorded right\/wrong|recorded results|measured results/i,
-      );
-    }
+    expect(rendered).not.toContain('No run');
+    expect(() => agentPart({ measured: true, rows: [] })).toThrow('missing grep-baseline');
   });
 
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {

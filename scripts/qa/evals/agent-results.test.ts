@@ -11,11 +11,114 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../../lib/git.ts';
 import { loadSuites } from './run.ts';
-import { exactFailures } from './suite.ts';
+import { exactFailures, validateSuite } from './suite.ts';
 
 const RESULTS = join(REPO_ROOT, 'evals/results/sidekiq-agent.json');
 const SUITE = 'sidekiq';
 const ARMS = ['grep-baseline', 'ulsp'] as const;
+
+describe('sidekiq answer contracts', () => {
+  const suite = async () => (await loadSuites()).suites.find((s) => s.name === SUITE);
+  it('rejects malformed structured answers and validates structured checks at load time', async () => {
+    const checks = [{ field: 'tests', includes: 'retrieves' }];
+    for (const answer of [
+      '',
+      'null',
+      '[]',
+      '{}',
+      '{"tests":"retrieves"}',
+      '{"tests":["retrieves",1]}',
+    ]) {
+      expect(exactFailures(answer, checks).length).toBeGreaterThan(0);
+    }
+    expect(exactFailures('```json\n{"tests":["retrieves"]}\n```', checks)).toEqual([]);
+    const s = await suite();
+    if (!s) throw new Error('missing sidekiq');
+    const { corpus } = await loadSuites();
+    expect(
+      validateSuite(
+        {
+          ...s,
+          cases: [
+            {
+              ...s.cases[0],
+              id: 'bad',
+              question: 'q',
+              rubric: 'r',
+              exact: [{ field: '', equals: 'x' }],
+            },
+          ],
+        },
+        corpus,
+        () => true,
+      ).join(' '),
+    ).toContain('field checks need');
+  });
+  it('requires all scheduled and fetch test names, never just a file', async () => {
+    for (const id of ['tests-scheduled-enqueue', 'tests-fetch-retrieve']) {
+      const c = (await suite())?.cases.find((c) => c.id === id);
+      if (!c) throw new Error(`missing ${id}`);
+      const fileCheck = c.exact.find((e) => 'field' in e && e.field === 'file');
+      const file = fileCheck && 'equals' in fileCheck ? fileCheck.equals : '';
+      const tests = c.exact.flatMap((e) =>
+        'field' in e && e.field === 'tests' && 'includes' in e ? [e.includes] : [],
+      );
+      expect(tests.length).toBeGreaterThan(0);
+      expect(exactFailures(JSON.stringify({ file, tests }), c.exact)).toEqual([]);
+      for (const omitted of tests) {
+        expect(
+          exactFailures(
+            JSON.stringify({ file, tests: tests.filter((t) => t !== omitted) }),
+            c.exact,
+          ).length,
+        ).toBeGreaterThan(0);
+      }
+      expect(c.question).toContain('exact failing test name');
+    }
+  });
+  it('requires separate complete test names, not a longer name containing the shorter', async () => {
+    const c = (await suite())?.cases.find((c) => c.id === 'tests-delay-for');
+    if (!c) throw new Error('missing delay task');
+    const tests = [
+      'retries with a default delay',
+      'retries with a default delay and exception in case of configured with nil',
+      'falls back to the default retry on exception',
+    ];
+    const answer = (tests: string[]) => JSON.stringify({ file: 'test/retry_test.rb', tests });
+    expect(exactFailures(answer(tests), c.exact)).toEqual([]);
+    for (const omitted of tests) {
+      expect(
+        exactFailures(answer(tests.filter((t) => t !== omitted)), c.exact).length,
+      ).toBeGreaterThan(0);
+    }
+  });
+  it('requires a definition location, not an unrelated mention of the expected number', async () => {
+    for (const [id, path, line] of [
+      ['def-retry-delay', 'lib/sidekiq/job_retry.rb', 219],
+      ['def-scheduled-enqueue', 'lib/sidekiq/scheduled.rb', 29],
+      ['def-fetcher', 'lib/sidekiq/fetch.rb', 39],
+    ] as const) {
+      const c = (await suite())?.cases.find((c) => c.id === id);
+      if (!c) throw new Error(`missing ${id}`);
+      expect(exactFailures(`${path}:${line + 1} (not ${line})`, c.exact).length).toBeGreaterThan(0);
+      expect(exactFailures(JSON.stringify({ location: `${path}:${line}` }), c.exact)).toEqual([]);
+    }
+  });
+  it('checks an affirmative verdict independently of caller evidence', async () => {
+    const c = (await suite())?.cases.find((c) => c.id === 'unused-hard-shutdown');
+    if (!c) throw new Error('missing shutdown task');
+    const caller = 'lib/sidekiq/manager.rb:64';
+    for (const answer of [
+      `Not used. See ${caller}`,
+      JSON.stringify({ verdict: 'not used', callers: [caller] }),
+    ]) {
+      expect(exactFailures(answer, c.exact).length).toBeGreaterThan(0);
+    }
+    expect(exactFailures(JSON.stringify({ verdict: 'used', callers: [caller] }), c.exact)).toEqual(
+      [],
+    );
+  });
+});
 
 interface ResultRow {
   suite: string;

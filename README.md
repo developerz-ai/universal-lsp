@@ -223,12 +223,16 @@ less, and never dependent on what is installed on the box.
 | **4. `relationships`** | call graphs, import graphs, impact radius, call paths        | what the tiers above found, materialised into graph-lite     |
 
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
-breaks if I change this_ — answered from a pre-computed graph. A model-in-the-loop eval on
-sidekiq pinned at `1b9e2c30c168` is defined in
-[`evals/suites/sidekiq.json`](evals/suites/sidekiq.json), with the two arms and the method
-in [docs/engine/evals.md](docs/engine/evals.md). No run has been recorded: the file
-[`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json) holds no answers or
-measurements until both arms are run against the pinned checkout.
+breaks if I change this_: answered from a pre-computed graph.
+
+<!-- agent: made of evals/results/sidekiq-agent.json by scripts/readme.test.ts -->
+
+A model-in-the-loop eval on sidekiq pinned at `1b9e2c30c168` is defined in
+[`evals/suites/sidekiq.json`](evals/suites/sidekiq.json), with the method in [docs/engine/evals.md](docs/engine/evals.md).
+No run has been recorded: [`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json) holds no answers or measurements.
+This suite does not establish an agent-quality comparison or complete issue #445.
+
+<!-- /agent -->
 
 ## Build from source
 

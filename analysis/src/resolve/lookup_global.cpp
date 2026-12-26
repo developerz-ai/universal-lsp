@@ -17,6 +17,39 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
+namespace {
+
+/// `def` of `facts` is private to the type it is in, and `enclosing` of `here`, another file,
+/// is in no part of that (C#'s `partial class`). Of a value of any type at all these languages
+/// refuse it, where TypeScript's `any` has it.
+bool out_of_reach(const extract::FileFacts& facts, std::uint32_t def,
+                  const extract::FileFacts& here, std::uint32_t enclosing) {
+    const std::string_view language = facts.language;
+    const auto type = facts.defs.parent[def];
+    if ((language != "csharp" && language != "java" && language != "kotlin") ||
+        type == extract::kNone || !extract::names_type(facts.defs.kind[type])) {
+        return false;
+    }
+    const auto said = facts.defs.visibility[def];
+    // A member of a C# class with no word on it is private, one of an interface is not.
+    const bool by_default = language == "csharp" && said == extract::Visibility::unspecified &&
+                            facts.defs.kind[type] != DefKind::interface &&
+                            facts.defs.kind[def] != DefKind::enum_member &&
+                            !extract::names_type(facts.defs.kind[def]);
+    if (said != extract::Visibility::private_ && !by_default) {
+        return false;
+    }
+    for (auto around = enclosing; around != extract::kNone; around = here.defs.parent[around]) {
+        if (here.str(here.defs.qualified_name[around]) ==
+            facts.str(facts.defs.qualified_name[type])) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_only,
                        std::uint32_t enclosing) {
     const auto entries = ws_.names.by_name(name);
@@ -66,6 +99,9 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         const auto& there = rec(e.ref.file).surface();
         if (is_member(there, e.ref.def) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if (member && e.ref.file != file_ && out_of_reach(there, e.ref.def, facts_, enclosing)) {
+            continue;
         }
         if ((rust_value_ && !rust_reaches(e, context)) ||
             (member && self_.language == "ruby" && ruby().refuses(e.ref))) {

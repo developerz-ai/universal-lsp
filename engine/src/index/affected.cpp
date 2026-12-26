@@ -28,8 +28,8 @@ public:
     AffectedList(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), starts_(snap), tests_(snap),
-          given_(snap, tests_), named_(snap, root, tests_),
-          walk_(snap, root, tests_, ask.depth, ask.expired), handed_(snap.files().size(), false) {}
+          given_(snap, tests_), named_(snap, root, tests_), walk_(snap, root, tests_, ask),
+          handed_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
         for (const auto node : changed) {

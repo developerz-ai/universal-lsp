@@ -1,6 +1,7 @@
 #include "mcp/tools/impact_tests.hpp"
 
 #include "engine/core/count.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/affected.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/workspace/config.hpp"
@@ -15,6 +16,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     indexer::AffectedAsk ask;
     ask.unknown = !unknown.empty();
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
+    ask.threads = core::default_thread_count();
     ask.expired = [&env] { return env.deadline.passed(); };
     const auto tests = indexer::affected_tests(snap, seeds, env.root, ask);
     const auto total = std::to_string(tests.files.size());

@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
 
+#include "engine/core/once.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/symbol_parts.hpp"
@@ -213,7 +214,8 @@ private:
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
     /// by as many files as use it.
-    mutable std::optional<std::vector<std::uint32_t>> used_in_;
+    mutable core::Once used_in_asked_;
+    mutable std::vector<std::uint32_t> used_in_;
 };
 
 /// The simple name of the type `row` is declared in, "" for none.

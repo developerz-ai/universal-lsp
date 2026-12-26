@@ -198,6 +198,14 @@ target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/e
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 
+# The same scans with their files judged on several threads.
+ulsp_add_test(engine_name_threads_test
+    SOURCES name_threads_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_name_threads_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
 # What the syntax said of places, which requests share.
 ulsp_add_test(engine_read_places_test
     SOURCES read_places_test.cpp

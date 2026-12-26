@@ -6,28 +6,23 @@
 
 namespace ulsp::indexer {
 
-std::optional<ScanProgress::Judged> ScanProgress::of(const Question& question,
-                                                     const Reading& reading, std::string_view text,
-                                                     std::uint64_t done) const {
+std::optional<ScanProgress::Kept> ScanProgress::of(const Question& question, const Reading& reading,
+                                                   const core::Hash128& text) const {
     const std::scoped_lock lock(mutex_);
     if (!(question == last_)) {
         return std::nullopt;
     }
     const auto it = files_.find(reading);
-    return it != files_.end() && it->second.done == done && it->second.text == core::hash128(text)
-               ? std::optional(it->second.judged)
-               : std::nullopt;
+    return it != files_.end() && it->second.text == text ? std::optional(it->second) : std::nullopt;
 }
 
-void ScanProgress::add(const Question& question, const Reading& reading, std::string_view text,
-                       std::uint64_t done, Judged judged) {
-    const auto hash = core::hash128(text);
+void ScanProgress::add(const Question& question, const Reading& reading, Kept judged) {
     const std::scoped_lock lock(mutex_);
     if (!(question == last_)) {
         last_ = question;
         files_.clear();
     }
-    files_.insert_or_assign(reading, Kept{hash, done, std::move(judged)});
+    files_.insert_or_assign(reading, std::move(judged));
 }
 
 std::size_t ScanProgress::files() const {
@@ -67,29 +62,28 @@ bool ResumedScan::counts(const FoundUse& use) const {
 }
 
 std::optional<std::vector<FoundUse>>
-ResumedScan::enter(std::uint32_t file, std::string_view text,
+ResumedScan::enter(std::optional<ScanProgress::Kept> kept,
                    const std::function<std::size_t(std::size_t)>& so_far) {
     entered_ = done_;
     judged_ = {};
-    auto known =
-        progress_ == nullptr ? std::nullopt : progress_->of(question_, {file, group_}, text, done_);
-    if (!known) {
+    if (!kept || kept->done != done_) {
         return std::nullopt;
     }
-    if (!known->ended.empty()) {
+    auto& [found, ended] = kept->judged;
+    if (!ended.empty()) {
         // An earlier file may have had more then than it has now: a symbol that does not reach the
         // limit here again has places after it that nobody judged.
         std::unordered_map<std::size_t, std::size_t> here;
-        for (const FoundUse& use : known->found) {
+        for (const FoundUse& use : found) {
             here[use.symbol] += counts(use) ? 1U : 0U;
         }
-        if (std::ranges::any_of(known->ended, [&](std::size_t symbol) {
+        if (std::ranges::any_of(ended, [&](std::size_t symbol) {
                 return so_far(symbol) + here[symbol] < question_.limit;
             })) {
             return std::nullopt;
         }
     }
-    return std::move(known->found);
+    return std::move(found);
 }
 
 void ResumedScan::found(FoundUse use) {
@@ -103,9 +97,9 @@ void ResumedScan::done_with(std::size_t symbol) {
     judged_.ended.push_back(symbol);
 }
 
-void ResumedScan::leave(std::uint32_t file, std::string_view text) {
+void ResumedScan::leave(std::uint32_t file, const core::Hash128& text) {
     if (progress_ != nullptr) {
-        progress_->add(question_, {file, group_}, text, entered_, std::move(judged_));
+        progress_->add(question_, {file, group_}, {text, entered_, std::move(judged_)});
     }
 }
 

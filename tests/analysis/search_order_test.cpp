@@ -99,6 +99,22 @@ TEST_F(SearchOrder, OfSeveralNamesEachOnesOwnComesFirst) {
     EXPECT_EQ(Names(hits.begin(), hits.begin() + 2), (Names{"H::close_pool", "H::open_pool"}));
 }
 
+// A name may have thousands of definitions: where each stands is asked once, not whenever two of
+// them are compared.
+TEST_F(SearchOrder, WhereADefinitionStandsIsLookedUpOnce) {
+    constexpr std::size_t kMany = 100;
+    define(std::vector<std::pair<std::string, std::string>>(kMany, {"H", "till_sheet"}));
+    const search::SymbolSearch search(table_);
+    std::size_t asked = 0;
+    const auto found = search.joined(search.read("till sheet"), [&](std::string_view path) {
+        ++asked;
+        return path == "lib/f100.rb";
+    });
+    ASSERT_EQ(found.size(), 8U);
+    EXPECT_EQ(table_.path(found.front().row), "lib/f99.rb") << "the most used one not lowered";
+    EXPECT_EQ(asked, kMany);
+}
+
 // Of the routes of one path, the one that a server would run. The others are used more.
 TEST_F(SearchOrder, ARouteIsTheOneTheMethodAndTheWordsOfThePathMean) {
     const std::string text = "Route::get('/', 'Home@index');\n"

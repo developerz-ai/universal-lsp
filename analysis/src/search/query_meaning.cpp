@@ -117,7 +117,7 @@ SymbolSearch::Place SymbolSearch::place(const ParsedQuery& query, index::Row row
 
 void SymbolSearch::best_first(const ParsedQuery& query, std::vector<index::Row>& rows,
                               const RankedLower& lower) const {
-    std::ranges::sort(rows, {}, [&](index::Row r) {
+    const auto key = [&](index::Row r) {
         const Place at = place(query, r, false, lower);
         rank::Features f;
         f.name = 1.0F;
@@ -127,7 +127,15 @@ void SymbolSearch::best_first(const ParsedQuery& query, std::vector<index::Row>&
         f.penalty = at.penalty;
         // By place, not by row: a file saved again has other rows.
         return std::tuple(at.lowered, -rank::score(f), table_.path(r), table_.start_line[r]);
-    });
+    };
+    // Once a row, not once a comparison: a name may have thousands of them.
+    std::vector<std::pair<decltype(key(0)), index::Row>> keyed;
+    keyed.reserve(rows.size());
+    for (const auto r : rows) {
+        keyed.emplace_back(key(r), r);
+    }
+    std::ranges::sort(keyed, {}, [](const auto& each) -> const auto& { return each.first; });
+    std::ranges::transform(keyed, rows.begin(), [](const auto& each) { return each.second; });
 }
 
 std::vector<SymbolSearch::Joined> SymbolSearch::joined(const ParsedQuery& query,

@@ -174,6 +174,18 @@ TEST(ClosedSets, AnotherPartOfAClassMayNameABaseThatIsNotHere) {
     EXPECT_EQ(sets(files, "A.cs:Use.Run", "Size"), (Sets{.closed = 0, .open = 2}));
 }
 
+// spring-boot's PropertyMapper.from, beside a test's PropertyMapper in another package.
+TEST(ClosedSets, AClassOfAnotherPackageIsNoPartOfOne) {
+    const Files java{
+        {"core/Mapper.java",
+         "package shop.core;\npublic class Mapper {\n"
+         "  public void from(String s) {}\n  public void from(Integer n) {}\n}\n"},
+        {"other/Mapper.java", "package shop.other;\ninterface Mapper { void map(); }\n"},
+        {"web/Use.java", "package shop.web;\nimport shop.core.Mapper;\n"
+                         "class Use { void run(String s, Mapper m) { m.from(s); } }\n"}};
+    EXPECT_EQ(sets(java, "web/Use.java:Use.run", "from"), (Sets{.closed = 2, .open = 0}));
+}
+
 TEST(ClosedSets, AnExtensionMayBeMeantBesideThem) {
     const Files kotlin{{"A.kt", "class Box {\n  fun run(n: Int) {}\n  fun run(s: String) {}\n}\n"
                                 "fun use(b: Box) {\n  b.run { }\n}\n"}};

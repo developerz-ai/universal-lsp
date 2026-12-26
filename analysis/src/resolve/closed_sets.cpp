@@ -59,7 +59,9 @@ bool ClosedSets::bases_known(SymRef cls, Asked<bool>& asked) const {
         const auto places = ws.names.by_qname(record.def_qname[cls.def]);
         if (open.too_deep() || std::ranges::count_if(places, [&](const NameEntry& e) {
                                    ws.candidates_examined.step();
-                                   return extract::names_type(e.kind) && e.family == record.family;
+                                   return extract::names_type(e.kind) &&
+                                          e.family == record.family &&
+                                          lookup_.rec(e.ref.file).package == record.package;
                                }) > 1) {
             return false; // another part of it may name one more
         }

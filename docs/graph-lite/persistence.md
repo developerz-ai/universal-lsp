@@ -271,10 +271,9 @@ wrong answer has not, and the caller will build on it. So:
   on those filesystems. POSIX replacement is unchanged.
 
   These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
-  which is registered only under `if(WIN32)` and therefore runs only on a Windows build.
-  The repository's CI has no Windows job, so those tests are compiled by cross-compilation
-  but not executed by the gate; treat a Windows regression as unverified until a Windows
-  runner exists.
+  which is registered only under `if(WIN32)` and therefore runs only on a Windows build:
+  in the repository's CI for every change on the main line, and for a pull request whose
+  diff names code Windows runs differently.
 
   **POSIX:** A destination that exists is replaced by one `renameat`. A new one is
   published without overwriting: by `renameat2(RENAME_NOREPLACE)` on Linux, and by a

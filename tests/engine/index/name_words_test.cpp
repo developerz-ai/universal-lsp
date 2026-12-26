@@ -2,6 +2,7 @@
 // code_words.hpp). A file left closed is one where the scan would have found nothing.
 #include "analysis/extract/code_words.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/index/read_places.hpp"
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
 #include "name_uses_fixture.hpp"
@@ -150,6 +151,41 @@ TEST_F(NameWords, AFileWhoseStatProvesNothingIsRead) {
     const auto opened = opened_by({.root = repo(), .limit = 50, .indexed_words = true});
     EXPECT_TRUE(opened.contains("many/m9.py"));
     EXPECT_LE(opened.size(), 6U) << "and of the others it does";
+}
+
+// `map` asks for thousands of names, and nearly every file has one of them somewhere: each was
+// parsed to be told that a comment is one. Two thirds of the places that VS Code's were parsed for.
+TEST_F(NameWords, AFileThatSpeaksOfANameIsNotParsedForIt) {
+    constexpr int names = 300; // more than it is worth asking each file about before it is opened
+    Files files;
+    std::string all;
+    for (int i = 0; i < names; ++i) {
+        const auto n = std::to_string(i);
+        all += "def job" + n + "():\n    return 1\n\n\n";
+        files.emplace_back("said/s" + n + ".py", "def f" + n + "():\n    \"\"\"Not job" + n +
+                                                     ".\"\"\"  # job" + n + "\n");
+    }
+    files.emplace_back("app/jobs.py", all);
+    files.emplace_back("app/use.py", "def g(job7):\n    return job7\n");
+    load(files);
+    std::vector<std::uint32_t> nodes;
+    for (int i = 0; i < names; ++i) {
+        nodes.push_back(node("job" + std::to_string(i)));
+    }
+    const auto parsed_for = [&](const indexer::NameScan& scan) {
+        const auto before = snap_->read_places().parses();
+        const auto uses = indexer::unexplained_uses(*snap_, nodes, scan);
+        EXPECT_TRUE(std::ranges::all_of(
+            uses, [](const auto& each) { return each.none() && each.complete; }));
+        return snap_->read_places().parses() - before;
+    };
+    // `app/use.py`, and a few whose words say "maybe" (code_words.hpp).
+    const auto parsed = parsed_for({.root = repo(), .limit = 1, .indexed_words = true});
+    EXPECT_GE(parsed, 1U);
+    EXPECT_LE(parsed, static_cast<std::uint64_t>(names) / 6);
+    // Who writes takes nobody's word for it: now every other file is read as well.
+    EXPECT_EQ(parsed_for({.root = repo(), .limit = 1}) + parsed,
+              static_cast<std::uint64_t>(names) + 1);
 }
 
 TEST_F(NameWords, AnEditorsBufferIsReadAndNotTheDisk) {

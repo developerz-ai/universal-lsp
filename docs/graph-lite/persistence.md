@@ -228,7 +228,9 @@ An embedded store that crashes has told you something. One that returns a plausi
 wrong answer has not, and the caller will build on it. So:
 
 - **Checksums over the arrays**, verified on load. A corrupted file must fail to
-  open, loudly, naming the offset.
+  open, loudly, naming the offset. A read the system refuses is
+  `GRAPH_LITE_ERR_IO`, never a verdict on the file: only bytes that were read are
+  called corrupt.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
   A save writes a complete file, block table included, into a temporary file in the
   destination directory, flushes it, and publishes it with one rename. Readers

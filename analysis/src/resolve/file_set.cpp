@@ -25,6 +25,12 @@ std::span<const FileId> lookup(const StringMap<std::vector<FileId>>& map, std::s
 
 } // namespace
 
+void FileSet::expect(std::size_t files) {
+    paths_.reserve(files);
+    live_.reserve(files);
+    ids_.reserve(files);
+}
+
 FileId FileSet::add(std::string_view path) {
     if (const auto it = ids_.find(path); it != ids_.end()) {
         return it->second;

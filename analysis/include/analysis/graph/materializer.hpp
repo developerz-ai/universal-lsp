@@ -19,10 +19,12 @@
 
 #include "analysis/graph/graph_sink.hpp"
 #include "analysis/graph/owner_kinds.hpp"
+#include "analysis/graph/saved_graph.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/core/hash.hpp"
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -51,18 +53,14 @@ public:
     /// Replaces the file's out-edges; every target must have its nodes synced.
     void sync_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);
 
-    /// Warm start into an empty sink: the graph is rebuilt from what a cache
-    /// saved (node ids, resolved edges), not loaded. `node_end`: one past the
-    /// largest node id the saved graph ever issued, so no id is issued twice.
-    void begin_restore(GraphId node_end);
-    /// Warm start: `file`'s nodes, with the ids the cache saved.
-    void restore_nodes(resolve::FileId file, std::string_view path, const extract::FileFacts& facts,
-                       GraphId file_node, std::span<const GraphId> def_nodes);
-    /// Warm start: `file`'s out-edges, as last synced. Every target's nodes
-    /// must be restored first.
-    void restore_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);
-    /// Writes every restored node and edge into the graph, as one bulk build.
-    void finish_restore();
+    /// Warm start into an empty sink: goes on from the graph a cache saved. Its files' nodes
+    /// and edges are read when a change comes by them.
+    void attach(std::shared_ptr<const SavedGraph> saved);
+
+    /// Before that: `file` of the saved graph holds `facts`, where OwnerKinds asks for them.
+    void know_owners(resolve::FileId file, const extract::FileFacts& facts) {
+        owners_.replace(file, &facts);
+    }
 
     /// Gives every C++ out-of-line definition whose owner proved to be another
     /// kind than its node says a node of the right kind. A node is never
@@ -75,12 +73,17 @@ public:
 
     /// Throws InvariantError for a file or definition with no node.
     GraphId node(resolve::SymRef ref) const;
+    /// Every node of a live file: its own, then one for each definition.
+    std::vector<GraphId> nodes(resolve::FileId file) const;
     /// The (file, def) a node stands for; nullopt for an id not issued here.
     std::optional<resolve::SymRef> symbol_of(GraphId node) const;
 
     const MaterializeStats& stats() const noexcept { return stats_; }
 
 private:
+    /// Of a node of the saved graph that nothing changed: the saved graph says what it is.
+    static constexpr resolve::SymRef kAsSaved{.file = resolve::kNoFile, .def = 0};
+
     struct EdgeKey {
         GraphId from = 0;
         GraphId to = 0;
@@ -111,6 +114,12 @@ private:
         std::vector<core::Hash128> keys;
     };
 
+    /// What is kept of `file`, a saved one's read first.
+    FileNodes& nodes_of(resolve::FileId file);
+
+    /// `file` is a saved one, and nothing of it was asked for yet.
+    bool unread(resolve::FileId file) const noexcept { return file < read_.size() && !read_[file]; }
+
     EdgeKey key_of(const FileNodes& fn, const resolve::ResolvedEdge& e) const;
     /// The edges `fn` owns now: the out-edges of its nodes, by key.
     ankerl::unordered_dense::map<EdgeKey, GraphId, EdgeKeyHash> owned(const FileNodes& fn) const;
@@ -120,15 +129,15 @@ private:
     resolve::MovedRows moved_rows(resolve::FileId file, std::span<const GraphId> before) const;
     NodeKind kind_of(const extract::FileFacts& facts, std::uint32_t def) const;
     void own(GraphId node, resolve::SymRef ref);
-    void write_restored_nodes();
 
     GraphSink& sink_;
     OwnerKinds owners_;
-    /// Nodes restored but not yet written: a kind can depend on a later file.
-    std::vector<std::pair<GraphId, NodeKind>> restored_;
+    std::shared_ptr<const SavedGraph> saved_;
+    /// By saved file: files_ has it.
+    std::vector<bool> read_;
     std::vector<FileNodes> files_;
     /// What each node stands for, by id: ids are small and never reused, and a hash table
-    /// of them took four times the bytes. No file: no node of that id now.
+    /// of them took four times the bytes. No file: no node of that id now, or kAsSaved.
     std::vector<resolve::SymRef> owner_;
     FlatSet<resolve::FileId> cut_;
     MaterializeStats stats_;

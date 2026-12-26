@@ -212,6 +212,7 @@ std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_
 bool RubyLookup::includers_of(SymRef module, std::vector<SymRef>& includers) {
     const auto& record = rec(module.file);
     const auto name = lookup_.consult(record.surface().str(record.surface().defs.name[module.def]));
+    ws_.join_those_with(name);
     const auto uses = ws_.names.included(self_.family, name);
     if (uses.size() > kCandidateCap) {
         return false; // included everywhere: no answer worth its cost

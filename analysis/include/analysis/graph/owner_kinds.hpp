@@ -12,6 +12,7 @@
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -19,6 +20,9 @@ namespace ulsp::analysis::graph {
 
 class OwnerKinds {
 public:
+    /// Whether files of `language` have definitions this is about.
+    static bool has_owners(std::string_view language) noexcept { return language == "cpp"; }
+
     /// `file` now holds `facts`; null: it is gone.
     void replace(resolve::FileId file, const extract::FileFacts* facts);
 

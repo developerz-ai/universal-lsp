@@ -35,7 +35,7 @@ public:
     static constexpr std::uint32_t kMaxSegments = 1U << 18U;
 
     /// Throws core::Cancelled where the time of the file being resolved is out (WorkCount).
-    TranslationUnit(const Workspace& ws, FileId root);
+    TranslationUnit(Workspace& ws, FileId root);
 
     /// Every file of the unit, in first-read order; the root first.
     std::span<const FileId> files() const noexcept { return files_; }

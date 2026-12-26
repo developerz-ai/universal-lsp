@@ -179,6 +179,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         auto more = indexer::seeds_for_changes(snap, p.ranges, unknown);
         seeds.insert(seeds.end(), more.begin(), more.end());
     }
+    f.missing = seeds.empty() || !unknown.empty();
     if (seeds.empty()) {
         f.status = "not_found";
         f.summary = "the change names nothing indexed";

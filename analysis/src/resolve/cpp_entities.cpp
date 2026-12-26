@@ -62,7 +62,7 @@ bool written_out(const extract::FileFacts& facts, std::uint32_t def) {
 }
 
 /// Empty when the file's syntax does not say.
-std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
+std::optional<Row> row_of(Workspace& ws, SymRef ref) {
     const auto& facts = ws.records[ref.file].surface();
     if (tagged(facts.defs.kind[ref.def])) {
         return Row{.type = true,
@@ -83,7 +83,7 @@ std::optional<Row> row_of(const Workspace& ws, SymRef ref) {
 /// The C/C++ functions, variables or types of one qualified name: its rows read once, grouped.
 class CppFunctions {
 public:
-    CppFunctions(const Workspace& ws, SymRef any) : ws_(ws) {
+    CppFunctions(Workspace& ws, SymRef any) : ws_(ws) {
         const auto& record = ws.records[any.file];
         for (const auto& e : ws.names.by_qname(record.def_qname[any.def])) {
             if (e.family != record.family || !e.global || !(linked(e.kind) || tagged(e.kind))) {
@@ -92,12 +92,12 @@ public:
             const auto row = row_of(ws, e.ref);
             const bool body = row && (row->shape & shape::body) != 0;
             if (!row || (body && row->parameters == extract::kUnknownParameters)) {
-                open_.insert(e.file_local ? e.ref.file : anywhere);
+                open_.insert(ws.file_local(e) ? e.ref.file : anywhere);
                 open_in_.insert(e.ref.file);
             } else if (row->parameters != extract::kUnknownParameters) {
-                members_.push_back({key(*row, e.ref, e.file_local), !body, e.ref});
-                in_file_.push_back(
-                    {{e.ref.file, e.file_local, row->type, row->parameters}, !body, e.ref});
+                const bool local = ws.file_local(e);
+                members_.push_back({key(*row, e.ref, local), !body, e.ref});
+                in_file_.push_back({{e.ref.file, local, row->type, row->parameters}, !body, e.ref});
             }
         }
         const auto grouped = [](const Member& m) { return std::tuple{m.key, m.declared}; };
@@ -155,7 +155,7 @@ private:
         return {local || internal ? ref.file : anywhere, local, row.type, row.parameters};
     }
 
-    const Workspace& ws_;
+    Workspace& ws_;
     std::vector<Member> members_;
     /// The same, each keyed by the file it is in.
     std::vector<Member> in_file_;

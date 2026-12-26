@@ -2,7 +2,7 @@ status: not_found
 summary: no symbol matches "zzqqxx"
 index: epoch 1 · pending 0 files
 
-Nothing similar is indexed either. The name may be outside the indexed languages, or new since the last settle.
+Nothing similar is indexed either. The name may be outside the indexed languages.
 
 next: settle {}
 next: explore {"query":"zzqqxx"}

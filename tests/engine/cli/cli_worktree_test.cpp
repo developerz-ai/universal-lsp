@@ -52,11 +52,16 @@ protected:
     }
 
     /// What `ulsp map` says of the code: the answer without its epoch.
+    /// But for the lines that name the root or count its versions.
     std::string map_of(const fs::path& root) {
         const std::string dir = root.string();
         std::string out = run({"map", "--root", dir}).out;
-        const auto line = out.find("index: ");
-        return line == std::string::npos ? out : out.erase(line, out.find('\n', line) - line);
+        for (const auto* start : {"index: ", "next: "}) {
+            if (const auto line = out.find(start); line != std::string::npos) {
+                out.erase(line, out.find('\n', line) - line);
+            }
+        }
+        return out;
     }
 
     const fs::file_time_type now_ = fs::file_time_type::clock::now();

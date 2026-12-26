@@ -2,6 +2,7 @@
 // `import "shop/store"`, `conf.Color.RED` after Python's `import conf`, `new api.Repo()`
 // after `import * as api from "./api"`. One rule in every language where a file sees of
 // another only what it imports: the module's own export, then members of what that is.
+#include "ambient_modules.hpp"
 #include "analysis/types/rules.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
@@ -82,8 +83,17 @@ bool Lookup::external_type(std::string_view type, std::uint32_t enclosing) {
     }
     std::vector<std::uint32_t> seen;
     const auto rows = imports_in_view(*first, enclosing, seen);
+    const auto dot = outer.find('.');
+    const auto declared_here = [&](std::uint32_t row) {
+        AmbientModules modules(*this);
+        const auto o =
+            dot == std::string_view::npos
+                ? modules.named(row, *first, RefContext::type, enclosing)
+                : modules.member(row, *first, outer.substr(dot + 1), RefContext::type, enclosing);
+        return o.found();
+    };
     return !rows.empty() && std::ranges::all_of(rows, [&](std::uint32_t row) {
-        return self_.imports[row].external;
+        return self_.imports[row].external && !declared_here(row);
     });
 }
 

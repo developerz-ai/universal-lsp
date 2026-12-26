@@ -214,8 +214,6 @@ A container that several files open is one symbol to a question by its name
 - **A type or a namespace of two packages**, also where one depends on the other: a Rails engine
   that opens the app's module, a C# namespace of two projects. Only the files that mark a package
   are read, not what it depends on.
-- **A TypeScript module's augmentation** (`declare module "express" { interface Request {} }`):
-  no fact says which module the block is of.
 - **A Perl `package`**: every script's is `main`. **A CSS class**: a page has all its sheets, but
   a CSS module's class is its file's alone.
 - **Kotlin's `expect class` with an `actual typealias`**: two kinds.

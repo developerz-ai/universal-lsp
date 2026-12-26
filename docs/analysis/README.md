@@ -530,6 +530,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Python's `super().f()`** (`resolve/python_super.cpp`) is the first class behind the one it is
   written in that has `f`, in Python's order (C3), of that class and of every class built on it with
   several bases: one method from all of them is certain, two are candidates.
+- **`import { serve } from "bun"`** (`resolve/ambient_modules.cpp`) is, where the path names no file,
+  what the `declare module "bun" { }` blocks declare, in as many files as have one. Nobody else sees
+  those names bare, and such a block makes no module of its file: a `.d.ts` that has nothing beside
+  it which imports or exports is a script, whose `interface Done {}` is every file's. `import A = B.C`
+  is `B.C` where it stands.
+- **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
+  it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
   around a reference does not hold is looked for in the ancestors of the class around it (included
   modules before the superclass, as `RubyLookup::member` orders them), then at the top level, for a bare

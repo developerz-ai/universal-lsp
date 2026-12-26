@@ -100,6 +100,22 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     im.exported_names.resize(first);
 }
 
+/// Whether `source` is what an `import("bun")` is given.
+static bool loads(TSNode source) {
+    const auto type_of = [](TSNode node) {
+        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+    };
+    if (type_of(source) == "string_fragment") {
+        source = parse::parent_of(source);
+    }
+    // One statement may have thousands of sources: only what stands in a call is asked on.
+    if (type_of(source) != "string" || type_of(parse::parent_of(source)) != "arguments") {
+        return false;
+    }
+    const auto call = parse::parent_of(parse::parent_of(source));
+    return type_of(call) == "call_expression" && type_of(ts_node_child(call, 0)) == "import";
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
     std::ranges::stable_sort(imports_, {},
@@ -111,6 +127,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool project = false;
         bool wildcard = false;
         bool angled = false;
+        bool called = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
@@ -121,6 +138,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
                 angled = std::string_view(ts_node_type(p.source)) == "system_lib_string";
+                called = loads(p.source);
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
@@ -158,7 +176,10 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.project_wide.push_back(project ? 1 : 0);
-        f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
+        f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
+                                            ? Imports::kConditional
+                                        : called ? Imports::kCalled
+                                                 : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
         // glob and an Elixir directive hold where they stand.

@@ -93,6 +93,7 @@ bool shared(const IndexSnapshot& snap, Row row) {
     const auto visibility = facts.defs.visibility[snap.row_def(row)];
     const bool modules = rules_of(snap, row)->receivers.unseen_names == UnseenNames::es_module;
     return visibility == Visibility::global ||
+           (modules && facts.ambient_module(snap.row_def(row)) != analysis::extract::kNone) ||
            (visibility != Visibility::file && (!modules || facts.is_script()));
 }
 

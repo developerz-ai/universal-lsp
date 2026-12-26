@@ -73,6 +73,7 @@ add_library(ulsp_analysis
     src/extract/rust_macro_names.cpp
     src/extract/rust_path_refs.cpp
     src/extract/rust_tokens.cpp
+    src/extract/script_files.cpp
     src/extract/signatures.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
@@ -115,8 +116,8 @@ add_library(ulsp_analysis
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
     src/parse/time_limit.cpp
-    src/parse/unseen_macros.cpp
     src/parse/ts_unread.cpp
+    src/parse/unseen_macros.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
@@ -150,6 +151,7 @@ add_library(ulsp_analysis
     src/resolve/imported_names.cpp
     src/resolve/go_modules.cpp
     src/resolve/accessors.cpp
+    src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
     src/resolve/imports.cpp
     src/resolve/imports_csharp.cpp
@@ -355,9 +357,9 @@ add_executable(ulsp_analyze_queries
     src/parse/route_patterns.cpp
     src/parse/siblings.cpp
     src/parse/time_limit.cpp
+    src/parse/ts_unread.cpp
     src/parse/unseen_macros.cpp
     "${_generated}/grammar_table.inc"
-    src/parse/ts_unread.cpp
     "${_generated}/language_table.inc")
 target_include_directories(ulsp_analyze_queries PRIVATE include src/parse "${_generated}")
 target_link_libraries(ulsp_analyze_queries

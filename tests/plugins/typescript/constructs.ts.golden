@@ -115,8 +115,9 @@ def module Geometry @112:8-120:2 name@112:18-112:26 mods=export sig="namespace G
   def function Geometry.circle @114:10-116:4 name@114:19-114:25 mods=export sig="function circle(r: number): number"
   def module Geometry.Inner @117:10-119:4 name@117:20-117:25 mods=export sig="namespace Inner"
     def class Geometry.Inner.Point @118:12-118:26 name@118:18-118:23 mods=export sig="class Point"
-def interface Repo @123:3-125:4 name@123:13-123:17 sig="interface Repo"
-  def method Repo.extra @124:5-124:18 name@124:5-124:10 sig="extra(): void"
+def module ./store @122:9-126:2 name@122:17-122:24 mods=partial sig="module \"./store\""
+  def interface ./store.Repo @123:3-125:4 name@123:13-123:17 mods=export sig="interface Repo"
+    def method ./store.Repo.extra @124:5-124:18 name@124:5-124:10 sig="extra(): void"
 def interface Window @129:3-131:4 name@129:13-129:19 vis=global sig="interface Window"
   def field Window.shop @130:5-130:17 name@130:5-130:9 vis=global type=Square sig="shop: Square"
 def function trackEvent @132:3-132:43 name@132:12-132:22 vis=global sig="function trackEvent(name: string): void;"
@@ -240,14 +241,14 @@ export Repo = Repo @396-428
 export Row = Row @429-449
 
 ## edges
-constructs.ts -reads[resolved]-> constructs.ts:Repo
+constructs.ts -reads[resolved]-> constructs.ts:./store.Repo
 constructs.ts:Base -extends[resolved]-> constructs.ts:Named
 constructs.ts:Base -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.area -overrides[resolved]-> constructs.ts:Shape.area
 constructs.ts:Base.cache -references[resolved]-> constructs.ts:Id
 constructs.ts:Base.constructor -reads[resolved]-> constructs.ts:Base
 constructs.ts:Base.constructor -reads[resolved]-> constructs.ts:Base.count
-constructs.ts:Base.constructor -references[resolved]-> constructs.ts:Repo
+constructs.ts:Base.constructor -references[resolved]-> constructs.ts:./store.Repo
 constructs.ts:Base.create -references[resolved]-> constructs.ts:Shape
 constructs.ts:Base.handler -reads[resolved]-> constructs.ts:counter
 constructs.ts:Base.label -overrides[resolved]-> constructs.ts:Named.label

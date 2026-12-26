@@ -389,6 +389,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                 }
                 qualified = intern(core::one_line(std::move(full)));
             }
+            const bool script = f.language == "typescript" || f.language == "tsx";
             const auto key = definition_key(qualified, kind);
             if (d.member && !members.insert(key).second) {
                 return; // Ruby's `@radius = 2` after `@radius = 1`: the first declares it
@@ -429,6 +430,13 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (d.handed) {
                 defs.modifiers.back() |= modifier::handed;
             }
+            if (script && kind == DefKind::module &&
+                std::string_view(ts_node_type(d.name)) == "string_fragment") {
+                defs.modifiers.back() |= modifier::partial; // `declare module "bun" { }`
+            } else if (script && parent != kNone && defs.kind[parent] == DefKind::module &&
+                       f.ambient_module(parent) != kNone) {
+                defs.modifiers.back() |= modifier::exported; // all that is in one is
+            }
             if (f.language == "c" && names_type(kind) && kind != DefKind::type &&
                 c_typedef_name(d.node, name_text, source_)) {
                 defs.modifiers.back() |= modifier::typedef_;
@@ -448,7 +456,6 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
                                      : Span{});
-            const bool script = f.language == "typescript" || f.language == "tsx";
             const bool kotlin =
                 f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
             auto called = kind == DefKind::method || script || kotlin

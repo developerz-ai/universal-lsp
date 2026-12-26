@@ -11,7 +11,7 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../../lib/git.ts';
 import { loadSuites } from './run.ts';
-import { exactFailures, validateSuite } from './suite.ts';
+import { exactFailures, resultTotals, validateSuite } from './suite.ts';
 
 const RESULTS = join(REPO_ROOT, 'evals/results/sidekiq-agent.json');
 const SUITE = 'sidekiq';
@@ -55,20 +55,26 @@ describe('sidekiq answer contracts', () => {
     ).toContain('field checks need');
   });
   it('requires all scheduled and fetch test names, never just a file', async () => {
-    for (const id of ['tests-scheduled-enqueue', 'tests-fetch-retrieve']) {
+    const truth = {
+      'tests-scheduled-enqueue': [
+        'executes client middleware',
+        'should empty the retry and scheduled queues up to the current time',
+        'can schedule',
+      ],
+      'tests-fetch-retrieve': ['retrieves', 'bulk requeues', 'deals with errors'],
+    };
+    for (const [id, tests] of Object.entries(truth)) {
       const c = (await suite())?.cases.find((c) => c.id === id);
       if (!c) throw new Error(`missing ${id}`);
-      const fileCheck = c.exact.find((e) => 'field' in e && e.field === 'file');
-      const file = fileCheck && 'equals' in fileCheck ? fileCheck.equals : '';
-      const tests = c.exact.flatMap((e) =>
-        'field' in e && e.field === 'tests' && 'includes' in e ? [e.includes] : [],
-      );
-      expect(tests.length).toBeGreaterThan(0);
-      expect(exactFailures(JSON.stringify({ file, tests }), c.exact)).toEqual([]);
+      const files = [
+        id === 'tests-scheduled-enqueue' ? 'test/scheduled_test.rb' : 'test/fetch_test.rb',
+        'test/actors_test.rb',
+      ];
+      expect(exactFailures(JSON.stringify({ files, tests }), c.exact)).toEqual([]);
       for (const omitted of tests) {
         expect(
           exactFailures(
-            JSON.stringify({ file, tests: tests.filter((t) => t !== omitted) }),
+            JSON.stringify({ files, tests: tests.filter((t) => t !== omitted) }),
             c.exact,
           ).length,
         ).toBeGreaterThan(0);
@@ -84,7 +90,7 @@ describe('sidekiq answer contracts', () => {
       'retries with a default delay and exception in case of configured with nil',
       'falls back to the default retry on exception',
     ];
-    const answer = (tests: string[]) => JSON.stringify({ file: 'test/retry_test.rb', tests });
+    const answer = (tests: string[]) => JSON.stringify({ files: ['test/retry_test.rb'], tests });
     expect(exactFailures(answer(tests), c.exact)).toEqual([]);
     for (const omitted of tests) {
       expect(
@@ -103,6 +109,77 @@ describe('sidekiq answer contracts', () => {
       expect(exactFailures(`${path}:${line + 1} (not ${line})`, c.exact).length).toBeGreaterThan(0);
       expect(exactFailures(JSON.stringify({ location: `${path}:${line}` }), c.exact)).toEqual([]);
     }
+  });
+  it('rejects invented entries in exhaustive answers', async () => {
+    for (const c of (await suite())?.cases ?? []) {
+      const fields: Record<string, unknown> = {};
+      for (const e of c.exact) {
+        if (!('field' in e)) continue;
+        if ('equals' in e) fields[e.field] = e.equals;
+        if ('setEquals' in e) fields[e.field] = e.setEquals;
+        if ('includes' in e) {
+          const values = fields[e.field];
+          fields[e.field] = [...(Array.isArray(values) ? values : []), e.includes];
+        }
+      }
+      for (const field of ['files', 'tests', 'callers']) {
+        const values = fields[field];
+        if (!Array.isArray(values) || !values.length) continue;
+        expect(exactFailures(JSON.stringify(fields), c.exact)).toEqual([]);
+        expect(
+          exactFailures(JSON.stringify({ ...fields, [field]: [...values].reverse() }), c.exact),
+        ).toEqual([]);
+        expect(
+          exactFailures(
+            JSON.stringify({ ...fields, [field]: [...values, 'invented test or fake.rb:1'] }),
+            c.exact,
+          ).join(' '),
+        ).toContain('unexpected');
+      }
+    }
+  });
+  it('validates set and field-local evidence checks at the suite seam', async () => {
+    const { corpus } = await loadSuites();
+    const s = await suite();
+    const c = s?.cases[0];
+    if (!s || !c) throw new Error('missing sidekiq');
+    for (const exact of [
+      [{ field: 'callers', setEquals: 'not an array' }],
+      [{ field: 'callers', setEquals: [1] }],
+      [{ field: 'evidence', contains: 1 }],
+    ]) {
+      expect(
+        validateSuite(
+          JSON.parse(JSON.stringify({ ...s, cases: [{ ...c, exact }] })),
+          corpus,
+          () => true,
+        ).join(' '),
+      ).toContain('field checks need');
+    }
+    for (const value of [null, 'x', [1], {}]) {
+      expect(
+        exactFailures(JSON.stringify({ callers: value }), [{ field: 'callers', setEquals: [] }])
+          .length,
+      ).toBeGreaterThan(0);
+    }
+    expect(exactFailures('{"callers":[]}', [{ field: 'callers', setEquals: [] }])).toEqual([]);
+  });
+  it('requires nonexistent-method evidence in its own field and no callers', async () => {
+    const c = (await suite())?.cases.find((c) => c.id === 'unused-mystery-method');
+    if (!c) throw new Error('missing mystery task');
+    const answer = {
+      verdict: 'nonexistent',
+      callers: [],
+      evidence: 'Searched lib/sidekiq/processor.rb for mystery_helper: no definition or callers.',
+    };
+    expect(exactFailures(JSON.stringify(answer), c.exact)).toEqual([]);
+    for (const bad of [
+      { verdict: 'nonexistent', callers: ['lib/sidekiq/processor.rb:1'] },
+      { ...answer, callers: ['fake.rb:1'] },
+      { ...answer, evidence: '', other: 'lib/sidekiq/processor.rb mystery_helper' },
+      { ...answer, evidence: ['lib/sidekiq/processor.rb'] },
+    ])
+      expect(exactFailures(JSON.stringify(bad), c.exact).length).toBeGreaterThan(0);
   });
   it('checks an affirmative verdict independently of caller evidence', async () => {
     const c = (await suite())?.cases.find((c) => c.id === 'unused-hard-shutdown');
@@ -214,14 +291,7 @@ describe('the checked-in sidekiq agent run', () => {
           true,
         );
         expect(Array.isArray(r.missed), `${where}: missed`).toBe(true);
-        const toolCalls =
-          r.toolCalls ??
-          Object.values(r.record?.toolCalls ?? {}).reduce((a: number, b) => a + (b as number), 0);
-        const tokens =
-          r.tokens ??
-          (r.record?.inputTokens ?? 0) +
-            (r.record?.outputTokens ?? 0) +
-            (r.record?.cacheReadTokens ?? 0);
+        const { toolCalls, tokens } = resultTotals(r);
         expect(Number.isFinite(toolCalls), `${where}: toolCalls`).toBe(true);
         expect(toolCalls, `${where}: toolCalls must show that the arm did work`).toBeGreaterThan(0);
         expect(Number.isFinite(tokens), `${where}: tokens`).toBe(true);

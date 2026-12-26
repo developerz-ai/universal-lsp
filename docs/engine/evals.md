@@ -148,10 +148,12 @@ the method is broken at its pinned line; they live in each case's `exact` checks
 `bun test scripts/qa/evals/agent-results.test.ts` applies to every recorded answer.
 The mutation commands, source replacements and observed failures are recorded in
 [`tests-to-run.md`](../../evals/rubrics/tests-to-run.md). Answers are JSON objects:
-`file` and a `tests` array for tests-to-run, a `callers` array for caller sites,
+`files` and `tests` arrays for tests-to-run, a `callers` array for caller sites,
 `location` for a method definition, and separate `verdict` and `callers` fields for
-unused checks. Exact checks compare complete field values or complete array entries,
-not substrings, so a negation or an unrelated line number cannot satisfy them.
+unused checks. Exact checks compare complete field values or complete unordered sets,
+not substrings, so a negation, an extra invented caller or an unrelated line number cannot satisfy them.
+Full-suite mutations also fail actor tests outside the method-specific test files;
+the rubric records every new failure separately from an unchanged baseline failure.
 `rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
 and caller cases reuse `navigation.md` and `impact.md`.
 
@@ -168,9 +170,10 @@ offline tables above, which need no model and answer different questions.
 
 [`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
 result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
-run and no rows**: the trial arm returned `Not logged in · Please run /login`, so no
-answers, tool calls or tokens were produced here. Run both arms with an authenticated model
-CLI and replace the file with their recorded output before citing any comparison.
+run and no rows**. The historical trial reported `Not logged in · Please run /login`.
+This round did not invoke that backend: account policy forbids it, and the harness
+only supports it. An authenticated, account-approved backend and matching harness
+support are required before recording both arms and citing any comparison.
 This PR defines the suite, not a completed measurement for issue #445. The README's
 marked comparison is rendered and checked from the result rows by
 `scripts/readme.test.ts` (`ULSP_REGENERATE=1` to regenerate it).

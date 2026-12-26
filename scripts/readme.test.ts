@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { type ResultCounts, resultTotals } from './qa/evals/suite.ts';
 import { releaseTagPatterns } from './release/release-tags.ts';
 
 /**
@@ -76,7 +77,7 @@ function table(rows: string[][]): string {
 
 interface AgentResults {
   measured: boolean;
-  rows: Array<{ arm: string; right: boolean; missed: string[]; toolCalls: number; tokens: number }>;
+  rows: Array<ResultCounts & { arm: string; right: boolean; missed: string[] }>;
 }
 
 function agentPart(results: AgentResults): string {
@@ -99,8 +100,8 @@ This suite does not establish an agent-quality comparison or complete issue #445
       arm,
       `${sum((r) => Number(r.right))}/${selected.length}`,
       String(sum((r) => r.missed.length)),
-      String(sum((r) => r.toolCalls)),
-      String(sum((r) => r.tokens)),
+      String(sum((r) => resultTotals(r).toolCalls)),
+      String(sum((r) => resultTotals(r).tokens)),
     ];
   });
   return `A model-in-the-loop eval on sidekiq pinned at \`1b9e2c30c168\`: recorded totals from ${source}.
@@ -286,6 +287,23 @@ describe('README', () => {
     );
     expect(rendered).not.toContain('No run');
     expect(() => agentPart({ measured: true, rows: [] })).toThrow('missing grep-baseline');
+  });
+
+  it('renders record-only counts identically to flattened counts', () => {
+    const row = { right: true, missed: [], toolCalls: 3, tokens: 100 };
+    const arms = ['grep-baseline', 'ulsp'];
+    const record = {
+      toolCalls: { Read: 1, Grep: 2 },
+      inputTokens: 40,
+      outputTokens: 10,
+      cacheReadTokens: 50,
+    };
+    expect(
+      agentPart({
+        measured: true,
+        rows: arms.map((arm) => ({ arm, right: true, missed: [], record })),
+      }),
+    ).toBe(agentPart({ measured: true, rows: arms.map((arm) => ({ arm, ...row })) }));
   });
 
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {

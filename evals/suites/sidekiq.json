@@ -4,62 +4,54 @@
   "cases": [
     {
       "id": "tests-delay-for",
-      "question": "In this Sidekiq checkout, which test file exercises `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "In this Sidekiq checkout, which test files exercise `delay_for` in lib/sidekiq/job_retry.rb, and which exact test cases must be re-run if that method's retry-delay calculation changes? Answer with paths and test names. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
-          "field": "file",
-          "equals": "test/retry_test.rb"
+          "field": "files",
+          "setEquals": ["test/retry_test.rb"]
         },
         {
           "field": "tests",
-          "includes": "retries with a default delay"
-        },
-        {
-          "field": "tests",
-          "includes": "retries with a default delay and exception in case of configured with nil"
-        },
-        {
-          "field": "tests",
-          "includes": "falls back to the default retry on exception"
+          "setEquals": [
+            "retries with a default delay",
+            "retries with a default delay and exception in case of configured with nil",
+            "falls back to the default retry on exception"
+          ]
         }
       ]
     },
     {
       "id": "tests-scheduled-enqueue",
-      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "If `enqueue_jobs` in lib/sidekiq/scheduled.rb changes its sorted-set handling, which test files actually cover that path and must be run? Give paths, not guesses. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
-          "field": "file",
-          "equals": "test/scheduled_test.rb"
+          "field": "files",
+          "setEquals": ["test/scheduled_test.rb", "test/actors_test.rb"]
         },
         {
           "field": "tests",
-          "includes": "executes client middleware"
-        },
-        {
-          "field": "tests",
-          "includes": "should empty the retry and scheduled queues up to the current time"
+          "setEquals": [
+            "executes client middleware",
+            "should empty the retry and scheduled queues up to the current time",
+            "can schedule"
+          ]
         }
       ]
     },
     {
       "id": "tests-fetch-retrieve",
-      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name the file and the relevant test cases. Return only a JSON object with \"file\" (the repository-relative path) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
+      "question": "Which test file(s) directly call `retrieve_work` from lib/sidekiq/fetch.rb and would fail first if fetching broke? Name every failing file and test case. Return only a JSON object with \"files\" (an array of all repository-relative test paths) and \"tests\" (an array with each exact failing test name as a separate entry). Include case names, not only file paths.",
       "rubric": "rubrics/tests-to-run.md",
       "exact": [
         {
-          "field": "file",
-          "equals": "test/fetch_test.rb"
+          "field": "files",
+          "setEquals": ["test/fetch_test.rb", "test/actors_test.rb"]
         },
         {
           "field": "tests",
-          "includes": "retrieves"
-        },
-        {
-          "field": "tests",
-          "includes": "bulk requeues"
+          "setEquals": ["retrieves", "bulk requeues", "deals with errors"]
         }
       ]
     },
@@ -70,11 +62,7 @@
       "exact": [
         {
           "field": "callers",
-          "includes": "lib/sidekiq/manager.rb:107"
-        },
-        {
-          "field": "callers",
-          "includes": "test/fetch_test.rb:56"
+          "setEquals": ["lib/sidekiq/manager.rb:107", "test/fetch_test.rb:56"]
         }
       ]
     },
@@ -85,19 +73,12 @@
       "exact": [
         {
           "field": "callers",
-          "includes": "lib/sidekiq/processor.rb:93"
-        },
-        {
-          "field": "callers",
-          "includes": "test/fetch_test.rb:21"
-        },
-        {
-          "field": "callers",
-          "includes": "test/fetch_test.rb:52"
-        },
-        {
-          "field": "callers",
-          "includes": "test/fetch_test.rb:66"
+          "setEquals": [
+            "lib/sidekiq/processor.rb:93",
+            "test/fetch_test.rb:21",
+            "test/fetch_test.rb:52",
+            "test/fetch_test.rb:66"
+          ]
         }
       ]
     },
@@ -144,7 +125,16 @@
           "equals": "nonexistent"
         },
         {
+          "field": "callers",
+          "setEquals": []
+        },
+        {
+          "field": "evidence",
           "contains": "lib/sidekiq/processor.rb"
+        },
+        {
+          "field": "evidence",
+          "contains": "mystery_helper"
         }
       ]
     },
@@ -159,7 +149,7 @@
         },
         {
           "field": "callers",
-          "includes": "lib/sidekiq/manager.rb:64"
+          "setEquals": ["lib/sidekiq/manager.rb:64"]
         }
       ]
     }

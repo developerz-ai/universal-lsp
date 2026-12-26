@@ -17,3 +17,6 @@ For sidekiq, return a JSON object with a dedicated `verdict` field (`used`, `unu
 or `nonexistent`), a `callers` array of complete `path:line` strings, and `evidence`.
 The exact checks compare the verdict independently of the caller evidence: the words
 "not used" do not count as an affirmative `used` verdict.
+Caller arrays must equal the complete unordered set, with no invented entries.
+For `mystery_helper`, require an empty caller array and a string `evidence` naming
+the searched method and `lib/sidekiq/processor.rb`; a path in another field is not evidence.

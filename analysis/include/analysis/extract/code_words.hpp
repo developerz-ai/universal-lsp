@@ -41,6 +41,10 @@ constexpr bool name_byte(char c) noexcept {
 /// Whether a grammar gives comments, strings or a document's text this node type.
 bool is_prose(std::string_view type);
 
+/// The same of a node in its tree. A string directly in an ERROR node is none: the grammar lost
+/// count of the quotes there, and takes for a string the code between two of them.
+bool is_prose(TSNode node);
+
 /// A file of markup: what its grammar calls prose names things of other languages, in an
 /// attribute (`onclick="go()"`, `class="btn"`) and in a template's braces. PHP's is what stands
 /// outside its tags.

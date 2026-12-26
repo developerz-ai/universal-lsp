@@ -181,26 +181,26 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
         }
         out += "- " + line + "\n";
     }
-    std::vector<std::string> violations;
     const auto& g = snap.graph();
+    std::vector<bool> tests; // by file: asked of both ends of every edge
+    std::ranges::transform(snap.files(), std::back_inserter(tests),
+                           [](const auto& file) { return detail::is_test_path(file->path); });
+    std::size_t violations = 0;
+    std::string listed;
     for (std::uint32_t v = 0; v < g.size(); ++v) {
-        const auto& from = snap.files()[g.ref(v).file]->path;
-        if (detail::is_test_path(from)) {
+        if (tests[g.ref(v).file]) {
             continue;
         }
-        for (const auto& e : g.out(v)) {
-            const auto& to = snap.files()[g.ref(e.node).file]->path;
-            if (indexer::is_dependency(e.kind) && detail::is_test_path(to)) {
-                violations.push_back(detail::node_line(snap, v) + " → " +
-                                     detail::node_line(snap, e.node));
+        for (const auto& e : g.out_beside_sets(v)) {
+            if (tests[g.ref(e.node).file] && indexer::is_dependency(e.kind) &&
+                indexer::certain(e) && ++violations <= shown) {
+                listed += "- " + detail::node_line(snap, v) + " → " +
+                          detail::node_line(snap, e.node) + "\n";
             }
         }
     }
     out += "\n## layer violations: production code depending on test code (" +
-           std::to_string(violations.size()) + ")\n";
-    for (std::size_t i = 0; i < violations.size() && i < shown; ++i) {
-        out += "- " + violations[i] + "\n";
-    }
+           std::to_string(violations) + ")\n" + listed;
     const auto config = workspace::Config::load(env.root, "");
     const auto declared = indexer::layer_violations(snap, config);
     out += "\n## declared layer violations (" + std::to_string(declared.size()) + ")\n";
@@ -226,7 +226,7 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
     }
     summary = std::to_string(communities.size()) + " communities, " +
               std::to_string(cycles.size()) + " import cycles, " +
-              std::to_string(violations.size() + declared.size()) + " layer violations, " +
+              std::to_string(violations + declared.size()) + " layer violations, " +
               std::to_string(drift.size()) + " stale doc references";
     return out;
 }

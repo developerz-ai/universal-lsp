@@ -1,6 +1,7 @@
 #include "analysis/extract/code_words.hpp"
 
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/hash.hpp"
@@ -107,7 +108,8 @@ bool may_be_formatted(std::string_view text, std::size_t begin, std::size_t end)
 class Prose {
 public:
     /// `markup`: text is a page's, which names things, and no prose.
-    Prose(TSNode root, std::string_view text, bool markup) : text_(text), markup_(markup) {
+    Prose(TSNode root, std::string_view text, bool markup)
+        : text_(text), markup_(markup), errors_(ts_node_has_error(root)) {
         parse::TreeCursor cursor(root);
         std::vector<TSNode> above;
         std::uint32_t at = ts_node_start_byte(root);
@@ -140,7 +142,8 @@ public:
 
 private:
     void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
-        if (begin < end && lists_ == 0 && kind_of(node) == Kind::prose) {
+        if (begin < end && lists_ == 0 && kind_of(node) == Kind::prose &&
+            (!errors_ || is_prose(node))) {
             spans_.push_back({.begin = begin, .end = end});
         }
     }
@@ -168,6 +171,7 @@ private:
 
     std::string_view text_;
     bool markup_;
+    bool errors_;
     std::size_t lists_ = 0;   // open around the cursor
     std::vector<Kind> known_; // by grammar symbol
     std::vector<Span> spans_;
@@ -184,6 +188,18 @@ bool is_prose(std::string_view type) {
            std::ranges::any_of(parts, [&](std::string_view part) {
                return type.find(part) != std::string_view::npos;
            });
+}
+
+bool is_prose(TSNode node) {
+    const std::string_view type = ts_node_type(node);
+    if (!is_prose(type) || type.find("comment") != std::string_view::npos) {
+        return is_prose(type);
+    }
+    TSNode around = parse::parent_of(node);
+    while (!ts_node_is_null(around) && is_prose(std::string_view(ts_node_type(around)))) {
+        around = parse::parent_of(around); // `string_content` in `string`
+    }
+    return ts_node_is_null(around) || !ts_node_is_error(around);
 }
 
 bool is_page(std::string_view language) {

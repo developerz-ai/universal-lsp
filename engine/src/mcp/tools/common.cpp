@@ -152,6 +152,12 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
         f.body +=
             seen == 0 ? ": there is none.\n" : " (" + std::to_string(seen) + " files seen).\n";
     }
+    if (nearest.empty() && !snap.status().whole()) {
+        // render::qualify puts `settle` before it: then the same question has its answer.
+        f.body += "Nothing read so far is spelled like it, and files are still to be read.\n";
+        f.next.push_back(again.with(argument, render::quote(spec)));
+        return f;
+    }
     if (nearest.empty()) {
         f.body += "Nothing here is spelled like it. It may be in a language or a directory that is "
                   "not indexed.\n";

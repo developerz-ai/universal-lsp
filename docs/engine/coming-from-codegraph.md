@@ -47,7 +47,7 @@ ulsp install --client claude --hooks     # --dry-run shows the diff; restart the
 | Telemetry            | none, and the server never connects. What asks for a new release: [SECURITY.md](../../SECURITY.md#the-network)               |
 | In the repository    | `.ulsp/index.json`, ignoring itself. The index is in `~/.cache/ulsp`. A leftover `.codegraph/` is never indexed              |
 | `vendor/`            | indexed when git tracks 1 to 200 files in it; CodeGraph skips it by default ([what is left out](config.md#what-is-left-out)) |
-| Large files          | symbols up to 1 MiB, a file entry up to 4 MiB; CodeGraph's limit is 4 MB                                                     |
+| Large files          | symbols up to 4 MiB, as CodeGraph                                                                                            |
 
 ## MCP tools
 

@@ -350,7 +350,7 @@ TEST(FileFacts, FlagsSyntaxErrors) {
 }
 
 TEST(FileFacts, SkipsOversizedAndMinifiedInputUnparsed) {
-    const std::string big((std::size_t{1} << 20) + 1, 'a');
+    const std::string big((std::size_t{4} << 20) + 1, 'a');
     const auto large = extract("javascript", big);
     EXPECT_TRUE(large.unparsed);
     EXPECT_EQ(large.skip, extract::SkipReason::too_large);

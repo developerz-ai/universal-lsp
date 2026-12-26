@@ -50,6 +50,14 @@ bool is_page(std::string_view language);
 /// framework looks it up, not a sentence that has the word in it.
 bool names_it(std::string_view text, std::size_t at, std::size_t length);
 
+/// Whether a grammar gives a string this node type, or the text in one.
+bool is_string(std::string_view type);
+
+/// `run("import { liveCounts } from './a'; liveCounts()")`: whether the string over `string` is a
+/// program where the name at `at` stands, and the name one that no text has by chance:
+/// `liveCounts`, `live_counts`, and not `run`, `SELECT` or `h1`.
+bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_t length);
+
 /// The controller of `click->chat#send`, which binds an event of a page to the method at `at`:
 /// `chat`; "" where none does. A string may hold several: `click->chat#send input->chat#typed`.
 std::string_view bound_by(std::string_view text, std::size_t at, std::size_t length);
@@ -62,7 +70,8 @@ enum class WordList : std::uint8_t { none, strings, symbols };
 WordList word_list(TSNode node, std::string_view text);
 
 /// The words of `text`: those outside prose, those of a string that is a name (names_it, or one in
-/// a word_list) or that binds or calls it (bound_by; `"go()"` in Ruby), all of a page's markup
+/// a word_list), that is a program (in_a_program) or that binds or calls it (bound_by; `"go()"` in
+/// Ruby), all of a page's markup
 /// (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
 /// in strings). `root` is its tree and `guests` the spans another language reads, sorted: what is
 /// prose there, its own grammar says, so every word of one counts. Never empty.

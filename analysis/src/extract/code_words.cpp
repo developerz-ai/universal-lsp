@@ -102,6 +102,11 @@ bool may_be_formatted(std::string_view text, std::size_t begin, std::size_t end)
     return (begin > 0 && text[begin - 1] == '{') || (end < text.size() && text[end] == '$');
 }
 
+struct Stretch {
+    Span span;
+    bool string = false; // and no comment
+};
+
 /// The stretches of `root`'s text whose innermost node is prose, in order: `"a ${run} b"` is
 /// two of them. The words of a word_list are none.
 class Prose {
@@ -136,12 +141,13 @@ public:
         }
     }
 
-    std::vector<Span> take() noexcept { return std::move(spans_); }
+    std::vector<Stretch> take() noexcept { return std::move(spans_); }
 
 private:
     void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
         if (begin < end && lists_ == 0 && kind_of(node) == Kind::prose) {
-            spans_.push_back({.begin = begin, .end = end});
+            spans_.push_back(
+                {.span = {.begin = begin, .end = end}, .string = is_string(ts_node_type(node))});
         }
     }
 
@@ -170,7 +176,7 @@ private:
     bool markup_;
     std::size_t lists_ = 0;   // open around the cursor
     std::vector<Kind> known_; // by grammar symbol
-    std::vector<Span> spans_;
+    std::vector<Stretch> spans_;
 };
 
 } // namespace
@@ -207,6 +213,45 @@ bool names_it(std::string_view text, std::size_t at, std::size_t length) {
         return i < text.size() && std::string_view("\"'`").find(text[i]) != std::string_view::npos;
     };
     return first > 0 && quote(first - 1) && quote(end);
+}
+
+bool is_string(std::string_view type) {
+    constexpr std::array<std::string_view, 6> parts{"string", "str_text", "heredoc",
+                                                    "nowdoc", "quoted",   "_quote_"};
+    return type.find("comment") == std::string_view::npos &&
+           std::ranges::any_of(parts, [&](std::string_view part) {
+               return type.find(part) != std::string_view::npos;
+           });
+}
+
+bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_t length) {
+    const auto name = text.substr(at, length);
+    const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
+    bool joined = false; // `liveCounts`, `live_counts`
+    for (std::size_t i = 1; i + 1 < name.size(); ++i) {
+        joined = joined || (name[i] == '_' && name[i - 1] != '_' && name[i + 1] != '_') ||
+                 (name[i] >= 'A' && name[i] <= 'Z' && (lower(name[i - 1]) || lower(name[i + 1])));
+    }
+    if (!joined) {
+        return false;
+    }
+    constexpr std::size_t furthest = 200; // a string may be a file, and have the name everywhere
+    const auto begin = std::max<std::size_t>(string.begin, at - std::min(at, furthest));
+    const auto end = std::min<std::size_t>(string.end, at + length + furthest);
+    const auto around = text.substr(begin, std::max(end, begin) - begin);
+    if (around.find_first_of(";{}=") != std::string_view::npos) {
+        return true;
+    }
+    // The whole of it is a call: `shop.liveCounts(1)`.
+    auto first = at;
+    while (first > string.begin && (name_byte(text[first - 1]) || text[first - 1] == '.')) {
+        --first;
+    }
+    const auto last = around.find_last_not_of(" \t\r\n\"'`");
+    return (first == string.begin ||
+            std::string_view("\"'`").find(text[first - 1]) != std::string_view::npos) &&
+           text.substr(at + length).starts_with('(') && last != std::string_view::npos &&
+           around[last] == ')';
 }
 
 std::string_view bound_by(std::string_view text, std::size_t at, std::size_t length) {
@@ -248,7 +293,7 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
     // Nothing of a page is prose alone, so its tree is not asked. PHP is a program too.
     const bool page = is_page(facts.language);
     const auto prose =
-        page && facts.language != "php" ? std::vector<Span>{} : Prose(root, text, page).take();
+        page && facts.language != "php" ? std::vector<Stretch>{} : Prose(root, text, page).take();
     auto said = prose.begin();
     auto guest = guests.begin();
     const bool formats = facts.language == "rust";
@@ -263,18 +308,19 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
                });
     };
     each_word(text, [&](std::size_t begin, std::size_t end) {
-        while (said != prose.end() && said->end < end) {
+        while (said != prose.end() && said->span.end < end) {
             ++said;
         }
         while (guest != guests.end() && guest->end <= begin) {
             ++guest;
         }
-        const bool is_said = said != prose.end() && said->begin <= begin;
+        const bool is_said = said != prose.end() && said->span.begin <= begin;
         const bool in_guest = guest != guests.end() && guest->begin < end;
         if (!is_said || in_guest || in_a_spelled_name(text, begin, end) ||
             (formats && may_be_formatted(text, begin, end)) ||
             (scripts && end < text.size() && text[end] == '(') ||
-            !bound_by(text, begin, end - begin).empty() || is_whole(*said)) {
+            !bound_by(text, begin, end - begin).empty() || is_whole(said->span) ||
+            (said->string && in_a_program(text, said->span, begin, end - begin))) {
             add(text.substr(begin, end - begin));
         }
         return true;

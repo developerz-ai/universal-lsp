@@ -481,7 +481,9 @@ An import can give a definition a name of its own: `import make from './store'` 
 `rename` leaves it as it is and says so. Elsewhere the statement that gives a new name
 spells the old one, and the search finds it.
 
-A string is no use, but a framework may look the name up by it. "None found" is
+A string is no use, but a framework may look the name up by it, or run it: `"run"`,
+`"app.tasks.run"`, and where the string is a program (it has a `;`, `=` or brace near the name, or
+is a call) a name that no sentence has by chance, `liveCounts` or `live_counts`. "None found" is
 the strongest: each place that spells the name was read and is something else, and no file
 left closed has it (a stat shows that it is still the one whose words were indexed). It is not
 about the source that is left out of the index: the `index:` line counts that. `map` with

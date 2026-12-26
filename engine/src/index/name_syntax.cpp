@@ -8,7 +8,9 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::in_a_program;
 using analysis::extract::is_prose;
+using analysis::extract::is_string;
 using analysis::extract::names_it;
 using analysis::parse::node_text;
 
@@ -161,6 +163,24 @@ bool declared_outer(std::string_view scope, std::string_view name) {
     return false;
 }
 
+/// Whether `string` is a program that has the name at `at`. What stands alone as a statement is a
+/// docstring: its examples are there to be read.
+bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size_t length) {
+    const auto type_of = [](TSNode node) {
+        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+    };
+    if (!is_string(type_of(string)) ||
+        !in_a_program(text, {.begin = ts_node_start_byte(string), .end = ts_node_end_byte(string)},
+                      at, length)) {
+        return false;
+    }
+    auto above = analysis::parse::parent_of(string);
+    while (is_string(type_of(above))) {
+        above = analysis::parse::parent_of(above);
+    }
+    return type_of(above) != "expression_statement";
+}
+
 } // namespace
 
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
@@ -305,7 +325,9 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         if (const auto read = read_by_a_string(tree, node, begin, name)) {
             return *read;
         }
-        return {names_it(text_, begin, name.size()) ? Kind::quoted : Kind::text, {}, false};
+        const bool spelled =
+            names_it(text_, begin, name.size()) || runs_name(node, text_, begin, name.size());
+        return {spelled ? Kind::quoted : Kind::text, {}, false};
     }
     std::string_view above;
     if (exact) {

@@ -258,6 +258,11 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
+- **A program in a string is told only by names no sentence has.** `run("stop()")` is no use of
+  `stop`, nor `"SELECT ..."` of `SELECT` or `"<h1>"` of `h1`: of 14 such names react, vscode and bun
+  have up to 7000 places each. A name right behind an escape (`"\nliveCounts()"`) is missed.
+  Pinned: `NameInPrograms`.
+
 ## `affected`
 
 - **A test that starts the program or sends a request is not tied to what runs.** For a change that

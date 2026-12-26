@@ -61,6 +61,12 @@ std::vector<WrapperRule> wrappers_of(const plugin::TypeRuleTables& tables) {
 
 } // namespace
 
+bool TypeRules::wraps(std::string_view method) const {
+    return std::ranges::any_of(wrappers, [&](const WrapperRule& w) {
+        return std::ranges::find(w.wraps, method) != w.wraps.end();
+    });
+}
+
 const WrapperRule* TypeRules::wrapper(std::string_view name) const {
     const auto path = name.find_last_of(":.\\");
     name = path == std::string_view::npos ? name : name.substr(path + 1);

@@ -55,9 +55,7 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
 }
 
 TermId Generator::wrapped_in(TSNode maker, std::string_view method, std::span<const TermId> args) {
-    const auto* w = args.empty() || ts_node_is_null(maker) || rules_.wrappers.empty()
-                        ? nullptr
-                        : rules_.wrapper(text(maker));
+    const auto* w = args.empty() || ts_node_is_null(maker) ? nullptr : rules_.wrapper(text(maker));
     if (w == nullptr || std::ranges::find(w->wraps, method) == w->wraps.end() ||
         lookup(text(maker)) != nullptr) {
         return kNoId;

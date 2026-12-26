@@ -326,6 +326,8 @@ struct TypeRules {
 
     /// The row of the type `name` spells, by a path or not; null: it is none of them.
     const WrapperRule* wrapper(std::string_view name) const;
+    /// Whether a method of that name makes a value of any of them.
+    bool wraps(std::string_view method) const;
 
     /// The type `library_self` says for a block given to `callee`, empty where it says none;
     /// nullopt: `callee` is not listed.

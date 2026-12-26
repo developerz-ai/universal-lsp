@@ -433,9 +433,10 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         equal(lambda_of, object == kNoId ? store_.unknown() : object, n, "passed");
     }
     expected_.enter(n, object);
-    const auto method = one_node        ? text(callee)
-                        : member_callee ? text(field(callee, cr->property))
-                                        : std::string_view{};
+    const auto method = arg_nodes.empty() ? std::string_view{} // asked of arguments alone
+                        : one_node        ? text(callee)
+                        : member_callee   ? text(field(callee, cr->property))
+                                          : std::string_view{};
     const auto first = args.size();
     for (std::size_t i = 0; i < arg_nodes.size(); ++i) {
         passed_ = passed_by(object, method, i + 1, arg_nodes[i]);
@@ -443,12 +444,14 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         passed_ = kNoId;
     }
     expected_.leave();
-    if (const auto held = wrapped_in(one_node        ? receiver
+    if (rules_.wraps(method)) { // before the receiver is looked up: nearly no method does
+        const auto held = wrapped_in(one_node        ? receiver
                                      : member_callee ? field(callee, cr->object)
                                                      : TSNode{},
                                      method, std::span(args).subspan(first));
-        held != kNoId) {
-        return held;
+        if (held != kNoId) {
+            return held;
+        }
     }
     const auto out = store_.fresh_var(solver_.level());
     const auto made = solver_.add_call(callee_type, args, out, why(n, "call"));

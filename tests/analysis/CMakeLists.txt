@@ -69,7 +69,7 @@ ulsp_add_test(analysis_bindings_test
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp go_new_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp go_new_test.cpp ts_unread_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,

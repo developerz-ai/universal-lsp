@@ -92,6 +92,11 @@ the behaviour changes, so that change updates it and this page.
   returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
   `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
   another class's. Pinned: `DeclarationOrder`, `known()`.
+- **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
+  candidates in every file that writes them and imports nothing of the name.
+- **TypeScript: `import("./a").Item<T>` and `import("./a").Item["name"]` are not in the grammar.**
+  What stands behind them on the line may be lost. `import("./a").Item[]` is read
+  (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
   prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's

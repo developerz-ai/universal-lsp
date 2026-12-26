@@ -116,6 +116,7 @@ add_library(ulsp_analysis
     src/parse/route_patterns.cpp
     src/parse/time_limit.cpp
     src/parse/unseen_macros.cpp
+    src/parse/ts_unread.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
@@ -356,6 +357,7 @@ add_executable(ulsp_analyze_queries
     src/parse/time_limit.cpp
     src/parse/unseen_macros.cpp
     "${_generated}/grammar_table.inc"
+    src/parse/ts_unread.cpp
     "${_generated}/language_table.inc")
 target_include_directories(ulsp_analyze_queries PRIVATE include src/parse "${_generated}")
 target_link_libraries(ulsp_analyze_queries

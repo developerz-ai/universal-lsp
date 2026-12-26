@@ -3,6 +3,7 @@
 #include "analysis/parse/enum_macros.hpp"
 #include "analysis/parse/go_new.hpp"
 #include "analysis/parse/prefix_macros.hpp"
+#include "analysis/parse/ts_unread.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -16,6 +17,9 @@ std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_vie
     };
     if (is("go")) {
         return go_new_of_values(source);
+    }
+    if (is("typescript") || is("tsx") || is("javascript")) {
+        return ts_unread(source);
     }
     const bool c = is("c") || is("cpp");
     if (!c && !is("objc")) {
@@ -38,15 +42,18 @@ std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_vie
 }
 
 std::string without_macros(std::string_view source, std::span<const MacroSpan> macros) {
-    constexpr std::string_view key = "enum";
+    const auto word = [](MacroSpan::Kind kind) -> std::string_view {
+        return kind == MacroSpan::Kind::enum_    ? "enum"
+               : kind == MacroSpan::Kind::const_ ? "const"
+                                                 : "";
+    };
     std::string out(source);
     for (const auto at : macros) {
         std::replace_if(
             out.begin() + at.begin, out.begin() + at.end, [](char c) { return c != '\n'; },
-            ' '); // a call may take several lines
-        if (at.kind == MacroSpan::Kind::enum_) {
-            out.replace(at.begin, key.size(), key); // over a word that is longer
-        }
+            ' ');                        // a call may take several lines
+        const auto read = word(at.kind); // no longer than what it is put over
+        out.replace(at.begin, read.size(), read);
     }
     return out;
 }

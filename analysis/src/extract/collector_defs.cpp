@@ -139,7 +139,7 @@ static bool is_directive(TSNode node) {
 /// or on the one before, is its own.
 static void with_macros(Range& at, std::span<const parse::MacroSpan> macros,
                         std::string_view source) {
-    auto next = std::ranges::upper_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
+    auto next = std::ranges::lower_bound(macros, at.bytes.begin, {}, &parse::MacroSpan::begin);
     while (next != macros.begin()) {
         const auto macro = *--next;
         if (macro.end > at.bytes.begin) {

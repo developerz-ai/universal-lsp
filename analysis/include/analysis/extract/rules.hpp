@@ -340,6 +340,10 @@ enum class UnseenNames : std::uint8_t {
     namespace_
 };
 
+/// Which definitions code of any other language may use by their bare name;
+/// plugin::foreign_names_names says what each one is.
+enum class ForeignNames : std::uint8_t { none, linked, global };
+
 /// P1.5 receiver rules: the spellings lexical hints read to type `x` in
 /// `x.m()` without Tier 3 (extract/lexical_hints, resolve/receivers).
 struct ReceiverRules {
@@ -369,6 +373,8 @@ struct ReceiverRules {
     /// `x.f()` calls the function that the field `f` holds, where the type has no such method.
     bool callable_fields = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// No extraction reads it: questions do.
+    ForeignNames foreign_names = ForeignNames::none;
     /// What every file sees of the language and its runtime (`JSON`, `Array`): what a member is
     /// read of there is nothing of the workspace, unless something here declares the name.
     std::vector<std::string> globals;

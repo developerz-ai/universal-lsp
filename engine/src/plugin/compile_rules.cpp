@@ -184,6 +184,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     if (const std::string* u = string_at(*table, "unseen_names")) {
         out.unseen_names = index_of(unseen_names_names, *u);
     }
+    if (const std::string* n = string_at(*table, "foreign_names")) {
+        out.foreign_names = index_of(foreign_names_names, *n);
+    }
     if (const std::string* f = string_at(*table, "family")) {
         out.family = *f;
     }

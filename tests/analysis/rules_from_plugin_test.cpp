@@ -119,6 +119,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     directory_package = true,
     members_only = true,
     callable_fields = true,
+    foreign_names = "global",
     globals = { "JSON" },
   },
 })lua"}});
@@ -129,6 +130,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_EQ(r.instance_separator, "#");
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
     EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only && r.callable_fields);
+    EXPECT_EQ(r.foreign_names, extract::ForeignNames::global);
     EXPECT_EQ(r.globals, std::vector<std::string>{"JSON"});
 
     EXPECT_TRUE(r.family.empty() && !r.elsewhere.file_class && !r.elsewhere.accessors);
@@ -144,6 +146,7 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     EXPECT_TRUE(g.new_method);
     EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
     EXPECT_FALSE(g.implicit_self || g.directory_package || g.callable_fields);
+    EXPECT_EQ(g.foreign_names, extract::ForeignNames::none);
     EXPECT_TRUE(g.globals.empty());
 }
 
@@ -218,10 +221,10 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
-               order, self, package, members, callable, unseen, globals, agreeing, family,
+               order, self, package, members, callable, unseen, foreign, globals, agreeing, family,
                elsewhere] = receivers;
         // No extraction reads them.
-        static_cast<void>(std::tie(constructors, separator, reopened, family, elsewhere));
+        static_cast<void>(std::tie(constructors, separator, reopened, foreign, family, elsewhere));
         const auto all =
             std::tie(qualifier, module_qualifier, setter, keywords, wrappers, names, limit, arrow,
                      colon, type_call, literal, any_case, new_method, order, self, package, members,

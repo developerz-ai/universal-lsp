@@ -24,6 +24,7 @@ static_assert(plugin::unseen_names_names[0] == "candidates" &&
               plugin::unseen_names_names[2] == "linker" &&
               plugin::unseen_names_names[4] == "es_module" &&
               plugin::unseen_names_names[6] == "namespace");
+static_assert(plugin::foreign_names_names.size() == static_cast<std::size_t>(ForeignNames::global));
 // The receiver masks map by bit position: pin the spellings to the bits read below.
 static_assert(plugin::member_access_names[0] == "arrow" &&
               plugin::member_access_names[1] == "colon");
@@ -68,26 +69,28 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     }
     const auto& rt = plugin.rules.receivers;
     const auto has = [](std::uint8_t mask, std::size_t bit) { return (mask & (1U << bit)) != 0; };
-    r.receivers = {.arrow = has(rt.member_access, 0),
-                   .colon = has(rt.member_access, 1),
-                   .type_call = has(rt.constructions, 0),
-                   .literal = has(rt.constructions, 1),
-                   .any_case_literal = has(rt.constructions, 2),
-                   .new_method = has(rt.constructions, 3),
-                   .constructors = rt.constructors,
-                   .instance_separator = rt.instance_separator,
-                   .declarations = rt.declarations
-                                       ? static_cast<DeclarationOrder>(*rt.declarations + 1)
-                                       : DeclarationOrder::none,
-                   .implicit_self = rt.implicit_self,
-                   .directory_package = rt.directory_package,
-                   .members_only = rt.members_only,
-                   .callable_fields = rt.callable_fields,
-                   .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
-                   .globals = rt.globals,
-                   .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes,
-                   .family = rt.family,
-                   .elsewhere = rt.elsewhere};
+    r.receivers = {
+        .arrow = has(rt.member_access, 0),
+        .colon = has(rt.member_access, 1),
+        .type_call = has(rt.constructions, 0),
+        .literal = has(rt.constructions, 1),
+        .any_case_literal = has(rt.constructions, 2),
+        .new_method = has(rt.constructions, 3),
+        .constructors = rt.constructors,
+        .instance_separator = rt.instance_separator,
+        .declarations = rt.declarations ? static_cast<DeclarationOrder>(*rt.declarations + 1)
+                                        : DeclarationOrder::none,
+        .implicit_self = rt.implicit_self,
+        .directory_package = rt.directory_package,
+        .members_only = rt.members_only,
+        .callable_fields = rt.callable_fields,
+        .unseen_names = static_cast<UnseenNames>(rt.unseen_names.value_or(0)),
+        .foreign_names = rt.foreign_names ? static_cast<ForeignNames>(*rt.foreign_names + 1)
+                                          : ForeignNames::none,
+        .globals = rt.globals,
+        .agreeing_writes = plugin.rules.types && plugin.rules.types->agreeing_writes,
+        .family = rt.family,
+        .elsewhere = rt.elsewhere};
     r.singular = plugin.rules.associations.singular;
     const auto& opened = plugin.rules.reopened;
     r.reopened.kinds = opened.kinds;
@@ -155,12 +158,13 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     static_cast<void>(reopened); // no fact of a file depends on it
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
                  instance_separator, declarations, implicit_self, directory_package, members_only,
-                 callable_fields, unseen_names, globals, agreeing_writes, family, elsewhere] =
-        receivers;
+                 callable_fields, unseen_names, foreign_names, globals, agreeing_writes, family,
+                 elsewhere] = receivers;
     static_cast<void>(constructors); // no fact of a file depends on them
     static_cast<void>(family);
     static_cast<void>(elsewhere);
     static_cast<void>(instance_separator);
+    static_cast<void>(foreign_names);
     Fingerprint out;
     out.add(qualifier);
     out.add(module_qualifier);

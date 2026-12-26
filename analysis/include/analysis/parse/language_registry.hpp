@@ -256,6 +256,10 @@ public:
     /// notation. Loads no plugin.
     std::string_view instance_separator() const noexcept { return instance_separator_; }
 
+    /// Which of its definitions code of any other language may use by their bare name
+    /// (`receivers.foreign_names`). Loads no plugin.
+    extract::ForeignNames foreign_names() const noexcept { return foreign_names_; }
+
     const plugin::CompletionRules& completion() const { return spec().completion; }
 
     const PluginCallbacks& callbacks() const { return spec().callbacks; }
@@ -310,6 +314,7 @@ private:
     std::vector<std::string> constructors_;
     std::string family_;
     std::string instance_separator_;
+    extract::ForeignNames foreign_names_ = extract::ForeignNames::none;
     /// The plugin, "plugins/go", to name in a query's errors.
     std::string origin_;
     std::uint64_t extractor_version_ = 0;

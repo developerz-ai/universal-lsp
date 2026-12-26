@@ -130,6 +130,11 @@ bool in_unnamed_object(const analysis::index::SymbolTable& t, analysis::index::R
 /// so whoever asks about a member of its name is told of it, and it of theirs.
 bool of_any_type(const IndexSnapshot& snap, std::uint32_t node);
 
+// name_abroad.cpp
+/// Whether code of another language may use `row` by its bare name, as its plugin says
+/// (`receivers.foreign_names`): what C links, what stands in C++'s `extern "C"`.
+bool named_abroad(const IndexSnapshot& snap, analysis::index::Row row);
+
 /// What a page and a style sheet name things by, and code only in a string.
 enum class PageName : std::uint8_t {
     none,
@@ -182,7 +187,9 @@ struct NameSubject {
     bool type = false;      // analysis::graph::names_type
     bool file_only = false; // no other file can name it (C++ anonymous namespace)
     bool provider = false;  // a framework hands its result to who takes its name (pytest)
-    bool titled = false;    // a test by its title (TestKind::titled), which no code names
+    /// Code of any other language may use it by its bare name (named_abroad).
+    bool abroad = false;
+    bool titled = false; // a test by its title (TestKind::titled), which no code names
     PageName page_name = PageName::none;
     /// Lua's `local run`: a name in scope, and the member of nothing.
     bool lexical = false;

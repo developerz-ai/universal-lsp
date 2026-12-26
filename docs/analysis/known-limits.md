@@ -258,6 +258,13 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is read as one. A package's variable or constant alone between the parentheses is an unexplained
   use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
+- **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
+  name of a C function is listed as a possible use, and one that writes it for something of its own
+  is too, but for what that file or its imports define. Not found: a name the other language makes
+  (JNI's `Java_shop_Till_open`, Swift's `NS_SWIFT_NAME`, one put together at run time), a C++ function
+  without `extern "C"`, and an Objective-C method, which is found through its class alone. Of Rust's
+  `#[no_mangle]`, Zig's `export` and Go's `//export` no plugin says that others see them. Pinned:
+  `NameAbroad`.
 - **A program in a string is told only by names no sentence has.** `run("stop()")` is no use of
   `stop`, nor `"SELECT ..."` of `SELECT` or `"<h1>"` of `h1`: of 14 such names react, vscode and bun
   have up to 7000 places each. A name right behind an escape (`"\nliveCounts()"`) is missed.

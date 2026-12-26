@@ -11,6 +11,10 @@ bool includes_text(std::string_view language) noexcept {
     return language == "c" || language == "cpp";
 }
 
+bool is_header(std::string_view path) noexcept {
+    return paths::c_header(path);
+}
+
 std::vector<IncludedText> included_texts(std::string_view path, const extract::FileFacts& facts) {
     std::vector<IncludedText> out;
     if (!includes_text(facts.language)) {

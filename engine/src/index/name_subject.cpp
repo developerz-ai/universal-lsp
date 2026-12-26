@@ -186,6 +186,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
         attribute = name.substr(0, name.size() - 1);
     }
     page_name = page_name_of(t, row);
+    abroad = std::ranges::any_of(rows_, [&](Row each) { return named_abroad(snap, each); });
     if (!member && owner.empty() && owner_part(t.qualified_name(row)) != std::string_view{} &&
         t.parent[row] == analysis::index::SymbolTable::kNoRow) {
         nested = true; // Lua `function M.run()`, JavaScript `exports.run = ...`

@@ -230,6 +230,8 @@ TEST(LanguageTable, EveryRowSaysWhatItsPluginSays) {
         EXPECT_EQ(strings(row.constructors), p.rules.receivers.constructors);
         EXPECT_EQ(row.family, p.rules.receivers.family);
         EXPECT_EQ(row.instance_separator, p.rules.receivers.instance_separator);
+        EXPECT_EQ(row.foreign_names,
+                  analysis::extract::rules_from_plugin(p).receivers.foreign_names);
         EXPECT_EQ(row.types, p.rules.types.has_value());
 
         const auto text = [&](std::string_view path) {

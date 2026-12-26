@@ -30,7 +30,8 @@ public:
     /// The same for `symbol` alone.
     void add(std::size_t symbol, const Files& files);
 
-    /// Fills in NameUses::complete, unread and left of `symbol`, but for one with `more`.
+    /// Adds to NameUses::complete, unread and left of `symbol`, but for one with `more`: another
+    /// pass may have left files too.
     void tell(std::size_t symbol, NameUses& uses) const;
 
 private:

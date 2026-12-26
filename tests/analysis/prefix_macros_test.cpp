@@ -84,6 +84,30 @@ TEST(PrefixMacros, AWordADeclarationDoesWithoutIsOne) {
     EXPECT_EQ(macros("LONG WINAPI f(int);"), Words{"WINAPI"}) << "the first is its type";
 }
 
+// Godot's `_WARN_UNUSED_` and `_FORCE_INLINE_`.
+TEST(PrefixMacros, AMacroMayStartWithUnderscores) {
+    for (const std::string word : {"_API", "_FORCE_INLINE_", "__API_2"}) {
+        for (const std::string after :
+             {" void f();", " Foo* f();", " ns::Foo f(int n) { return g(n); }"}) {
+            EXPECT_EQ(macros(word + after), Words{word}) << word << after;
+        }
+        for (const std::string& source :
+             {"class " + word + " X { int n; };", "class " + word + " X : private Y {};",
+              "template <class T> class " + word + " X { class Y { int n; }; };",
+              "class X { " + word + " ns::Foo f(int n) { return g(n); } int a; " + "};"}) {
+            EXPECT_EQ(macros(source), Words{word}) << source;
+            EXPECT_TRUE(parses(source)) << source;
+        }
+    }
+    EXPECT_EQ(macros("_INLINE_ AABB f(int n);"), Words{"_INLINE_"}) << "the second is its type";
+    EXPECT_EQ(macros("class X { _INLINE_ RID f() const { return n; } };"), Words{"_INLINE_"});
+    for (const std::string_view source :
+         {"_Bool f(int);", "__int64 x = 1;", "struct _FOO { int n; };", "_1A void f();",
+          "___ void f();", "struct _FOO *f(void);", "typedef struct _FOO FOO;"}) {
+        EXPECT_EQ(macros(source), Words{}) << source;
+    }
+}
+
 // `Q_PROPERTY(...)` in a class has no `;`: read with what follows, it takes that apart.
 TEST(PrefixMacros, ACallInAClassWithoutASemicolonIsOne) {
     for (const std::string_view after :

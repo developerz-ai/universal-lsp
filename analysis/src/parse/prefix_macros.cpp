@@ -273,10 +273,12 @@ private:
     }
 
     /// `LONG WINAPI f(int)`: a type, and how the function is called after it. Before a
-    /// constructor, `API INLINE X(int)`, both are macros.
+    /// constructor, `API INLINE X(int)`, both are macros, and `_INLINE_ AABB f(int)` starts
+    /// with one: no type is called so.
     bool typed_by_capitals() const {
-        return at_start_ && key_.empty() && capitals(ahead(0)) && capitals(ahead(1)) &&
-               ahead(2).word && ahead(3).text == "(" && !around(ahead(2).text) && !above_capitals();
+        return at_start_ && key_.empty() && capitals(ahead(0)) && !ahead(0).text.starts_with('_') &&
+               capitals(ahead(1)) && ahead(2).word && ahead(3).text == "(" &&
+               !around(ahead(2).text) && !above_capitals();
     }
 
     /// `enum API E : unsigned char {`, where `enum COLOR c : 2;` is a field of two bits.

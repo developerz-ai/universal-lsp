@@ -179,12 +179,7 @@ export function isIdle(repo: number, atMs: number, cycle: IdleCycle): boolean {
 
 /** What the first answer after an event measures; `steady` is every other answer. */
 export type SampleKind =
-  | 'steady'
-  | 'old-daemon'
-  | 'after-upgrade'
-  | 'after-kill'
-  | 'after-offload'
-  | 'after-switch';
+  'steady' | 'old-daemon' | 'after-upgrade' | 'after-kill' | 'after-offload' | 'after-switch';
 
 /**
  * Pure: whether the first repository's agents are the aggressive neighbour at `atMs`:

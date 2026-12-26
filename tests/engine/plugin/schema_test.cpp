@@ -52,7 +52,7 @@ TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
     EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
               expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
                      "description, languages, grammar, queries, extraction, imports, receivers, "
-                     "entrypoints, completion, types (docs/plugins/schema.md))"));
+                     "entrypoints, fixtures, completion, types (docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {
@@ -66,6 +66,31 @@ TEST(EnginePluginSchema, ValueOutsideChoices) {
     EXPECT_EQ(load_error(manifest("x", "  imports = { resolvers = { { kind = 'root' } } },\n")),
               expect("key 'imports.resolvers[1].kind' is \"root\", not a known value (fix: use one "
                      "of: relative, rooted, module, callback)"));
+}
+
+TEST(EnginePluginSchema, FixturesAreStrictDeclarativeRows) {
+    for (const auto& [fields, problem] : std::vector<std::pair<std::string, std::string>>{
+             {"fixtures = 'x'", "key 'fixtures' must be a list"},
+             {"fixtures = { 'x' }", "key 'fixtures[1]' must be a table"},
+             {"fixtures = { { scope = 'directory' } }", "key 'fixtures[1].files' is required"},
+             {"fixtures = { { files = { 'x' } } }", "key 'fixtures[1].scope' is required"},
+             {"fixtures = { { files = 'x', scope = 'directory' } }",
+              "key 'fixtures[1].files' must be a list"},
+             {"fixtures = { { files = { 1 }, scope = 'directory' } }",
+              "key 'fixtures[1].files[1]' must be a string"},
+             {"fixtures = { { files = { 'x' }, scope = 1 } }",
+              "key 'fixtures[1].scope' must be a string"},
+             {"fixtures = { { files = { 'x' }, scope = 'global' } }",
+              "key 'fixtures[1].scope' is \"global\", not a known value"},
+             {"fixtures = { { files = { 'x' }, scope = 'suite', suites = 'spec' } }",
+              "key 'fixtures[1].suites' must be a list"},
+             {"fixtures = { { files = { 'x' }, scope = 'suite', suites = { false } } }",
+              "key 'fixtures[1].suites[1]' must be a string"}}) {
+        const auto error = load_error(manifest("x", fields + ","));
+        EXPECT_TRUE(error.starts_with(at)) << error;
+        EXPECT_NE(error.find(problem), std::string::npos) << error;
+        EXPECT_NE(error.find("fix:"), std::string::npos) << error;
+    }
 }
 
 TEST(EnginePluginSchema, FunctionWhereDataBelongs) {

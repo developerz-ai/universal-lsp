@@ -181,6 +181,47 @@ ImportRules imports(const Table& root, std::string_view source) {
     return out;
 }
 
+std::vector<FixtureRule> fixtures(const Table& root, std::string_view source) {
+    std::vector<FixtureRule> out;
+    const auto rows = tables_at(root, "fixtures");
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto& row = *rows[i];
+        const auto key = item_key("fixtures", i);
+        FixtureRule rule{.files = strings_at(row, "files"),
+                         .scope =
+                             enum_of<FixtureScope>(fixture_scope_names, *string_at(row, "scope")),
+                         .suites = strings_at(row, "suites")};
+        if (rule.files.empty()) {
+            fail_at(source, key + ".files", "matches no file",
+                    "give at least one nonempty fixture file glob");
+        }
+        for (std::size_t j = 0; j < rule.files.size(); ++j) {
+            if (rule.files[j].empty()) {
+                fail_at(source, item_key(key + ".files", j), "is empty",
+                        "give a nonempty fixture file glob");
+            }
+        }
+        if (rule.scope == FixtureScope::directory && row.find("suites") != nullptr) {
+            fail_at(source, key + ".suites", "is forbidden for directory scope",
+                    "remove suites, or set scope = \"suite\"");
+        }
+        if (rule.scope == FixtureScope::suite && rule.suites.empty()) {
+            fail_at(source, key + ".suites", "is required and nonempty for suite scope",
+                    "list the enclosing suite directory names");
+        }
+        for (std::size_t j = 0; j < rule.suites.size(); ++j) {
+            const auto& name = rule.suites[j];
+            if (name.empty() || name == "." || name == ".." ||
+                name.find_first_of("/\\*?[]") != std::string::npos) {
+                fail_at(source, item_key(key + ".suites", j), "is not a directory component name",
+                        "give one exact directory name, without paths, dots or glob syntax");
+            }
+        }
+        out.push_back(std::move(rule));
+    }
+    return out;
+}
+
 CompletionRules completion(const Table& root) {
     CompletionRules out;
     const Table* table = table_at(root, "completion");
@@ -350,6 +391,7 @@ Rules compile_rules(const Table& root, std::string_view source) {
                              .functions = strings_at(*t, "functions")};
     }
     rules.completion = completion(root);
+    rules.fixtures = fixtures(root, source);
     if (const Table* t = table_at(root, "types")) {
         rules.types = types(*t, source);
     }

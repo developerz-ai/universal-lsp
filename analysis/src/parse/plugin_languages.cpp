@@ -32,6 +32,7 @@ LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageS
         .aliases = language.aliases,
         .imports = plugin.rules.imports,
         .entrypoints = plugin.rules.entrypoints,
+        .fixtures = plugin.rules.fixtures,
         .types = nullptr,
         .completion = plugin.rules.completion,
         .callbacks = std::move(callbacks),

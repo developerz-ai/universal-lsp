@@ -106,6 +106,58 @@ TEST(EnginePluginManifest, ExtractionTableCompilesToIndexesAndBits) {
     EXPECT_TRUE(p.rules.imports.wildcard);
 }
 
+TEST(EnginePluginManifest, FixtureRulesCompileForInstalledPlugins) {
+    EXPECT_TRUE(test::from_source(test::manifest("x")).rules.fixtures.empty());
+    const auto p = test::from_source(test::manifest("x", R"(
+  fixtures = {
+    { files = { 'setup.x', '**/setup.x' }, scope = 'directory' },
+    { files = { '**/support/**' }, scope = 'suite', suites = { 'checks', 'specs' } },
+  },
+)"));
+    ASSERT_EQ(p.rules.fixtures.size(), 2U);
+    EXPECT_EQ(p.rules.fixtures[0].files, (std::vector<std::string>{"setup.x", "**/setup.x"}));
+    EXPECT_EQ(p.rules.fixtures[0].scope, FixtureScope::directory);
+    EXPECT_TRUE(p.rules.fixtures[0].suites.empty());
+    EXPECT_EQ(p.rules.fixtures[1].scope, FixtureScope::suite);
+    EXPECT_EQ(p.rules.fixtures[1].suites, (std::vector<std::string>{"checks", "specs"}));
+}
+
+TEST(EnginePluginManifest, FixtureRulesRefuseUnusableScopes) {
+    for (const auto& [row, key] : std::vector<std::pair<std::string, std::string>>{
+             {"files = {}, scope = 'directory'", "files"},
+             {"files = { '' }, scope = 'directory'", "files[1]"},
+             {"files = { 'x' }, scope = 'directory', suites = {}", "suites"},
+             {"files = { 'x' }, scope = 'suite'", "suites"},
+             {"files = { 'x' }, scope = 'suite', suites = {}", "suites"},
+             {"files = { 'x' }, scope = 'suite', suites = { '' }", "suites[1]"},
+             {"files = { 'x' }, scope = 'suite', suites = { '..' }", "suites[1]"},
+             {"files = { 'x' }, scope = 'suite', suites = { 'a/b' }", "suites[1]"},
+             {"files = { 'x' }, scope = 'suite', suites = { 's*' }", "suites[1]"}}) {
+        try {
+            (void)test::from_source(test::manifest("x", "fixtures = { { " + row + " } },"));
+            ADD_FAILURE() << row;
+        } catch (const core::PluginError& e) {
+            EXPECT_NE(std::string(e.what()).find("fixtures[1]." + key), std::string::npos);
+            EXPECT_NE(std::string(e.what()).find("fix:"), std::string::npos);
+        }
+    }
+}
+
+TEST(EnginePluginManifest, OfficialFixtureConventionsAreDeclared) {
+    const auto python = load_official_plugin("python", test::options());
+    ASSERT_EQ(python.rules.fixtures.size(), 1U);
+    EXPECT_EQ(python.rules.fixtures[0].files,
+              (std::vector<std::string>{"conftest.py", "**/conftest.py"}));
+    EXPECT_EQ(python.rules.fixtures[0].scope, FixtureScope::directory);
+    const auto ruby = load_official_plugin("ruby", test::options());
+    ASSERT_EQ(ruby.rules.fixtures.size(), 1U);
+    EXPECT_EQ(ruby.rules.fixtures[0].scope, FixtureScope::suite);
+    EXPECT_EQ(ruby.rules.fixtures[0].suites, (std::vector<std::string>{"test", "spec"}));
+    EXPECT_EQ(ruby.rules.fixtures[0].files,
+              (std::vector<std::string>{"**/factories.rb", "**/factories/**", "**/support/**",
+                                        "**/spec_helper.rb"}));
+}
+
 TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
     try {
         (void)test::from_source(

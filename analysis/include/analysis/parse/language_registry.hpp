@@ -107,6 +107,8 @@ struct LanguageSpec {
     /// The plugin's `entrypoints` table: where execution starts, so code only
     /// they reach is not reported as unreferenced.
     plugin::EntrypointRules entrypoints;
+    /// Query-time fixture selection, not extracted or persisted facts.
+    std::vector<plugin::FixtureRule> fixtures{};
     /// The plugin's `types` table indexed against the grammar; null: no Tier 3.
     std::shared_ptr<const types::RuleIndex> types{};
     plugin::CompletionRules completion{};

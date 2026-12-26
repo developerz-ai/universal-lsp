@@ -3,6 +3,8 @@
 // stderr says which of them it was.
 #include "cli_fixture.hpp"
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -14,8 +16,7 @@ using cli::Exit;
 
 class CliAffectedRails : public CliFixture {
 protected:
-    void SetUp() override {
-        CliFixture::SetUp();
+    void index_rails_app() {
         fs::remove_all(repo());
         const std::vector<std::pair<std::string, std::string>> files{
             {"Gemfile", "gem \"rails\"\n"},
@@ -66,10 +67,75 @@ protected:
                "Test < ActiveSupport::TestCase\n  test \"it\" do\n    assert " + call +
                "\n  end\nend\n";
     }
+
+    struct ScopeCase {
+        std::string suite;
+        std::string fixture;
+    };
+
+    void expect_fixture_scopes(const std::vector<ScopeCase>& cases) {
+        fs::remove_all(repo());
+        spit(repo() / "other/test/decoy_test.rb", unit("OtherProject", "1"));
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const auto& [suite, fixture] = cases[i];
+            const auto id = std::to_string(i);
+            const auto seed = "FixtureSeed" + id;
+            spit(repo() / ("lib/seed_" + id + ".rb"),
+                 "class " + seed + "\n  def self.value = 1\nend\n");
+            spit(repo() / suite / fixture,
+                 "def fixture_value_" + id + "\n  " + seed + ".value\nend\n");
+            spit(repo() / suite / "case_test.rb", unit("Scoped" + id, "1"));
+            spit(repo() / suite / "test_foreign.py", "def test_foreign():\n    assert True\n");
+            spit(repo() / (suite + "_extra") / "decoy_test.rb", unit("Prefix" + id, "1"));
+            spit(repo() / ("outside/seed_" + id + "_test.rb"), unit("Seed" + id, seed + ".value"));
+        }
+        // A test in the enclosing suite must not be selected by a fixture in the inner suite.
+        spit(repo() / "shop/test/parent_test.rb", unit("Parent", "1"));
+        spit(repo() / "shop/test/embedded/Gemfile", "gem \"rspec\"\n");
+        spit(repo() / "shop/test/embedded/test/nested_test.rb", unit("Embedded", "1"));
+        spit(repo() / "shop/test/embedded/spec/order_spec.rb",
+             "describe 'embedded' do\n  it('works') {}\nend\n");
+        ASSERT_EQ(run({"init"}).exit, Exit::ok);
+
+        for (std::size_t i = 0; i < cases.size(); ++i) {
+            const auto& [suite, fixture] = cases[i];
+            const auto id = std::to_string(i);
+            const auto path = suite + "/" + fixture;
+            std::vector<std::string> selected{path, suite + "/case_test.rb"};
+            if (suite == "shop/test") {
+                selected.emplace_back("shop/test/parent_test.rb");
+            }
+            expect_scoped_fixture(path, selected);
+            selected.emplace_back("outside/seed_" + id + "_test.rb");
+            expect_scoped_fixture("lib/seed_" + id + ".rb", selected);
+        }
+    }
+
+    void expect_scoped_fixture(const std::string& changed, std::vector<std::string> expected) {
+        SCOPED_TRACE(changed);
+        std::ranges::sort(expected);
+        const auto r = run({"affected", changed, "--json"});
+        ASSERT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_EQ(r.err, "");
+        const auto doc = r.json();
+        const auto data = doc.root().require("data");
+        EXPECT_EQ(paths(data), expected);
+        EXPECT_FALSE(data.require("all").as_bool()) << r.out;
+        EXPECT_TRUE(data.require("doubts").elements().empty()) << r.out;
+    }
+
+    static std::vector<std::string> paths(const rpc::JsonValue& data) {
+        std::vector<std::string> out;
+        for (const auto& value : data.require("paths").elements()) {
+            out.emplace_back(value.as_string());
+        }
+        return out;
+    }
 };
 
 // Its own test, that of who writes its name, and that of who has one through an association.
 TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
+    ASSERT_NO_FATAL_FAILURE(index_rails_app());
     const auto r = run({"affected", "app/models/invoice.rb"});
     EXPECT_EQ(r.out, "test/models/customer_test.rb\ntest/models/invoice_test.rb\n"
                      "test/services/billing_test.rb\n");
@@ -79,6 +145,7 @@ TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
 }
 
 TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
+    ASSERT_NO_FATAL_FAILURE(index_rails_app());
     const std::string every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
                               "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
                               "test/services/billing_test.rb\ntest/test_helper.rb\n";
@@ -103,6 +170,7 @@ TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
 
 // With a second class of that name nobody can say which of them the route is for.
 TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {
+    ASSERT_NO_FATAL_FAILURE(index_rails_app());
     spit(repo() / "shop/app/controllers/orders_controller.rb",
          "class OrdersController < ApplicationController\n  def index\n    head :ok\n  end\nend\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
@@ -111,6 +179,43 @@ TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {
                                   "GET /orders (config/routes.rb:2) by a guessed use of "
                                   "`OrdersController::index`"))
         << r.err;
+}
+
+// Helpers remain runnable code files. Fixtures add a suite, never a whole workspace.
+TEST_F(CliAffectedRails, FixturesAddRootSuitesOrTheClosestNestedSuite) {
+    expect_fixture_scopes({{"test", "factories.rb"},
+                           {"spec", "support/session.rb"},
+                           {"shop/test/nested/spec", "spec_helper.rb"}});
+}
+
+TEST_F(CliAffectedRails, FixturesInNestedProjectsKeepTheProjectPrefixAndWalkHits) {
+    expect_fixture_scopes({{"shop/test", "factories/orders.rb"},
+                           {"shop/spec", "support/session.rb"},
+                           {"other/spec", "spec_helper.rb"}});
+}
+
+TEST_F(CliAffectedRails, AMatchingFixtureWithoutASuiteAnchorKeepsTheFallback) {
+    fs::remove_all(repo());
+    spit(repo() / "spec_helper.rb", "def root_fixture_value\n  1\nend\n");
+    spit(repo() / "tests/support/unanchored.rb", "def unanchored_value\n  1\nend\n");
+    spit(repo() / "test/one_test.rb", unit("Root", "1"));
+    spit(repo() / "shop/spec/other_spec.rb", "describe 'shop' do\n  it('works') {}\nend\n");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    for (const auto changed : {"tests/support/unanchored.rb", "spec_helper.rb"}) {
+        SCOPED_TRACE(changed);
+        const auto r = run({"affected", changed, "--json"});
+        ASSERT_EQ(r.exit, Exit::ok) << r.err;
+        EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: ")) << r.err;
+        const auto doc = r.json();
+        const auto data = doc.root().require("data");
+        EXPECT_EQ(paths(data),
+                  (std::vector<std::string>{"shop/spec/other_spec.rb", "test/one_test.rb",
+                                            "tests/support/unanchored.rb"}));
+        EXPECT_TRUE(data.require("all").as_bool());
+        const auto doubts = data.require("doubts").elements();
+        ASSERT_EQ(doubts.size(), 1U);
+        EXPECT_EQ(doubts[0].require("why").as_string(), "test_support");
+    }
 }
 
 } // namespace

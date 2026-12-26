@@ -9,7 +9,8 @@ explains how to use them, tier by tier. The reference plugin is
 
 The engine reads the table once, validates it strictly, and compiles it to native
 structs. Lua is not consulted per syntax node. It runs only for the callbacks a
-plugin declares for irregular cases.
+plugin declares for irregular cases. Declarative `fixtures` rules are matched natively
+when selecting affected tests, without a Lua callback.
 
 > Status, as of 2026-12: loading, validation, budgets, the sandbox and the
 > registry ship, and the official plugins drive extraction: analysis builds every
@@ -514,6 +515,50 @@ Tests and the strings that name something outside the code are captures in `fact
 | `@test`, `@test.suite`, with `@name`          | this definition or call is a test. Without one, only the path says so (`test/`, `*_spec.lua`): add it where a test has a form of its own                                                              |
 | `@test.named`, with `@name`                   | only the name of this definition says that it is a test: it is one in a file whose path says so too. It wins over a `@test` on the same node. `def test_connection` in a class of the program is none |
 | `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                                                                                         |
+
+### Framework-loaded fixtures
+
+The optional top-level `fixtures` list bounds files a framework loads without a
+written dependency. Each row has `files` (file globs) and `scope` (`"directory"`
+or `"suite"`). `suites` is required for suite scope and forbidden for directory
+scope. The generated [plugin schema](schema.md) is the field reference.
+
+Python's directory-scoped conftests, including one at the workspace root:
+
+```lua
+fixtures = {
+  { files = { "conftest.py", "**/conftest.py" }, scope = "directory" },
+},
+```
+
+Ruby's factories, support files and spec helpers, scoped to a test suite:
+
+```lua
+fixtures = {
+  { files = { "**/factories.rb", "**/factories/**", "**/support/**", "**/spec_helper.rb" },
+    scope = "suite", suites = { "test", "spec" } },
+},
+```
+
+Globs match at path-component boundaries. Directory scope is the fixture's parent
+and its descendants. Suite scope starts at the nearest ancestor component named in
+`suites`, keeping the nested project prefix: `shop/spec/support/auth.rb` adds
+`shop/spec/`, not `spec/` or `shop/test/`. In `test/nested/spec/support/auth.rb`,
+the nearest anchor is `test/nested/spec/`.
+
+When a change directly names or transitively reaches such a fixture, `affected`
+adds the runnable files of the same language under its scope to the final
+selection. Recognised code helpers remain eligible. Scopes do not change what
+the dependency walk reaches or when it stops, and they do not remove tests it
+finds elsewhere. A usable scope can add no files without triggering fallback.
+Implicit loading alone neither sets JSON `all` nor creates a `test_support`
+doubt, and scope additions do not prove dependency edges or add to `sure`.
+
+Without a usable matching declaration, conservative fallback is unchanged. A
+missing suite anchor is not a proven empty scope; it cannot suppress a global
+fixture doubt. YAML fixtures and unrelated entry points, unknown inputs and
+unread uses keep their existing fallback. Plugins may omit `fixtures` entirely;
+invalid declarations fail at load with a `PluginError` naming the offending key.
 
 ## Routes
 

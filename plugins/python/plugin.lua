@@ -51,6 +51,10 @@ return {
     functions = { "main" },
   },
 
+  fixtures = {
+    { files = { "conftest.py", "**/conftest.py" }, scope = "directory" },
+  },
+
   completion = {
     keywords = {
       "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",

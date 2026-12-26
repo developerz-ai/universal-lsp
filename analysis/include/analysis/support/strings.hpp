@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis {
@@ -54,7 +55,12 @@ public:
     ~StringPool() = default;
 
     Sid intern(std::string_view s);
-    std::optional<Sid> find(std::string_view s) const;
+    std::optional<Sid> find(std::string_view s);
+
+    /// From now on find() also finds what `known` says there is: a string of a table that is
+    /// not read into the pool, and is looked up in by the id it gets here.
+    void also_finds(std::function<bool(std::string_view)> known) { known_ = std::move(known); }
+
     /// Valid for the pool's lifetime. Throws InvariantError for an id this
     /// pool never issued.
     std::string_view str(Sid id) const;
@@ -101,6 +107,7 @@ private:
     /// Each string's length prefix.
     std::vector<const char*> at_;
     ankerl::unordered_dense::set<Sid, Hash, Equal> ids_;
+    std::function<bool(std::string_view)> known_;
 };
 
 } // namespace ulsp::analysis

@@ -6,6 +6,7 @@
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "index_fixture.hpp"
+#include "resolutions.hpp"
 
 #include <algorithm>
 #include <array>
@@ -399,9 +400,9 @@ TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     index.reset();
     const auto loaded = cache::load_checkpoint(cache(), {});
     ASSERT_TRUE(loaded.resolutions);
-    const auto resolutions = loaded.resolutions();
+    const auto resolutions = resolutions_of(*loaded.resolutions());
     EXPECT_FALSE(resolutions.empty());
-    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(resolutions)), resolutions);
+    EXPECT_EQ(decode_resolutions(cache::encode_resolutions(resolutions)), resolutions);
     // Every import flag survives, `declaring_only` included.
     auto flagged = resolutions;
     analysis::resolve::ImportResolution im;
@@ -409,8 +410,8 @@ TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     im.original = "Gear";
     im.declaring_only = true;
     flagged.front().imports.push_back(im);
-    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(flagged)), flagged);
-    EXPECT_THROW(cache::decode_resolutions("\x01\x00"), cache::CacheRejected);
+    EXPECT_EQ(decode_resolutions(cache::encode_resolutions(flagged)), flagged);
+    EXPECT_THROW(decode_resolutions("\x01\x00"), cache::CacheRejected);
 }
 
 } // namespace

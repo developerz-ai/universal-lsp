@@ -174,7 +174,6 @@ struct WorkspaceIndex::CheckpointJob {
     bool reranked = false;
     /// `packs` hold the search saved for `held`'s lineage.
     bool search_stored = false;
-    cache::ResolutionEncoder encoder;
     std::optional<LiveIndex::Resolutions> resolutions;
     std::promise<cache::Written> written;
 };
@@ -267,16 +266,9 @@ void WorkspaceIndex::read_committer(const std::shared_ptr<CheckpointJob>& job) {
                     job->resolutions.emplace(committer.live);
                 }
             }
-            if (job->resolutions) {
-                const bool more = job->resolutions->read(
-                    committer.live, resolution_slice,
-                    [&](const analysis::resolve::FileResolution& r) { job->encoder.add(r); });
-                if (more) {
-                    read_committer(job);
-                    return;
-                }
-                state.resolutions = job->encoder.finish();
-                job->resolutions.reset();
+            if (job->resolutions && job->resolutions->encode(committer.live, resolution_slice)) {
+                read_committer(job);
+                return;
             }
             job->writer->submit(job->held->table.size(),
                                 [job](const std::stop_token& /*stop*/) { write(*job); });
@@ -290,6 +282,10 @@ void WorkspaceIndex::read_committer(const std::shared_ptr<CheckpointJob>& job) {
 void WorkspaceIndex::write(CheckpointJob& job) {
     try {
         cache::CheckpointState& state = job.state;
+        if (job.resolutions) {
+            state.resolutions = job.resolutions->finish();
+            job.resolutions.reset();
+        }
         state.model = job.held->garbage() > compact_on_save
                           ? std::make_shared<const ReadModel>(job.held->compacted())
                           : job.held;

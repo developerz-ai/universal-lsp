@@ -19,7 +19,7 @@ namespace ulsp::analysis::resolve {
 struct FileSurface {
     std::shared_ptr<const FactsSource> source; // null: there was no file
     std::string language;
-    std::vector<Entry> entries;
+    std::vector<PlacedEntry> entries;
     std::vector<std::string> reexports;
     std::vector<ImportBinding> imports;
     std::vector<BaseEntry> bases;
@@ -39,24 +39,30 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record);
 void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
                           FlatSet<FileId>& dirty);
 
+/// The files to resolve again for what `id` defines, and for the members it writes, when it
+/// goes.
+void dependents_of_definitions(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
+
 /// The files to resolve again now that a file came to or went from each of `paths`: those
 /// with an import that resolves otherwise for it, and whoever looks through one of them.
 /// A stem alone says little: every file of a monorepo imports something of a `src`. All the
 /// paths of a batch at once: the imports of each file that waits are resolved for it once.
 void dependents_of_paths(Workspace& ws, std::span<const std::string> paths, FlatSet<FileId>& dirty);
 
+/// Those that looked one of `bindings` up in the scope of a file, when its text went from
+/// `before`, null for a new file, to `after` and its imports bind them otherwise.
+void dependents_of_bindings(Workspace& ws, const extract::FileFacts* before,
+                            const extract::FileFacts& after,
+                            const std::vector<ImportBinding>& bindings, FlatSet<FileId>& dirty);
+
+/// By place in `names`, which the imports of `facts` bind: whether a lookup made for another file
+/// may ask for it, which a definition here has in its type or among its bases.
+std::vector<bool> seen_from_outside(const extract::FileFacts& facts,
+                                    std::span<const std::string_view> names);
+
 /// Every file whose translation unit `id` is part of, `id` left out, and the
 /// files an #include of its name could now reach it from.
 void dependents_of_includes(Workspace& ws, FileId id, FlatSet<FileId>& dirty);
-
-/// Whoever asked by a name `entry` answers to: its own, the whole one, and for a
-/// namespace declared as `A.B` its last part.
-void dependents_of_entry(const Workspace& ws, const Entry& entry, FlatSet<FileId>& dirty);
-
-/// Whoever asked who may write one of these members, or what is above and below one of
-/// these classes (written_elsewhere).
-void dependents_of_members(const Workspace& ws, std::span<const MemberWrite> writes,
-                           std::span<const ClassBase> bases, FlatSet<FileId>& dirty);
 
 /// Whoever asked whether a namespace `facts` names in a C# `global using` is in
 /// scope (csharp_in_scope): those answers change when the file goes.

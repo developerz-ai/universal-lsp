@@ -201,6 +201,8 @@ public:
     /// Demand-driven indexing (ADR 0015): integrates the pending files among
     /// `wanted` now; every other pending file stays pending.
     SettleReport integrate_first(const std::set<std::string, std::less<>>& wanted);
+    /// The same for the answers of this process alone: no checkpoint is due for it.
+    SettleReport integrate_unsaved(const std::set<std::string, std::less<>>& wanted);
 
     /// Integrates the pending files that are gone from the disk, and only those: no
     /// answer may name one, least of all one that was only ever in the checkout this

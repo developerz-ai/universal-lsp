@@ -77,7 +77,7 @@ struct CppDirective {
 /// A translation unit with what lookups in it share; one per root file and
 /// Resolver::resolve() batch.
 struct CppUnit {
-    explicit CppUnit(const Workspace& ws, FileId root) : tu(ws, root) {}
+    explicit CppUnit(Workspace& ws, FileId root) : tu(ws, root) {}
 
     TranslationUnit tu;
     /// Complete once read; while that runs, the ones so far.

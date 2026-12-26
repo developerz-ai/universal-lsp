@@ -5,6 +5,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/index/query_graph.hpp"
+#include "resolutions.hpp"
 
 #include <gtest/gtest.h>
 
@@ -121,6 +122,95 @@ TEST(EngineCandidateSets, AStoredGraphHasEveryEdgeInItsPlace) {
     const auto again = read.packed(names);
     EXPECT_EQ(again.records, packed.records);
     EXPECT_EQ(again.sets.members, packed.sets.members);
+}
+
+/// `edges` as `g` has them, which a commit put there: each node's list of either side is as
+/// graph_of() makes it, but for those that are what they were.
+void change(QueryGraph& g, const QueryGraph& now) {
+    for (const EdgeSide side : {out_side, in_side}) {
+        const auto of = [&](const QueryGraph& in, std::uint32_t v) {
+            const auto edges = side == out_side ? in.out(v) : in.in(v);
+            return std::vector<QueryEdge>(edges.begin(), edges.end());
+        };
+        auto block = std::make_shared<indexer::EdgeBlock>();
+        const auto id = g.add_block(nullptr);
+        std::map<std::uint32_t, std::vector<QueryEdge>> changed;
+        for (std::uint32_t v = 0; v < g.size(); ++v) {
+            if (auto edges = of(now, v); edges != of(g, v)) {
+                changed.emplace(v, std::move(edges));
+            }
+        }
+        for (const auto& [v, edges] : changed) {
+            const QueryGraph::Adj adj{id, static_cast<std::uint32_t>(block->owned.size()),
+                                      static_cast<std::uint32_t>(edges.size())};
+            block->owned.insert(block->owned.end(), edges.begin(), edges.end());
+            side == out_side ? g.set_out(v, adj, edges) : g.set_in(v, adj, edges);
+        }
+        block->records = indexer::EdgeRecords(block->owned);
+        g.set_block(id, std::move(block));
+    }
+}
+
+// A checkpoint copies what no commit touched since the last one, and has to come to what it
+// would have written of the whole graph: every edge, and each set once, with no dead one.
+TEST(EngineCandidateSets, AChangedGraphIsPackedAsIfItWereNew) {
+    std::mt19937 random(20261225); // NOLINT(cert-msc32-c,cert-msc51-cpp): the same every run
+    const auto below = [&](std::uint32_t n) { return static_cast<std::uint32_t>(random() % n); };
+    constexpr std::uint32_t nodes = 40;
+    std::vector<std::uint32_t> called(nodes);
+    for (std::uint32_t v = 0; v < nodes; ++v) {
+        called[v] = v % 7;
+    }
+    using Edges = std::vector<std::tuple<std::uint32_t, QueryEdge>>;
+    std::map<std::uint32_t, Edges> of; // by source
+    const auto new_edges = [&](std::uint32_t from) {
+        Edges edges;
+        for (std::uint32_t name = 0; name < 7; ++name) {
+            if (below(3) == 0) { // the same few sets again and again
+                const std::uint32_t first = name + 7 * below(2);
+                const auto count = static_cast<std::uint16_t>(2 + below(2));
+                for (std::uint32_t t = 0; t < count; ++t) {
+                    edges.emplace_back(from, candidate(first + 7 * t, count));
+                }
+            }
+        }
+        if (below(2) == 0) {
+            edges.emplace_back(from,
+                               QueryEdge{below(nodes), 0, EdgeKind::calls, Provenance::resolved});
+        }
+        return edges;
+    };
+    const auto whole = [&] {
+        Edges all;
+        for (const auto& [from, edges] : of) {
+            all.insert(all.end(), edges.begin(), edges.end());
+        }
+        return graph_of(nodes, std::move(all));
+    };
+    for (std::uint32_t v = 0; v < nodes; ++v) {
+        of[v] = new_edges(v);
+    }
+    auto packed = whole().packed(called);
+    for (int round = 0; round < 300; ++round) {
+        QueryGraph g = adopted(whole(), packed);
+        for (std::uint32_t n = 0; n < 1 + below(5); ++n) {
+            const auto v = below(nodes);
+            of[v] = below(4) == 0 ? Edges{} : new_edges(v);
+        }
+        const QueryGraph now = whole();
+        change(g, now);
+        auto again = g.packed(called);
+        const QueryGraph read = adopted(now, again);
+        for (std::uint32_t v = 0; v < nodes; ++v) {
+            ASSERT_TRUE(std::ranges::equal(read.out(v), now.out(v))) << round << ": out of " << v;
+            ASSERT_TRUE(std::ranges::equal(read.in(v), now.in(v))) << round << ": into " << v;
+        }
+        const auto fresh = now.packed(called);
+        ASSERT_EQ(again.sets.rows.size(), fresh.sets.rows.size()) << round;
+        ASSERT_EQ(again.records[out_side].size(), fresh.records[out_side].size()) << round;
+        ASSERT_EQ(again.sets.members[in_side].size(), fresh.sets.members[in_side].size()) << round;
+        packed = std::move(again);
+    }
 }
 
 TEST(EngineCandidateSets, ASetIsStoredOnceHoweverManyUseIt) {
@@ -335,7 +425,7 @@ std::vector<analysis::resolve::FileResolution> resolutions() {
 
 TEST(EngineCandidateSets, ResolutionsShareTheirSetsAndComeBackInOrder) {
     const auto files = resolutions();
-    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(files)), files);
+    EXPECT_EQ(decode_resolutions(cache::encode_resolutions(files)), files);
     // Fifty users more: a source and a number each, not the 34 targets again.
     const auto users = [](std::uint32_t n) {
         analysis::resolve::FileResolution file;
@@ -361,7 +451,7 @@ TEST(EngineCandidateSets, ASetPastItsLimitIsSeveral) {
         file.edges.push_back({1, {0, to}, EdgeKind::reads_candidate, Provenance::heuristic, 32});
     }
     const std::vector files{file};
-    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(files)), files);
+    EXPECT_EQ(decode_resolutions(cache::encode_resolutions(files)), files);
 }
 
 TEST(EngineCandidateSets, NoChangedByteOfResolutionsIsReadPastTheEnd) {
@@ -372,7 +462,7 @@ TEST(EngineCandidateSets, NoChangedByteOfResolutionsIsReadPastTheEnd) {
     const auto decode = [&](const std::string& changed, const std::string& what) {
         try {
             const std::string tag(1, '\0'); // of a block that is not compressed
-            const auto files = cache::decode_resolutions(tag + changed);
+            const auto files = decode_resolutions(tag + changed);
             ++seen[1];
             for (const auto& file : files) {
                 EXPECT_LE(file.edges.size(), 1024 * changed.size()) << what;

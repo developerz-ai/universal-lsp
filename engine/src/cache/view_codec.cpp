@@ -146,7 +146,7 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
             names[v] = t.name_sid[row];
         }
     }
-    const auto edges = model.graph.packed(names); // whole: a topology change re-lays them out
+    const auto edges = model.graph.packed(names);
     add_column(out, graph_ids, model.graph.ids());
     add_column(out, graph_refs, model.graph.stands_for());
     out.add(graph_out, bytes_of(edges.offsets[indexer::out_side]));

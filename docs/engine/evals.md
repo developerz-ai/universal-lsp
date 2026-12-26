@@ -135,3 +135,45 @@ the callees as names. Now, when a query term names a symbol (`focused`, docs/eng
   2293, grep-read 7667) and 877 on dz (grep-read 37177).
 - **Answers**: `explore` answers every self task and as many dz tasks as grep-read; the
   one dz miss is a comment mention, which no index of code facts holds.
+
+## Model-in-the-loop: sidekiq (defined, not yet run)
+
+A separate, model-in-the-loop benchmark asks an agent real questions about sidekiq pinned
+at `1b9e2c30c168a1733c748872fce813f0c7938d6d` (v8.1.8,
+[`tests/corpus/manifest.json`](../../tests/corpus/manifest.json)). Suite:
+[`evals/suites/sidekiq.json`](../../evals/suites/sidekiq.json), ten cases across four
+truth kinds: which tests must run, every caller with `path:line`, where a symbol is
+defined, and a used/unused verdict. The tests-to-run truths are the cases that fail when
+the method is broken at its pinned line; they live in each case's `exact` checks, which
+`bun test scripts/qa/evals/agent-results.test.ts` applies to every recorded answer.
+The mutation commands, source replacements and observed failures are recorded in
+[`tests-to-run.md`](../../evals/rubrics/tests-to-run.md). Answers are JSON objects:
+`files` and `tests` arrays for tests-to-run, a `callers` array for caller sites,
+`location` for a method definition, and separate `verdict` and `callers` fields for
+unused checks. Exact checks compare complete field values or complete unordered sets,
+not substrings, so a negation, an extra invented caller or an unrelated line number cannot satisfy them.
+Full-suite mutations also fail actor tests outside the method-specific test files;
+the rubric records every new failure separately from an unchanged baseline failure.
+`rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
+and caller cases reuse `navigation.md` and `impact.md`.
+
+| Arm             | Condition |
+| --------------- | --------- |
+| `grep-baseline` | grep-only |
+| `ulsp`          | with ulsp |
+
+A run records right/wrong, `missed` facts, tool calls and tokens (input + cache read +
+output) for each arm. `bin/qa evals --suite sidekiq` produces the traces; `bin/qa judge`
+scores them blind against the rubrics. Run by hand before a release, never in CI and never
+on a schedule: it needs a model (qa.md, "Never in the gate"). This is distinct from the
+offline tables above, which need no model and answer different questions.
+
+[`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
+result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
+run and no rows**. The historical trial reported `Not logged in · Please run /login`.
+This round did not invoke that backend: account policy forbids it, and the harness
+only supports it. An authenticated, account-approved backend and matching harness
+support are required before recording both arms and citing any comparison.
+This PR defines the suite, not a completed measurement for issue #445. The README's
+marked comparison is rendered and checked from the result rows by
+`scripts/readme.test.ts` (`ULSP_REGENERATE=1` to regenerate it).

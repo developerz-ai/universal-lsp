@@ -181,7 +181,7 @@ void CppLookup::add_definitions(CppFound& found) const {
             continue;
         }
         for (const auto& e : ws_.names.by_qname(record.def_qname[target.def])) {
-            if (e.family == record.family && e.global && !e.file_local &&
+            if (e.family == record.family && e.global && !ws_.file_local(e) &&
                 extract::callable(e.kind) && !rec(e.ref.file).header &&
                 !unit_->tu.first(e.ref.file, 0) && same_function(target, e.ref).value_or(true)) {
                 found.targets.push_back(e.ref);

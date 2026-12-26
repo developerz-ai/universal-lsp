@@ -149,7 +149,7 @@ SymRef Lookup::cpp_definition(SymRef cls) const {
     std::optional<SymRef> only;
     for (const auto& e : ws_.names.by_qname(rec(cls.file).def_qname[cls.def])) {
         if (!accepts(RefContext::type, e.kind) || !e.global ||
-            (e.file_local && e.ref.file != file_) ||
+            (e.ref.file != file_ && ws_.file_local(e)) ||
             !cpp_has_body(rec(e.ref.file).surface(), e.ref.def)) {
             continue;
         }

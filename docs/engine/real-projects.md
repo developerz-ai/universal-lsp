@@ -129,3 +129,57 @@ A finding in a private repository is reported by its shape (`a constant under tw
 by a name, a path or a line of it.
 
 ## Results
+
+1.3 beside 1.2.0, 2026-12-26, on 8 cores, each a release binary. One number: the same in both, or 1.2.0
+had none.
+
+| Project        |  Files |           Symbols |     First index |   Memory for it |     What nothing refers to | A first `explore` |
+| -------------- | -----: | ----------------: | --------------: | --------------: | -------------------------: | ----------------: |
+| rails          |  4,632 |   82,089 → 92,308 | 24.6 s → 12.9 s |   336 → 393 MiB |             10.4 s → 6.0 s |   250 ms → 390 ms |
+| django         |  3,568 |            68,228 |   5.9 s → 4.4 s |   262 → 281 MiB |              7.2 s → 1.9 s |   450 ms → 940 ms |
+| laravel        |  3,405 |            50,379 |           4.2 s |   257 → 234 MiB |              1.8 s → 1.6 s |   100 ms → 260 ms |
+| elixir         |    711 |   21,682 → 29,568 |   1.8 s → 1.7 s |   120 → 125 MiB |              2.2 s → 1.7 s |   180 ms → 400 ms |
+| ktor           |  2,797 |            40,665 |   3.8 s → 4.2 s |   212 → 204 MiB |              1.8 s → 1.4 s |   250 ms → 160 ms |
+| spring-boot    |  9,774 |           103,301 |   7.9 s → 7.0 s |   453 → 442 MiB |              3.6 s → 2.0 s |   580 ms → 740 ms |
+| aspnetcore     | 14,447 | 400,154 → 400,783 | 24.6 s → 26.6 s | 1093 → 1093 MiB |            21.7 s → 16.7 s |   560 ms → 860 ms |
+| kubernetes     | 21,314 | 788,288 → 789,096 | 26.9 s → 27.1 s | 1417 → 1425 MiB |              5.3 s → 1.7 s |   760 ms → 690 ms |
+| rust-analyzer  |  1,737 |            46,411 |   crash → 6.0 s |         287 MiB |                      3.2 s |            250 ms |
+| godot          |  5,686 | 222,823 → 222,685 | 26.7 s → 24.3 s |   836 → 816 MiB |            60.0 s → 19.5 s |    890 ms → 1.8 s |
+| vscode         | 19,823 | 880,654 → 966,417 | 51.8 s → 63.1 s | 2020 → 2448 MiB | no answer in 90 s → 61.8 s |     1.2 s → 1.5 s |
+| bun            | 89,007 |           901,165 | crash → 118.3 s |        3012 MiB |                     53.1 s |             1.5 s |
+| redis          |  1,599 |   56,328 → 58,406 |   3.7 s → 3.1 s |   249 → 272 MiB |              2.6 s → 2.4 s |   140 ms → 300 ms |
+| neovim         |  1,500 |   31,172 → 39,419 |           4.0 s |   251 → 263 MiB |              4.6 s → 5.1 s |   190 ms → 780 ms |
+| swift-nio      |    769 |            21,975 |   2.9 s → 2.0 s |   160 → 164 MiB |              1.4 s → 1.3 s |   310 ms → 730 ms |
+| flutter        | 12,286 | 250,892 → 304,399 | 21.7 s → 23.9 s |   733 → 839 MiB | no answer in 90 s → 37.3 s |   580 ms → 620 ms |
+| symfony        | 13,681 |           144,819 | 10.7 s → 10.6 s |   601 → 547 MiB |             11.9 s → 5.0 s |    660 ms → 1.0 s |
+| react          |  7,103 |   65,169 → 87,823 |   6.8 s → 6.1 s |   278 → 322 MiB |             10.5 s → 6.5 s |   240 ms → 350 ms |
+| tokio          |    883 |   14,976 → 16,261 |   2.0 s → 2.5 s |   128 → 138 MiB |            970 ms → 310 ms |   190 ms → 160 ms |
+| spark          | 11,982 | 290,657 → 328,179 | 19.9 s → 23.6 s |   809 → 979 MiB | no answer in 90 s → 35.0 s |    800 ms → 1.5 s |
+| home-assistant | 29,140 | 870,218 → 870,219 | 41.0 s → 35.6 s | 1683 → 1736 MiB | no answer in 90 s → 37.5 s |     1.0 s → 1.2 s |
+| typescript     | 34,389 | 337,958 → 410,263 | 24.2 s → 21.3 s |  997 → 1055 MiB |             16.5 s → 9.1 s |    850 ms → 1.4 s |
+
+1.3 answered every question on all 22. 1.2.0 crashed on two, had no answer in time on four, and on two
+could not say about the names it was asked. Of the 10,561 places that `relations` called proven, the name stood on
+each line. The other commands take about as long as they did.
+
+**A first `explore` is slower**, in the middle 0.7 seconds where it was 0.5: it reads more of the files to
+put the right one first. So is `affected` on vscode (13.7 seconds, 7.5 before) and spark (2.0, 1.0 before).
+
+What the runs found was fixed in 1.3 itself, each with a test made from the place that showed it:
+
+| Where                                  | What was wrong                                                                                | Now                                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| rust-analyzer, bun                     | 1.2.0 ends with a crash while it indexes                                                      | indexed, bun with its 89,007 files                 |
+| rails                                  | what a test class may be built on was worked out again for each file                          | half the time to index                             |
+| rails                                  | three of four constant paths in its tests had no edge                                         | certain where no class of the project has the name |
+| vscode, flutter, spark, home-assistant | what nothing refers to: no answer in 90 s                                                     | 35 to 62 s                                         |
+| react                                  | files with the types of Flow lost half their functions                                        | read with the TSX grammar                          |
+| typescript, vscode                     | files over 1 MiB had no symbols, TypeScript's checker among them, and nothing said so         | read up to 4 MiB                                   |
+| django                                 | a proven row named lines that use another class (`User.objects` beside `ContentType.objects`) | the lines that prove it                            |
+| godot, flutter, aspnetcore             | a C++ object that takes arguments (`Lock lock(mutex);`) was listed as a function              | an object                                          |
+
+**What 1.3 finds less of** was looked through in each project where a file has fewer symbols. Nearly all
+of it is C++ objects and calls that 1.2.0 took for functions. The rest are known limits:
+[C++ operators, and destructors written in their class](../analysis/known-limits.md#answers-that-are-right-with-a-definition-too-many),
+and [JavaScript with Flow types that TypeScript does not have](../analysis/known-limits.md#what-has-no-edge),
+which TypeScript's own tests for wrong programs look like too.

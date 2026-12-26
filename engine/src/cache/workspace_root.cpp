@@ -60,7 +60,14 @@ bool is_system_directory(const fs::path& dir) {
         "/private/var",  "/proc",      "/root",   "/run",      "/sbin",    "/snap",
         "/sys",          "/tmp",       "/usr",    "/usr/bin",  "/usr/lib", "/usr/lib64",
         "/usr/local",    "/usr/share", "/var",    "/var/home", "/var/lib"};
-    return std::ranges::find(paths, dir.string()) != paths.end();
+    // Some are links to one of the same name: `/etc` to `/private/etc` on macOS, `/sbin` to
+    // `/usr/sbin` on most of Linux. Only such a one is looked at.
+    return std::ranges::any_of(paths, [&](std::string_view each) {
+        const fs::path path(each);
+        std::error_code ec;
+        return dir == path || (dir.filename() == path.filename() && fs::is_symlink(path, ec) &&
+                               fs::canonical(path, ec) == dir);
+    });
 #endif
 }
 

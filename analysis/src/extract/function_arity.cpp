@@ -101,8 +101,11 @@ std::string elixir_takes(TSNode node, std::string_view source) {
     if (type_of(head) == "identifier") {
         return "0-0";
     }
+    if (type_of(head) != "call") {
+        return {};
+    }
     const TSNode list = child_of_type(head, "arguments");
-    const auto most = type_of(head) == "call" ? count(list, source) : std::nullopt;
+    const auto most = count(list, source);
     if (!most) {
         return {};
     }

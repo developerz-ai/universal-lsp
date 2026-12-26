@@ -234,8 +234,9 @@ void WorkspaceIndex::extract_included(Batch& batch) {
         }
         Batch more;
         for (const std::string& path : included_.add(records, ws_->files())) {
-            if (!held_.holds(path) && read.insert(path).second) {
-                add_request(more, path, ws_->files().find(path).value());
+            if (const auto file = ws_->files().find(path);
+                file && !held_.holds(path) && read.insert(path).second) {
+                add_request(more, path, *file);
             }
         }
         if (more.requests.empty()) {

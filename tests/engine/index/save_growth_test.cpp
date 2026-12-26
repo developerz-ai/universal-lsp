@@ -215,7 +215,8 @@ Command command_in(int packages) {
     TempDir scratch;
     const auto root = scratch.path() / "repo";
     write_workspace(root, packages);
-    core::SystemClock clock;
+    PassingClock clock;
+    clock.pass(std::chrono::hours{1}); // or a file just written is read again, or not, by the time
     core::BackgroundPool pool(2);
     const auto open = [&] {
         indexer::IndexOptions o;

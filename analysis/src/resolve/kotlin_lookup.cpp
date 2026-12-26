@@ -204,21 +204,23 @@ KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
                                   .type = {.type = *type, .file = in_.file_, .at = callee}};
         }
     }
-    std::optional<Receiver> all;
+    Receiver all;
+    bool none = true;
     for (const auto target : o.targets) {
         if (target.def == kNone) {
             continue;
         }
-        auto each = last_parameter(target);
-        const bool same = !all || (all->kind == each.kind && all->cls == each.cls &&
-                                   (all->cls || all->type.type == each.type.type));
-        all = same ? std::move(each) : Receiver{.kind = Receiver::Kind::unknown};
+        const auto each = last_parameter(target);
+        const bool same = none || (all.kind == each.kind && all.cls == each.cls &&
+                                   (all.cls || all.type.type == each.type.type));
+        all = same ? each : Receiver{.kind = Receiver::Kind::unknown};
+        none = false;
     }
-    if (!all) {
+    if (none) {
         return {};
     }
-    all->sure = o.certain() || (!on_value && !o.in_doubt);
-    return *all;
+    all.sure = o.certain() || (!on_value && !o.in_doubt);
+    return all;
 }
 
 KotlinLookup::Receiver KotlinLookup::last_parameter(SymRef function) {

@@ -47,6 +47,13 @@ TEST_P(CodeWords, AreWhatStandsOutsideProse) {
 constexpr const char* kLostQuotes =
     "cp \"${u//'https://x/'/gs://}\" b\necho \"Couldn't\"\nopen_till\n";
 
+// And reads on, with the strings behind that inside out.
+constexpr const char* kInsideOut =
+    "f() {\n  cp \"${u//'x/'/gs}\"\n  echo \"Couldn't\"\n  open_till now\n"
+    "  # like BIN\"\n  tar \"$t\"\n}\n";
+constexpr const char* kDocAfterAnError =
+    "x = = 1\ndef f():\n    \"\"\"Shuts\n    the drawer.\n    \"\"\"\n";
+
 INSTANTIATE_TEST_SUITE_P(
     Languages, CodeWords,
     testing::Values(Case{"python", "def open_till():\n    return drawer\n", "drawer", true},
@@ -61,7 +68,12 @@ INSTANTIATE_TEST_SUITE_P(
                     Case{"python", "raise E('no drawer here')\n", "drawer", false},
                     // Where the grammar lost count of the quotes, code stands in a string.
                     Case{"bash", kLostQuotes, "open_till", true},
+                    Case{"bash", kInsideOut, "open_till", true},
                     Case{"bash", "echo \"now open_till\"\n", "open_till", false},
+                    Case{"bash", "echo \"a\nnow open_till\"\n", "open_till", false},
+                    // An error alone loses none.
+                    Case{"bash", "if x; do\necho \"now open_till\"\n", "open_till", false},
+                    Case{"python", kDocAfterAnError, "drawer", false},
                     // A word of a list is a name, and no sentence.
                     Case{"ruby", "%i[open shut].each { |m| send(m) }\n", "shut", true},
                     Case{"ruby", "%w[open shut].each { |m| send(m) }\n", "shut", true},

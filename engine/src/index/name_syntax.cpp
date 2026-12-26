@@ -395,7 +395,13 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         const auto from = static_cast<std::uint32_t>(accessor.begin);
         const TSNode at =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
-        return ts_node_is_null(at) || !is_prose(at, tree.quotes_lost);
+        if (ts_node_is_null(at) || !is_prose(ts_node_type(at))) {
+            return true;
+        }
+        // Where the quotes are lost a comment is read as a string too: `# of the net.`
+        return !is_prose(at, tree.quotes_lost) &&
+               text_.substr(accessor.begin, begin - accessor.begin).find('\n') ==
+                   std::string_view::npos;
     };
     // SCSS's `tokens.$gap` is
     // `$gap`, whatever the file

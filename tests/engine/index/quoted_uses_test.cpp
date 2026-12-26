@@ -61,6 +61,10 @@ TEST_F(QuotedUses, WhereTheGrammarLostCountOfTheQuotesIsUnexplained) {
     load({{"inside_out.sh", head + "f() {\n  cp \"${u//'x/'/gs}\"\n  echo \"Couldn't\"\n"
                                    "  open_till now\n  # like BIN\"\n  tar \"$t\"\n}\n"}});
     EXPECT_EQ(told("open_till"), (std::set<std::string>{"inside_out.sh:8"}));
+    // The period of the comment above is none in front of the name.
+    load({{"net.sh", head + "ips=\"${ips:+${ips};}${ip}/32\"\n# All tills of the net.\n"
+                            "open_till \"$t\" &\n"}});
+    EXPECT_EQ(told("open_till"), (std::set<std::string>{"net.sh:7"}));
     // What is well formed around it is read as ever: a comment and a sentence use nothing.
     load({{"said.sh", head + "# open_till opens it\nhelp() {\n  echo \"no open_till here\"\n}\n"
                              "cp \"${u//'https://x/'/gs://}\" b\n"}});

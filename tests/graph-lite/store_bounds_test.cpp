@@ -386,6 +386,51 @@ TEST(StoreBounds, APathSearchEndsWhereItsSidesMeet) {
     EXPECT_EQ(Ids(path, path + 3), (Ids{start, middle, target}));
 }
 
+// Ids applied in the order they were reserved are never late, and the room a
+// batch keeps for late ones is none: it would stay until the next compaction
+// and be copied into every snapshot until then.
+TEST(StoreBounds, ABatchKeepsRoomForLateIdsOnly) {
+    constexpr uint64_t kEdges = 8192;
+    const auto grown_by = [](bool late) {
+        Ids nodes;
+        GraphPtr g = compacted_nodes(20000, nodes);
+        graph_lite_id first = 0;
+        EXPECT_EQ(graph_lite_reserve_edge_ids(g.get(), kEdges + 1, &first), GRAPH_LITE_OK);
+        graph_lite_batch* batch = nullptr;
+        EXPECT_EQ(graph_lite_batch_create(&batch), GRAPH_LITE_OK);
+        if (late) { // the last id first: every other one then lands below it
+            EXPECT_EQ(graph_lite_batch_add_edge(batch, first + kEdges, nodes[0], nodes[1], 1),
+                      GRAPH_LITE_OK);
+        }
+        for (uint64_t i = 0; i < kEdges; ++i)
+            EXPECT_EQ(graph_lite_batch_add_edge(batch, first + i, nodes[0], nodes[1], 1),
+                      GRAPH_LITE_OK);
+        uint64_t before = 0;
+        uint64_t after = 0;
+        EXPECT_EQ(graph_lite_graph_memory_usage(g.get(), &before), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_batch_apply(g.get(), batch, nullptr), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_graph_memory_usage(g.get(), &after), GRAPH_LITE_OK);
+        EXPECT_EQ(g->store.edges_in_id_order(), !late);
+        graph_lite_batch_destroy(batch);
+        return after - before;
+    };
+    // A row is 32 bytes; ranks and tombstone bits are a few bits an edge.
+    EXPECT_LT(grown_by(false), kEdges * 34);
+    EXPECT_GT(grown_by(true), kEdges * (32 + 32)); // the map, at a load of one half
+}
+
+// The room ids will take in the rank bitmap is a matter of the blocks they fall
+// in, a thousand ids to a block: finding it holds no list of the ids.
+TEST(StoreBounds, ARunOfIdsIsReservedByItsBlocks) {
+    std::vector<uint64_t> ids(uint64_t{1} << 20);
+    for (size_t i = 0; i < ids.size(); ++i)
+        ids[i] = i + 1;
+    graph_lite::internal::IdRank rank;
+    const size_t reserving = bytes_of([&] { rank.reserve_appends(ids); });
+    // 172 bytes a block kept, and the block numbers sorted aside.
+    EXPECT_LT(reserving, (ids.size() / 1024 + 1) * 256);
+}
+
 // What is left of a reservation after a batch consumed ids from it costs its
 // ranges, never the size of the batch: a bulk build that consumed every
 // reserved id (a warm start rebuilding millions of edges) kept a buffer of

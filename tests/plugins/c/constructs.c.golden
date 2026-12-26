@@ -186,12 +186,10 @@ ref macro HOOKS @141:8-141:13
 ref type meter @142:8-142:13 in=open_meter recv=struct
 ref type meter @142:36-142:41 in=open_meter recv=struct
 ref type Meter @143:1-143:6 in=copy_meter
-ref read Meter @143:22-143:27 in=copy_meter
-ref read from @143:29-143:33 in=copy_meter
+ref type Meter @143:22-143:27 in=copy_meter
 ref type API @144:1-144:4 in=spare_of
 ref type Meter @144:5-144:10 in=spare_of
-ref read Meter @144:24-144:29 in=spare_of
-ref read from @144:31-144:35 in=spare_of
+ref type Meter @144:24-144:29 in=spare_of
 ref type ATTR @144:36-144:40 in=spare_of
 ref type Meter @145:1-145:6
 ref type Meter @145:20-145:25 in=first_meter
@@ -214,6 +212,8 @@ bind v: struct:value in=main
 bind kind: size_kind in=main
 bind m: struct:meter in=read_meter
 bind from: struct:meter
+bind from: Meter
+bind from: Meter
 bind from: Meter in=first_meter
 import "kinds.h" @2:1-3:1
 import "shop/store.h" @3:1-4:1

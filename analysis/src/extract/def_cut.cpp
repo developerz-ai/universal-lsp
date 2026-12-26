@@ -128,8 +128,8 @@ public:
         if (!is_element(neighbours(list, whole, source_))) {
             return uncertain("it is a part of the `" + text_of(list) + "` around it");
         }
-        if (gives_the_next_its_value(outer)) {
-            return uncertain("the constant after it takes its value from it");
+        if (says_the_next_ones(outer)) {
+            return uncertain("a constant after it has another value without it");
         }
         if (is_whole_block(list, whole)) {
             return uncertain("it is all there is in the block around it");
@@ -299,7 +299,8 @@ private:
         const TSNode of_all = ts_node_child_by_field_name(list, "type", 4);
         const bool ends = is_separator(beside.after.node) || ts_node_is_null(beside.after.node) ||
                           ts_node_eq(beside.after.node, of_all);
-        if (by_position(list) || valued || has_token(list, "=") || !ends) {
+        // Go's `C, D` below `A, B = iota, 2`: by position too.
+        if (by_position(list) || is_const_spec(list) || valued || has_token(list, "=") || !ends) {
             return uncertain(several);
         }
         return {without(at, list), {}};
@@ -312,22 +313,44 @@ private:
 
     static bool has_commas(TSNode node) { return has_token(node, ","); }
 
-    /// Go's `const ( A = iota; B )`: B has the expression of A.
-    static bool gives_the_next_its_value(TSNode node) {
-        constexpr std::string_view value = "value";
-        const auto valued = [&](TSNode spec) {
-            return !ts_node_is_null(ts_node_child_by_field_name(
-                spec, value.data(), static_cast<std::uint32_t>(value.size())));
-        };
-        if (std::string_view(ts_node_type(node)) != "const_spec" || !valued(node)) {
+    /// Go's `const ( A = iota; B; C )`: B and C have the expression of A, and `iota` counts the
+    /// lines before each.
+    bool says_the_next_ones(TSNode node) const {
+        if (!is_const_spec(node)) {
             return false;
         }
-        for (const TSNode next : parse::siblings_after(node)) {
-            if (std::string_view(ts_node_type(next)) == "const_spec") {
-                return !valued(next);
+        const auto value = [](TSNode spec) {
+            constexpr std::string_view field = "value";
+            return ts_node_child_by_field_name(spec, field.data(),
+                                               static_cast<std::uint32_t>(field.size()));
+        };
+        const auto counts = [&](TSNode expression) {
+            return contains(parse::node_text(expression, source_), "iota");
+        };
+        const bool valued = !ts_node_is_null(value(node));
+        bool counted = valued && counts(value(node)); // the expression that is in force
+        for (const TSNode spec : parse::siblings_before(node)) {
+            if (!valued && is_const_spec(spec) && !ts_node_is_null(value(spec))) {
+                counted = counts(value(spec));
             }
         }
+        bool first = true;
+        for (const TSNode next : parse::siblings_after(node)) {
+            if (!is_const_spec(next)) {
+                continue;
+            }
+            const auto own = value(next);
+            counted = ts_node_is_null(own) ? counted : counts(own);
+            if (counted || (first && valued && ts_node_is_null(own))) {
+                return true;
+            }
+            first = false;
+        }
         return false;
+    }
+
+    static bool is_const_spec(TSNode node) {
+        return std::string_view(ts_node_type(node)) == "const_spec";
     }
 
     /// `at` with the separator that goes with it: the one after it, or, of the last, the one

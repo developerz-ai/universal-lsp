@@ -84,4 +84,27 @@ INSTANTIATE_TEST_SUITE_P(
                       here("not of a type about it", "type Both = Box<Named>;", "b.name()",
                            "named.ts:Named.name", "candidate")));
 
+// Each of them, however deep the grammar nests the first: `((A & B) & C) & D`.
+TEST(AliasOfMany, InheritsFromEach) {
+    for (const std::string_view language : {"typescript", "tsx"}) {
+        std::string type = "A1";
+        std::string names = "A1 ";
+        for (const std::string part : {"A2", "Box<A3>", "ns.A4", "A5", "Partial<A6>", "A7", "A8"}) {
+            type += " & " + part;
+            const auto facts = test::extract(language, "type All = " + type + ";\n");
+            std::string found;
+            for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+                if (facts.refs.context[r] == extract::RefContext::inherit) {
+                    found += std::string(facts.str(facts.refs.name[r])) + " ";
+                }
+            }
+            names += part == "Box<A3>"       ? "Box "
+                     : part == "ns.A4"       ? "A4 "
+                     : part == "Partial<A6>" ? "A6 "
+                                             : part + " ";
+            EXPECT_EQ(found, names) << language << ": " << type;
+        }
+    }
+}
+
 } // namespace

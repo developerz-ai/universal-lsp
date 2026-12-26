@@ -54,6 +54,36 @@ TEST(GoNew, IsNoWordOfAnotherThing) {
     EXPECT_EQ(count("var a = new(\""), 1U);
 }
 
+// A method called `new` is a definition, and `new(5)` beside it is still Go's own.
+TEST(GoNew, AMethodOfThatNameIsLeft) {
+    const auto defines = [](const std::string& source, const std::string& name) {
+        EXPECT_TRUE(parses(source)) << source;
+        return test::find_def(test::extract("go", source), name) != extract::kNone;
+    };
+    const std::string pool = "package a\n\ntype Pool struct{}\n\n";
+    for (const std::string takes : {"", "size int", "size, more int", "ctx context.Context",
+                                    "s ...string", "f func(int) T"}) {
+        for (const std::string receiver :
+             {"(p *Pool)", "(Pool)", "(p *Pool[T, U])", "( /* ) */ p Pool )"}) {
+            const auto source =
+                pool + "func " + receiver + " new(" + takes + ") *int { return new(5) }\n";
+            EXPECT_TRUE(defines(source, "Pool.new")) << source;
+            EXPECT_EQ(parse::go_new_of_values(source).size(), 1U) << source;
+        }
+        const auto source =
+            "package a\n\ntype Maker interface {\n\tClose(a struct{ n int })\n\tnew(" + takes +
+            ")\n}\n\ntype One interface{ new(" + takes + ") }\n\nvar n = new(5)\n";
+        EXPECT_TRUE(defines(source, "Maker.new")) << source;
+        EXPECT_TRUE(defines(source, "One.new")) << source;
+        EXPECT_EQ(parse::go_new_of_values(source).size(), 1U) << source;
+    }
+    // What a function without a name gives, and what is behind an interface's body.
+    EXPECT_EQ(parse::go_new_of_values("package a\nvar f = func(a int) *int { return new(a + 1) }\n"
+                                      "var g interface{ F() } = h(new(5))\n")
+                  .size(),
+              2U);
+}
+
 TEST(GoNew, WhatItIsGivenIsUsed) {
     graph::CodeGraph g{parse::LanguageRegistry::builtin()};
     test::load(g, {{"a.go", "package a\n\nfunc helper(s string) string { return s }\n\n"

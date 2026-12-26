@@ -168,6 +168,8 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"cpp", "class A {\n  «virtual int a() const = 0;»\n  int b();\n};\n", "a",
              "class A {\n  int b();\n};\n"},
         Case{"c", "«void (*a(int))(int);»\nint b(void);\n", "a", "int b(void);\n"},
+        Case{"c", "#ifdef X\nBox* (*a)(Box* from);\n«Box* b(Box* from);»\nint c;\n#endif\n", "b",
+             "#ifdef X\nBox* (*a)(Box* from);\nint c;\n#endif\n"},
         Case{"c", "void f(void) {\n  «struct a { int x; }» b;\n}\n", "a", "?"},
         Case{"c", "#ifdef X\n#else\n«#define A 1\n»#define B 2\n#endif\n", "A",
              "#ifdef X\n#else\n#define B 2\n#endif\n"},
@@ -194,6 +196,16 @@ INSTANTIATE_TEST_SUITE_P(
         Case{"go", "package p\n\nconst (\n\t«A = iota»\n\tB\n)\n", "A", "?"},
         Case{"go", "package p\n\nconst (\n\tA = iota\n\t«B»\n)\n", "B",
              "package p\n\nconst (\n\tA = iota\n)\n"},
+        // `iota` counts the lines before: one less, and those after it have other values.
+        Case{"go", "package p\n\nconst (\n\tA = iota\n\t«B»\n\tC\n)\n", "B", "?"},
+        Case{"go", "package p\n\nconst (\n\t«A = 7»\n\tB = 1 << iota\n)\n", "A", "?"},
+        Case{"go", "package p\n\nconst (\n\tA = iota\n\t«B = 7»\n\tC = 8\n\tD = iota\n)\n", "B",
+             "?"},
+        Case{"go", "package p\n\nconst (\n\tA = iota\n\t«B»\n\tC = 7\n\tD\n)\n", "B",
+             "package p\n\nconst (\n\tA = iota\n\tC = 7\n\tD\n)\n"},
+        Case{"go", "package p\n\nconst (\n\tA = 7\n\t«B»\n\tC\n)\n", "B",
+             "package p\n\nconst (\n\tA = 7\n\tC\n)\n"},
+        Case{"go", "package p\n\nconst (\n\tA, B = 7, 8\n\t«C, D»\n)\n", "C", "?"},
         Case{"go", "package p\n\ntype T struct {\n\t«x, y int»\n}\n", "y",
              "package p\n\ntype T struct {\n\tx int\n}\n"},
         Case{"elixir",
@@ -251,18 +263,30 @@ TEST(DefExtents, ARouteGoesWithTheStatementThatSaysIt) {
 
 // What an edit must not give to another definition, or take from it.
 TEST(DefHeads, AreWhatWouldMeanAnotherDefinitionWithoutThisOne) {
-    const std::string text = "[A] [B(1)]\nclass C {\n  [D] int x, y;\n  void f() {}\n}\n";
-    const auto [facts, extents] = read("csharp", text, extract::kNone);
-    const auto of = [&](std::string_view name) {
+    const auto of = [](std::string_view language, const std::string& text, std::string_view name) {
+        const auto [facts, extents] = read(language, text, extract::kNone);
+        EXPECT_EQ(extents.heads.size(), facts.defs.size());
         std::string out;
         for (const auto& head : extents.heads[row_of(facts, name)]) {
             out += text.substr(head.at.begin, head.at.end - head.at.begin) + "|";
         }
         return out;
     };
-    ASSERT_EQ(extents.heads.size(), facts.defs.size());
-    EXPECT_EQ(of("f"), "");
-    EXPECT_EQ(of("x"), of("y"));
+    const std::string python = "@a\n@b(1)\nclass C:\n    @d\n    def f(self): pass\n\n"
+                               "    def g(self): pass\n";
+    EXPECT_EQ(of("python", python, "C"), "@a|@b(1)|");
+    EXPECT_EQ(of("python", python, "f"), "@d|");
+    EXPECT_EQ(of("python", python, "g"), "");
+    const std::string rust =
+        "/// Doc.\n#[a]\n#[b]\nstruct S {\n    #[c]\n    x: i32,\n    y: i32,\n}\n";
+    EXPECT_EQ(of("rust", rust, "S"), "/// Doc.|#[a]|#[b]|");
+    EXPECT_EQ(of("rust", rust, "x"), "#[c]|");
+    EXPECT_EQ(of("rust", rust, "y"), "");
+    // C#'s are written in the definition.
+    const std::string csharp = "[A] [B(1)]\nclass C {\n  [D] int x, y;\n  void f() {}\n}\n";
+    for (const std::string_view name : {"C", "x", "y", "f"}) {
+        EXPECT_EQ(of("csharp", csharp, name), "") << name;
+    }
 }
 
 } // namespace

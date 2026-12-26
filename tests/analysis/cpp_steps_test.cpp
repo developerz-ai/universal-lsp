@@ -2,6 +2,7 @@
 // chains, designators, parameter lists, open classes, nested `#if`s. Counted in steps
 // (steps.hpp) at N and at 8 N. Each was a loop over all there was before (N * N or worse), or
 // asked one thing again on every way that leads to it (a power of N).
+#include "analysis/parse/enum_macros.hpp"
 #include "analysis/parse/prefix_macros.hpp"
 #include "project.hpp"
 #include "steps.hpp"
@@ -192,6 +193,16 @@ TEST(CppSteps, ClassesThatAreOpen) {
                    repeated(n, [](int) { return "FOO X(1);\n"; });
         },
         [](const std::string& text) { (void)parse::prefix_macros(text); }, 1000);
+}
+
+// Each is given up where the next one starts, and not looked for to the end of the text.
+TEST(CppSteps, MalformedEnumMacros) {
+    for (const std::string one : {"typedef NS_ENUM(int);\n", "typedef NS_ENUM(int;\n",
+                                  "typedef NS_ENUM(int, A\n", "NS_OPTIONS(x[{\n"}) {
+        grows_with_its_input(
+            [&](int n) { return repeated(n, [&](int) { return one; }); },
+            [](const std::string& text) { EXPECT_TRUE(parse::enum_macros(text).empty()); });
+    }
 }
 
 /// `layers` of `width` classes, each with all of the layer below for its bases, and a name

@@ -264,6 +264,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         }
         const auto owning = stack.empty() ? Owning{} : name_owning(rows, runs, stack.back(), at);
         const auto around = owning.row;
+        const auto named_around = stack.empty() ? kNone : rows.own[around];
         const bool super = ruby && std::string_view(ts_node_type(r.name)) == "super";
         const auto class_around = [&] {
             const auto cls = std::ranges::find_if(stack.rbegin(), stack.rend(), [&](auto row) {
@@ -275,13 +276,14 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `class Async < self` is built on the class it is written in.
         const bool on_outer =
             ruby && r.context == RefContext::inherit && ts_node_type(r.name) == kSelf;
-        const auto outer = on_outer && !stack.empty() ? f.defs.parent[owning.first] : kNone;
+        const auto outer = on_outer && named_around != kNone ? f.defs.parent[named_around] : kNone;
         if (on_outer && outer == kNone) {
             continue;
         }
         const bool past_class = super || (python && receiver.text == "?" &&
                                           of_python_super(r.name, class_around(), source_));
-        if (super && (stack.size() < 2 || rows.kept[around]->kind != DefKind::method ||
+        if (super && (stack.size() < 2 || named_around == kNone ||
+                      rows.kept[around]->kind != DefKind::method ||
                       other_self.innermost(at, ts_node_end_byte(r.name)).value_or(Span{}).begin >
                           rows.ranges[stack[stack.size() - 2]].bytes.begin)) {
             continue; // no method of a class with a name: what it calls is not known
@@ -291,7 +293,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               ? constructor_call(f.language, r.name, source_)
                               : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name = super      ? f.defs.name[owning.first]
+        const auto name = super      ? f.defs.name[named_around]
                           : on_outer ? f.defs.name[outer]
                           : ts_node_type(r.name) == kSigil
                               ? intern("sigil_" + std::string(parse::node_text(r.name, source_)))
@@ -416,16 +418,28 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
 }
 
 void Collector::hide_untyped_locals(FileFacts& f, Interner& intern, const Rows& rows) const {
-    std::pmr::unordered_map<std::string, std::vector<std::uint32_t>> bindings(scratch_);
+    // By name and scope: a file may have one name in each of its functions, and a use sees only
+    // the scopes around it.
+    using ByScope = std::unordered_map<std::uint32_t, std::vector<std::uint32_t>>;
+    std::pmr::unordered_map<std::string, ByScope> bindings(scratch_);
     for (std::uint32_t b = 0; b < f.bindings.size() && !rows.of_locals.empty(); ++b) {
-        bindings[std::string(f.str(f.bindings.name[b]))].push_back(b);
+        bindings[std::string(f.str(f.bindings.name[b]))][f.bindings.scope[b]].push_back(b);
     }
     for (const auto r : rows.of_locals) {
         const std::string name(f.str(f.refs.receiver[r]));
         const auto of_name = bindings.find(name);
-        if (of_name == bindings.end() ||
-            !f.binding_at(of_name->second, f.refs.enclosing[r], f.refs.range[r].bytes.begin)
-                 .visible) {
+        const auto enclosing = f.refs.enclosing[r];
+        const auto visible_in = [&](std::uint32_t scope) {
+            const auto in = of_name->second.find(scope);
+            return in != of_name->second.end() &&
+                   f.binding_at(in->second, enclosing, f.refs.range[r].bytes.begin).visible;
+        };
+        bool visible = of_name != bindings.end() && visible_in(kNone);
+        for (auto s = enclosing; of_name != bindings.end() && !visible && s != kNone;
+             s = f.defs.parent[s]) {
+            visible = visible_in(s);
+        }
+        if (!visible) {
             f.refs.receiver[r] = intern("?" + name);
         }
     }

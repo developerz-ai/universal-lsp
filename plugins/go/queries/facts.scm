@@ -34,7 +34,8 @@
 (type_spec type: (interface_type (method_elem name: (field_identifier) @name) @definition.method))
 (package_clause (package_identifier) @file.package)
 ; `_` names nothing: `var _ Router = &Mux{}` is an assertion.
-((source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
+; `const A, B = 1, 2`: the grammar gives the field `name` to the first alone.
+((source_file (const_declaration (const_spec (identifier) @name) @definition.constant))
   (#not-eq? @name "_"))
 ((source_file (var_declaration [
     (var_spec name: (identifier) @name) @definition.variable

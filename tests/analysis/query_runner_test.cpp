@@ -155,7 +155,8 @@ TEST_F(QueryRunner, StripCutsEitherEndAndNothingBetween) {
     const CompiledQuery q(lang().ts_language(),
                           R"(((comment) @a (#strip! @a ":\\s*$"))
            ((comment) @a (#strip! @a "^:") (#strip! @a "[?!]$"))
-           ((comment) @a (#strip! @a ":")))",
+           ((comment) @a (#strip! @a ":"))
+           ((comment) @a (#strip! @a "^\"|\"$")))",
                           "q");
     const auto left = [&](std::uint32_t pattern, std::string_view text) {
         const auto cut = q.cut(pattern, q.capture_id("a"), text);
@@ -169,6 +170,11 @@ TEST_F(QueryRunner, StripCutsEitherEndAndNothingBetween) {
     EXPECT_EQ(left(1, ":open?"), "open");
     EXPECT_EQ(left(2, "a:b:c"), "a:b:c") << "a match between the ends";
     EXPECT_EQ(left(2, "a:b:"), "a:b");
+    EXPECT_EQ(left(2, ":a:b:"), "a:b");
+    EXPECT_EQ(left(2, ":"), "");
+    EXPECT_EQ(left(3, "\"x\""), "x") << "both ends, as strip()";
+    EXPECT_EQ(left(3, "\"x"), "x");
+    EXPECT_EQ(left(3, "x\""), "x");
 }
 
 TEST_F(QueryRunner, StripAndSetDirectives) {

@@ -372,17 +372,20 @@ private:
 
         explicit Rows(std::pmr::memory_resource* scratch)
             : by_name_span(scratch), by_node_span(scratch), kept(scratch), ranges(scratch),
-              emitted(scratch), emitted_count(scratch), member_rows(scratch), def_nodes(scratch),
-              ref_nodes(scratch), receivers_at(scratch), of_locals(scratch), local_writes(scratch),
-              ordinals(scratch), line_starts(scratch), line_spans(scratch) {}
+              own(scratch), emitted(scratch), emitted_count(scratch), member_rows(scratch),
+              def_nodes(scratch), ref_nodes(scratch), receivers_at(scratch), of_locals(scratch),
+              local_writes(scratch), ordinals(scratch), line_starts(scratch), line_spans(scratch) {}
 
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_name_span; // span_key -> `kept`
         std::pmr::unordered_map<std::uint64_t, std::uint32_t> by_node_span;
         std::pmr::vector<RawDef*> kept;
         std::pmr::vector<Range> ranges; // per `kept`
+        // Per `kept`: the first row it made itself; kNone where it made none, as of a name
+        // that is too long to give.
+        std::pmr::vector<std::uint32_t> own;
         // A declaration may emit several symbols sharing one body. Keep their
         // contiguous rows for reference ownership and use the first for lexical nesting.
-        std::pmr::vector<std::uint32_t> emitted; // per `kept`: its first row
+        std::pmr::vector<std::uint32_t> emitted; // per `kept`: its first row, or the one around it
         std::pmr::vector<std::uint32_t> emitted_count;
         std::pmr::vector<std::uint32_t> member_rows;
         std::pmr::vector<TSNode> def_nodes; // per row

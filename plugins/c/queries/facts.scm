@@ -109,6 +109,21 @@
   right: (call_expression function: (parenthesized_expression
     (pointer_expression operator: "*" argument: (identifier) @reference.skip))))) @reference.type
   (#not-has-ancestor? @reference.type function_definition compound_statement))
+; And what stands in its parentheses are parameters: `Box *from`, `Box`.
+((expression_statement (binary_expression
+  left: (identifier)
+  operator: "*"
+  right: (call_expression
+    function: (parenthesized_expression (pointer_expression operator: "*" argument: (identifier)))
+    arguments: (argument_list [
+      (identifier) @name
+      (binary_expression
+        left: (identifier) @name
+        operator: "*"
+        right: [
+          (identifier) @reference.skip
+          (pointer_expression argument: (identifier) @reference.skip)])])))) @reference.type
+  (#not-has-ancestor? @reference.type function_definition compound_statement))
 
 ; Environment variables: getenv("X"). No test pattern: a test_ prefix alone
 ; also names production functions (test_and_set).

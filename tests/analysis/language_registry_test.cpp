@@ -258,4 +258,27 @@ TEST(LanguageRegistry, JavaScriptWithTheTypesOfFlowIsReadAsTsx) {
     EXPECT_EQ(detected("src/a.cjs", "type Work = {};\n"), "javascript") << "a build's output";
 }
 
+// A test or a program stays one when somebody gives it types: what plugins/javascript says of the
+// files that both may read, plugins/tsx says too.
+TEST(LanguageRegistry, AFileWithTheTypesOfFlowIsATestWhereOneWithoutIs) {
+    const auto& script = test::language("javascript").spec();
+    const auto& typed = test::language("tsx").spec();
+    const auto lacks = [&](const std::vector<std::string>& of, const std::vector<std::string>& in) {
+        std::string out;
+        for (const auto& pattern : of) {
+            const bool shared = std::ranges::any_of(
+                typed.shared_extensions, [&](const auto& e) { return pattern.ends_with(e); });
+            out += shared && std::ranges::find(in, pattern) == in.end() ? pattern + " " : "";
+        }
+        return out;
+    };
+    ASSERT_TRUE(script.tests.files && typed.tests.files);
+    EXPECT_EQ(lacks(*script.tests.files, *typed.tests.files), "");
+    ASSERT_EQ(script.tests.given.size(), 1U);
+    ASSERT_EQ(typed.tests.given.size(), 1U);
+    EXPECT_EQ(lacks(script.tests.given[0].files, typed.tests.given[0].files), "");
+    EXPECT_EQ(lacks(script.entrypoints.files, typed.entrypoints.files), "");
+    EXPECT_EQ(lacks(script.entrypoints.named_files, typed.entrypoints.named_files), "");
+}
+
 } // namespace

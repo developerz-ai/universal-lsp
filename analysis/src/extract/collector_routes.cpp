@@ -119,6 +119,7 @@ void Collector::add_route(FileFacts& f, Interner& intern, Rows& rows, std::uint3
             f.routes.edit().exact.push_back(one.exact ? 1 : 0);
         }
     }
+    rows.own.push_back(first);
     rows.emitted.push_back(first);
     rows.emitted_count.push_back(static_cast<std::uint32_t>(defs.size()) - first);
 }

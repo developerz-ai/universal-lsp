@@ -232,12 +232,10 @@ ref read main_meter @177:36-177:46 in=Meter::read
 ref call read @177:47-177:51 in=Meter::read recv=main_meter rpath=main_meter
 ref macro HOOKS @180:8-180:13
 ref type Meter @181:1-181:6 in=copy_meter
-ref read Meter @181:22-181:27 in=copy_meter
-ref read from @181:29-181:33 in=copy_meter
+ref type Meter @181:22-181:27 in=copy_meter
 ref type API @182:1-182:4 in=spare_of
 ref type Meter @182:5-182:10 in=spare_of
-ref read Meter @182:24-182:29 in=spare_of
-ref read from @182:31-182:35 in=spare_of
+ref type Meter @182:24-182:29 in=spare_of
 ref type ATTR @182:36-182:40 in=spare_of
 bind Ids: std::vector in=shop::Ids
 bind t: T in=shop::HasArea
@@ -254,6 +252,8 @@ bind a: Shape in=shop
 bind b: Shape in=shop
 bind shapes: std::vector in=shop::total
 bind points: Stack in=shop::make
+bind from: Meter
+bind from: Meter
 import "shop/store.hpp" @2:1-3:1
 import "memory" @4:1-5:1
 import "string" @5:1-6:1
@@ -273,7 +273,6 @@ constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::level
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::unit_
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:main_meter
 constructs.cpp:Meter::read -references[resolved]-> constructs.cpp:Meter
-constructs.cpp:copy_meter -reads[resolved]-> constructs.cpp:Meter
 constructs.cpp:copy_meter -references[resolved]-> constructs.cpp:Meter
 constructs.cpp:shop -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::HasArea
@@ -321,5 +320,4 @@ constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:sho
 constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Square::area
 constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::make
-constructs.cpp:spare_of -reads[resolved]-> constructs.cpp:Meter
 constructs.cpp:spare_of -references[resolved]-> constructs.cpp:Meter

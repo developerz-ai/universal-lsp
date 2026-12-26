@@ -81,6 +81,12 @@ TEST(FileFacts, NamesOfOneDeclarationAreSiblings) {
     EXPECT_NE(find_def(swift, "Color.green"), kNone);
     const auto cpp = extract("cpp", "namespace a::b { void f(); }\n");
     EXPECT_NE(find_def(cpp, "a::b"), kNone);
+    const auto go = extract("go", "package p\nconst Low, High = 1, 2\nvar x, y = 1, 2\n"
+                                  "func f() int { const x, y = 1, 2; return x + y }\n");
+    EXPECT_NE(find_def(go, "Low"), kNone);
+    EXPECT_NE(find_def(go, "High"), kNone);
+    EXPECT_EQ(std::ranges::count(go.refs.context, extract::RefContext::read), 0)
+        << "f's own x and y";
 }
 
 TEST(FileFacts, ACppDefinitionIsCalledTheLastNameOfItsPath) {

@@ -52,7 +52,8 @@ struct DefExtents {
     std::uint32_t row = kNone;
     DefExtent target;
     /// Per row of FileFacts::defs: what stands before it that would mean another definition
-    /// without it, in document order. An `[Attribute] int a, b;` is both names'.
+    /// without it, in document order. None that the grammar has in the definition: C#'s
+    /// `[Attribute] int a, b;`.
     std::vector<std::vector<DefHead>> heads;
     /// How many embedded regions (the script of a Vue file) do not parse: no error of the tree
     /// of the file.

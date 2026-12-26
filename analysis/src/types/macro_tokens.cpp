@@ -102,7 +102,9 @@ void MacroTokens::read(TSNode tree, int depth) {
         if (std::string_view(ts_node_type(token)) != "token_tree") {
             continue;
         }
-        const bool macro = before(i, 1) == "!" && i > 1;
+        // `a && !(r.ok())`: a `!` behind no name is a "not".
+        const bool macro = before(i, 1) == "!" && i > 1 &&
+                           std::string_view(ts_node_type(tokens[i - 2].node)) == "identifier";
         if (macro && !extract::rust_expression_macro(before(i, 2))) {
             continue;
         }

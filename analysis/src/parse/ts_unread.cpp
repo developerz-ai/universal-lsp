@@ -83,7 +83,129 @@ std::optional<std::size_t> after_import_type(std::string_view text, std::size_t 
     return end;
 }
 
+/// Past the comment or the string that begins at `at`; `at` where none does.
+std::size_t past_quoted(std::string_view text, std::size_t at) {
+    const auto past = [&](std::string_view end, std::size_t from) {
+        const auto found = text.find(end, from);
+        return found == std::string_view::npos ? text.size() : found + end.size();
+    };
+    const auto rest = text.substr(at);
+    if (rest.starts_with("//")) {
+        return past("\n", at);
+    }
+    if (rest.starts_with("/*")) {
+        return past("*/", at + 2);
+    }
+    if (rest.empty() || std::string_view("'\"`").find(rest.front()) == std::string_view::npos) {
+        return at;
+    }
+    auto end = at + 1;
+    while (end < text.size() && text[end] != text[at]) {
+        end += text[end] == '\\' ? 2U : 1U;
+    }
+    return std::min(end + 1, text.size());
+}
+
+/// Past the bracket that closes the one at `at`, or npos. `steps` is what the scan may still read
+/// of the file: a text of nothing but open brackets is not read once for each.
+std::size_t past_closing(std::string_view text, std::size_t at, char close, std::size_t& steps) {
+    const char open = text[at];
+    std::size_t depth = 0;
+    while (at < text.size() && steps > 0) {
+        if (const auto past = past_quoted(text, at); past != at) {
+            steps -= std::min(steps, past - at);
+            at = past;
+            continue;
+        }
+        const bool arrow = close == '>' && at > 0 && text[at - 1] == '=';
+        depth += text[at] == open ? 1U : 0U;
+        depth -= text[at] == close && !arrow ? 1U : 0U;
+        ++at;
+        --steps;
+        if (depth == 0) {
+            return at;
+        }
+    }
+    return std::string_view::npos;
+}
+
+/// Whether `<` at `at` opens the parameters of a signature: `<T>(x: T): R`, and no JSX tag.
+bool opens_signature(std::string_view text, std::size_t at, std::size_t& steps) {
+    const auto name = after_blanks(text, at + 1);
+    const auto end = word_end(text, name);
+    const auto next = text.substr(after_blanks(text, end));
+    const bool lists = next.starts_with(',') || next.starts_with('>') || next.starts_with('=') ||
+                       next.starts_with("extends") || text.substr(name, end - name) == "const";
+    if (end == name || !lists) {
+        return false; // `<div className="wide">`
+    }
+    const auto closed = past_closing(text, at, '>', steps);
+    const auto parameters =
+        closed == std::string_view::npos ? text.size() : after_blanks(text, closed);
+    if (parameters == text.size() || text[parameters] != '(') {
+        return false;
+    }
+    const auto behind = past_closing(text, parameters, ')', steps);
+    return behind != std::string_view::npos &&
+           text.substr(after_blanks(text, behind)).starts_with(':');
+}
+
+/// The last byte of code before `at`, comments aside, or npos. `steps` as in past_closing.
+std::size_t code_before(std::string_view text, std::size_t at, std::size_t& steps) {
+    while (at > 0) {
+        const auto last = text.find_last_not_of(" \t\r\n", at - 1);
+        if (last == std::string_view::npos) {
+            return last;
+        }
+        if (last > 0 && text[last] == '/' && text[last - 1] == '*') {
+            const auto open = last < 3 ? std::string_view::npos : text.rfind("/*", last - 3);
+            steps -= std::min(steps, open == std::string_view::npos ? last : last - open);
+            if (open == std::string_view::npos) {
+                return last;
+            }
+            at = open;
+            continue;
+        }
+        const auto line = text.rfind('\n', last) + 1; // npos + 1 is 0
+        auto code = line;
+        while (code <= last && !text.substr(code).starts_with("//")) {
+            code = std::max(past_quoted(text, code), code + 1);
+        }
+        if (code > last) {
+            return last;
+        }
+        at = code; // `foo(): void // why`
+    }
+    return std::string_view::npos;
+}
+
+/// Whether the member of a type can end with the byte at `at`: not in `(a) =>`, `x =`, `A |`.
+bool ends_member(std::string_view text, std::size_t at) {
+    const char c = text[at];
+    return word_byte(c) || std::string_view(")]}'\"`").find(c) != std::string_view::npos ||
+           (c == '>' && (at == 0 || text[at - 1] != '='));
+}
+
 } // namespace
+
+std::vector<MacroSpan> ts_generic_signatures(std::string_view source) {
+    std::vector<MacroSpan> out;
+    auto steps = 4 * source.size();
+    for (auto at = source.find('<'); at != std::string_view::npos; at = source.find('<', at + 1)) {
+        const auto indent = before_blanks(source, at);
+        if (indent == at || indent == 0 || source[indent - 1] != '\n' ||
+            !opens_signature(source, at, steps)) {
+            continue;
+        }
+        const auto before = code_before(source, indent, steps);
+        if (before != std::string_view::npos && ends_member(source, before)) {
+            out.push_back({.begin = static_cast<std::uint32_t>(at - 1),
+                           .end = static_cast<std::uint32_t>(at),
+                           .kind = MacroSpan::Kind::semicolon});
+        }
+    }
+    return out;
+}
 
 std::vector<MacroSpan> ts_import_arrays(std::string_view source) {
     constexpr std::string_view import = "import";
@@ -112,10 +234,10 @@ std::vector<MacroSpan> ts_import_arrays(std::string_view source) {
 
 std::vector<MacroSpan> ts_unread(std::string_view source) {
     auto out = ts_using_declarations(source);
-    const auto arrays = ts_import_arrays(source);
-    const auto declared = static_cast<std::ptrdiff_t>(out.size());
-    out.insert(out.end(), arrays.begin(), arrays.end());
-    std::ranges::inplace_merge(out, out.begin() + declared, {}, &MacroSpan::begin);
+    for (const auto& more : {ts_import_arrays(source), ts_generic_signatures(source)}) {
+        out.insert(out.end(), more.begin(), more.end());
+    }
+    std::ranges::sort(out, {}, &MacroSpan::begin);
     return out;
 }
 

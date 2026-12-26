@@ -43,9 +43,10 @@ std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_vie
 
 std::string without_macros(std::string_view source, std::span<const MacroSpan> macros) {
     const auto word = [](MacroSpan::Kind kind) -> std::string_view {
-        return kind == MacroSpan::Kind::enum_    ? "enum"
-               : kind == MacroSpan::Kind::const_ ? "const"
-                                                 : "";
+        return kind == MacroSpan::Kind::enum_       ? "enum"
+               : kind == MacroSpan::Kind::const_    ? "const"
+               : kind == MacroSpan::Kind::semicolon ? ";"
+                                                    : "";
     };
     std::string out(source);
     for (const auto at : macros) {

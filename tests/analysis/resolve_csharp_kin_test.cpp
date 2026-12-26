@@ -147,18 +147,94 @@ TEST(CSharpKin, OfTwoTypesWithOneFullNameTheOneOfTheProjectReferenced) {
     EXPECT_EQ(found.find("stress/"), std::string::npos) << found;
 }
 
+const std::string kGuard = "static class Guard { public static void Check() { } }\n";
+const std::string kMain = "namespace App;\nclass Main { void Go() { Guard.Check(); } }\n";
+
+std::string checks(const std::string& in) {
+    return "App.Main.Go -calls[resolved]-> " + in + ":Guard.Check\n" +
+           "App.Main.Go -references[resolved]-> " + in + ":Guard\n";
+}
+
+std::string may_check(const std::string& in) {
+    return "App.Main.Go -calls_candidate[heuristic of 1]-> " + in + ":Guard.Check\n" +
+           "App.Main.Go -references_candidate[heuristic of 1]-> " + in + ":Guard\n";
+}
+
 TEST(CSharpKin, AFileThatAProjectIncludesIsItsOwn) {
-    const std::string shared = "static class Guard { public static void Check() { } }\n";
-    const Files files{
-        {"shared/Guards/Guard.cs", shared},
-        {"other/other.csproj", project()},
-        {"other/Guard.cs", shared},
-        {"app/app.csproj",
-         project(R"(<Compile Include="$(SharedRoot)Guards\**\*.cs" LinkBase="Shared" />)")},
-        {"app/App.cs", "namespace App;\nclass Main { void Go() { Guard.Check(); } }\n"}};
-    EXPECT_EQ(out_of("app/App.cs", files),
-              "App.Main.Go -calls[resolved]-> shared/Guards/Guard.cs:Guard.Check\n"
-              "App.Main.Go -references[resolved]-> shared/Guards/Guard.cs:Guard\n");
+    Files files{{"shared/Guards/Guard.cs", kGuard},
+                {"other/other.csproj", project()},
+                {"other/Guard.cs", kGuard},
+                {"app/App.cs", kMain}};
+    for (const std::string item :
+         {R"(<Compile Include="..\shared\Guards\**\*.cs" />)",
+          R"(<Compile Include="..\shared\Guards\Guard.cs">)"
+          R"(<Link>Mine\Other.cs</Link></Compile>)",
+          R"(<Compile Include="..\shared\Guards\Guard.cs" Link="B.cs" />)"}) {
+        files["app/app.csproj"] = project(item);
+        EXPECT_EQ(out_of("app/App.cs", files), checks("shared/Guards/Guard.cs")) << item;
+    }
+    // Of Directory.Build.props, from the project's own directory.
+    files["app/app.csproj"] = project();
+    files["Directory.Build.props"] = project(R"(<Compile Include="..\shared\**\*.cs" />)");
+    EXPECT_EQ(out_of("app/App.cs", files), checks("shared/Guards/Guard.cs"));
+}
+
+// aspnetcore: `$(ComponentsSharedSourceRoot)test\**\*.cs` took every directory `test` for the
+// project's own, and `Order = 1` in an attribute for a class `Order` of another test.
+TEST(CSharpKin, WhereAPathBehindAPropertyLeadsIsAGuess) {
+    const Files files{{"shared/test/Help.cs", "class Help { }\n"},
+                      {"far/test/Guard.cs", kGuard},
+                      {"app/App.cs", kMain}};
+    for (const std::string path : {R"($(Shared)test\**\*.cs)", R"($(Shared)test\Guard.cs)",
+                                   R"($(MSBuildThisFileDirectory)..\test\**)"}) {
+        const auto include = project(R"(<Compile Include=")" + path + R"(" LinkBase="S" />)");
+        for (const std::string at : {"app/app.csproj", "Directory.Build.props"}) {
+            auto with = files;
+            with["app/app.csproj"] = project();
+            with["far/far.csproj"] = project(); // which has the file, and app no reference to it
+            with[at] = include;
+            EXPECT_EQ(out_of("app/App.cs", with), may_check("far/test/Guard.cs")) << path << at;
+        }
+    }
+}
+
+TEST(CSharpKin, OfTwoProjectsWithTheNameBehindAPropertyEitherMayBeMeant) {
+    Files files{
+        {"far/lib/lib.csproj", project()}, {"far/lib/Guard.cs", kGuard}, {"app/App.cs", kMain}};
+    const auto with = [&](const std::string& item) {
+        files["app/app.csproj"] = project(item);
+        return out_of("app/App.cs", files);
+    };
+    const auto lib = reference(R"($(Root)lib\lib.csproj)");
+    EXPECT_EQ(with(lib), checks("far/lib/Guard.cs"));
+    files["near/lib/lib.csproj"] = project();
+    EXPECT_EQ(with(lib), may_check("far/lib/Guard.cs"));
+    EXPECT_EQ(with(R"(<PackageReference Include="lib" />)"), may_check("far/lib/Guard.cs"));
+    EXPECT_EQ(with(reference(R"($(Root)far\lib\lib.csproj)")), checks("far/lib/Guard.cs"));
+    // Built before the project, and not given to its compiler.
+    EXPECT_EQ(with(R"(<ProjectReference Include="..\far\lib\lib.csproj" )"
+                   R"(ReferenceOutputAssembly="false" />)"),
+              "");
+}
+
+TEST(CSharpKin, AFileThatItsProjectRemovesIsNotItsOwn) {
+    Files files{{"app/App.cs", kMain},
+                {"app/old/Guard.cs", kGuard},
+                {"lib/lib.csproj", project()},
+                {"lib/Guard.cs", kGuard}};
+    const auto with = [&](const std::string& item) {
+        files["app/app.csproj"] = project(reference(R"(..\lib\lib.csproj)") + item);
+        return out_of("app/App.cs", files);
+    };
+    EXPECT_EQ(with(""), checks("app/old/Guard.cs"));
+    EXPECT_EQ(with(R"(<Compile Remove="old\**" />)"), checks("lib/Guard.cs"));
+    EXPECT_EQ(with(R"(<Compile Remove="$(MSBuildProjectDirectory)\old\**" />)"),
+              checks("lib/Guard.cs"));
+    EXPECT_EQ(with(R"(<Compile Remove="old\**" /><Compile Include="old\Guard.cs" />)"),
+              checks("app/old/Guard.cs"));
+    // Before the SDK adds the project's files there is nothing to remove.
+    files["Directory.Build.props"] = project(R"(<Compile Remove="old\**" />)");
+    EXPECT_EQ(with(""), checks("app/old/Guard.cs"));
 }
 
 TEST(CSharpKin, ATypeOfANamespaceAroundIsNearerThanAnAliasOutsideOfIt) {

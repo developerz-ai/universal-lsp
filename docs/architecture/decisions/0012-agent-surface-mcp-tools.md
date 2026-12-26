@@ -98,6 +98,14 @@ The tool names, `projectPath` and `explore`'s layout stay. What a call passes wa
   `--json` ([cli-json.md](../../engine/cli-json.md)), so the plain text of `ulsp search` need not
   be the tool's. `explore`, `map`, `sg`, `trace` and `changes` still print it.
 
+## Amendment 2026-12-26 — the blast line of a type
+
+An enum has no callers, and `0 callers proven` of one that forty functions name reads as unused.
+So the line of a type tells who names it: ``1 caller in `a`, 2 references in `b` `` where some code
+makes one, ``2 references in `b` `` where none does, `0 references proven, unexplained: …` with
+neither. dz's parser reads all three: with a caller, its list of files goes on through the
+references; without one it has none, as it had of `0 callers`. `dz_format_test.cpp` holds that.
+
 ## Consequences
 
 - dz cuts over by changing names and command, not parsers; shadow mode can diff

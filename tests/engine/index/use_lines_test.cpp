@@ -50,6 +50,12 @@ TEST_F(UseLines, AClassAskedByItsNameIsNoOther) {
                    "    x.objects.create()\n    Other.objects.create()\n"}});
     EXPECT_EQ(lines("m.py:make", "m.py:Kind.objects"), Lines{15});
     EXPECT_EQ(lines("m.py:make", "m.py:Other.objects"), Lines{17});
+
+    load({{"m.ts", "namespace Open { export const ID = 'o'; }\n"
+                   "namespace Close { export const ID = 'c'; }\n"
+                   "function f(m: any) {\n  use(Open.ID);\n  use(Close.ID);\n  use(m.ID);\n}\n"}});
+    EXPECT_EQ(lines("m.ts:f", "m.ts:Open.ID"), Lines{4});
+    EXPECT_EQ(lines("m.ts:f", "m.ts:Close.ID"), Lines{5});
 }
 
 // Nothing says which of the lines it is: all that it may be are told.

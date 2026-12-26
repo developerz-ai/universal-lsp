@@ -164,8 +164,8 @@ TEST_F(UpdatingSession, AnOpenSessionGoesOnAtTheNewVersion) {
     github_.publish({version_string(), slurp(ULSP_BINARY)});
     const auto session = connect();
     const std::string before = session.client->tool("status");
+    EXPECT_EQ(daemon_version(), old_version_); // `status` is of the library on macOS, not of it
     answered.set_value();
-    EXPECT_EQ(field(before, "version"), old_version_);
     ASSERT_TRUE(updated()) << state().last_result << "\n" << daemon_log();
     const auto old_daemon = static_cast<ProcessId>(std::stoll(field(before, "pid")));
     ASSERT_TRUE(terminate(old_daemon));

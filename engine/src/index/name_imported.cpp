@@ -10,6 +10,7 @@ namespace ulsp::indexer {
 using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::extract::RefContext;
+using analysis::graph::NodeKind;
 
 std::optional<bool> FileNames::imported(const NameSubject& subject, std::uint32_t begin) {
     const auto rows = binding(subject.name, begin);
@@ -35,7 +36,7 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
         }
         const Row up = t.parent[row];
         const bool constructor = up != kNoIndex && t.name(up) == name && names_type(t.kind[up]);
-        if (!constructor && !names_type(t.kind[row])) {
+        if (!constructor && !names_type(t.kind[row]) && t.kind[row] != NodeKind::module) {
             return {};
         }
         found = true;

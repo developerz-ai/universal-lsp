@@ -272,7 +272,8 @@ private:
     std::string_view receiver_type(std::uint32_t ref) const;
     /// The same where nothing says that the receiver may be something else too.
     std::string_view proven_type(const NameSubject& subject, std::uint32_t ref);
-    /// `Kind` in `Kind.all`, where the name can be nothing but a type of the workspace; else "".
+    /// `Kind` in `Kind.all`, where the name can be nothing but a type or a namespace of the
+    /// workspace; else "".
     std::string_view type_itself(std::uint32_t ref);
 
     // name_elixir.cpp

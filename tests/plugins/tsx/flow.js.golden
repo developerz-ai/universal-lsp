@@ -9,25 +9,25 @@ L25 function mark
 L30 function finish
 
 ## facts
-language tsx syntax-errors
+language tsx
 def type Work @8:8-12:3 name@8:13-8:17 mods=export sig="type Work = {"
-  def field Work.fiber @9:4-9:16 name@9:4-9:9 type=Fiber sig="fiber: Fiber"
+  def field Work.fiber @9:3-9:15 name@9:3-9:8 type=Fiber sig="fiber: Fiber"
   def field Work.lanes @10:3-10:15 name@10:3-10:8 type=Lanes sig="lanes: Lanes"
-  def field Work.callback @11:3-11:11 name@11:3-11:11 sig="callback"
+  def field Work.callback @11:3-11:32 name@11:3-11:11 sig="callback: null | (() => void)"
 def variable current @14:5-14:32 name@14:5-14:12 type=Work sig="current: Work | null = null"
-def function begin @16:8-23:2 name@16:17-16:22 mods=export type=Work sig="function begin(fiber: Fiber, callback: ?(work: Work) => void..."
+def function begin @16:8-23:2 name@16:17-16:22 mods=export type=Work sig="function begin(fiber: Fiber, callback: null | ((work: Work) =..."
 def function mark @25:1-28:2 name@25:10-25:14 sig="function mark<A>(root: Root, lanes: Lanes, fn: () => A): A"
 def function finish @30:8-37:2 name@30:17-30:23 mods=export sig="function finish(root: Root): boolean"
 ref import Fiber @5:14-5:19
 ref import Lanes @5:21-5:26
 ref import Root @6:14-6:18
 ref import schedule @6:20-6:28
-ref type Fiber @9:11-9:16 in=Work.fiber
+ref type Fiber @9:10-9:15 in=Work.fiber
 ref type Lanes @10:10-10:15 in=Work.lanes
 ref type Work @14:14-14:18 in=current
 ref type Fiber @16:30-16:35 in=begin
-ref type Work @16:55-16:59 in=begin
-ref type Work @16:71-16:75 in=begin
+ref type Work @16:62-16:66 in=begin
+ref type Work @16:79-16:83 in=begin
 ref type Work @17:15-17:19 in=begin
 ref write fiber @17:23-17:28 in=begin recv=?{} rtype=Work
 ref write lanes @17:30-17:35 in=begin recv=?{} rtype=Work

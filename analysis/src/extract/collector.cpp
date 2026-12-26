@@ -67,8 +67,8 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
       tests_(scratch), providers_(scratch), not_provided_(scratch), literals_(scratch),
       routes_(source), skips_(scratch), patterns_(scratch), bound_types_(scratch),
       other_self_(scratch), maybe_local_(scratch), hidden_(scratch), hidden_reads_(scratch),
-      parameter_reads_(scratch), doc_attributes_(scratch), csharp_records_(scratch),
-      file_scopes_(scratch), global_scopes_(scratch) {}
+      parameter_reads_(scratch), reassigned_(scratch), doc_attributes_(scratch),
+      csharp_records_(scratch), file_scopes_(scratch), global_scopes_(scratch) {}
 
 void Collector::add(const parse::CompiledQuery& query, const parse::Match& match,
                     std::span<const Role> roles, const ExtractionRules& rules, bool from_rules) {

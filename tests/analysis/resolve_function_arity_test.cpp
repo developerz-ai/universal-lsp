@@ -157,6 +157,27 @@ TEST(FunctionArity, AComponentTakesItsAttributesAsOne) {
     EXPECT_EQ(calls(files).at("A.page/1"), Called{"A.card/1"});
 }
 
+// `~m(1 usd)` calls `sigil_m` with the text and the letters behind it.
+TEST(FunctionArity, ASigilCallsItsMacro) {
+    const Files files{{"sig.ex", "defmodule Sig do\n  defmacro sigil_m(term, _mods), do: term\n"
+                                 "  def sigil_m(x), do: x\nend\n"},
+                      {"use.ex", "defmodule Use do\n  import Sig\n  def go, do: ~m(hello)\n"
+                                 "  def word, do: ~w(a b)a\nend\n"}};
+    const auto all = calls(files);
+    EXPECT_EQ(all.at("Use.go/0"), Called{"Sig.sigil_m/2?"}) << "as every bare call of an import";
+    EXPECT_FALSE(all.contains("Use.word/0")) << "Elixir's own";
+}
+
+// `exit({:noproc, {__MODULE__, :call, [x]}})` says what was called, and calls nothing.
+TEST(FunctionArity, TheReasonOfAnExitIsNoCall) {
+    const Files files{{"a.ex", "defmodule A do\n  def call(x) do\n"
+                               "    exit({:noproc, {__MODULE__, :call, [x]}})\n  end\n"
+                               "  def run, do: {__MODULE__, :call, [1]}\nend\n"}};
+    const auto all = calls(files);
+    EXPECT_FALSE(all.contains("A.call/1"));
+    EXPECT_EQ(all.at("A.run/0"), Called{"A.call/1"}) << "somebody may run this one";
+}
+
 TEST(FunctionArity, Erlang) {
     const Files files{{"a.erl", "-module(a).\n-export([go/1, go/2]).\ngo(0) -> 0;\ngo(X) -> X.\n"
                                 "go(X, Y) -> {X, Y}.\none() -> go(1).\ntwo() -> go(1, 2).\n"

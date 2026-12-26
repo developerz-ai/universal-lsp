@@ -252,12 +252,15 @@ private:
 /// Nor one with a definition of the name nearer than the local. What a read
 /// means by a parameter is no reference: that one is hidden. A name is not read
 /// where it is declared: `[a]` of `const [a] = all`, `b` of `export { a as b }`.
+/// Of a function that its scope assigns anew under a condition (Python's `def pick(row): ...`,
+/// then `if fast: pick = first`) a use may mean either: it is guarded.
 void Collector::find_locals(const parse::LocalsIndex& locals) {
     std::pmr::unordered_set<std::uint32_t> known(scratch_);      // locals that resolve, by position
     std::pmr::unordered_set<std::uint32_t> parameters(scratch_); // for all but a read
     std::pmr::vector<Declared> declared(scratch_);
     // A local's position -> that of the first definition assigned to it.
     std::pmr::unordered_map<std::uint32_t, std::uint32_t> assigned(scratch_);
+    std::pmr::set<std::pair<std::uint32_t, std::string_view>> functions(scratch_); // by scope
     RunsAtOnce at_once(locals, scratch_);
     const auto from = std::exchange(located_, {.defs = defs_.size(),
                                                .params = params_.size(),
@@ -296,6 +299,9 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
             const auto [first, inserted] = assigned.try_emplace(local->position, at);
             first->second = std::min(first->second, at);
         }
+        if (type == "function_definition" && local != nullptr && local->position == at) {
+            functions.emplace(local->scope, local->name);
+        }
         if (has(type, "declar")) {
             declared.push_back(
                 {locals.scope_around(d.node), parse::node_text(d.name, source_), at});
@@ -314,6 +320,10 @@ void Collector::find_locals(const parse::LocalsIndex& locals) {
         const auto* local = locals.inner_definition(use, source_);
         if (local == nullptr || known.contains(local->position) ||
             (!read && parameters.contains(local->position))) {
+            continue;
+        }
+        if (functions.contains({local->scope, local->name})) {
+            reassigned_.insert(span_key(use));
             continue;
         }
         const auto at = ts_node_start_byte(use);

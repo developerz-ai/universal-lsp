@@ -33,6 +33,9 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
+constexpr std::string_view kSelf = "self";
+constexpr std::string_view kSigil = "sigil_name"; // `m` of Elixir's `~m(1 usd)`
+
 /// Where `text` starts in `source`, or `otherwise` when it is not a piece of it
 /// (`?`, empty).
 std::uint32_t spelled_at(std::string_view text, std::string_view source, std::uint32_t otherwise) {
@@ -325,6 +328,13 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             return cls == stack.rend() ? std::string_view{}
                                        : parse::node_text(rows.kept[*cls]->name, source_);
         };
+        // `class Async < self` is built on the class it is written in.
+        const bool on_outer =
+            ruby && r.context == RefContext::inherit && ts_node_type(r.name) == kSelf;
+        const auto outer = on_outer && !stack.empty() ? f.defs.parent[owning.first] : kNone;
+        if (on_outer && outer == kNone) {
+            continue;
+        }
         const bool past_class = super || (python && receiver.text == "?" &&
                                           of_python_super(r.name, class_around(), source_));
         if (super && (stack.size() < 2 || rows.kept[around]->kind != DefKind::method ||
@@ -336,7 +346,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto made =
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name = super               ? f.defs.name[owning.first]
+        const auto name = super      ? f.defs.name[owning.first]
+                          : on_outer ? f.defs.name[outer]
+                          : ts_node_type(r.name) == kSigil
+                              ? intern("sigil_" + std::string(parse::node_text(r.name, source_)))
                           : association       ? intern(named.name)
                           : made.name.empty() ? intern(parse::node_text(r.name, source_, r.cut))
                                               : intern(made.name);
@@ -440,7 +453,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_via.push_back(bound ? TypeVia::type : TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
-            f.refs.guarded.push_back(r.guarded && (!base || owned || singleton) ? 1 : 0);
+            f.refs.guarded.push_back(
+                (r.guarded && (!base || owned || singleton)) || reassigned_.contains(key) ? 1 : 0);
             f.refs.mixin.push_back(mixin);
             if (local_write) {
                 rows.local_writes.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));

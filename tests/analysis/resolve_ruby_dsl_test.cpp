@@ -87,6 +87,17 @@ TEST(RubyDsl, AMethodOfAClassWithoutANameIsTakenForTheOneAround) {
     EXPECT_EQ(edges_from(files, "PageTest::test_page::show"), "page_test.rb:PageTest::get");
 }
 
+// `class Async < self` in the body of Report is built on Report.
+TEST(RubyBases, AClassBuiltOnTheOneItIsWrittenIn) {
+    const Files files{{"a.rb", "class Report\n  def tell(x)\n  end\n  class Async < self\n"
+                               "    def tell(x)\n      super\n    end\n  end\nend\n"},
+                      {"b.rb", "class Top < self\nend\n"}};
+    EXPECT_EQ(edges_from(files, "Report::Async", "extends"), "a.rb:Report");
+    EXPECT_EQ(edges_from(files, "Report::Async::tell"), "a.rb:Report::tell");
+    EXPECT_EQ(edges_from(files, "Report::Async::tell", "overrides"), "a.rb:Report::tell");
+    EXPECT_EQ(edges_from(files, "Top", "extends"), "");
+}
+
 const std::string kGemspec = "Gem::Specification.new { |s| s.name = \"x\" }\n";
 
 // Each gem of a repository has its tests, and those of one do not load the other's.

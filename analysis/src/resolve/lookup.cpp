@@ -118,8 +118,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             o.demote_if([&](SymRef t) { return !cpp_leads(ref, t); });
         }
     }
-    if (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o))) {
-        o.demote(); // a macro decides what becomes of the name
+    // A macro decides what becomes of the name; a function is a variable of its scope too. Of a
+    // base it says that the class may not have it, not what is meant.
+    if ((facts_.refs.guarded[ref] != 0 && facts_.refs.context[ref] != RefContext::inherit) ||
+        (self_.language == "rust" && (facts_.refs.guarded[ref] != 0 || !rust_handed_on(o)))) {
+        o.demote();
     }
     if (facts_.language == extract::kDocument) { // two documents are not one program
         o.demote_if([&](SymRef t) { return t.file != file_; });

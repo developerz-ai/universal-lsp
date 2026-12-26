@@ -58,4 +58,15 @@ TEST(PythonOutside, AModuleThatIsHereIsAsked) {
     EXPECT_NE(edges_from(files, "Point.go").find("app/shape.py:Point.empty"), std::string::npos);
 }
 
+// `def pick(row): ...`, and `if fast: pick = first` below it: either may run.
+TEST(PythonReassigned, AFunctionThatABranchAssignsAnewIsAGuess) {
+    const std::string head = "from operator import itemgetter\ndef load(rows, fast):\n"
+                             "    def pick(row):\n        return row[0]\n";
+    EXPECT_EQ(edges_from({{"a.py", head + "    if fast:\n        pick = itemgetter(1)\n"
+                                          "    return pick(rows)\n"}},
+                         "load"),
+              "a.py:load.pick?");
+    EXPECT_EQ(edges_from({{"a.py", head + "    return pick(rows)\n"}}, "load"), "a.py:load.pick");
+}
+
 } // namespace

@@ -101,6 +101,7 @@ ref import Area @59:22-59:26 in=Shop.Store
 ref import Err @60:25-60:28 in=Shop.Store
 ref import __MODULE__.Entry @61:9-61:25 in=Shop.Store
 ref inherit Shop.Shape @64:14-64:24 in=Shop.Store
+ref call sigil_w @66:11-66:12 in=Shop.Store.names passes=2
 ref read id @70:21-70:23 in=Shop.Store.Entry recv=__MODULE__
 ref read Map @74:32-74:35 in=Shop.Store.size
 ref read Map @75:38-75:41 in=Shop.Store.fetch!

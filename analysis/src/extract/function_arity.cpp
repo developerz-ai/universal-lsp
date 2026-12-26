@@ -135,6 +135,9 @@ std::optional<unsigned> elixir_passes(TSNode name, std::string_view source) {
     if (type_of(name) == "function") {
         return 1; // `<.card title="a">`: a component takes its attributes as one
     }
+    if (type_of(name) == "sigil_name") {
+        return 2; // the text, and the letters behind it
+    }
     TSNode call = parse::parent_of(name);
     if (type_of(call) == "dot") {
         call = parse::parent_of(call);

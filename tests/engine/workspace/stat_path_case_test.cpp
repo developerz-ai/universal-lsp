@@ -4,14 +4,26 @@
 // Every platform runs this suite: on a case-sensitive filesystem both spellings
 // genuinely exist after the rename, and the new name is the one that resolves.
 #include "../core/temp_dir.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/workspace/file_table.hpp"
 #include "workspace/dir_reader.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <set>
 #include <string>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -222,5 +234,130 @@ TEST(EngineStatPathCase, ExactLookupReturnsTheSameMetadataAsTheListing) {
         EXPECT_FALSE(absent.value().has_value()) << key;
     }
 }
+
+void metadata(const RootHandle& root, std::array<ulsp::workspace::FileStat, 3>& stats) {
+    const auto path = stat_path(root.path / "a.c");
+    ASSERT_TRUE(path.has_value()) << path.error().what();
+    ASSERT_TRUE(path.value().has_value());
+    stats[0] = path.value()->stat;
+    const auto exact = stat_in(root, "a.c");
+    ASSERT_TRUE(exact.has_value()) << exact.error().what();
+    ASSERT_TRUE(exact.value().has_value());
+    stats[1] = exact.value()->stat;
+    auto listing = DirReader::open(root, "");
+    ASSERT_TRUE(listing.has_value()) << listing.error().what();
+    for (;;) {
+        const auto entry = listing.value().next();
+        ASSERT_TRUE(entry.has_value()) << entry.error().what();
+        ASSERT_TRUE(entry.value().has_value()) << "a.c must be listed";
+        if (entry.value()->name != "a.c") {
+            continue;
+        }
+        const auto stat = listing.value().stat(*entry.value());
+        ASSERT_TRUE(stat.has_value()) << stat.error().what();
+        ASSERT_TRUE(stat.value().has_value());
+        stats[2] = *stat.value();
+        break;
+    }
+    EXPECT_EQ(stats[0], stats[1]);
+    EXPECT_EQ(stats[0], stats[2]);
+}
+
+TEST(EngineStatPathCase, EqualSizeAndOldWriteTimeReplacementChangesIdentity) {
+    ulsp::test::TempDir dir;
+    const auto original = dir.write("a.c", "int a;\n");
+    const auto replacement = dir.write("replacement.c", "int b;\n");
+    const auto old = fs::file_time_type::clock::now() - std::chrono::hours(24);
+    fs::last_write_time(original, old);
+    fs::last_write_time(replacement, fs::last_write_time(original));
+    const auto root = RootHandle::open(dir.path());
+    ASSERT_TRUE(root.has_value()) << root.error().what();
+    std::array<ulsp::workspace::FileStat, 3> before{}, repeated{}, after{};
+    ASSERT_NO_FATAL_FAILURE(metadata(root.value(), before));
+    ASSERT_NO_FATAL_FAILURE(metadata(root.value(), repeated));
+    EXPECT_EQ(before, repeated);
+    const auto moved = ulsp::core::move_file(replacement, original);
+    ASSERT_FALSE(moved) << moved.message();
+    ASSERT_NO_FATAL_FAILURE(metadata(root.value(), after));
+    for (std::size_t i = 0; i < before.size(); ++i) {
+        EXPECT_EQ(before[i].size, after[i].size);
+        EXPECT_EQ(before[i].mtime_ns, after[i].mtime_ns);
+        EXPECT_NE(before[i].inode, after[i].inode);
+        EXPECT_NE(ulsp::workspace::signature_of(before[i]),
+                  ulsp::workspace::signature_of(after[i]));
+    }
+}
+
+#if defined(_WIN32)
+TEST(EngineStatPathCase, ListingRefillsForASubdirectoryWithATrailingSlash) {
+    ulsp::test::TempDir dir;
+    const std::string subdir = "src/nested/";
+    ASSERT_TRUE(fs::create_directories(dir.path() / subdir));
+    std::set<std::string> remaining;
+    // The UTF-16 names alone exceed the 64 KiB directory query buffer.
+    const std::string prefix(80, 'a');
+    for (int i = 0; i < 512; ++i) {
+        const auto name = prefix + std::to_string(i) + ".c";
+        dir.write(subdir + name, "int a;\n");
+        remaining.insert(name);
+    }
+    const auto root = RootHandle::open(dir.path());
+    ASSERT_TRUE(root.has_value()) << root.error().what();
+    auto listing = DirReader::open(root.value(), subdir);
+    ASSERT_TRUE(listing.has_value()) << listing.error().what();
+    for (;;) {
+        const auto entry = listing.value().next();
+        ASSERT_TRUE(entry.has_value()) << entry.error().what();
+        if (!entry.value()) {
+            break;
+        }
+        EXPECT_EQ(entry.value()->kind, EntryKind::file);
+        ASSERT_EQ(remaining.erase(entry.value()->name), 1U)
+            << "unexpected or duplicate entry: " << entry.value()->name;
+        SCOPED_TRACE(entry.value()->name);
+        const auto listed = listing.value().stat(*entry.value());
+        ASSERT_TRUE(listed.has_value()) << listed.error().what();
+        ASSERT_TRUE(listed.value().has_value());
+        const auto exact = stat_in(root.value(), subdir + entry.value()->name);
+        ASSERT_TRUE(exact.has_value()) << exact.error().what();
+        ASSERT_TRUE(exact.value().has_value());
+        EXPECT_EQ(*listed.value(), exact.value()->stat);
+    }
+    EXPECT_TRUE(remaining.empty()) << "entries missing after refills: " << remaining.size();
+    const auto eof = listing.value().next();
+    ASSERT_TRUE(eof.has_value()) << eof.error().what();
+    EXPECT_FALSE(eof.value().has_value());
+}
+
+TEST(EngineStatPathCase, ListingIdentifiesAFileThatDeniesDataOpens) {
+    ulsp::test::TempDir dir;
+    const auto file = dir.write("a.c", "int a;\n");
+    const auto root = RootHandle::open(dir.path());
+    ASSERT_TRUE(root.has_value()) << root.error().what();
+    const auto before = stat_path(file);
+    ASSERT_TRUE(before.has_value()) << before.error().what();
+    ASSERT_TRUE(before.value().has_value());
+    const HANDLE raw = ::CreateFileW(file.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING,
+                                     FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(raw, INVALID_HANDLE_VALUE) << ::GetLastError();
+    const ulsp::core::Handle<void, ::CloseHandle> locked(raw);
+    const HANDLE denied = ::CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const DWORD error = denied == INVALID_HANDLE_VALUE ? ::GetLastError() : ERROR_SUCCESS;
+    const ulsp::core::Handle<void, ::CloseHandle> unexpected(
+        denied == INVALID_HANDLE_VALUE ? nullptr : denied);
+    ASSERT_EQ(error, static_cast<DWORD>(ERROR_SHARING_VIOLATION));
+    auto listing = DirReader::open(root.value(), "");
+    ASSERT_TRUE(listing.has_value()) << listing.error().what();
+    const auto entry = listing.value().next();
+    ASSERT_TRUE(entry.has_value()) << entry.error().what();
+    ASSERT_TRUE(entry.value().has_value());
+    EXPECT_EQ(entry.value()->name, "a.c");
+    const auto listed = listing.value().stat(*entry.value());
+    ASSERT_TRUE(listed.has_value()) << listed.error().what();
+    ASSERT_TRUE(listed.value().has_value());
+    EXPECT_EQ(*listed.value(), before.value()->stat);
+}
+#endif
 
 } // namespace

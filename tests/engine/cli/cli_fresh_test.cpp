@@ -3,7 +3,9 @@
 // and the lines it offers next are commands a shell runs.
 #include "cli/shell_commands.hpp"
 #include "cli_fixture.hpp"
-#include "engine/cache/ulix.hpp"
+#include "engine/cache/checkpoint.hpp"
+#include "engine/cache/location.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/core/shell_word.hpp"
 
 #include <gtest/gtest.h>
@@ -90,6 +92,64 @@ TEST_F(CliFreshTest, StatusIsAboutTheIndexAsItWasSaved) {
     EXPECT_NE(status.out.find("1 pending"), std::string::npos) << status.out;
     EXPECT_EQ(run({"sync"}).out, "changed 1 files\n");
     EXPECT_EQ(run({"status", "--strict"}).exit, cli::Exit::ok);
+}
+
+TEST_F(CliFreshTest, SyncFindsAnEqualSizeAndOldWriteTimeReplacement) {
+    const auto file = repo() / "src/replaced.ts";
+    spit(file, "export function beforeReplacement(): void {}\n");
+    age(repo());
+    const auto indexed = run({"sync"});
+    ASSERT_EQ(indexed.exit, cli::Exit::ok) << indexed.err;
+    ASSERT_EQ(indexed.out, "changed 1 files\n");
+    ASSERT_EQ(run({"symbol", "beforeReplacement"}).exit, cli::Exit::ok);
+    const auto before = stored_index();
+    ASSERT_FALSE(before.empty());
+    const auto written = fs::last_write_time(file);
+    const auto size = fs::file_size(file);
+
+    // Each run reloads the persisted index, with no daemon or watcher to catch the move.
+    const auto replacement = scratch_.path() / "replacement.ts";
+    spit(replacement, "export function newestReplacement(): void {}\n");
+    fs::last_write_time(replacement, written);
+    ASSERT_EQ(fs::file_size(replacement), size);
+    ASSERT_EQ(fs::last_write_time(replacement), written);
+    const auto moved = core::move_file(replacement, file);
+    ASSERT_FALSE(moved) << moved.message();
+    ASSERT_EQ(fs::file_size(file), size);
+    ASSERT_EQ(fs::last_write_time(file), written);
+
+    const auto synced = run({"sync"});
+    ASSERT_EQ(synced.exit, cli::Exit::ok) << synced.err;
+    EXPECT_EQ(synced.out, "changed 1 files\n");
+    ASSERT_NE(stored_index(), before);
+    // Inspect the saved symbols before a question can see them via its freshness overlay.
+    {
+        const auto saved = cache::load_checkpoint(cache_dir(), {});
+        ASSERT_NE(saved.state.model, nullptr);
+        const auto& symbols = saved.state.model->table;
+        bool saved_replacement = false;
+        for (analysis::index::Row row = 0; row < symbols.size(); ++row) {
+            if (!symbols.live(row)) {
+                continue;
+            }
+            const auto name = symbols.name(row);
+            EXPECT_NE(name, "beforeReplacement");
+            if (name == "newestReplacement") {
+                EXPECT_EQ(symbols.path(row), "src/replaced.ts");
+                saved_replacement = true;
+            }
+        }
+        EXPECT_TRUE(saved_replacement);
+    }
+    const auto found = run({"symbol", "newestReplacement"});
+    EXPECT_EQ(found.exit, cli::Exit::ok) << found.err;
+    EXPECT_NE(found.out.find("newestReplacement"), std::string::npos) << found.out;
+    EXPECT_NE(found.out.find("src/replaced.ts"), std::string::npos) << found.out;
+    EXPECT_EQ(run({"symbol", "beforeReplacement"}).exit, cli::Exit::verdict_false);
+
+    const auto warm = run({"sync"});
+    EXPECT_EQ(warm.exit, cli::Exit::ok) << warm.err;
+    EXPECT_EQ(warm.out, "changed 0 files\n");
 }
 
 TEST_F(CliFreshTest, OfABurstItTakesInWhatItIsAskedAbout) {

@@ -249,7 +249,7 @@ describe('release + image workflows', () => {
 
   it('sign reads the results of its needs: one that ran out of time is cancelled, not failed', () => {
     expect(release.sign?.if?.replace(/\s+/g, ' ')).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && " +
+      `\${{ !cancelled() && needs.verify.result == 'success' && ` +
         "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}",
     );
     // `failure()` is false for it in every other job too.
@@ -341,7 +341,7 @@ describe('release + image workflows', () => {
     const [guard, checkout] = (release.verify as Job).steps;
     expect(checkout?.uses).toStartWith('actions/checkout@');
     expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
-    expect(guard?.run).toContain('"refs/tags/${TAG}" != "$REF"');
+    expect(guard?.run).toContain(`"refs/tags/\${TAG}" != "$REF"`);
     expect(guard?.env).toEqual({
       REF: '$' + '{{ github.ref }}',
       TAG: '$' + '{{ inputs.tag }}',

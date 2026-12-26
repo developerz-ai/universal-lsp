@@ -1,8 +1,6 @@
-// Windows listing: FindFirstFileExW with the basic info level and large
-// fetches, so one call returns names, attributes, sizes and write times — no
-// per-file stat. Reparse points (symlinks, junctions) are never followed.
-// Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
-// unit for CI's clang-tidy, which lists every tracked source on Linux.
+// Windows listing: buffered FileIdExtdDirectoryInfo carries names, metadata and
+// full file identities without opening individual files. Reparse points are not followed.
+// Compiled only on _WIN32; the guard leaves an empty unit for Linux clang-tidy.
 #if defined(_WIN32)
 #include "engine/core/path_encoding.hpp"
 #include "workspace/dir_reader.hpp"
@@ -13,6 +11,8 @@
 #endif
 #include <windows.h>
 
+#include <array>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -21,14 +21,11 @@
 namespace ulsp::workspace::detail {
 namespace {
 
-// 100 ns ticks between 1601-01-01 (FILETIME) and 1970-01-01 (Unix).
+// 100 ns ticks between 1601-01-01 and 1970-01-01.
 constexpr std::int64_t epoch_delta_ticks = 116'444'736'000'000'000;
-
 namespace fs = std::filesystem;
-
-// A search handle is not a kernel object: core::WinSearchHandle owns one with
-// FindClose (engine/core/handles.hpp), so none leaks on an early return.
-using FindHandle = core::WinSearchHandle;
+constexpr DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+constexpr DWORD open_flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
 
 core::IoError io_error(const std::string& what, const std::string& path, DWORD err) {
     return core::IoError("workspace::walk",
@@ -37,10 +34,62 @@ core::IoError io_error(const std::string& what, const std::string& path, DWORD e
                          "check permissions; the entry is skipped and reported, never fatal");
 }
 
-std::int64_t unix_ns(FILETIME t) {
-    const auto ticks = static_cast<std::int64_t>(
-        (static_cast<std::uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime);
+std::int64_t unix_ns(std::int64_t ticks) {
     return (ticks - epoch_delta_ticks) * 100;
+}
+
+// FNV-1a over the volume in little-endian order and every byte of the file ID.
+// Enumeration and exact lookup must use the same normalization, not just the
+// low 64 bits (ReFS identities use all 128). This is a fingerprint, not an ABI ID.
+std::uint64_t identity(ULONGLONG volume, const FILE_ID_128& id) {
+    std::uint64_t hash = 14695981039346656037ULL;
+    for (unsigned shift = 0; shift < 64; shift += 8) {
+        hash = (hash ^ ((volume >> shift) & 0xffU)) * 1099511628211ULL;
+    }
+    for (const auto byte : id.Identifier) {
+        hash = (hash ^ byte) * 1099511628211ULL;
+    }
+    return hash;
+}
+
+FileStat file_stat(LARGE_INTEGER size, LARGE_INTEGER write_time, ULONGLONG volume,
+                   const FILE_ID_128& id) {
+    return FileStat{static_cast<std::uint64_t>(size.QuadPart), unix_ns(write_time.QuadPart),
+                    identity(volume, id)};
+}
+
+fs::path directory_open_path(const fs::path& path) {
+    // A walk key ends in '/', but CreateFileW needs the directory name itself.
+    constexpr std::wstring_view separators = L"\\/";
+    const std::wstring_view text = path.native();
+    const auto last = text.find_last_not_of(separators);
+    if (last == std::wstring_view::npos || last + 1 == text.size() || text[last] == L':') {
+        return path; // includes drive roots; C: and C:\ name different directories
+    }
+    const auto trimmed = text.substr(0, last + 1);
+    const auto first = trimmed.find_first_not_of(separators);
+    if (first >= 2) {
+        // A UNC share is not part of path::root_name(). Keep its root separator.
+        auto unc = trimmed.substr(first);
+        if (unc.starts_with(L"?\\") || unc.starts_with(L".\\")) {
+            unc.remove_prefix(2);
+            if (unc.size() < 4 ||
+                ::CompareStringOrdinal(unc.data(), 4, L"UNC\\", 4, TRUE) != CSTR_EQUAL) {
+                // Device/volume roots have a single component after the prefix.
+                if (unc.find_first_of(separators) == std::wstring_view::npos) {
+                    return path;
+                }
+                return fs::path(trimmed);
+            }
+            unc.remove_prefix(4);
+        }
+        const auto share_name = unc.find_first_not_of(separators, unc.find_first_of(separators));
+        if (share_name == std::wstring_view::npos ||
+            unc.find_first_of(separators, share_name) == std::wstring_view::npos) {
+            return path;
+        }
+    }
+    return fs::path(trimmed);
 }
 
 bool literal_path(const fs::path& path) {
@@ -52,52 +101,51 @@ bool literal_path(const fs::path& path) {
            body.find(L'\0') == std::wstring_view::npos;
 }
 
-PathInfo path_info(const WIN32_FIND_DATAW& data) {
-    PathInfo info;
-    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        info.kind = EntryKind::symlink;
-    } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        info.kind = EntryKind::directory;
-    } else {
-        info.kind = EntryKind::file;
+EntryKind entry_kind(DWORD attributes) {
+    if ((attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return EntryKind::symlink;
     }
-    info.stat = FileStat{(static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
-                         unix_ns(data.ftLastWriteTime), 0};
-    return info;
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        return EntryKind::directory;
+    }
+    if ((attributes & FILE_ATTRIBUTE_DEVICE) != 0) {
+        return EntryKind::other;
+    }
+    return EntryKind::file;
 }
 
 // FindFirstFileExW resolves a stale spelling and reports the name as stored on
-// disk. Check each component of `key` (relative to the workspace) against the
-// spelling its parent stores: a case-only rename of a directory or a file
-// leaves the old key resolving. `root` is the caller-named directory: neither
-// it nor anything above it is an index key, and the user may spell it any way.
-core::Result<std::optional<WIN32_FIND_DATAW>> find_exact(const fs::path& root,
-                                                         const fs::path& key) {
+// disk. Check each component below the caller-spelled root before opening the
+// leaf. These search results are only spelling checks, never metadata to combine
+// with a later handle's identity during a replacement.
+core::Result<bool> find_exact(const fs::path& root, const fs::path& key) {
     fs::path prefix = root;
-    WIN32_FIND_DATAW found{};
-    for (const auto& part : key) {
-        const std::wstring name = part.wstring();
-        if (name.empty() || name == L"." || name == L"..") {
-            continue;
-        }
-        const std::wstring query = (prefix / name).wstring();
+    for (auto part = key.begin(); part != key.end(); ++part) {
+        const std::wstring name = part->wstring();
+        const fs::path query = prefix / name;
+        WIN32_FIND_DATAW found{};
         const HANDLE raw =
             ::FindFirstFileExW(query.c_str(), FindExInfoBasic, &found, FindExSearchNameMatch,
                                nullptr, FIND_FIRST_EX_LARGE_FETCH);
-        FindHandle find(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
+        const core::WinSearchHandle find(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
         if (!find) {
             const DWORD err = GetLastError();
             if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
-                return std::optional<WIN32_FIND_DATAW>();
+                return false;
             }
-            return core::fail(io_error("cannot stat", prefix.string(), err));
+            return core::fail(io_error("cannot stat", core::path_text(query), err));
         }
         if (name != std::wstring_view(found.cFileName)) {
-            return std::optional<WIN32_FIND_DATAW>();
+            return false;
+        }
+        auto next = part;
+        ++next;
+        if (next != key.end() && (found.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            return false;
         }
         prefix /= found.cFileName;
     }
-    return std::optional<WIN32_FIND_DATAW>(found);
+    return true;
 }
 
 } // namespace
@@ -106,31 +154,36 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     if (!literal_path(path)) {
         return std::optional<PathInfo>();
     }
-    // `stat_path` takes a path as the caller spelled it, often absolute (the
-    // Git index, .gitignore). No component's case is an index key there. Callers
-    // with a workspace-relative key use `stat_in`, which anchors at the root.
-    WIN32_FIND_DATAW data{};
-    const HANDLE raw =
-        ::FindFirstFileExW(path.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
-                           FIND_FIRST_EX_LARGE_FETCH);
-    FindHandle find(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
-    if (!find) {
+    // No spelling check: components above an index key belong to the caller.
+    const HANDLE raw = ::CreateFileW(path.c_str(), FILE_READ_ATTRIBUTES, share, nullptr,
+                                     OPEN_EXISTING, open_flags, nullptr);
+    const auto file = core::own_handle(raw);
+    if (!file) {
         const DWORD err = GetLastError();
         if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
             return std::optional<PathInfo>();
         }
-        return core::fail(io_error("cannot stat", path.string(), err));
+        return core::fail(io_error("cannot stat", core::path_text(path), err));
     }
-    return std::optional<PathInfo>(path_info(data));
+    FILE_BASIC_INFO basic{};
+    FILE_STANDARD_INFO standard{};
+    FILE_ID_INFO id{};
+    if (!::GetFileInformationByHandleEx(file.get(), FileBasicInfo, &basic, sizeof(basic)) ||
+        !::GetFileInformationByHandleEx(file.get(), FileStandardInfo, &standard,
+                                        sizeof(standard)) ||
+        !::GetFileInformationByHandleEx(file.get(), FileIdInfo, &id, sizeof(id))) {
+        const DWORD err = GetLastError();
+        return core::fail(
+            io_error("cannot read file metadata and identity", core::path_text(path), err));
+    }
+    return std::optional<PathInfo>(PathInfo{
+        entry_kind(basic.FileAttributes),
+        file_stat(standard.EndOfFile, basic.LastWriteTime, id.VolumeSerialNumber, id.FileId)});
 }
 
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
     const fs::path key = core::path_from_utf8(rel);
-    if (!literal_path(root.path / key)) {
-        return std::optional<PathInfo>();
-    }
-    // Index keys are relative names, not roots or navigation components.
-    if (key.empty() || key.has_root_path()) {
+    if (!literal_path(root.path / key) || key.empty() || key.has_root_path()) {
         return std::optional<PathInfo>();
     }
     for (const auto& part : key) {
@@ -145,22 +198,20 @@ core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std:
     if (!current.value()) {
         return std::optional<PathInfo>();
     }
-    // The final name query already carries all stat fields. Do not search the leaf twice.
-    return std::optional<PathInfo>(path_info(*current.value()));
+    return stat_path(root.path / key);
 }
 
 struct DirReader::State {
-    HANDLE find = INVALID_HANDLE_VALUE;
-    WIN32_FIND_DATAW data{};
-    bool have_pending = true; // FindFirstFileExW already returned the first entry
+    core::WinHandle directory;
+    alignas(FILE_ID_EXTD_DIR_INFO) std::array<std::byte, 64 * 1024> buffer{};
+    std::size_t offset = 0;
+    bool buffered = false;
+    bool finished = false;
+    FILE_INFO_BY_HANDLE_CLASS query = FileIdExtdDirectoryRestartInfo;
+    ULONGLONG volume = 0;
+    FileStat current;
     std::filesystem::path dir;
     std::string rel;
-
-    ~State() {
-        if (find != INVALID_HANDLE_VALUE) {
-            FindClose(find);
-        }
-    }
 };
 
 core::Result<RootHandle> RootHandle::open(const std::filesystem::path& root) {
@@ -182,14 +233,28 @@ DirReader::DirReader(DirReader&& other) noexcept = default;
 
 core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
     auto state = std::make_unique<State>();
-    state->dir = rel.empty() ? root.path : root.path / core::path_from_utf8(rel);
+    const auto path = rel.empty() ? root.path : root.path / core::path_from_utf8(rel);
+    state->dir = directory_open_path(path);
     state->rel = rel;
-    const std::wstring pattern = (state->dir / L"*").wstring();
-    state->find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &state->data,
-                                   FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
-    if (state->find == INVALID_HANDLE_VALUE) {
+    const HANDLE raw = ::CreateFileW(state->dir.c_str(), FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES,
+                                     share, nullptr, OPEN_EXISTING, open_flags, nullptr);
+    state->directory = core::own_handle(raw);
+    if (!state->directory) {
         return core::fail(io_error("cannot list directory", rel, GetLastError()));
     }
+    FILE_ATTRIBUTE_TAG_INFO attributes{};
+    FILE_ID_INFO id{};
+    const HANDLE directory = state->directory.get();
+    if (!::GetFileInformationByHandleEx(directory, FileAttributeTagInfo, &attributes,
+                                        sizeof(attributes)) ||
+        !::GetFileInformationByHandleEx(directory, FileIdInfo, &id, sizeof(id))) {
+        return core::fail(io_error("cannot identify directory", rel, GetLastError()));
+    }
+    if (entry_kind(attributes.FileAttributes) != EntryKind::directory) {
+        return core::fail(
+            io_error("refusing reparse point or non-directory", rel, ERROR_DIRECTORY));
+    }
+    state->volume = id.VolumeSerialNumber;
     return DirReader(std::move(state));
 }
 
@@ -209,38 +274,42 @@ core::Result<std::optional<std::string>> DirReader::read_gitignore() {
 
 core::Result<std::optional<DirEntry>> DirReader::next() {
     for (;;) {
-        if (!state_->have_pending) {
-            if (!FindNextFileW(state_->find, &state_->data)) {
+        if (state_->finished) {
+            return std::optional<DirEntry>();
+        }
+        if (!state_->buffered) {
+            if (!::GetFileInformationByHandleEx(state_->directory.get(), state_->query,
+                                                state_->buffer.data(),
+                                                static_cast<DWORD>(state_->buffer.size()))) {
                 const DWORD err = GetLastError();
                 if (err == ERROR_NO_MORE_FILES) {
+                    state_->finished = true;
                     return std::optional<DirEntry>();
                 }
-                return core::fail(io_error("cannot list directory", state_->rel, err));
+                return core::fail(io_error("cannot list directory identities", state_->rel, err));
             }
+            state_->query = FileIdExtdDirectoryInfo;
+            state_->offset = 0;
         }
-        state_->have_pending = false;
-        const std::wstring_view name(state_->data.cFileName);
+        const auto& data =
+            *reinterpret_cast<const FILE_ID_EXTD_DIR_INFO*>(state_->buffer.data() + state_->offset);
+        state_->buffered = data.NextEntryOffset != 0;
+        state_->offset += data.NextEntryOffset;
+        const std::wstring_view name(data.FileName, data.FileNameLength / sizeof(wchar_t));
         if (name == L"." || name == L"..") {
             continue;
         }
-        const DWORD attrs = state_->data.dwFileAttributes;
-        DirEntry entry{core::path_to_utf8(state_->data.cFileName), EntryKind::file};
-        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-            entry.kind = EntryKind::symlink;
-        } else if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-            entry.kind = EntryKind::directory;
-        } else if ((attrs & FILE_ATTRIBUTE_DEVICE) != 0) {
-            entry.kind = EntryKind::other;
-        }
-        return std::optional<DirEntry>(std::move(entry));
+        state_->current =
+            file_stat(data.EndOfFile, data.LastWriteTime, state_->volume, data.FileId);
+        return std::optional<DirEntry>(
+            DirEntry{core::path_to_utf8(fs::path(name)), entry_kind(data.FileAttributes)});
     }
 }
 
 core::Result<std::optional<FileStat>> DirReader::stat(const DirEntry& /*entry*/) {
-    // The find data of the entry `next` just returned already holds it.
-    const WIN32_FIND_DATAW& d = state_->data;
-    const std::uint64_t size = (static_cast<std::uint64_t>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
-    return std::optional<FileStat>(FileStat{size, unix_ns(d.ftLastWriteTime), 0});
+    // One buffered record supplies metadata and identity, even if the path is
+    // replaced after next(). Never mix old metadata with a new file's identity.
+    return std::optional<FileStat>(state_->current);
 }
 
 } // namespace ulsp::workspace::detail

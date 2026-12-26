@@ -2,6 +2,7 @@
 // code_words.hpp). A file left closed is one where the scan would have found nothing.
 #include "analysis/extract/code_words.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/core/move_file.hpp"
 #include "index/name_syntax.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -118,19 +119,35 @@ TEST_F(NameWords, ASaveNobodyToldOfIsRead) {
     EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m7.py"});
 }
 
-// `mv`, or a directory put back. A stat on Windows has no number of the file: one as old and
-// as long is the same to `sync` there, and to the scan.
-#if !defined(_WIN32)
+// `mv`, or a directory put back: only the identity distinguishes this replacement.
 TEST_F(NameWords, AnotherFileInItsPlaceAsOldAndAsLongIsRead) {
     load_forty();
-    const auto written = fs::last_write_time(repo() / "many/m8.py");
-    spit(scratch_.path() / "elsewhere.py", new_use);
-    fs::last_write_time(scratch_.path() / "elsewhere.py", written);
-    fs::rename(scratch_.path() / "elsewhere.py", repo() / "many/m8.py");
     const indexer::NameScan scan{.root = repo(), .limit = 50, .indexed_words = true};
-    EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m8.py"});
+    ASSERT_TRUE(used_in(scan).empty());
+    const std::string path = "many/m8.py";
+    const auto target = snap_->file_index(path);
+    ASSERT_TRUE(target.has_value());
+    const auto& signatures = snap_->status().signatures;
+    ASSERT_NE(signatures, nullptr);
+    ASSERT_NE(signatures->at(*target), 0U) << "a zero signature forces a read";
+    const auto words = snap_->files()[*target]->extracted->beside().words;
+    ASSERT_FALSE(analysis::extract::may_have(words, "run"));
+
+    const auto file = repo() / path;
+    const auto replacement = scratch_.path() / "elsewhere.py";
+    const auto written = fs::last_write_time(file);
+    const auto size = fs::file_size(file);
+    spit(replacement, new_use);
+    fs::last_write_time(replacement, written);
+    ASSERT_EQ(fs::file_size(replacement), size);
+    ASSERT_EQ(fs::last_write_time(replacement), written);
+    const auto moved = core::move_file(replacement, file);
+    ASSERT_FALSE(moved) << moved.message();
+    ASSERT_EQ(fs::file_size(file), size);
+    ASSERT_EQ(fs::last_write_time(file), written);
+    // Keep the old snapshot: no watcher or reconciliation can explain the new use.
+    EXPECT_EQ(used_in(scan), std::set<std::string>{path});
 }
-#endif
 
 // Changed so shortly before it was indexed that a later save could look the same.
 TEST_F(NameWords, AFileWhoseStatProvesNothingIsRead) {

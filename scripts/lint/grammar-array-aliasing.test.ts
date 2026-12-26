@@ -60,14 +60,14 @@ describe('grammar-array-aliasing', () => {
     const findings = await check(OLD, cmake(GENEX, ''));
     expect(findings).toHaveLength(1);
     expect(findings[0]?.file).toBe('cmake/Grammars.cmake');
-    expect(findings[0]?.message).toContain('ts_grammar_${id}_scanner');
+    expect(findings[0]?.message).toContain(`ts_grammar_\${id}_scanner`);
     expect(findings[0]?.message).toContain('@grammar-demo/src/tree_sitter/array.h');
   });
 
   it('flags the parser target when only the scanner carries the flag', async () => {
     const findings = await check(OLD, cmake('', GENEX));
     expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain('target_compile_options(ts_grammar_${id} …)');
+    expect(findings[0]?.message).toContain(`target_compile_options(ts_grammar_\${id} …)`);
   });
 
   it('flags both targets when the flag is gone', async () => {

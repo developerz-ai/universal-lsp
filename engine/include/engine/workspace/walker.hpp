@@ -1,6 +1,7 @@
 // The parallel directory walk: one task per directory on the background pool.
 // POSIX: `openat` against the root fd, `d_type` so only kept regular files pay
-// for a `stat`. Windows: `FindFirstFileExW` with `FIND_FIRST_EX_LARGE_FETCH`.
+// for a `stat`. Windows: buffered `FileIdExtdDirectoryInfo` on one directory
+// handle supplies metadata and identity without opening individual entries.
 //
 // Ignored directories are never entered (git's "cannot re-include under an
 // excluded directory" falls out of that), except one that holds files git tracks: those
@@ -35,7 +36,8 @@ namespace ulsp::workspace {
 struct FileStat {
     std::uint64_t size = 0;
     std::int64_t mtime_ns = 0;
-    std::uint64_t inode = 0; // 0 where the platform has none cheaply (Windows)
+    // POSIX inode; Windows fingerprint of the volume serial number and all 128 file ID bits.
+    std::uint64_t inode = 0;
 
     friend bool operator==(const FileStat&, const FileStat&) = default;
 };

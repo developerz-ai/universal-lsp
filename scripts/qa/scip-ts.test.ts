@@ -141,7 +141,7 @@ it('credits a type literal member SCIP keeps local only when read on a receiver 
 
 it('places a member by tokens, comments and strings aside, in the one literal its type opens', () => {
   expect(tokens('a /* } */ \'b}\' "c" // }\n`d` => {')).toEqual(['a', '=>', '{']);
-  expect(tokens('a `${b}`')).toBeUndefined();
+  expect(tokens(`a \`\${b}\``)).toBeUndefined();
   expect(tokens("a 'b")).toBeUndefined();
   expect(tokens('a /* b')).toBeUndefined();
   const type = (text: string) => directMember('type', text);

@@ -308,11 +308,13 @@ TEST(RubyConstants, OfTwoAncestorsWithoutTheNameItIsTheTopLevels) {
     }
 }
 
-// A base called as hundreds of classes are: too many to look at, so nothing is certain.
+// A base called as hundreds of classes are: too many to look at, so nothing is certain where some
+// class has a constant of the name.
 TEST(RubyConstants, OfVeryManyAncestorsNothingIsCertain) {
     for (const int bases : {100, 300}) {
         SCOPED_TRACE(bases);
         Files files{{"shop.rb", kShop},
+                    {"mall.rb", "class Mall\n  module Shop\n  end\nend\n"},
                     {"c.rb", "class C < Base\n  def f\n    Shop::Repo.new\n  end\nend\n"}};
         for (int i = 0; i < bases; ++i) {
             const auto n = std::to_string(i);

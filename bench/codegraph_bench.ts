@@ -46,7 +46,18 @@ const ELSE =
 /** A call. Where a line break ends the statement, the parenthesis is on the name's line. */
 const CALL = /(\.?)\b([A-Za-z]\w{5,})(?:<[^()]*>)?[ \t]*\(/g;
 const CALL_RUST = /(\.?)\b([A-Za-z]\w{5,})\s*(?:::\s*<[^()]*>\s*)?\(/g;
-const CALL_TYPESCRIPT = /(\.?)\b([A-Za-z]\w{5,})!?\s*(?:\?\.\s*)?(?:<[^()]*>\s*)?\(/g;
+/**
+ * What `<` and `>` hold in a TypeScript call: names, `(a: A) => B`, the same in parentheses, and
+ * object types. A `;` or a `=` outside those ends a statement, not a type.
+ */
+const ARROW = /\([^();]*\)\s*=>/.source;
+const OBJECT = `\\{(?:[^(){}=]|${ARROW})*\\}`;
+const GROUP = `\\((?:[^();{}=]|\\{[^(){}=]*\\}|${ARROW})*\\)(?!\\s*=>)`;
+const TYPE = `<(?:[^();{}=]|${OBJECT}|${GROUP}|${ARROW})*>`;
+const CALL_TYPESCRIPT = new RegExp(
+  `(\\.?)\\b([A-Za-z]\\w{5,})!?\\s*(?:\\?\\.\\s*)?(?:${TYPE}\\s*)?\\(`,
+  'g',
+);
 const callOf = (path: string) =>
   path.endsWith('.rs') ? CALL_RUST : /\.tsx?$/.test(path) ? CALL_TYPESCRIPT : CALL;
 /** A question whose list of files a reader can still check by eye. */

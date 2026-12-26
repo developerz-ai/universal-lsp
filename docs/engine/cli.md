@@ -108,6 +108,11 @@ A model of Rails is not tied to all that names another one for `has_many :lines`
 `order.lines` may, and nothing says what `order` is. So `--sure` leaves out the tests that only name
 such a class, and says so: a line on stderr, and `by_association` in `--json`, name the classes.
 
+In a Rails application `--sure` is the short list, and the only one: the whole list is every test
+file for most changes, with `outside` too
+([why](../analysis/known-limits.md#affected)). Tests that make their records by a factory,
+`create(:line)`, name no class, and are not among the proven ones.
+
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).
 

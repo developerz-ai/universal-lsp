@@ -310,6 +310,13 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `TestMain`, Pest. In any other language every test file is listed.
   A pytest fixture is tied to the tests that take it; one that nobody here is seen to take, and a
   factory that tests name by a symbol (`create(:till)`), are not.
+- **In a Rails application the list is every test file for nearly any change**, and to bound the
+  routes would not shorten it: the uses that are proven and those that are guessed (`x.update` may
+  be that of any class) tie each part to every other. Followed to their end, whatever starts from
+  outside, they reached 123 of 124 tests of lobsters, 1794 of 1814 of chatwoot, 1143 of 1173 of
+  mastodon and all 414 of redmine, from 13 of the 14 models tried (2026-12-27). `--sure` is the short
+  list there: for 132 models of the four 5,170 tests in all. It was 25,397 while who names a model
+  was tied to what that has by an association; the whole list is the same.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,

@@ -173,9 +173,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         return core::fail(cancelled());
     }
     const bool c_family = language.id() == "cpp" || language.id() == "c";
-    const bool macro_family = c_family || language.id() == "objc";
-    const auto macros = macro_family ? parse::prefix_macros(bytes)
-                                     : std::vector<parse::MacroSpan>{}; // not in the tree
+    const auto macros = parse::prefix_macros(bytes, language.ts_language()); // not in the tree
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),

@@ -14,8 +14,8 @@
 namespace ulsp::analysis::parse {
 
 /// Foundation spells an enum `typedef NAME(type, name) { ... }`, with no `enum` the
-/// grammar can read. `NAME` is a call, but `Scan::top` clears `at_start_` after
-/// `typedef`, so these are recognized by their preceding `typedef` instead. The name
+/// grammar can read. These are recognized only in Objective-C, by their preceding
+/// `typedef`. The name
 /// argument is kept by the rewrite, so the grammar sees `typedef enum name { ... }`.
 constexpr auto kEnumMacros =
     std::to_array<Text>({"NS_CLOSED_ENUM", "NS_ENUM", "NS_ERROR_ENUM", "NS_OPTIONS"});
@@ -68,6 +68,27 @@ inline MacroSpan enum_macro(const Token& t, Text source) {
             .kind = MacroSpan::Kind::enum_macro,
             .name_begin = name.at.begin,
             .name_end = name.at.end};
+}
+
+/// Objective-C does not use the C/C++ generic prefix heuristics: a capitalized word
+/// before a directive may be a return type, not a standalone macro.
+inline std::vector<MacroSpan> foundation_enums(Text source) {
+    std::vector<MacroSpan> out;
+    Tokens tokens(source);
+    Text previous;
+    for (auto t = tokens.next(); !t.text.empty(); t = tokens.next()) {
+        if (!t.first && previous == "typedef" && t.word) {
+            const auto span = enum_macro(t, source);
+            if (span.kind == MacroSpan::Kind::enum_macro) {
+                out.push_back(span);
+                tokens = tokens.from(span.end);
+                previous = {};
+                continue;
+            }
+        }
+        previous = t.text;
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::parse

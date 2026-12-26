@@ -60,16 +60,6 @@ public:
             if (t.first && block() != Block::value && parentheses_ == 0) {
                 start(); // a directive ends whatever a macro before it was
             }
-            if (previous_ == "typedef" && t.word && ahead(1).text == "(") {
-                // `Scan::top` clears `at_start_` after `typedef`, so the generic call
-                // detection does not see a Foundation enum macro: look for it here.
-                const auto rewrite = enum_macro(t, source_);
-                if (rewrite.kind == MacroSpan::Kind::enum_macro) {
-                    passed_ = rewrite.end; // the call itself is not shown to the parser
-                    out_.push_back(rewrite);
-                    continue;
-                }
-            }
             if (at_start_ && parentheses_ == 0 && capitals(t) && ahead(1).text == "(") {
                 if (in_class() && !around(t.text) && stands_alone(t, ahead(1).at.begin)) {
                     passed_ = call(ahead(1).at.begin).end;
@@ -454,8 +444,11 @@ private:
 
 } // namespace
 
-std::vector<MacroSpan> prefix_macros(std::string_view source) {
-    return Scan(source).run();
+std::vector<MacroSpan> prefix_macros(std::string_view source, const TSLanguage* language) {
+    if (const auto* objc = find_grammar("objc"); objc != nullptr && objc->language == language) {
+        return foundation_enums(source);
+    }
+    return has_prefix_macros(language) ? Scan(source).run() : std::vector<MacroSpan>{};
 }
 
 bool has_prefix_macros(const TSLanguage* language) {

@@ -1,4 +1,4 @@
-// Macros a C, C++ or Objective-C declaration carries as words: `FMT_API void f();`,
+// Macros a C or C++ declaration carries as words: `FMT_API void f();`,
 // `class FMT_API Buffer {`, `FMT_CONSTEXPR Buffer(int n) : size_(n) {`; and what else a macro
 // lets stand where the grammar has no place for it (MacroSpan::Kind).
 //
@@ -7,8 +7,8 @@
 // class around it apart. So the parser is given spaces in their place
 // (parser_pool.cpp); every byte keeps its offset. Foundation's enum macros are given
 // an `enum` and their name instead, so an enum is what extraction sees. Which words
-// they are is told from the text alone, and from nothing outside the file: one text
-// always parses one way.
+// they are is told from the text and grammar alone: one text in one language always
+// parses one way. Objective-C recognizes only Foundation enums, not generic prefixes.
 #ifndef ULSP_ANALYSIS_PARSE_PREFIX_MACROS_HPP
 #define ULSP_ANALYSIS_PARSE_PREFIX_MACROS_HPP
 
@@ -42,8 +42,8 @@ struct MacroSpan {
     friend bool operator==(const MacroSpan&, const MacroSpan&) = default;
 };
 
-/// Those of `source`, ascending: what a declaration does without.
-std::vector<MacroSpan> prefix_macros(std::string_view source);
+/// Those of `source`, ascending: generic prefixes in C/C++, Foundation enums in Objective-C.
+std::vector<MacroSpan> prefix_macros(std::string_view source, const TSLanguage* language);
 
 /// `language` is the C, C++ or Objective-C grammar, whose sources have them.
 bool has_prefix_macros(const TSLanguage* language);

@@ -76,7 +76,7 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     std::string_view text = request.bytes;
     std::string blanked;
     if (has_prefix_macros(request.language)) {
-        if (const auto macros = prefix_macros(text); !macros.empty()) {
+        if (const auto macros = prefix_macros(text, request.language); !macros.empty()) {
             blanked = text;
             for (const auto at : macros) {
                 std::replace_if(

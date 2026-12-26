@@ -138,11 +138,11 @@ std::string_view last_segment(std::string_view spec) {
 
 // Lookup by declared identity first, then apply the source-root boundary.
 std::vector<FileId> visible_files(Workspace& ws, const JvmSourceRoots& roots,
-                                  std::vector<FileId> candidates, bool unique_external) {
+                                  std::vector<FileId> candidates, bool external) {
     std::ranges::sort(candidates);
     const auto duplicates = std::ranges::unique(candidates);
     candidates.erase(duplicates.begin(), duplicates.end());
-    roots.restrict(candidates, [&](FileId file) { return ws.files.path(file); }, unique_external);
+    roots.restrict(candidates, [&](FileId file) { return ws.files.path(file); }, external);
     return candidates;
 }
 
@@ -193,8 +193,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         }
         if (out.targets.empty()) {
             out.targets =
-                visible_files(ws, roots, declaring_files(ws, spec, family, r.language, true),
-                              r.language == "java");
+                visible_files(ws, roots, declaring_files(ws, spec, family, r.language, true), true);
             // An owner wildcard resolves member names using its complete path.
             out.original = spec;
         }
@@ -204,7 +203,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         const auto declaration = static_import ? spec.substr(0, spec.rfind('.')) : spec;
         out.targets = visible_files(
             ws, roots, declaring_files(ws, declaration, family, r.language, r.language == "java"),
-            r.language == "java");
+            true);
     }
     out.external = out.targets.empty();
     return out;

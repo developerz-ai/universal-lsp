@@ -154,6 +154,11 @@ std::uint32_t platforms_of(std::string_view path) {
     return 0;
 }
 
+std::string_view jvm_module(std::string_view path) {
+    const auto gradle = gradle_set(path);
+    return gradle ? gradle->module : std::string_view{};
+}
+
 // The JVM source roots `importer` sees. In a Gradle/Maven source set
 // (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): the
 // roots of each language of the family in its set and in `main`, since a package

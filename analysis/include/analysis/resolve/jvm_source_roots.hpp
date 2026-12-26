@@ -24,20 +24,31 @@ namespace ulsp::analysis::resolve {
     return own == 0 || there == 0 || (own & ~there) == 0;
 }
 
+/// The Gradle or Maven module of a file, `core/` of `core/src/main/java/shop/Runner.java`; empty
+/// for the one at the root, and where no `src/<set>/<directory>/` is in the path.
+[[nodiscard]] std::string_view jvm_module(std::string_view path);
+
 struct JvmSourceRoots {
     std::vector<std::string> dirs;
     bool all = false;
     std::uint32_t platforms = 0; // of the file they are of
 
     /// Keep the languages and source sets inside a source-set project, or the
-    /// closest ancestor containing a candidate for a flat source tree.
+    /// closest ancestor containing a candidate for a flat source tree. `external`: those
+    /// of another project too, where one alone has any.
     template <typename Candidate, typename Path>
-    void restrict(std::vector<Candidate>& candidates, Path path, bool unique_external) const {
+    void restrict(std::vector<Candidate>& candidates, Path path, bool external) const {
         std::erase_if(candidates, [&](const Candidate& candidate) {
             return !sees_platforms(platforms, platforms_of(path(candidate)));
         });
-        if (unique_external && candidates.size() == 1) {
-            return;
+        if (external && !candidates.empty()) {
+            const auto module = jvm_module(path(candidates.front()));
+            if (candidates.size() == 1 ||
+                (!module.empty() && std::ranges::all_of(candidates, [&](const auto& candidate) {
+                    return jvm_module(path(candidate)) == module;
+                }))) {
+                return;
+            }
         }
         constexpr auto outside = std::numeric_limits<std::size_t>::max();
         const auto rank = [&](const Candidate& candidate) {

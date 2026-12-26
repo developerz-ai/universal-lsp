@@ -115,4 +115,32 @@ TEST(KotlinSourceSets, ASharedSetIsSeenByEachOfItsPlatforms) {
     EXPECT_TRUE(call("desktop", "jvm")) << "a name nobody knows says nothing";
 }
 
+// ---- another module ---------------------------------------------------------
+
+TEST(KotlinImports, AClassOfAnotherModuleIsFound) {
+    for (const auto* core :
+         {"core/src/main/java/shop/Runner.java", "core/src/main/kotlin/shop/Runner.kt"}) {
+        const bool java = std::string(core).ends_with(".java");
+        const Files files{
+            {core, java ? "package shop;\npublic class Runner {\n  public void run() {}\n}\n"
+                        : "package shop\nclass Runner {\n  fun run() {}\n}\n"},
+            {"docs/src/main/kotlin/shop/docs/Use.kt",
+             "package shop.docs\nimport shop.Runner\nfun use() { Runner().run() }\n"}};
+        const auto found = uses(files, "docs/src/main/kotlin/shop/docs/Use.kt:use");
+        EXPECT_TRUE(has(found, std::string("-calls[resolved]-> ") + core + ":Runner.run\n"))
+            << found;
+    }
+}
+
+// Two modules that both declare it: neither is certain.
+TEST(KotlinImports, OfTwoModulesNeitherIsMeantForCertain) {
+    const std::string runner = "package shop\nclass Runner {\n  fun run() {}\n}\n";
+    const Files files{{"a/src/main/kotlin/shop/Runner.kt", runner},
+                      {"b/src/main/kotlin/shop/Runner.kt", runner},
+                      {"docs/src/main/kotlin/shop/docs/Use.kt",
+                       "package shop.docs\nimport shop.Runner\nfun use() { Runner().run() }\n"}};
+    const auto found = uses(files, "docs/src/main/kotlin/shop/docs/Use.kt:use");
+    EXPECT_FALSE(has(found, "-calls[")) << found;
+}
+
 } // namespace

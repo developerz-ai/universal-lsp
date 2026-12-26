@@ -178,6 +178,17 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     bool named_static = false;
     const bool java_call = self_.language == "java" && context == extract::RefContext::call;
     if (std::ranges::any_of(rows, in_scope)) {
+        if (self_.language == "csharp") { // a type of a namespace inside the alias's is nearer
+            const auto& facts = self_.surface();
+            const auto space = scope == extract::kNone
+                                   ? std::string_view{}
+                                   : facts.str(facts.defs.qualified_name[scope]);
+            auto o = detail::csharp_visible_type(ws_, file_, text, context, enclosing, space);
+            if (o.found()) {
+                ClosedSets(*this).of_places(o);
+                return o;
+            }
+        }
         for (const auto i : rows) {
             if (!in_scope(i)) {
                 continue;
@@ -269,7 +280,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         }
     }
     if (self_.language == "csharp") {
-        auto o = detail::csharp_visible_type(ws_, self_, text, context, enclosing);
+        auto o = detail::csharp_visible_type(ws_, file_, text, context, enclosing);
         ClosedSets(*this).of_places(o);
         return o;
     }

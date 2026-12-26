@@ -2,6 +2,7 @@
 // definition of that name somewhere in the workspace can be what it means is
 // a rule of the language (plugins' `receivers.unseen_names`). `Event` in a
 // TypeScript module is the DOM's, however unique another module's `Event` is.
+#include "imports.hpp"
 #include "lookup.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
@@ -49,6 +50,11 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     if (visibility == Visibility::private_ && self_.language != "cpp") {
         return Reach::no; // Lua `local function`, Kotlin `private fun`; a C++ class has
                           // its functions in other files than its private members
+    }
+    if (self_.language == "csharp" && detail::csharp_global(facts, e.ref.def)) {
+        if (detail::csharp_kin(ws_, file_, e.ref.file) < CSharpProjects::Kin::linked) {
+            return Reach::maybe; // global() leaves out what is unrelated
+        }
     }
     // `B` is not `A::B`, and another language's definition is another symbol.
     const bool plain = there.def_qname[e.ref.def] == there.def_name[e.ref.def];

@@ -228,6 +228,7 @@ void CSharpProjects::link() {
         projects_.push_back(std::move(p));
     }
     index_references();
+    read_kin();
 }
 
 void CSharpProjects::index_references() {

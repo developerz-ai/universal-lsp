@@ -3,6 +3,7 @@
 // written, so a class of the same name elsewhere never takes it. A Kotlin class's
 // member table holds the ones written on it (receiver_members); a C# value takes the
 // extension methods in scope where it is called (csharp_extensions).
+#include "imports.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -256,9 +257,9 @@ Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t 
         ++ws_.candidates_examined;
         const auto& there = rec(e.ref.file).surface();
         const auto parent = there.defs.parent[e.ref.def];
-        if (e.family != self_.family || ws_.file_local(e) ||
-            is_member(rec(e.ref.file).surface(), e.ref.def) || !accepts(context, e.kind) ||
-            (parent != extract::kNone && there.defs.kind[parent] != DefKind::module)) {
+        if (e.family != self_.family || ws_.file_local(e) || is_member(there, e.ref.def) ||
+            !accepts(context, e.kind) || parent == extract::kNone ||
+            there.defs.kind[parent] != DefKind::module) {
             continue; // a using of a namespace shows none of what a type in it holds
         }
         // One with no modifier is its assembly's: csharp_sees knows.
@@ -321,6 +322,9 @@ Tri Lookup::csharp_named(std::string_view space, std::uint32_t enclosing) {
 }
 
 Tri Lookup::csharp_sees(SymRef e) {
+    if (detail::csharp_kin(ws_, file_, e.file) == CSharpProjects::Kin::none) {
+        return Tri::no;
+    }
     const auto& defs = rec(e.file).surface().defs;
     // Another assembly sees it only when it and every type around it are public.
     bool own_assembly = defs.visibility[e.def] != extract::Visibility::public_;

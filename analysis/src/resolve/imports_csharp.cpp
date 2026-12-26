@@ -4,6 +4,8 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <ranges>
+#include <utility>
 
 namespace ulsp::analysis::resolve::detail {
 namespace {
@@ -139,11 +141,58 @@ bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def
            facts.defs.visibility[def] != extract::Visibility::file;
 }
 
-Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,
-                            RefContext context, std::uint32_t enclosing) {
+CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other) {
+    if (file == other) {
+        return CSharpProjects::Kin::own;
+    }
+    const auto compiled_by = [&](FileId of) {
+        const auto [it, added] = ws.csharp_answers.compiled_by.try_emplace(of);
+        if (added) {
+            it->second = ws.csharp.compiled_by(ws.files.path(of));
+        }
+        return it->second;
+    };
+    const auto here = compiled_by(file);
+    const auto there = compiled_by(other);
+    const auto [it, added] =
+        ws.csharp_answers.kin.try_emplace((std::uint64_t{here} << 32U) | there);
+    if (added) {
+        it->second = ws.csharp.kin(here, there);
+    }
+    return it->second;
+}
+
+bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found) {
+    using Kin = CSharpProjects::Kin;
+    const auto spaceless = [&](SymRef ref) {
+        return csharp_global(ws.records[ref.file].surface(), ref.def);
+    };
+    if (found.empty() || (found.size() == 1 && !spaceless(found.front()))) {
+        return true;
+    }
+    const auto kin = [&](SymRef ref) { return csharp_kin(ws, file, ref.file); };
+    const auto best = std::ranges::max(found | std::views::transform(kin));
+    if (best >= Kin::linked) {
+        std::erase_if(found, [&](SymRef ref) { return kin(ref) < best; });
+        return true;
+    }
+    std::erase_if(found, [&](SymRef ref) { return spaceless(ref) && kin(ref) == Kin::none; });
+    return std::ranges::none_of(found, spaceless);
+}
+
+bool csharp_global(const extract::FileFacts& facts, std::uint32_t def) {
+    while (def != extract::kNone && facts.defs.kind[def] != DefKind::module) {
+        def = facts.defs.parent[def];
+    }
+    return def == extract::kNone;
+}
+
+Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name, RefContext context,
+                            std::uint32_t enclosing, std::optional<std::string_view> before) {
     if (context == RefContext::call) {
         return {}; // `Foo()` calls a method; only `new Foo()` names a type
     }
+    const auto& importer = ws.records[file];
     const auto& facts = importer.surface();
     auto scope = enclosing;
     while (scope != extract::kNone && facts.defs.kind[scope] != DefKind::module) {
@@ -153,8 +202,12 @@ Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::stri
         scope == extract::kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[scope]);
     // Each enclosing namespace outward: its own types hide those of the
     // namespaces its using-directives name.
-    for (;;) {
+    while (space != before) {
         auto found = types_named(ws, importer, qualify(space, name), context);
+        std::vector<SymRef> guess;
+        if (!csharp_nearest(ws, file, found)) {
+            guess = std::exchange(found, {}); // unless a using of this scope shows one
+        }
         if (found.empty()) {
             for (const auto row : importer.wildcard_imports) {
                 const auto in = importer.import_scopes[row];
@@ -168,12 +221,19 @@ Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::stri
                     found.insert(found.end(), types.begin(), types.end());
                 }
             }
+            csharp_nearest(ws, file, found);
+        }
+        if (found.empty() && !guess.empty()) {
+            auto o = Outcome::of(std::move(guess), graph::Provenance::heuristic);
+            o.demote();
+            return o;
         }
         if (!found.empty() || space.empty()) {
             return Outcome::of(std::move(found), graph::Provenance::resolved);
         }
         space = parent_namespace(space);
     }
+    return {};
 }
 
 } // namespace ulsp::analysis::resolve::detail

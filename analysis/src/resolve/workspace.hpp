@@ -169,11 +169,14 @@ struct Workspace {
 
     /// C#, for the same batch: (file << 32 | namespace) -> whether a global using of it
     /// holds in the file; (file << 32 | declaring file) -> whether the file's
-    /// compilations see what is declared there, public or of its own assembly only.
+    /// compilations see what is declared there, public or of its own assembly only; the
+    /// projects of each file, and how near two such groups are.
     struct CSharpAnswers {
         FlatMap<std::uint64_t, Tri> scope;
         FlatMap<std::uint64_t, Tri> sees;
         FlatMap<std::uint64_t, Tri> sees_internal;
+        FlatMap<FileId, std::uint32_t> compiled_by;
+        FlatMap<std::uint64_t, CSharpProjects::Kin> kin; // of what compiles them
     };
 
     CSharpAnswers csharp_answers;

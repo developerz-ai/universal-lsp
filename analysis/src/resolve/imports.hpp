@@ -13,6 +13,7 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/resolve/family.hpp"
 #include "analysis/resolve/project_config.hpp"
+#include "csharp_projects.hpp"
 #include "file_set.hpp"
 
 #include <optional>
@@ -100,10 +101,20 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 /// come first, so csharp_visible_type decides, not the lexical scope.
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing);
+/// How near the project of `other` is to that of `file`, cached per batch.
+CSharpProjects::Kin csharp_kin(Workspace& ws, FileId file, FileId other);
+/// `def` is in no namespace.
+bool csharp_global(const extract::FileFacts& facts, std::uint32_t def);
+/// Of what a name of `file` may mean in one scope, leaves what the nearest projects declare.
+/// Another project's global namespace is seen by a reference alone: its name says nothing, as
+/// a namespace's does. False: none is known to lead to what is left, and none to be missing.
+bool csharp_nearest(Workspace& ws, FileId file, std::vector<SymRef>& found);
 /// A type by its short name: each enclosing namespace outward, its own types
-/// first, then those of the namespaces its using-directives name.
-Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,
-                            extract::RefContext context, std::uint32_t enclosing);
+/// first, then those of the namespaces its using-directives name. `before`: only those
+/// nearer than what is written in that namespace ("": outside of every one).
+Outcome csharp_visible_type(Workspace& ws, FileId file, std::string_view name,
+                            extract::RefContext context, std::uint32_t enclosing,
+                            std::optional<std::string_view> before = std::nullopt);
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// `alias Shop.Repo`: the files defining the module.

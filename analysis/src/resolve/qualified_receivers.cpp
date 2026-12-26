@@ -1,6 +1,7 @@
 // The type or module that a written path names, and what of it a name after that path means.
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
 #include "ruby_lookup.hpp"
@@ -121,11 +122,13 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 ruby().prefer_home(q, found);
             }
         }
-        const bool seen = self_.language != "swift" || prefer_swift_module(found);
+        const bool seen = self_.language == "csharp"  ? detail::csharp_nearest(ws_, file_, found)
+                          : self_.language == "swift" ? prefer_swift_module(found)
+                                                      : true;
         auto o = Outcome::of(std::move(found), Provenance::resolved);
         if (!seen || (self_.language == "ruby" && scope == extract::kNone &&
                       ruby_constant(receiver) && ruby().in_library(enclosing))) {
-            o.demote(); // of a module this file does not import; or a gem's may be nearer
+            o.demote(); // of a module or a project this file does not name; a gem's may be nearer
         }
         return o;
     };

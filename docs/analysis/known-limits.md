@@ -222,6 +222,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
   refuses. Those of GoogleTest, Catch2, doctest and `BOOST_FIXTURE_TEST_CASE` are known, by the class
   that they name; what a fixture of a template's parameter has is not found.
+- **C#: a reference that only an import of a Directory.Build file names is not seen.** What
+  `eng/Common.props` adds to every project, imported by `Directory.Build.props`, is not read, and is
+  taken to be no `ProjectReference`: else no two projects of `aspnetcore` would be told apart. A type
+  of the global namespace that is reached by it alone has no edge, and its uses are unexplained.
 
 ## `affected`
 

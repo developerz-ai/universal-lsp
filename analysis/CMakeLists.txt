@@ -172,6 +172,7 @@ add_library(ulsp_analysis
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp
     src/resolve/cargo_manifest.cpp
+    src/resolve/csharp_kin.cpp
     src/resolve/csharp_projects.cpp
     src/resolve/msbuild.cpp
     src/resolve/msbuild_items.cpp

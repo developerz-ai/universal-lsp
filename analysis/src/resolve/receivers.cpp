@@ -316,6 +316,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return alias;
         }
     }
+    const auto of_type = [&](const Outcome& type) {
+        return type.certain()
+                   ? with(member_of(type.targets.front(), name, context, 0), type.provenance)
+                   : Outcome{};
+    };
+    // C#: which `Constants` it is, the usings and the projects say; a whole name does not.
+    const bool scoped = self_.language == "csharp" && !path;
+    auto types = scoped ? types_named(receiver, enclosing) : Outcome{};
+    if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
+        return o;
+    }
     if (!rust) {
         auto o = qualified(receiver, name, context, enclosing);
         o = path ? std::move(o) : members(std::move(o));
@@ -330,10 +341,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
     // where `m` lives. Not found there — an external or unresolved T, or a T
     // without an m — is unknown: never a candidate on some other type.
-    const auto types = types_named(receiver, enclosing);
-    if (types.certain()) {
-        if (auto found = member_of(types.targets.front(), name, context, 0); !found.empty()) {
-            return with(std::move(found), types.provenance);
+    if (!scoped) {
+        types = types_named(receiver, enclosing);
+        if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
+            return o;
         }
     }
     // `Config { limit: 1 }` of a type that is not here: no field of another one. Of one

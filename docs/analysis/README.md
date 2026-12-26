@@ -235,7 +235,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the names nearer to it.
   A condition, a `$(property)`, an `<Import>`, a target, alias or static `<Using>`
   metadata, an SDK whose implicit usings are not listed, a file in no project, or a
-  reference not modelled (a package, a transitive one): a candidate. With no project
+  reference not modelled (a package, a transitive one): a candidate.
+  How near two projects are (`resolve/csharp_kin.cpp`) needs less than that proof: a reference is
+  followed whatever `$(Property)` its path starts with, by the name of a package or an assembly,
+  and through other projects. Of the types a name may be in one scope the nearest project's are
+  meant. Where no reference leads, nothing of the other project is: none of its members, its
+  extensions, nor a type of its global namespace, which else would have its name everywhere. A
+  project file that imports another may reference any: a candidate. With no project
   file at all, every file sees every other's, and a global using is a candidate. A changed project file re-resolves
   every file; an unreadable one is kept as a project of unknown content.
 

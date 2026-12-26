@@ -2,6 +2,7 @@
 #include "constructors.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "ruby_lookup.hpp"
@@ -57,8 +58,12 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
             (member && !SharedPackages(*this).may_reach(e))) {
             continue;
         }
-        if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&
-            !(member && e.kind == DefKind::function)) {
+        if (self_.language == "csharp" &&
+            detail::csharp_kin(ws_, file_, e.ref.file) == CSharpProjects::Kin::none) {
+            continue; // no value of that project comes here
+        }
+        const auto& there = rec(e.ref.file).surface();
+        if (is_member(there, e.ref.def) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
         }
         if ((rust_value_ && !rust_reaches(e, context)) ||

@@ -46,11 +46,11 @@ std::string left_out_section(const indexer::IndexStatus& status) {
 
 /// What was read in part or not at all, a file whose references took too long among it: the graph
 /// lacks what is in there, and nobody would look for that in a log.
-std::string problem_lines(const std::vector<std::string>& problems) {
+std::string problem_lines(const std::vector<indexer::ApplyStats::Problem>& problems) {
     constexpr std::size_t shown = 5;
     std::string out;
     for (const auto& problem : problems | std::views::take(shown)) {
-        out += "note: " + problem + "\n";
+        out += "note: " + problem.what + "\n";
     }
     if (problems.size() > shown) {
         out += "note: +" + std::to_string(problems.size() - shown) + " more, with --json\n";
@@ -100,7 +100,7 @@ Answer update(Session& s, Mode mode) {
     d.set(s.data(), "marker", d.boolean(marker));
     const auto problems = d.array();
     for (const auto& problem : report.apply.problems) {
-        d.push(problems, d.string(problem));
+        d.push(problems, d.string(problem.what));
     }
     d.set(s.data(), "problems", problems);
 

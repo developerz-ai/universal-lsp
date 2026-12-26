@@ -60,14 +60,21 @@ private:
         Arguments out{.open = now_, .type = {}, .name = {}, .close = {}};
         step();
         out.type = now_;
-        for (; now_.text != "," && now_.text != ")"; step()) {
-            if (!now_.word) {
+        if (!out.type.word) {
+            return std::nullopt;
+        }
+        // `__typeof__(sizeof(struct { int x[2]; }))` is a type too.
+        int braces = 0;
+        for (int depth = 0; depth > 0 || (now_.text != "," && now_.text != ")"); step()) {
+            if (now_.text.empty() || (now_.text == ";" && braces == 0)) {
                 return std::nullopt;
             }
             out.one_word = now_.at == out.type.at;
-        }
-        if (!out.type.word) {
-            return std::nullopt;
+            const auto one = [&](Text open, Text close) {
+                return now_.text == open ? 1 : now_.text == close ? -1 : 0;
+            };
+            braces += one("{", "}");
+            depth += one("(", ")") + one("[", "]") + one("{", "}");
         }
         if (now_.text == ",") {
             step();

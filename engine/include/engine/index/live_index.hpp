@@ -24,6 +24,7 @@
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -45,9 +46,21 @@ struct ApplyStats {
     std::size_t files_republished = 0;
     /// The read model was compacted (tombstones dropped) this apply.
     bool compacted = false;
+
+    struct Problem {
+        std::string what;
+        /// The path of a config document that did not parse; empty for any other.
+        std::string config = {};
+    };
+
     /// Config documents that did not parse, cache parts that could not be
     /// used (logged by the caller).
-    std::vector<std::string> problems;
+    std::vector<Problem> problems;
+
+    /// The document at `path` was read again, or is gone: what was wrong with it is past.
+    void read_again(std::string_view path) {
+        std::erase_if(problems, [&](const Problem& p) { return p.config == path; });
+    }
 };
 
 class LiveIndex {

@@ -41,7 +41,7 @@ TEST_F(IncrementalTest, AWarmEditThatOnlyAddsACommentReResolvesNothing) {
     EXPECT_TRUE(report.apply.restored);
     EXPECT_FALSE(report.apply.materialized);
     EXPECT_EQ(report.apply.files_resolved, 0U);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);
@@ -201,7 +201,7 @@ TEST_F(IncrementalTest, ADefinitionRemovedAboveATargetKeepsTheCacheUsable) {
     auto warm = open();
     const auto report = warm->settle();
     EXPECT_TRUE(report.apply.restored);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     EXPECT_EQ(edges(*report.snapshot), fresh().first);
 }
 
@@ -342,7 +342,7 @@ TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
         auto warm = open();
         const auto report = warm->settle();
         EXPECT_TRUE(report.apply.restored);
-        EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         EXPECT_EQ(notify(*report.snapshot).first, method);
         expect_fresh(*report.snapshot);
         ASSERT_TRUE(warm->checkpoint().has_value());
@@ -351,7 +351,7 @@ TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
     auto again = open();
     const auto report = again->settle();
     EXPECT_TRUE(report.apply.restored);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     const auto [now, held] = notify(*report.snapshot, method);
     EXPECT_NE(now, method);
     EXPECT_FALSE(held);

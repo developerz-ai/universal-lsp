@@ -265,8 +265,8 @@ std::shared_future<void> WorkspaceIndex::prepare_live() {
         try {
             const auto start = options_.clock->now();
             const ApplyStats stats = committer.live.prepare(stop);
-            for (const std::string& problem : stats.problems) {
-                log(core::LogLevel::warn, problem);
+            for (const auto& problem : stats.problems) {
+                log(core::LogLevel::warn, problem.what);
             }
             if (stats.restored || stats.materialized) {
                 const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(

@@ -314,8 +314,8 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     if (report.changed != 0) {
         report.apply = commit(upserts, removals);
     }
-    for (const std::string& problem : report.apply.problems) {
-        log(core::LogLevel::warn, problem);
+    for (const auto& problem : report.apply.problems) {
+        log(core::LogLevel::warn, problem.what);
     }
     if (report.changed != 0) {
         ++epoch_;

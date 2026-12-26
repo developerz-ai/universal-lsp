@@ -102,9 +102,9 @@ void LiveIndex::drop_graph(std::shared_ptr<const ReadModel> model) {
 
 void LiveIndex::feed(const FileRecord& record, ApplyStats& stats) {
     if (record.is_config()) {
-        auto set = code_graph_->set_config(record.path, record.config);
-        if (!set) {
-            stats.problems.push_back(set.error().what());
+        stats.read_again(record.path);
+        if (auto set = code_graph_->set_config(record.path, record.config); !set) {
+            stats.problems.push_back({set.error().what(), record.path});
         }
         return;
     }
@@ -180,7 +180,7 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
         for (const auto& record : model_->records()) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
-                    stats.problems.push_back(set.error().what());
+                    stats.problems.push_back({set.error().what(), record->path});
                 }
             }
         }
@@ -191,7 +191,7 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     } catch (const core::Error& e) {
         code_graph_.reset();
         stored_.reset();
-        stats.problems.push_back(unusable(e));
+        stats.problems.push_back({unusable(e)});
         return false;
     }
     std::vector<float> scores(adopted_node_end_, 0.0F);
@@ -209,7 +209,9 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
 
 std::vector<FileId> LiveIndex::settle(ApplyStats& stats) {
     auto resolved = code_graph_->settle();
-    std::ranges::copy(code_graph_->problems(), std::back_inserter(stats.problems));
+    for (const auto& problem : code_graph_->problems()) {
+        stats.problems.push_back({problem});
+    }
     return resolved;
 }
 
@@ -286,7 +288,7 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
     }
     try {
         auto stats = apply_changes(upserts, removals);
-        stats.problems.push_back(std::move(problem));
+        stats.problems.push_back({std::move(problem)});
         return stats;
     } catch (...) {
         drop_graph(before);
@@ -312,6 +314,7 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
         }
         if (model.records()[*index]->is_config()) {
             code_graph_->remove_config(path);
+            stats.read_again(path);
         } else {
             code_graph_->remove(path);
         }

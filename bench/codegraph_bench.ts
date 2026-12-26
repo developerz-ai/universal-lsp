@@ -46,20 +46,43 @@ const ELSE =
 /** A call. Where a line break ends the statement, the parenthesis is on the name's line. */
 const CALL = /(\.?)\b([A-Za-z]\w{5,})(?:<[^()]*>)?[ \t]*\(/g;
 const CALL_RUST = /(\.?)\b([A-Za-z]\w{5,})\s*(?:::\s*<[^()]*>\s*)?\(/g;
-/**
- * What `<` and `>` hold in a TypeScript call: names, `(a: A) => B`, the same in parentheses, and
- * object types. A `;` or a `=` outside those ends a statement, not a type.
- */
-const ARROW = /\([^();]*\)\s*=>/.source;
-const OBJECT = `\\{(?:[^(){}=]|${ARROW})*\\}`;
-const GROUP = `\\((?:[^();{}=]|\\{[^(){}=]*\\}|${ARROW})*\\)(?!\\s*=>)`;
-const TYPE = `<(?:[^();{}=]|${OBJECT}|${GROUP}|${ARROW})*>`;
-const CALL_TYPESCRIPT = new RegExp(
-  `(\\.?)\\b([A-Za-z]\\w{5,})!?\\s*(?:\\?\\.\\s*)?(?:${TYPE}\\s*)?\\(`,
-  'g',
-);
-const callOf = (path: string) =>
-  path.endsWith('.rs') ? CALL_RUST : /\.tsx?$/.test(path) ? CALL_TYPESCRIPT : CALL;
+const CALL_TYPESCRIPT = /(\.?)\b([A-Za-z]\w{5,})!?\s*(?:\?\.\s*)?(?=[<(])/g;
+const CLOSE = new Map(['()', '[]', '{}', '<>'].map(([open = '', close = '']) => [open, close]));
+
+/** Where the TypeScript type arguments that open at `from` end, or -1 when that `<` compares. */
+function typeEnd(code: string, from: number): number {
+  const open: string[] = [];
+  for (let i = from; i < code.length; i++) {
+    const at = code.charAt(i);
+    if (code.startsWith('=>', i)) i++;
+    else if (
+      at === '=' ||
+      (at === ';' && open.at(-1) !== '}') ||
+      /^(?:&&|\|\|)/.test(code.slice(i, i + 2))
+    )
+      return -1;
+    else if (CLOSE.has(at)) open.push(CLOSE.get(at) ?? '');
+    else if (/[)\]}>]/.test(at)) {
+      if (open.pop() !== at) return -1;
+      if (!open.length) return i + 1;
+    }
+  }
+  return -1;
+}
+
+/** Every call in a file's code: the name, where it starts, and whether it follows a dot. */
+export function callsIn(code: string, path: string) {
+  const typescript = /\.tsx?$/.test(path);
+  const pattern = typescript ? CALL_TYPESCRIPT : path.endsWith('.rs') ? CALL_RUST : CALL;
+  return [...code.matchAll(pattern)].flatMap(({ 0: all, 1: dot = '', 2: name = '', index }) => {
+    const after = index + all.length;
+    if (typescript && code[after] === '<') {
+      const end = typeEnd(code, after);
+      if (end < 0 || !code.slice(end).trimStart().startsWith('(')) return [];
+    }
+    return [{ name, at: index + dot.length, dot: dot !== '' }];
+  });
+}
 /** A question whose list of files a reader can still check by eye. */
 const MOST_FILES = 20;
 
@@ -92,9 +115,8 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
     for (const [, a, b, c] of code.replace(/^\s*import\b.*$/gm, '').matchAll(ELSE))
       taken.add(a ?? b ?? c ?? '');
-    for (const m of code.matchAll(callOf(path))) {
-      const [, dot = '', name = ''] = m;
-      if (names.has(m.index + dot.length)) continue;
+    for (const { name, at, dot } of callsIn(code, path)) {
+      if (names.has(at)) continue;
       called.set(name, (called.get(name) ?? new Set()).add(path));
       if (dot && !/\.(go|py)$/.test(path)) member.add(name);
     }

@@ -105,20 +105,24 @@ function startsValue(code: string): boolean {
     /(?<![\w$.#])(?:return|typeof|case|do|else|in|instanceof|void|delete|throw|yield|await)$/;
   if (keyword.test(before.slice(-12))) return true;
   if (/(?<![\w$.#])of$/.test(before.slice(-4))) {
-    const variable = before.slice(0, -2);
-    return !startsValue(variable) && HEAD_OF_FOR.test(outside(variable));
+    const [head, inside] = bracket(before.slice(0, -2));
+    return HEAD_OF_FOR.test(head) && VARIABLE.test(inside);
   }
-  return before.endsWith(')') && HEAD.test(outside(before.slice(0, -1)));
+  return before.endsWith(')') && HEAD.test(bracket(before.slice(0, -1))[0]);
 }
 const HEAD = /(?<![\w$.#])(?:if|while|for|for\s+await|with)\s*$/;
 const HEAD_OF_FOR = /(?<![\w$.#])for(?:\s+await)?\s*$/;
 
-/** The end of the code before the bracket that is still open at the end of `code`. */
-function outside(code: string): string {
+/** What a `for` can give each value to: a name, a member, or a pattern in brackets. */
+const VARIABLE =
+  /^\s*(?:(?:const|let|var|(?:await\s+)?using)\s+)?(?:[\w$.#]+(?:\[[^;]*\])?|[[{][^;]*[\]}])\s*$/;
+
+/** The end of the code before the bracket that is still open at the end of `code`, and what it holds. */
+function bracket(code: string): [head: string, inside: string] {
   let [i, depth] = [code.length, 1];
   while (depth > 0 && i > 0)
     depth += { ')': 1, ']': 1, '}': 1, '(': -1, '[': -1, '{': -1 }[code.charAt(--i)] ?? 0;
-  return code.slice(Math.max(0, i - 24), i);
+  return [code.slice(Math.max(0, i - 24), i), code.slice(i + 1)];
 }
 
 /** What a scan kept, and where it stopped. */

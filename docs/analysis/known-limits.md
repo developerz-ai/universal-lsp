@@ -226,6 +226,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `eng/Common.props` adds to every project, imported by `Directory.Build.props`, is not read, and is
   taken to be no `ProjectReference`: else no two projects of `aspnetcore` would be told apart. A type
   of the global namespace that is reached by it alone has no edge, and its uses are unexplained.
+- **Go: `new(limit)` and `new(limits[i])` read a type.** Go 1.26 takes a value there too
+  (`parse/go_new.hpp`): where the text can be nothing else, `new(limit + 1)` or `new(max(a, b))`, it
+  is read as one. A package's variable or constant alone between the parentheses is an unexplained
+  use. A package that declares a `new` of its own in another file than the call has no edge to it.
 
 ## `affected`
 

@@ -18,6 +18,11 @@
 > list rejected below is right here: the eight names are a platform's, no project's. An editor
 > colours the whole `typedef` as the keyword.
 
+> **Amended 2026-12-26**: Go's `new(limit + 1)`, a pointer to a value since Go 1.26. The grammar
+> has a type there, and so has the newest one; `kubernetes` writes a value more than 2 000 times,
+> each of them an error. The parser is given spaces for that `new` (`parse/go_new.cpp`), and reads
+> an expression in parentheses. What may be a type, `new(limit)`, stays. That `new` has no highlight.
+
 ## Context
 
 - tree-sitter runs no preprocessor. `API void f();` reads as a declaration of type

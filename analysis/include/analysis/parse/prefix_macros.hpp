@@ -44,7 +44,8 @@ struct MacroSpan {
 std::vector<MacroSpan> prefix_macros(std::string_view source);
 
 /// What the parser of `language` is not shown of `source`, ascending: in C and C++ those and
-/// an enum's (enum_macros.hpp), in Objective-C an enum's, in any other language nothing.
+/// an enum's (enum_macros.hpp), in Objective-C an enum's, in Go the `new` of a value
+/// (go_new.hpp), in any other language nothing.
 std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source);
 
 /// `source` as the parser is given it: `macros` are spaces, but for an `enum_`. Every other

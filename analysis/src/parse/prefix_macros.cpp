@@ -2,6 +2,7 @@
 
 #include "analysis/grammars.hpp"
 #include "analysis/parse/enum_macros.hpp"
+#include "analysis/parse/go_new.hpp"
 #include "c_tokens.hpp"
 
 #include <algorithm>
@@ -455,6 +456,9 @@ std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_vie
         const auto* grammar = find_grammar(id);
         return grammar != nullptr && grammar->language == language;
     };
+    if (is("go")) {
+        return go_new_of_values(source);
+    }
     const bool c = is("c") || is("cpp");
     if (!c && !is("objc")) {
         return {};

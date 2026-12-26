@@ -91,6 +91,7 @@ add_library(ulsp_analysis
     src/index/doc_heads.cpp
     src/index/symbol_table.cpp
     src/parse/enum_macros.cpp
+    src/parse/go_new.cpp
     src/parse/extraction_query.cpp
     src/parse/extraction_text.cpp
     src/parse/extractor_version.cpp
@@ -338,6 +339,7 @@ add_executable(ulsp_analyze_queries
     src/grammars/analyze_queries_main.cpp
     src/grammars/registry.cpp
     src/parse/enum_macros.cpp
+    src/parse/go_new.cpp
     src/parse/extraction_text.cpp
     src/parse/leading_runs.cpp
     src/parse/parent_cache.cpp

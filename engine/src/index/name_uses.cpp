@@ -255,13 +255,16 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         bool stopped = false;
         ScanMisses misses;
         const auto expired = [&] { return stopped = stopped || (scan.expired && scan.expired()); };
+        const auto counted = [&](std::size_t i) {
+            return out[i].unexplained.size() + (scan.strings_count ? out[i].quoted.size() : 0);
+        };
         const auto add = [&](const FoundUse& found) {
             NameUses& uses = out[found.symbol];
+            if (uses.more) {
+                return; // judged by an earlier scan, which had found less until there
+            }
             (uses.*found.list).push_back(found.use);
-            const std::size_t strings = scan.strings_count ? uses.quoted.size() : 0;
-            if ((found.list == &NameUses::unexplained ||
-                 (scan.strings_count && found.list == &NameUses::quoted)) &&
-                uses.unexplained.size() + strings == scan.limit) {
+            if (resumed.counts(found) && counted(found.symbol) == scan.limit) {
                 uses.more = true;
                 --active;
                 resumed.done_with(found.symbol);
@@ -291,7 +294,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue; // it names nothing any more
             }
             const std::string_view text = held.view();
-            if (const auto judged = resumed.enter(file, text)) {
+            if (const auto judged = resumed.enter(file, text, counted)) {
                 std::ranges::for_each(*judged, add);
                 continue;
             }

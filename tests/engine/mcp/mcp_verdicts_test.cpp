@@ -240,4 +240,17 @@ TEST_F(EngineMcpVerdicts, ALongListOfDependentsIsByFile) {
     EXPECT_TRUE(has(rest, "):\ncore/hub.py (12)\n  1 calls  function near5 :")) << rest.text;
 }
 
+// It is one of the files counted: a line that is missing reads as a list that is cut.
+TEST_F(EngineMcpVerdicts, AChangedFileWithNoDependentInItIsListedToo) {
+    write_file("core/lone.py", "def lone():\n    return 1\n");
+    std::string crowd = "from core.lone import lone\n";
+    for (int i = 0; i < 21; ++i) {
+        crowd += "\n\ndef one" + std::to_string(i) + "():\n    return lone()\n";
+    }
+    write_file("core/crowd.py", crowd);
+    (void)call("settle", R"({"timeout_ms":8000})");
+    const auto r = call("impact", R"({"handles":["lone"],"depth":1})");
+    EXPECT_TRUE(has(r, "\nfiles (2):\n- core/crowd.py (21)\n- core/lone.py (0)\n")) << r.text;
+}
+
 } // namespace

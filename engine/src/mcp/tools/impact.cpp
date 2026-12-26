@@ -183,6 +183,9 @@ std::string file_lines(const indexer::IndexSnapshot& snap, const indexer::Impact
         return head + some_of(im.files, room, "", [](const std::string& path) { return path; });
     }
     std::map<std::string_view, std::size_t> dependents;
+    for (const std::string& path : im.files) {
+        dependents.emplace(path, 0); // a changed file may have none
+    }
     for (const auto& item : im.items) {
         ++dependents[snap.files()[snap.graph().ref(item.node).file]->path];
     }

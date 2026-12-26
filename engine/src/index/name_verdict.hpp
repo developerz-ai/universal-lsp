@@ -69,7 +69,9 @@ public:
         if (bytes > left_) {
             return false;
         }
-        left_ -= endless() ? 0 : bytes;
+        if (!endless()) { // several threads take from that one: not even the same number is written
+            left_ -= bytes;
+        }
         return true;
     }
 

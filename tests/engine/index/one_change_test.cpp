@@ -250,7 +250,7 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         }
         const auto report = open()->settle();
         ASSERT_FALSE(report.apply.materialized) << what;
-        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);
         ASSERT_EQ(got.size(), expected.size()) << what << "\n" << difference(got, expected);

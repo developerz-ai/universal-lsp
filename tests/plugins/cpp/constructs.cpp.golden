@@ -61,6 +61,7 @@ L170 low
 L170 high
 L173 unit_
 L176 Meter::read
+L184 product
 
 ## facts
 language cpp
@@ -129,6 +130,9 @@ def class Meter @166:1-174:2 name@166:7-166:12 sig="class Meter"
     def enum_member Meter::Level::high @170:23-170:27 name@170:23-170:27 sig="high"
   def field Meter::unit_ @173:5-173:19 name@173:9-173:14 vis=private sig="int unit_ = 0;"
 def method Meter::read#1 @176:1-178:2 name@176:12-176:16 sig="int Meter::read() const"
+def variable copy_meter @181:1-181:35 name@181:10-181:20 sig="Meter* (*copy_meter)(Meter* from);"
+def variable spare_of @182:1-182:41 name@182:14-182:22 sig="Meter* (*spare_of)(Meter* from)ATTR;"
+def function product @184:1-187:2 name@184:5-184:12 sig="int product(int a, int (*b)(int), int c)"
 ref type vector @13:14-13:20 in=shop::Ids recv=std
 ref type Id @13:21-13:23 in=shop::Ids
 ref type string @14:12-14:18 in=shop recv=std
@@ -226,6 +230,15 @@ ref read high @177:21-177:25 in=Meter::read
 ref read unit_ @177:28-177:33 in=Meter::read
 ref read main_meter @177:36-177:46 in=Meter::read
 ref call read @177:47-177:51 in=Meter::read recv=main_meter rpath=main_meter
+ref macro HOOKS @180:8-180:13
+ref type Meter @181:1-181:6 in=copy_meter
+ref read Meter @181:22-181:27 in=copy_meter
+ref read from @181:29-181:33 in=copy_meter
+ref type API @182:1-182:4 in=spare_of
+ref type Meter @182:5-182:10 in=spare_of
+ref read Meter @182:24-182:29 in=spare_of
+ref read from @182:31-182:35 in=spare_of
+ref type ATTR @182:36-182:40 in=spare_of
 bind Ids: std::vector in=shop::Ids
 bind t: T in=shop::HasArea
 bind other: Point in=shop::Point
@@ -260,6 +273,8 @@ constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::level
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::unit_
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:main_meter
 constructs.cpp:Meter::read -references[resolved]-> constructs.cpp:Meter
+constructs.cpp:copy_meter -reads[resolved]-> constructs.cpp:Meter
+constructs.cpp:copy_meter -references[resolved]-> constructs.cpp:Meter
 constructs.cpp:shop -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::HasArea
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::Shape
@@ -306,3 +321,5 @@ constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:sho
 constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Square::area
 constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::make
+constructs.cpp:spare_of -reads[resolved]-> constructs.cpp:Meter
+constructs.cpp:spare_of -references[resolved]-> constructs.cpp:Meter

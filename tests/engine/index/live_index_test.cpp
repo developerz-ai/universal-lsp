@@ -27,7 +27,7 @@ TEST_F(LiveIndexTest, GoingLiveCanBeCalledOffAndBegunAgain) {
     closing.request_stop();
     const auto stopped = live.prepare(closing.get_token());
     EXPECT_FALSE(stopped.restored || stopped.materialized);
-    EXPECT_TRUE(stopped.problems.empty()) << stopped.problems.front();
+    EXPECT_TRUE(stopped.problems.empty()) << stopped.problems.front().what;
     EXPECT_FALSE(live.live());
     EXPECT_TRUE(live.has_cached_resolutions()) << "as adopted as before";
     EXPECT_EQ(live.model(), loaded.state.model);

@@ -1,4 +1,4 @@
-translation_unit 1:1-179:1
+translation_unit 1:1-189:1
   namespace_definition 10:1-159:2
     bind kLimit @17:22 <- 136:20
     bind counter @18:12 <- 152:9
@@ -103,3 +103,9 @@ translation_unit 1:1-179:1
   bind spare_meter @174:16
   function_definition 176:1-178:2
     compound_statement 176:25-178:2
+  function_definition 184:1-187:2
+    bind a @184:17 <- 185:5 186:12
+    bind b @184:26 <- 185:10
+    parameter_list 184:28-184:33
+    bind c @184:39 <- 185:13
+    compound_statement 184:42-187:2

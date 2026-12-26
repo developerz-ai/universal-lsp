@@ -51,6 +51,7 @@ L133 old_meters
 L133 struct meter
 L134 unit
 L137 read_meter
+L147 product
 
 ## facts
 language c
@@ -113,6 +114,11 @@ def variable old_meters @133:1-135:43 name@135:29-135:39 sig="struct meter {" do
 def struct meter @133:1-135:2 name@133:8-133:13 sig="struct meter"
   def field meter.unit @134:5-134:14 name@134:9-134:13 sig="int unit;"
 def function read_meter @137:1-139:2 name@137:5-137:15 sig="int read_meter(const struct meter* m)"
+def variable open_meter @142:1-142:49 name@142:17-142:27 sig="struct meter* (*open_meter)(struct meter* from);"
+def variable copy_meter @143:1-143:35 name@143:10-143:20 sig="Meter* (*copy_meter)(Meter* from);"
+def variable spare_of @144:1-144:41 name@144:14-144:22 sig="Meter* (*spare_of)(Meter* from)ATTR;"
+def function first_meter @145:8-145:32 name@145:8-145:19 sig="first_meter(Meter* from)"
+def function product @147:1-150:2 name@147:5-147:12 sig="int product(int a, int (*b)(int), int c)"
 ref call fprintf @10:23-10:30 in=LOG
 ref read stderr @10:31-10:37 in=LOG
 ref macro DEBUG @11:8-11:13
@@ -176,6 +182,19 @@ ref type meter @137:29-137:34 in=read_meter recv=struct
 ref read unit @138:15-138:19 in=read_meter recv=m rtype=struct:meter
 ref read main_meter @138:22-138:32 in=read_meter
 ref read unit @138:33-138:37 in=read_meter recv=main_meter rtype=struct:meter
+ref macro HOOKS @141:8-141:13
+ref type meter @142:8-142:13 in=open_meter recv=struct
+ref type meter @142:36-142:41 in=open_meter recv=struct
+ref type Meter @143:1-143:6 in=copy_meter
+ref read Meter @143:22-143:27 in=copy_meter
+ref read from @143:29-143:33 in=copy_meter
+ref type API @144:1-144:4 in=spare_of
+ref type Meter @144:5-144:10 in=spare_of
+ref read Meter @144:24-144:29 in=spare_of
+ref read from @144:31-144:35 in=spare_of
+ref type ATTR @144:36-144:40 in=spare_of
+ref type Meter @145:1-145:6
+ref type Meter @145:20-145:25 in=first_meter
 bind point_t: struct:point in=point_t
 bind next: struct:point in=point
 bind id: id_t in=shape
@@ -194,6 +213,8 @@ bind fn: compare_fn in=main
 bind v: struct:value in=main
 bind kind: size_kind in=main
 bind m: struct:meter in=read_meter
+bind from: struct:meter
+bind from: Meter in=first_meter
 import "kinds.h" @2:1-3:1
 import "shop/store.h" @3:1-4:1
 import "stdio.h" @5:1-6:1
@@ -213,6 +234,7 @@ constructs.c:main -references[resolved]-> constructs.c:compare_fn
 constructs.c:main -references[resolved]-> constructs.c:size_kind
 constructs.c:main -references[resolved]-> constructs.c:value
 constructs.c:main -writes[resolved]-> constructs.c:value.i
+constructs.c:open_meter -references[resolved]-> constructs.c:meter
 constructs.c:point.next -references[resolved]-> constructs.c:point
 constructs.c:point_t -references[resolved]-> constructs.c:point
 constructs.c:read_meter -reads[resolved]-> constructs.c:main_meter

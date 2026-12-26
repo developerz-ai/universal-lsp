@@ -167,6 +167,20 @@ INSTANTIATE_TEST_SUITE_P(
                        "class Use { fun go(l: Low): Int = l.analyze(1) }\n"}},
              "a.kt",
              {"Use.go -calls[resolved]-> a.kt:Base.analyze"}},
+        // ktor's CallLoggingTest: the inner one is the property of the class around the block.
+        Case{"OfABlocksObject",
+             {{"a.kt", "package shop\nclass Env\n"
+                       "class App { fun environment(block: Env.() -> Unit) {} }\n"
+                       "fun testApp(block: App.() -> Unit) {}\nclass LoggingTest {\n"
+                       "  private val environment: Env.() -> Unit = { }\n"
+                       "  fun logs() = testApp { environment { environment() } }\n"
+                       "  fun other() = testApp { environment { } }\n}\n"}},
+             "a.kt",
+             {"LoggingTest.logs -calls[resolved]-> a.kt:App.environment",
+              "LoggingTest.logs -calls[resolved]-> a.kt:LoggingTest.environment",
+              "LoggingTest.logs -calls[resolved]-> a.kt:testApp",
+              "LoggingTest.other -calls[resolved]-> a.kt:App.environment",
+              "LoggingTest.other -calls[resolved]-> a.kt:testApp"}},
         Case{"AnExtension",
              {{"a.kt", "package shop\nclass Till { fun add() {} }\n"
                        "class Use {\n  fun go(t: Till) { t.add(1) }\n"

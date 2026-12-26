@@ -2,6 +2,7 @@
 
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "override_types.hpp"
 #include "package_paths.hpp"
 #include "quoted_programs.hpp"
@@ -168,9 +169,12 @@ KotlinLookup::Receiver KotlinLookup::given_to(std::uint32_t callee) {
         return {}; // a local function
     }
     const auto ref = static_cast<std::uint32_t>(at - refs.range.begin());
+    // The name that is asked for stays the one being resolved.
     const auto from = in_.at_;
+    auto* const call = in_.call_;
     const auto o = in_.resolve(ref);
     in_.at_ = from;
+    in_.call_ = call;
     const auto name = in_.facts_.str(refs.name[ref]);
     const bool on_value = refs.receiver[ref].length != 0;
     const auto* rules = in_.self_.type_rules;
@@ -292,13 +296,14 @@ Outcome KotlinLookup::of_lambdas(std::string_view name, RefContext context) {
         Lookup there(in_.ws_, on.type.file, in_.rec(on.type.file).surface(), in_.consulted_,
                      in_.stems_);
         there.at_ = on.type.at;
+        there.call_ = in_.call_;
         auto o = Outcome::of(there.member_of(*on.cls, name, context, 0), Provenance::resolved);
         // An extension of the name may be the one that takes these arguments, as in `box.put(1)`.
         if (auto all = o.targets;
             o.certain() && there.kotlin_extensions(on.type.type, on.type.enclosing, name, &all)) {
             o = Outcome::of(std::move(all), Provenance::resolved);
         }
-        if (o.kind != Outcome::Kind::none) {
+        if (o.kind != Outcome::Kind::none && !Overloads(in_).refuses(o)) {
             if (!on.sure) {
                 o.demote();
             }

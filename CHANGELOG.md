@@ -10,6 +10,33 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0](https://github.com/developerz-ai/universal-lsp/compare/v1.2.0...v1.3.0) (2026-12-26)
+
+
+### Features
+
+* add a hand-run ulsp-vs-grep Ruby agent benchmark ([#476](https://github.com/developerz-ai/universal-lsp/issues/476)) ([4f16d00](https://github.com/developerz-ai/universal-lsp/commit/4f16d00349de829e897c81ecf6a0c2ee6a788420))
+* index Objective-C NS_ENUM families as enums with members ([#479](https://github.com/developerz-ai/universal-lsp/issues/479)) ([1c8b3cb](https://github.com/developerz-ai/universal-lsp/commit/1c8b3cb069c6aff13a2199e463a926642cc55a2a))
+
+
+### Bug Fixes
+
+* macOS and Windows: a case-only rename leaves both names indexed ([#469](https://github.com/developerz-ai/universal-lsp/issues/469)) ([4657ce6](https://github.com/developerz-ai/universal-lsp/commit/4657ce6a07929b31ed78c14e8014c94cc3725c77))
+* stop ninja's load limit from starving builds ([#459](https://github.com/developerz-ai/universal-lsp/issues/459)) ([c5f5cca](https://github.com/developerz-ai/universal-lsp/commit/c5f5cca32c25e9480e291b8c32d67da6e8990d7f))
+* strip C# XML tags from doc text in hover and search ([#463](https://github.com/developerz-ai/universal-lsp/issues/463)) ([8bdb3cf](https://github.com/developerz-ai/universal-lsp/commit/8bdb3cf8f6ec7e76aa843ff14a40344895736a63))
+
+
+### Performance
+
+* one changed file is taken in without reading the whole index ([#471](https://github.com/developerz-ai/universal-lsp/issues/471)) ([3d0878c](https://github.com/developerz-ai/universal-lsp/commit/3d0878cd9952d76201b96b61b2ca1302ae6db2a7))
+* the first file of a language costs 15 ms, not up to half a second ([#468](https://github.com/developerz-ai/universal-lsp/issues/468)) ([97521a5](https://github.com/developerz-ai/universal-lsp/commit/97521a50f82726597f69d94c230ab6799ed5e669))
+
+
+### Documentation
+
+* `affected --json` stops where the plain list does, and what a release costs now ([#456](https://github.com/developerz-ai/universal-lsp/issues/456)) ([8dad4bf](https://github.com/developerz-ai/universal-lsp/commit/8dad4bf89c29f136d652fa66458bc70ec539b5a3))
+* CLAUDE.md is half as long, and a push needs the scoped check ([#475](https://github.com/developerz-ai/universal-lsp/issues/475)) ([16ab99c](https://github.com/developerz-ai/universal-lsp/commit/16ab99cee7b7238ce389bbe36d8546a0a089f85e))
+
 ## [1.2.0](https://github.com/developerz-ai/universal-lsp/compare/v1.1.0...v1.2.0) (2026-12-25)
 
 

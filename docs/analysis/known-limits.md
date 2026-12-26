@@ -247,7 +247,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **TypeScript: a callback without written types takes nothing from the function it is given to**:
   `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
   their like does (`types.wrappers`), and in an object literal too: `ctx` of
-  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.
+  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. `get` of hono has some
+  twenty signatures, and which of them a call means depends on the types of all it is given: that is
+  a type checker's work. Pinned: `Handed`.
+- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
+  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
+  Pinned: `LspImportDefinition`.
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
   alone it would hide the use it is.

@@ -434,6 +434,14 @@ std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::s
         out.name = out.whole = facts->params.span[symbol.param];
         return out;
     }
+    if (symbol.module != kNone) {
+        auto text = places.file(*symbol.folder, symbol.snap->files()[symbol.module]->path);
+        if (!text) {
+            return std::nullopt;
+        }
+        out.text = *text;
+        return out; // where it starts
+    }
     if (symbol.view) {
         if (symbol.syntax_span) {
             out.text = places.doc(symbol.view);

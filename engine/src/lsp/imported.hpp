@@ -1,0 +1,31 @@
+// Where a jump from an import goes: from the module it names to the file, from a name it takes to
+// what the module exports so. No reference of the index says either, and the name alone would
+// guess at any definition of it. TypeScript and JavaScript.
+#ifndef ULSP_ENGINE_SRC_LSP_IMPORTED_HPP
+#define ULSP_ENGINE_SRC_LSP_IMPORTED_HPP
+
+#include "lsp/navigation.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <stop_token>
+#include <vector>
+
+namespace ulsp::lsp::detail {
+
+/// TypeScript and JavaScript, whose modules are files.
+bool script(std::string_view language);
+
+/// At `"./till"` of an import, an export, `import("./till")` or `require("./till")` the file: none
+/// where the module is not of the workspace. nullopt: `offset` is in no such string.
+std::optional<std::vector<Symbol>> module_named(Service& service, const DocView& view,
+                                                std::uint32_t offset, const std::stop_token& stop);
+
+/// What the import that binds the cursor's name takes: in its statement (`make` and `build` of
+/// `import { make as build }`), and where the name is used alone. None where no import has it.
+std::vector<Symbol> imported(Service& service, const DocView& view, const Cursor& cursor,
+                             const std::stop_token& stop);
+
+} // namespace ulsp::lsp::detail
+
+#endif // ULSP_ENGINE_SRC_LSP_IMPORTED_HPP

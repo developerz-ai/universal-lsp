@@ -2,6 +2,7 @@
 // implementation, references, documentHighlight.
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
+#include "lsp/imported.hpp"
 #include "lsp/navigation.hpp"
 #include "lsp/patterns.hpp"
 #include "lsp/type_imports.hpp"
@@ -36,6 +37,11 @@ rpc::MutVal locations(rpc::MutDoc& out, Places& places, const std::vector<Symbol
 }
 
 rpc::MutVal definition(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    if (const auto module = module_named(
+            service, *view, request_offset(context, *view, service.encoding()), context.stop())) {
+        Places places(service);
+        return locations(context.out(), places, *module, service.encoding(), context.stop());
+    }
     const auto cursor = request_cursor(context, view, service.encoding());
     if (!cursor) {
         return context.out().null();

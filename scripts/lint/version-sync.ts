@@ -15,12 +15,7 @@
  */
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import {
-  cmakeProjectVersion,
-  GRAPH_LITE_HEADER,
-  macroVersion,
-  VERSION_HEADER,
-} from '../release/version-check.ts';
+import { GRAPH_LITE_HEADER, macroVersion, VERSION_HEADER } from '../release/version-check.ts';
 
 export const CONFIG = 'release-please-config.json';
 export const MANIFEST = '.release-please-manifest.json';
@@ -68,7 +63,6 @@ export const PRODUCTS: Product[] = [
     dir: '.',
     files: [
       { path: VERSION_HEADER, markers: 4, read: (t) => [macroVersion(t, 'ULSP', VERSION_HEADER)] },
-      { path: 'CMakeLists.txt', markers: 1, read: (t) => [cmakeProjectVersion(t)] },
     ],
   },
   {

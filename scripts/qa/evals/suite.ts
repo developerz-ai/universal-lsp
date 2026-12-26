@@ -112,9 +112,32 @@ export function validateSuite(
   return out;
 }
 
-export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
-  const out: string[] = [];
-  let fields: Record<string, unknown> = {};
+export function isNonblankAnswer(answer: unknown): answer is string {
+  return typeof answer === 'string' && /[^\p{White_Space}\uFEFF]/u.test(answer);
+}
+
+/** Missing truths are independent of format errors and invented entries. */
+export function gradeExact(
+  answer: string,
+  checks: ExactCheck[],
+): {
+  missed: string[];
+  diagnostics: string[];
+  exactFailures: string[];
+} {
+  const failures: string[] = [];
+  const missed: string[] = [];
+  const diagnostics = new Set<string>();
+  const miss = (message: string, legacy = true) => {
+    missed.push(message);
+    if (legacy) failures.push(message);
+  };
+  const diagnose = (message: string, legacy = true) => {
+    diagnostics.add(message);
+    if (legacy) failures.push(message);
+  };
+  const parseError = 'answer must be a JSON object';
+  let fields: Record<string, unknown> | undefined;
   if (checks.some((c) => 'field' in c)) {
     try {
       const parsed: unknown = JSON.parse(
@@ -124,47 +147,54 @@ export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
           .replace(/\n?```$/, ''),
       );
       if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-        return ['answer must be a JSON object'];
-      fields = Object.fromEntries(Object.entries(parsed));
+        diagnose(parseError);
+      else fields = Object.fromEntries(Object.entries(parsed));
     } catch {
-      return ['answer must be a JSON object'];
+      diagnose(parseError);
     }
   }
   for (const c of checks) {
     if ('field' in c) {
-      const value = Object.hasOwn(fields, c.field) ? fields[c.field] : undefined;
+      const value = fields && Object.hasOwn(fields, c.field) ? fields[c.field] : undefined;
+      if (fields && ('equals' in c || 'contains' in c) && typeof value !== 'string')
+        diagnose(`${c.field} must be a string`, false);
       if ('equals' in c && value !== c.equals)
-        out.push(`${c.field} must equal ${JSON.stringify(c.equals)}`);
+        miss(`${c.field} must equal ${JSON.stringify(c.equals)}`);
       if ('contains' in c && (typeof value !== 'string' || !value.includes(c.contains)))
-        out.push(`${c.field} must contain ${JSON.stringify(c.contains)}`);
-      if ('setEquals' in c) {
-        if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
-          out.push(`${c.field} must be a string array`);
-        } else {
+        miss(`${c.field} must contain ${JSON.stringify(c.contains)}`);
+      if ('setEquals' in c || 'includes' in c) {
+        const valid = Array.isArray(value) && value.every((v) => typeof v === 'string');
+        if (fields && !valid) diagnose(`${c.field} must be a string array`, 'setEquals' in c);
+        if ('setEquals' in c) {
+          // Invalid arrays earn no credit, even if some elements match.
           for (const expected of new Set(c.setEquals))
-            if (!value.includes(expected))
-              out.push(`${c.field} missing ${JSON.stringify(expected)}`);
-          for (const unexpected of new Set(value))
-            if (!c.setEquals.includes(unexpected))
-              out.push(`${c.field} unexpected ${JSON.stringify(unexpected)}`);
+            if (!valid || !value.includes(expected))
+              miss(`${c.field} missing ${JSON.stringify(expected)}`, valid);
+          if (valid)
+            for (const unexpected of new Set(value))
+              if (!c.setEquals.includes(unexpected))
+                diagnose(`${c.field} unexpected ${JSON.stringify(unexpected)}`);
+        } else if (!valid || !value.includes(c.includes)) {
+          miss(`${c.field} must list ${JSON.stringify(c.includes)}`);
         }
       }
-      if (
-        'includes' in c &&
-        (!Array.isArray(value) ||
-          !value.every((v) => typeof v === 'string') ||
-          !value.includes(c.includes))
-      )
-        out.push(`${c.field} must list ${JSON.stringify(c.includes)}`);
     }
     if (!('field' in c) && 'contains' in c && !answer.includes(c.contains))
-      out.push(`missing "${c.contains}"`);
+      miss(`missing "${c.contains}"`);
     if ('notContains' in c && answer.includes(c.notContains))
-      out.push(`contains "${c.notContains}"`);
-    if ('matches' in c && !new RegExp(c.matches).test(answer))
-      out.push(`no match for /${c.matches}/`);
+      diagnose(`contains "${c.notContains}"`);
+    if ('matches' in c && !new RegExp(c.matches).test(answer)) miss(`no match for /${c.matches}/`);
   }
-  return out;
+  return {
+    missed,
+    diagnostics: [...diagnostics],
+    exactFailures: diagnostics.has(parseError) ? [parseError] : failures,
+  };
+}
+
+/** Compatibility view, including format errors and unexpected entries. */
+export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
+  return gradeExact(answer, checks).exactFailures;
 }
 
 export interface RunRecord {

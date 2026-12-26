@@ -17,6 +17,7 @@
 #include "index/scan_misses.hpp"
 #include "index/scanned_files.hpp"
 #include "index/text_lines.hpp"
+#include "index/through_bases.hpp"
 
 #include <algorithm>
 #include <array>
@@ -152,6 +153,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
+    ThroughBases through(snap);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
@@ -172,7 +174,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         if (row == kNoIndex) {
             continue;
         }
-        through_bases(snap, nodes[i], out[i]);
+        through.tell(nodes[i], out[i]);
         if (time.over()) {
             out[i].complete = false; // nothing was looked for
             out[i].unread = files_of(speech(snap.symbols().language(row)));

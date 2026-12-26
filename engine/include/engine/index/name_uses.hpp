@@ -130,10 +130,6 @@ struct NameUses {
     }
 };
 
-/// Fills in what may run `node` by the name of a method it overrides: NameUses::overridden,
-/// through and overrides_unseen.
-void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out);
-
 struct NameScan {
     std::filesystem::path root;
     std::size_t limit = 50;

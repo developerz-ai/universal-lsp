@@ -100,6 +100,11 @@ uses a symbol, the symbol's name has to stand on that line. A constructor called
 or an import under another name, counts as wrong there, so 100 % is not the aim. A lower number than
 the last release's is a defect until it is explained.
 
+`files with fewer symbols` needs `--against`: a total hides a loss, for a project can gain 10,000
+symbols while one header loses all of its own. `lost.txt` beside the answers has each such file, and
+the lines that had a symbol and have none now. Fewer is right where the older one was wrong (a C++
+object `Lock lock(mutex);` taken for a function), so each file is read before a release, not counted.
+
 Take the times on a machine that does nothing else, and of binaries made the same way: what is
 published comes of `docker build -f docker/release.Dockerfile -o out .`.
 

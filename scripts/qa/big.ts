@@ -2,7 +2,7 @@
  * `bin/qa big [project...] [--against <binary>]` — the large public projects of
  * tests/corpus/big.json, each at one commit: indexed cold, asked what an agent asks, and what
  * the answers say of the code held against the code. `--against` runs an older binary over the
- * same questions beside it (docs/engine/real-projects.md).
+ * same questions beside it, and lists what only that one finds (docs/engine/real-projects.md).
  *
  * The clones stay in the corpus cache (5 GB for all of them) and nothing is written to them. A
  * run writes every answer to `tmp/qa/<date>/big/<binary>/<project>/`, to be read.
@@ -12,6 +12,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { fail, ok, step } from '../lib/log.ts';
+import { type LostFile, lost, lostText, type Symbols, symbolsOf } from './big-lost.ts';
 import { parseArgs } from './lib/args.ts';
 import { corpusDir, REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { type Timed, timed } from './lib/proc.ts';
@@ -122,6 +123,8 @@ interface ProjectRun {
   symbols: number | null;
   steps: Step[];
   places: PlaceCheck;
+  /** The files with fewer symbols than the older binary finds; none without one. */
+  lost?: LostFile[];
 }
 
 /** The clone of `p`, made when it is not there: one commit, and the tree of it. */
@@ -143,7 +146,12 @@ async function clone(p: BigProject): Promise<string> {
   return dir;
 }
 
-async function runProject(p: BigProject, binary: string, answers: string): Promise<ProjectRun> {
+async function runProject(
+  p: BigProject,
+  binary: string,
+  answers: string,
+  onSymbols?: (found: Symbols) => void,
+): Promise<ProjectRun> {
   const root = await clone(p);
   using scratch = new Scratch(`big-${p.name}`);
   mkdirSync(answers, { recursive: true });
@@ -205,6 +213,18 @@ async function runProject(p: BigProject, binary: string, answers: string): Promi
     places.checked += held.checked;
     places.wrong.push(...held.wrong);
   }
+  if (onSymbols) {
+    const nodes = join(scratch.dir, 'graph.jsonl');
+    const argv = [binary, 'export', '--jsonl', nodes];
+    const t = await timed(argv, {
+      cwd: root,
+      env,
+      scratch: scratch.dir,
+      timeoutMs: INDEX_TIMEOUT_MS,
+    });
+    if (t.code !== 0) throw new QaError(`${p.name}: \`${argv.join(' ')}\`: ${t.stderr.trim()}`);
+    onSymbols(await symbolsOf(nodes));
+  }
   return {
     project: p.name,
     files: num(at(status, 'index', 'files')),
@@ -235,8 +255,12 @@ export function report(now: ProjectRun[], before: ProjectRun[]): string {
       }),
     ),
     both(r.project, (x) => `${x.places.checked - x.places.wrong.length}/${x.places.checked}`),
+    r.lost?.length ?? '—',
   ]);
-  return markdownTable(['project', 'files', 'peak of init', ...names, 'places right'], rows);
+  return markdownTable(
+    ['project', 'files', 'peak of init', ...names, 'places right', 'files with fewer symbols'],
+    rows,
+  );
 }
 
 export async function bigMain(argv: string[]): Promise<number> {
@@ -254,9 +278,20 @@ export async function bigMain(argv: string[]): Promise<number> {
   const dir = join(reportDir(new Date()), 'big');
   const [now, before]: [ProjectRun[], ProjectRun[]] = [[], []];
   for (const p of chosen) {
-    if (old !== undefined)
-      before.push(await runProject(p, resolve(old), join(dir, 'before', p.name)));
-    now.push(await runProject(p, ulspBin(), join(dir, 'now', p.name)));
+    if (old === undefined) {
+      now.push(await runProject(p, ulspBin(), join(dir, 'now', p.name)));
+      continue;
+    }
+    const found: Symbols[] = [];
+    const keep = (symbols: Symbols) => found.push(symbols);
+    before.push(await runProject(p, resolve(old), join(dir, 'before', p.name), keep));
+    const result = await runProject(p, ulspBin(), join(dir, 'now', p.name), keep);
+    const [had, has] = found;
+    if (had && has) {
+      result.lost = lost(had, has);
+      writeFileSync(join(dir, 'now', p.name, 'lost.txt'), lostText(result.lost));
+    }
+    now.push(result);
   }
   const table = report(now, before);
   writeFileSync(join(dir, 'big.md'), `${table}\n`);

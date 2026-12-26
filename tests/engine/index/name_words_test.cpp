@@ -8,8 +8,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <set>
 #include <string>
@@ -174,8 +172,7 @@ TEST_P(NameWordsOf, LeaveOutOnlyWhatIsSaid) {
     std::size_t left_out = 0;
     for (const auto& entry : fs::directory_iterator(fs::path(samples) / GetParam())) {
         const auto path = entry.path().string();
-        std::ifstream in(entry.path(), std::ios::binary);
-        const std::string text{std::istreambuf_iterator<char>(in), {}};
+        const std::string text = slurp(entry.path());
         const auto* language = registry.detect(path, text);
         if (!entry.is_regular_file() || path.ends_with(".golden") || language == nullptr) {
             continue;

@@ -13,6 +13,10 @@ cmake --build --preset release --target graph_lite_bench
 ./build/release/graph-lite/graph_lite_bench
 ```
 
+Typed properties — written, frozen in a snapshot, saved, loaded — have a benchmark
+of their own, `graph_lite_property_bench [nodes]`
+([`property_bench.cpp`](../../graph-lite/bench/property_bench.cpp)).
+
 To compare two implementations, build both with the same flags and run them
 alternately on the same box; a single run against an old table compares boxes, not
 code. [`compare.sh`](../../graph-lite/bench/compare.sh) does that for any of the
@@ -22,6 +26,48 @@ time and the median of the per-round ratios:
 ```
 taskset -c 2 graph-lite/bench/compare.sh 9 baseline/graph_lite_algo_bench changed/graph_lite_algo_bench
 ```
+
+## Properties, paths and batch growth: A/B against 0.2.4 (2026-12-27)
+
+Both sides built the same way (standalone, RelWithDebInfo, GCC 16) on a shared
+8-vCPU virtual machine that lost about half of its CPU time to its host, so the
+counts are the evidence and the clock only confirms them. `graph_lite_property_bench`
+is new: every node carries a string of its own, a string shared by many others and
+an int.
+
+Instructions (callgrind, the whole call):
+
+| call                                                 |  0.2.4 |   now | change |
+| ---------------------------------------------------- | -----: | ----: | -----: |
+| `graph_lite_save`, 50k nodes × 3 properties          |  434 M | 168 M |   −61% |
+| `graph_lite_load` of that file                       |  461 M | 205 M |   −56% |
+| `graph_lite_snapshot` of that graph                  | 15.9 M | 2.5 M |   −84% |
+| `graph_lite_set_string`, 100k calls                  |  129 M | 131 M |  +1.5% |
+| 1000 × `graph_lite_shortest_path`, 200k / 1M, random |  469 M | 283 M |   −40% |
+
+Clock (`compare.sh 11`, one core, 200k nodes × 3 properties; `batch_record` from
+`graph_lite_algo_bench`, 1M / 5M, seven rounds):
+
+| row                    | 0.2.4 min ms | now min ms | median ratio |
+| ---------------------- | -----------: | ---------: | -----------: |
+| `load`                 |        637.7 |      126.5 |         0.21 |
+| `save`                 |        453.7 |      231.9 |         0.47 |
+| `snapshot_after_write` |         17.2 |        8.8 |         0.52 |
+| `set_properties`       |        137.4 |      140.5 |         1.05 |
+| `batch_record`         |        353.5 |      240.5 |         0.73 |
+
+Allocations and faults:
+
+- Recording the 1M / 5M batch: 4575 minor page faults, 85 824 before. The large-page
+  hint reached a growing array after the copy had already filled small pages.
+- An in-order edge applied onto an existing base holds 34 bytes until the next
+  compaction, 68 before: room for a late id is kept only for ids that are late.
+- The thousand path searches allocate 65 MB, 133 MB before.
+
+The other entry points `graph_lite_algo_bench` and `graph_lite_bench` call execute the
+same instructions as before to within 0.1%, but for PageRank and the snapshot after an
+overlay batch, 2% and 16% fewer. No clock is claimed for them: with equal instructions
+their ratios scattered between 0.7 and 1.15 here.
 
 ## Memory-bound passes: A/B against 0.2.1 (2026-12-14)
 

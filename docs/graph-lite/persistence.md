@@ -228,7 +228,9 @@ An embedded store that crashes has told you something. One that returns a plausi
 wrong answer has not, and the caller will build on it. So:
 
 - **Checksums over the arrays**, verified on load. A corrupted file must fail to
-  open, loudly, naming the offset.
+  open, loudly, naming the offset. A read the system refuses is
+  `GRAPH_LITE_ERR_IO`, never a verdict on the file: only bytes that were read are
+  called corrupt.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
   A save writes a complete file, block table included, into a temporary file in the
   destination directory, flushes it, and publishes it with one rename. Readers
@@ -269,12 +271,15 @@ wrong answer has not, and the caller will build on it. So:
   on those filesystems. POSIX replacement is unchanged.
 
   These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
-  which is registered only under `if(WIN32)` and therefore runs only on a Windows build.
-  The repository's CI has no Windows job, so those tests are compiled by cross-compilation
-  but not executed by the gate; treat a Windows regression as unverified until a Windows
-  runner exists.
+  which is registered only under `if(WIN32)` and therefore runs only on a Windows build:
+  in the repository's CI for every change on the main line, and for a pull request whose
+  diff names code Windows runs differently.
 
-  **POSIX:** Saves use a private staging directory with an eight-character
+  **POSIX:** A destination that exists is replaced by one `renameat`. A new one is
+  published without overwriting: by `renameat2(RENAME_NOREPLACE)` on Linux, and by a
+  hard link on macOS and where the kernel or the filesystem has no such rename
+  (NFS, many FUSE mounts); a filesystem with neither returns `GRAPH_LITE_ERR_IO`.
+  Saves use a private staging directory with an eight-character
   DOS-compatible name, so VFAT does not create an alternative short alias for it.
   Filesystem aliases of the staging directory are detected before any file bytes
   are written. A directory open failure leaves the old file intact. The parent

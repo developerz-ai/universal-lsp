@@ -147,6 +147,8 @@ add_executable(graph_lite_algo_bench EXCLUDE_FROM_ALL bench/algo_bench.cpp)
 target_link_libraries(graph_lite_algo_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
 add_executable(graph_lite_load_bench EXCLUDE_FROM_ALL bench/load_bench.cpp)
 target_link_libraries(graph_lite_load_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+add_executable(graph_lite_property_bench EXCLUDE_FROM_ALL bench/property_bench.cpp)
+target_link_libraries(graph_lite_property_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
 
 # No `target_link_libraries(graph-lite PUBLIC <anything from this repo>)`, ever.
 # Dependencies flow one way: engine -> graph-lite. Guard: scripts/lint/graph-lite-boundary.ts

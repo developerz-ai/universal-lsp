@@ -141,7 +141,7 @@ describe('a fresh checkout', () => {
   it('fails a regex that names no test, without building', async () => {
     const typo = await command(['bin/dev', 'test', 'Stroe']);
     expect(typo.code).toBe(1);
-    expect(typo.stderr).toContain("no test name matches 'Stroe'");
+    expect(typo.stderr).toContain("no test in tests/ matches 'Stroe'");
     expect(typo.calls).toHaveLength(2);
   });
 

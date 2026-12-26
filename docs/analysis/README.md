@@ -415,7 +415,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the syntax does not settle (a pack, an `#if` between the parentheses) excludes
   nothing. In a class whose base is not proven, a name found further out is a
   candidate when a class of the base's name has it. A template specialization is
-  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template.
+  a class of its own, `fmt::formatter<int>`: `fmt::formatter` is the template. Where the template
+  has no body, `Conv<T>` has those written out as candidates.
 - **What only reads as a function's declaration** (`extract/cpp_macro_use.hpp`) is no definition:
   `NO_COPY(Store);` in a class is a call of the macro, and `friend int scale(const Dec&);` declares
   what another scope defines, where no ordinary lookup finds it. A friend with a body is defined

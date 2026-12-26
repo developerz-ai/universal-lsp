@@ -131,6 +131,17 @@ Outcome Lookup::cpp_out_of_sight(std::string_view text, RefContext context,
     // Whoever the name alone suggests, and never for certain unless it is this
     // file's own.
     auto o = chain(text, context, enclosing);
+    const auto specialization = [&](SymRef t) {
+        const auto& facts = rec(t.file).surface();
+        return extract::names_type(facts.defs.kind[t.def]) &&
+               facts.str(facts.defs.qualified_name[t.def]).ends_with('>');
+    };
+    if (o.found() && std::ranges::any_of(o.targets, specialization)) {
+        // `Conv<T>` where the template itself has no body: one of those written out for a `T`,
+        // whichever file it is in.
+        o = global(consult(text), context, false, false, enclosing);
+        o.demote();
+    }
     o.demote_if([&](SymRef t) { return t.file != file_ || cpp().excluded(t, at_); });
     return o;
 }

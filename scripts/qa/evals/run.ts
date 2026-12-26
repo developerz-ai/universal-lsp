@@ -29,9 +29,10 @@ import {
   ARMS,
   type Arm,
   type EvalCase,
-  exactFailures,
   type GradingInputs,
+  gradeExact,
   gradingInputs,
+  isNonblankAnswer,
   parseTranscript,
   type RunRecord,
   type Suite,
@@ -82,6 +83,8 @@ interface Row extends Partial<GradingInputs> {
   arm: Arm;
   record: RunRecord | null;
   exactFailures: string[];
+  missed: string[];
+  diagnostics: string[];
   skipped?: string;
 }
 
@@ -163,6 +166,8 @@ export async function evalsMain(args: string[]): Promise<number> {
               arm: a,
               record: null,
               exactFailures: [],
+              missed: [],
+              diagnostics: [],
               skipped: 'codegraph not installed',
             });
           continue;
@@ -185,6 +190,8 @@ export async function evalsMain(args: string[]): Promise<number> {
           timeoutMs: CALL_TIMEOUT_MS,
         });
         const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
+        if (!record.isError && !isNonblankAnswer(record.answer))
+          throw new QaError(`${suite.name}/${c.id} (${a}) records a successful run with no answer`);
         const wrongArm = armProblem(a, record);
         if (wrongArm) throw new QaError(`${suite.name}/${c.id} (${a}): ${wrongArm}`);
         const grading = inputs.get(c);
@@ -199,7 +206,7 @@ export async function evalsMain(args: string[]): Promise<number> {
           arm: a,
           ...grading,
           record,
-          exactFailures: exactFailures(record.answer, c.exact),
+          ...gradeExact(record.answer, c.exact),
         });
       }
     }

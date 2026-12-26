@@ -446,7 +446,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                              ? std::string(rust_hands_on(d.node, source_))
                          : named_by_arity(f.language)
                              ? function_takes(f.language, kind, d.node, source_)
-                             : arguments_told(f.language, d.node);
+                             : arguments_told(f.language, d.node, source_);
             }
             defs.parameters.push_back(intern(called));
             if (counted && callable(kind)) {

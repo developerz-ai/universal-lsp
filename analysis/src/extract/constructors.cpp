@@ -3,6 +3,7 @@
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
+#include "analysis/parse/query_runner.hpp"
 #include "argument_counts.hpp"
 #include "def_attributes.hpp"
 
@@ -63,10 +64,24 @@ std::string constructor_takes(TSNode node) {
     return {};
 }
 
+/// The same of Scala's `class Till(a: Int)`, whose head always declares one, and of `def
+/// this(a: Int)`.
+std::string scala_constructor_takes(TSNode node, std::string_view source) {
+    if (type_of(node) == "class_definition") {
+        const TSNode list = ts_node_child_by_field_name(node, "class_parameters", 16);
+        return ts_node_is_null(list) ? "0-0" : range_of_list(list);
+    }
+    const TSNode name = ts_node_child_by_field_name(node, "name", 4);
+    const bool constructs = type_of(node) == "function_definition" && !ts_node_is_null(name) &&
+                            parse::node_text(name, source) == "this";
+    return constructs ? range_of_list(parameters_of(node)) : std::string{};
+}
+
 } // namespace
 
-ConstructorCall constructor_call(TSNode name) {
-    const auto type = type_of(name);
+ConstructorCall constructor_call(std::string_view language, TSNode name, std::string_view source) {
+    const bool scala = language == "scala" && parse::node_text(name, source) == "this";
+    const auto type = scala ? std::string_view{"this"} : type_of(name);
     const bool head = type != "arguments" && lists_arguments(type);
     if (!head && type != "super" && type != "this" && type != "base") {
         return {};
@@ -98,7 +113,10 @@ Range place_of(const ConstructorCall& call, TSNode name, std::string_view source
     return range;
 }
 
-std::string arguments_told(std::string_view language, TSNode node) {
+std::string arguments_told(std::string_view language, TSNode node, std::string_view source) {
+    if (language == "scala") {
+        return scala_constructor_takes(node, source);
+    }
     const bool several = language == "java" || language == "csharp" || language == "kotlin";
     return several ? constructor_takes(node) : std::string{};
 }

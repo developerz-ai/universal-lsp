@@ -30,7 +30,7 @@ def enum Status @10:1-12:2 name@10:6-10:12 sig="enum Status"
 def class Line @14:1-14:44 name@14:12-14:16 sig="case class Line(sku: String, quantity: Int)"
   def field Line.sku @14:17-14:28 name@14:17-14:20 sig="sku: String"
   def field Line.quantity @14:30-14:43 name@14:30-14:38 sig="quantity: Int"
-def class Regions @16:1-20:2 name@16:8-16:15 sig="object Regions"
+def class Regions @16:1-20:2 name@16:8-16:15 mods=static sig="object Regions"
   def field Regions.Default @17:3-17:21 name@17:7-17:14 sig="val Default = \"eu\""
   def method Regions.current @19:3-19:66 name@19:7-19:14 sig="def current: String ="
 def class Order @22:1-29:2 name@22:7-22:12 sig="class Order(val customer: String)"
@@ -46,7 +46,7 @@ def class OrderSuite @40:1-46:2 name@40:7-40:17 sig="class OrderSuite extends An
   def method OrderSuite.adds a line @41:3-45:4 name@41:8-41:21 sig="test(\"adds a line\") {"
 ref call getOrElse @19:33-19:42 in=Regions.current recv=sys.env
 ref inherit Pricer @31:26-31:32 in=FlatPricer
-ref call price @38:55-38:60 in=total recv=pricer
+ref call price @38:55-38:60 in=total recv=?pricer
 ref inherit AnyFunSuite @40:26-40:37 in=OrderSuite
 ref call test @41:3-41:7 in=OrderSuite.adds a line
 ref instantiate Order @42:21-42:26 in=OrderSuite.adds a line
@@ -56,6 +56,8 @@ ref call assert @44:5-44:11 in=OrderSuite.adds a line
 ref call total @44:12-44:17 in=OrderSuite.adds a line
 ref instantiate FlatPricer @44:22-44:32 in=OrderSuite.adds a line
 bind order: Order in=OrderSuite.adds a line
+import "scala.collection.mutable.ListBuffer" @3:1-3:43 names=ListBuffer
+import "org.scalatest.funsuite.AnyFunSuite" @4:1-4:42 names=AnyFunSuite
 test titled "adds a line" @41:3-45:4 def=OrderSuite.adds a line
 literal env_var "SHOP_REGION" @19:43-19:56
 

@@ -50,7 +50,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
             ++ws_.candidates_examined;
             if (e.family == self_.family && reachable(e) && accepts(context, e.kind) &&
                 !constructor_unmeant(rec(e.ref.file), e.ref.def, context) && same_language(e) &&
-                (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
+                same_package(e.ref) && (own || !is_member(rec(e.ref.file).surface(), e.ref.def))) {
                 found.push_back(e.ref);
             }
         }

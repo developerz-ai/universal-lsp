@@ -349,7 +349,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // where `m` lives. Not found there — an external or unresolved T, or a T
     // without an m — is unknown: never a candidate on some other type.
     if (!scoped) {
-        types = types_named(receiver, enclosing);
+        types = self_.language == "scala" ? by_name(receiver, RefContext::read, enclosing)
+                                          : types_named(receiver, enclosing);
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
             return o;
         }

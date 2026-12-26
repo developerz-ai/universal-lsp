@@ -128,7 +128,7 @@ and mean something else.**
 | CodeGraph has                                                                           | In ulsp                                                                                                          |
 | --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | ArkTS, Razor/Blazor, Metal, CUDA, Liquid, Pascal/Delphi, CFML, COBOL, VB.NET            | no plugin                                                                                                        |
-| Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Scala, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
+| Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
 | Routes for more than 20 frameworks and routers                                          | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
 | Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`                 | none                                                                                                             |
 | `affected --filter <glob>`                                                              | `affected.outside` alone: which tests start the program. What a test is, plugins say                             |

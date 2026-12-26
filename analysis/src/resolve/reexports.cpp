@@ -8,6 +8,7 @@
 #include "shared_packages.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <ranges>
 
@@ -347,6 +348,47 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         }
     };
     walk(walk, importer, language, facts, 0);
+}
+
+Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
+                            extract::RefContext context) {
+    // `from pkg import mod`: the package's own `mod` when it has one, else the file
+    // pkg/mod.py, as Python's import looks.
+    std::optional<FileId> submodule;
+    const auto targets = exporters(row, item, &submodule);
+    if (submodule &&
+        in_exports(targets, item, extract::RefContext::read).kind == Outcome::Kind::none) {
+        return in_exports(std::array{*submodule}, name, context);
+    }
+    // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
+    const auto type = in_exports(targets, item, extract::RefContext::type);
+    // `export * as shapes from './shapes'` there: a member of that module.
+    if (const auto walk = ws_.export_walks.find({targets, consult(item)});
+        walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
+        const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
+        auto o = in_exports(modules, name, context);
+        return o.kind == Outcome::Kind::none && context == extract::RefContext::call
+                   ? in_exports(modules, name, extract::RefContext::read)
+                   : o;
+    }
+    if (!type.found()) {
+        // `export const shared = new Store()`: where it is written says what it holds. Else a
+        // value, or a module's re-export: what the name alone says.
+        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
+    }
+    std::vector<SymRef> members;
+    for (const auto owner : type.targets) {
+        const auto found = member_of(owner, name, context, 0);
+        members.insert(members.end(), found.begin(), found.end());
+    }
+    auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
+    if (!type.certain()) {
+        o.demote();
+    }
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = Outcome::Kind::parked; // another class called that may have it
+    }
+    return o;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -60,6 +60,11 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
             return Reach::maybe; // global() leaves out what is unrelated
         }
     }
+    const auto around_package = [&](std::string_view outer) {
+        const std::string_view own = self_.surface().package;
+        return !outer.empty() && own.starts_with(outer) &&
+               own.substr(outer.size()).starts_with('.');
+    };
     // `B` is not `A::B`, and another language's definition is another symbol.
     const bool plain = there.def_qname[e.ref.def] == there.def_name[e.ref.def];
     const auto likely = plain && there.language == self_.language ? Reach::yes : Reach::maybe;
@@ -75,6 +80,9 @@ Lookup::Reach Lookup::unseen(const NameEntry& e, std::uint32_t enclosing) const 
     case UnseenNames::es_module:
         return there.script ? Reach::maybe : Reach::no;
     case UnseenNames::package:
+        if (self_.language == "scala" && around_package(there.surface().package)) {
+            return Reach::maybe; // `package a` and `package b` below it is written so too
+        }
         if (there.package != self_.package || !seen_bare(self_, there, e.ref.def)) {
             return Reach::no;
         }

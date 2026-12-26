@@ -82,6 +82,25 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
     return name;
 }
 
+NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
+    const bool script_like =
+        language_->id() == "python" || speech(language_->id()) == speech("typescript");
+    if (script_like && std::ranges::count(binding(subject.name), import) == 0) {
+        return NameVerdict::explained; // the module's name, not one it brings
+    }
+    // `import shop.{Till, Purse}` is several of one place; `import shop.Till.{run => go}`.
+    const auto& imports = facts_->imports;
+    const auto begin = imports.range[import].bytes.begin;
+    for (auto i = import; i < imports.size() && imports.range[i].bytes.begin == begin; ++i) {
+        const bool names_it =
+            facts_->str(imports.spec[i]).ends_with(subject.owner + "." + subject.name);
+        if (subject.member ? !subject.owner.empty() && names_it : brings(subject, i)) {
+            return NameVerdict::open;
+        }
+    }
+    return NameVerdict::explained;
+}
+
 bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject) {
     if (module_global(snap_, subject, name)) {
         return true;

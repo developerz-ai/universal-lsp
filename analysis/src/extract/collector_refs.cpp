@@ -180,6 +180,8 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     // ECMAScript: where a name an import binds is read. It is no local's there, which
     // leaves no reference (facts.scm).
     const bool script = ecmascript(f.language);
+    // Whose facts say of each receiver that it may be a local.
+    const bool marked = go || java || f.language == "scala";
     std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);
     std::pmr::unordered_set<std::string_view> tables(scratch_); // `t` of `function t.go()`
     for (const RawDef* d : rows.kept) {
@@ -285,8 +287,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             continue; // no method of a class with a name: what it calls is not known
         }
         // `super(1)`: a constructor of the base, by no name of its own.
-        const auto made =
-            r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
+        const auto made = r.context == RefContext::call && !ruby
+                              ? constructor_call(f.language, r.name, source_)
+                              : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
         const auto name = super      ? f.defs.name[owning.first]
                           : on_outer ? f.defs.name[outer]
@@ -402,7 +405,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.guarded.push_back(
                 (r.guarded && (!base || owned || singleton)) || reassigned_.contains(key) ? 1 : 0);
             f.refs.mixin.push_back(mixin);
-            if (go && !hides && hidden_reads_.contains(span)) {
+            if (marked && !hides && (hidden_.contains(span) || hidden_reads_.contains(span))) {
                 rows.of_locals.push_back(static_cast<std::uint32_t>(f.refs.size() - 1));
             }
             if (local_write) {

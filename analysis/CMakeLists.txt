@@ -72,6 +72,7 @@ add_library(ulsp_analysis
     src/extract/type_parameters.cpp
     src/extract/rules_from_plugin.cpp
     src/extract/rust_attributes.cpp
+    src/extract/scala_imports.cpp
     src/extract/rust_given_items.cpp
     src/extract/rust_macro_items.cpp
     src/extract/rust_macro_names.cpp
@@ -126,6 +127,7 @@ add_library(ulsp_analysis
     src/rank/score.cpp
     src/resolve/closed_sets.cpp
     src/resolve/autoload.cpp
+    src/resolve/companions.cpp
     src/resolve/constructors.cpp
     src/resolve/counted_calls.cpp
     src/resolve/cpp_declarations.cpp

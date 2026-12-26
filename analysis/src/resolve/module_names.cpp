@@ -23,6 +23,11 @@ bool Lookup::sees_by_import() const {
            self_.unseen_names == extract::UnseenNames::es_module;
 }
 
+bool Lookup::same_package(SymRef target) const {
+    return self_.unseen_names != extract::UnseenNames::package ||
+           rec(target.file).package == self_.package;
+}
+
 bool Lookup::unimported(SymRef target) const {
     if (target.file == file_ || target.def == extract::kNone) {
         return sees_by_import() && target.file != file_;
@@ -38,12 +43,13 @@ bool Lookup::unimported(SymRef target) const {
         while (there.surface().defs.parent[top] != extract::kNone) {
             top = there.surface().defs.parent[top];
         }
+        const auto brings = [&](std::uint32_t row) {
+            const auto& files = self_.imports[row].targets;
+            return std::ranges::find(files, target.file) != files.end();
+        };
         return there.package != self_.package &&
-               self_.imports_by_name.find(there.def_name[top]).empty() &&
-               std::ranges::none_of(self_.wildcard_imports, [&](std::uint32_t row) {
-                   const auto& files = self_.imports[row].targets;
-                   return std::ranges::find(files, target.file) != files.end();
-               });
+               std::ranges::none_of(self_.imports_by_name.find(there.def_name[top]), brings) &&
+               std::ranges::none_of(self_.wildcard_imports, brings);
     }
     if (self_.language != "lua" && self_.language != "luau") {
         return sees_by_import();

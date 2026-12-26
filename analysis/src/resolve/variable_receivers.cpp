@@ -1,6 +1,6 @@
 // A receiver spelled like a class that may be a variable instead. Java reads
 // `Repo.create()` as the class's static method only when no variable named
-// `Repo` is in scope (JLS 6.5.2); in Kotlin a property of an implicit receiver
+// `Repo` is in scope (JLS 6.5.2); in Kotlin and Scala a property of an implicit receiver
 // comes before an imported or same-package class. A field the class inherits,
 // or one a Java static import brings in, wins over the class: never certain.
 // A static import of only a method of the name leaves the class.
@@ -14,7 +14,7 @@ using extract::RefContext;
 
 bool Lookup::variable_named(std::string_view text, std::uint32_t enclosing) {
     const bool java = self_.language == "java";
-    if (!java && self_.language != "kotlin") {
+    if (!java && self_.language != "kotlin" && self_.language != "scala") {
         return false;
     }
     const auto name = consult(text);

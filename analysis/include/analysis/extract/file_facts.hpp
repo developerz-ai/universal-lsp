@@ -56,7 +56,7 @@ struct Defs {
     /// labels, Go with its results behind them. In Kotlin of a function too, and of an alias the
     /// function type it names: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
     /// `(&self)`, of a Rust macro what it makes of the items it is given
-    /// (extract/rust_macro_names.hpp). In Java, C# and Kotlin, of a constructor how many arguments
+    /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
     /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
     /// Java enum's constant how many it passes. In Elixir and Erlang, of a function how many it
     /// takes. Empty when that is not plainly said; absent when it is for all.

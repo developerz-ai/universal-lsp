@@ -234,8 +234,9 @@ private:
     /// Once the bindings are read: the writes of a local (`@reference.local`)
     /// leave, so none resolves to an outer name the local hides.
     static void drop_local_writes(FileFacts& f, const Rows& rows);
-    /// Go: `row.id` of a variable `row` that no binding tells the type of reads no field of a
-    /// type `row`, of this file or another: its receiver becomes `?row`, which names nothing.
+    /// Go, Java, Scala: `row.id` of a variable `row` that no binding tells the type of reads no
+    /// field of a type `row`, of this file or another: its receiver becomes `?row`, which names
+    /// nothing.
     void hide_untyped_locals(FileFacts& f, Interner& intern, const Rows& rows) const;
     /// Python: adds to those `self.side` in a class that has no base and assigns it, for it
     /// is the instance's own and no other class's `side`; with a base it is a kOwnAttribute.

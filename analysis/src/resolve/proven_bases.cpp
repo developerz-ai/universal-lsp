@@ -96,9 +96,10 @@ std::optional<SymRef> Lookup::named_base(const BaseRef& ref) {
         // A base is named from the scope around the class: in C++, looked up inside it, finding
         // the base would need the base; in the others what a class inherits is not seen in its
         // own head.
-        const bool outside = enclosing != extract::kNone &&
-                             (self_.language == "cpp" || self_.language == "java" ||
-                              self_.language == "kotlin" || self_.language == "csharp");
+        const bool outside =
+            enclosing != extract::kNone &&
+            (self_.language == "cpp" || self_.language == "java" || self_.language == "kotlin" ||
+             self_.language == "csharp" || self_.language == "scala");
         const auto base =
             type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
         // A Ruby constant is one name in the whole program: the only class

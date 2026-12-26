@@ -326,6 +326,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing. An `actual` function,
   property or member has an `overrides` edge to its `expect` one, where the parameters are the same,
   and so is used where that is (`resolve/overrides_expected.cpp`).
+- **Scala's names** (`extract/scala_imports.cpp`, `resolve/companions.cpp`): a file is in the package
+  that its clauses name together, and sees that one's names and what it imports, renamed or by
+  `_`, from there to the end of the block. A package is one over all the modules of a build. Of a
+  class and the object beside it a type means the class, and a receiver (`Till.open()`) the object.
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each

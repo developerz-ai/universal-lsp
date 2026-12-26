@@ -1,4 +1,5 @@
 // The type or module that a written path names, and what of it a name after that path means.
+#include "companions.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "imports.hpp"
@@ -120,6 +121,14 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 ruby().keep_asked(found);
             }
             prefer_file(found, file_);
+            // `Mapper.from()` of the one `Mapper` this file imports, whoever else has one.
+            if (self_.unseen_names == extract::UnseenNames::package && found.size() > 1 &&
+                !std::ranges::all_of(found, [&](SymRef t) { return unimported(t); })) {
+                std::erase_if(found, [&](SymRef t) { return unimported(t); });
+            }
+            if (self_.language == "scala") {
+                std::erase_if(found, [&](SymRef t) { return !Companions(ws_).reached_by_name(t); });
+            }
             if (self_.language == "ruby" && ruby_constant(name)) {
                 ruby().prefer_home(q, found);
             }

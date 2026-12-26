@@ -160,16 +160,6 @@ std::optional<std::uint32_t> FileNames::import_at(std::uint32_t begin, std::uint
                              : std::optional(static_cast<std::uint32_t>(at - range.begin()));
 }
 
-NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
-    const bool script_like =
-        language_->id() == "python" || speech(language_->id()) == script_speech;
-    const auto rows = binding(subject.name);
-    if (script_like && std::ranges::find(rows, import) == rows.end()) {
-        return NameVerdict::explained; // the module's name, not one it brings
-    }
-    return !subject.member && brings(subject, import) ? NameVerdict::open : NameVerdict::explained;
-}
-
 bool FileNames::told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end) {
     if (subject.member || apart(subject) || !subject.used_in(snap_, file_)) {
         return false;

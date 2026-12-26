@@ -96,6 +96,10 @@ inline constexpr std::string_view kDefaultExport = "default";
 /// extract::kWholeModule where the statement says that it is the module.
 std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound);
 
+/// Whether import `i` takes, under the name that its module calls `exported`, the default of it:
+/// `import d from`, `import { default as d } from`.
+bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported);
+
 /// The import that place `at` of Imports::bound_names is of.
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at);
 

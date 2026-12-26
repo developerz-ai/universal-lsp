@@ -25,6 +25,9 @@
   (export_clause [
     (export_specifier alias: (_) @import.name)
     (export_specifier name: (_) @import.name !alias)])) @import.reexport
+; `export default till`, `export default class Till {}`: what the module calls its default.
+(export_statement "default" @import.name value: (identifier)) @import.reexport
+(export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
 (export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration

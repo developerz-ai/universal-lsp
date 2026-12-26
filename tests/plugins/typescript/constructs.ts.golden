@@ -239,6 +239,7 @@ import "./lazy" @147:20-147:36
 export help = helper @396-428
 export Repo = Repo @396-428
 export Row = Row @429-449
+export default = Square @1822-1923
 
 ## edges
 constructs.ts -reads[resolved]-> constructs.ts:./store.Repo

@@ -120,6 +120,14 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     im.exported_names.resize(first);
 }
 
+/// Whether `statement` is ECMAScript's `import d from "bun"`.
+static bool takes_default(TSNode statement) {
+    const auto clause = ts_node_named_child(statement, 0);
+    const auto first = ts_node_is_null(clause) ? clause : ts_node_named_child(clause, 0);
+    return !ts_node_is_null(first) && std::string_view(ts_node_type(clause)) == "import_clause" &&
+           std::string_view(ts_node_type(first)) == "identifier";
+}
+
 /// Whether `source` is what an `import("bun")` is given.
 static bool loads(TSNode source) {
     const auto type_of = [](TSNode node) {
@@ -206,8 +214,9 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.project_wide.push_back(project ? 1 : 0);
         f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
                                             ? Imports::kConditional
-                                        : called ? Imports::kCalled
-                                                 : 0);
+                                        : called                   ? Imports::kCalled
+                                        : takes_default(statement) ? Imports::kDefault
+                                                                   : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
         // glob and an Elixir directive hold where they stand.

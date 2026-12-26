@@ -12,16 +12,15 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
                         const std::vector<std::string>& unknown, std::size_t offset,
                         std::size_t limit) {
     const auto& snap = *env.snap;
+    TestsToRun out; // `cut`: the walk was told to stop, not that it ended late
     indexer::AffectedAsk ask;
     ask.unknown = !unknown.empty();
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
-    ask.expired = [&env] { return env.deadline.passed(); };
+    ask.expired = [&] { return out.cut = env.deadline.passed(); };
     const auto tests = indexer::affected_tests(snap, seeds, env.root, ask);
     const auto total = std::to_string(tests.files.size());
 
-    TestsToRun out;
     render::Frame& f = out.frame;
-    out.cut = env.deadline.passed();
     if (out.cut) {
         f.status = "partial";
         f.retry_after_s = 1;

@@ -17,7 +17,8 @@ namespace ulsp::mcp::detail {
 /// after who makes one, `1 caller in `a`, 2 references in `b``, or alone, `2 references in `b``;
 /// with neither, `0 references proven, unexplained: …`. With no proven test,
 /// `tests: none proven, N possible: …` or `tests unknown` (index/test_evidence.hpp). `cut` is set
-/// when the deadline stopped the search for the tests of one, whose line then says so.
+/// when half of the time that is left was not enough for the uses and the tests of them all: the
+/// line of each says what was not looked at.
 std::string blast_radius(const ToolEnv& env, const std::vector<indexer::Row>& rows, bool& cut);
 
 } // namespace ulsp::mcp::detail

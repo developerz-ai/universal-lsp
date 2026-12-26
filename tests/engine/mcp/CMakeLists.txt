@@ -31,6 +31,7 @@ set(_suites
     hostile
     impact
     known_places
+    late
     memory
     naming
     next

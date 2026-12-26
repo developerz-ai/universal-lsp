@@ -66,6 +66,20 @@ indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
             .reading = env.reading};
 }
 
+std::function<bool()> half_the_time(const ToolEnv& env) {
+    return [step = env.deadline.half()] { return step.passed(); };
+}
+
+indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, bool& cut) {
+    auto scan = name_scan(env, limit);
+    scan.expired = [&cut, passed = half_the_time(env)] {
+        const bool over = passed();
+        cut = cut || over;
+        return over;
+    };
+    return scan;
+}
+
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
     auto scan = name_scan(env, limit);
     scan.indexed_words = false;

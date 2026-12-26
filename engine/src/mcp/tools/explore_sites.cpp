@@ -172,18 +172,13 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     const std::size_t frames = frame * shown.size();
     const std::size_t code_room = std::min(code_total, room - std::min(room, frames)) /
                                   std::max(shown.size(), std::size_t{1});
-    auto scan = name_scan(env, 0);
-    scan.limit = unexplained_wanted;
+    auto scan = name_scan_step(env, unexplained_wanted, cut);
     scan.most_parsed = indexer::named_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false, together);
     const auto unexplained = indexer::unexplained_uses(snap, fronts, scan);
     std::size_t at = 0; // in `nodes`
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n].row;
-        if (env.deadline.passed()) {
-            cut = true;
-            return out + "The deadline stopped the uses of the symbols that follow.\n\n";
-        }
         const std::string shown_as(snap.symbols().qualified_name(row));
         const bool alone = std::ranges::count_if(shown, [&](const RankedOne& other) {
                                return snap.symbols().qualified_name(other.row) == shown_as;

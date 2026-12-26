@@ -48,6 +48,9 @@ public:
                         : std::chrono::ceil<std::chrono::milliseconds>(at_ - clock_->now());
     }
 
+    /// For a step that others follow: it passes once half of the time that is left now has gone.
+    Deadline half() const { return {*clock_, left() / 2, stop_}; }
+
     const std::stop_token& stop() const noexcept { return stop_; }
 
 private:

@@ -173,18 +173,16 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     }
     const std::size_t source_budget = (room > head.size() ? room - head.size() : 0) * 9 / 10;
     choice.fill(source_budget);
-    const auto& shown_rank = choice.shown();
 
     std::string source = "**Source Code**\n\n> Verbatim source re-read from disk on this call, "
                          "line-numbered like a Read: treat each block as already read.\n\n";
     bool truncated = false;
     std::size_t remaining = source_budget;
     std::size_t sent_before = 0;
+    std::set<std::size_t> told; // ranking indices: the source is here, or was sent before
+    // It is read already, so it is shown however late it is: what the searches left out, the
+    // answer says, and without the source there is no answer.
     for (std::size_t s = 0; s < choice.files().size(); ++s) {
-        if (env.deadline.passed()) {
-            partial = true;
-            break;
-        }
         const auto& rec = *snap.files()[choice.files()[s].file];
         const auto& src = choice.source(s);
         const std::string lang = detail::fence_language(snap, choice.files()[s].file);
@@ -207,12 +205,14 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
         std::vector<render::LineRun> runs;
         std::vector<Row> rows;
+        std::vector<std::size_t> ranked; // of `rows`
         std::vector<Row> again;
         for (const std::size_t i : choice.shown(s)) {
             const Row row = ranking.symbols[i].row;
             auto key = detail::source_key(snap, row);
             if (params.dedup && env.session != nullptr && env.session->sent(key)) {
                 again.push_back(row);
+                told.insert(i);
                 continue;
             }
             const auto body = detail::body_runs(t, row);
@@ -222,6 +222,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
                     {std::move(key), render::numbered(src, body[0].first, body[0].last)});
             }
             rows.push_back(row);
+            ranked.push_back(i);
         }
         if (!again.empty()) {
             const std::string line = "**`" + rec.path + "`** — " + kinds_list(snap, again) +
@@ -238,6 +239,12 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         const std::string block =
             render::fenced(src, render::merge_runs(std::move(runs)), lang,
                            remaining > header.size() ? remaining - header.size() : 0, truncated);
+        for (const std::size_t i : ranked) {
+            const auto first = t.start_line[ranking.symbols[i].row] + 1;
+            if (block.find("\n" + std::to_string(first) + "\t") != std::string::npos) {
+                told.insert(i); // else the budget cut the block before it
+            }
+        }
         source += header + block + "\n";
         remaining -= std::min(remaining, header.size() + block.size() + 1);
     }
@@ -246,7 +253,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     std::vector<std::string> hidden_order;
     std::vector<std::string> hidden_names;
     for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
-        if (shown_rank.contains(i)) {
+        if (told.contains(i)) {
             continue;
         }
         const auto v = indexer::view(snap, snap.row_node(ranking.symbols[i].row));
@@ -290,7 +297,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     }
     f.summary =
         std::to_string(ranking.symbols.size()) + " symbols across " + std::to_string(files_found) +
-        " files; source for " + std::to_string(shown_rank.size() - sent_before) +
+        " files; source for " + std::to_string(told.size() - sent_before) +
         (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +

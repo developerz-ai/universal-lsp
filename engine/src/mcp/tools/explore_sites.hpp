@@ -21,7 +21,9 @@ namespace ulsp::mcp::detail {
 /// so are the places of a container that several files open),
 /// never per simple name: `Store.pool` and `tests.pool` are two. "" when nothing references
 /// them. `room`: the characters the answer has for it, past which no code is shown (fit_uses
-/// cuts what is longer still). `cut` is set when the deadline left some of `rows` out.
+/// cuts what is longer still). `cut` is set when half of the time that is left was not
+/// enough to read what the sites mean and who else writes the names: what edges say is listed all
+/// the same, and the last line of a section says what was not read.
 std::string call_sites(const ToolEnv& env, SourceCache& sources,
                        const std::vector<indexer::Row>& rows, std::size_t room, bool& cut);
 

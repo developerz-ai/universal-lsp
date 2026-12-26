@@ -46,5 +46,23 @@ TEST_F(QuotedUses, NothingInAStringIsCalledUnused) {
     EXPECT_FALSE(names.contains("quoted"));
 }
 
+// The Bash grammar takes a pattern's quote for one that opens a string, and all that follows for
+// what is in strings and what is between them (kubernetes, cluster/get-kube.sh).
+TEST_F(QuotedUses, WhereTheGrammarLostCountOfTheQuotesIsUnexplained) {
+    const std::string head = "open_till() {\n  echo open\n}\n\n";
+    load(
+        {{"plain.sh", head + "cp \"${u//'https://x/'/gs://}\" b\necho \"Couldn't\"\nopen_till\n"}});
+    EXPECT_EQ(told("open_till"), (std::set<std::string>{"plain.sh:7"}));
+    load({{"nested.sh", head + "if [ -n \"$u\" ]; then\n"
+                               "  cp \"${u//'https://x/'/gs://}\" \"${file}\"\n"
+                               "  echo \"Couldn't find gcloud, curl, or wget.  Bailing out.\"\n"
+                               "fi\nopen_till\n"}});
+    EXPECT_EQ(told("open_till"), (std::set<std::string>{"nested.sh:9"}));
+    // What is well formed around it is read as ever: a comment and a sentence use nothing.
+    load({{"said.sh", head + "# open_till opens it\nhelp() {\n  echo \"no open_till here\"\n}\n"
+                             "cp \"${u//'https://x/'/gs://}\" b\n"}});
+    EXPECT_EQ(told("open_till"), std::set<std::string>{});
+}
+
 } // namespace
 } // namespace ulsp::test

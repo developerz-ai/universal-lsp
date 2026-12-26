@@ -301,7 +301,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     }
     const std::string_view type = ts_node_type(node);
     const bool exact = ts_node_start_byte(node) == begin && ts_node_end_byte(node) == end;
-    if (is_prose(type)) {
+    if (is_prose(node)) {
         if (const auto read = read_by_a_string(tree, node, begin, name)) {
             return *read;
         }
@@ -395,7 +395,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         const auto from = static_cast<std::uint32_t>(accessor.begin);
         const TSNode at =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
-        return ts_node_is_null(at) || !is_prose(ts_node_type(at));
+        return ts_node_is_null(at) || !is_prose(at);
     };
     // SCSS's `tokens.$gap` is
     // `$gap`, whatever the file

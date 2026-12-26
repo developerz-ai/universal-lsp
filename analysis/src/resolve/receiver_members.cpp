@@ -201,6 +201,23 @@ Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     return same;
 }
 
+/// `get size() {}` and `set size(v) {}`, Python's `@property` and `@size.setter`: methods of the
+/// property's name are what a read and a write of it run, and hide what a base has.
+static bool names_accessors_alike(const FileRecord& r) {
+    return r.unseen_names == extract::UnseenNames::es_module || r.language == "python";
+}
+
+/// Where `found` has a getter and something else of its name, what a read runs, or a write.
+static void keep_accessors(Workspace& ws, std::vector<SymRef>& found, bool written) {
+    const auto reads = [&](SymRef member) {
+        const auto& defs = ws.records[member.file].surface().defs;
+        return (defs.modifiers[member.def] & extract::modifier::getter) != 0;
+    };
+    if (std::ranges::any_of(found, reads) && !std::ranges::all_of(found, reads)) {
+        std::erase_if(found, [&](SymRef member) { return reads(member) == written; });
+    }
+}
+
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
                                            bool static_only) {
     const auto& o = rec(owner.file);
@@ -330,6 +347,13 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     ws_.candidates_examined.step(); // a class asked
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    if (const bool written = context == RefContext::write;
+        (written || context == RefContext::read) && names_accessors_alike(o)) {
+        if (written && found.empty()) {
+            found = direct_members(owner, name, RefContext::call, static_only);
+        }
+        keep_accessors(ws_, found, written);
+    }
     // Kotlin: the extensions written on exactly this class are of its table too, beside
     // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;

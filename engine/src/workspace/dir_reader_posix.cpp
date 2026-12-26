@@ -66,7 +66,7 @@ bool stored_name_matches(int parent, const char* name, std::string_view wanted) 
     attrs.bitmapcount = ATTR_BIT_MAP_COUNT;
     attrs.commonattr = ATTR_CMN_NAME;
     buffer.length = sizeof buffer;
-    if (::getattrlistat(parent, name, &attrs, &buffer, buffer.length, 0) != 0) {
+    if (::getattrlistat(parent, name, &attrs, &buffer, buffer.length, FSOPT_NOFOLLOW) != 0) {
         return true;
     }
     // attr_dataoffset and attr_length are signed on both compilers. Convert
@@ -120,7 +120,8 @@ bool spelling_is_current(int parent, const char* path) {
         if (slash == std::string_view::npos) {
             return true;
         }
-        opened = core::open_beneath(directory, name, O_RDONLY | O_DIRECTORY);
+        // Comparing names needs search permission, not permission to list the directory.
+        opened = core::open_beneath(directory, name, O_SEARCH);
         if (!opened.valid()) {
             return true;
         }

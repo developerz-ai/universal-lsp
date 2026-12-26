@@ -43,6 +43,29 @@ std::int64_t unix_ns(FILETIME t) {
     return (ticks - epoch_delta_ticks) * 100;
 }
 
+bool literal_path(const fs::path& path) {
+    // The '?' in an extended-length prefix is not a wildcard.
+    const std::wstring& text = path.native();
+    const std::wstring_view body =
+        text.starts_with(L"\\\\?\\") ? std::wstring_view(text).substr(4) : text;
+    return body.find_first_of(L"*?") == std::wstring_view::npos &&
+           body.find(L'\0') == std::wstring_view::npos;
+}
+
+PathInfo path_info(const WIN32_FIND_DATAW& data) {
+    PathInfo info;
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        info.kind = EntryKind::symlink;
+    } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        info.kind = EntryKind::directory;
+    } else {
+        info.kind = EntryKind::file;
+    }
+    info.stat = FileStat{(static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
+                         unix_ns(data.ftLastWriteTime), 0};
+    return info;
+}
+
 // FindFirstFileExW resolves a stale spelling and reports the name as stored on
 // disk. Check each component of `key` (relative to the workspace) against the
 // spelling its parent stores: a case-only rename of a directory or a file
@@ -80,12 +103,7 @@ core::Result<std::optional<WIN32_FIND_DATAW>> find_exact(const fs::path& root,
 } // namespace
 
 core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
-    // Wildcards must be refused: they would match a different file altogether.
-    // An extended-length prefix (\\\\?\C:\) carries a '?' that is not a
-    // wildcard; it is the only '?' allowed in a path here.
-    const std::wstring text = path.native();
-    const std::wstring body = text.starts_with(L"\\\\?\\") ? text.substr(4) : text;
-    if (body.find_first_of(L"*?") != std::wstring::npos) {
+    if (!literal_path(path)) {
         return std::optional<PathInfo>();
     }
     // `stat_path` takes a path as the caller spelled it, often absolute (the
@@ -93,7 +111,7 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
     // with a workspace-relative key use `stat_in`, which anchors at the root.
     WIN32_FIND_DATAW data{};
     const HANDLE raw =
-        ::FindFirstFileExW(text.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
+        ::FindFirstFileExW(path.c_str(), FindExInfoBasic, &data, FindExSearchNameMatch, nullptr,
                            FIND_FIRST_EX_LARGE_FETCH);
     FindHandle find(raw == INVALID_HANDLE_VALUE ? nullptr : raw);
     if (!find) {
@@ -103,35 +121,32 @@ core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& pat
         }
         return core::fail(io_error("cannot stat", path.string(), err));
     }
-    PathInfo info;
-    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        info.kind = EntryKind::symlink;
-    } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
-        info.kind = EntryKind::directory;
-    } else {
-        info.kind = EntryKind::file;
-    }
-    info.stat = FileStat{(static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
-                         unix_ns(data.ftLastWriteTime), 0};
-    return std::optional<PathInfo>(info);
+    return std::optional<PathInfo>(path_info(data));
 }
 
 core::Result<std::optional<PathInfo>> stat_in(const RootHandle& root, const std::string& rel) {
-    // The plain stat answers with the same FileStat the walk recorded. The
-    // spelling walk below is only a filter: a stale component must not make a
-    // file look changed (and reopen it) or hide the name now stored on disk.
-    const auto result = stat_path(root.path / core::path_from_utf8(rel));
-    if (!result || !result.value()) {
-        return result;
+    const fs::path key = core::path_from_utf8(rel);
+    if (!literal_path(root.path / key)) {
+        return std::optional<PathInfo>();
     }
-    const auto current = find_exact(root.path, core::path_from_utf8(rel));
+    // Index keys are relative names, not roots or navigation components.
+    if (key.empty() || key.has_root_path()) {
+        return std::optional<PathInfo>();
+    }
+    for (const auto& part : key) {
+        if (part.empty() || part == L"." || part == L"..") {
+            return std::optional<PathInfo>();
+        }
+    }
+    const auto current = find_exact(root.path, key);
     if (!current) {
         return core::fail(current.error());
     }
     if (!current.value()) {
         return std::optional<PathInfo>();
     }
-    return result;
+    // The final name query already carries all stat fields. Do not search the leaf twice.
+    return std::optional<PathInfo>(path_info(*current.value()));
 }
 
 struct DirReader::State {

@@ -203,7 +203,7 @@ std::shared_ptr<const CompiledQuery> Language::scope_locked() const {
         auto locals = std::make_shared<CompiledQuery>(ts_language(), sources_.locals, what);
         check_locals_captures(*locals, what);
         if (locals->capture_id("local.pattern") == kNoCapture) { // it binds what is used in it
-            constexpr std::array<std::string_view, 13> uses{"local.reference",
+            constexpr std::array<std::string_view, 18> uses{"local.reference",
                                                             "local.reference.write",
                                                             "local.member",
                                                             "local.label",
@@ -215,7 +215,12 @@ std::shared_ptr<const CompiledQuery> Language::scope_locked() const {
                                                             "local.fields",
                                                             "local.fields.of",
                                                             "local.fields.type",
-                                                            "local.fields.key"};
+                                                            "local.fields.key",
+                                                            "local.type",
+                                                            "local.type.reference",
+                                                            "local.type.scope",
+                                                            "local.type.scope.from",
+                                                            "local.type.scope.to"};
             locals->disable_patterns_of(uses);
         }
         scope_ = std::move(locals);

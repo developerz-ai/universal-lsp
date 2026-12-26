@@ -1,0 +1,28 @@
+interface Row {
+  total: number;
+}
+
+class Box<‹t›T extends Row, ‹u›U = ‹t›T> {
+  held?: ‹t›T;
+  constructor(readonly first: ‹t›T) {}
+  put<‹v›V extends ‹t›T>(value: ‹v›V, other: ‹u›U): Box<‹v›V, ‹u›U> {
+    const T = value;
+    const own = <‹w›T,>(x: ‹w›T): ‹w›T => x;
+    return own(new Box<‹v›V, ‹u›U>(T));
+  }
+}
+
+type Pair<‹a›A, ‹b›B> = [‹a›A, ‹b›B];
+type Keyed<‹c›T> = { [‹k›K in keyof ‹c›T]: Pair<‹k›K, ‹c›T[‹k›K]> };
+type First<‹d›T> = ‹d›T extends [infer ‹i›I, ...unknown[]] ? ‹i›I : ‹d›T extends { of: infer ‹j›I } ? ‹j›I : never;
+type Given<‹e›F> = ‹e›F extends (x: infer ‹g›A) => unknown ? ‹g›A : never;
+type Later = <‹l›A extends ‹m›B, ‹m!›B>(a: ‹l›A) => ‹m›B;
+
+interface Get<‹n›E extends Row> {
+  <‹o›Key extends keyof ‹n›E>(key: ‹o›Key): ‹n›E[‹o›Key]
+  <‹p›Key extends string>(key: ‹p›Key): ‹p›Key
+}
+
+function same<‹q›T>(x: ‹q›T): ‹q›T {
+  return x as ‹q›T;
+}

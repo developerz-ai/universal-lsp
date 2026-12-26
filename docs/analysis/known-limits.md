@@ -247,9 +247,6 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   Color(BaseColor)` says nothing of `BaseColor` in its own file, and a file's facts never
   depend on another's: per-file caching rules it out. A direct base named `Enum` or
   `Protocol` (and the standard library's and Django's others) is read by its name.
-- **Objective-C: `typedef NS_ENUM(NSInteger, State) { ... }` is not an `enum`.** The grammar
-  reads the macro as a type and the body as an error, so neither the enum nor its members
-  are defined as such. A plain `typedef enum { ... } State;` is.
 
 ## Writes
 

@@ -260,6 +260,11 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `eng/Common.props` adds to every project, imported by `Directory.Build.props`, is not read, and is
   taken to be no `ProjectReference`: else no two projects of `aspnetcore` would be told apart. A type
   of the global namespace that is reached by it alone has no edge, and its uses are unexplained.
+- **C#: a use of a shared file's type is a guess where the project names the file behind a
+  property**, `<Compile Include="$(SharedSourceRoot)WebEncoders\WebEncoders.cs" />`, and the type is
+  in the global namespace. Which directory the property is, is not worked out, not even where one
+  file alone ends so: 779 right edges of `aspnetcore` are candidates for it. Pinned:
+  `WhereAPathBehindAPropertyLeadsIsAGuess`, `resolve_csharp_kin_test.cpp`.
 - **Go: `new(limit)` and `new(limits[i])` read a type.** Go 1.26 takes a value there too
   (`parse/go_new.hpp`): where the text can be nothing else, `new(limit + 1)` or `new(max(a, b))`, it
   is read as one. A package's variable or constant alone between the parentheses is an unexplained

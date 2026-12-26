@@ -69,7 +69,14 @@ std::vector<MacroUse> cpp_called(std::string_view source, parse::MacroSpan macro
     std::string_view before;
     for (word = word_at(word.end); word.begin < macro.end; word = word_at(word.end)) {
         const auto name = source.substr(word.begin, word.end - word.begin);
-        if (before.empty() && !capitals(name)) {
+        if (macro.kind == parse::MacroSpan::Kind::given) {
+            const bool number = name.front() >= '0' && name.front() <= '9';
+            const auto in_front = source.substr(0, word.begin);
+            if (!number && !in_front.ends_with('.') && !in_front.ends_with("->") &&
+                !in_front.ends_with("::")) { // a member's, said of what is in front
+                uses.push_back({.at = word, .context = RefContext::read});
+            }
+        } else if (before.empty() && !capitals(name)) {
             uses.push_back({.at = word, .context = RefContext::type});
         } else if (!before.empty() && capitals(before) && !capitals(name)) {
             uses.push_back({.at = word, .context = RefContext::read});

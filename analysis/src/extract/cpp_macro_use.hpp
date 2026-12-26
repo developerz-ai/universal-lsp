@@ -24,7 +24,8 @@ bool cpp_befriended(TSNode name);
 
 /// What `macro` uses, `Q_PROPERTY(Row row READ row)`, which the parser was not shown: the
 /// macro, the type it is given first, and each name behind a word in capitals. What the others
-/// are, the macro decides: nothing is said of them.
+/// are, the macro decides: nothing is said of them. `GUARDED_BY(mu)` is given values: each name
+/// in it but a member's.
 std::vector<MacroUse> cpp_called(std::string_view source, parse::MacroSpan macro);
 
 } // namespace ulsp::analysis::extract::detail

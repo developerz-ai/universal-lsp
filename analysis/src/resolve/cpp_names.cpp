@@ -46,9 +46,10 @@ std::vector<Sid> owners(StringPool& strings, const FileFacts& facts, const std::
 }
 
 /// `Box<int>::get` written out for `int`, not `Box<T>::get` of any `T`: no
-/// template parameter around it is among the arguments.
+/// template parameter around it is among the arguments. The `<` of an operator starts none.
 bool member_specialization(const FileFacts& facts, std::uint32_t def) {
-    const auto whole = facts.str(facts.defs.qualified_name[def]);
+    const auto name = facts.str(facts.defs.qualified_name[def]);
+    const auto whole = name.substr(0, extract::operator_in(name));
     if (whole.find('<') == std::string_view::npos || !extract::cpp_out_of_line(facts.defs, def)) {
         return false;
     }
@@ -104,7 +105,9 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
         }
         if ((extract::names_type(defs.kind[d]) && whole.ends_with('>')) ||
             member_specialization(facts, d)) {
-            const auto plain = cpp_untemplated(whole);
+            const auto name_at = std::min(extract::operator_in(whole), whole.size());
+            auto plain = cpp_untemplated(whole.substr(0, name_at));
+            plain += whole.substr(name_at); // `Box<int>::operator<`
             fn(strings.intern(cpp_last(plain)),
                CppName{file, d, CppName::Kind::specialization, strings.intern(plain)});
         }
@@ -114,7 +117,7 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
 } // namespace
 
 std::string_view cpp_last(std::string_view path) {
-    const auto cut = path.rfind("::");
+    const auto cut = path.substr(0, extract::operator_in(path)).rfind("::");
     return cut == std::string_view::npos ? path : path.substr(cut + 2);
 }
 

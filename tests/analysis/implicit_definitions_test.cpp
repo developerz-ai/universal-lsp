@@ -1,0 +1,226 @@
+// What a program runs without writing its name: operators, conversions, destructors. Each is a
+// definition, named one way however it is spaced, with what its body uses, and marked `implicit`.
+#include "analysis/extract/vocabulary.hpp"
+#include "cpp_targets.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::Targets;
+using test::targets_in;
+namespace modifier = extract::modifier;
+
+using Names = std::vector<std::string>;
+
+/// `method Till::operator[]` of each definition that is run without its name, in file order.
+Names implicit(const std::string& language, const std::string& source) {
+    const auto f = test::extract(language, source);
+    Names out;
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        if ((f.defs.modifiers[d] & modifier::implicit) != 0) {
+            out.push_back(std::string(extract::to_string(f.defs.kind[d])) + " " +
+                          std::string(f.str(f.defs.qualified_name[d])));
+        }
+    }
+    return out;
+}
+
+/// `source` in a struct Till of the namespace shop.
+Names of_till(const std::string& members) {
+    auto out = implicit("cpp", "namespace shop {\nstruct Till {\n" + members + "\n};\n}\n");
+    for (auto& name : out) {
+        const std::string owner = "method shop::Till::";
+        EXPECT_TRUE(name.starts_with(owner)) << name;
+        name = name.substr(std::min(owner.size(), name.size()));
+    }
+    return out;
+}
+
+TEST(CppImplicitDefinitions, AnOperatorOrADestructorInItsClassIsAMethod) {
+    EXPECT_EQ(of_till("~Till() { shut(); }"), Names{"~Till"});
+    EXPECT_EQ(of_till("virtual ~Till() = default;"), Names{"~Till"});
+    EXPECT_EQ(of_till("virtual ~Till() = 0;"), Names{"~Till"});
+    EXPECT_EQ(of_till("~Till();"), Names{"~Till"});
+    EXPECT_EQ(of_till("int operator[](int i) { return i; }"), Names{"operator[]"});
+    EXPECT_EQ(of_till("int operator\n[] (int i) const;"), Names{"operator[]"});
+    EXPECT_EQ(of_till("int operator()(int a, int b) const { return a; }"), Names{"operator()"});
+    EXPECT_EQ(of_till("Till* operator->() { return this; }"), Names{"operator->"});
+    EXPECT_EQ(of_till("Till& operator*() { return *this; }"), Names{"operator*"});
+    EXPECT_EQ(of_till("Till& operator=(const Till&) = delete;"), Names{"operator="});
+    EXPECT_EQ(of_till("Till& operator=(Till&&) noexcept = default;"), Names{"operator="});
+    EXPECT_EQ(of_till("auto operator<=>(const Till&) const = default;"), Names{"operator<=>"});
+    EXPECT_EQ(of_till("Till operator,(int) const;"), Names{"operator,"});
+    EXPECT_EQ(of_till("void* operator new(unsigned long n);"), Names{"operator new"});
+    EXPECT_EQ(of_till("void operator delete [] (void* p) noexcept;"), Names{"operator delete[]"});
+    EXPECT_EQ(of_till("Till& operator++();\nTill operator++(int);"),
+              (Names{"operator++", "operator++"}));
+}
+
+TEST(CppImplicitDefinitions, AConversionIsNamedByItsType) {
+    EXPECT_EQ(of_till("explicit operator bool() const { return true; }"), Names{"operator bool"});
+    EXPECT_EQ(of_till("operator unsigned  long() const;"), Names{"operator unsigned long"});
+    EXPECT_EQ(of_till("operator const char *() const;"), Names{"operator const char*"});
+    EXPECT_EQ(of_till("operator std::string&() &;"), Names{"operator std::string&"});
+    EXPECT_EQ(of_till("operator bool /* open? */ () const;"), Names{"operator bool"});
+    EXPECT_EQ(of_till("template <typename T> operator std::map<int,T>() const { return {}; }"),
+              Names{"operator std::map<int, T>"});
+    EXPECT_EQ(of_till("operator int() const = delete;"), Names{"operator int"});
+}
+
+TEST(CppImplicitDefinitions, SoIsOneOutsideItsClassAndAFreeOne) {
+    EXPECT_EQ(implicit("cpp", "namespace shop {\n"
+                              "int Till::operator[](int i) const { return i; }\n"
+                              "Till::operator bool() const { return true; }\n"
+                              "bool operator==(const Till& a, const Till& b) { return true; }\n"
+                              "}\n"
+                              "shop::Till::operator std::string() const { return {}; }\n"
+                              "a::b::shop::Till::operator int() const { return 1; }\n"
+                              "template <typename T> Box<T>::operator T() const { return {}; }\n"
+                              "template <typename T> Box<T>::~Box() {}\n"
+                              "long double operator \"\" _km(long double v) { return v; }\n"
+                              "void* operator new(unsigned long n) { return nullptr; }\n"),
+              (Names{"method shop::Till::operator[]", "method shop::Till::operator bool",
+                     "function shop::operator==", "method shop::Till::operator std::string",
+                     "method a::b::shop::Till::operator int", "method Box<T>::operator T",
+                     "method Box<T>::~Box", "function operator\"\"_km", "function operator new"}));
+}
+
+/// As any other friend (CppNotFunctions.AFriendIsDeclaredElsewhere): declared here, it is the
+/// function outside; with a body it is defined here, and no member.
+TEST(CppImplicitDefinitions, AFriendIsNoMember) {
+    EXPECT_EQ(implicit("cpp", "struct Till {\n  friend bool operator<(Till a, Till b);\n"
+                              "  friend bool operator>(Till a, Till b) { return true; }\n};\n"),
+              Names{"function Till::operator>"});
+}
+
+TEST(CppImplicitDefinitions, AMacroInFrontHidesNone) {
+    EXPECT_EQ(implicit("cpp", "#define API __attribute__((used))\n"
+                              "class API Till {\n public:\n"
+                              "  API ~Till();\n"
+                              "  API Till& operator+=(int n);\n"
+                              "  API explicit operator bool() const { return true; }\n"
+                              "  INLINE_API constexpr operator int() const { return 1; }\n"
+                              "  API void open();\n};\n"),
+              (Names{"method Till::~Till", "method Till::operator+=", "method Till::operator bool",
+                     "method Till::operator int"}));
+}
+
+TEST(CppImplicitDefinitions, WhatIsNoneStaysNone) {
+    EXPECT_EQ(implicit("cpp", "struct Till { void operatorHelper(); int operators; };\n"
+                              "void run(Till* t) { t->~Till(); auto f = &Till::operator=; }\n"),
+              Names{});
+}
+
+/// The grammar has no such statement, and reads a declaration: godot's LocalVector had a second
+/// `operator=` in the first, and a `span` in that.
+TEST(CppImplicitDefinitions, ACallAloneInAStatementIsNone) {
+    const auto f = test::extract("cpp", "struct Till {\n"
+                                        "  void operator=(const Till& o) { operator=(o.span()); }\n"
+                                        "  void set(int o) { operator=(o); }\n};\n");
+    Names all;
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        all.emplace_back(f.str(f.defs.qualified_name[d]));
+    }
+    EXPECT_EQ(all, (Names{"Till", "Till::operator=", "Till::set"}));
+}
+
+/// `virtual` and `override` stand where any other method has them.
+TEST(CppImplicitDefinitions, HasTheModifiersOfAMethod) {
+    const auto f =
+        test::extract("cpp", "struct Till : Base {\n  virtual operator bool() const;\n"
+                             "  operator Row&() override;\n private:\n  ~Till() override;\n};\n");
+    ASSERT_EQ(f.defs.size(), 4U);
+    EXPECT_NE(f.defs.modifiers[1] & modifier::virtual_, 0U);
+    EXPECT_NE(f.defs.modifiers[2] & modifier::override_, 0U);
+    EXPECT_NE(f.defs.modifiers[3] & modifier::override_, 0U);
+    EXPECT_EQ(f.defs.visibility[3], extract::Visibility::private_);
+}
+
+/// What the body uses is the operator's, not the class's around it.
+TEST(CppImplicitDefinitions, OwnsWhatItsBodyUses) {
+    const std::string source = "int look();\nint shut();\nstruct Till {\n"
+                               "  ~Till() { shut(); }\n"
+                               "  int operator[](int i) { return look(); }\n"
+                               "  operator int() const { return look(); }\n};\n";
+    EXPECT_EQ(targets_in(source, "main.cpp:Till"), Targets{});
+    EXPECT_EQ(targets_in(source, "main.cpp:Till::~Till"), Targets{"main.cpp:2"});
+    EXPECT_EQ(targets_in(source, "main.cpp:Till::operator[]"), Targets{"main.cpp:1"});
+    EXPECT_EQ(targets_in(source, "main.cpp:Till::operator int"), Targets{"main.cpp:1"});
+}
+
+/// docs/analysis/known-limits.md, "What has no edge".
+TEST(CppImplicitDefinitions, PinnedNoUseOfOneHasAnEdge) {
+    EXPECT_EQ(targets_in("struct Till {\n  ~Till() {}\n  int operator[](int i) { return i; }\n"
+                         "  explicit operator bool() const { return true; }\n};\n"
+                         "void run(Till& t, Till* p) {\n  t[1];\n  if (t) { p->~Till(); }\n"
+                         "  p->Till::operator[](1);\n}\n"),
+              Targets{"main.cpp:1"})
+        << "the class alone";
+}
+
+/// Outside its class too it sees the class's members: its owner is what stands in front of its
+/// name, and not of the `::` in the type it converts to.
+TEST(CppImplicitDefinitions, SeesTheMembersOfItsClassFromOutside) {
+    const std::string source = "struct Till {\n  int look() const;\n"
+                               "  operator std::string() const;\n"
+                               "  bool operator<(int) const;\n"
+                               "  int operator->*(int) const;\n};\n"
+                               "int look();\n"
+                               "Till::operator std::string() const { return look(); }\n"
+                               "bool Till::operator<(int) const { return look(); }\n"
+                               "int Till::operator->*(int) const { return look(); }\n";
+    for (const std::string name : {"operator std::string", "operator<", "operator->*"}) {
+        EXPECT_EQ(targets_in(source, "main.cpp:Till::" + name),
+                  (Targets{"main.cpp:1", "main.cpp:2"}))
+            << name;
+    }
+}
+
+/// The definition of each declaration, by line.
+Targets joined(const std::string& source) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"main.cpp", source}});
+    const auto& r = g.resolver();
+    const auto file = *r.find("main.cpp");
+    const auto& defs = r.surface(file).defs;
+    Targets out;
+    for (const auto& e : r.edges(file)) {
+        if (e.kind == graph::EdgeKind::defines && e.from_def != extract::kNone) {
+            out.push_back(std::to_string(defs.name_range[e.to.def].start_line + 1) + "-" +
+                          std::to_string(defs.name_range[e.from_def].start_line + 1));
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+TEST(CppImplicitDefinitions, ADeclarationAndItsDefinitionAreOne) {
+    EXPECT_EQ(joined("struct Till {\n"
+                     "  ~Till();\n"                          // 2
+                     "  int operator [] (int i) const;\n"    // 3
+                     "  int operator[](int i);\n"            // 4
+                     "  bool operator==(int) const;\n"       // 5
+                     "  bool operator==(long) const;\n"      // 6
+                     "  operator const char *() const;\n"    // 7
+                     "  operator bool() const;\n"            // 8
+                     "  template <class T> operator T*();\n" // 9
+                     "};\n"
+                     "Till::~Till() {}\n"                                 // 11
+                     "int Till::operator[](int i) const { return i; }\n"  // 12
+                     "bool Till::operator==(long) const { return 1; }\n"  // 13
+                     "Till::operator const char*() const { return 0; }\n" // 14
+                     "template <class T> Till::operator T*() { return 0; }\n"
+                     "bool operator==(Till, int);\n"                    // 16
+                     "bool operator ==(Till, int) { return true; }\n"), // 17
+              (Targets{"16-17", "2-11", "3-12", "6-13", "7-14", "9-15"}));
+}
+
+} // namespace

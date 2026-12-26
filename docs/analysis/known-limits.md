@@ -27,9 +27,9 @@ the behaviour changes, so that change updates it and this page.
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
-- **C++: an operator is no definition, nor is a destructor written in its class.** `operator[]`,
-  `operator bool` and `~Till() { shut(); }` are not found by a search, and what they call is a use by
-  the class around them, so `impact` still has it. `Till::~Till()` outside the class is a method.
+- **C++: one conversion spelled two ways is two.** `operator string() const;` in the class and
+  `Till::operator std::string() const` outside it are not joined, nor are `const char*` and
+  `char const*`: the name of a conversion is the type as it is written.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
@@ -258,6 +258,11 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   entry points are not read, so a parameter that no `conftest.py`, class or import explains is a
   candidate of each fixture of its name outside of test files. A name put together at run time
   (`getfixturevalue(kind + "_store")`) is seen by nobody.
+- **What an operator, a conversion or a destructor is run by has no edge**, in any language: `a + b`,
+  `till[0]`, `if (till)`, the end of a scope, nor has C++'s `a.operator==(b)`. Whose it is, the
+  types of both sides decide, and which of them a base or another file has. The definition is found by
+  its name and has what its body uses; the answer about its uses says that nothing looked for them
+  ([mcp.md](../engine/mcp.md#what-a-zero-says)).
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.

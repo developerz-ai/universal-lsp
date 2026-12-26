@@ -36,12 +36,41 @@ describe('the CodeGraph bench', () => {
   });
   it('keeps code when it drops comments and strings', () => {
     const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ `a\nb` d';
-    expect(codeOnly(rust).replace(/\s+/g, ' ')).toBe('#[test] fn a() { get( ); } d');
+    expect(codeOnly(rust, 'a.rs').replace(/\s+/g, ' ')).toBe('#[test] fn a() { get( ); } d');
   });
   it('keeps the code between two templates that hold code', () => {
     const ts = 'a(`${x} b`);\nreal(c);\nd(`${y} e`, `plain(z)`);';
-    expect(codeOnly(ts)).toContain('real(c);');
-    expect(codeOnly(ts)).not.toContain('plain');
+    expect(codeOnly(ts, 'a.ts')).toContain('real(c);');
+    expect(codeOnly(ts, 'a.ts')).not.toContain('plain');
+  });
+  it('counts a call inside a template, and never one in its text or in quotes', () => {
+    const files = (call: string) =>
+      pickQuestion(
+        new Map([
+          ['a.ts', 'export function drawPoint(p) {}'],
+          ['b.ts', 'drawPoint(1)'],
+          ['c.ts', call],
+        ]),
+      ).files;
+    expect(files('const s = `at ${drawPoint(x)} px`;')).toEqual(['b.ts', 'c.ts']);
+    expect(files('const s = `${a ? `${drawPoint({ x: 1 })}` : "}"} px`;')).toEqual([
+      'b.ts',
+      'c.ts',
+    ]);
+    expect(files('const s = `drawPoint() ${x}`;')).toEqual(['b.ts']);
+    expect(files("const s = 'drawPoint()';")).toEqual(['b.ts']);
+  });
+  it('keeps the code after a Rust lifetime and a backtick that opens nothing', () => {
+    expect(codeOnly("fn a<'a>(x: &'a str) { get(x) }", 'a.rs')).toContain("&'a str) { get(x) }");
+    expect(codeOnly(`a('"'); real(c); b('"')`, 'a.go')).toContain('real(c);');
+    expect(codeOnly('a(/`/); real(c);', 'a.ts')).toContain('real(c);');
+  });
+  it('counts a call with a space before its parenthesis', () => {
+    const sources = new Map([
+      ['a.py', 'def fixed_zone (offset):\n  pass'],
+      ['b.py', 'fixed_zone (60)'],
+    ]);
+    expect(pickQuestion(sources)).toEqual({ name: 'fixed_zone', files: ['b.py'] });
   });
   it('takes whole answers only, and counts what ulsp proved', () => {
     const ulsp = (pending: number) =>

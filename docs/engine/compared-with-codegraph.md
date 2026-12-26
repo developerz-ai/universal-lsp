@@ -62,7 +62,8 @@ third way, neither tool's: a text search outside comments and strings.
 - **Each run** gets a fresh copy of the repository, a home directory of its own and no process left
   from the run before. The tools run one at a time, and the other one goes first every round.
 - **An index that is not finished gains nothing:** the clock stops at the answer, and a run is refused
-  when an index reports a failure or the same question gets another answer half a second later.
+  when an index reports a failure or the same question gets another answer half a second later. Every
+  round has to give the same answer as the first.
 - **ulsp:** `npm i -g @developerz.ai/ulsp`, then `ulsp init`. **CodeGraph:** `npm i -g @colbymchenry/codegraph`,
   then `codegraph init --yes`, telemetry off. Both through their npm launchers.
 - **Questions** are picked by a rule in the bench, not by hand. Of the functions defined exactly once,

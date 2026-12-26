@@ -7,12 +7,14 @@
 // page. Each run gets a fresh copy, a fresh home and no process left from the run before, then
 // `<tool> init` and one question, each in its own process. The clock stops at the answer, so an
 // index that is still being finished gains nothing. The same question is asked again at the end:
-// if the answer changed, the index was not finished and the run is refused.
+// if the answer changed, the index was not finished and the run is refused. So is a round that
+// answers differently from the first one: one answer stands for all of a repository's times.
 //
 // The tools run one at a time and swap who goes first every round. Neither is held to a number of
 // cores: CodeGraph sizes its workers to the machine it finds. CodeGraph's telemetry is off, and it
 // writes only into the copy.
 import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
@@ -46,12 +48,55 @@ const MOST_FILES = 20;
 /** Who goes first this round: they swap. */
 export const order = (round: number): Arm[] => (round % 2 ? [...ARMS] : [...ARMS].reverse());
 
-/** Source without comments and strings: a name left in it is code. A template with code in it stays. */
-export const codeOnly = (text: string) =>
-  text.replace(
-    /("""|''')[\s\S]*?\1|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|`(?:\\[\s\S]|[^\\`])*`|(?<!:)\/\/[^\n]*|(?<=^|\s)#(?!\[)[^\n]*/gm,
-    (part) => (part.startsWith('`') && part.includes('${') ? part : ' '),
-  );
+/** What is not code, up to where it ends. A lone backtick, `{` and `}` are for the scan to follow. */
+const SKIP =
+  /("""|''')[\s\S]*?\1|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|(?<!:)\/\/[^\n]*|(?<=^|\s)#(?!\[)[^\n]*|[`{}]/gm;
+
+/**
+ * Source without comments and strings: a name left in it is code. Of a TypeScript template only
+ * what stands inside `${}` stays. `'` opens a string in TypeScript and Python alone: elsewhere it holds
+ * one character, or in Rust opens a lifetime.
+ */
+export function codeOnly(text: string, path: string): string {
+  const typescript = /\.tsx?$/.test(path);
+  const quoted = typescript || path.endsWith('.py');
+  /** Code from `at` to the end, or to the `}` that closes the template's `${`. */
+  const code = (at: number, inTemplate: boolean): [string, number] => {
+    const skip = new RegExp(SKIP);
+    skip.lastIndex = at;
+    let [out, from, depth] = ['', at, 0];
+    for (let m = skip.exec(text); m; m = skip.exec(text)) {
+      const [part] = m;
+      if (part === '{') depth++;
+      else if (part === '}') {
+        if (inTemplate && depth === 0) return [out + text.slice(from, m.index), m.index + 1];
+        depth--;
+      } else if (/^'(?!'')/.test(part) && !quoted && !/^'(?:\\.[^']*|[^\\])'$/u.test(part)) {
+        skip.lastIndex = m.index + 1;
+      } else {
+        const [kept, end] = part === '`' ? template(m.index + 1) : [' ', skip.lastIndex];
+        out += `${text.slice(from, m.index)} ${kept} `;
+        from = skip.lastIndex = end;
+      }
+    }
+    return [out + text.slice(from), text.length];
+  };
+  /** The code inside a template that opened just before `at`, and where the template ends. */
+  const template = (at: number): [string, number] => {
+    let out = '';
+    for (let i = at; i < text.length; i++) {
+      if (text[i] === '`') return [out, i + 1];
+      if (text[i] === '\\') i++;
+      else if (typescript && text.startsWith('${', i)) {
+        const [inner, end] = code(i + 2, true);
+        out += ` ${inner} `;
+        i = end - 1;
+      }
+    }
+    return [' ', at]; // it never closes, so it opened nothing
+  };
+  return code(0, false)[0];
+}
 
 /**
  * The question for a repository, by rule: of the functions defined exactly once whose name is more
@@ -68,7 +113,7 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
   const free = new Set<string>();
   const member = new Set<string>();
   for (const [path, text] of sources) {
-    const code = codeOnly(text);
+    const code = codeOnly(text, path);
     const definitions = /\b(?:func|function|fun|fn|def)\s+(?:\([^)]*\)\s*)?(?:[\w<>?]+\.)?(\w+)/g;
     const names = new Set<number>();
     for (const m of code.matchAll(definitions)) {
@@ -79,7 +124,7 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
     for (const [, a, b, c] of code.replace(/^\s*import\b.*$/gm, '').matchAll(ELSE))
       taken.add(a ?? b ?? c ?? '');
-    for (const m of code.matchAll(/(\.?)\b([A-Za-z]\w{5,})(?:::<[^()]*>|<[^()]*>)?\(/g)) {
+    for (const m of code.matchAll(/(\.?)\b([A-Za-z]\w{5,})(?:::<[^()]*>|<[^()]*>)?[ \t]*\(/g)) {
       const [, dot = '', name = ''] = m;
       if (names.has(m.index + dot.length)) continue;
       called.set(name, (called.get(name) ?? new Set()).add(path));
@@ -130,13 +175,14 @@ export function indexed(arm: Arm, text: string): { files: number; symbols: numbe
   return got;
 }
 
-function killAll(arm: Arm) {
+/** Stops what one run left behind. `mark` is that run's alone, so another bench is never touched. */
+function killAll(mark: string) {
   const running = () =>
     readdirSync('/proc').filter((pid) => {
       try {
         return (
           /^\d+$/.test(pid) &&
-          readFileSync(`/proc/${pid}/environ`, 'utf8').includes(`BENCH_ARM=${arm}\0`)
+          readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`BENCH_RUN=${mark}`)
         );
       } catch {
         return false; // gone, or another user's
@@ -182,7 +228,7 @@ if (import.meta.main) {
   const wanted = values['--repos']?.split(',');
   const repos = REPOS.filter((r) => !wanted || wanted.includes(r.dir));
 
-  const run = (arm: Arm, cwd: string, home: string, argv: string[]) => {
+  const run = (arm: Arm, mark: string, cwd: string, home: string, argv: string[]) => {
     const started = performance.now();
     const r = spawnSync(bin[arm], argv, {
       cwd,
@@ -191,7 +237,7 @@ if (import.meta.main) {
         HOME: home,
         XDG_RUNTIME_DIR: join(home, 'run'),
         LANG: 'C.UTF-8',
-        BENCH_ARM: arm,
+        BENCH_RUN: mark,
         DO_NOT_TRACK: '1',
         CODEGRAPH_TELEMETRY: '0',
         CODEGRAPH_NO_UPDATE_CHECK: '1',
@@ -228,25 +274,31 @@ if (import.meta.main) {
           recursive: true,
           filter: (src) => !/\/\.(codegraph|ulsp|serena)$/.test(src),
         });
+        const mark = randomUUID();
         const load = loadavg()[0] ?? 0;
         const ask =
           arm === 'ulsp'
             ? ['relations', question.name, '--allow-heuristic', '--limit', '1000', '--json']
             : ['callers', question.name, '--limit', '1000', '--json'];
-        const init = run(arm, copy, home, arm === 'ulsp' ? ['init'] : ['init', '--yes']);
-        const first = run(arm, copy, home, ask);
+        const init = run(arm, mark, copy, home, arm === 'ulsp' ? ['init'] : ['init', '--yes']);
+        const first = run(arm, mark, copy, home, ask);
         const answer = filesOf(arm, first.out);
         Bun.sleepSync(500);
-        const again = filesOf(arm, run(arm, copy, home, ask).out);
+        const again = filesOf(arm, run(arm, mark, copy, home, ask).out);
         if (again.files.join() !== answer.files.join())
           throw new Error(`${arm} on ${dir}: the first answer was not the last one`);
+        const before = samples.find((s) => s.repo === dir && s.arm === arm);
+        if (before && before.answer.files.join() !== answer.files.join())
+          throw new Error(`${arm} on ${dir}: round ${round} did not answer as round 1 did`);
         const plain = ask.filter((a) => a !== '--allow-heuristic');
         const byDefault =
-          arm === 'ulsp' ? filesOf(arm, run(arm, copy, home, plain).out).files.length : undefined;
+          arm === 'ulsp'
+            ? filesOf(arm, run(arm, mark, copy, home, plain).out).files.length
+            : undefined;
         samples.push({
           ...(byDefault === undefined ? {} : { byDefault }),
           ...{ repo: dir, round, arm, initMs: init.ms, readyMs: init.ms + first.ms, answer },
-          ...{ ...indexed(arm, init.all), left: killAll(arm), load },
+          ...{ ...indexed(arm, init.all), left: killAll(mark), load },
         });
         console.error(`${dir} ${round} ${arm} ${((init.ms + first.ms) / 1000).toFixed(2)} s`);
       }
@@ -272,7 +324,10 @@ if (import.meta.main) {
       };
     };
     const [ulsp, codegraph] = [of('ulsp'), of('codegraph')];
-    return { repo: dir, ...about[dir], ulsp, codegraph, times: codegraph.ms / ulsp.ms };
+    /** How many times sooner ulsp answered: only where both answers are whole. */
+    const whole = [ulsp, codegraph].every((a) => a.missed.length === 0);
+    const times = whole ? codegraph.ms / ulsp.ms : undefined;
+    return { repo: dir, ...about[dir], ulsp, codegraph, times };
   });
   if (values['--json']) {
     const version = (arm: Arm) =>
@@ -295,7 +350,13 @@ if (import.meta.main) {
     markdownTable(
       ['Repository', 'Question', 'ulsp', 'CodeGraph', 'Times', 'ulsp found', 'CodeGraph found'],
       rows.map((r) => [
-        ...[r.repo, r.name ?? '', sec(r.ulsp.ms), sec(r.codegraph.ms), r.times.toFixed(1)],
+        ...[
+          r.repo,
+          r.name ?? '',
+          sec(r.ulsp.ms),
+          sec(r.codegraph.ms),
+          r.times?.toFixed(1) ?? 'not claimed',
+        ],
         ...[r.ulsp, r.codegraph].map((a) => `${a.found} of ${r.files?.length} +${a.extra.length}`),
       ]),
     ),

@@ -71,6 +71,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    guards in CI: its diff is versions and prose (`scripts/lib/release-only.ts`), and
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
+   After a change to extraction or resolving also `bin/qa big`, about an hour on a machine that
+   does nothing else ([real projects](real-projects.md)): the last run before 1.3 ended on two
+   crashes, in ktor and in Rails, with every suite green.
 4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
    `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
    check never joins the PR's own (seen on #235, which became mergeable only once

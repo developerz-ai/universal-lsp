@@ -36,8 +36,8 @@ file each run asks about, is [`tests/corpus/big.json`](../../tests/corpus/big.js
 | [rust-analyzer](https://github.com/rust-lang/rust-analyzer)   | Rust                  | `7a25ec2e3a79` | `AnalysisHost`, `InferenceContext`                                          |
 | [godot](https://github.com/godotengine/godot)                 | C++                   | `1d0a6fe97e8e` | `Node::add_child`, `SceneTree`                                              |
 | [vscode](https://github.com/microsoft/vscode)                 | TypeScript            | `bec937b61579` | `TextModel.getValueInRange`, `TextModel.getLineContent`                     |
-| [bun](https://github.com/oven-sh/bun)                         | Rust, C++, TypeScript | `f4d77acea0ca` | `install_with_manager`, `createInternalModuleRegistry`                      |
-| [redis](https://github.com/redis/redis)                       | C                     | `a69622cf98a9` | `dictAddRaw`, `processCommand`                                              |
+| [bun](https://github.com/oven-sh/bun)                         | Rust, C++, TypeScript | `f4d77acea0ca` | `enqueue_dependency_with_main`, `createInternalModuleRegistry`              |
+| [redis](https://github.com/redis/redis)                       | C                     | `a69622cf98a9` | `lookupKeyReadWithFlags`, `processCommand`                                  |
 | [neovim](https://github.com/neovim/neovim)                    | C, Lua                | `fcdf812a063b` | `nvim_buf_set_lines`, `lsp.start`                                           |
 | [swift-nio](https://github.com/apple/swift-nio)               | Swift                 | `f033a1d06891` | `ByteBuffer.writeInteger`, `EventLoopFuture.whenComplete`                   |
 | [flutter](https://github.com/flutter/flutter)                 | Dart                  | `df2f99c347cf` | `RenderObject.markNeedsLayout`, `Navigator.pushNamed`                       |
@@ -99,6 +99,11 @@ takes 90 seconds, or a symbol of the list that is not found. Every answer is kep
 uses a symbol, the symbol's name has to stand on that line. A constructor called by its type's name,
 or an import under another name, counts as wrong there, so 100 % is not the aim. A lower number than
 the last release's is a defect until it is explained.
+
+Compare a binary with one made the same way. A release is built by Clang with link-time
+optimisation (`docker build -f docker/release.Dockerfile -o out .`), and a plain `bin/dev build release`
+of the same source is slower: beside a published binary it looks like a regression that is none. And
+run both on a machine that does nothing else.
 
 Nothing is written to a clone, and no project's own code is run. To try ulsp on a repository of
 yours, `ulsp init` in it is all: [what an index costs](performance.md).

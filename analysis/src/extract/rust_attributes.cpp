@@ -284,7 +284,7 @@ std::vector<TSNode> macro_definitions(TSNode root) {
 
 std::vector<RustItemRange> rust_item_ranges(TSNode root, std::string_view source,
                                             std::span<const TSNode> definitions,
-                                            std::stop_token stop) {
+                                            const std::stop_token& stop) {
     struct Binding {
         TSNode node;
         Span scope;

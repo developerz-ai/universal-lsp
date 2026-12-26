@@ -34,7 +34,7 @@ bool item_word(TSNode token, Text source) {
 /// item passed on. `_` marks one that is bound but never handed on.
 class ItemMetavariables {
 public:
-    void matcher(TSNode node, Text source, std::stop_token stop) {
+    void matcher(TSNode node, Text source, const std::stop_token& stop) {
         parse::TreeCursor cursor(node);
         for (bool more = true; more;) {
             if (stop.stop_requested()) {
@@ -64,7 +64,7 @@ public:
         }
     }
 
-    void body(TSNode node, Text source, std::stop_token stop) {
+    void body(TSNode node, Text source, const std::stop_token& stop) {
         parse::TreeCursor cursor(node);
         for (bool more = true; more;) {
             if (stop.stop_requested()) {
@@ -182,7 +182,7 @@ bool rust_writes_no_item(TSNode definition, std::string_view source) {
     return any;
 }
 
-bool rust_passes_items(TSNode definition, std::string_view source, std::stop_token stop) {
+bool rust_passes_items(TSNode definition, std::string_view source, const std::stop_token& stop) {
     bool any = false;
     for (const TSNode rule : parse::named_children(definition)) {
         if (Text(ts_node_type(rule)) != "macro_rule") {

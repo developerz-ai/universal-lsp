@@ -23,7 +23,8 @@ bool rust_may_declare(TSNode tree, std::string_view source);
 /// A rule of `definition`, a `macro_rules!`, takes `$name:item` in its matcher and hands
 /// that metavariable directly on at item level (not inside another macro call): what the call
 /// writes between the braces is the caller's items. Read from the syntax, with no expansion.
-bool rust_passes_items(TSNode definition, std::string_view source, std::stop_token stop = {});
+bool rust_passes_items(TSNode definition, std::string_view source,
+                       const std::stop_token& stop = {});
 
 /// The tokens of `tree`, what a macro is given, read as item-shaped: they hold an item
 /// keyword where an item could start. A hint for unknown macros, not a parse.

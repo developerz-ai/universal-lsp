@@ -123,6 +123,11 @@ std::string spelled_alike(std::string_view path_or_constant) {
 
 namespace {
 
+/// `*.gemspec`: the file beside a library that has its name.
+bool names_a_library(std::string_view part) {
+    return part.starts_with('*') && part.find('/') == std::string_view::npos;
+}
+
 /// `aws` of `aws-sdk-s3`: a gem is named after the module it defines, `-` for each `::`.
 std::string first_name(std::string_view library) {
     return spelled_alike(library.substr(0, library.find('-')));
@@ -216,6 +221,38 @@ const std::optional<std::string>& Autoload::application(std::string_view directo
     return applications_.emplace(std::string(directory), std::move(found)).first->second;
 }
 
+const std::optional<std::string>& Autoload::gem(std::string_view directory) {
+    if (const auto known = gems_.find(directory); known != gems_.end()) {
+        return known->second;
+    }
+    std::optional<std::string> found;
+    if (std::ranges::any_of(rules_->parts, [&](std::string_view part) {
+            return names_a_library(part) && has_file(directory, part);
+        })) {
+        found = std::string(directory);
+    } else if (!directory.empty()) {
+        found = gem(paths::dirname(directory));
+    }
+    return gems_.emplace(std::string(directory), std::move(found)).first->second;
+}
+
+bool Autoload::in_anothers_tests(FileId file, FileId asking) {
+    if (rules_ == nullptr || file == asking) {
+        return false;
+    }
+    const auto path = files_.path(file);
+    const auto its = gem(paths::dirname(path)); // a copy: the next call may move it
+    if (!its) {
+        return false;
+    }
+    const auto inside = after(path, *its);
+    if (!inside.starts_with("test/") && !inside.starts_with("spec/")) {
+        return false;
+    }
+    const auto& ours = gem(paths::dirname(files_.path(asking)));
+    return ours && ours != its;
+}
+
 bool Autoload::owns_roots(std::string_view directory) {
     if (const auto known = owns_roots_.find(directory); known != owns_roots_.end()) {
         return known->second;
@@ -235,7 +272,7 @@ void Autoload::read_settings() {
     settings_read_ = true;
     const auto ours = [&](std::string_view library) { // its source is in the workspace
         return std::ranges::any_of(rules_->parts, [&](std::string_view part) {
-            return part.starts_with('*') && part.find('/') == std::string_view::npos &&
+            return names_a_library(part) &&
                    !files_.by_basename(std::string(library) + std::string(part.substr(1))).empty();
         });
     };
@@ -383,6 +420,7 @@ void Autoload::clear_answers() {
     places_.clear();
     applications_.clear();
     owns_roots_.clear();
+    gems_.clear();
 }
 
 } // namespace ulsp::analysis::resolve

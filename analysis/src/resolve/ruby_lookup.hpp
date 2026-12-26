@@ -99,6 +99,8 @@ public:
     /// `constant`, of the top level, may be a library's, or hidden by one: `Money` where a gem
     /// is called that, `Customer` in a `module Stripe` that a gem has too.
     bool library_may_have(std::string_view constant, std::uint32_t enclosing);
+    /// `file` is of another gem's tests (Autoload), and nothing here requires it.
+    bool unseen_test(FileId file) const;
     /// `name` of `path`, as `::path.name` says it: from the top level, whatever is nearer.
     /// `is_path`: joined by a `::`. An empty path: `::name` itself.
     Outcome rooted(std::string_view path, bool is_path, std::string_view name,

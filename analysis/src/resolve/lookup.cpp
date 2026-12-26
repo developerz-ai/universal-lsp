@@ -246,6 +246,9 @@ bool Lookup::same_language(SymRef target) const {
 }
 
 bool Lookup::reachable(const NameEntry& e) {
+    if (self_.language == "ruby" && ruby().unseen_test(e.ref.file)) {
+        return false;
+    }
     if (e.ref.file == file_ || !ws_.file_local(e)) {
         return true;
     }

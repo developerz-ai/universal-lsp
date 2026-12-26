@@ -169,6 +169,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_mixins_test.cpp locals_test.cpp
             resolve_implicit_self_test.cpp resolve_elixir_structs_test.cpp
             resolve_elixir_modules_test.cpp resolve_function_arity_test.cpp
+            resolve_ruby_dsl_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp

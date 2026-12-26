@@ -34,6 +34,8 @@
 namespace ulsp::install::staging {
 
 inline constexpr std::string_view directory_prefix = ".ulsp-edit-";
+/// Of the directories that engine/src/edit stages in.
+inline constexpr std::string_view stage_prefix = ".ulsp-tmp-";
 inline constexpr std::string_view destination = "destination";
 inline constexpr std::string_view finished = "finished";
 inline constexpr std::string_view stage_mark = "stage";

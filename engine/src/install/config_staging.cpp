@@ -98,8 +98,10 @@ std::optional<Stage> read_stage(const fs::path& staging, std::string_view marker
     if (line == std::string::npos) {
         return std::nullopt;
     }
-    const fs::path name = text->substr(0, line);
-    if (name.empty() || name != name.filename()) {
+    // The directory is cleared away with all that is in it, and a repository can bring a marker
+    // of its own: `..` is a filename too.
+    const std::string name = text->substr(0, line);
+    if (!name.starts_with(stage_prefix) || fs::path(name) != fs::path(name).filename()) {
         return std::nullopt;
     }
     return Stage{staging.parent_path() / name, text->substr(line + 1)};

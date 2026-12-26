@@ -108,6 +108,31 @@ TEST_P(ConfigLeftoverTest, WhatAFinishedEditLeftIsNamedAndTakenAwayButNeverPutBa
     EXPECT_EQ(litter(repo()), std::vector<std::string>{});
 }
 
+// A repository can hold such a directory too, written by whoever made the repository.
+TEST_P(ConfigLeftoverTest, AStageThatNoEditMadeIsNotTouched) {
+    for (const fs::path& dir : {root_.path(), repo()}) {
+        fs::permissions(dir, fs::perms::owner_all);
+    }
+    for (const std::string name : {"..", ".", "src", ".ulsp-tmp-/..", ".git"}) {
+        spit(shared(), kOthers);
+        const auto beside = root_.path() / "beside" / "a.txt";
+        const auto inside = repo() / "src" / "b.txt";
+        for (const auto& file : {beside, inside}) {
+            fs::create_directories(file.parent_path());
+            fs::permissions(file.parent_path(), fs::perms::owner_all);
+            spit(file, "mine");
+        }
+        const auto staging = killed_by_1_2(shared(), "0123").parent_path();
+        spit(shared(), kOthers);
+        spit(staging / "stage", name + "\n1:2");
+
+        static_cast<void>(ulsp::install::install_project(repo(), recoveries(), false));
+        ASSERT_TRUE(fs::exists(beside)) << name;
+        ASSERT_TRUE(fs::exists(inside)) << name;
+        EXPECT_EQ(slurp(beside) + slurp(inside), "minemine") << name;
+    }
+}
+
 // The records may be on another filesystem than the repository: the old config stays
 // beside the new one, and is named once.
 TEST_P(ConfigLeftoverTest, WhatCannotBePutAwayIsNamedOnce) {

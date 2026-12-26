@@ -6,16 +6,17 @@
 
 #include "analysis/resolve/accessors.hpp"
 #include "analysis/resolve/types.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "index/file_text.hpp"
 #include "index/known_words.hpp"
+#include "index/name_syntax.hpp"
 
 #include <algorithm>
 #include <map>
-#include <optional>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -209,15 +210,35 @@ private:
         return at->second;
     }
 
+    /// A file with a name asked about that is not what was indexed: nothing is known of its places.
+    void leave(std::string_view language, std::string_view text) {
+        for (const NamedElsewhere& each : asked_) {
+            NameUses& uses = out_[each.at];
+            if (!uses.more && speaks_of(each, language) &&
+                std::ranges::any_of(each.names, [&](const auto& n) { return has_word(text, n); })) {
+                uses.complete = false;
+                uses.left = false;
+                ++uses.unread;
+            }
+        }
+    }
+
     void read(std::uint32_t file) {
         const auto& record = *snap_.files()[file];
+        const FileText text(scan_, record.path);
+        if (!text.present()) {
+            return;
+        }
+        if (core::hash128(text.view()) != record.content) {
+            leave(record.language(), text.view());
+            return;
+        }
         const auto& facts = record.extracted->facts();
         std::map<std::uint32_t, std::uint32_t> nodes{
             {analysis::extract::kNone, snap_.file_node(file)}}; // by definition
         for (const auto each : snap_.rows_of_file(file)) {
             nodes.emplace(snap_.row_def(each), snap_.row_node(each));
         }
-        std::optional<FileText> text;
         for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
             const auto name = facts.str(facts.refs.name[i]);
             const auto named = by_name_.find(name);
@@ -226,16 +247,10 @@ private:
                 scope == nodes.end() || explained(snap_, facts, scope->second, i)) {
                 continue;
             }
-            if (!text) {
-                text.emplace(scan_, record.path);
-            }
             const auto range = facts.refs.range[i];
-            if (range.bytes.end > text->view().size()) {
-                break; // another text by now, or none
-            }
-            const auto at = identifier_in(text->view(), range.bytes, name);
+            const auto at = identifier_in(text.view(), range.bytes, name);
             const NameUse use{file, at.begin, at.end, range.start_line,
-                              line_at(text->view(), at.begin)};
+                              line_at(text.view(), at.begin)};
             for (const auto k : named->second) {
                 if (speaks_of(asked_[k], record.language())) {
                     add(asked_[k], name, use);

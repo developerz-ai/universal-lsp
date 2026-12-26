@@ -102,6 +102,20 @@ TEST_F(AccessorUses, AUseByTheNameAnAnnotationGivesIsTold) {
     EXPECT_EQ(elsewhere("p/util.kt:unused"), std::set<std::string>{});
 }
 
+/// What was indexed of a file says nothing of what it holds since: a use may be there now, and
+/// "none found" would send a deletion off.
+TEST_F(AccessorUses, AFileSavedSinceItWasIndexedIsNotJudgedByWhatItWas) {
+    load({{"p/util.kt", "package p\n@JvmName(\"other\")\nfun top(): Int { return 1 }\n"},
+          {"p/U.java", "package p;\nclass U {\n  int a() { return 1; }\n}\n"}});
+    ASSERT_TRUE(scan("p/util.kt:top").complete);
+    spit(repo() / "p/U.java", "package p;\nclass U {\n  int a() { return UtilKt.other(); }\n}\n");
+    const auto uses = scan("p/util.kt:top");
+    EXPECT_FALSE(uses.complete);
+    EXPECT_EQ(uses.unread, 1U);
+    spit(repo() / "p/U.java", "package p;\nclass U {\n  int another() { return 1; }\n}\n");
+    EXPECT_TRUE(scan("p/util.kt:top").complete) << "the name is not in it";
+}
+
 /// `affected` asks for every symbol of a file at once. Each had a pass of its own over the files,
 /// and past the deadline asked the disk of every one of them all the same.
 TEST_F(AccessorUses, OnePassOverTheFilesIsForAllTheNames) {

@@ -1,0 +1,54 @@
+source 1:1-64:1
+  do_block 2:22-23:4
+    call 15:3-15:51
+      bind amount @15:11 <- 15:44
+    call 17:3-19:6
+      bind __MODULE__ @17:12 <- 17:42
+      bind c @17:33 <- 17:63
+      bind a @17:38 <- 18:7 18:19
+      bind __MODULE__ @17:42
+      bind c @17:63
+      bind b @17:68 <- 18:30
+      do_block 17:71-19:6
+    call 22:3-22:42
+      bind money @22:16 <- 22:28
+  do_block 25:25-27:4
+  do_block 29:24-63:4
+    call 35:3-40:6
+      bind __MODULE__ @35:12
+      bind total @35:41 <- 36:19
+      bind payment @35:50 <- 37:12
+      bind rate @35:59 <- 36:26
+      do_block 35:65-40:6
+        bind total @36:5 <- 37:24
+        rescue_block 38:3-40:1
+          stab_clause 39:5-40:1
+            bind e @39:5 <- 39:31
+    call 42:3-46:6
+      bind payments @42:14 <- 43:30
+      do_block 42:24-46:6
+        call 43:5-45:8
+          bind __MODULE__ @43:10 <- 44:8
+          bind p @43:25 <- 43:40 44:19
+          do_block 43:59-45:8
+    call 48:3-52:6
+      bind payments @48:15 <- 49:5
+      do_block 48:25-52:6
+        anonymous_function 51:20-51:59
+          stab_clause 51:23-51:55
+            bind amount @51:38 <- 51:49
+    call 54:3-59:6
+      bind money @54:14 <- 55:10
+      do_block 54:42-59:6
+        do_block 55:16-58:8
+          stab_clause 56:7-56:45
+            bind m @56:32 <- 56:37
+          stab_clause 57:7-58:1
+            bind other @57:7 <- 57:16
+    call 61:3-61:76
+      bind n @61:29 <- 61:67
+      bind m @61:34 <- 61:56
+      bind rate @61:37 <- 61:71
+    call 62:3-62:62
+      bind _id @62:15
+      bind amount @62:20 <- 62:55

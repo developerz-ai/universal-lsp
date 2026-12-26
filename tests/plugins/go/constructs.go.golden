@@ -108,7 +108,7 @@ ref type float64 @75:30-75:37 in=Shop.Total
 ref type float64 @76:16-76:23 in=Shop.Total
 ref read items @77:25-77:30 in=Shop.Total recv=s rtype=Shop
 ref call Abs @78:7-78:10 in=Shop.Total
-ref call Area @78:16-78:20 in=Shop.Total recv=item
+ref call Area @78:16-78:20 in=Shop.Total recv=?item
 ref type Shop @83:7-83:11 in=Shop.String
 ref type string @83:22-83:28 in=Shop.String
 ref call Sprintf @83:42-83:49 in=Shop.String recv=fmt
@@ -128,7 +128,7 @@ ref call Println @105:12-105:19 in=Shop.Run recv=fmt
 ref call hook @106:7-106:11 in=Shop.Run recv=s rtype=Shop
 ref read items @107:20-107:25 in=Shop.Run recv=s rtype=Shop
 ref type Point @108:8-108:13 in=Shop.Run
-ref read X @109:13-109:14 in=Shop.Run recv=shape
+ref read X @109:13-109:14 in=Shop.Run recv=?shape
 ref type nil @110:7-110:10 in=Shop.Run
 ref call Errorf @111:14-111:20 in=Shop.Run recv=fmt
 ref instantiate Point @113:7-113:12 in=Shop.Run
@@ -136,7 +136,7 @@ ref write X @113:13-113:14 in=Shop.Run recv=Point
 ref write Y @113:19-113:20 in=Shop.Run recv=Point
 ref instantiate Stack @114:11-114:16 in=Shop.Run
 ref type Point @114:17-114:22 in=Shop.Run
-ref call Push @115:8-115:12 in=Shop.Run recv=stack
+ref call Push @115:8-115:12 in=Shop.Run recv=?stack
 ref call Save @116:15-116:19 in=Shop.Run recv=store
 ref instantiate Alias @116:25-116:30 in=Shop.Run
 ref write Verbose @120:2-120:9 in=init
@@ -180,6 +180,7 @@ constructs.go:Shop.Add -references[resolved]-> constructs.go:ID
 constructs.go:Shop.Add -references[resolved]-> constructs.go:Shape
 constructs.go:Shop.Add -references[resolved]-> constructs.go:Shop
 constructs.go:Shop.Add -writes[resolved]-> constructs.go:count
+constructs.go:Shop.Run -calls[resolved]-> constructs.go:Shop.hook
 constructs.go:Shop.Run -calls_candidate[heuristic of 1]-> constructs.go:Stack.Push
 constructs.go:Shop.Run -instantiates[resolved]-> constructs.go:Alias
 constructs.go:Shop.Run -instantiates[resolved]-> constructs.go:Point

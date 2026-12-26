@@ -51,9 +51,12 @@ struct JsonEdit {
 struct BlockEdit {
     BlockMarkers markers;
     std::string body;
-    /// A line that means the user already configured this by hand (e.g. a TOML
-    /// table header); install refuses rather than write a duplicate.
-    std::string conflict;
+    /// In a TOML file: the table `body` defines. Install refuses when the file has it
+    /// already, in any spelling, or has a value in its way.
+    std::vector<std::string> table;
+    /// The same as one key of the table above it, to add by hand where that one is a
+    /// value (`mcp_servers = { … }`): no `[table]` can add to it.
+    std::string inline_entry;
 };
 
 struct FileEdit {

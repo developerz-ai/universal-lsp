@@ -3,8 +3,10 @@
 
 #include "../core/temp_dir.hpp"
 #include "../core/umask.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/install/clients.hpp"
 #include "engine/install/installer.hpp"
+#include "engine/update/verify.hpp"
 
 #include <gtest/gtest.h>
 
@@ -42,6 +44,22 @@ inline std::map<std::string, std::string> snapshot(const fs::path& root) {
         tree[rel] = entry.is_directory() ? "<dir>" : slurp(entry.path());
     }
     return tree;
+}
+
+/// What ulsp up to 1.2.0 left when it was killed between moving `file` away and
+/// giving its name to the new contents. Returns where the config now is.
+inline fs::path killed_by_1_2(const fs::path& file, const std::string& operation) {
+    ulsp::core::PrivateDir staging(file.parent_path(), ".ulsp-edit-" + operation + "-");
+    staging.keep_contents(true);
+    const fs::path& dir = staging.path();
+    spit(dir / "replacement", "{}\n");
+    spit(dir / "staged", "");
+    spit(dir / "lease", "");
+    spit(dir / "destination", file.filename().string() + "\n" + operation);
+    spit(dir / "expected.sha256", ulsp::update::sha256_hex(slurp(file)));
+    fs::rename(file, dir / "previous");
+    // As the config's own path is spelled: macOS reaches its temporary directory through a link.
+    return file.parent_path() / dir.filename() / "previous";
 }
 
 /// Each file derives its own suite and instantiates it there: `bin/dev test`

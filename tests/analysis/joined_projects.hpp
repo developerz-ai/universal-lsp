@@ -1,0 +1,127 @@
+// Projects for random saves (random_saves.hpp) whose files are joined by what neither of two
+// names in the other: a test framework, an autoloader, a package of two languages, a module
+// between them. And names that look as if they joined, and do not.
+#ifndef ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP
+#define ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP
+
+#include "fresh_graph.hpp"
+
+namespace ulsp::analysis::test {
+
+/// Names that a test framework joins, over files that import what it hands and take it from the
+/// nearest of several; and a C++ definition that writes a type another way than its header.
+inline const Project kFrameworks{
+    {"base.hpp", "struct Base {\n  int count();\n  int left_ = 0;\n};\n"},
+    {"conftest.py", "import pytest\nfrom shop import Store\n\n@pytest.fixture\ndef store():\n"
+                    "    return Store()\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"},
+    {"given.py", "import pytest\nfrom shop import Till\n\n@pytest.fixture(name=\"store\")\n"
+                 "def make_store():\n    yield Till()\n\n@pytest.fixture\n"
+                 "def ready(store): ...\n"},
+    {"put.cpp",
+     "#include \"put.hpp\"\nint put(Row r) { return 1; }\nint go() { return put(2); }\n"},
+    {"put.hpp", "int put(shop::Row r);\nint put(int n);\n"},
+    {"shop.py", "class Store:\n    def save(self): ...\n\nclass Till:\n    def save(self): ...\n"},
+    {"till.hpp", "#include \"base.hpp\"\nstruct Till : Base {\n  int open_till(int n);\n};\n"},
+    {"till_test.cpp", "#include \"till.hpp\"\nTEST_F(Till, Opens) {\n  open_till(count());\n}\n"
+                      "TEST(Till, Reads) {\n  open_till(left_);\n}\n"},
+    {"unit/conftest.py", "from given import make_store\nfrom conftest import clean\n"},
+    {"unit/test_a.py", "def test_total(store):\n    store.save()\n\nclass TestAll:\n"
+                       "    def test_ready(self, ready, store):\n        store.save()\n"}};
+
+/// Where a constant is loaded from is what files elsewhere say, by being there and by a string
+/// in one: the application, a root it sets, an engine, a gem.
+inline const Project kAutoloads{
+    {"Gemfile", "gem 'stripe'\ngem 'till', path: 'parts/till'\ngem 'order'\n"},
+    {"config/application.rb", "module Shop\n  class Application\n    config.autoload_lib(ignore: "
+                              "%w[tasks])\n    config.autoload_paths << 'extras'\n  end\nend\n"},
+    {"config/initializers/inflections.rb", "inflect.acronym 'HTTP'\ninflect.acronym 'API'\n"},
+    {"app/models/application_record.rb", "class ApplicationRecord < ActiveRecord::Base\nend\n"},
+    {"app/models/customer.rb", "class Customer < ApplicationRecord\n  has_many :http_calls\n  "
+                               "belongs_to :till, class_name: 'Till::Drawer'\nend\n"},
+    {"app/models/customer/note.rb", "class Customer\n  class Note\n  end\nend\n"},
+    {"app/models/http_call.rb",
+     "class HTTPCall < ApplicationRecord\n  belongs_to :customer\nend\n"},
+    {"app/services/stripe/sync.rb", "module Stripe\n  class Sync\n    def run\n      Customer.new\n"
+                                    "      Order.new\n    end\n  end\nend\n"},
+    {"app/services/count.rb", "class Count\n  def run\n    Customer.new\n    HTTPCall.new\n    "
+                              "Order.new\n    Till::Drawer.new\n  end\nend\n"},
+    {"lib/order.rb", "class Order\nend\n"},
+    {"lib/tasks/order.rb", "class Order\nend\n"},
+    {"lib/other.rb", "module Other\n  class Order\n  end\n  class Customer\n  end\n  class "
+                     "HTTPCall\n  end\nend\n"},
+    {"parts/till/till.gemspec", "Gem::Specification.new do |s|\n  s.name = 'till'\nend\n"},
+    {"parts/till/app/models/till/drawer.rb",
+     "module Till\n  class Drawer < ApplicationRecord\n    has_many :customers\n  end\nend\n"},
+    {"parts/till/app/models/customer.rb", "class Customer\nend\n"}};
+
+/// Modules that a file has through another one: loaded where the code runs, whole behind a name,
+/// by what a callback of it is given, by a key of an object; and two of each name, so that an
+/// import which moves gives another.
+inline const Project kModules{
+    {"src/cmd.ts", "export class Item {\n  go() {}\n  kids: Item[] = [];\n}\n"
+                   "export function boot(n: number) { return n; }\n"
+                   "export const wrapped = wrap(boot);\nexport interface Deps {\n"
+                   "  load: (id: string) => Item;\n  item: Item;\n}\n"},
+    {"src/cmd2.ts", "export class Item {\n  go() {}\n  kids: Item[] = [];\n}\n"
+                    "export function boot(n: number) { return n; }\n"
+                    "export const wrapped = 1;\nexport interface Deps {\n"
+                    "  load: (id: string) => Item;\n  item: Item;\n}\n"},
+    {"src/all.ts", "export * as cmd from './cmd';\nexport { boot as start } from './cmd2';\n"},
+    {"src/held.ts", "import { Item } from './cmd';\nimport { Deps } from './cmd2';\n"
+                    "export const held = await import('./cmd');\n"
+                    "export function each(run: (item: Item) => void) {}\n"
+                    "export function make(): Deps { throw 0; }\n"
+                    "export class Hub {\n  start(deps: Deps, then: (item: Item) => void) {}\n}\n"},
+    {"src/use.ts", "import { cmd, start } from './all';\nimport { held, each, make, Hub } from "
+                   "'./held';\nexport async function run(hub: Hub) {\n  cmd.boot(1);\n"
+                   "  start(2);\n  held.boot(3);\n  held.wrapped(4);\n"
+                   "  each((item) => item.go());\n  const { load, item } = make();\n"
+                   "  load('a').go();\n  item.go();\n"
+                   "  hub.start({ load, item }, (each) => each.go());\n"
+                   "  for (const kid of item.kids) kid.go();\n"
+                   "  (await import('./cmd2')).boot(5);\n}\n"},
+    {"src/late.ts", "import { held } from './held';\nexport const go = (d) => {\n"
+                    "  held.boot(1);\n  new held.Item().go();\n  d.load();\n};\n"}};
+
+/// Names that their file alone has: a method of an example group, a test by its title, a
+/// program in a string. What another file calls so is another's.
+inline const Project kConfined{
+    {"app/till.rb", "class Till\n  def total\n    store\n  end\n  def store\n  end\nend\n"},
+    {"app/use.rb", "class Use\n  def go(x)\n    x.till\n    x.total\n    store\n    Till.new\n"
+                   "    x.saves\n  end\nend\ndef store\nend\n"},
+    {"spec/till_spec.rb", "describe 'a till' do\n  let(:till) { Till.new }\n"
+                          "  def store\n    till.total\n  end\n  it 'saves' do\n    store\n"
+                          "    till.store\n  end\nend\n"},
+    {"spec/other_spec.rb", "describe 'another' do\n  it 'saves' do\n    till\n    store\n"
+                           "  end\nend\n"},
+    {"spec/run_spec.rb", "def stub\n  File.write('a.rb', <<~RUBY)\n    class Till\n"
+                         "      def total\n        tax\n      end\n      def tax\n      end\n"
+                         "    end\n    Till.new.total\n  RUBY\nend\n"},
+    {"web/till.test.ts", "import { total } from './total';\ndescribe('till', () => {\n"
+                         "  it('total', () => {\n    total();\n  });\n});\n"},
+    {"web/total.ts", "export function total() {\n  return db.saves();\n}\n"
+                     "export const till = { total };\n"}};
+
+/// Two languages in one package: a use in the one hangs on the other's accessor, on the name its
+/// file's class is given, and on there being a file of the other at all.
+inline const Project kSharedPackages{
+    {"p/Jay.java",
+     "package p;\npublic class Jay extends Kay {\n  private String name;\n"
+     "  public String getName() { return name; }\n  public void setName(String n) { }\n"
+     "  @Override public int getSize() { return 2; }\n"
+     "  int f(Kay k) { return k.getSize() + UtilKt.top() + Tools.far(); }\n"
+     "  void g() { any().getSize(); Kay.Companion.make().run(1); }\n}\n"},
+    {"q/Use.java", "package q;\nimport p.*;\nimport static p.UtilKt.top;\n"
+                   "class Use { int h(Jay j) { return top() + j.getSize(); } }\n"},
+    {"p/Kay.kt",
+     "package p\nopen class Kay {\n  open val size: Int = 1\n"
+     "  open fun run(n: Int) {}\n  companion object { fun make(): Kay { return Kay() } }\n"
+     "}\n"},
+    {"p/util.kt",
+     "package p\nfun top(): Int { return 1 }\nfun f(j: Jay): String { return j.name }\n"},
+    {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
+                  "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
+
+} // namespace ulsp::analysis::test
+
+#endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

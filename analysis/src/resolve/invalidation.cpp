@@ -3,6 +3,7 @@
 #include "definition_readers.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
+#include "provided_as.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -137,6 +138,13 @@ std::vector<PlacedEntry> entries_seen(const FileRecord& record) {
 
 } // namespace
 
+static std::vector<Sid> mixin_names(const FileRecord& record) {
+    std::vector<Sid> out;
+    std::ranges::transform(record.mixins, std::back_inserter(out), &std::pair<Sid, BaseRow>::first);
+    std::ranges::sort(out);
+    return out;
+}
+
 FileSurface surface_of(Workspace& ws, const FileRecord& record) {
     const auto& facts = record.surface();
     return {.source = record.source,
@@ -151,7 +159,9 @@ FileSurface surface_of(Workspace& ws, const FileRecord& record) {
                 includes_headers(record) ? include_signature(ws.strings, record, ws.files) : 0,
             .project_usings = project_usings(facts),
             .member_writes = record.member_writes,
-            .class_bases = record.class_bases};
+            .class_bases = record.class_bases,
+            .mixins = mixin_names(record),
+            .file_class = record.file_class};
 }
 
 namespace {
@@ -303,10 +313,10 @@ const extract::FileFacts* facts_of(const FileSurface& surface) {
 }
 
 /// Whether DefinitionReaders tells of a change from `before` to `after`.
-bool told_apart(const FileSurface& before, const FileSurface& after) {
+bool told_apart(const Workspace& ws, const FileSurface& before, const FileSurface& after) {
     return std::ranges::all_of(
-        std::array{facts_of(before), facts_of(after)}, [](const auto* facts) {
-            return facts == nullptr || DefinitionReaders::of(facts->language);
+        std::array{facts_of(before), facts_of(after)}, [&](const auto* facts) {
+            return facts == nullptr || DefinitionReaders::of(ws, facts->language);
         });
 }
 
@@ -316,7 +326,7 @@ void dependents_of_definitions(Workspace& ws, const FileSurface& before, const F
                                DefinitionReaders& readers, Askers& askers, FlatSet<FileId>& dirty) {
     const auto* was = facts_of(before);
     const auto* now = facts_of(after);
-    const bool known = told_apart(before, after);
+    const bool known = told_apart(ws, before, after);
     const auto one_side = [&](const extract::FileFacts* facts, std::span<const PlacedEntry> its,
                               std::span<const PlacedEntry> others) {
         std::vector<PlacedEntry> only;
@@ -402,6 +412,11 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     // file's scope (a Tier 3 member path, a callee's declared type) named it.
     dependents_of_bindings(ws, before.source ? &before.source->surface() : nullptr, facts,
                            changed(before.imports, after.imports), dirty);
+    // And who is handed what this file imports (Providers::to_all) asked for it by the file.
+    if (before.imports != after.imports ||
+        (before.source && import_specs(before.source->surface()) != import_specs(facts))) {
+        askers.add(std::string_view(brought_by(path)));
+    }
     // A C# `global using` puts a namespace in scope in every file: whoever asked
     // whether that namespace is (csharp_in_scope) resolves again.
     for (const auto spec : changed(before.project_usings, after.project_usings)) {
@@ -417,11 +432,22 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
             askers.add(name);
         }
     }
+    if (before.file_class != after.file_class) {
+        for (const auto called : {before.file_class, after.file_class}) {
+            if (called) {
+                ws.reverse.dependents_of_name(*called, dirty);
+            }
+        }
+    }
     // A class whose bases changed answers member lookups differently:
     // whoever consulted it (or a base it gained or lost) resolves again.
     for (const auto& base : changed(before.bases, after.bases)) {
         askers.add(std::get<0>(base));
         askers.add(std::get<1>(base));
+    }
+    // Who asked which classes have it (Overrides::of_mixins) did so by its last name.
+    for (const auto name : changed(before.mixins, after.mixins)) {
+        askers.add(name);
     }
     // A keyword label consulted its own text: it binds again when the
     // parameter it names appears, disappears, moves or changes eligibility.
@@ -430,7 +456,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     }
     if (after.reexports != before.reexports) {
         FlatSet<Sid> reexported;
-        const bool known = told_apart(before, after);
+        const bool known = told_apart(ws, before, after);
         // A barrel hands on thousands of names, and one statement of it changed.
         std::vector<std::string> kept;
         if (known) {

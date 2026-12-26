@@ -7,6 +7,7 @@
 #include "engine/cache/overlay.hpp"
 #include "engine/cache/usage.hpp"
 
+#include <algorithm>
 #include <chrono>
 
 namespace ulsp::test {
@@ -51,17 +52,14 @@ protected:
                             now_ - std::chrono::seconds(seconds_ago));
     }
 
-    /// What `ulsp map` says of the code: the answer without its epoch.
-    /// But for the lines that name the root or count its versions.
+    /// What `ulsp map` says of the code: the answer without its epoch, and without the
+    /// commands it offers, which name the root.
     std::string map_of(const fs::path& root) {
         const std::string dir = root.string();
         std::string out = run({"map", "--root", dir}).out;
-        for (const auto* start : {"index: ", "next: "}) {
-            if (const auto line = out.find(start); line != std::string::npos) {
-                out.erase(line, out.find('\n', line) - line);
-            }
-        }
-        return out;
+        out.erase(std::min(out.find("next: "), out.size()));
+        const auto line = out.find("index: ");
+        return line == std::string::npos ? out : out.erase(line, out.find('\n', line) - line);
     }
 
     const fs::file_time_type now_ = fs::file_time_type::clock::now();

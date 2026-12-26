@@ -1,5 +1,8 @@
 // The names a block declares, known before any of it is read: its functions
 // and types, and whether each is still that where it is read.
+#include "analysis/extract/type_hints.hpp"
+#include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "generator.hpp"
 
 #include <algorithm>
@@ -11,8 +14,40 @@ std::string Generator::tag_name(TSNode name) const {
     return std::string(extract::kTag) + std::string(text(name));
 }
 
-Sym Generator::declare_class(TSNode n, const NodeRule& r) {
+TSNode Generator::class_name(TSNode n, const NodeRule& r) const {
     const auto name = field(n, r.name);
+    const auto* a =
+        rules_.style == Style::rust && !ts_node_is_null(name) ? annotation_rule(name) : nullptr;
+    if (a == nullptr || a->form != AnnotationForm::generic) {
+        return name;
+    }
+    // `impl<T> Shelf<T>` adds to every `Shelf`. `impl Port for Shelf<Row>` adds to that one alone,
+    // and one for `Arc<T>` leaves `Arc` the library's: each a type of its own, as it is written.
+    const auto type = field(name, a->name);
+    const auto parameters = field(n, r.type_parameters);
+    const auto own = [&](TSNode argument) {
+        for (const TSNode p : parse::named_children(parameters)) {
+            const auto inner = field(p, "name");
+            if (text(ts_node_is_null(inner) ? p : inner) == text(argument)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (const TSNode argument : parse::named_children(field(name, a->arguments))) {
+        if (!ts_node_is_extra(argument) && !no_type(argument) && !own(argument)) {
+            return name;
+        }
+    }
+    const bool library = rules_.wrapper(text(type)) != nullptr &&
+                         std::ranges::none_of(scopes_, [&](const Scope& scope) {
+                             return scope.names.contains(text(type)); // declared in this file
+                         });
+    return library ? name : type;
+}
+
+Sym Generator::declare_class(TSNode n, const NodeRule& r) {
+    const auto name = class_name(n, r);
     // `struct node { ... }`, a type by that spelling; not the `T` of `typedef enum { ... } T;`.
     const bool tag = rules_.style == Style::c && annotation_rule(n) != nullptr;
     return declare_nominal(tag ? tag_name(name) : std::string(text(name)), ts_node_start_byte(name),
@@ -60,13 +95,58 @@ bool Generator::callable_companion(TSNode n, const NodeRule& r) {
 }
 
 bool Generator::required_module(TSNode n, const NodeRule& r) {
-    if (rules_.style != Style::typescript || r.assign || scopes_.size() != 1) {
+    if (rules_.style != Style::typescript || r.assign) {
         return false;
     }
-    const auto value = field(n, r.value);
+    auto value = field(n, r.value);
     const auto* call = ts_node_is_null(value) ? nullptr : rule(value);
-    return call != nullptr && call->role == Role::call &&
-           text(field(value, call->callee)) == "require" && lookup("require") == nullptr;
+    const bool awaited = call != nullptr && call->role == Role::await_;
+    if (awaited) {
+        const auto inner = named(value);
+        value = inner.empty() ? TSNode{} : inner.front();
+        call = inner.empty() ? nullptr : rule(value);
+    }
+    if (call == nullptr || call->role != Role::call ||
+        text(field(value, call->callee)) != (awaited ? "import" : "require") ||
+        (!awaited && lookup("require") != nullptr)) {
+        return false;
+    }
+    const auto target = field(n, r.name);
+    const bool several = std::string_view(ts_node_type(target)) == "object_pattern";
+    if (scopes_.size() == 1 || (awaited && !several)) {
+        return several || !awaited; // `const api = await import(...)` has a type
+    }
+    // In a function, where no name of a scope around it is hidden by these.
+    const auto unbound = [&](TSNode name) {
+        const std::string_view type = ts_node_type(name);
+        const auto bound = type == "pair_pattern" ? field(name, "value") : name;
+        const auto* br = ts_node_is_null(bound) ? nullptr : rule(bound);
+        return (type == "shorthand_property_identifier_pattern" ||
+                (br != nullptr && br->role == Role::identifier)) &&
+               lookup(text(bound)) == nullptr;
+    };
+    return several ? std::ranges::all_of(named(target), unbound) : unbound(target);
+}
+
+TermId Generator::loaded_module(TSNode n) {
+    if (rules_.style != Style::typescript || std::string_view(ts_node_type(n)) != "import") {
+        return store_.unknown();
+    }
+    const auto call = parse::parent_of(n);
+    const auto* r = ts_node_is_null(call) ? nullptr : rule(call);
+    const auto given = r != nullptr && r->role == Role::call ? named(field(call, r->arguments))
+                                                             : std::vector<TSNode>{};
+    if (given.empty() || std::string_view(ts_node_type(given.front())) != "string") {
+        return store_.unknown();
+    }
+    const auto spelled = text(given.front());
+    if (spelled.size() < 3 || spelled.find_first_of(" \\") != std::string_view::npos) {
+        return store_.unknown();
+    }
+    const auto module = store_.nominal(store_.intern(
+        std::string(extract::kModuleType) + std::string(spelled.substr(1, spelled.size() - 2))));
+    const std::vector<TermId> held{module};
+    return store_.function({}, store_.nominal(store_.intern(rules_.promise_type), held));
 }
 
 StringMap<std::uint32_t> Generator::assigned_names(TSNode block) {
@@ -134,13 +214,20 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
     const auto seen = [&](TSNode name, TermId type) {
         return bound(name) ? store_.unknown() : type;
     };
-    for (const auto c : named(block)) {
+    auto parts = named(block);
+    if (rules_.style == Style::rust) { // an `impl` after the type it is of (class_name)
+        std::ranges::stable_partition(parts, [this](TSNode c) {
+            const auto* r = rule(c);
+            return r == nullptr || r->role != Role::class_ || !r->assign;
+        });
+    }
+    for (const auto c : parts) {
         const auto* r = rule(c);
         if (r == nullptr || (python && r->role == Role::declares)) {
             hoist(c, depth + 1, &around); // through wrappers: `export function f`
             continue;
         }
-        const auto name = field(c, r->name);
+        const auto name = r->role == Role::class_ ? class_name(c, *r) : field(c, r->name);
         const auto* nr = rule(name);
         if (ts_node_is_null(name) || (nr != nullptr && nr->role == Role::member)) {
             continue;

@@ -117,6 +117,7 @@ describe('the public pages', () => {
     const files = new Set(
       (await trackedFiles(['*.yml', '**/*.yml'])).map((path) => path.split('/').at(-1)),
     );
+    files.add('package.yml'); // a user's own: what makes a directory a package of Packwerk
     const docs = await trackedFiles(['*.md', '.claude/**/*.md', 'docs/**/*.md', 'docs/**/*.yml']);
     const gone: string[] = [];
     for (const page of docs.filter((path) => !path.endsWith('CHANGELOG.md'))) {

@@ -11,6 +11,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_FILE_FACTS_HPP
 
+#include "analysis/extract/arity.hpp"
 #include "analysis/extract/cpp_facts.hpp"
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/text_ref.hpp"
@@ -20,6 +21,7 @@
 #include "analysis/support/on_demand.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory_resource>
 #include <optional>
@@ -40,7 +42,7 @@ struct Defs {
     std::vector<Span> signature;
     std::vector<Span> doc;
     std::vector<Visibility> visibility;
-    std::vector<std::uint16_t> modifiers;
+    std::vector<Modifiers> modifiers;
     /// Enclosing definition, or kNone at top level.
     std::vector<std::uint32_t> parent;
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
@@ -51,10 +53,13 @@ struct Defs {
     std::vector<StrRef> type;
     /// What tells a definition from another of its name by how it is called. A method's
     /// parameter types as spelled, `(int,String)`: Java (erased), C#, Kotlin, Swift with its
-    /// labels, Go with its results behind them. Of a Rust method how it takes `self`, `(&self)`.
-    /// In Java, C# and Kotlin, of a constructor how many arguments it takes (`1-2`, `1-` with no
-    /// most), of a type the same of the one its head declares, of a Java enum's constant how
-    /// many it passes. Empty when that is not plainly said; absent when it is for all.
+    /// labels, Go with its results behind them. In Kotlin of a function too, and of an alias the
+    /// function type it names: `(suspend Box.()->Unit)`. Of a Rust method how it takes `self`,
+    /// `(&self)`, of a Rust macro what it makes of the items it is given
+    /// (extract/rust_macro_names.hpp). Java, C#, Kotlin, Scala: of a constructor how many arguments
+    /// it takes (`1-2`, `1-` with no most), of a type the same of the one its head declares, of a
+    /// Java enum's constant how many it passes. In Elixir and Erlang, of a function how many it
+    /// takes. Empty when that is not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
@@ -63,7 +68,9 @@ struct Defs {
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
     /// `#[path]` names (modifier::relocated). The trait whose `impl` has a Rust item, `Load`
-    /// of `impl Load for Store`. Else empty; absent when all are.
+    /// of `impl Load for Store`; the protocol whose `defimpl` has an Elixir function. The type
+    /// whose members a test's body has as its own (`@test.fixture`: `Till` of gtest's
+    /// `TEST_F(Till, Opens)`). Else empty; absent when all are.
     std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return kind.size(); }
@@ -77,9 +84,10 @@ inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
            (parent == kNone || defs.kind[parent] == DefKind::module);
 }
 
-/// How a Ruby class has a base: as its superclass (and any other language's base), or a
-/// module by one of the calls that add one. The last two are its singleton class's: `extend
-/// M`, and `prepend M` in `class << self`, which is asked before the class's own methods.
+/// How a class has a base: as its superclass (and any other language's base), or in Ruby a
+/// module by one of the calls that add one; a PHP trait is `included`. The last two are its
+/// singleton class's: `extend M`, and `prepend M` in `class << self`, which is asked before the
+/// class's own methods.
 enum class Mixin : std::uint8_t { none, included, prepended, extended, extended_first };
 inline constexpr std::uint8_t kMixinListed = 1U << 7U;
 
@@ -108,7 +116,8 @@ struct Refs {
     std::vector<std::uint8_t> receiver_is_path;
     /// Tier 3: the receiver's type when the type engine proved it, read as
     /// `receiver_via` says; empty / none otherwise. On a base with no enclosing definition:
-    /// the Ruby constant `C.prepend(M)` gives it to, via none.
+    /// the Ruby constant `C.prepend(M)` gives it to, via none. On a bare call in Ruby what the
+    /// blocks around it are given to, `each draw`, via none (extract/ruby_rebinds.hpp).
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a
@@ -121,12 +130,20 @@ struct Refs {
     /// call names another module after it. A base of the singleton class of the class
     /// around is credited to no definition (Ruby `extend M`, `self.extend M` in its body,
     /// `@reference.inherit.singleton`); `other.extend M` is none, being not that class's.
+    /// Of a call in Elixir and Erlang what passed() reads: the arguments and one.
     std::vector<std::uint8_t> mixin;
 
     Mixin mixed(std::uint32_t row) const { return static_cast<Mixin>(mixin[row] & ~kMixinListed); }
 
     /// `include A, B`: A stands before B, where two calls have it the other way round.
     bool mixin_listed(std::uint32_t row) const { return (mixin[row] & kMixinListed) != 0; }
+
+    /// How many arguments call `row` passes, in the languages where that says which function of
+    /// the name is meant (named_by_arity); nullopt where it is not told.
+    std::optional<std::uint8_t> passed(std::uint32_t row) const {
+        const bool told = context[row] == RefContext::call && mixin[row] != 0;
+        return told ? std::optional(static_cast<std::uint8_t>(mixin[row] - 1)) : std::nullopt;
+    }
 
     std::size_t size() const noexcept { return context.size(); }
 };
@@ -174,6 +191,9 @@ struct VisibleBinding {
     bool visible = false;
 };
 
+/// In Imports::exported_names: no export of the module, all of it.
+inline constexpr std::string_view kWholeModule = "*";
+
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
@@ -183,16 +203,22 @@ struct Imports {
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
     /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
-    /// of `import { g }`, `default` of `import { default as h }`). Empty when the name
-    /// is the module itself (`import * as ns`), an unnamed default import (`import d
-    /// from`), or when `spec` says it: Python and ECMAScript only.
+    /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
+    /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
+    /// default import (`import d from`), for `const ns = require()`, or when `spec` says
+    /// it: Python and ECMAScript only.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
-    /// 1 when an attribute may leave the statement out of the build (Rust
-    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds.
+    /// kConditional when an attribute may leave the statement out of the build (Rust
+    /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
+    /// macro is given it (FileFacts::given), which may do so too. kCalled of ECMAScript's
+    /// `import("bun")`: a call or a type, and no statement of the file.
     std::vector<std::uint8_t> conditional;
+    static constexpr std::uint8_t kConditional = 1;
+    static constexpr std::uint8_t kGiven = 2;
+    static constexpr std::uint8_t kCalled = 4;
     /// The module a restricted re-export shows its names in, as a Rust path:
     /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
     /// for any other statement, `pub(self) use` too (a private one).
@@ -252,6 +278,25 @@ struct Routes {
     std::size_t size() const noexcept { return def.size(); }
 };
 
+/// Rust: the calls of a macro that are given items, `cfg_net! { pub fn connect() {} }`, where
+/// an item may stand. What they hold is defined in the file as its other items are; those the
+/// macro is given itself have modifier::given (an `impl` has, its methods have not), and so
+/// has what an `extern` block holds, for that is the module's. What the macro makes of them its
+/// rules say (rust_hands_on), and it may be another file's. In document order.
+struct GivenItems {
+    /// Between the brackets of the call.
+    std::vector<Span> text;
+    /// The macro as written: `cfg_net`, `loom::thread_local`.
+    std::vector<StrRef> macro;
+    /// The call this one is an item of, or kNone.
+    std::vector<std::uint32_t> outer;
+
+    std::size_t size() const noexcept { return text.size(); }
+
+    /// The innermost call around byte `at`, or kNone.
+    std::uint32_t around(std::uint32_t at) const;
+};
+
 struct TestMarkers {
     std::vector<TestKind> kind;
     std::vector<StrRef> name;
@@ -261,6 +306,9 @@ struct TestMarkers {
 
     std::size_t size() const noexcept { return kind.size(); }
 };
+
+/// The language of files that are read, not run: all the code in one is examples.
+inline constexpr std::string_view kDocument = "markdown";
 
 struct FileFacts {
     std::string language;
@@ -277,6 +325,7 @@ struct FileFacts {
     OnDemand<NamespaceDirectives> namespace_directives;
     OnDemand<NamespaceAliases> namespace_aliases;
     OnDemand<CppFacts> cpp;
+    OnDemand<Arity> arity;
     Literals literals;
     TestMarkers tests;
     OnDemand<Routes> routes;
@@ -288,8 +337,11 @@ struct FileFacts {
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
     std::vector<StrRef> macro_names;
-    /// A document's code: each fence of Markdown in a language ulsp reads, in document
-    /// order, and that language. A name of one is nothing in another's. Absent for code.
+    OnDemand<GivenItems> given;
+    /// The code a file shows and does not run, in document order, and its language: each fence
+    /// of Markdown in a language ulsp reads, and each program that code quotes in a string
+    /// (`#set! injection.apart`). A name of one is nothing in another's. Those of one program
+    /// share one string, and no other has it: quoted_at() tells programs apart by its place.
     std::vector<Span> snippets;
     std::vector<StrRef> snippet_languages;
     /// A query hit its match limit, or a bound on what a file may give (its
@@ -308,6 +360,15 @@ struct FileFacts {
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
     }
+
+    /// Imports and exports nothing. In TypeScript and JavaScript such a file is a script, and
+    /// what it declares every file sees; any other is a module. What a `declare module "bun" { }`
+    /// or a namespace of it imports and exports is that one's, and `import("bun")` is a call.
+    bool is_script() const;
+
+    /// The `declare module "bun" { }` of TypeScript that `def` is, or stands in: no name of the
+    /// file, but of the module that an import calls so. kNone for none.
+    std::uint32_t ambient_module(std::uint32_t def) const;
 
     /// Defs::block of `def`: empty when the whole of its parent sees it.
     Span block_of(std::uint32_t def) const { return defs.block.empty() ? Span{} : defs.block[def]; }
@@ -328,7 +389,8 @@ struct FileFacts {
         return said.starts_with('(') ? said : std::string_view{};
     }
 
-    /// How many arguments a constructor takes, or an enum's constant passes.
+    /// How many arguments a constructor takes, or an enum's constant passes; in the languages of
+    /// named_by_arity() a function.
     std::string_view arguments_of(std::uint32_t def) const {
         const auto said = called_with(def);
         return said.starts_with('(') ? std::string_view{} : said;
@@ -336,6 +398,12 @@ struct FileFacts {
 
     /// The language of what is at byte `at`: its snippet's, or the file's own.
     std::string_view language_at(std::uint32_t at) const;
+
+    /// Which program quoted in a string of this one (`<<~RUBY` in a test) byte `at` is in; kNone
+    /// in the file's own code, and in a document, whose snippets are all the code it has.
+    std::uint32_t quoted_at(std::uint32_t at) const;
+    /// The text of that program around `at`; empty where quoted_at() has none.
+    Span quote_around(std::uint32_t at) const;
 
     /// The parameter `owner` declares named `name`, or kNone.
     std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;
@@ -353,13 +421,27 @@ struct FileFacts {
 /// The innermost definition around byte `at`, or kNone.
 std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at);
 
+/// The least and the most arguments a function takes.
+struct Takes {
+    unsigned least = 0;
+    unsigned most = 0;
+};
+
+/// How many `def` takes, where that is part of its name (named_by_arity); nullopt where the
+/// file does not say it plainly, and for what is no function.
+std::optional<Takes> takes_of(const FileFacts& facts, std::uint32_t def);
+
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const FileFacts& facts, std::uint32_t def);
+/// The definitions that are tests by their titles (TestKind::titled), sorted.
+std::vector<std::uint32_t> titled_tests(const FileFacts& facts);
 
 /// A method, a field or a type's constant: reached through a receiver or an
 /// implicit one. No Ruby constant, which every scope around it shows, and no
 /// enum's member: a bare name reaches one in C, in a Java `case`, in OCaml.
 bool is_member(const FileFacts& facts, std::uint32_t def);
+
+struct DefExtents; // extract/def_extents.hpp
 
 struct ExtractContext {
     /// Resolves injected languages; injections are skipped when null.
@@ -371,6 +453,9 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
+    /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
+    /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
+    DefExtents* extents = nullptr;
 };
 
 /// Parses `bytes` and extracts. Skipped input (skip_policy) yields an

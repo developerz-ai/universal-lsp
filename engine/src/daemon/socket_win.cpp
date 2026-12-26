@@ -13,7 +13,6 @@
 #include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
-#include "engine/daemon/protocol.hpp"
 #include "transport/windows_stream_io.hpp"
 
 #include <asio/windows/overlapped_ptr.hpp>
@@ -372,9 +371,13 @@ bool write_all(NativeHandle stream, std::string_view bytes) {
     return true;
 }
 
-void limit_waits(NativeHandle stream, std::chrono::milliseconds limit) {
+void limit_waits(NativeHandle stream, std::optional<std::chrono::milliseconds> limit) {
+    if (!limit) {
+        patience().forget(stream);
+        return;
+    }
     // Below INFINITE: a limit that long is no limit, and must not mean "forever" by accident.
-    const auto ms = std::clamp<std::chrono::milliseconds::rep>(limit.count(), 0, INFINITE - 1);
+    const auto ms = std::clamp<std::chrono::milliseconds::rep>(limit->count(), 0, INFINITE - 1);
     patience().set(stream, static_cast<DWORD>(ms));
 }
 
@@ -385,42 +388,42 @@ void close_write(NativeHandle stream) {
     (void)blocking_io(stream, true, &none, 0, error);
 }
 
-std::optional<int> forward_stdio(NativeHandle stream) {
-    transport::WindowsStreamIo in(::GetStdHandle(STD_INPUT_HANDLE));
-    transport::WindowsOutputWriter out(::GetStdHandle(STD_OUTPUT_HANDLE), stdout_write_timeout);
-    // A separate reader also supports a synchronous console or pipe.
-    std::jthread pump([&in, stream](std::stop_token stop) {
-        std::array<char, transport::read_chunk> buffer{};
-        while (!stop.stop_requested()) {
-            const auto got = in.read(buffer, stop);
-            if (got == 0) {
-                break; // EOF, or cancelled
-            }
-            if (stop.stop_requested() || !write_all(stream, std::string_view(buffer.data(), got))) {
-                return;
-            }
+void break_off(NativeHandle stream) {
+    ::CancelIoEx(stream, nullptr);
+}
+
+void stop_worker(std::jthread& worker, NativeHandle stream) {
+    transport::stop_io_worker(worker, stream);
+}
+
+struct ClientEnds::Impl {
+    Impl(NativeHandle input, NativeHandle output) : in(input), out(output, stdout_write_timeout) {}
+
+    transport::WindowsStreamIo in; // a synchronous console or pipe, too
+    transport::WindowsOutputWriter out;
+};
+
+ClientEnds::ClientEnds()
+    : ClientEnds(::GetStdHandle(STD_INPUT_HANDLE), ::GetStdHandle(STD_OUTPUT_HANDLE)) {}
+
+ClientEnds::ClientEnds(NativeHandle in, NativeHandle out)
+    : impl_(std::make_unique<Impl>(in, out)) {}
+
+ClientEnds::~ClientEnds() = default;
+
+std::size_t ClientEnds::read(std::span<char> buffer, const std::stop_token& stop) {
+    return impl_->in.read(buffer, stop);
+}
+
+bool ClientEnds::write(std::string_view bytes) {
+    while (!bytes.empty()) { // the time limit is for a client that takes nothing: by the piece
+        const auto piece = bytes.substr(0, transport::read_chunk);
+        if (!impl_->out.write(piece)) {
+            return false;
         }
-        if (!stop.stop_requested()) {
-            close_write(stream); // the peer may still have responses in flight
-        }
-    });
-    std::optional<int> code;
-    SessionEnd end;
-    std::array<char, transport::read_chunk> buffer{};
-    for (;;) {
-        const std::size_t got = read_some(stream, buffer);
-        if (got == 0) {
-            code = end.exit_code();
-            break;
-        }
-        const std::string_view text = end.take(std::string_view(buffer.data(), got));
-        if (!text.empty() && !out.write(text)) {
-            code = 1; // stdout closed or stopped making progress
-            break;
-        }
+        bytes.remove_prefix(piece.size());
     }
-    transport::stop_io_worker(pump, stream);
-    return code;
+    return true;
 }
 
 } // namespace ulsp::daemon

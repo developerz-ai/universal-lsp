@@ -23,7 +23,7 @@ protected:
         for (const auto& [path, text] : files) {
             spit(repo() / path, text);
         }
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         index_ = open();
         snap_ = index_->settle().snapshot;
     }
@@ -68,10 +68,23 @@ protected:
         return out;
     }
 
-    /// Every use the answer about `spec` names: by an edge, or as unexplained.
+    /// Every use the answer about `spec` names: by an edge, as what overrides it or it overrides,
+    /// as an import proven to take it, or as unexplained.
     std::set<std::string> told(const std::string& spec) const {
         auto out = listed(spec);
         out.merge(unexplained(spec));
+        const auto& graph = snap_->graph();
+        for (const auto& edges : {graph.in(node(spec)), graph.out(node(spec))}) {
+            for (const auto& e : edges) {
+                const auto& other = graph.ref(e.node);
+                if (e.kind == analysis::graph::EdgeKind::overrides) {
+                    out.insert(at(other.file, snap_->symbols().start_line[other.row]));
+                }
+            }
+        }
+        for (const auto& use : scan(spec).taken) {
+            out.insert(at(use.file, use.line));
+        }
         return out;
     }
 

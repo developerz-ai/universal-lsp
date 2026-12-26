@@ -14,7 +14,19 @@ return {
   description = "TypeScript 5 with JSX (React, Next.js)",
 
   languages = {
-    { id = "tsx", extensions = { ".tsx" } },
+    {
+      id = "tsx",
+      extensions = { ".tsx" },
+      -- JavaScript with the types of Flow (React): most of what it writes is TypeScript too, and
+      -- the JavaScript grammar loses half the functions of such a file. Each is a syntax error in
+      -- a file without types.
+      shared_extensions = { ".js", ".jsx", ".mjs" },
+      content_markers = {
+        "import type {", "import type * from", "import typeof", "export type * =",
+        "export type {", "type * = {", "opaque type * =", "function * ( * :", "function * ( ) :",
+        "function * ( ... ) :",
+      },
+    },
   },
 
   grammar = { official = "tsx" },
@@ -29,11 +41,28 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
+  receivers = {
+    constructors = { "constructor" },
+    unseen_names = "es_module",
+    family = "javascript",
+    callable_fields = true,
+    globals = {
+      "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
+      "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",
+      "Proxy", "RangeError", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Reflect", "RegExp",
+      "Set", "String", "Symbol", "TypeError", "URL", "URLSearchParams", "WeakMap", "WeakRef",
+      "WeakSet", "console", "crypto", "document", "localStorage", "navigator", "performance",
+      "process", "sessionStorage",
+    },
+  },
+
+  -- What TypeScript merges, where files share a scope: scripts, and `declare global`.
+  reopened = { kinds = { "interface", "module", "enum" }, package_files = { "package.json" } },
 
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
+      { token = "get", modifiers = { "getter" } },
       { token = "static", modifiers = { "static" } },
       { token = "export", modifiers = { "export" } },
       { token = "const", modifiers = { "const" } },
@@ -56,6 +85,13 @@ return {
       "app/**/error.tsx", "app/**/not-found.tsx", "src/app/**/page.tsx", "src/app/**/layout.tsx",
     },
     functions = { "main" },
+  },
+
+  tests = {
+    files = {
+      "*.test.tsx", "*.spec.tsx", "*.cy.tsx", "*-test.tsx", "*_test.tsx", "**/test/**/test-*.tsx",
+      "**/__tests__/**/*.tsx",
+    },
   },
 
   completion = {
@@ -87,6 +123,44 @@ return {
     opaque = { "any", "unknown", "never", "object" },
     array_type = "Array",
     promise_type = "Promise",
+    -- What the standard library's types hand on. Not `find()` and `filter()`: a function
+    -- `(r): r is Sub` given to one makes it a list of another type.
+    wrappers = {
+      { types = { "Promise", "PromiseLike" }, gives = { "await" }, keeps = { "catch()", "finally()" }, passes = { "then" } },
+      {
+        types = { "Array", "ReadonlyArray" },
+        gives = { "[]", "for", "at()", "pop()", "shift()" },
+        keeps = { "slice()", "concat()", "reverse()", "sort()", "toSorted()", "toReversed()", "splice()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = {
+          "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every",
+          "flatMap", "sort", "toSorted",
+        },
+      },
+      {
+        types = { "Set", "ReadonlySet" },
+        gives = { "for" },
+        makes = { { type = "Iterable", by = { "values()", "keys()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = { "Map", "ReadonlyMap", "WeakMap" },
+        argument = 2,
+        gives = { "get()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = {
+          "Iterable", "Iterator", "IterableIterator", "MapIterator", "SetIterator", "ArrayIterator",
+          "Generator", "AsyncIterable", "AsyncGenerator", "AsyncIterableIterator",
+        },
+        gives = { "for" },
+      },
+      { types = { "WeakRef" }, gives = { "deref()" } },
+      -- The members of its argument, each the same declaration.
+      { types = { "Readonly", "Partial", "Required", "NonNullable", "Pick", "Omit" }, through = true },
+    },
     closed_classes = true,
     static_receivers = true,
     strict_arity = true,
@@ -105,6 +179,7 @@ return {
 
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+      { node = "readonly_type", role = "annotation", form = "wrapper" }, -- `readonly Row[]`
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "type_identifier", role = "annotation", form = "named" },
       { node = "nested_type_identifier", role = "annotation", form = "named" },

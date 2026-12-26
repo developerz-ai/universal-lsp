@@ -47,6 +47,10 @@ public:
 
     Framing framing() const noexcept { return framing_; }
 
+    /// Bytes that were searched for the end of a line, each time they were: a long line comes
+    /// in a thousand reads, and none may look at the whole of it again.
+    std::size_t looked_at() const noexcept { return looked_at_; }
+
 private:
     std::optional<std::string> next_content_length();
     std::optional<std::string> next_line();
@@ -57,6 +61,8 @@ private:
     std::size_t max_frame_bytes_;
     std::string buffer_;
     std::size_t consumed_ = 0;
+    std::size_t searched_ = 0; // of `pending()`: no line ends in it
+    std::size_t looked_at_ = 0;
     /// Content-Length of the frame whose header is parsed but whose body is still arriving.
     std::optional<std::size_t> body_length_;
 };

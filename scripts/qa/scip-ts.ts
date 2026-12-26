@@ -1,6 +1,6 @@
 /**
- * What `adjusted` certain-edge precision (scip-edges.ts) allows scip-typescript alone:
- * `local_member`. scip-typescript keeps a member of a type literal (`{ fetch?: F } & X`) a
+ * What certain-edge precision (scip-edges.ts) allows scip-typescript alone: `literalKey`, at the
+ * end, and in `adjusted` `local_member`. scip-typescript keeps a member of a type literal (`{ fetch?: F } & X`) a
  * local of its file, so another file reads it as a local of its own that it never defines.
  * That read is the target only when SCIP itself ties the two: the read is a member read on
  * a receiver SCIP declares as `x: T`, T is the declaration the target sits under, and the
@@ -188,4 +188,27 @@ export function localMember({
       names(r, name) &&
       owners.some((owner) => onReceiverOf(scip, r, owner)),
   );
+}
+
+/**
+ * Whether SCIP has no opinion on what an edge writes: in the source its name is the key of an
+ * object literal, which scip-typescript declares as a thing of its own (`status0:`) or calls a
+ * local that nothing declares, and never as the member that it fills. Where the name is assigned
+ * to as well (`x.status = 1`) SCIP says of what.
+ */
+export function literalKey({
+  edge,
+  from,
+  name,
+  scip,
+}: Pick<CxxEdge, 'edge' | 'from' | 'name'> & { scip: ScipText }): boolean {
+  if (edge.kind !== 'writes' || !/\.[cm]?tsx?$/.test(from.path)) return false;
+  const uses = scip.inside(from).filter((o) => names(o, name));
+  const after = (o: Occ) => o.rest.slice(o.text.length);
+  const isKey = (o: Occ) =>
+    /^\s*[:,}]/.test(after(o)) &&
+    (o.def
+      ? o.symbol.endsWith(':') // `status0:`, no member's `#status.`
+      : o.symbol.startsWith(`${o.path} local `) && !scip.defs.has(o.symbol));
+  return uses.some(isKey) && !uses.some((o) => /^\s*=[^=>]/.test(after(o)));
 }

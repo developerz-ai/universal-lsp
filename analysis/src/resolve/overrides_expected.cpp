@@ -1,0 +1,69 @@
+// Kotlin Multiplatform: `actual fun proxy()` of a platform is what a call of the common
+// `expect fun proxy()` runs there, and so with a property and with the members of an
+// `actual class`. Each answers for the `expect` one as a method does for that of its base.
+#include "analysis/resolve/jvm_source_roots.hpp"
+#include "kotlin_lookup.hpp"
+#include "overrides.hpp"
+
+#include <algorithm>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+namespace modifier = extract::modifier;
+
+/// `expect` says both (plugins/kotlin/plugin.lua), `actual` the first; what is written in an
+/// `expect class` says neither.
+bool expected_itself(const extract::Defs& defs, std::uint32_t def) {
+    constexpr auto kExpect = modifier::partial | modifier::abstract_;
+    for (; def != extract::kNone; def = defs.parent[def]) {
+        if ((defs.modifiers[def] & kExpect) == kExpect) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+void Overrides::expected(std::uint32_t def) {
+    const auto& defs = facts_.defs;
+    if ((defs.modifiers[def] & modifier::partial) == 0 || extract::names_type(defs.kind[def]) ||
+        expected_itself(defs, def)) {
+        return;
+    }
+    const auto qname = self_.def_qname[def];
+    lookup_.consulted_.insert(qname);
+    lookup_.consulted_.insert(self_.def_name[def]);
+    const bool calls = extract::callable(defs.kind[def]);
+    std::vector<SymRef> found;
+    for (const auto& e : ws_.names.by_qname(qname)) {
+        ws_.candidates_examined.step();
+        const auto& there = rec(e.ref.file);
+        const auto& its = there.surface().defs;
+        if (e.family == self_.family && there.package == self_.package &&
+            extract::callable(e.kind) == calls && !extract::names_type(e.kind) &&
+            expected_itself(its, e.ref.def) && kotlin_sees(ws_, file_, e.ref)) {
+            found.push_back(e.ref);
+        }
+    }
+    ws_.jvm_roots(ws_.files.path(file_), self_.language)
+        ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+    std::vector<SymRef> maybe;
+    for (const auto each : found) {
+        const auto alike = same({file_, def}, each);
+        if (alike == Tri::yes) {
+            edge(def, each, true);
+            return;
+        }
+        if (alike == Tri::maybe) {
+            maybe.push_back(each);
+        }
+    }
+    for (const auto each : maybe) { // `actual` says there is one
+        edge(def, each, maybe.size() == 1);
+    }
+}
+
+} // namespace ulsp::analysis::resolve

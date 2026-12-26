@@ -54,6 +54,8 @@ return {
     files = { "main.lua", "bin/*.lua" },
   },
 
+  tests = { files = { "*_spec.lua", "*_test.lua", "test_*.lua" } },
+
   completion = {
     keywords = {
       "and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto",

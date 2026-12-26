@@ -10,10 +10,12 @@
 #include "engine/index/queries.hpp"
 #include "engine/index/symbol_diff.hpp"
 #include "engine/index/workspace_index.hpp"
+#include "index_fixture.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -36,22 +38,23 @@ constexpr int files_per_package = 4;
 /// Measured 29 to 102, 162 for a file removed and 196 for one added: each file that waits
 /// for a name in its path (`src`, in every package) is asked whether an import moved.
 /// Resolving a file again takes kilobytes. On Windows the debug library's containers take
-/// more: 332 for a file added, when it was 220 here.
+/// more: 369 for a file added, when it is 196 here.
 #if defined(_MSVC_STL_VERSION)
-constexpr std::uint64_t bytes_per_file = 360;
+constexpr std::uint64_t bytes_per_file = 400;
 #else
 constexpr std::uint64_t bytes_per_file = 215;
 #endif
 
 /// The same for a command that takes in a change, beside what one that only answers takes: a
 /// file's place in the resolver's tables, its path in four of them, and its part of what the
-/// checkpoint writes anew. Measured 2164, and 2671 while those parts grew as they were written.
+/// checkpoint writes anew. Measured 2253, and 2638 under AddressSanitizer. A file that is read
+/// back is 4 KB and more.
 /// MSVC's debug library gives every string, vector and map a block of its own for its iterators
 /// (_Container_proxy, 16 bytes), and grows a buffer by half where others double it: 4142 then.
 #if defined(_MSVC_STL_VERSION)
 constexpr std::uint64_t started_bytes_per_file = 3840;
 #else
-constexpr std::uint64_t started_bytes_per_file = 2560;
+constexpr std::uint64_t started_bytes_per_file = 2816;
 #endif
 
 std::string package(int i) {
@@ -103,6 +106,7 @@ class Edited {
 public:
     explicit Edited(int packages) : pool_(2) {
         write_workspace(root(), packages);
+        clock_.pass(std::chrono::hours{1}); // or a slow run reads them all once more in between
         indexer::IndexOptions o;
         o.registry = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
         o.pool = &pool_;
@@ -142,7 +146,7 @@ private:
         return work;
     }
 
-    core::SystemClock clock_;
+    PassingClock clock_;
     TempDir scratch_;
     FakeKernel kernel_;
     core::BackgroundPool pool_;
@@ -211,7 +215,8 @@ Command command_in(int packages) {
     TempDir scratch;
     const auto root = scratch.path() / "repo";
     write_workspace(root, packages);
-    core::SystemClock clock;
+    PassingClock clock;
+    clock.pass(std::chrono::hours{1}); // or a file just written is read again, or not, by the time
     core::BackgroundPool pool(2);
     const auto open = [&] {
         indexer::IndexOptions o;

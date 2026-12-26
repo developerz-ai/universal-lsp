@@ -4,6 +4,10 @@
 
 #include "analysis/extract/file_facts.hpp"
 
+#include <memory_resource>
+#include <string_view>
+#include <vector>
+
 namespace ulsp::analysis::extract::detail {
 
 inline bool zero_width(TSNode node) {
@@ -28,6 +32,14 @@ inline bool is_bare(TSNode name, std::string_view source) {
 inline std::uint64_t definition_key(StrRef qualified, DefKind kind) {
     return (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(kind);
 }
+
+/// The languages of ECMAScript, whose imports are bindings of a module.
+inline bool ecmascript(std::string_view language) {
+    return language == "javascript" || language == "typescript" || language == "tsx";
+}
+
+/// The named leaves under `node`, in document order: the segments of a path.
+std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* scratch);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -12,4 +12,5 @@ src/main.ts
 
 test/config.test.ts
   5	    parseConfig("a");
+     in function reads the path (test/config.test.ts:4) #20f346
      $X = "a"

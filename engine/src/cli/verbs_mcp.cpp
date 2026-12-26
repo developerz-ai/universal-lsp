@@ -1,7 +1,7 @@
 // The verbs that print an MCP tool's own answer: `ulsp explore`, `ulsp map`, `ulsp sg`,
 // `ulsp trace` and `ulsp changes`. Same answer functions as the tools (ADR 0012: a
 // subagent may not inherit MCP), over the session's snapshot, without session memory.
-#include "cli/shell_commands.hpp"
+#include "cli/command_line.hpp"
 #include "cli/verbs.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -37,49 +37,44 @@ render::Frame as_given(F&& fn) {
     }
 }
 
-/// The calls of `frame` as commands. Everything on disk is in an answer with nothing pending:
-/// to sync, or to ask the same again, would show no more.
-std::vector<std::string> next_commands(const Session& s, render::Frame& frame,
-                                       const render::Call& asked, std::size_t pending) {
-    if (pending == 0) {
-        std::erase(frame.next, render::Call{"settle", {}});
-        std::erase(frame.next, asked);
-        if (frame.next.empty() && frame.status == "not_found") {
-            frame.next.push_back({"status", {}}); // which languages it has, and what it leaves out
-        }
-    }
-    std::vector<std::string> out;
-    out.reserve(frame.next.size());
-    for (const auto& call : frame.next) {
-        out.push_back(shell_command(call, s.args().value("--root")));
-    }
-    return out;
-}
-
-/// `asked`: the question, as a call of the tool that answers it; `about`, what it names.
+/// `about`: what the question names. `to_the_end`: however long it takes, and a person who waits
+/// sees how far it is.
 template <class F>
-Answer answer(Session& s, const render::Call& asked, const session::Demand& about, F&& fn) {
+Answer answer(Session& s, const session::Demand& about, F&& fn, bool to_the_end = false) {
     auto snap = s.open_for_question(about).snapshot();
     s.attach_index(*snap);
-    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
-                           nullptr, nullptr,  s.cache_dir()};
+    const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
+    const mcp::ToolEnv env{
+        .snap = snap,
+        .root = s.root(),
+        .deadline = mcp::Deadline(s.env().clock, time),
+        .cache_dir = s.cache_dir(),
+        .reading = to_the_end ? s.show_reading() : nullptr,
+        .written = [&s](const render::Call& call) { return as_command(call, s.args()); }};
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());
-    const bool found = frame.status != "not_found";
-    mcp::mark_behind(frame, snap->status());
     Answer a;
-    a.summary = frame.summary;
-    a.next = next_commands(s, frame, asked, snap->status().pending);
-    a.text = render::render(frame, a.next);
-    a.exit = found ? Exit::ok : Exit::verdict_false;
+    a.summary = frame.summary; // Session::emit says what the index lacks
+    a.exit = frame.status == "not_found" ? Exit::verdict_false : Exit::ok;
+    render::qualify(frame, snap->status());
+    frame.retry_after_s.reset();       // nothing indexes meanwhile: `ulsp sync` does
+    if (snap->status().pending == 0) { // all that is on disk is in the answer
+        std::erase(frame.next, render::Call{"settle", {}});
+    }
+    a.text = render::render(frame, env.written);
+    for (const auto& call : frame.next) {
+        if (auto command = env.written(call); !command.empty()) {
+            a.next.push_back(std::move(command));
+        }
+    }
     s.doc().set(s.data(), "text", s.doc().string(a.text));
     return a;
 }
 
 /// The question is in the command's operands.
 template <class F>
-Answer answer(Session& s, const render::Call& asked, F&& fn) {
-    return answer(s, asked, s.operands(), std::forward<F>(fn));
+Answer answer(Session& s, F&& fn, bool to_the_end = false) {
+    return answer(s, s.operands(), std::forward<F>(fn), to_the_end);
 }
 
 std::optional<std::size_t> optional_number(const Session& s, std::string_view flag) {
@@ -125,20 +120,22 @@ Answer verb_explore(Session& s) {
     p.query = joined(s.args().positional);
     p.max_files = optional_number(s, "--max-files");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, {"explore", {{"query", render::quote(p.query)}}},
-                  [&](const mcp::ToolEnv& env) { return mcp::explore(env, p); });
+    return answer(s, [&](const mcp::ToolEnv& env) { return mcp::explore(env, p); });
 }
 
 Answer verb_map(Session& s) {
     mcp::MapParams p;
     p.mode = s.args().text("--mode");
     p.budget_chars = optional_number(s, "--budget");
-    return answer(s, {"map", {}}, [&](const mcp::ToolEnv& env) {
+    const auto map = [&](const mcp::ToolEnv& env) {
         for (const auto& given : s.args().positional) {
             p.focus.push_back(focus(s, *env.snap, given, p.mode == "repo_map"));
         }
         return mcp::map(env, p);
-    });
+    };
+    // A session's second call goes on where the deadline stopped the first, and a second process
+    // would begin again.
+    return answer(s, map, p.mode == "unreferenced");
 }
 
 Answer verb_sg(Session& s) {
@@ -185,7 +182,7 @@ Answer verb_sg(Session& s) {
     if (s.args().has("--dry-run")) {
         throw UsageError("--dry-run without --rewrite", "add --rewrite '<template>'");
     }
-    return answer(s, {"structural_search", {}}, [&](const mcp::ToolEnv& env) {
+    return answer(s, [&](const mcp::ToolEnv& env) {
         auto found = mcp::structural_search(env, p);
         s.doc().set(s.data(), "truncated", s.doc().boolean(found.truncated));
         return std::move(found.frame);
@@ -195,7 +192,7 @@ Answer verb_sg(Session& s) {
 Answer verb_trace(Session& s) {
     const std::string input = s.args().positional.empty() ? "-" : s.args().positional.front();
     const std::string trace = s.read_input(input);
-    return answer(s, {"trace_to_symbols", {}}, {.paths = {}, .query = {}, .trace = trace},
+    return answer(s, {.paths = {}, .query = {}, .trace = trace},
                   [&](const mcp::ToolEnv& env) { return mcp::trace_to_symbols(env, trace); });
 }
 
@@ -203,7 +200,7 @@ Answer verb_changes(Session& s) {
     const std::string since = s.args().text("--since");
     const auto baseline = s.open_baseline(since);
     const auto before = baseline->snapshot();
-    return answer(s, {"changes_since", {}}, [&](const mcp::ToolEnv& env) {
+    return answer(s, [&](const mcp::ToolEnv& env) {
         return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), since, {});
     });
 }

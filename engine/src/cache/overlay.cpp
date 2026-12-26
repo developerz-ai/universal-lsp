@@ -1,5 +1,7 @@
 #include "engine/cache/overlay.hpp"
 
+#include "engine/cache/usage.hpp"
+#include "engine/cache/workspace_root.hpp"
 #include "engine/workspace/worktree.hpp"
 
 #include <algorithm>
@@ -103,6 +105,27 @@ std::optional<fs::path> default_base_dir(const fs::path& root, const CacheEnv& e
         }
     }
     return std::nullopt;
+}
+
+std::optional<fs::path> index_before_update(const fs::path& root, const CacheEnv& env) {
+    std::error_code ec;
+    const fs::path own = cache_dir_for(root, env);
+    if (fs::exists(own / index_file, ec) || no_project_in(root, env)) {
+        return std::nullopt;
+    }
+    const auto here = root_identity(root);
+    std::optional<fs::path> last;
+    WallTime used;
+    for (const fs::path& dir : caches_of_other_versions(own)) {
+        const auto usage = read_usage(dir).usage;
+        // Of another tree at this path: a clone somebody else had indexed.
+        if (usage && usage->identity == here && fs::exists(dir / index_file, ec) &&
+            (!last || usage->last_used > used)) {
+            last = dir;
+            used = usage->last_used;
+        }
+    }
+    return last && !default_base_dir(root, env) ? last : std::nullopt;
 }
 
 } // namespace ulsp::cache

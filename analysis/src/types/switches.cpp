@@ -11,7 +11,7 @@ TermId Generator::switch_(TSNode n, const NodeRule& r, int depth) {
     // the statements of its arms: a statement (a block, a call, another
     // switch) is not searched. Walked on a stack of its own, not the thread's.
     std::vector<TSNode> pending;
-    for (const auto c : named(n)) {
+    for (const auto c : r.names.empty() ? std::vector<TSNode>{} : named(n)) {
         if (!ts_node_eq(c, selector) && rule(c) == nullptr) {
             pending.push_back(c);
         }
@@ -31,10 +31,16 @@ TermId Generator::switch_(TSNode n, const NodeRule& r, int depth) {
             }
         }
     }
+    if (index_.patterns()) {
+        matched_.push_back(type); // `match x { Some(r) => .. }`: what its patterns take apart
+    }
     for (const auto c : named(n)) {
         if (!ts_node_eq(c, selector)) {
             visit(c, depth + 1);
         }
+    }
+    if (index_.patterns()) {
+        matched_.pop_back();
     }
     return store_.unknown();
 }

@@ -87,6 +87,19 @@ TEST(EngineCliParse, AnUnknownWordComesWithTheNearestRightOne) {
     EXPECT_NE(refusal({"--json", "status"}).fix.find("ulsp <command> --json"), std::string::npos);
 }
 
+TEST(EngineCliParse, AWordOfAnotherToolComesWithTheCommandThatDoesThat) {
+    EXPECT_EQ(refusal({"callers"}).fix, "that is `ulsp relations <symbol>`");
+    EXPECT_EQ(refusal({"callers", "Store.get", "--limit", "3"}).fix,
+              "that is `ulsp relations Store.get --limit 3`");
+    EXPECT_EQ(refusal({"refs", "operator bool"}).fix, "that is `ulsp relations 'operator bool'`");
+    EXPECT_EQ(refusal({"find", "Store"}).fix, "that is `ulsp search Store`");
+    EXPECT_EQ(refusal({"version"}).fix, "that is `ulsp --version`");
+    const auto bare = refusal({});
+    EXPECT_NE(bare.fix.find("`ulsp init`"), std::string::npos) << bare.fix;
+    EXPECT_NE(bare.fix.find("`ulsp explore <question or names>`"), std::string::npos) << bare.fix;
+    EXPECT_NE(bare.fix.find("`ulsp --help`"), std::string::npos) << bare.fix;
+}
+
 TEST(EngineCliParse, AFlagOnlyAnotherCommandTakesNamesThatCommand) {
     EXPECT_EQ(refusal({"search", "x", "--rebuild"}).fix, "it is an option of `index`");
 }

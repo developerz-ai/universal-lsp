@@ -141,6 +141,45 @@ TEST_F(SymbolSpec, OneNameHoweverItsSeparatorsAreWritten) {
 }
 
 // A route and a heading are names as a whole, whatever separators they hold.
+// A service object has both, one of which makes the other's object.
+TEST_F(SymbolSpec, RubysNotationSaysWhoseMethodItIs) {
+    spit(repo() / "app/publish.rb", "class Publish\n"
+                                    "  def self.call = new.call\n"
+                                    "  def call = 1\n"
+                                    "  def self.latest = 2\n"
+                                    "  def title = 3\n"
+                                    "end\n");
+    spit(repo() / "app/tidy.rb", "module Tidy\n  module_function\n\n  def call = 1\nend\n");
+    spit(repo() / "app/store.ts", "export class Store {\n  open() {}\n  static make() {}\n}\n");
+    reopen();
+    for (const auto* spec :
+         {"Publish.call", "Publish::call", "::Publish.call", "app/publish.rb:Publish.call"}) {
+        EXPECT_EQ(named(spec), Places{"app/publish.rb:2"}) << spec;
+    }
+    EXPECT_EQ(named("Publish#call"), Places{"app/publish.rb:3"});
+    EXPECT_EQ(named("call").size(), 3U) << "a name alone says nothing of it";
+    const auto other = [&](const std::string& spec) {
+        return indexer::other_side(*snap_, spec, indexer::resolve_symbol(*snap_, spec).at(0));
+    };
+    const auto notation = [&](const std::string& spec) {
+        return indexer::method_notation(*snap_, indexer::resolve_symbol(*snap_, spec).at(0));
+    };
+    // The one there is, and that it is the other.
+    EXPECT_EQ(named("Publish#latest"), Places{"app/publish.rb:4"});
+    EXPECT_TRUE(other("Publish#latest"));
+    EXPECT_EQ(notation("Publish#latest"), "Publish.latest");
+    EXPECT_EQ(named("Publish.title"), Places{"app/publish.rb:5"});
+    EXPECT_TRUE(other("Publish.title"));
+    EXPECT_EQ(notation("Publish.title"), "Publish#title");
+    for (const auto* spec : {"Publish.call", "Publish#call", "Publish#title", "Tidy.call",
+                             "app/publish.rb:title", "Shop::Cart", "Store.open", "Store#open",
+                             "Store.make", "Store#make", "Repo.find", "Order#ship"}) {
+        EXPECT_FALSE(other(spec)) << spec;
+    }
+    EXPECT_EQ(named("Store.open"), Places{"app/store.ts:2"});
+    EXPECT_EQ(named("Store#make"), Places{"app/store.ts:3"});
+}
+
 TEST_F(SymbolSpec, ANameThatHoldsASeparatorIsAskedForAsItIs) {
     spit(repo() / "app.js", "const app = express();\napp.get('/feed.xml/:id', (req) => req);\n");
     spit(repo() / "notes.md", "# Step 1: build.it\n\ntext\n\n# Repo.find\n\ntext\n");
@@ -205,6 +244,27 @@ TEST_F(SymbolSpec, OverloadsADeclarationAndAConstructorAreOneSymbol) {
               (Symbols{{"java/com/acme/Till.java:5", "java/com/acme/Till.java:6"}}));
 }
 
+// `cut/1` and `cut/2` of one module are two functions, and Elixir's people say which.
+TEST_F(SymbolSpec, ANameWithTheNumberOfItsArguments) {
+    spit(repo() / "lib/text.ex", "defmodule Text do\n  def cut([a | _]), do: a\n"
+                                 "  def cut([]), do: nil\n  def cut(a, b), do: {a, b}\n"
+                                 "  def fit(a, by \\\\ 1)\n  def fit(a, 1), do: a\n"
+                                 "  def fit(a, by), do: {a, by}\n  def a / b, do: {a, b}\nend\n");
+    spit(repo() / "test/text_test.exs", "defmodule TextTest do\n  use ExUnit.Case\n"
+                                        "  describe \"cut/2\" do\n  end\nend\n");
+    reopen();
+    EXPECT_EQ(named("Text.cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("text.ex:cut/2"), Places{"lib/text.ex:4"});
+    EXPECT_EQ(named("Text.cut/1"), (Places{"lib/text.ex:2", "lib/text.ex:3"}));
+    EXPECT_EQ(named("Text.cut/3"), Places{});
+    EXPECT_EQ(named("Text.fit/1"), (Places{"lib/text.ex:5", "lib/text.ex:6", "lib/text.ex:7"}))
+        << "a default is that of every clause";
+    EXPECT_EQ(named("Text.fit/1"), named("Text.fit/2"));
+    EXPECT_EQ(named("Text.cut/x"), Places{});
+    EXPECT_EQ(named("Repo.find/1"), Places{}) << "no part of a name in Python";
+}
+
 // The best ranked one first, as in resolve_symbol: a list shows it on top.
 TEST_F(SymbolSpec, TheSymbolsKeepTheOrderOfTheirBestRow) {
     const auto rows = indexer::resolve_symbol(*snap_, "New");
@@ -213,6 +273,25 @@ TEST_F(SymbolSpec, TheSymbolsKeepTheOrderOfTheirBestRow) {
     ASSERT_EQ(named.size(), 2U);
     EXPECT_EQ(named[0].front(), rows[0]);
     EXPECT_EQ(named[1].front(), rows[1]);
+}
+
+// Every constant of a Java enum calls its constructor, which so ranks above the enum.
+TEST_F(SymbolSpec, ATypeComesBeforeItsConstructor) {
+    spit(repo() / "java/com/acme/Paint.java",
+         "package com.acme;\n\nenum Paint {\n    RED(1), GREEN(2), BLUE(3);\n\n"
+         "    Paint(int code) {}\n}\n");
+    spit(repo() / "src/wheel.hpp", "#pragma once\nstruct Wheel {\n    Wheel(int spokes);\n};\n");
+    spit(repo() / "src/wheel.cpp", "#include \"wheel.hpp\"\nWheel::Wheel(int spokes) {}\n"
+                                   "void a() { Wheel(1); }\nvoid b() { Wheel(2); }\n");
+    reopen();
+    const auto first = [&](const std::string& spec) {
+        const auto v = indexer::view(
+            *snap_, snap_->row_node(indexer::named_symbols(*snap_, spec).front().front()));
+        return v.path + ":" + std::to_string(v.line);
+    };
+    EXPECT_EQ(first("Paint"), "java/com/acme/Paint.java:3");
+    EXPECT_EQ(first("Wheel"), "src/wheel.hpp:2");
+    EXPECT_EQ(first("Paint.Paint"), "java/com/acme/Paint.java:6");
 }
 
 TEST_F(SymbolSpec, AQualifierNothingAnswersToNamesNothing) {

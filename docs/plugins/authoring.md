@@ -97,7 +97,8 @@ not an extension (fix: write it with the leading dot, e.g. ".toml")
 Two plugins claiming the same plugin name, language id, extension or file name is
 an error naming both. File selection: exact file name first, then the longest
 extension (`x.d.ts` tries `.d.ts` before `.ts`), then the `#!` line, where shebang
-`lua` matches `#!/usr/bin/env lua5.4`.
+`lua` matches `#!/usr/bin/env lua5.4`. A file none of them tells is read in the language of the C
+or C++ file that includes it: `#include "commands.def"`.
 
 An extension two languages use belongs to one of them; the other lists it under
 `shared_extensions` with the `content_markers` that claim a file. `.h` is C's, and C++
@@ -135,6 +136,14 @@ the Zed/Helix conventions, so existing query files port as they are.
 
 An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
 file with one of the texts: a language that seldom holds another says so.
+
+Say whose the embedded text is. The `<script>` of a page and the C of LuaJIT's `ffi.cdef` are parts
+of the program around them. A string is not: a pattern for one (`<<~RUBY`, `R"sql(...)sql"`,
+``gql`...` ``) has `#set! injection.apart`. What the string defines is then found by `search` and
+seen in the outline, and only the string itself uses it: a stub that a test writes to a file is no
+class of the program. What it imports, and a test or a route in it, is not the file's. A name it uses
+and does not define may still be the program's, where both are one language. Guard:
+`QuotedPrograms.EveryLanguageSaysWhatItsEmbeddedTextIs`.
 
 As of 2026-12 the LSP builds `documentSymbol` from the extracted definitions and
 `foldingRange` from the syntax tree (`engine/src/lsp/syntax.cpp`), not from
@@ -185,11 +194,13 @@ comes after a list the pattern goes through: written as `source: (_)` behind the
 leaves a match open until the node ends, and tree-sitter compares all open matches at every node.
 `injections`
 are analysed, not only highlighted: inject a region only when it really is that
-language (Rust macro token trees are not Rust items, so plugins/rust injects
-nothing). `facts` speaks the capture vocabulary in
+language (what a Rust macro is given is mostly not Rust, so plugins/rust injects
+nothing; the engine finds the calls that are given plain items). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes `env_var`,
-`sql_table`, `topic`, `event` or `css_class`, anything else is
-refused when the language is first used. `@scope.file` marks a region whose
+`sql_table`, `topic`, `event` or `css_class`, and what a project's settings say for
+[`autoload`](#autoload-and-associations) (`autoload_root`, `autoload_ignore`, `library`, `acronym`);
+anything else is refused when the language is first used. `#strip!` cuts what it matches out of one.
+`@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
 function): no other file's lookup lands on them, except that such a definition in a
 C or C++ header belongs to the files that include the header before the use.
@@ -197,7 +208,8 @@ C or C++ header belongs to the files that include the header before the use.
 These captures say what a shape alone does not:
 
 - `@reference.skip`: nothing in the region is a use. Elixir's `@spec get(Item.t()) :: Item.t()`
-  calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`.
+  calls nothing; TypeScript's `ns.Store` is one name, not also a `Store`. With
+  `@reference.skip.unowned` a reference with a `@qualifier` still is: `%User{age: integer()}`.
 - `@reference.local`: the use means a local variable when the plugin's `locals` query shows one of
   that name in a function around it: after `const run = pick()`, `run()` is no call of a `run`
   elsewhere. On an assignment's target it keeps `count = 2` after `let count = 1` from writing
@@ -224,20 +236,41 @@ These captures say what a shape alone does not:
   and commented-out code make it none (`analysis/src/extract/doc_comments.hpp`). Its marks are
   read off the comment, so a plugin does not say how its language writes one.
 - `@doc.attribute`: a statement before a definition that is its doc, with `@doc` on the text
-  (Elixir's `@doc "Opens it."`), or that may stand between the two (`@spec`), without.
+  (Elixir's `@doc "Opens it."`), or that may stand between the two (`@spec`), without. An edit
+  takes it as a part of the definition, as it does an attribute, an annotation and a decorator.
 - `@import.prefix`: the part every entry of a grouped import shares. `alias Shop.{Item, Price}`
   with `@import.prefix` on `Shop` and `@import.source` on each entry gives `Shop.Item` and
   `Shop.Price`. With no brace between them the source follows the prefix directly: PHP's
   `__DIR__ . '/x.php'`. Capture the constant as `@import.name` too: that is what tells
   it from a literal path that only spells `__DIR__/`.
-- `#strip! @import.name`: cuts the front of the name an import binds: Elixir's `alias Shop.Repo`
-  binds `Repo`. On a definition's first `@qualifier` it cuts the front of the owner path: Ruby's
-  `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and strips `^::`.
+- `#strip! @name`: leaves the ends of a node out of the name, in its text and in its range, so a
+  rename edits the name alone. The regex says which end: `"^:"` is for Ruby's `:realm`, `":\\s$"`
+  for Elixir's `age: `, one token with its colon. On `@import.name` it cuts the name an import
+  binds: Elixir's `alias Shop.Repo` binds `Repo`. On a definition's first `@qualifier` it cuts
+  the owner path: Ruby's `class ::A::B::C::D` captures `::A::B::C` as `@qualifier.absolute` and
+  strips `^::`.
+- `@binding` with `@binding.type`: the variable declared at this name holds a value of that type,
+  for as long as the plugin's `locals` query says that the name means it: Elixir's `%User{} =
+  user`. A reference whose `@qualifier` is the variable is then of that type. For a language with
+  no `types` table; capture only what proves it. **Provisional**, as are the next two and
+  `@reference.skip.unowned`: they may change in a minor release.
+- `@scope.pattern`: a region that takes a value apart. What is captured in it as a
+  `@reference.write` is a read: `%User{name: n}` before a `=` reads `name`, after it sets it.
+- `(#set! reference.receiver "__MODULE__")` on a reference's pattern: its receiver, where no node
+  of the match spells it: the `:id` of Elixir's `@enforce_keys [:id]` is a key of the module.
 - `@reference.write.also`: a write beside another use of the same name: Ruby's `x.level += 1` calls
   `level`, then `level=`.
+- `@reference.read.key`, `@reference.write.key`: a key of an object that is taken apart
+  (`const { load } = deps`) or made (`{ load: x }`), beside any other use of the name there. It is
+  a member of the type that `types` finds for the object; where it finds none, the key is dropped.
 - `@definition.<kind>.member`: written inside a function, owned by the class around it: a PHP
   promoted parameter, Ruby's `@radius = 1`. The first per qualified name is kept, and what the
   declaration refers to still belongs to the function.
+- `@definition.section.title`: a part of a program that is found by a title and that no name in code
+  means (Ruby's `task :sweep do`, `shared_examples "a sum" do`). It is no owner: a class written in it
+  has the name it would have beside it.
+- `@definition.method.static`: a method of the class itself that no word of its own says is one
+  (Rails' `scope :open, -> { ... }`).
 - `@definition.<kind>.until`: a definition only up to the first `@definition.until` of the file: PHP's
   `define('X', 1)` declares a global constant until a `namespace` statement stands before it. Say
   "none after that statement" this way: an optional sibling in front of what is wanted
@@ -258,6 +291,9 @@ These captures say what a shape alone does not:
   The name is read in the extension's own file, so a class of the same name elsewhere never takes
   it. `@receiver.unnamed` (on any node of the match) marks one no single name spells: a generic
   `this T t`, a path. A value takes those as candidates.
+- `@receiver.interface` on the name of what the block around a definition implements, `Size` of
+  Elixir's `defimpl Size, for: List`: the definition is no extension, and overrides that one's of its
+  name. **Provisional**: it may change in a minor release.
 - `@import.project` beside `@import`: the statement holds in every file of the project, not only
   its own: C#'s `global using Shop;`, and Rust's `extern crate`, which at the root names a crate
   in all of it.
@@ -273,6 +309,10 @@ These captures say what a shape alone does not:
 - `@scope.other_self`: a block whose `self` is not the class around it: a class with no name
   (Ruby's `Class.new { ... }`, `Struct.new(:a) do`) or a block run on another object
   (`x.instance_eval { ... }`). A guarded base taken anywhere in it belongs to no enclosing class.
+- `@scope.receiver`: a block whose bare names are looked for on an object of its own first, with
+  `@scope.receiver.callee` on the name of the call it is given to, whose last parameter says the
+  object's type (Kotlin's `fun box(block: Box.() -> Unit)`), or with `@scope.receiver.type` on
+  that type (`object : Port { }`). For Kotlin alone.
 - `@reference.inherit.guarded`: a base the class may not have. Capture it broadly: extraction gives
   it to the class around it unless a method is nearer, where no class has it. A plain
   `@reference.inherit` (Ruby: an `include` that is a statement of the class body) and an `unnamed`
@@ -393,9 +433,33 @@ extraction = {
     { token = "async", modifiers = { "async" } },
   },
   wrappers = { "export_statement" },                  -- parents whose head tokens count
+  annotations = { "annotation" },                     -- Dart: what stands beside it, before it
   name_visibility = "capitalized_is_public",          -- Go; "underscore_is_private": Python
 },
 ```
+
+### `reopened`
+
+A question by a name that has two definitions is refused, for they may be two things. Where they
+are one that several files open, this says so, and the answer is about all of its places:
+
+```lua
+reopened = {
+  kinds = { "class", "module" },                      -- any class or module, under its full name
+  apart_by = { "method", "base" },                    -- both define `run`, or have two bases: two classes
+  package_files = { "Gemfile", "*.gemspec" },         -- a package's root: nothing is one across two
+  nested_packages = true,                             -- false: the outermost root counts (CMake)
+},
+```
+
+- Where each part has to say that it is one, name no kind, and give the word the modifier:
+  `{ token = "partial", modifiers = { "partial" } }` (C#, Kotlin's `expect` and `actual`).
+- Which files share a name at all is `receivers.unseen_names` and `directory_package`: with
+  `es_module` only scripts and what is declared global do.
+- When in doubt leave it out. The refusal costs a second question; two classes in one answer are
+  wrong, and nothing in it shows that.
+- Only a file that is indexed marks a package: one of a language ulsp has, or a manifest it reads.
+  `tests/engine/index/reopened_test.cpp` has a case for each language that declares any of this.
 
 ## Tier 2: scopes and imports
 
@@ -412,8 +476,10 @@ of its target into scope (Ruby `require`).
 
 Languages whose resolution needs project semantics resolve natively in
 `analysis/src/resolve` (JS/TS: tsconfig and package.json; Python: packages and
-relative dots; Rust: Cargo.toml and module files; Go: go.mod; Java: package dirs;
-C/C++: include dirs). Their plugins declare the import forms only; declaring
+relative dots; Rust: Cargo.toml and module files; Go: go.mod and go.work; C/C++: include dirs; and
+every language with `unseen_names = "package"` and no resolver of its own, as Java and Kotlin:
+the package path, in its own files and those of its `family`). Their plugins declare the import
+forms only; declaring
 `resolvers` there is refused at resolution time. PHP is split: a `use`
 namespace resolves natively by composer.json PSR-4, a `require` path by the
 plugin's resolvers.
@@ -451,6 +517,41 @@ official plugin with one.
   end },
 ```
 
+### `autoload` and `associations`
+
+**Provisional**: one autoloader and one framework have them, Ruby's Zeitwerk and Rails.
+
+```lua
+autoload = {
+  suffix = ".rb",
+  application = "config/application.rb",   -- its directory is a program of its own
+  parts = { "*.gemspec", "package.yml" },  -- a directory with one is a part of the program
+  roots = { "app/*", "app/*/concerns" },   -- below either
+  load_path = { "lib", "" },               -- below the workspace: where a `require` looks
+},
+```
+
+Where a constant is found that no file requires: `Foo::BarBaz` in `foo/bar_baz.rb` below a root,
+case and `_` aside. One definition at such a place is proof (`resolved`), whatever other modules
+have of its last name. Two such places are a guess, and so is what a library may have: a
+`@literal.library` names one, `aws-sdk-s3` for a module `Aws`, and in a module of that name a bare
+constant may be its. A project adds roots in its own files, which a query reads:
+`@literal.autoload_root` (`"lib"`, `"#{config.root}/lib"`, the arguments of a `join`),
+`@literal.autoload_ignore` for a directory below one that is none.
+
+```lua
+associations = {
+  models = { "ActiveRecord::Base" },       -- whose subclasses have the calls
+  singular = { { many = "ies", one = "y" }, { many = "s", one = "" } }, -- the first that fits
+},
+```
+
+What `@reference.association` captures (`belongs_to :bar`, `class_name: "Foo::Bar"`) is looked up as
+Rails does, by the name of the model from the inside out, and gives a `type_of` edge: the class of
+a member. `@reference.association.many` captures a name of several (`has_many :bars`), which
+`singular` turns into that of one. A word that `@literal.acronym` has is looked up in its spelling
+too: `has_one :http_log` finds `HTTPLog` where a file says `inflect.acronym "HTTP"`.
+
 ### `receivers`
 
 **Provisional**: names and meanings may change in a minor release. How `x.m()` finds the type of `x` without Tier 3 (P1.5): the spellings
@@ -465,33 +566,92 @@ receivers = {
                                    -- "new_method" `Foo.new`
   constructors = { "__init__" },   -- what `Foo(...)` runs: `initialize`, `constructor`, ...;
                                    -- "@type": the method named as its type (Java, C#, C++)
+  instance_separator = "#",        -- how people write an instance's method where `.` is the
+                                   -- type's own: Ruby's `Publish#call` and `Publish.call`
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
   implicit_self = true,            -- a bare `m()` in a class may be `this.m()`; without it
                                    -- no bare name reaches a member (TS, Python, Go)
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
   members_only = true,             -- `x.f()` is never a free function (C, C++)
+  callable_fields = true,          -- `deps.load()` may call the function that a field holds
+  globals = { "JSON", "Array" },   -- the language's own: a member read of one is nobody's here
   unseen_names = "module",         -- what a bare name the file never shows can mean
+  family = "javascript",           -- languages with the same word see each other's definitions
 },
 ```
+
+`callable_fields` is asked last: a method of the name comes first, and only a field that can hold
+a function is an answer. What fills the field is one `overrides` edge further. A name of
+`globals` that a file declares, imports or binds itself is not the language's there, nor is one
+that a `declare global` of the workspace has.
 
 `unseen_names` decides what one definition of a name is worth to a file that
 neither declares nor imports that name. State what the language does:
 
-| Value          | A name from another file                                                                | For example      |
-| -------------- | --------------------------------------------------------------------------------------- | ---------------- |
-| `"module"`     | needs an import: no edge                                                                | Python, Go, Rust |
-| `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript       |
-| `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin     |
-| `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP              |
-| `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                |
-| `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby             |
-| `"candidates"` | may be meant: a candidate, never a certain edge                                         | the default      |
+| Value          | A name from another file                                                                | For example         |
+| -------------- | --------------------------------------------------------------------------------------- | ------------------- |
+| `"module"`     | needs an import: no edge                                                                | Python, Go, Rust    |
+| `"es_module"`  | the same, except from a file with no import or export, a script: a candidate            | TypeScript          |
+| `"package"`    | is seen when both files declare the same package                                        | Java, Kotlin, Scala |
+| `"namespace"`  | is seen when declared outside every namespace; inside one, functions and constants only | PHP                 |
+| `"linker"`     | is certain for a function or variable with external linkage, a candidate for a type     | C                   |
+| `"workspace"`  | is certain for any top-level definition: everything loads into one namespace            | Ruby                |
+| `"candidates"` | may be meant: a candidate, never a certain edge                                         | the default         |
 
 Leaving it out means `"candidates"`. Before this key existed, a plugin without
 it got a certain `name_unique` edge for any name defined once in the workspace,
 which was wrong whenever the name came from a library or a builtin. Definitions
 under an `@scope.file` capture are never seen from another file, but for a C or C++
 header's, which its includers see; those under `@scope.global` always are.
+
+### Languages that share names
+
+A language sees its own definitions only, unless its plugin names a `family`: TypeScript, TSX and
+JavaScript have one, C and C++ another. A language of a family that also has
+`unseen_names = "package"` **shares packages** with the others of it that have: a type is seen in
+its package without an import, and through one, whichever of the languages it is written in. Java
+and Kotlin do (`family = "jvm"`). Any other language joins by the same two lines, with its package
+clause captured as `@file.package` and no definition (Scala's is a `@definition.module` as well, and
+Scala stays apart); no C++ names one.
+
+What the others see is the class file a source file becomes, not its text, so nothing but a type is
+seen bare. Where the two differ, `elsewhere` says how, once, in the language that is unlike them:
+
+```lua
+receivers = {
+  unseen_names = "package",
+  family = "jvm",
+  elsewhere = {
+    file_class = "Kt",             -- `fun run()` of util.kt is their `UtilKt.run()`; a
+                                   -- `@file.class` capture gives the file another name
+    accessors = true,              -- a property `size` is their `getSize()`, `setSize(v)`, and
+                                   -- their `getName()` is the property `name` here
+    instances = { "INSTANCE", "Companion" }, -- the fields that hold a type's one object
+    types = {                      -- compared where a method here overrides one of theirs
+      { name = "Int", names = { "int", "Integer" } },
+    },
+  },
+},
+```
+
+A property they read by its getter is a `reads` edge to the property, one they set a `writes`; a
+getter read here as a property is a `calls` edge to the method. An `elsewhere` without a `family`
+is refused.
+
+### Names every language can write
+
+`foreign_names` says that a program of any other language may use a definition by its plain name:
+through the linker, a module map, an FFI. There is no edge for it. Who asks about such a function,
+constant or type is told of the places where code of another language writes the word, as uses that
+no edge explains, `affected` goes on from them, and a rename refuses.
+
+| `foreign_names` | Which definitions                                                  | Who has it     |
+| --------------- | ------------------------------------------------------------------ | -------------- |
+| `"linked"`      | what is outside a type and seen outside its file, all a header has | C, Objective-C |
+| `"global"`      | of these, what an `@scope.global` capture covers (`extern "C"`)    | C++            |
+
+What only declares a function for another language to define (`extern`, `[DllImport]`, `declare
+function`) is such a use too.
 
 A binding is a hint: the resolver acts on it only when the type resolves to a
 class-like definition, and the edge it gives is `heuristic`. Declare only what
@@ -505,7 +665,40 @@ entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
 ```
 
 `map` reads `entrypoints` to say where a program starts and to leave those definitions out of
-`unreferenced` (`engine/src/index/architecture.cpp`).
+`unreferenced` (`engine/src/index/architecture.cpp`). `ulsp affected` lists every test for a change
+that reaches one, but for a program that nothing starts without the name of its file:
+
+```lua
+entrypoints = { named = { files = { "**/examples/*.rs" }, marks = { "__main__" } } },
+```
+
+A file with a `#!` line is one in every language, unless `entrypoints.files` gives it a place.
+
+`tests` says which files a runner is given, and what a framework loads for tests that do not name
+it. `affected` lists those files and the ones with a `@test` in them, and no others:
+
+```lua
+tests = {
+  files = { "*_test.rb", "*_spec.rb", "**/test/**/test_*.rb", "!test_helper.rb" },
+  given = {
+    { files = { "conftest.py" }, to = "below" },       -- the tests in its directory and below
+    { files = { "**/spec/support/**" }, to = "suite" }, -- those of the test/, tests/ or spec/ it is in
+    { files = { "jest.setup.js" }, to = "all" },       -- those of the language, wherever they are
+    { functions = { "TestMain" }, to = "below" },
+  },
+},
+```
+
+**With `files`, name in `given` all that a framework loads by its place.** Any other program beside
+the tests is then one that a test starts by its name, and a change that reaches it reaches no other.
+Without `files`, every file under `tests/`, `spec/` and the like is listed, and what helps the tests
+is a reason for every test file.
+
+A definition under a decorator, an annotation or an attribute (`@reference.decorate`) may be run by
+whoever that hands it to: a command line's `@app.command()`, a validator, a job queue. No list of
+libraries says which do. `entrypoints.private_decorators` has the few that do not, the language's
+own (`property`, `Override`, `derive`), and a definition under any other is not reported as
+unreferenced, nor are the members of a class under one.
 
 Tests and the strings that name something outside the code are captures in `facts`:
 
@@ -513,7 +706,16 @@ Tests and the strings that name something outside the code are captures in `fact
 | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `@test`, `@test.suite`, with `@name`          | this definition or call is a test. Without one, only the path says so (`test/`, `*_spec.lua`): add it where a test has a form of its own                                                              |
 | `@test.named`, with `@name`                   | only the name of this definition says that it is a test: it is one in a file whose path says so too. It wins over a `@test` on the same node. `def test_connection` in a class of the program is none |
+| `@test.title`, once or more, with `@test`     | the words the test is known by, instead of `@name`: `TEST_F(Till, Opens)` is `Till.Opens`, `("opens", "[till]")` is `opens`                                                                           |
+| `@test.fixture`, with `@test`                 | the class whose members the body of the test has with nothing in front of them                                                                                                                        |
+| `@provider`, `@provider.name`                 | this function is run by a framework, which hands its result to who names it: by the function's name, or by that string. `@provider.everywhere`: to every test that sees it, too                       |
+| `@reference.provided`, with `@name`           | names such a function: a parameter, a string. What `@reference.provided.not` holds, names with commas between, something else hands to the function under that decorator                              |
 | `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                                                                                         |
+
+A `@test` whose `@name` is no definition is one itself, a `function` called by its title: `search`
+finds `test "closes the till" do`, and what the test calls is called by it. No code uses a title,
+so a rename of one is refused. The files whose providers every file below them is handed are named
+in `extraction.provider_files` (`conftest.py`).
 
 ## Routes
 
@@ -764,13 +966,55 @@ Shapes the statically typed languages needed, each spelled with the keys above:
 | `a.b(x)` as one node (Java `method_invocation`) | A `call` row with `object` and `property` instead of `callee`. Without a receiver it is a bare call.                                                                                                                          |
 | `func (s *Store) Get()` (Go)                    | A `function` row with `object` = the receiver's field: a member of the receiver's type when this file declares that type; the receiver name is the instance.                                                                  |
 | `struct { ... }` under a `type` (Go)            | A `class` row with `field` = the member list's node type. Such a row is never an alias: `type Celsius float64` is a type of its own.                                                                                          |
-| `&self` (Rust)                                  | A `parameter` row with `method = true`: the instance, bound by no argument. In such a language a class function without one is static (`Store::new`), and `Self` names the class.                                             |
+| `&self` (Rust)                                  | A `parameter` row with `method = true`: the instance, bound by no argument. In such a language a class function without one is static (`Store::new`).                                                                         |
 | `static` inside a `modifiers` node (Java)       | `modifier = "static"` as usual: the token is also looked for one level down, in a child no row describes.                                                                                                                     |
 | `(Store) s`, `&mut T`: parts not in child order | A `cast` row with `annotation` and `value` fields; a `wrapper` annotation row with `annotation` = the field holding the type.                                                                                                 |
 | `Store{name: n}`, `Store { name }` (Go, Rust)   | The `construct` row's `arguments` names the literal body; give that body a `record` row and its keys are never read as variables.                                                                                             |
 | `for (Store each : all)` (Java)                 | A `declares` row with `annotation`: the name has the declared type instead of none, in a scope that ends with the node.                                                                                                       |
 | `case RED:` over an enum (Java)                 | A `switch` row: `value` = the selector field, `names` = the label node. A bare name in a label is a member of the selector's type where the type engine proves it; elsewhere the resolver keeps its own reading.              |
 | `&x` but not `<-ch` (Go `unary_expression`)     | A `transparent` row with `field` and `operators`: only those operators give the operand's type.                                                                                                                               |
+
+**Library types that hand on what they hold** are rows of `types.wrappers`: `Option`, `Vec`,
+`Promise`, `Task`, `Optional`. A row says which type argument it is about (`argument`, the first
+unless said), and by what a value of the type gives it (`gives`), stays what it is (`keeps`),
+becomes another type of the table (`makes`), or passes it to a function (`passes`), which is the
+first argument unless the entry says another (`map_or:2`):
+
+```lua
+{
+  types = { "Option" },
+  gives = { "unwrap()", "?", "for", "Some" },   -- a method, syntax, a loop, a pattern
+  keeps = { "as_ref()" },
+  makes = { { type = "Result", by = { "ok_or()" } } },
+  passes = { "map", "map_or:2" },               -- `|row| ..` gets a `Row`, `map_or(0, |row| ..)` too
+},
+{ types = { "Arc" }, through = true, wraps = { "new" } },  -- `arc.grade()`, `Arc::new(row)`
+```
+
+- **List what is always so.** A member a row does not list gives nothing, which is only a guess
+  less. TypeScript's `find()` is left out for that: a type guard given to it gives another type.
+- **A type of the workspace is never one of these**, whatever its name: the resolver looks it up
+  where the value is written, and follows an alias to the library's (`type Result<T> =
+  std::result::Result<T, Error>;`). A method that the workspace adds to the library type answers
+  for itself.
+- **An entry of `passes` is one argument.** `load().then(show, fail)` hands the row to `show`
+  alone. A method that calls two functions with it has two entries: `groupBy`, `groupBy:2`.
+- **`argument` is the value, not what gives it.** Rust's `Enumerate<I>` is about an iterator. A
+  stage that no code spells the type of is a row of its own behind a `#`: `enumerate()` makes
+  `#pairs`, a loop over those `#pair`, and that gives `.1`.
+- **Every entry stands in code that uses it**, `tests/analysis/types/wrappers/<language>`, behind
+  `row: <first type>`; `WrapperTables` fails for a row, a type or an entry that none does, and for
+  a use that is not certain. Compile that code where you can: it is what says the row is true.
+- `promise_type` and `array_type` need no row: `await` gives the first's argument, `[]` and a loop
+  the second's.
+- A pattern names what it takes apart by a `pattern` row (`callee` = `Some`; without one, a tuple).
+  A `switch` row and a `declares` row with `object` or `value` say of what; the closure's
+  parameter needs nothing more than its `function` row.
+
+`self_type` names a class's own type in its body: `Self`. Where a class may be extended (Swift),
+`operators` on the `class` row lists the tokens of those that cannot (`struct`, `enum`): `Self` is
+that type there, and unknown elsewhere. In a `mixin`, Rust's `trait`, it is no type of its own:
+what a method gives of it is of the type it is called on, so `circle.scaled()` is a `Circle`.
 
 Where a grammar names no field (C# in places, Kotlin nearly everywhere), any key
 that takes a field also takes a path of steps joined by `/`. A step is a field,
@@ -851,8 +1095,8 @@ with `Base::build(): self`, `Child::build()` is a `Base`, and `new self` makes o
 What a typed language must leave unknown, because saying more would be a guess:
 a literal whose type follows its use (Rust `1`, a Go untyped constant, any Swift literal), a
 member a class of the file does not declare (a base, a trait or an `impl` in
-another file may), anything read through a container the rules do not model
-(maps, channels, `Option`, `Result`). Two deliberate approximations, both
+another file may), anything read through a library type that has no row in
+`types.wrappers`. Two deliberate approximations, both
 pinned by tests: a pointer or reference reads as what it points to (`*Store`
 and `&Store` have `Store`'s methods), and a Go multi-value result reads as its
 first value (`s, err := New()` types `s`; the hover of `New` shows that one
@@ -903,7 +1147,9 @@ As of 2026-12. Every key is validated at load; this is which ones change an answ
 | `queries.highlights`                            | semantic tokens (`engine/src/lsp/highlight.cpp`)                                        |
 | `extraction`, `receivers`                       | extraction and resolution (`rules_from_plugin.cpp`, `analysis/src/resolve/records.cpp`) |
 | `imports.resolvers`, `imports.wildcard`         | import resolution (`analysis/src/resolve/imports.cpp`)                                  |
-| `entrypoints`                                   | `engine/src/index/architecture.cpp`                                                     |
+| `entrypoints`                                   | `engine/src/index/architecture.cpp`, `program_starts.cpp`, `named_programs.cpp`         |
+| `tests`                                         | `engine/src/index/test_files.cpp`, `given_tests.cpp`                                    |
+| `reopened`                                      | questions by a name (`engine/src/index/reopened.cpp`)                                   |
 | `completion`                                    | LSP completion (`engine/src/lsp/assist.cpp`)                                            |
 | `types`                                         | Tier 3 (`analysis/src/types/rules.cpp`)                                                 |
 | `queries.folds`, `outline`                      | nothing yet: checked against the grammar by `plugins_official_test`                     |

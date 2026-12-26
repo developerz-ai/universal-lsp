@@ -2,8 +2,10 @@
 // thing that can drift, each with the command that puts it right. A warning is worth
 // knowing and changes nothing; a failure is exit 1. A repository nobody indexed yet
 // is healthy: the first question an agent asks builds its index (ADR 0015).
+#include "cli/doctor_rows.hpp"
 #include "cli/verbs.hpp"
 #include "engine/cache/marker.hpp"
+#include "engine/cache/workspace_root.hpp"
 #include "engine/core/environment.hpp"
 #include "engine/core/shell_word.hpp"
 #include "engine/core/units.hpp"
@@ -29,16 +31,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-struct Row {
-    enum class Status : std::uint8_t { ok, warn, fail };
-
-    std::string check;
-    Status status = Status::ok;
-    std::string detail;
-    /// A command to run, or what to change; "" on a row that needs nothing.
-    std::string fix;
-};
-
+using Row = DoctorRow;
 using Status = Row::Status;
 
 std::string_view to_string(Status status) {
@@ -95,92 +88,6 @@ void update_row(const Session& s, std::vector<Row>& rows) {
     }
 }
 
-/// A row for each client that is set up, and one for the others.
-void client_rows(const Session& s, std::vector<Row>& rows) {
-    if (!s.env().outside.clients) {
-        return;
-    }
-    using State = ClientSetup::State;
-    std::string absent;
-    for (const ClientSetup& c : s.env().outside.clients()) {
-        Row row{"client " + c.client, Status::ok, c.file.string(), {}};
-        switch (c.state) {
-        case State::absent:
-            absent += (absent.empty() ? "" : ", ") + c.client;
-            continue;
-        case State::current:
-            row.detail += " starts ulsp";
-            break;
-        case State::by_hand:
-            row.detail += " has a ulsp entry `ulsp install` did not write";
-            break;
-        case State::outdated:
-            row.status = Status::warn;
-            row.detail += " has an entry an earlier version wrote";
-            row.fix = "ulsp install --client " + c.client;
-            break;
-        case State::unreadable:
-            row.status = Status::fail;
-            row.detail += ": " + c.problem;
-            row.fix = "repair the file, then ulsp install --client " + c.client;
-            break;
-        }
-        rows.push_back(std::move(row));
-    }
-    if (!absent.empty()) {
-        rows.push_back({"clients",
-                        Status::ok,
-                        "not set up: " + absent + " (`ulsp install --client <name>`)",
-                        {}});
-    }
-}
-
-/// The `.mcp.json` a repository shares, when it has one: who the entry in it works for.
-void project_row(const Session& s, std::vector<Row>& rows) {
-    if (!s.env().outside.project) {
-        return;
-    }
-    using State = ProjectEntry::State;
-    const ProjectEntry found = s.env().outside.project(s.root());
-    const std::string fix = "ulsp install --project --root=" + core::shell_word(s.root().string());
-    Row row{".mcp.json", Status::ok, found.file.string(), {}};
-    const auto worth_changing = [&](const char* detail) {
-        row.status = Status::warn;
-        row.detail += detail;
-        row.fix = fix;
-    };
-    switch (found.state) {
-    case State::no_file:
-        return;
-    case State::absent:
-        row.detail +=
-            " has no ulsp entry (`ulsp install --project` adds one for all who work here)";
-        break;
-    case State::shared:
-        row.detail += " starts ulsp, and fetches it for who has none";
-        break;
-    case State::own:
-        row.detail += " has a ulsp entry of its own";
-        break;
-    case State::needs_ulsp:
-        worth_changing(" starts an installed ulsp: it fails for everyone who has none, with no "
-                       "word on how to get it");
-        break;
-    case State::fetches:
-        worth_changing(" asks the network for ulsp at each start, also where it is installed");
-        break;
-    case State::reworded:
-        worth_changing(" has an earlier version's ulsp entry");
-        break;
-    case State::unreadable:
-        row.status = Status::warn;
-        row.detail += ": " + found.problem;
-        row.fix = "repair the file, then " + fix;
-        break;
-    }
-    rows.push_back(std::move(row));
-}
-
 std::uint64_t dir_bytes(const fs::path& dir) {
     std::uint64_t total = 0;
     std::error_code ec;
@@ -201,6 +108,7 @@ Row cache_row(const Session& s) {
                 cache::ensure_private_dir(dir);
             }
         }
+        cache::require_writable(s.cache_dir());
     } catch (const core::Error& e) {
         return {"cache", Status::fail, e.problem(), e.fix()};
     }
@@ -290,7 +198,13 @@ struct Index {
 /// The checkpoint this repository's questions are answered from; nothing yet is no failure.
 Index index_rows(Session& s, std::vector<Row>& rows) {
     Index out;
+    std::vector<indexer::RecordPtr> records;
     std::error_code ec;
+    if (const auto refused = cache::no_project_in(s.root(), s.env().cache)) {
+        rows.push_back(
+            {"index", Status::ok, "none: " + refused->problem + "; " + refused->fix, {}});
+        return out;
+    }
     if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
         rows.push_back({"index",
                         Status::ok,
@@ -300,7 +214,7 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
         return out;
     }
     try {
-        const auto loaded = cache::load_checkpoint(s.cache_dir(), {});
+        auto loaded = cache::load_checkpoint(s.cache_dir(), {});
         const auto& state = loaded.state;
         for (const auto& [id, version] : state.languages) {
             out.extractors[id] = version;
@@ -310,10 +224,11 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
             directories.insert(record->path.substr(0, record->path.rfind('/') + 1));
         }
         out.directories = directories.size();
+        records = std::move(loaded.state.records);
         rows.push_back({"index",
                         Status::ok,
                         "epoch " + std::to_string(state.meta.epoch) + ", " +
-                            std::to_string(state.records.size()) + " files, written by ulsp " +
+                            std::to_string(records.size()) + " files, written by ulsp " +
                             state.meta.engine_version,
                         {}});
     } catch (const core::Error& e) {
@@ -322,6 +237,11 @@ Index index_rows(Session& s, std::vector<Row>& rows) {
     }
     try {
         left_out_rows(s, rows);
+        if (const auto none = no_code_note(s.open_for_status(), records, *s.languages());
+            !none.empty()) {
+            rows.push_back({"languages", Status::warn, none,
+                            "a language plugin adds one: ulsp plugin install <git-url>"});
+        }
     } catch (const core::Error& e) {
         rows.push_back({"left out", Status::fail, e.problem(), e.fix()});
     }
@@ -420,8 +340,7 @@ Answer verb_doctor(Session& s) {
     rows.push_back({"engine", Status::ok, "ulsp " + std::string(version_string()), {}});
     update_row(s, rows);
     rows.push_back(daemon_row(s));
-    client_rows(s, rows);
-    project_row(s, rows);
+    entry_rows(s, rows);
     rows.push_back(cache_row(s));
     rows.push_back(environment_row());
     rows.push_back(config_row(s));

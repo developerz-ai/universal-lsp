@@ -7,6 +7,7 @@
 #include "import_scopes.hpp"
 #include "interner.hpp"
 #include "rust_attributes.hpp"
+#include "scala_imports.hpp"
 
 #include <algorithm>
 #include <string>
@@ -64,6 +65,25 @@ std::string group_joint(std::string_view text, TSNode prefix, TSNode source) {
     return {};
 }
 
+/// One row of `import a.b.{C, D => E}`, which stands for all its columns.
+void add_scala_import(Imports& im, Interner& intern, const ScalaImport& import, TSNode statement,
+                      Span visible) {
+    im.spec.push_back(intern(import.spec));
+    im.range.push_back(range_of(statement));
+    im.reexport.push_back(0);
+    im.project_wide.push_back(0);
+    im.conditional.push_back(0);
+    im.restriction.emplace_back();
+    im.visible.push_back(visible);
+    im.first_bound.push_back(static_cast<std::uint32_t>(im.bound_names.size()));
+    im.bound_count.push_back(import.name.empty() ? 0 : 1);
+    if (!import.name.empty()) {
+        im.bound_names.push_back(intern(import.name));
+        im.exported_names.emplace_back();
+        im.bound_visible.push_back(visible);
+    }
+}
+
 } // namespace
 
 // `Shop.{Item, Price}`, `Acme\Shapes\{Circle}`: the prefix every clause of a
@@ -100,8 +120,25 @@ void Collector::exported_aliases(FileFacts& f, TSNode statement, std::uint32_t f
     im.exported_names.resize(first);
 }
 
+/// Whether `source` is what an `import("bun")` is given.
+static bool loads(TSNode source) {
+    const auto type_of = [](TSNode node) {
+        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+    };
+    if (type_of(source) == "string_fragment") {
+        source = parse::parent_of(source);
+    }
+    // One statement may have thousands of sources: only what stands in a call is asked on.
+    if (type_of(source) != "string" || type_of(parse::parent_of(source)) != "arguments") {
+        return false;
+    }
+    const auto call = parse::parent_of(parse::parent_of(source));
+    return type_of(call) == "call_expression" && type_of(ts_node_child(call, 0)) == "import";
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
+    ScalaImports scala(f, source_);
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
@@ -111,6 +148,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool project = false;
         bool wildcard = false;
         bool angled = false;
+        bool called = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
@@ -121,14 +159,22 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = import_spec(p.prefix, p.source);
                 angled = std::string_view(ts_node_type(p.source)) == "system_lib_string";
+                called = loads(p.source);
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
                 f.imports.bound_names.push_back(
-                    intern(parse::node_text(p.name, source_).substr(p.name_at)));
+                    intern(parse::node_text(p.name, source_, p.name_cut)));
                 f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (f.language == "scala") {
+            const auto visible = visible_span(statement, f.language, python, {});
+            for (const auto& each : scala.of(statement)) {
+                add_scala_import(f.imports, intern, each, statement, visible);
+            }
+            continue;
+        }
         if (reexport && exports_own(statement)) {
             exported_aliases(f, statement, first);
             continue;
@@ -158,7 +204,10 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.project_wide.push_back(project ? 1 : 0);
-        f.imports.conditional.push_back(rust && rust_conditional(statement, source_) ? 1 : 0);
+        f.imports.conditional.push_back(rust && rust_conditional(statement, source_)
+                                            ? Imports::kConditional
+                                        : called ? Imports::kCalled
+                                                 : 0);
         f.imports.restriction.push_back(restriction == "self" ? StrRef{} : intern(restriction));
         // `require "strict"` binds nothing: what it runs, it runs for everyone. A Rust
         // glob and an Elixir directive hold where they stand.

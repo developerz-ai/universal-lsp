@@ -20,7 +20,65 @@ Enum parse(const std::array<std::string_view, N>& names, const std::string& text
     return static_cast<Enum>(it - names.begin());
 }
 
+std::vector<WrapperRule> wrappers_of(const plugin::TypeRuleTables& tables) {
+    std::vector<WrapperRule> out;
+    for (const auto& w : tables.wrappers) {
+        out.push_back({.types = w.types,
+                       .argument = w.argument,
+                       .gives = w.gives,
+                       .keeps = w.keeps,
+                       .makes = {},
+                       .passes = w.passes,
+                       .wraps = w.wraps,
+                       .through = w.through});
+        for (const auto& m : w.makes) {
+            out.back().makes.push_back({.type = m.type, .by = m.by});
+        }
+    }
+    if (tables.style == "c") {
+        return out; // a definition's type is a name there, and an array has none
+    }
+    const auto also = [&](const std::string& type, const std::vector<std::string>& gives) {
+        if (type.empty()) {
+            return;
+        }
+        const auto row = std::ranges::find_if(out, [&](const WrapperRule& w) {
+            return std::ranges::find(w.types, type) != w.types.end();
+        });
+        if (row == out.end()) {
+            WrapperRule made;
+            made.types = {type};
+            made.gives = gives;
+            out.push_back(std::move(made));
+        } else {
+            row->gives.insert(row->gives.end(), gives.begin(), gives.end());
+        }
+    };
+    also(tables.promise_type, {"await"});
+    also(tables.array_type, {"[]", "for"});
+    return out;
+}
+
 } // namespace
+
+const WrapperRule* TypeRules::wrapper(std::string_view name) const {
+    const auto path = name.find_last_of(":.\\");
+    name = path == std::string_view::npos ? name : name.substr(path + 1);
+    const auto row = std::ranges::find_if(wrappers, [&](const WrapperRule& w) {
+        return std::ranges::find(w.types, name) != w.types.end();
+    });
+    return row == wrappers.end() ? nullptr : &*row;
+}
+
+std::optional<std::string_view> TypeRules::library_block(std::string_view callee) const {
+    for (const std::string_view each : library_self) {
+        const auto colon = std::min(each.find(':'), each.size());
+        if (each.substr(0, colon) == callee) {
+            return each.substr(std::min(colon + 1, each.size()));
+        }
+    }
+    return std::nullopt;
+}
 
 TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     TypeRules out;
@@ -63,6 +121,8 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     for (const auto& m : tables.mutating) {
         out.mutating.push_back({.type = m.type, .methods = m.methods});
     }
+    out.self_type = tables.self_type;
+    out.wrappers = wrappers_of(tables);
     for (const auto& n : tables.nodes) {
         out.nodes.push_back({.node = n.node,
                              .role = parse<Role>(plugin::type_role_names, n.role, "role"),
@@ -174,6 +234,21 @@ std::string fingerprint(const TypeRules& rules) {
         for (const auto& m : rules.mutating) {
             add(m.type);
             add_all(m.methods);
+        }
+    }
+    if (!rules.self_type.empty() || !rules.wrappers.empty()) {
+        add(rules.self_type);
+        add(std::to_string(rules.wrappers.size()));
+        for (const auto& w : rules.wrappers) {
+            add(std::to_string(w.argument) + (w.through ? "through" : ""));
+            for (const auto* list : {&w.types, &w.gives, &w.keeps, &w.passes, &w.wraps}) {
+                add_all(*list);
+            }
+            add(std::to_string(w.makes.size()));
+            for (const auto& m : w.makes) {
+                add(m.type);
+                add_all(m.by);
+            }
         }
     }
     return out;

@@ -13,7 +13,8 @@ def class Circle @22:8-38:2 name@22:14-22:20 mods=export sig="class Circle exten
   def field Circle.radius @23:3-23:34 name@23:20-23:26 vis=private mods=readonly sig="private readonly radius: number"
   def method Circle.constructor @25:3-28:4 name@25:3-25:14 sig="constructor(radius: number)"
   def method Circle.area @30:3-32:4 name@30:10-30:14 vis=public sig="public area(): number"
-  def method Circle.load @34:3-37:4 name@34:16-34:20 mods=static,async type=Promise sig="static async load(path: string, config: Config): Promise<Cir..."
+  def method Circle.load @34:3-37:4 name@34:16-34:20 mods=static,async type=Promise<Circle> sig="static async load(path: string, config: Config): Promise<Cir..."
+def function area @41:3-43:5 name@41:8-41:14 sig="test(\"area\", () => {"
 def constant LIMIT @46:14-46:33 name@46:14-46:19 mods=const,export sig="LIMIT = 10 as const"
 def constant limits @47:7-47:68 name@47:7-47:13 mods=const sig="limits = { low: 1, clamp: (n: number) => Math.min(n, LIMIT) }"
   def method limits.clamp @47:26-47:66 name@47:26-47:31 sig="clamp: (n: number) =>"
@@ -40,9 +41,9 @@ ref call readFile @35:24-35:32 in=Circle.load
 ref instantiate Circle @36:16-36:22 in=Circle.load
 ref call Number @36:23-36:29 in=Circle.load
 ref call describe @40:1-40:9
-ref call test @41:3-41:7
-ref instantiate Circle @42:9-42:15
-ref call area @42:19-42:23 recv=Circle rtype=Circle
+ref call test @41:3-41:7 in=area
+ref instantiate Circle @42:9-42:15 in=area
+ref call area @42:19-42:23 in=area recv=Circle rtype=Circle
 ref read Math @47:48-47:52 in=limits.clamp
 ref call min @47:53-47:56 in=limits.clamp recv=Math
 ref read LIMIT @47:60-47:65 in=limits.clamp
@@ -53,4 +54,4 @@ bind config: Config in=Circle.load
 import "fs/promises" @1:1-1:40 names=readFile
 import "./config" @2:1-2:40 names=Config
 test suite "Circle" @40:1-44:3
-test test "area" @41:3-43:5
+test titled "area" @41:3-43:5 def=area

@@ -35,6 +35,9 @@ return {
       { token = "override", modifiers = { "override" } },
       { token = "suspend", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
+      { token = "val", modifiers = { "readonly" } },
+      { token = "expect", modifiers = { "partial", "abstract" } },
+      { token = "actual", modifiers = { "partial" } },
     },
   },
 
@@ -42,9 +45,53 @@ return {
   receivers = {
     constructors = { "constructor" },
     constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
+    -- One package holds both a Java file's classes and these: each is seen as the class file
+    -- it becomes.
+    family = "jvm",
+    elsewhere = {
+      file_class = "Kt",
+      accessors = true,
+      instances = { "INSTANCE", "Companion" },
+      types = {
+        { name = "Any", names = { "Object" } },
+        { name = "Boolean", names = { "boolean", "Boolean" } },
+        { name = "Byte", names = { "byte", "Byte" } },
+        { name = "Char", names = { "char", "Character" } },
+        { name = "Short", names = { "short", "Short" } },
+        { name = "Int", names = { "int", "Integer" } },
+        { name = "Long", names = { "long", "Long" } },
+        { name = "Float", names = { "float", "Float" } },
+        { name = "Double", names = { "double", "Double" } },
+        { name = "BooleanArray", names = { "boolean[]" } },
+        { name = "ByteArray", names = { "byte[]" } },
+        { name = "CharArray", names = { "char[]" } },
+        { name = "IntArray", names = { "int[]" } },
+        { name = "LongArray", names = { "long[]" } },
+        { name = "FloatArray", names = { "float[]" } },
+        { name = "DoubleArray", names = { "double[]" } },
+        { name = "MutableIterable", names = { "Iterable" } },
+        { name = "MutableCollection", names = { "Collection" } },
+        { name = "MutableList", names = { "List" } },
+        { name = "MutableSet", names = { "Set" } },
+        { name = "MutableMap", names = { "Map" } },
+      },
+    },
+    callable_fields = true, -- `val load: (String) -> Int`
   },
 
-  entrypoints = { functions = { "main" } },
+  -- A multiplatform `expect class` and each `actual class`: source sets of one module.
+  reopened = { package_files = { "build.gradle.kts" } },
+
+  entrypoints = {
+    functions = { "main" },
+    private_decorators = {
+      "Deprecated", "Suppress", "OptIn", "PublishedApi", "Throws", "JvmStatic", "JvmField",
+      "JvmOverloads", "JvmName", "JvmInline", "JvmSynthetic", "Synchronized", "Volatile",
+      "Transient", "Strictfp", "DslMarker",
+    },
+  },
+
+  tests = { files = { "*Test.kt", "*Tests.kt", "*Spec.kt" } },
 
   completion = {
     keywords = {
@@ -75,6 +122,40 @@ return {
     nullish = { "null" },
     primitives = { "Int", "Long", "Double", "String", "Char", "Boolean", "Unit" },
     array_type = "Array",
+    wrappers = {
+      {
+        types = {
+          "Array", "List", "MutableList", "ArrayList", "Collection", "MutableCollection", "Iterable", "Set",
+          "MutableSet", "LinkedHashSet", "HashSet", "ArrayDeque", "Sequence",
+        },
+        gives = {
+          "[]", "for", "first()", "firstOrNull()", "last()", "lastOrNull()", "single()", "singleOrNull()",
+          "find()", "findLast()", "get()", "getOrNull()", "random()", "randomOrNull()", "removeAt()",
+          "removeFirst()", "removeLast()", "elementAt()", "elementAtOrNull()", "maxByOrNull()", "minByOrNull()",
+          "maxBy()", "minBy()",
+        },
+        keeps = {
+          "filter()", "filterNot()", "sortedBy()", "sortedByDescending()", "sortedWith()", "reversed()",
+          "toList()", "toMutableList()", "toSet()", "take()", "takeLast()", "takeWhile()", "drop()",
+          "dropLast()", "dropWhile()", "distinct()", "distinctBy()", "asSequence()", "asIterable()",
+          "shuffled()", "subList()", "onEach()",
+        },
+        passes = {
+          "forEach", "map", "filter", "filterNot", "flatMap", "mapNotNull", "any", "all", "none", "count",
+          "first", "firstOrNull", "last", "lastOrNull", "single", "singleOrNull", "find", "findLast",
+          "sortedBy", "sortedByDescending", "sumOf", "maxOf", "minOf", "maxByOrNull", "minByOrNull",
+          "groupBy", "groupBy:2", "associateBy", "associateBy:2", "associateWith", "partition", "takeWhile",
+          "dropWhile", "distinctBy", "indexOfFirst", "indexOfLast", "onEach", "removeAll", "associate",
+        },
+      },
+      {
+        types = { "Map", "MutableMap", "HashMap", "LinkedHashMap", "ConcurrentHashMap" },
+        argument = 2,
+        gives = { "[]", "get()", "getValue()", "getOrDefault()", "getOrPut()", "getOrElse()" },
+        makes = { { type = "Collection", by = { "values" } } },
+      },
+      { types = { "Lazy" }, gives = { "value" } },
+    },
     open_classes = true,
     static_receivers = true,
     bare_members = true,
@@ -82,8 +163,9 @@ return {
     rebinds_self = { "apply", "run", "with" },
     library_self = {
       "buildString", "buildList", "buildMap", "buildSet", "sequence", "iterator", "flow", "channelFlow",
-      "callbackFlow", "launch", "async", "runBlocking", "coroutineScope", "supervisorScope", "withContext",
-      "runTest",
+      "callbackFlow", "launch:CoroutineScope", "async:CoroutineScope", "runBlocking:CoroutineScope",
+      "coroutineScope:CoroutineScope", "supervisorScope:CoroutineScope", "withContext:CoroutineScope",
+      "runTest:CoroutineScope",
     },
     nodes = {
       { node = "integer_literal", role = "literal", type = "Int", value = "2147483647" },
@@ -127,7 +209,7 @@ return {
         name = "variable_declaration/simple_identifier",
         names = "multi_variable_declaration",
         annotation = "variable_declaration/:",
-        value = "in",
+        object = "in",
         body = "control_structure_body",
       },
       { node = "catch_block", role = "declares", name = "simple_identifier", annotation = ":", body = "statements" },

@@ -111,6 +111,9 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.code_spans->section);
     columns::put_column(out, f.macro_blocks);
     columns::put_column(out, f.macro_names);
+    columns::put_column(out, f.given->text);
+    columns::put_column(out, f.given->macro);
+    columns::put_column(out, f.given->outer);
     columns::put_column(out, f.snippets);
     columns::put_column(out, f.snippet_languages);
 
@@ -155,7 +158,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.visibility, defs, "defs.visibility");
     read_column(in, d.modifiers, defs, "defs.modifiers");
     read_column(in, d.parent, defs, "defs.parent");
-    detail::check_parents(in, d.parent);
+    detail::check_nested(in, d.parent, "a definition");
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
     read_optional(in, d.parameters, defs, "defs.parameters");
@@ -260,6 +263,14 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     }
     columns::get_column(in, f.macro_blocks);
     read_column(in, f.macro_names, f.macro_blocks.size(), "macro_names");
+    if (!in.skip_zeros(3)) { // most files give no macro an item
+        auto& given = f.given.edit();
+        columns::get_column(in, given.text);
+        const auto rows = given.text.size();
+        read_column(in, given.macro, rows, "given.macro");
+        read_column(in, given.outer, rows, "given.outer");
+        detail::check_nested(in, given.outer, "a macro call");
+    }
     columns::get_column(in, f.snippets);
     read_column(in, f.snippet_languages, f.snippets.size(), "snippet_languages");
     detail::check_strings(in, f);
@@ -308,6 +319,10 @@ constexpr unsigned unparsed_bit = 1U;
 constexpr unsigned syntax_errors_bit = 2U;
 constexpr unsigned tests_bit = 4U;
 constexpr unsigned named_tests_bit = 8U;
+constexpr unsigned sets_autoload_bit = 16U;
+constexpr unsigned provides_bit = 32U;
+constexpr unsigned summary_bits = unparsed_bit | syntax_errors_bit | tests_bit | named_tests_bit |
+                                  sets_autoload_bit | provides_bit;
 
 } // namespace
 
@@ -319,7 +334,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u32(s.defs);
     out.u8(static_cast<std::uint8_t>(
         (s.unparsed ? unparsed_bit : 0U) | (s.syntax_errors ? syntax_errors_bit : 0U) |
-        (s.tests ? tests_bit : 0U) | (s.named_tests ? named_tests_bit : 0U)));
+        (s.tests ? tests_bit : 0U) | (s.named_tests ? named_tests_bit : 0U) |
+        (s.sets_autoload ? sets_autoload_bit : 0U) | (s.provides ? provides_bit : 0U)));
     out.str(ex.failure);
     out.str(ex.beside().words); // as they are: a scan asks every file's
     out.str(ex.beside().docs);
@@ -341,13 +357,15 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.language = std::string(in.str());
     summary.defs = in.u32();
     const auto bits = in.u8();
-    if ((bits & ~(unparsed_bit | syntax_errors_bit | tests_bit | named_tests_bit)) != 0) {
+    if ((bits & ~summary_bits) != 0) {
         in.fail("summary flags " + std::to_string(bits) + " hold stray bits");
     }
     summary.unparsed = (bits & unparsed_bit) != 0;
     summary.syntax_errors = (bits & syntax_errors_bit) != 0;
     summary.tests = (bits & tests_bit) != 0;
     summary.named_tests = (bits & named_tests_bit) != 0;
+    summary.sets_autoload = (bits & sets_autoload_bit) != 0;
+    summary.provides = (bits & provides_bit) != 0;
     std::string failure(in.str());
     const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str()};
     const std::string_view body = in.str();

@@ -123,6 +123,12 @@ if(UNIX AND NOT APPLE AND ULSP_SANITIZE STREQUAL "OFF")
     if(ULSP_HAS_SPLIT_DWARF)
         add_compile_options("$<$<CONFIG:Debug>:-gsplit-dwarf>")
     endif()
+    # They were half of a dev tree, 3.5 of 7 GB, and compress to a quarter for 20 ms a file.
+    # The check links as well: a linker that cannot read zstd keeps them as they were.
+    check_cxx_compiler_flag("-g -gz=zstd" ULSP_HAS_ZSTD_DEBUG_INFO)
+    if(ULSP_HAS_ZSTD_DEBUG_INFO)
+        add_compile_options("$<$<CONFIG:Debug>:-gz=zstd>")
+    endif()
 endif()
 
 # mold, else lld, else the toolchain's default linker. Finding the program is not

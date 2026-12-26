@@ -39,24 +39,20 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   planned: { kills: 2, switches: 1 },
   samples: [
     sample(),
-    sample({ atS: 120, kind: 'after-kill' }),
-    sample({ atS: 210, kind: 'after-kill' }),
+    sample({ atS: 120, kind: 'after-kill', ms: 900 }),
+    sample({ atS: 210, kind: 'after-kill', ms: 700 }),
     sample({ atS: 900, kind: 'after-offload', ms: 400 }),
   ],
   stale: [],
   errors: [],
   incomplete: [],
   retried: [],
-  unexplainedLosses: [],
+  losses: [],
   askedAfterKill: [
     { repo: 'ruby-small', killS: 100, atS: 101 },
     { repo: 'ruby-small', killS: 200, atS: 201 },
   ],
   events: [kill, kill2, switched],
-  recoveries: [
-    { repo: 'ruby-small', ms: 900 },
-    { repo: 'ruby-small', ms: 700 },
-  ],
   idles: [{ repo: 'ruby-small', offloaded: true }],
   memory: [],
   pidsAtKill: [7, 8],
@@ -94,16 +90,14 @@ describe('daemon soak verdicts', () => {
     );
   });
 
-  it('fail a lost call, a stale answer and a session that ended unexplained', () => {
+  it('fail a lost call, a stale answer and a lost session', () => {
     expect(failed(measure({ errors: ['x'] }))).toEqual(['fail: every call answered']);
     const stale = { repo: 'ruby-small', query: 'soak_x', atS: 9, answer: 'summary: 0 matches' };
     expect(failed(measure({ stale: [{ ...stale, binary: 'new' }] }))).toEqual([
       'fail: no stale answer',
     ]);
     expect(failed(measure({ stale: [{ ...stale, binary: 'old' }] }))).toEqual([]);
-    expect(failed(measure({ unexplainedLosses: ['x'] }))).toEqual([
-      'fail: no session lost unexplained',
-    ]);
+    expect(failed(measure({ losses: ['x'] }))).toEqual(['fail: no session lost']);
   });
 
   it('fail a kill some repository never came back from, and a run with no kill', () => {
@@ -289,7 +283,7 @@ describe('the report', () => {
       p99: 4,
       max: 4,
       reloadP50: 700,
-      recoveryMax: 900,
+      recoveryMax: 50,
     });
   });
 

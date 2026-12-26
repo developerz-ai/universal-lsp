@@ -202,6 +202,7 @@ void Generator::parameter_properties(TSNode m, const NodeRule& r, Sym klass, Ter
         if (modified && nr != nullptr && nr->role == Role::identifier) {
             const auto s = slot(solver_, klass, store_.intern(text(name)), false);
             equal(s, params[i], name, "class.parameter");
+            site(name, SiteKind::def_type, params[i]);
             if (!ts_node_is_null(field(list[i], pr->annotation))) {
                 solver_.declare_member(s);
             }

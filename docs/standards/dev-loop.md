@@ -25,6 +25,12 @@ fixed-name file read each other's verdicts.
 `bin/check --files` with nothing but the paths is the fast tier because every step
 is narrowed to them; only the repo guards read the whole tree.
 
+`bin/check --changed` formats and lints the changed files, and runs the script tests that can
+tell something of them: all of them when a script, a workflow, a document or the build changed,
+and for C++ and plugin rules alone the nine that read those
+(`READS_PRODUCT` in `scripts/lib/narrow.ts`). With nothing changed since `origin/main` it says so
+and stops. The full gate and CI run every step whole.
+
 ## Sharing a machine, and a checkout
 
 **One writer per build tree.** `bin/dev` and `bin/check` lock `build/<preset>` while

@@ -47,7 +47,9 @@ FileFacts sample_facts() {
     f.defs.signature = {span, span};
     f.defs.doc = {{1, 9}, {}};
     f.defs.visibility = {Visibility::file, Visibility::unspecified};
-    f.defs.modifiers = {5, 0};
+    // The last bit: one put in front of it changes these bytes, and what every cache says.
+    f.defs.modifiers = {5, modifier::mixin};
+    static_assert(modifier::mixin == Modifiers{1} << modifier::last);
     f.defs.parent = {kNone, 0};
     f.defs.ordinal = {2, 0};
     f.defs.type = {label, {}};
@@ -88,6 +90,7 @@ FileFacts sample_facts() {
 
     f.namespace_directives.edit() = {{name}, {span}, {scope}, {CppScope::space}};
     f.namespace_aliases.edit() = {{name}, {label}, {span}, {scope}, {CppScope::type}};
+    f.arity.edit() = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {37}, {cpp_shape::body}};
     auto& cpp = f.cpp.edit();
     cpp.usings = {{qualified}, {span}, {scope}, {CppScope::block}, {1}};
     cpp.hidden = {{name}, {31}, {scope}, {CppScope::anonymous}, {label}};
@@ -102,7 +105,6 @@ FileFacts sample_facts() {
     cpp.inline_namespaces = {0};
     cpp.argument_call = {0};
     cpp.argument_type = {label};
-    cpp.arity = {{0}, {3}, {0}, {1}, {kAnyArity}, {34}, {cpp_shape::body}};
     cpp.given = {{1}, {label}, {2}};
     cpp.angled = {0};
     cpp.include_once = true;
@@ -114,6 +116,7 @@ FileFacts sample_facts() {
     f.code_spans.edit() = {{label}, {6}, {name}};
     f.macro_blocks = {scope};
     f.macro_names = {name};
+    f.given.edit() = {{span}, {label}, {kNone}};
     f.snippets = {scope};
     f.snippet_languages = {name};
     f.partial = true;
@@ -171,7 +174,7 @@ cache::CheckpointState sample_state() {
     cache::CheckpointState state;
     state.meta = {"0.0.0", "/root", 7, 8, 3, true, ""};
     state.languages = {{"cpp", 13}};
-    state.files = {{"src/run.cpp", {18, 19, 20}, content, 21, 0, "cpp"}};
+    state.files = {{"src/run.cpp", {18, 19, 20, 22}, content, 21, 0, "cpp"}};
     state.resolutions = encoder.finish();
     state.search = cache::encode_cold_block(analysis::search::SymbolSearch::save(model->table));
     state.model = std::move(model);
@@ -210,6 +213,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {31, 17408821249886682668ULL},
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
+        {34, 16294113246527671800ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

@@ -33,6 +33,10 @@ namespace ulsp::analysis::search {
 class Question;
 class Named;
 
+/// Whether the owner of the code ranks a file below the rest; empty: that is said of none. It
+/// must not throw.
+using RankedLower = std::function<bool(std::string_view path)>;
+
 struct SearchOptions {
     std::size_t limit = 10;
     /// The file the caller is looking at: ranks its neighbourhood higher.
@@ -40,6 +44,7 @@ struct SearchOptions {
     /// Only the rows it takes; it must not throw. With it no list of names is cut short for
     /// speed: it chooses among all that match, not among the first few thousand rows.
     std::function<bool(index::Row)> only = nullptr;
+    RankedLower lower = nullptr;
 };
 
 struct Hit {
@@ -89,8 +94,9 @@ public:
     /// (`ses man`); else a topic (`session manager`, `certificate pinning`), a question.
     ParsedQuery read(std::string_view query) const;
 
-    /// Code that words of the query name when written as one: `session manager` is
-    /// SessionManager, session_manager or sessionManager.
+    /// Code the query names otherwise than by its name: words that are it when written as
+    /// one (`session manager` is SessionManager, session_manager or sessionManager), or the
+    /// path of a route.
     struct Joined {
         index::Row row = 0;
         /// It is all the query says, and leads whatever else is found. Else a longer
@@ -99,8 +105,27 @@ public:
         bool whole = false;
     };
 
-    /// Best first, at most 8.
-    std::vector<Joined> joined(const ParsedQuery& query) const;
+    /// Best first, at most 8, routes before the rest.
+    std::vector<Joined> joined(const ParsedQuery& query, const RankedLower& lower = nullptr) const;
+
+    /// What the place of a definition says of it as an answer.
+    struct Place {
+        /// Someone else's code, or beside code, and the query does not name its file.
+        bool unasked = false;
+        /// In a file its owner ranks lower, and the query has no path of it.
+        bool lowered = false;
+        /// rank::Features::penalty.
+        float penalty = 1;
+    };
+
+    /// `question`: what is asked is what the definition does, not its name.
+    Place place(const ParsedQuery& query, index::Row row, bool question,
+                const RankedLower& lower) const;
+
+    /// Orders rows the query names equally well: how much a definition is used, what kind it
+    /// is, where it stands. What is ranked lower comes after all the rest.
+    void best_first(const ParsedQuery& query, std::vector<index::Row>& rows,
+                    const RankedLower& lower) const;
 
     /// The words of the query, or the names in it, that nothing here is called, contains
     /// or mentions, nor is spelled like but for a slip in a name of 6 letters or more.
@@ -114,6 +139,11 @@ public:
 
     /// Live rows named exactly `name` (normalized comparison).
     std::vector<index::Row> exact(std::string_view name) const;
+
+    /// Calls `found(row, edits)` for each live row whose name is `name` but for a slip or
+    /// two (PrefixIndex::near_names).
+    void near_names(std::string_view name, std::size_t edits,
+                    const std::function<void(index::Row row, std::size_t edits)>& found) const;
 
     const Shared& shared() const noexcept { return base_; }
 
@@ -136,8 +166,14 @@ private:
     /// thousand. `asked`: for a question, where how a name holds it is no matter.
     void name_candidates(std::string_view token, bool whole, bool asked,
                          FlatMap<index::Row, Named>& out) const;
+    /// The routes whose path the query has, those that fit it best.
+    std::vector<Joined> routes(const ParsedQuery& query, const RankedLower& lower) const;
+
     /// A live type or function named exactly `name`.
     bool names_code(std::string_view name) const;
+    /// Whether a name in a question is no more than one of its words: what is called so is
+    /// spelled otherwise, and all of it is a test's or someone else's.
+    bool by_chance(const ParsedQuery& query, std::string_view name) const;
     /// What unknown() asks of one token: whether it is a name, a part of one, or close
     /// to one.
     bool known(std::string_view token) const;

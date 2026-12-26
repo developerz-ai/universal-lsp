@@ -1,0 +1,94 @@
+## outline
+L2 defmodule Shop.Step
+L3 callback run
+L4 callback name
+L5 macrocallback guard
+L8 def limit
+L11 defprotocol Shop.Size
+L12 def of
+L13 def of
+L16 defimpl Shop.Size
+L17 def of
+L18 def of
+L21 defmodule Shop.Pack
+L25 def run
+L26 def run
+L27 def run
+L30 def name
+L32 def limit
+L35 def run
+L38 defmodule Shop.Ship
+L42 def run
+L44 def attach
+L52 def on_event
+
+## facts
+language elixir
+def module Shop.Step @2:1-9:4 name@2:11-2:20 sig="defmodule Shop.Step do" doc="# Who answers for a behaviour or a protocol, and a function n..."
+  def function Shop.Step.run @3:3-3:68 name@3:13-3:16 mods=abstract sig="@callback run(item :: term(), opts :: keyword()) :: {:ok, te..."
+  def function Shop.Step.name @4:3-4:29 name@4:13-4:17 mods=abstract sig="@callback name() :: atom()"
+  def function Shop.Step.guard @5:3-5:44 name@5:18-5:23 sig="@macrocallback guard(term()) :: Macro.t()"
+  def function Shop.Step.limit @8:3-8:28 name@8:7-8:12 sig="def limit(step), do: step" doc="# No callback: a module that has one of the name overrides n..."
+def interface Shop.Size @11:1-14:4 name@11:13-11:22 sig="defprotocol Shop.Size do"
+  def function Shop.Size.of @12:3-12:16 name@12:7-12:9 sig="def of(value)"
+  def function Shop.Size.of#1 @13:3-13:22 name@13:7-13:9 sig="def of(value, unit)"
+def function Shop.Size.List.of @17:3-17:39 name@17:7-17:9 on=Shop.Size sig="def of(value), do: Enum.count(value)"
+def function Shop.Size.Map.of @17:3-17:39 name@17:7-17:9 on=Shop.Size sig="def of(value), do: Enum.count(value)"
+def function Shop.Size.List.of#1 @18:3-18:46 name@18:7-18:9 on=Shop.Size sig="def of(value, _unit), do: Enum.count(value)"
+def function Shop.Size.Map.of#1 @18:3-18:46 name@18:7-18:9 on=Shop.Size sig="def of(value, _unit), do: Enum.count(value)"
+def module Shop.Pack @21:1-36:4 name@21:11-21:20 sig="defmodule Shop.Pack do"
+  def function Shop.Pack.run @25:3-25:28 name@25:7-25:10 sig="def run(item, opts \\\\ [])"
+  def function Shop.Pack.run#1 @26:3-26:38 name@26:7-26:10 sig="def run(nil, _opts), do: {:ok, nil}"
+  def function Shop.Pack.run#2 @27:3-27:73 name@27:7-27:10 sig="def run(item, _opts) when is_list(item), do: {:ok, Shop.Size..."
+  def function Shop.Pack.name @30:3-30:22 name@30:7-30:11 sig="def name, do: :pack"
+  def function Shop.Pack.limit @32:3-32:28 name@32:7-32:12 sig="def limit(step), do: step"
+  def function Shop.Pack.run#3 @35:3-35:50 name@35:7-35:10 sig="def run(item, opts, _more), do: run(item, opts)" doc="# `run/3` is another function."
+def module Shop.Ship @38:1-53:4 name@38:11-38:20 sig="defmodule Shop.Ship do"
+  def function Shop.Ship.run @42:3-42:40 name@42:7-42:10 sig="def run(item, _opts), do: {:ok, item}"
+  def function Shop.Ship.attach @44:3-50:6 name@44:7-44:13 sig="def attach do"
+  def function Shop.Ship.on_event @52:3-52:36 name@52:7-52:15 sig="def on_event(_, _, _, _), do: :ok"
+ref inherit Shop.Size @16:9-16:18
+ref call count @17:27-17:32 in=Shop.Size.List.of recv=Enum passes=1
+ref call count @17:27-17:32 in=Shop.Size.Map.of recv=Enum passes=1
+ref call count @18:34-18:39 in=Shop.Size.List.of recv=Enum passes=1
+ref call count @18:34-18:39 in=Shop.Size.Map.of recv=Enum passes=1
+ref inherit Shop.Step @22:14-22:23 in=Shop.Pack
+ref call is_list @27:29-27:36 in=Shop.Pack.run passes=1
+ref call of @27:64-27:66 in=Shop.Pack.run recv=Shop.Size passes=1
+ref call run @35:35-35:38 in=Shop.Pack.run passes=2
+ref import Shop.Pack @40:9-40:18 in=Shop.Ship
+ref call attach @45:16-45:22 in=Shop.Ship.attach recv=telemetry passes=4
+ref call on_event @45:52-45:60 in=Shop.Ship.attach recv=__MODULE__ passes=4
+ref call start @46:10-46:15 in=Shop.Ship.attach recv=Task passes=3
+ref call run @46:29-46:32 in=Shop.Ship.attach recv=__MODULE__ passes=2
+ref call apply @47:5-47:10 in=Shop.Ship.attach passes=3
+ref type Pack @47:11-47:15 in=Shop.Ship.attach
+ref call name @47:18-47:22 in=Shop.Ship.attach recv=Pack passes=0
+ref call run @48:13-48:16 in=Shop.Ship.attach recv=Pack
+ref call on_event @49:16-49:24 in=Shop.Ship.attach recv=__MODULE__ passes=4
+import "Shop.Step" @39:3-39:16 in @924-1259
+import "Shop.Pack" @40:3-40:18 names=Pack in @940-1259
+
+## edges
+callbacks.ex:Shop.Pack -extends[resolved]-> callbacks.ex:Shop.Step
+callbacks.ex:Shop.Pack.name -overrides[resolved]-> callbacks.ex:Shop.Step.name
+callbacks.ex:Shop.Pack.run -calls[resolved]-> callbacks.ex:Shop.Size.of
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -calls_candidate[heuristic of 3]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
+callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
+callbacks.ex:Shop.Pack.run -overrides[resolved]-> callbacks.ex:Shop.Step.run
+callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Pack.name
+callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.on_event
+callbacks.ex:Shop.Ship.attach -calls[resolved]-> callbacks.ex:Shop.Ship.run
+callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Ship.attach -calls_candidate[heuristic of 4]-> callbacks.ex:Shop.Pack.run
+callbacks.ex:Shop.Ship.attach -references[resolved]-> callbacks.ex:Shop.Pack
+callbacks.ex:Shop.Ship.run -overrides[heuristic]-> callbacks.ex:Shop.Step.run
+callbacks.ex:Shop.Size.List.of -overrides[resolved]-> callbacks.ex:Shop.Size.of
+callbacks.ex:Shop.Size.List.of -overrides[resolved]-> callbacks.ex:Shop.Size.of
+callbacks.ex:Shop.Size.Map.of -overrides[resolved]-> callbacks.ex:Shop.Size.of
+callbacks.ex:Shop.Size.Map.of -overrides[resolved]-> callbacks.ex:Shop.Size.of

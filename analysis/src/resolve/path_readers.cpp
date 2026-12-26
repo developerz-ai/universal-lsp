@@ -50,13 +50,13 @@ bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_vie
     awaited.erase(again.begin(), again.end());
     // An `import` in Python brings a name in for other modules too.
     const bool shows = record.reexports || record.language == "python";
-    const bool told = DefinitionReaders::of(record.language);
+    const bool told = DefinitionReaders::of(ws, record.language);
     FlatSet<std::string_view> moved_specs;
     FlatSet<Sid> consulted;
     for (std::uint32_t i = 0; i < facts.imports.size() && (shows || told || !moved); ++i) {
         const auto spec = facts.str(facts.imports.spec[i]);
         auto spelled = import_stems(spec);
-        std::ranges::move(entry_stems(record.language, path, spec, ws.config),
+        std::ranges::move(entry_stems(record.language, path, spec, ws),
                           std::back_inserter(spelled));
         std::erase_if(spelled, [&](const std::string& stem) { return !stems.contains(stem); });
         if (spelled.empty()) {
@@ -89,6 +89,13 @@ bool resolves_again(Workspace& ws, FileId waiting, const FlatSet<std::string_vie
             return !moved_specs.contains(std::get<1>(binding));
         });
         dependents_of_bindings(ws, nullptr, facts, bindings, dirty);
+        for (const auto d : module_holders(facts)) {
+            if (std::ranges::any_of(moved_specs, [&](std::string_view spec) {
+                    return hands_on_module(facts, d, spec);
+                })) {
+                ws.reverse.dependents_of_name(record.def_name[d], dirty);
+            }
+        }
         FlatSet<Sid> reexported;
         if (record.reexports) {
             reexported_names(ws, path, record.language, facts, reexported);

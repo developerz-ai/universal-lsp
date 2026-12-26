@@ -105,7 +105,7 @@ TEST(CSharpProjectScope, AGlobalUsingIsCertainInItsProjectAndOutOfScopeInAnother
     // Beside a member that applies: out of scope in B, the member is what it means;
     // in scope in A, the arguments decide.
     files["Lib/Shop/Store.cs"] =
-        "namespace Shop { public class Store { public void Shout(int n) {} } }\n";
+        "namespace Shop { public class Store { public void Shout(int n = 0) {} } }\n";
     files.emplace("Tools/Script.cs", caller("Tools"));
     EXPECT_EQ(calls(files, "B/App.cs:AppB.A.F"),
               "-calls[resolved]-> Lib/Shop/Store.cs:Shop.Store.Shout\n");

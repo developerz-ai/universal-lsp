@@ -45,10 +45,6 @@ void free_win_local(void* memory) noexcept;
 
 /// Owns a HANDLE; closes it exactly once.
 using WinHandle = Handle<void, close_win_handle>;
-/// Owns a FindFirstFileExW search handle. Search handles need FindClose,
-/// not CloseHandle; every successful stat_path holds one of these.
-void close_win_search(void* handle) noexcept;
-using WinSearchHandle = Handle<void, close_win_search>;
 /// Owns what a Win32 call allocated with LocalAlloc (SID strings, descriptors).
 using WinLocal = Handle<void, free_win_local>;
 

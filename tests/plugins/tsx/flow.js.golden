@@ -1,0 +1,69 @@
+## outline
+L8 type Work
+L9 fiber
+L10 lanes
+L11 callback
+L14 let current
+L16 function begin
+L25 function mark
+L30 function finish
+
+## facts
+language tsx
+def type Work @8:8-12:3 name@8:13-8:17 mods=export sig="type Work = {"
+  def field Work.fiber @9:3-9:15 name@9:3-9:8 type=Fiber sig="fiber: Fiber"
+  def field Work.lanes @10:3-10:15 name@10:3-10:8 type=Lanes sig="lanes: Lanes"
+  def field Work.callback @11:3-11:32 name@11:3-11:11 sig="callback: null | (() => void)"
+def variable current @14:5-14:32 name@14:5-14:12 type=Work sig="current: Work | null = null"
+def function begin @16:8-23:2 name@16:17-16:22 mods=export type=Work sig="function begin(fiber: Fiber, callback: null | ((work: Work) =..."
+def function mark @25:1-28:2 name@25:10-25:14 sig="function mark<A>(root: Root, lanes: Lanes, fn: () => A): A"
+def function finish @30:8-37:2 name@30:17-30:23 mods=export sig="function finish(root: Root): boolean"
+ref import Fiber @5:14-5:19
+ref import Lanes @5:21-5:26
+ref import Root @6:14-6:18
+ref import schedule @6:20-6:28
+ref type Fiber @9:10-9:15 in=Work.fiber
+ref type Lanes @10:10-10:15 in=Work.lanes
+ref type Work @14:14-14:18 in=current
+ref type Fiber @16:30-16:35 in=begin
+ref type Work @16:62-16:66 in=begin
+ref type Work @16:79-16:83 in=begin
+ref type Work @17:15-17:19 in=begin
+ref write fiber @17:23-17:28 in=begin recv=?{} rtype=Work
+ref write lanes @17:30-17:35 in=begin recv=?{} rtype=Work
+ref write callback @17:40-17:48 in=begin recv=?{} rtype=Work
+ref write current @18:3-18:10 in=begin
+ref type Root @25:24-25:28 in=mark
+ref type Lanes @25:37-25:42 in=mark
+ref call schedule @26:3-26:11 in=mark
+ref type Root @30:30-30:34 in=finish
+ref read current @31:16-31:23 in=finish
+ref call mark @35:3-35:7 in=finish
+ref read lanes @35:19-35:24 in=finish recv=work rtype=Work
+ref call begin @35:32-35:37 in=finish
+ref read fiber @35:43-35:48 in=finish recv=work rtype=Work
+bind fiber: Fiber in=Work
+bind lanes: Lanes in=Work
+bind current: Work
+bind fiber: Fiber in=begin
+bind work: Work in=begin
+bind work: Work in=begin
+bind current: Work in=begin
+bind root: Root in=mark
+bind lanes: Lanes in=mark
+bind root: Root in=finish
+import "./types" @5:1-5:43 names=Fiber,Lanes
+import "./root" @6:1-6:44 names=Root,schedule
+
+## edges
+flow.js:begin -references[resolved]-> flow.js:Work
+flow.js:begin -writes[resolved]-> flow.js:Work.callback
+flow.js:begin -writes[resolved]-> flow.js:Work.fiber
+flow.js:begin -writes[resolved]-> flow.js:Work.lanes
+flow.js:begin -writes[resolved]-> flow.js:current
+flow.js:current -references[resolved]-> flow.js:Work
+flow.js:finish -calls[resolved]-> flow.js:begin
+flow.js:finish -calls[resolved]-> flow.js:mark
+flow.js:finish -reads[resolved]-> flow.js:Work.fiber
+flow.js:finish -reads[resolved]-> flow.js:Work.lanes
+flow.js:finish -reads[resolved]-> flow.js:current

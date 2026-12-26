@@ -13,7 +13,10 @@
 //           process leaves with whatever does not end still in it
 //   handoff a client of another version: stop listening and release the
 //           instance lock at once (the successor starts beside us), keep
-//           serving our own sessions until they end, then exit
+//           serving our own sessions until they end, then exit. On the socket
+//           of a service manager, which starts no successor beside us, the
+//           MCP sessions are left to it at once and the others for as long
+//           as `handoff_patience`
 //   idle    no session and every workspace evicted for `idle_exit`: drain.
 //           At rest the process is the I/O thread blocked in the kernel: no
 //           pool, no host thread, no timer but the one idle-exit deadline,
@@ -50,6 +53,10 @@ struct DaemonConfig {
     /// is under what a service manager waits before it kills: 20 s in launchd, 30 s in
     /// packaging/systemd/ulsp.service.
     std::chrono::milliseconds drain_patience{std::chrono::seconds{9}};
+    /// How long an editor's session keeps a client of another version waiting, where a service
+    /// manager holds the socket. With the two waits above it makes the 30 s after which
+    /// systemd kills, and which launchd does not count: this way nothing is cut off.
+    std::chrono::milliseconds handoff_patience{std::chrono::seconds{12}};
     /// Ends the process past a thread that does not end, on a disk that does not answer:
     /// joining it would wait as long. Test seam: one that returns has the drain wait on.
     std::function<void()> leave_now = [] { std::_Exit(0); };
@@ -60,9 +67,10 @@ struct DaemonConfig {
     std::optional<int> inherited_socket;
 };
 
-/// Serves until drained; returns the process exit code. `instance` is the
-/// held instance lock. Throws IoError when the socket cannot be bound.
-int serve_daemon(DaemonConfig config, core::FileLock instance, core::Logger& log,
+/// Serves until drained; returns the process exit code. `instance` is the held
+/// instance lock; nullopt only on an inherited socket, which is one daemon's as it is.
+/// Throws IoError when the socket cannot be bound.
+int serve_daemon(DaemonConfig config, std::optional<core::FileLock> instance, core::Logger& log,
                  const core::Clock& clock);
 
 } // namespace ulsp::daemon

@@ -69,6 +69,11 @@ public:
         list("interpreters", lang.shebangs);
         list("aliases", lang.aliases);
         list("constructors", p.rules.receivers.constructors);
+        rows_ += ",\n     .family = " + source_literal(p.rules.receivers.family);
+        rows_ +=
+            ",\n     .instance_separator = " + source_literal(p.rules.receivers.instance_separator);
+        rows_ += ",\n     .foreign_names = extract::ForeignNames{" +
+                 std::to_string(static_cast<int>(rules.receivers.foreign_names)) + "}";
         for (const auto kind :
              {plugin::QueryKind::tags, plugin::QueryKind::facts, plugin::QueryKind::locals,
               plugin::QueryKind::injections, plugin::QueryKind::highlights}) {

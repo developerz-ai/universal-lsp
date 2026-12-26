@@ -2,7 +2,6 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 
 import { REPO_ROOT } from './lib/git.ts';
-import { type ResultCounts, resultTotals } from './qa/evals/suite.ts';
 import { releaseTagPatterns } from './release/release-tags.ts';
 
 /**
@@ -20,16 +19,16 @@ const readme = await Bun.file(README).text();
 const languagesPage = await Bun.file(`${REPO_ROOT}/docs/plugins/languages.md`).text();
 const BASELINE = 'bench/baselines/django.json';
 
-/** The README's part between `<!-- name: ... -->` and `<!-- /name -->` is `rendered`. */
-async function expectPart(name: string, rendered: string): Promise<void> {
-  const readme = await Bun.file(README).text();
-  const open = readme.match(new RegExp(`<!-- ${name}: [^\\n]*-->\\n\\n`));
-  const to = readme.indexOf(`\n<!-- /${name} -->`);
-  if (!open || to === -1) throw new Error(`README.md lost its <!-- ${name}: --> markers`);
+/** The part of `page` between `<!-- name: ... -->` and `<!-- /name -->` is `rendered`. */
+async function expectPart(name: string, rendered: string, page = README): Promise<void> {
+  const text = await Bun.file(page).text();
+  const open = text.match(new RegExp(`<!-- ${name}: [^\\n]*-->\\n\\n`));
+  const to = text.indexOf(`\n<!-- /${name} -->`);
+  if (!open || to === -1) throw new Error(`${page} lost its <!-- ${name}: --> markers`);
   const from = (open.index as number) + open[0].length;
-  const made = readme.slice(0, from) + rendered + readme.slice(to);
-  if (process.env.ULSP_REGENERATE === '1') await Bun.write(README, made);
-  expect(await Bun.file(README).text()).toBe(made);
+  const made = text.slice(0, from) + rendered + text.slice(to);
+  if (process.env.ULSP_REGENERATE === '1') await Bun.write(page, made);
+  expect(await Bun.file(page).text()).toBe(made);
 }
 
 interface Language {
@@ -73,42 +72,6 @@ function table(rows: string[][]): string {
     `| ${row.map((cell, c) => cell.padEnd(widths[c] ?? 0)).join(' | ')} |`;
   const [header = [], ...rest] = rows;
   return [line(header), line(widths.map((w) => '-'.repeat(w))), ...rest.map(line)].join('\n');
-}
-
-interface AgentResults {
-  measured: boolean;
-  rows: Array<ResultCounts & { arm: string; right: boolean; missed: string[] }>;
-}
-
-function agentPart(results: AgentResults): string {
-  const source = '[`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json)';
-  const method = '[docs/engine/evals.md](docs/engine/evals.md)';
-  if (!results.measured) {
-    if (results.rows.length) throw new Error('unmeasured result has answer rows');
-    return `A model-in-the-loop eval on sidekiq pinned at \`1b9e2c30c168\` is defined in
-[\`evals/suites/sidekiq.json\`](evals/suites/sidekiq.json), with the method in ${method}.
-No run has been recorded: ${source} holds no answers or measurements.
-This suite does not establish an agent-quality comparison or complete issue #445.
-`;
-  }
-  const rows = ['grep-baseline', 'ulsp'].map((arm) => {
-    const selected = results.rows.filter((row) => row.arm === arm);
-    if (!selected.length) throw new Error(`measured result is missing ${arm}`);
-    const sum = (value: (row: AgentResults['rows'][number]) => number) =>
-      selected.reduce((total, row) => total + value(row), 0);
-    return [
-      arm,
-      `${sum((r) => Number(r.right))}/${selected.length}`,
-      String(sum((r) => r.missed.length)),
-      String(sum((r) => resultTotals(r).toolCalls)),
-      String(sum((r) => resultTotals(r).tokens)),
-    ];
-  });
-  return `A model-in-the-loop eval on sidekiq pinned at \`1b9e2c30c168\`: recorded totals from ${source}.
-Method: ${method}. These rows describe this run, not a general quality guarantee.
-
-${table([['Arm', 'Right', 'Missed facts', 'Tool calls', 'Tokens'], ...rows])}
-`;
 }
 
 function languagesPart(languages: Language[]): string {
@@ -188,6 +151,69 @@ ${shown.join('')}\`\`\`
 `;
 }
 
+const REAL_PROJECTS = `${REPO_ROOT}/docs/engine/real-projects.md`;
+const SCIP = 'tests/corpus/scip/baseline.json';
+
+type Accuracy = Record<'recall' | 'precision', number>;
+
+/** One row a project that a compiler's own index judges (bin/qa scip). */
+function accuracyPart(
+  baseline: Record<string, { references: Accuracy; certain: { adjusted: number } }>,
+  languages: Map<string, string[]>,
+): string {
+  const percent = (v: number) => `${(v * 100).toFixed(1)} %`;
+  const rows = Object.entries(baseline).map(([name, row]) => [
+    name,
+    (languages.get(name) ?? []).join(', '),
+    percent(row.certain.adjusted),
+    percent(row.references.precision),
+    percent(row.references.recall),
+  ]);
+  return `${table([
+    ['Project', 'Language', 'Certain edges right', 'References right', 'References found'],
+    ...rows,
+  ])}
+`;
+}
+
+const BIG = 'tests/corpus/big.json';
+
+type BigRow = { name: string; language: string; url: string; commit: string; symbols: string[] };
+
+const bigProjects = async (): Promise<BigRow[]> =>
+  (await Bun.file(`${REPO_ROOT}/${BIG}`).json()).projects;
+
+/** One row a project that `bin/qa big` runs on. */
+function projectsPart(projects: BigRow[]): string {
+  const rows = projects.map((p) => [
+    `[${p.name}](${p.url})`,
+    p.language,
+    `\`${p.commit.slice(0, 12)}\``,
+    p.symbols.map((symbol) => `\`${symbol}\``).join(', '),
+  ]);
+  return `${projects.length} projects:
+
+${table([['Project', 'Written in', 'Commit', 'Asked about'], ...rows])}
+`;
+}
+
+describe('the page on real projects', () => {
+  it('has the projects of the list, and the README their number', async () => {
+    const projects = await bigProjects();
+    await expectPart('projects', projectsPart(projects), REAL_PROJECTS);
+    expect(readme).toContain(`run on ${projects.length} large public repositories`);
+  });
+
+  it('has the accuracy that bin/qa scip is held to', async () => {
+    const { comment: _, ...baseline } = await Bun.file(`${REPO_ROOT}/${SCIP}`).json();
+    const { repos } = await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json();
+    const languages = new Map<string, string[]>(
+      repos.map((r: { name: string; languages: string[] }) => [r.name, r.languages]),
+    );
+    await expectPart('accuracy', accuracyPart(baseline, languages), REAL_PROJECTS);
+  });
+});
+
 describe('README', () => {
   it('states the number of languages the binary actually ships', async () => {
     const shipped = readdirSync(`${REPO_ROOT}/plugins`).filter((dir) =>
@@ -259,51 +285,6 @@ describe('README', () => {
     expect(screen).toContain('`ulsp` is a program that');
     expect(screen).toContain('Universal LSP (`universal-lsp`) is this repository');
     expect(screen.match(/^```/gm)).toHaveLength(2);
-  });
-
-  it('renders the agent comparison from recorded rows, not keywords in a link', async () => {
-    await expectPart(
-      'agent',
-      agentPart(await Bun.file(`${REPO_ROOT}/evals/results/sidekiq-agent.json`).json()),
-    );
-  });
-
-  it('renders both measured arms with actual totals and rejects missing arms', () => {
-    const row = { right: true, missed: [], toolCalls: 3, tokens: 100 };
-    const results = {
-      measured: true,
-      rows: [
-        { arm: 'grep-baseline', ...row },
-        { arm: 'ulsp', ...row, right: false, missed: ['definition'], tokens: 40 },
-      ],
-    };
-    const rendered = agentPart(results);
-    expect(rendered).toContain(
-      table([
-        ['Arm', 'Right', 'Missed facts', 'Tool calls', 'Tokens'],
-        ['grep-baseline', '1/1', '0', '3', '100'],
-        ['ulsp', '0/1', '1', '3', '40'],
-      ]),
-    );
-    expect(rendered).not.toContain('No run');
-    expect(() => agentPart({ measured: true, rows: [] })).toThrow('missing grep-baseline');
-  });
-
-  it('renders record-only counts identically to flattened counts', () => {
-    const row = { right: true, missed: [], toolCalls: 3, tokens: 100 };
-    const arms = ['grep-baseline', 'ulsp'];
-    const record = {
-      toolCalls: { Read: 1, Grep: 2 },
-      inputTokens: 40,
-      outputTokens: 10,
-      cacheReadTokens: 50,
-    };
-    expect(
-      agentPart({
-        measured: true,
-        rows: arms.map((arm) => ({ arm, right: true, missed: [], record })),
-      }),
-    ).toBe(agentPart({ measured: true, rows: arms.map((arm) => ({ arm, ...row })) }));
   });
 
   it('leads with the entry to share, a first answer, install, the transcript, the numbers and the comparison, in that order', () => {

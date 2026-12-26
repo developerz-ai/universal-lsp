@@ -53,6 +53,20 @@ TEST_F(CliImpactTests, APossibleTestIsToldWithItsPlacesAndNeverAsZero) {
     }
 }
 
+// `new Till()` can mean either part of the class: a line of one of them is a change of it.
+TEST_F(CliImpactTests, ALineOfAPartialClassIsAChangeOfTheClass) {
+    index({{"shop/Shop.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>\n"},
+           {"shop/Till.cs", "namespace Shop;\npublic partial class Till {}\n"},
+           {"shop/Cash.cs", "namespace Shop;\npublic partial class Till {}\n"},
+           {"shop/Desk.cs", "namespace Shop;\npublic class Desk {\n"
+                            "  public object Make() { return new Till(); }\n}\n"}});
+    const auto r =
+        run({"impact", "--diff", "-"}, "--- a/shop/Till.cs\n+++ b/shop/Till.cs\n@@ -2 +2 @@\n"
+                                       "-class Till {}\n+public partial class Till {}\n");
+    EXPECT_NE(r.out.find("Desk.Make"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("(any of its 2)"), std::string::npos) << r.out;
+}
+
 TEST_F(CliImpactTests, TheFieldsOfJsonTellPossibleFromProven) {
     index({{"tests/test_crew.py", kTest},
            {"tests/test_near.py", "from pkg.crew import Crew\n\n\n"
@@ -72,6 +86,21 @@ TEST_F(CliImpactTests, TheFieldsOfJsonTellPossibleFromProven) {
     EXPECT_EQ(lines[0].as_int(), 2);
     EXPECT_EQ(data.require("test_files_unread").as_int(), 0);
     EXPECT_EQ(data.require("test_names_not_checked").as_int(), 0);
+    EXPECT_FALSE(data.require("test_walk_cut").as_bool());
+    // The depth bounds `dependents`, not the tests: this one is two hops away.
+    const auto near = run({"impact", "Crew._aid", "--depth", "1", "--json"}).json();
+    EXPECT_EQ(near.root().require("data").require("dependents").elements().size(), 1U);
+    ASSERT_EQ(near.root().require("data").require("tests").elements().size(), 1U);
+    EXPECT_EQ(near.root().require("data").require("risk").require("tests").as_int(), 1);
+}
+
+// A test in Lua calls what C defines through a table nothing here fills.
+TEST_F(CliImpactTests, ATestOfAnotherLanguageMayRunWhatCLinks) {
+    index({{"src/api.c", "int nvim_paths(int all) { return all; }\n"},
+           {"test/api_spec.lua", "local api = require('test.helpers').api\n"
+                                 "it('lists', function()\n  eq(1, api.nvim_paths(1))\nend)\n"}});
+    const auto r = run({"impact", "nvim_paths"});
+    EXPECT_NE(r.out.find("  possible: test/api_spec.lua:3\n"), std::string::npos) << r.out;
 }
 
 // `tests` empty and `risk.tests` 0 are "none found": `tests_known` says what that is worth.

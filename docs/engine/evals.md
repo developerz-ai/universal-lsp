@@ -5,7 +5,9 @@ without a model, so a run is free, reproducible and offline:
 `bun run bench/evals/run.ts` (harness: `bench/evals/run.ts`, pure logic and its tests:
 `scripts/qa/evals/offline.ts`). The model-in-the-loop evals — real `claude -p` sessions,
 MCP adoption rate, judged answers — are `bin/qa evals` ([qa.md](qa.md)); they cost money
-and are not reproducible, so they are a periodic check, not this table.
+and are not reproducible, so they are a periodic check, not this table. Whether an agent
+gets a task done better with ulsp than without is `bin/qa tasks`,
+[below](#real-tasks-with-and-without-ulsp).
 
 ## Method
 
@@ -103,6 +105,38 @@ file" is `args`, "how are strings escaped" is answered beside `write_escaped_str
 sets were written along with the ranking, which was not tuned past this point: a set by
 someone else is the better judge.
 
+### What stands first, and what a small budget cuts (2026-12-25)
+
+A set asks whether the answer is in there. An agent reads the first screen, so 31 more questions
+ask what is on it: a name, two words of one, a question, a path and a word, an error message, a
+config key, a route. Ten are of this repository, the others of a Ruby and a Rust one that are
+private. For each the file that should come first was written down from the sources before an
+answer was seen, for 18 the line of code to be shown too; the ranking was then changed with these
+answers in view, so they say what was wrong and not how it does where nobody looked. "Before" is
+1.2.0. The answers of the nine sets above are the same before and after, 54 of 76.
+
+|                             | right file first | among the first three | line shown |
+| --------------------------- | ---------------- | --------------------- | ---------- |
+| before                      | 22/31            | 23/31                 | 17/18      |
+| after                       | 25/31            | 27/31                 | 18/18      |
+| before, `budget_chars` 5000 | 12/31            | 12/31                 | 8/18       |
+| after, `budget_chars` 5000  | 25/31            | 28/31                 | 18/18      |
+
+Before, a small budget went to the uses and the callers, and the source asked for was what was cut.
+What is still wrong: an error message is text in a string, which no index of definitions has (three
+of the four asked for were missed), and a question whose words fit another definition as well.
+
+`index.rank_lower` takes 0.3 of the score a definition would have as an answer. Measured on 32
+questions about four public repositories, the file named by the setting being the wrong one that came
+first (11), or the one with the answer (25):
+
+| factor | the wrong file is first no more | the answer is still shown |
+| ------ | ------------------------------- | ------------------------- |
+| 0.6    | 8/11                            | 23/25                     |
+| 0.3    | 11/11                           | 18/25                     |
+| 0.15   | 11/11                           | 16/25                     |
+| 0.05   | 11/11                           | 9/25                      |
+
 ### What the misses were, and what fixed them
 
 | Miss (before)                                                    | Cause                                                                                                                                                                                | Fix                                                                                                                                                                                                      |
@@ -135,6 +169,114 @@ the callees as names. Now, when a query term names a symbol (`focused`, docs/eng
   2293, grep-read 7667) and 877 on dz (grep-read 37177).
 - **Answers**: `explore` answers every self task and as many dz tasks as grep-read; the
   one dz miss is a comment mention, which no index of code facts holds.
+
+## Real tasks, with and without ulsp
+
+`bin/qa tasks` gives a model the questions an agent has before it changes code, once with
+the ulsp server and once without, and a program checks the answers. The sets are
+[`evals/tasks/`](../../evals/tasks), each at its corpus pin. It is run by hand, before a release:
+never by the gate, by CI or on a schedule.
+
+| Set         | Repository | Tasks |
+| ----------- | ---------- | ----- |
+| `django`    | django     | 4     |
+| `hono`      | hono       | 5     |
+| `rack`      | rack       | 10    |
+| `rack-deep` | rack       | 1     |
+
+`django` and `rack-deep` are the tasks that are hard for a text search. They came after
+[the results below](#2026-12-25-ulsp-120), which are of the other two.
+
+| Kind         | Question                                                    | Truth, and where it comes from                                                                                                                  |
+| ------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests`      | which test files fail when this method raises on every call | the files that failed when `bin/qa truth` made it raise, the same in two runs                                                                   |
+| `callers`    | every line that calls this method, not its namesakes        | written by hand; `bin/qa truth` has the method write down who calls it while the repo's tests run, and a caller that the list lacks is an error |
+| `definition` | where is the thing that does X, in words                    | written by hand                                                                                                                                 |
+| `unused`     | is this method used at all, and if so, where                | written by hand; for a method, no caller is seen running. "Used" counts only with a line that does use it                                       |
+
+**Right** is the whole truth and nothing else; precision and recall say how far off a list was.
+
+| Arm             | The session has                                                                                                                                                         |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `grep-baseline` | Read, Grep, Glob                                                                                                                                                        |
+| `ulsp`          | the same and the ulsp MCP server: what a committed `.mcp.json` gives everybody                                                                                          |
+| `ulsp-told`     | the same as `ulsp`, and the text we ask people to paste into their CLAUDE.md ([`packaging/agents/claude-code/CLAUDE.md`](../../packaging/agents/claude-code/CLAUDE.md)) |
+
+No arm has Bash, so none can run the tests or start `ulsp` itself. The user's settings, hooks,
+CLAUDE.md and other MCP servers stay out (`scripts/qa/evals/session.ts`). A run whose session
+had other tools than its arm, a baseline whose transcript names ulsp, or an agent that changed a file
+of the copy its runs share stops everything, and that run is not stored.
+
+```bash
+bin/qa corpus fetch django hono rack
+bin/qa truth                       # do the truths still hold? rack and hono: some 10 minutes; installs gems, npm and pip packages in a scratch copy
+ULSP_BIN=~/.local/bin/ulsp bin/qa tasks --model claude-haiku-5-5 --into evals/results/<date>-ulsp-<version>.json
+bin/qa tasks --report evals/results/2026-12-25-ulsp-1.2.0.json   # the tables again, no model called
+```
+
+### 2026-12-25: ulsp 1.2.0
+
+101 runs for $2.08, of the published 1.2.0 binary with Claude Code 2.1.358; at most 30 turns and
+5 minutes each, none ran into either. haiku: two runs a task, and hono without the `ulsp` arm.
+sonnet: one run of seven of the rack tasks. The box was busy (load 40 on 8 cores), so wall times
+are a trend. Every row: [`evals/results/2026-12-25-ulsp-1.2.0.json`](../../evals/results/2026-12-25-ulsp-1.2.0.json).
+
+| Model, set              | Arm           | Right | Runs that asked ulsp | Recall | Calls | Tokens read | Cost   |
+| ----------------------- | ------------- | ----- | -------------------- | ------ | ----- | ----------- | ------ |
+| claude-haiku-5-5, rack  | grep-baseline | 18/20 | 0/20                 | 97%    | 8.3   | 85837       | 0.55 ¢ |
+|                         | ulsp          | 18/20 | 2/20                 | 97%    | 7.5   | 88751       | 0.53 ¢ |
+|                         | ulsp-told     | 18/20 | 10/20                | 98%    | 7.0   | 90475       | 0.56 ¢ |
+| claude-haiku-5-5, hono  | grep-baseline | 10/10 | 0/10                 | 100%   | 5.3   | 42866       | 0.32 ¢ |
+|                         | ulsp-told     | 9/10  | 6/10                 | 100%   | 4.2   | 51769       | 0.36 ¢ |
+| claude-sonnet-5-6, rack | grep-baseline | 7/7   | 0/7                  | 100%   | 6.1   | 57632       | 8.21 ¢ |
+|                         | ulsp          | 7/7   | 7/7                  | 100%   | 4.4   | 51853       | 7.80 ¢ |
+|                         | ulsp-told     | 6/7   | 7/7                  | 98%    | 4.4   | 49053       | 7.96 ¢ |
+
+Calls, tokens and cost are means per run; tokens read are those of all turns, cached ones too.
+Precision was 100% in every arm: nobody made a caller or a test up.
+
+**ulsp made no answer more right.** Both models find nearly everything with grep in repositories
+of this size (20 000 and 50 000 lines). The one task that anybody got wrong by substance is
+`BodyProxy#close`, called on whatever a middleware returns: haiku missed the same one or two of
+its 13 test files in all six runs, sonnet one of them in one run of three. The lost hono run named
+the right function in one call and left out the line the checker reads.
+
+**It costs more where one grep answers, and saves some where the question is transitive.** The
+change of tokens read against the baseline, on the same tasks:
+
+| Kind         | haiku, rack, told | haiku, hono, told | sonnet, rack | sonnet, rack, told |
+| ------------ | ----------------- | ----------------- | ------------ | ------------------ |
+| `tests`      | −4%               | −20%              | −28%         | −29%               |
+| `callers`    | +67%              | +50%              | +52%         | +60%               |
+| `definition` | +31%              | +75%              | +123%        | +33%               |
+| `unused`     | +6%               | +28%              | +49%         | +24%               |
+
+Sonnet's −28% is mostly one task: `BodyProxy#close` took it 24 calls without ulsp and 12 with it.
+Over its six other tasks ulsp cost 45% more tokens (told: 18%). One run a cell is thin: read the
+direction, not the figure.
+
+### What the losses are made of
+
+| Seen                                                                                                                                                                                                                                 | Where                                              |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
+| haiku greps first: with the server alone it asked ulsp in 2 of 20 runs, and with our instructions in 16 of 30                                                                                                                        | the server's instructions, `explore`'s description |
+| `explore` was the only tool used, but for one `impact` in 101 runs: `impact` answers "which tests" and `relations` "who calls", and Claude Code shows both by name only until asked                                                  | the tool descriptions                              |
+| All 13 runs that asked `explore` for callers grepped for them too: asked for `Rack::Request::Env#set_header`, it lists 12 of the 20 lines and "+8 more", and all 24 of the two namesakes in `Rack::Response`, 10 KB against grep's 3 | `engine/src/mcp/tools/explore_sites.cpp`           |
+| `relations` gives a caller's definition line, not the line of the call                                                                                                                                                               | `engine/src/mcp/tools/relations.cpp`               |
+| A word of the question that is somebody's name wins: "(Node, Deno, Bun, …)" is answered with three classes `Node`, "too many files" with the CSS class `file` of `contrib/rdoc.css`                                                  | the ranking of `explore`                           |
+| `impact` stops at depth 3 and so leaves `test/spec_static.rb` out for `clean_path_info` (it is 4 deep) and names 8 of the 13 test files of `BodyProxy#close`, the guessed ones included                                              | the default depth of `impact`                      |
+| `affected` gives up on rack: for each of the three methods all 55 files under `test/`, fixtures too, because `test/cgi/sample_rackup.ru` might load it                                                                               | `engine/src/cli/verbs_affected.cpp`                |
+| `c.req.header()` in hono: none of the 19 calls proven, each "candidate 1 of 8", though `Context.req` is a getter with a declared type                                                                                                | the TypeScript types                               |
+| The tools and instructions add 1500 tokens to every turn, 2250 with the CLAUDE.md text                                                                                                                                               | the tool descriptions                              |
+
+### Limits
+
+- Both repositories are public and small, and the models know them: haiku asked for
+  `getRuntimeKey` by name before it had seen it. A large or private one may well come out
+  otherwise, in favour of either arm.
+- The tasks have an answer that can be listed. Whether the change that follows is better is not
+  measured.
+- One or two runs a task show a big difference, not a small one.
 
 ## Model-in-the-loop: sidekiq (defined, not yet run)
 
@@ -170,10 +312,5 @@ offline tables above, which need no model and answer different questions.
 
 [`evals/results/sidekiq-agent.json`](../../evals/results/sidekiq-agent.json) is the checked-in
 result file, checked by `bun test scripts/qa/evals/agent-results.test.ts`. It holds **no
-run and no rows**. The historical trial reported `Not logged in · Please run /login`.
-This round did not invoke that backend: account policy forbids it, and the harness
-only supports it. An authenticated, account-approved backend and matching harness
-support are required before recording both arms and citing any comparison.
-This PR defines the suite, not a completed measurement for issue #445. The README's
-marked comparison is rendered and checked from the result rows by
-`scripts/readme.test.ts` (`ULSP_REGENERATE=1` to regenerate it).
+run and no rows**: what a model does with ulsp is measured in
+[the tasks above](#real-tasks-with-and-without-ulsp), which a program checks without a judge.

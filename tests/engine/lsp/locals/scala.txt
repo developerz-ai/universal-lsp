@@ -1,0 +1,32 @@
+package shop
+
+import shop.all
+
+class Cart(size: Int) {
+  def sum(‹p›items: Seq[Item], ‹q›start: Int = 0)(implicit ‹c›context: Context): Int = {
+    var ‹t›total = ‹q›start
+    ‹t›total = ‹t›total + ‹p›items.size
+    ‹p›items.foreach { ‹i›item => println(‹i›item.total) }
+    ‹p›items.map((‹x›left, ‹y›right) => ‹x›left + ‹y›right)
+    ‹p›items.map((‹w›wide: Int) => ‹w›wide + ‹t›total)
+    for (‹r›row <- ‹p›items; ‹n›next = ‹r›row.next; if ‹n›next > ‹r›row) { put(‹r›row) }
+    for (‹o›items <- ‹p›items) yield ‹o›items
+    val ‹f›found = ‹p›items match {
+      case Item(‹a›code, Open) => ‹a›code
+      case (‹b›first, ‹d›second) => ‹b›first + ‹d›second
+      case ‹e›typed: Item => ‹e›typed.total
+      case ‹g›whole @ Item(_) => ‹g›whole
+      case ‹h›head :: ‹l›tail => ‹l›tail.put(‹h›head)
+      case ‹k›other if ‹k›other > ‹t›total => ‹k›other
+    }
+    try { put(‹f›found) } catch { case ‹s›error: Exception => throw ‹s›error }
+    def ‹u›nested(‹v›deep: Int): Int = ‹u›nested(‹v›deep - 1)
+    ‹u›nested(size = ‹t›total)
+    ‹p›items total ‹f›found
+    s"$‹t›total of ${‹f›found.total} total"
+    val (‹z›one, ‹j›two) = split(‹t›total)
+    ‹z›one + ‹j›two + ‹c›context.total
+  }
+
+  def total: Int = size
+}

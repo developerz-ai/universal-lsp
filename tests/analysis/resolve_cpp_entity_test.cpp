@@ -4,6 +4,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <cstdint>
+#include <set>
 #include <string>
 
 namespace {
@@ -62,6 +65,25 @@ TEST(CppEntity, AMemberDefinedOutOfLineIsItsDeclaration) {
                   std::string::npos)
             << found;
     }
+}
+
+// `to_json`, `operator<<`: a name may have more overloads than 16 bits of a hash tell apart. Of
+// these about ten pairs shared theirs, and the header's one led to the other's body.
+TEST(CppEntity, ManyOverloadsAreEachTheirOwn) {
+    constexpr std::size_t overloads = 1200;
+    std::string text;
+    for (std::size_t i = 0; i < overloads; ++i) {
+        text += "void to(Row" + std::to_string(i) + ");\n";
+    }
+    const auto facts = test::extract("cpp", text);
+    const auto& arity = *facts.arity;
+    ASSERT_EQ(arity.function.size(), overloads);
+    std::set<std::uint32_t> names;
+    for (std::size_t row = 0; row < overloads; ++row) {
+        EXPECT_NE(arity.types(row), extract::kUnknownParameters);
+        names.insert(extract::cpp_bare(arity.types(row)));
+    }
+    EXPECT_EQ(names.size(), overloads);
 }
 
 TEST(CppEntity, OverloadsStaySeparate) {
@@ -194,6 +216,79 @@ TEST(CppEntity, AConstOnEitherSideOfItsTypeIsOneType) {
     EXPECT_FALSE(
         defines(project("int f(const char* a);", "int f(char* const a) { return 0; }", "f(0);")))
         << "that is the pointer's";
+}
+
+TEST(CppEntity, ATypeSpelledAnotherWayIsStillItsType) {
+    const std::string alias = "namespace fs = std::filesystem;\n";
+    EXPECT_TRUE(defines(project("namespace n { int f(const std::filesystem::path& p); }",
+                                alias + "int n::f(const fs::path& p) { return 1; }", "")));
+    const auto files =
+        project("namespace n { int f(const std::filesystem::path& p); }",
+                alias + "namespace n { int f(const fs::path& p) { return 1; } }", "n::f(\"\");");
+    EXPECT_EQ(targets(files), Targets{"f.hpp:2"});
+    EXPECT_TRUE(defines(files)) << edges(files);
+    // In the file that defines it too.
+    EXPECT_EQ(targets({{"f.hpp",
+                        "#pragma once\nnamespace n { int f(const std::filesystem::path& p); }\n"},
+                       {"main.cpp", "#include \"f.hpp\"\n" + alias +
+                                        "namespace n {\nint f(const fs::path& p) { return 1; }\n}\n"
+                                        "void run() { n::f(\"\"); }\n"}}),
+              Targets{"main.cpp:4"});
+    // A member's declaration is in its class: `Row` there, `n::Row` outside.
+    EXPECT_TRUE(defines(project("namespace n { struct Row; struct S { void go(Row r); }; }",
+                                "void n::S::go(n::Row r) {}", "")));
+    EXPECT_TRUE(defines({{"f.hpp", "namespace n { struct Row; struct S { void go(Row r); };\n"
+                                   "inline void S::go(n::Row r) {} }\n"}}));
+}
+
+TEST(CppEntity, OverloadsWhoseTypesShareANameStaySeparate) {
+    // One is defined as it is declared: the other is left for the other.
+    const auto both = edges(project("int f(a::Row r); int f(b::Row r);",
+                                    "int f(a::Row r) { return 1; }\nusing b::Row;\n"
+                                    "int f(Row r) { return 2; }",
+                                    ""));
+    const std::string one = "f.cpp:f -defines[resolved]-> f.hpp:f\n";
+    EXPECT_NE(both.find(one + one), std::string::npos) << both;
+    // Which of two is not told.
+    EXPECT_FALSE(defines(project("int f(a::Row r); int f(b::Row r);",
+                                 "using b::Row;\nint f(Row r) { return 2; }", "")));
+    EXPECT_FALSE(defines(project("int f(a::Row r);",
+                                 "int f(Row r) { return 1; }\n"
+                                 "int f(c::Row r) { return 2; }",
+                                 "")));
+    // Two paths are two types.
+    EXPECT_FALSE(defines(project("int f(a::Row r);", "int f(b::Row r) { return 1; }", "")));
+    // Its own file and a header show a function without another declaration.
+    EXPECT_FALSE(defines({{"f.cpp", "int f(a::Row r);\nint f(Row r) { return 1; }\n"}}));
+    EXPECT_FALSE(defines(
+        {{"f.hpp", "int f(a::Row r);\n"}, {"g.hpp", "inline int f(Row r) { return 1; }\n"}}));
+    EXPECT_FALSE(defines({{"f.hpp", "struct S { void go(a::Row r); void go(Row r) {} };\n"}}));
+    EXPECT_FALSE(defines(project("int f(a::Row r);", "int f(a::Rows r) { return 1; }", "")));
+}
+
+TEST(CppEntity, AnAttributeAndAConstOfTheValueChangeNoType) {
+    EXPECT_TRUE(
+        defines(project("int f(int a);", "int f([[maybe_unused]] int a) { return 1; }", "")));
+    EXPECT_TRUE(defines(project("int f(int a);", "int f(const int a) { return 1; }", "")));
+    EXPECT_TRUE(defines(project("int f(int* a);", "int f(int* const a) { return 1; }", "")));
+    EXPECT_FALSE(defines(project("int f(int** a);", "int f(int* const* a) { return 1; }", "")));
+    EXPECT_FALSE(defines(project("int f(V<int*> a);", "int f(V<int* const> a) { return 1; }", "")));
+}
+
+TEST(CppEntity, ASecondSpellingArrivingIsFollowed) {
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    const auto joined = [&] {
+        return test::reference_edges(g).find("f.cpp:f -defines[resolved]-> f.hpp:f\n") !=
+               std::string::npos;
+    };
+    test::load(g, project("int f(a::Row r);", "int f(Row r) { return 1; }", "f(1);"));
+    EXPECT_TRUE(joined());
+    test::feed(g, "g.hpp", "int f(Row r);\n");
+    g.settle();
+    EXPECT_FALSE(joined());
+    g.remove("g.hpp");
+    g.settle();
+    EXPECT_TRUE(joined());
 }
 
 /// `static` may be a macro's: each of these files has a `f` of its own.

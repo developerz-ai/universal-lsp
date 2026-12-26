@@ -1,0 +1,40 @@
+{
+  "name": "rack-deep",
+  "repo": "rack@0eabeb73b3fb",
+  "tests": {
+    "files": "test/spec_*.rb",
+    "prepare": [
+      [
+        "gem",
+        "install",
+        "--no-document",
+        "minitest:5.27.0",
+        "minitest-global_expectations:1.0.2",
+        "webrick:1.9.2",
+        "cgi:0.5.2",
+        "rake:13.4.2"
+      ]
+    ],
+    "env": {
+      "GEM_HOME": "{scratch}/gems"
+    },
+    "run": ["ruby", "-Ilib", "-Itest", "{file}"],
+    "failingBefore": ["test/spec_headers.rb"],
+    "break": "raise 'broken on purpose'",
+    "record": "caller_locations(1, 1).each { |l| File.write('{log}', \"#{l.path}:#{l.lineno}\\n\", mode: 'a') }"
+  },
+  "tasks": [
+    {
+      "id": "tests-tag-multipart-encoding",
+      "kind": "tests",
+      "question": "Suppose `Rack::Multipart::Parser#tag_multipart_encoding` (lib/rack/multipart/parser.rb) is broken so that every call of it raises. Which test files then have at least one failing test? The test files are test/spec_*.rb and each runs on its own, as `ruby -Ilib -Itest <file>`. Name them all, also those that reach the method through other code, and none that would still pass.",
+      "method": {
+        "file": "lib/rack/multipart/parser.rb",
+        "line": 456,
+        "name": "tag_multipart_encoding"
+      },
+      "truth": ["test/spec_multipart.rb", "test/spec_request.rb"],
+      "note": "A private method four files away from a test of requests: test/spec_request.rb, request.rb, multipart.rb, multipart/parser.rb."
+    }
+  ]
+}

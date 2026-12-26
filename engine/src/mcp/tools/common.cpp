@@ -1,6 +1,7 @@
 #include "mcp/tools/common.hpp"
 
 #include "analysis/index/symbol_table.hpp"
+#include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
 
 namespace ulsp::mcp::detail {
@@ -61,7 +62,8 @@ indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
             .stop = env.deadline.stop(),
             .indexed_words = true,
             .imports_told = true,
-            .progress = env.session == nullptr ? nullptr : &env.session->scanned()};
+            .progress = env.session == nullptr ? nullptr : &env.session->scanned(),
+            .reading = env.reading};
 }
 
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
@@ -109,15 +111,16 @@ indexer::Meant meant(const indexer::IndexSnapshot& snap, std::string_view spec) 
 namespace {
 
 /// The answer to a spec that names all of `choices` where the question is about one: each
-/// with its handle and its uses, and the same call for the first of them.
+/// with its handle and its uses, and the same call for the first of them. `what`: what it is
+/// about one of.
 render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::Symbols& choices,
-                       std::string_view argument) {
+                       std::string_view argument, std::string_view what = "symbols") {
     constexpr std::size_t listed = 12;
     constexpr std::size_t offered = 3;
     render::Frame f;
     f.status = "refused";
-    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) +
-                " symbols, and this is about one: ask again with its handle";
+    f.summary = "\"" + std::string(spec) + "\" names " + std::to_string(choices.size()) + " " +
+                std::string(what) + ", and this is about one: ask again with its handle";
     f.body = "Candidates:\n" + render::candidates(*env.snap, choices, listed);
     for (std::size_t i = 0; i < std::min(choices.size(), offered); ++i) {
         f.next.push_back(env.call.without("apply").with(
@@ -128,62 +131,95 @@ render::Frame which_of(const ToolEnv& env, std::string_view spec, const render::
 
 } // namespace
 
+std::string nearest_lines(const indexer::IndexSnapshot& snap,
+                          const std::vector<indexer::Row>& nearest) {
+    std::string out;
+    for (const auto row : nearest) {
+        out += "- " + node_line(snap, snap.row_node(row)) + "\n";
+    }
+    return out;
+}
+
 render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spec,
                         const render::Call& again, std::string_view argument) {
     render::Frame f;
     f.status = "not_found";
-    f.missing = true;
     f.summary = "no symbol matches \"" + std::string(spec) + "\"";
-    const auto hits = indexer::search(snap, spec, 8);
-    if (hits.empty()) {
-        f.body = "Nothing similar is indexed either. The name may be outside the indexed "
-                 "languages.\n";
-        f.next.push_back({"settle", {}});
-        f.next.push_back({"explore", {{"query", render::quote(spec)}}});
+    const auto nearest = indexer::nearest_symbols(snap, spec, nearest_shown);
+    if (snap.status().whole() && !indexer::holds_code(snap.files(), snap.languages())) {
+        f.body = "No file here is in a programming language ulsp reads";
+        const auto seen = snap.status().workspace_files;
+        f.body +=
+            seen == 0 ? ": there is none.\n" : " (" + std::to_string(seen) + " files seen).\n";
+    }
+    if (nearest.empty()) {
+        f.body += "Nothing here is spelled like it. It may be in a language or a directory that is "
+                  "not indexed.\n";
+        f.next.push_back({"map", {}});
         return f;
     }
-    f.body = "Nearest matches:\n";
-    for (const auto& hit : hits) {
-        f.body += "- " + node_line(snap, snap.row_node(hit.row)) + "\n";
-    }
+    f.body += "Nearest names:\n" + nearest_lines(snap, nearest);
     f.next.push_back(
         again
             .without("apply") // a write is offered for what was named, never for a near miss
-            .with(argument, render::quote(indexer::symbol_handle(snap, hits.front().row))));
+            .with(argument, render::quote(indexer::symbol_handle(snap, nearest.front()))));
     return f;
 }
 
-std::vector<indexer::Row> rows_of_one(const ToolEnv& env, std::string_view spec,
-                                      render::Frame& frame, std::string_view argument) {
-    auto [rows, others] = meant(*env.snap, spec);
+indexer::Meant one_symbol(const ToolEnv& env, std::string_view spec, render::Frame& frame,
+                          std::string_view argument) {
+    auto one = meant(*env.snap, spec);
+    const auto& [rows, named, others] = one;
     if (rows.empty()) {
         frame = others.empty() ? not_found(*env.snap, spec, env.call, argument)
                                : which_of(env, spec, others, argument);
-        return {};
+        return one;
     }
+    frame.body += render::other_side(*env.snap, bare(spec), rows);
     frame.body += render::passed_over(*env.snap, spec, others);
-    return std::move(rows);
+    if (const auto places = indexer::places_of(*env.snap, rows); !places.empty()) {
+        frame.body += render::place_lines(*env.snap, places) + "\n";
+    }
+    return one;
+}
+
+bool asks_for_other_side(const ToolEnv& env, std::string_view spec,
+                         const std::vector<indexer::Row>& rows, render::Frame& frame) {
+    const auto note = render::other_side(*env.snap, bare(spec), rows);
+    if (note.empty()) {
+        return false;
+    }
+    render::Symbols each;
+    for (const auto row : rows) {
+        each.push_back({row});
+    }
+    frame = which_of(env, spec, each, "handle");
+    frame.summary = note.substr(0, note.size() - 1) + ": ask again with its handle";
+    return true;
 }
 
 std::optional<indexer::Row> one_to_write(const ToolEnv& env, std::string_view spec,
                                          render::Frame& frame) {
-    auto symbols = named(*env.snap, spec);
+    const auto symbols = named(*env.snap, spec);
     if (symbols.empty()) {
         frame = not_found(*env.snap, spec, env.call);
         return std::nullopt;
     }
-    if (symbols.size() == 1) {
-        render::Symbols each;
-        for (const auto row : symbols.front()) {
+    render::Symbols each; // one definition is written, whatever else is the same symbol
+    for (const auto& symbol : symbols) {
+        for (const auto row : symbol) {
             each.push_back({row});
         }
-        symbols = std::move(each);
     }
-    if (symbols.size() > 1) {
-        frame = which_of(env, spec, symbols, "handle");
+    if (asks_for_other_side(env, spec, symbols.front(), frame)) {
         return std::nullopt;
     }
-    return symbols.front().front();
+    if (each.size() > 1) {
+        frame = which_of(env, spec, each, "handle",
+                         each.size() == symbols.size() ? "symbols" : "definitions");
+        return std::nullopt;
+    }
+    return each.front().front();
 }
 
 render::Call impact_of(const std::vector<std::string>& handles) {

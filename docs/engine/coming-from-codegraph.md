@@ -47,7 +47,7 @@ ulsp install --client claude --hooks     # --dry-run shows the diff; restart the
 | Telemetry            | none, and the server never connects. What asks for a new release: [SECURITY.md](../../SECURITY.md#the-network)               |
 | In the repository    | `.ulsp/index.json`, ignoring itself. The index is in `~/.cache/ulsp`. A leftover `.codegraph/` is never indexed              |
 | `vendor/`            | indexed when git tracks 1 to 200 files in it; CodeGraph skips it by default ([what is left out](config.md#what-is-left-out)) |
-| Large files          | symbols up to 1 MiB, a file entry up to 4 MiB; CodeGraph's limit is 4 MB                                                     |
+| Large files          | symbols up to 4 MiB, as CodeGraph                                                                                            |
 
 ## MCP tools
 
@@ -111,7 +111,7 @@ and mean something else.**
 | `"exclude": ["static/"]`           | `[index]` `exclude = ["static/"]`                                                                  |
 | `"include": ["Tools/"]` (force in) | `[index]` `exclude = ["!Tools/"]`. **Not** `index.include`: that indexes nothing but what it lists |
 | `"extensions": {".tpl": "php"}`    | `[languages]` `"*.tpl" = "php"`. **Not** `index.extensions`: that is an allow-list of suffixes     |
-| `"deprioritize"` (ranks lower)     | none                                                                                               |
+| `"deprioritize": ["legacy/"]`      | `[index]` `rank_lower = ["legacy/"]`                                                               |
 | `"webRoot"`                        | none                                                                                               |
 
 | CodeGraph environment         | ulsp                                         |
@@ -125,14 +125,14 @@ and mean something else.**
 
 ## What ulsp does not do
 
-| CodeGraph has                                                                           | In ulsp                                                                                                          |
-| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| ArkTS, Razor/Blazor, Metal, CUDA, Liquid, Pascal/Delphi, CFML, COBOL, VB.NET            | no plugin                                                                                                        |
-| Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Scala, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
-| Routes for more than 20 frameworks and routers                                          | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
-| Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`                 | none                                                                                                             |
-| `affected --filter <glob>`                                                              | none: what counts as a test is not configurable                                                                  |
-| 19 agent targets, per-project install                                                   | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
-| A TypeScript library API                                                                | none: CLI `--json`, MCP, LSP                                                                                     |
+| CodeGraph has                                                                    | In ulsp                                                                                                          |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| ArkTS, Razor/Blazor, Metal, CUDA, Liquid, Pascal/Delphi, CFML, COBOL, VB.NET     | no plugin                                                                                                        |
+| Astro, Dart, Erlang, Luau, Nix, Objective-C, R, Solidity, Svelte, Terraform, Vue | `syntax` tier: references by name, as candidates. `relations` and `impact` need `allow_heuristic` to follow them |
+| Routes for more than 20 frameworks and routers                                   | fewer; no file-based routes such as Next.js ([what is not read](../plugins/authoring.md#routes))                 |
+| Swift/Objective-C, React Native, Expo and Tauri bridges; `--cross-tier`          | none                                                                                                             |
+| `affected --filter <glob>`                                                       | `affected.outside` alone: which tests start the program. What a test is, plugins say                             |
+| 19 agent targets, per-project install                                            | `claude`, `codex`, `cursor`, `opencode`, `zed`, `vscode`, user-level; for a project, `.mcp.json`                 |
+| A TypeScript library API                                                         | none: CLI `--json`, MCP, LSP                                                                                     |
 
 Tier of each language: [languages.md](../plugins/languages.md).

@@ -64,6 +64,24 @@ TEST(CppClassNames, TheHeadOfASpecializationIsNoUse) {
               "main.cpp:f -references[resolved]-> main.cpp:a::X\n");
 }
 
+/// Godot's `PtrToArg<P>::convert(...)` (core/variant/binder_common.h): the template has no body,
+/// and which of those written out is meant, `P` decides, not the file.
+TEST(CppClassNames, ATemplateWithNoBodyIsNoneOfItsSpecializationsForCertain) {
+    const std::map<std::string, std::string> files{
+        {"conv.hpp", "#pragma once\ntemplate <typename T> struct Conv;\n"
+                     "template <> struct Conv<int> { static int get(int); };\n"},
+        {"main.cpp", "#include \"conv.hpp\"\n"
+                     "template <> struct Conv<long> { static int get(int); };\n"
+                     "template <typename P> int run(int v) { return Conv<P>::get(v); }\n"}};
+    const auto out = edges(files);
+    for (const std::string to : {"conv.hpp:Conv<int>", "main.cpp:Conv<long>"}) {
+        EXPECT_TRUE(has(out, "main.cpp:run -references_candidate[heuristic of 2]-> " + to + "\n"))
+            << out;
+        EXPECT_TRUE(has(out, "main.cpp:run -calls_candidate[heuristic of 2]-> " + to + "::get"))
+            << out;
+    }
+}
+
 TEST(CppClassNames, AMemberOfASpecializationSeesItsOwn) {
     const auto out = edges("namespace a {\ntemplate <typename T> struct X {};\nint g();\n"
                            "template <> struct X<int> { int g(); int f() { return g(); } };\n}\n");

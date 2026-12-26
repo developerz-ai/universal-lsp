@@ -5,58 +5,49 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "index/module_objects.hpp"
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
+#include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 
+using analysis::extract::DefKind;
 using analysis::extract::kNone;
 using analysis::parse::node_text;
+using syntax::becomes_module;
+using syntax::field;
+using syntax::handed_out;
+using syntax::has_token;
+using syntax::holder_of;
+using syntax::is_module;
+using syntax::unquoted;
+using syntax::whole_module;
 
 namespace {
 
-/// The module itself, and what an import takes that names nothing in it.
-constexpr std::string_view whole_module = "default";
-
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
-bool has_token(TSNode node, std::string_view token) {
-    return std::ranges::any_of(analysis::parse::children(node), [&](TSNode child) {
-        return !ts_node_is_named(child) && std::string_view(ts_node_type(child)) == token;
-    });
-}
-
-std::string_view unquoted(std::string_view text) {
-    const bool quoted = text.size() >= 2 && (text.front() == '"' || text.front() == '\'');
-    return quoted ? text.substr(1, text.size() - 2) : text;
-}
-
-/// What an assignment to `left` hands out: `exports.open` is `open`, `module.exports` the
-/// module. Nothing for a place that is no export. Any table of a Lua file may be the one
-/// it returns.
-std::optional<std::string_view> handed_out(std::string_view left, bool lua) {
-    if (lua) {
-        const auto dot = left.rfind('.');
-        return dot == std::string_view::npos ? std::nullopt : std::optional(left.substr(dot + 1));
+/// The name of `var open = exports.open = function () {}`, for the assignment in it: the variable
+/// `name` has what is assigned.
+std::optional<TSNode> declared_by(TSNode assignment, std::string_view name, std::string_view text) {
+    TSNode up = analysis::parse::parent_of(assignment);
+    while (!ts_node_is_null(up) &&
+           (std::string_view(ts_node_type(up)) == "assignment_expression" ||
+            std::string_view(ts_node_type(up)) == "parenthesized_expression")) {
+        up = analysis::parse::parent_of(up);
     }
-    if (left.starts_with("module.")) {
-        left.remove_prefix(std::string_view("module.").size());
-    }
-    if (!left.starts_with("exports")) {
+    if (ts_node_is_null(up) || std::string_view(ts_node_type(up)) != "variable_declarator") {
         return std::nullopt;
     }
-    left.remove_prefix(std::string_view("exports").size());
-    if (left.empty()) {
-        return whole_module;
-    }
-    if (left.starts_with("[") && left.ends_with("]")) {
-        return unquoted(left.substr(1, left.size() - 2));
-    }
-    return left.starts_with('.') ? std::optional(left.substr(1, left.find('.', 1) - 1))
-                                 : std::nullopt;
+    const TSNode declared = field(up, "name");
+    return node_text(declared, text) == name ? std::optional(declared) : std::nullopt;
+}
+
+/// Whether `key` of the Lua field `entry` is a value and no name: `{ [open] = 1 }`.
+bool computed(TSNode entry, TSNode key) {
+    return has_token(entry, "[") && std::string_view(ts_node_type(key)) == "identifier";
 }
 
 /// Whether what is inside a node of this type is no part of the value around it.
@@ -119,11 +110,16 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
         }
         if (type == "pair" || (type == "field" && lua)) {
             const TSNode said = field(up, lua ? "name" : "key");
-            if (!ts_node_is_null(said) && ts_node_eq(said, node)) {
+            if (!ts_node_is_null(said) && (ts_node_eq(said, node) || computed(up, said))) {
                 return std::nullopt;
             }
             key = ts_node_is_null(said) ? key : unquoted(node_text(said, text_));
             continue;
+        }
+        // `const api = { open: make }; module.exports = api;`
+        if (type == "variable_declarator" && ts_node_eq(field(up, "value"), node) &&
+            is_module(field(up, "name"), ts_tree_root_node(tree->tree.get()), text_, lua)) {
+            return by(key.empty() ? whole_module : key);
         }
         // `export default make()`, `new Make()`, `make.with(1)`: something else is.
         for (const std::string_view part : {"function", "constructor", "object"}) {
@@ -144,6 +140,142 @@ std::optional<std::string> NameSyntax::read_export(std::uint32_t begin, std::uin
     return std::nullopt;
 }
 
+std::optional<HandOut> NameSyntax::hand_out(std::uint32_t begin, std::uint32_t end) {
+    const Tree* tree = covering(begin);
+    if (tree == nullptr || !tree->tree) {
+        return std::nullopt;
+    }
+    const bool lua = tree->language->id() == "lua" || tree->language->id() == "luau";
+    const TSNode root = ts_tree_root_node(tree->tree.get());
+    TSNode node = ts_node_descendant_for_byte_range(root, begin, end);
+    TSNode up = ts_node_is_null(node) ? node : analysis::parse::parent_of(node);
+    if (ts_node_is_null(up)) {
+        return std::nullopt;
+    }
+    if (std::string_view(ts_node_type(node)).starts_with("string_") ||
+        std::string_view(ts_node_type(node)) == "string") { // `exports['open']`, `{ 'open': make }`
+        if (std::string_view(ts_node_type(up)) == "string") {
+            node = std::exchange(up, analysis::parse::parent_of(up));
+        }
+        if (unquoted(node_text(node, text_)) != text_.substr(begin, end - begin) ||
+            ts_node_is_null(up)) {
+            return std::nullopt;
+        }
+    }
+    const auto of = [](TSNode value) {
+        return std::pair(ts_node_start_byte(value), ts_node_end_byte(value));
+    };
+    const std::string_view type = ts_node_type(up);
+    if (std::string_view(ts_node_type(node)) == "shorthand_property_identifier") {
+        return HandOut{.given = true,
+                       .module = becomes_module(up, root, text_, lua),
+                       .value = of(node),
+                       .holder = holder_of(up, text_, lua)};
+    }
+    if (type == "method_definition" && ts_node_eq(field(up, "name"), node)) { // `{ open() {} }`
+        const TSNode object = analysis::parse::parent_of(up);
+        return HandOut{.given = true,
+                       .module = becomes_module(object, root, text_, lua),
+                       .value = of(node),
+                       .holder = holder_of(object, text_, lua)};
+    }
+    if (type == "export_specifier") { // `export { open }`
+        const TSNode statement = analysis::parse::parent_of(analysis::parse::parent_of(up));
+        const bool own =
+            ts_node_is_null(field(up, "alias")) && ts_node_is_null(field(statement, "source"));
+        return own ? std::optional(HandOut{.given = true, .module = true, .value = of(node)})
+                   : std::nullopt;
+    }
+    if (type == "pair" || (type == "field" && lua)) {
+        const TSNode key = field(up, lua ? "name" : "key");
+        const TSNode value = field(up, "value");
+        if (ts_node_is_null(key) || ts_node_is_null(value) || !ts_node_eq(key, node) ||
+            computed(up, key)) {
+            return std::nullopt;
+        }
+        const TSNode object = analysis::parse::parent_of(up);
+        return HandOut{.given = true,
+                       .module = becomes_module(object, root, text_, lua),
+                       .value = of(value),
+                       .holder = holder_of(object, text_, lua)};
+    }
+    constexpr std::array members{std::tuple("member_expression", "object", "property"),
+                                 std::tuple("subscript_expression", "object", "index"),
+                                 std::tuple("dot_index_expression", "table", "field"),
+                                 std::tuple("bracket_index_expression", "table", "field")};
+    for (const auto& [member, whole, part] : members) {
+        if (type != member) {
+            continue;
+        }
+        const TSNode object = field(up, whole);
+        const TSNode named = field(up, part);
+        if (ts_node_is_null(object) || ts_node_is_null(named) || !ts_node_eq(named, node)) {
+            return std::nullopt;
+        }
+        const bool module =
+            is_module(object, root, text_, lua) && !local(*tree, object); // no parameter `api`
+        const auto through = node_text(object, text_);
+        const auto holder = std::ranges::all_of(through, name_byte) ? through : std::string_view{};
+        if (!module && holder.empty()) {
+            return std::nullopt;
+        }
+        const TSNode above = analysis::parse::parent_of(up);
+        const TSNode statement = lua ? analysis::parse::parent_of(above) : above;
+        const std::string_view written = ts_node_is_null(statement) ? "" : ts_node_type(statement);
+        const bool given =
+            lua ? written == "assignment_statement" &&
+                      ts_node_eq(ts_node_named_child(statement, 0), above)
+                : written == "assignment_expression" && ts_node_eq(field(statement, "left"), up);
+        const TSNode value = !given ? TSNode{}
+                             : lua  ? ts_node_named_child(statement, 1)
+                                    : field(statement, "right");
+        if (ts_node_is_null(value)) {
+            return HandOut{.module = module, .holder = holder};
+        }
+        return HandOut{
+            .given = true,
+            .module = module,
+            .value =
+                of(declared_by(statement, text_.substr(begin, end - begin), text_).value_or(value)),
+            .holder = holder};
+    }
+    return std::nullopt;
+}
+
+bool FileNames::has_its_own(const NameSubject& subject) const {
+    const auto& defs = facts_->defs;
+    for (std::uint32_t d = 0; d < defs.size() && !subject.in_file(file_); ++d) {
+        const auto kind = defs.kind[d];
+        if (defs.parent[d] == kNone && facts_->str(defs.name[d]) == subject.name &&
+            (analysis::extract::callable(kind) || analysis::extract::holds_value(kind) ||
+             kind == DefKind::class_)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::map<std::uint32_t, HandOut> FileNames::hand_outs(const NameSubject& subject) {
+    std::map<std::uint32_t, HandOut> out;
+    for (auto at = text_.find(subject.name); at != std::string_view::npos && !unread();
+         at = text_.find(subject.name, at + 1)) {
+        const auto begin = static_cast<std::uint32_t>(at);
+        const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
+        auto place = whole_word(text_, begin, end) ? syntax().hand_out(begin, end) : std::nullopt;
+        if (!place) {
+            continue;
+        }
+        for (const auto def : named_at(begin)) {
+            const auto node = node_of(def);
+            const bool ours = node != kNoIndex && subject.has_node(node);
+            place->defines = place->defines || ours;
+            place->another = place->another || !ours;
+        }
+        out.emplace(begin, *place);
+    }
+    return out;
+}
+
 std::vector<std::string> FileNames::exported_as(const NameSubject& subject) {
     std::vector<std::string> out;
     if (subject.name == module_function && language_->id() != "lua") {
@@ -158,9 +290,13 @@ std::vector<std::string> FileNames::exported_as(const NameSubject& subject) {
             continue;
         }
         const auto inside = enclosing(begin);
-        // At the top of the file, or the name of what stands there.
+        // At the top of the file, or the name of what stands there, or in what a variable holds:
+        // `const api = { open: make }`.
         const auto around = inside == kNone ? kNone : defs.parent[inside];
-        const bool top = inside == kNone ||
+        const bool value =
+            inside != kNone && around == kNone &&
+            (defs.kind[inside] == DefKind::constant || defs.kind[inside] == DefKind::variable);
+        const bool top = inside == kNone || value ||
                          (begin < defs.name_range[inside].bytes.end &&
                           (around == kNone || facts_->str(defs.name[around]) == module_function));
         if (!top) {
@@ -203,7 +339,8 @@ std::vector<std::uint32_t> FileNames::imports_of(std::uint32_t file,
         for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
             const auto bound = facts_->str(imports.bound_names[imports.first_bound[i] + k]);
             const auto taken = facts_->str(imports.exported_names[imports.first_bound[i] + k]);
-            takes = takes || (taken.empty() ? bound != "*" : named(taken));
+            const bool all = taken.empty() || taken == analysis::extract::kWholeModule;
+            takes = takes || (all ? bound != "*" : named(taken));
         }
         if (takes) {
             out.push_back(at.begin);
@@ -233,6 +370,35 @@ bool holds_module(std::string_view text, std::string_view name) {
         }
     }
     return false;
+}
+
+std::string_view NameSyntax::taken_out_of(const Tree& tree, std::uint32_t begin,
+                                          std::uint32_t end) const {
+    if (!tree.tree) {
+        return {};
+    }
+    const TSNode node =
+        ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), begin, end);
+    TSNode up = ts_node_is_null(node) ? node : analysis::parse::parent_of(node);
+    if (ts_node_is_null(up)) {
+        return {};
+    }
+    const std::string_view type = ts_node_type(up);
+    if (type == "pair_pattern" ? ts_node_eq(field(up, "key"), node)
+                               : type == "object_assignment_pattern") { // `{ run = 1 }`
+        up = analysis::parse::parent_of(up);
+    }
+    if (std::string_view(ts_node_type(up)) != "object_pattern") {
+        return {};
+    }
+    const TSNode around = analysis::parse::parent_of(up);
+    const std::string_view kind = ts_node_is_null(around) ? "" : ts_node_type(around);
+    const TSNode value = kind == "variable_declarator"     ? field(around, "value")
+                         : kind == "assignment_expression" ? field(around, "right")
+                                                           : TSNode{};
+    return !ts_node_is_null(value) && std::string_view(ts_node_type(value)) == "identifier"
+               ? node_text(value, text_)
+               : std::string_view{};
 }
 
 bool NameSyntax::beside_import(const Tree& tree, std::uint32_t begin, std::uint32_t end) const {

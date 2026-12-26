@@ -12,6 +12,7 @@
 #include "engine/workspace/defaults.hpp"
 #include "index/protobuf.hpp"
 #include "resolve/csharp_projects.hpp"
+#include "resolve/go_modules.hpp"
 
 #include <array>
 #include <cstddef>
@@ -24,9 +25,9 @@ namespace {
 
 using namespace ulsp;
 
-constexpr std::array<std::string_view, 9> build_files{
-    "package.json",  "tsconfig.json",         "go.mod",         "Cargo.toml",    "composer.json",
-    "jsconfig.json", "compile_commands.json", "p/package.json", "pyproject.toml"};
+constexpr std::array<std::string_view, 10> build_files{
+    "package.json",  "tsconfig.json",         "go.mod",         "Cargo.toml",     "composer.json",
+    "jsconfig.json", "compile_commands.json", "p/package.json", "pyproject.toml", "go.work"};
 
 /// A message, and a message in each of its byte fields, as SCIP nests them.
 void read_messages(std::string_view bytes, int depth) {
@@ -57,6 +58,12 @@ void read_file(std::uint8_t which, std::string_view text) {
             static_cast<void>(config.set(name, text));
             static_cast<void>(config.include_dirs_for("src/a.c"));
             config.remove(name);
+        }
+        analysis::resolve::GoModules modules;
+        if (analysis::resolve::GoModules::is_config(name)) {
+            static_cast<void>(modules.set(name, text));
+            static_cast<void>(modules.package_dir("a/b.go", text.substr(0, text.find('\n'))));
+            modules.remove(name);
         }
         break;
     }

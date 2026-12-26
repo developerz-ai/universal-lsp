@@ -22,6 +22,15 @@
 
 namespace ulsp::test {
 
+/// A program that answers `--version`, unlike `stub` (release_stub.cpp) byte for byte.
+inline std::string starting_program([[maybe_unused]] const std::string& stub) {
+#if defined(_WIN32)
+    return stub + "1.0.1"; // what follows the image is not read
+#else
+    return "#!/bin/sh\necho 1.0.1\n";
+#endif
+}
+
 inline void put_octal(std::string& block, std::size_t offset, std::size_t width,
                       std::size_t value) {
     std::string digits(width - 1, '0');

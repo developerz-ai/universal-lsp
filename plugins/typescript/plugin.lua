@@ -33,11 +33,28 @@ return {
     injections = "queries/injections.scm",
   },
 
-  receivers = { constructors = { "constructor" }, unseen_names = "es_module" },
+  receivers = {
+    constructors = { "constructor" },
+    unseen_names = "es_module",
+    family = "javascript",
+    callable_fields = true,
+    globals = {
+      "Array", "ArrayBuffer", "Atomics", "BigInt", "Boolean", "Buffer", "Bun", "DataView", "Date",
+      "Deno", "Error", "Function", "Intl", "JSON", "Map", "Math", "Number", "Object", "Promise",
+      "Proxy", "RangeError", "ReadonlyArray", "ReadonlyMap", "ReadonlySet", "Reflect", "RegExp",
+      "Set", "String", "Symbol", "TypeError", "URL", "URLSearchParams", "WeakMap", "WeakRef",
+      "WeakSet", "console", "crypto", "document", "localStorage", "navigator", "performance",
+      "process", "sessionStorage",
+    },
+  },
+
+  -- What TypeScript merges, where files share a scope: scripts, and `declare global`.
+  reopened = { kinds = { "interface", "module", "enum" }, package_files = { "package.json" } },
 
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
+      { token = "get", modifiers = { "getter" } },
       { token = "static", modifiers = { "static" } },
       { token = "export", modifiers = { "export" } },
       { token = "const", modifiers = { "const" } },
@@ -59,6 +76,26 @@ return {
       "app/**/route.ts", "middleware.ts", "src/main.ts", "pages/api/**/*.ts",
     },
     functions = { "main", "handler", "bootstrap" },
+    named = { files = { "**/examples/*.ts" } },
+  },
+
+  tests = {
+    files = {
+      "*.test.ts", "*.spec.ts", "*.cy.ts", "*-test.ts", "*_test.ts", "**/test/**/test-*.ts",
+      "**/__tests__/**/*.ts", "*.test.mts", "*.spec.mts", "*.cy.mts", "*-test.mts", "*_test.mts",
+      "**/test/**/test-*.mts", "**/__tests__/**/*.mts", "*.test.cts", "*.spec.cts", "*.cy.cts",
+      "*-test.cts", "*_test.cts", "**/test/**/test-*.cts", "**/__tests__/**/*.cts",
+    },
+    given = {
+      {
+        files = {
+          -- Mocha loads each file of `test/` into one process, with the hooks at its top.
+          "**/test/*.ts", "**/test/*.mts", "**/test/*.cts",
+          "**/__mocks__/**", "jest.setup.ts", "vitest.setup.ts", "setupTests.ts",
+        },
+        to = "all",
+      },
+    },
   },
 
   completion = {
@@ -90,6 +127,44 @@ return {
     opaque = { "any", "unknown", "never", "object" },
     array_type = "Array",
     promise_type = "Promise",
+    -- What the standard library's types hand on. Not `find()` and `filter()`: a function
+    -- `(r): r is Sub` given to one makes it a list of another type.
+    wrappers = {
+      { types = { "Promise", "PromiseLike" }, gives = { "await" }, keeps = { "catch()", "finally()" }, passes = { "then" } },
+      {
+        types = { "Array", "ReadonlyArray" },
+        gives = { "[]", "for", "at()", "pop()", "shift()" },
+        keeps = { "slice()", "concat()", "reverse()", "sort()", "toSorted()", "toReversed()", "splice()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = {
+          "forEach", "map", "filter", "find", "findIndex", "findLast", "findLastIndex", "some", "every",
+          "flatMap", "sort", "toSorted",
+        },
+      },
+      {
+        types = { "Set", "ReadonlySet" },
+        gives = { "for" },
+        makes = { { type = "Iterable", by = { "values()", "keys()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = { "Map", "ReadonlyMap", "WeakMap" },
+        argument = 2,
+        gives = { "get()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+        passes = { "forEach" },
+      },
+      {
+        types = {
+          "Iterable", "Iterator", "IterableIterator", "MapIterator", "SetIterator", "ArrayIterator",
+          "Generator", "AsyncIterable", "AsyncGenerator", "AsyncIterableIterator",
+        },
+        gives = { "for" },
+      },
+      { types = { "WeakRef" }, gives = { "deref()" } },
+      -- The members of its argument, each the same declaration.
+      { types = { "Readonly", "Partial", "Required", "NonNullable", "Pick", "Omit" }, through = true },
+    },
     closed_classes = true,
     static_receivers = true,
     strict_arity = true,
@@ -108,6 +183,7 @@ return {
 
       { node = "type_annotation", role = "annotation", form = "wrapper" },
       { node = "parenthesized_type", role = "annotation", form = "wrapper" },
+      { node = "readonly_type", role = "annotation", form = "wrapper" }, -- `readonly Row[]`
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "type_identifier", role = "annotation", form = "named" },
       { node = "nested_type_identifier", role = "annotation", form = "named" },

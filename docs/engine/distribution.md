@@ -38,7 +38,8 @@ manage software; the channel decides how you update.
   `darwin-x64`, downloads the tarball and `SHA256SUMS`, refuses a checksum
   mismatch, also checks the minisign signature when `minisign` is installed (and
   says so when it could not), and installs `~/.local/bin/ulsp` (or `--prefix DIR`) once the new
-  binary has printed its version there: one this machine cannot run replaces nothing. No sudo.
+  binary has printed its version there: one this machine cannot run replaces nothing. Each run
+  stages under a name of its own, so two at once do not mix. No sudo.
   `--version vX.Y.Z` picks a release; to stay on it, run `ulsp update --auto off` too, which the
   script says. **install.ps1** does the same for `windows-x64` into
   `%LOCALAPPDATA%\Programs\ulsp\bin`, without the signature: it checks the sha256
@@ -49,6 +50,19 @@ manage software; the channel decides how you update.
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs. Write `@latest`: by the bare name npx may run the copy it fetched long ago
   ([which npm does](../architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md#decision)).
+- **deb and rpm** also put the bash, zsh and fish completions where each shell looks by itself.
+- **The container** serves MCP when it is given no arguments; what stands after the image is a
+  command line of ulsp's. The batch commands read an index, so keep the cache between two runs:
+
+  ```bash
+  ulsp_batch() {
+    docker run --rm --network none -v "$PWD:/work:ro" -w /work \
+      -v ulsp-cache:/cache -e XDG_CACHE_HOME=/cache ghcr.io/developerz-ai/ulsp "$@"
+  }
+  ulsp_batch init
+  ulsp_batch explore parseConfig
+  ```
+
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.
 - **Homebrew is not a channel yet**: on macOS use the install script. Each release renders
@@ -107,6 +121,11 @@ What it starts, and the time until the server answers `initialize`, measured on 
   file's history.
 - Claude Code asks each person whether to start the servers of a `.mcp.json`. An entry there goes
   before one of the same name in the person's user configuration.
+- Whoever also ran `ulsp install --client claude` has two entries here with different commands, and
+  `claude mcp list` warns of "Conflicting scopes". Both start ulsp, and nothing is wrong. `install`
+  and `doctor` say so, and which to keep: the one in `.mcp.json`, which everyone has. Your own is
+  for repositories without one. The two are not made the same: your own names the binary by its
+  path, so it also starts from a program that does not have your shell's `PATH`.
 - Cursor reads the same entry from `mcp.json` in `.cursor/`; VS Code from `mcp.json` in `.vscode/`,
   under `servers`. `install --project` writes neither.
 
@@ -140,9 +159,15 @@ An entry from another version (another binary path, older instructions, `--no-da
 to 0.3.0, npm's without `@latest` up to 1.0.0) is **updated in place** by the same command: `ulsp install --client <name>`,
 with `--dry-run` for the diff first. It asks for the proof `uninstall` asks for, so an
 entry you edited is left and named; a hook installed with `--hooks` stays and is updated
-too. `uninstall` afterwards still restores the file from before the _first_ install.
+too, and `--hooks` given later adds it. `uninstall` afterwards still restores the file from before the _first_ install.
 Interrupted at any moment, each file holds the old entry or the new one, and the next
-`install` or `uninstall` carries on from there.
+`install` or `uninstall` carries on from there. That holds for `--project` too: the new file is
+written to the disk beside the old one, and the two swap names in one step. Up to 1.2.0 the old
+one was moved away first, and a command killed in that moment left no file. The next `install` or
+`uninstall` of either form puts such a file back and says `recovered`; when there is a new one
+meanwhile it stays, and the report names where the old one is kept. `ulsp doctor` names both, and fails
+while a file is gone. On a filesystem that cannot swap two names (NFS, FAT) the new file is renamed
+over the old, which is as safe, but for a save by the client in the moment before.
 
 `ulsp update` ends with a line naming the clients to run that for. It edits nothing. When
 it just replaced the binary it names every client set up, since the process that prints
@@ -164,7 +189,12 @@ editor changes.
 
 - **Byte-preserving.** Edits are textual: comments, key order and formatting of
   the rest of the file are untouched (JSONC is read as JSONC; CRLF files stay
-  CRLF). An entry named `ulsp` that `install` did not write is never overwritten.
+  CRLF). An entry named `ulsp` that `install` did not write is never overwritten. `uninstall` leaves
+  the comments beside the entry.
+- **Codex's TOML stays readable.** `install` adds a table, `[mcp_servers.ulsp]`. It refuses, and
+  changes nothing, when `config.toml` has that table in any spelling (dotted keys, quotes, inside
+  another), cannot be read, or gives `mcp_servers` as an inline table, `mcp_servers = { … }`, which no
+  table can be added to: the error then has the entry to add inside the braces by hand.
 - **Exact reversal.** `install` records each file's original bytes and the hash
   of what it wrote under `<state>/ulsp/install/<client>/` (`$XDG_STATE_HOME`,
   `~/.local/state`, `%LOCALAPPDATA%`). `uninstall` restores the original byte for
@@ -238,12 +268,16 @@ untouched:
 HTTPS goes through vendored mbedTLS with the OS trust store (`SSL_CERT_FILE`
 overrides), and a redirect out of it is refused. TLS is not what makes the update safe; the signature is.
 
+`--rollback` runs the previous binary once too, before it swaps the two: one that does not start or
+prints no version is not put back.
+
 A binary that a package manager owns (npm, Homebrew, Scoop, winget, or a distro
 package under `/usr`) refuses to replace itself and prints the command that updates it. For
 winget and a distro package, which no repository carries yet, it looks up the release first and
 names its files: the `.deb` and the `.rpm` for this CPU, or the page with the three manifests.
 A running daemon is not signalled: the next client to connect runs the new
-binary, and the version handshake (ADR 0013) drains the old daemon and respawns.
+binary, and the version handshake (ADR 0013) drains the old daemon and respawns. An agent's open
+session [goes on](daemon.md#a-session-outlives-its-daemon) at the new version when its daemon goes.
 
 While one ulsp updates, another that is asked to refuses: the lock on it goes with its holder,
 however that ends.
@@ -260,7 +294,8 @@ newest that is
 - public for 24 hours: one that turns out bad is [pulled](releasing.md#a-bad-release) before it spreads.
 
 It is verified, run once and put in place as [above](#ulsp-update), and is what the next session
-starts. The daemon that runs serves its sessions to their end.
+starts. The daemon that runs serves its sessions, and an agent's goes on when it stops
+([daemon.md](daemon.md#a-session-outlives-its-daemon)).
 
 It never happens
 

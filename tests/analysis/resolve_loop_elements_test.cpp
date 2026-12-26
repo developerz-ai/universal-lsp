@@ -68,8 +68,14 @@ INSTANTIATE_TEST_SUITE_P(
         ts("a pattern",
            "function run(items: Item[]) { for (const { it } of items) { it.label(); } }\n",
            "candidate"),
-        ts("no array",
-           "function run(items: Set<Item>) { for (const it of items) { it.label(); } }\n",
+        ts("a set", "function run(items: Set<Item>) { for (const it of items) { it.label(); } }\n",
+           "certain"),
+        ts("a container of no table",
+           "function run(items: Shelf<Item>) { for (const it of items) { it.label(); } }\n",
+           "candidate"),
+        ts("no list",
+           "function run(items: Record<string, Item>) { for (const it of items) { it.label(); } "
+           "}\n",
            "candidate"),
         ts("an outer name after the loop",
            "function run(items: Item[], it: any) {\n  for (const it of items) {}\n"

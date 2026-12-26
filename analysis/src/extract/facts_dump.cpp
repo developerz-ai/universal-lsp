@@ -1,6 +1,7 @@
 #include "analysis/extract/facts_dump.hpp"
 
 #include <cstddef>
+#include <limits>
 #include <string>
 
 namespace ulsp::analysis::extract {
@@ -78,8 +79,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
             bool first = true;
             // Every bit, the ones extraction sets after the keywords' (a bit
             // with no name shows as `bit<N>`, never silently dropped).
-            for (std::uint16_t b = 0; b < 16; ++b) {
-                const auto bit = static_cast<std::uint16_t>(1U << b);
+            for (int b = 0; b < std::numeric_limits<Modifiers>::digits; ++b) {
+                const auto bit = Modifiers{1} << static_cast<unsigned>(b);
                 if ((d.modifiers[i] & bit) != 0) {
                     const auto name = modifier_name(bit);
                     out += (first ? "" : ",") +
@@ -126,7 +127,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.guarded[i] != 0) {
             out += " guarded";
         }
-        const auto mixin = f.refs.mixed(static_cast<std::uint32_t>(i));
+        const auto row = static_cast<std::uint32_t>(i);
+        const auto passed = f.refs.passed(row);
+        out += passed ? " passes=" + std::to_string(*passed) : "";
+        const auto mixin = passed ? Mixin::none : f.refs.mixed(row);
         out += of_singleton_class(mixin) ? " singleton" : "";
         out += mixin == Mixin::prepended || mixin == Mixin::extended_first ? " prepended" : "";
         if (f.refs.context[i] == RefContext::inherit && f.refs.enclosing[i] == kNone &&
@@ -177,8 +181,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
     }
     const auto& directives = *f.namespace_directives;
     for (std::size_t i = 0; i < directives.size(); ++i) {
-        out += "using namespace " + std::string(f.str(directives.name[i])) +
-               span(directives.statement[i]);
+        out += (f.language == "kotlin" ? "runs on " : "using namespace ") +
+               std::string(f.str(directives.name[i])) +
+               span(f.language == "kotlin" ? directives.scope[i] : directives.statement[i]);
     }
     const auto& aliases = *f.namespace_aliases;
     for (std::size_t i = 0; i < aliases.size(); ++i) {

@@ -6,20 +6,20 @@ Every command that takes `--json` prints one line, and nothing else, on stdout:
 {"status": "ok", "summary": "changed 1 files", "data": {...}, "next": ["ulsp sync /repo"]}
 ```
 
-| Key       | Type            | Meaning                                                                                     |
-| --------- | --------------- | ------------------------------------------------------------------------------------------- |
-| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4               |
-| `summary` | string          | one line for a person; its wording may change                                               |
-| `data`    | object          | the tables below                                                                            |
-| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell |
+| Key       | Type            | Meaning                                                                                                             |
+| --------- | --------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `status`  | string          | the exit code, spelled: `ok` 0, `false` 1, `usage` 2, `unusable` 3, `error` 4                                       |
+| `summary` | string          | one line for a person; its wording may change. Ends in what the index lacks, when files changed since the last sync |
+| `data`    | object          | the tables below                                                                                                    |
+| `next`    | array of string | commands worth running now, as they are: every value filled in and quoted for a POSIX shell                         |
 
 This is the contract for scripts (`stability.md`). A field keeps its name, type
 and meaning until the next major version; new ones appear in any release, so ignore a field you
 do not know. Plain text output is for people and may change.
 
 With `usage`, `unusable` or `error` the command stopped early: `data` may lack any field. So it
-does with `false` when `relations`, `impact` or `path` was given a name no symbol has, and when
-`plugin check` was given an invalid plugin.
+does with `false` when `relations`, `impact` or `path` was given a name no symbol has (`nearest` is
+there), and when `plugin check` was given an invalid plugin.
 
 Paths in the graph (`path`, `files`) are relative to the repository, with `/` on every platform.
 Lines start at 1. Sizes are bytes. A type ending in `?` marks a field that may be left out, and
@@ -33,25 +33,29 @@ runs every command and fails on a field without a row, a row without a field, or
 
 ### symbol
 
-| Field      | Type     | Meaning                                                              |
-| ---------- | -------- | -------------------------------------------------------------------- |
-| `path`     | string   | the file                                                             |
-| `kind`     | string   | `function`, `class`, ...: [the list](../plugins/kinds.md); or `file` |
-| `name`     | string?  | qualified: `Store.fetch`; none on a file, nor the next three         |
-| `line`     | integer? | where its definition starts                                          |
-| `end_line` | integer? | where it ends                                                        |
-| `handle`   | string?  | `#a1b2c3`: names this symbol in any command or MCP call              |
+| Field         | Type     | Meaning                                                                                                     |
+| ------------- | -------- | ----------------------------------------------------------------------------------------------------------- |
+| `path`        | string   | the file                                                                                                    |
+| `kind`        | string   | `function`, `class`, ...: [the list](../plugins/kinds.md); or `file`                                        |
+| `name`        | string?  | qualified: `Store.fetch`; none on a file, nor the next three                                                |
+| `line`        | integer? | where its definition starts                                                                                 |
+| `end_line`    | integer? | where it ends                                                                                               |
+| `handle`      | string?  | `#a1b2c3`: names this symbol in any command or MCP call                                                     |
+| `place_count` | integer? | in `candidates[]` and `passed_over[]`: how many places a container has that several files open; this is one |
 
 ### related
 
-| Field              | Type     | Meaning                                                                 |
-| ------------------ | -------- | ----------------------------------------------------------------------- |
-| `path`, `kind`     | string   | as in [symbol](#symbol)                                                 |
-| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                 |
-| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                 |
-| `edge`             | string   | `calls`, `references`, `imports`, ...                                   |
-| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized` |
-| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one            |
+| Field              | Type     | Meaning                                                                                              |
+| ------------------ | -------- | ---------------------------------------------------------------------------------------------------- |
+| `path`, `kind`     | string   | as in [symbol](#symbol)                                                                              |
+| `name`, `handle`   | string?  | as in [symbol](#symbol)                                                                              |
+| `line`, `end_line` | integer? | as in [symbol](#symbol)                                                                              |
+| `edge`             | string   | `calls`, `references`, `imports`, `type_of` (a Rails model of one it `belongs_to`), ...              |
+| `provenance`       | string   | how it was found: `resolved`, `name_unique`, `heuristic`, `synthesized`                              |
+| `candidates`       | integer  | how many symbols the name may mean; 0 when it means this one                                         |
+| `proven_by`        | string?  | `every_candidate`: the use can mean `candidates` definitions, and the question is about each of them |
+| `use_lines`        | array?   | in `relations`, where the one uses the other, 1-based, in the file of the one that does              |
+| `use_lines[]`      | integer  | a line                                                                                               |
 
 ### unexplained
 
@@ -66,6 +70,8 @@ where no edge says why, or whose files were not all read.
 | `uses[]`             | [use](#use)         | -                                                                                                                                                                |
 | `aliases`            | array               | imports that give it another name, at most 20                                                                                                                    |
 | `aliases[]`          | [use](#use)         | -                                                                                                                                                                |
+| `imports`            | array               | import and export lines that are proven to be of it, in files that do no more with it: `export { open } from './a'`, `__all__`                                   |
+| `imports[]`          | [use](#use)         | -                                                                                                                                                                |
 | `strings`            | array               | strings that spell it: a framework may look it up by one                                                                                                         |
 | `strings[]`          | [use](#use)         | -                                                                                                                                                                |
 | `through_overridden` | integer             | how many use a method that it overrides, and may run this one; those among the guesses too                                                                       |
@@ -124,6 +130,7 @@ where no edge says why, or whose files were not all read.
 | `elapsed_ms`       | integer         | how long it took                                          |
 | `complete`         | boolean         | false: files changed meanwhile, `ulsp sync` takes them in |
 | `marker`           | boolean         | `.ulsp/index.json` was written                            |
+| `problems`         | array           | what was read in part or not at all, a sentence for each  |
 
 ## `index snapshot`
 
@@ -163,64 +170,78 @@ Exit 1 with `--strict`: not `marker.complete`, or `index.pending_files` is not 0
 
 ## `search`
 
-| Field          | Type              | Meaning                                |
-| -------------- | ----------------- | -------------------------------------- |
-| `query`        | string            | the words asked for                    |
-| `hits`         | array             | best first, at most `--limit`          |
-| `hits[]`       | [symbol](#symbol) | -                                      |
-| `hits[].score` | number            | larger is better; its scale may change |
-| `total`        | integer           | how many match                         |
-| `truncated`    | boolean           | `--limit` cut the list                 |
-| `index`        | [index](#index)   | the index the answer is from           |
+| Field          | Type              | Meaning                                                                      |
+| -------------- | ----------------- | ---------------------------------------------------------------------------- |
+| `query`        | string            | the words asked for                                                          |
+| `hits`         | array             | best first, at most `--limit`                                                |
+| `hits[]`       | [symbol](#symbol) | -                                                                            |
+| `hits[].score` | number            | larger is better; its scale may change                                       |
+| `total`        | integer           | how many match                                                               |
+| `truncated`    | boolean           | `--limit` cut the list                                                       |
+| `nearest`      | array?            | when the name is none here: what it may have been meant to be, nearest first |
+| `nearest[]`    | [symbol](#symbol) | -                                                                            |
+| `index`        | [index](#index)   | the index the answer is from                                                 |
 
 ## `symbol`
 
-| Field                                      | Type                        | Meaning                                                                                 |
-| ------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------- |
-| `query`                                    | string                      | the spec asked for                                                                      |
-| `symbols`                                  | array                       | each symbol it names                                                                    |
-| `symbols[]`                                | [symbol](#symbol)           | -                                                                                       |
-| `symbols[].signature`                      | string?                     | its declaration on one line; none when the file changed since                           |
-| `symbols[].doc`                            | string?                     | the first line of its comment                                                           |
-| `symbols[].history`                        | string?                     | what the `ingest-*` commands know about it                                              |
-| `symbols[].docs`                           | array                       | where Markdown files mention it                                                         |
-| `symbols[].incoming`, `symbols[].outgoing` | integer                     | edges to it and from it                                                                 |
-| `symbols[].pagerank`                       | number                      | how central it is                                                                       |
-| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them |
-| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                       |
-| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                   |
-| `candidates[]`                             | [symbol](#symbol)           | -                                                                                       |
-| `total`                                    | integer                     | how many it names                                                                       |
-| `truncated`                                | boolean                     | `--limit` cut the list                                                                  |
-| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                           |
-| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                       |
-| `index`                                    | [index](#index)             | the index the answer is from                                                            |
+| Field                                      | Type                        | Meaning                                                                                                                      |
+| ------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `query`                                    | string                      | the spec asked for                                                                                                           |
+| `symbols`                                  | array                       | each definition it names: of a container, every place, or the one of a handle                                                |
+| `symbols[]`                                | [symbol](#symbol)           | -                                                                                                                            |
+| `symbols[].signature`                      | string?                     | its declaration on one line; none when the file changed since                                                                |
+| `symbols[].doc`                            | string?                     | the first line of its comment                                                                                                |
+| `symbols[].history`                        | string?                     | what the `ingest-*` commands know about it                                                                                   |
+| `symbols[].docs`                           | array                       | where Markdown files mention it                                                                                              |
+| `symbols[].incoming`, `symbols[].outgoing` | integer                     | edges to it and from it                                                                                                      |
+| `symbols[].pagerank`                       | number                      | how central it is                                                                                                            |
+| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them                                      |
+| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                                                            |
+| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                        |
+| `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                            |
+| `read_as`                                  | string?                     | the method answered for, `Publish.latest`, where the name asked for says the other kind (`Publish#latest`) and there is none |
+| `places`                                   | array                       | the first 20 places of a container that several files open, those of `symbols` first; empty for any other                    |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                            |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                   |
+| `total`                                    | integer                     | how many it names                                                                                                            |
+| `truncated`                                | boolean                     | `--limit` cut the list                                                                                                       |
+| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                                |
+| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                                                            |
+| `nearest`                                  | array?                      | when the name is none here: what it may have been meant to be, nearest first                                                 |
+| `nearest[]`                                | [symbol](#symbol)           | -                                                                                                                            |
+| `index`                                    | [index](#index)             | the index the answer is from                                                                                                 |
 
 ## `relations`
 
-| Field                                      | Type                        | Meaning                                                                                 |
-| ------------------------------------------ | --------------------------- | --------------------------------------------------------------------------------------- |
-| `subject`                                  | [symbol](#symbol)           | the symbol asked about                                                                  |
-| `overloads`                                | array                       | the other overloads of its name in that file: this answer is not about them             |
-| `overloads[]`                              | [symbol](#symbol)           | -                                                                                       |
-| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them |
-| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                       |
-| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                   |
-| `candidates[]`                             | [symbol](#symbol)           | -                                                                                       |
-| `incoming`                                 | array                       | edges to it, at most `--limit`                                                          |
-| `incoming[]`                               | [related](#related)         | where from                                                                              |
-| `outgoing`                                 | array                       | edges from it, at most `--limit`                                                        |
-| `outgoing[]`                               | [related](#related)         | where to                                                                                |
-| `callers`                                  | array                       | the `incoming` that are calls                                                           |
-| `callers[]`                                | [related](#related)         | -                                                                                       |
-| `callees`                                  | array                       | the `outgoing` that are calls                                                           |
-| `callees[]`                                | [related](#related)         | -                                                                                       |
-| `total_incoming`, `total_outgoing`         | integer                     | how many there are                                                                      |
-| `truncated`                                | boolean                     | `--limit` cut one of the lists                                                          |
-| `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`                       |
-| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                           |
-| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                       |
-| `index`                                    | [index](#index)             | the index the answer is from                                                            |
+| Field                                      | Type                        | Meaning                                                                                                                                  |
+| ------------------------------------------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `subject`                                  | [symbol](#symbol)           | the symbol asked about                                                                                                                   |
+| `places`                                   | array                       | the first 20 places of a container that several files open, `subject` the first: this answer is about all there are; empty for any other |
+| `places[]`                                 | [symbol](#symbol)           | -                                                                                                                                        |
+| `total_places`                             | integer                     | how many there are; 0 for any other symbol                                                                                               |
+| `read_as`                                  | string?                     | as in [`symbol`](#symbol-1); `Path.join/2` where the name has several functions that differ in how many arguments they take              |
+| `overloads`                                | array                       | the other overloads of its name in that file: this answer is not about them                                                              |
+| `overloads[]`                              | [symbol](#symbol)           | -                                                                                                                                        |
+| `passed_over`                              | array                       | the other symbols of the name, all in tests or data files: the answer is not about them                                                  |
+| `passed_over[]`                            | [symbol](#symbol)           | -                                                                                                                                        |
+| `candidates`                               | array?                      | when several may be meant, with `usage`: each of them                                                                                    |
+| `candidates[]`                             | [symbol](#symbol)           | -                                                                                                                                        |
+| `incoming`                                 | array                       | edges to it, at most `--limit`                                                                                                           |
+| `incoming[]`                               | [related](#related)         | where from                                                                                                                               |
+| `outgoing`                                 | array                       | edges from it, at most `--limit`                                                                                                         |
+| `outgoing[]`                               | [related](#related)         | where to                                                                                                                                 |
+| `callers`                                  | array                       | the `incoming` that are calls                                                                                                            |
+| `callers[]`                                | [related](#related)         | -                                                                                                                                        |
+| `callees`                                  | array                       | the `outgoing` that are calls                                                                                                            |
+| `callees[]`                                | [related](#related)         | -                                                                                                                                        |
+| `total_incoming`, `total_outgoing`         | integer                     | how many there are                                                                                                                       |
+| `truncated`                                | boolean                     | `--limit` cut one of the lists                                                                                                           |
+| `uncertain_incoming`, `uncertain_outgoing` | integer                     | edges that are only guesses, left out without `--allow-heuristic`                                                                        |
+| `unexplained_uses`                         | array                       | the uses of their names that no edge explains                                                                                            |
+| `unexplained_uses[]`                       | [unexplained](#unexplained) | -                                                                                                                                        |
+| `nearest`                                  | array?                      | when the name is none here: what it may have been meant to be, nearest first                                                             |
+| `nearest[]`                                | [symbol](#symbol)           | -                                                                                                                                        |
+| `index`                                    | [index](#index)             | the index the answer is from                                                                                                             |
 
 ## `impact`
 
@@ -229,24 +250,27 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | Field                      | Type                        | Meaning                                                                                                                |
 | -------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | `depth`                    | integer                     | how many hops were followed                                                                                            |
-| `changed`                  | array                       | the symbols that change; every one a name given has                                                                    |
+| `changed`                  | array                       | the symbols that change; every one a name given has, and every place of a container                                    |
 | `changed[]`                | [symbol](#symbol)           | -                                                                                                                      |
 | `dependents`               | array                       | what depends on them, nearest first, at most `--limit`                                                                 |
 | `dependents[]`             | [symbol](#symbol)           | -                                                                                                                      |
 | `dependents[].depth`       | integer                     | hops from the change                                                                                                   |
 | `dependents[].via`         | string                      | the edge that led there                                                                                                |
 | `dependents[].heuristic`   | boolean                     | a guessed edge is on the way                                                                                           |
+| `dependents[].candidates`  | integer?                    | how many definitions the use that proves it can mean, with `proven_by`                                                 |
+| `dependents[].proven_by`   | string?                     | `every_candidate`: each of those is changed, or depends on the change                                                  |
 | `files`                    | array                       | every file with one of either                                                                                          |
 | `files[]`                  | string                      | a path                                                                                                                 |
-| `tests`                    | array                       | every test file among them. Empty is "none found", never "none": see `tests_known`                                     |
+| `tests`                    | array                       | every test file among them, and the proven ones past the depth. Empty is "none found", never "none": see `tests_known` |
 | `tests[]`                  | string                      | a path                                                                                                                 |
 | `tests_known`              | string                      | what `tests` is worth: `proven`, `possible`, `unknown` or `none_indexed` ([mcp.md](mcp.md#what-is-known-of-the-tests)) |
 | `possible_tests`           | array                       | test files that may run the change and that no proven edge reaches                                                     |
 | `possible_tests[].path`    | string                      | a path                                                                                                                 |
 | `possible_tests[].lines`   | array                       | where it writes the name, 1-based; empty for a guess over several hops, and for one of very many                       |
 | `possible_tests[].lines[]` | integer                     | a line                                                                                                                 |
-| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge` or `string`                                                                          |
+| `possible_tests[].why`     | string                      | `unexplained_use`, `guessed_edge`, `instance` or `string`                                                              |
 | `test_files_unread`        | integer                     | test files that may write a changed name and were not read: with some, `possible_tests` may be short                   |
+| `test_walk_cut`            | boolean                     | the deadline, or how many edges the walk to the tests looks at, ended it: `tests` may be short                         |
 | `test_names_not_checked`   | integer                     | changed symbols whose names were not looked for in tests: those past the first 50                                      |
 | `total`                    | integer                     | how many dependents there are                                                                                          |
 | `truncated`                | boolean                     | `--limit` cut `dependents`; `files` and `tests` are whole                                                              |
@@ -262,6 +286,8 @@ Exit 1: no such symbol, or `not_indexed` is not empty. The rest of the answer st
 | `unexplained_uses`         | array                       | what the symbols without a proven dependent leave open                                                                 |
 | `unexplained_uses[]`       | [unexplained](#unexplained) | -                                                                                                                      |
 | `names_not_checked`        | integer                     | changed symbols with one, whose names were looked for in tests alone: `relations` has their `unexplained_uses`         |
+| `nearest`                  | array?                      | when the name is none here: what it may have been meant to be, nearest first                                           |
+| `nearest[]`                | [symbol](#symbol)           | -                                                                                                                      |
 | `index`                    | [index](#index)             | the index the answer is from                                                                                           |
 
 ## `affected`
@@ -272,11 +298,11 @@ or `all` is true and `total` 0.
 
 | Field                 | Type              | Meaning                                                                                               |
 | --------------------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| `paths`               | array             | the test files to run, sorted, at most `--limit`                                                      |
+| `paths`               | array             | the test files to run: `sure`, then the others by path; with `--sure` those alone; at most `--limit`  |
 | `paths[]`             | string            | a path                                                                                                |
-| `total`               | integer           | how many there are                                                                                    |
+| `total`               | integer           | how many there are of them                                                                            |
 | `truncated`           | boolean           | `--limit` cut `paths`                                                                                 |
-| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is every test file the index knows       |
+| `all`                 | boolean           | nothing bounds the change (`not_indexed`, `doubts`): `paths` is, without `--sure`, every test file    |
 | `sure`                | array             | of the test files, those that proven edges alone tie to the change, the nearest first, whatever `all` |
 | `sure[]`              | string            | a path                                                                                                |
 | `deeper`              | boolean           | more depends on the change beyond `--depth`: a test there is in `paths` only when `all` is true       |
@@ -284,6 +310,8 @@ or `all` is true and `total` 0.
 | `not_indexed[]`       | string            | a path                                                                                                |
 | `tests_not_indexed`   | array             | those of them that are on disk and may be a test: none of them is in `paths`                          |
 | `tests_not_indexed[]` | string            | a path                                                                                                |
+| `unlisted`            | array             | programs beside the tests that no runner is given (a `run.sh`), and that are not in `paths`           |
+| `unlisted[]`          | string            | a path                                                                                                |
 | `documents`           | array             | changed Markdown files: a test that reads one is in `paths` only when `all` is true                   |
 | `documents[]`         | string            | a path                                                                                                |
 | `doubts`              | array             | what the change reaches, and no code here shows all that leads to: those found before `all` was sure  |
@@ -297,23 +325,29 @@ or `all` is true and `total` 0.
 
 ## `path`
 
-| Field                                                | Type              | Meaning                                                                                    |
-| ---------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------ |
-| `found`                                              | boolean           | there is a route; false is exit 1                                                          |
-| `uncertain_exists`                                   | boolean           | there is one over guessed edges (`--allow-heuristic`)                                      |
-| `passed_over`                                        | array             | the other symbols of either name, all in tests or data files: the answer is not about them |
-| `passed_over[]`                                      | [symbol](#symbol) | -                                                                                          |
-| `candidates`                                         | array?            | when several may be meant by a name, with `usage`: each of them                            |
-| `candidates[]`                                       | [symbol](#symbol) | -                                                                                          |
-| `paths`                                              | array             | the routes, best first: one, or up to `--k`                                                |
-| `paths[].hops`                                       | integer           | edges on it                                                                                |
-| `paths[].uncertain`                                  | integer           | how many of them are guesses                                                               |
-| `paths[].nodes`                                      | array             | from the first symbol to the last                                                          |
-| `paths[].nodes[]`                                    | [symbol](#symbol) | -                                                                                          |
-| `paths[].nodes[].edge`, `paths[].nodes[].provenance` | string?           | the edge that led here, as in [related](#related); not on the first                        |
-| `paths[].nodes[].candidates`                         | integer?          | as in [related](#related)                                                                  |
-| `paths[].nodes[].certain`                            | boolean?          | that edge is proven                                                                        |
-| `index`                                              | [index](#index)   | the index the answer is from                                                               |
+| Field                                                | Type              | Meaning                                                                                                                          |
+| ---------------------------------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `found`                                              | boolean           | there is a route; false is exit 1                                                                                                |
+| `uncertain_exists`                                   | boolean           | there is one over guessed edges (`--allow-heuristic`)                                                                            |
+| `passed_over`                                        | array             | the other symbols of either name, all in tests or data files: the answer is not about them                                       |
+| `passed_over[]`                                      | [symbol](#symbol) | -                                                                                                                                |
+| `from_places`, `to_places`                           | array             | the first 20 places of a container that several files open: a route may start or end at any there is; empty for any other symbol |
+| `from_places[]`, `to_places[]`                       | [symbol](#symbol) | -                                                                                                                                |
+| `total_from_places`, `total_to_places`               | integer           | how many there are; 0 for any other symbol                                                                                       |
+| `from_read_as`, `to_read_as`                         | string?           | `read_as` of [`symbol`](#symbol-1), for either name                                                                              |
+| `candidates`                                         | array?            | when several may be meant by a name, with `usage`: each of them                                                                  |
+| `candidates[]`                                       | [symbol](#symbol) | -                                                                                                                                |
+| `paths`                                              | array             | the routes, best first: one, or up to `--k`                                                                                      |
+| `paths[].hops`                                       | integer           | edges on it                                                                                                                      |
+| `paths[].uncertain`                                  | integer           | how many of them are guesses                                                                                                     |
+| `paths[].nodes`                                      | array             | from the first symbol to the last                                                                                                |
+| `paths[].nodes[]`                                    | [symbol](#symbol) | -                                                                                                                                |
+| `paths[].nodes[].edge`, `paths[].nodes[].provenance` | string?           | the edge that led here, as in [related](#related); not on the first                                                              |
+| `paths[].nodes[].candidates`                         | integer?          | as in [related](#related)                                                                                                        |
+| `paths[].nodes[].certain`                            | boolean?          | that edge is proven                                                                                                              |
+| `nearest`                                            | array?            | when the name is none here: what it may have been meant to be, nearest first                                                     |
+| `nearest[]`                                          | [symbol](#symbol) | -                                                                                                                                |
+| `index`                                              | [index](#index)   | the index the answer is from                                                                                                     |
 
 ## `cycles`
 
@@ -348,10 +382,10 @@ or `all` is true and `total` 0.
 
 These answer in text for a model, laid out as [mcp.md](mcp.md) says.
 
-| Field   | Type            | Meaning                              |
-| ------- | --------------- | ------------------------------------ |
-| `text`  | string          | the answer, as the MCP tool gives it |
-| `index` | [index](#index) | the index the answer is from         |
+| Field   | Type            | Meaning                                                                        |
+| ------- | --------------- | ------------------------------------------------------------------------------ |
+| `text`  | string          | the answer, as the MCP tool gives it, but for its `next:` lines: commands here |
+| `index` | [index](#index) | the index the answer is from                                                   |
 
 ## `sg`
 

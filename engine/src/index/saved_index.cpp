@@ -93,6 +93,9 @@ void SavedIndex::add_rows(const Rows& by, std::string_view name, std::vector<Def
     const auto begin = static_cast<std::ptrdiff_t>(out.size());
     for (auto at = by.first[*sid]; at < by.first[*sid + 1]; ++at) {
         const Row row = by.rows[at];
+        if ((table.flags[row] & analysis::index::symbol_flags::confined) != 0) {
+            continue;
+        }
         bool global = true;
         for (Row p = table.parent[row]; p != analysis::index::SymbolTable::kNoRow;
              p = table.parent[p]) {

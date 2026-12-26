@@ -9,7 +9,6 @@
 // down (two classes of its name) may, where one of them, or what that is
 // built on, has a constant of the name: no certain answer then.
 #include "cpp_paths.hpp"
-#include "imports.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
 
@@ -21,30 +20,6 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-namespace {
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::module;
-}
-
-} // namespace
-
-void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
-    if (refs.size() < 2) {
-        return;
-    }
-    const auto homes = zeitwerk_files(constant, ws.files);
-    std::vector<SymRef> kept;
-    for (const auto r : refs) {
-        if (std::ranges::find(homes, r.file) != homes.end()) {
-            kept.push_back(r);
-        }
-    }
-    if (kept.size() == 1) {
-        refs = std::move(kept);
-    }
-}
 
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,
                                std::uint32_t enclosing, std::vector<SymRef> found) {
@@ -77,72 +52,53 @@ Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext c
     return o;
 }
 
-bool RubyLookup::may_be_base(SymRef value, const BaseRef& base, FileId file) const {
-    const auto& there = rec(value.file);
-    const auto& defs = there.surface().defs;
-    const auto parent = defs.parent[value.def];
-    if (const auto in = cpp_last(base.receiver); !in.empty()) {
-        return parent != extract::kNone && there.surface().str(defs.name[parent]) == in;
+bool RubyLookup::unproven_base_may_hold(SymRef owner, std::string_view name) {
+    // Whether it has such a base: weighed once per class.
+    const auto [at, fresh] = unpinned_.try_emplace(owner.def, false);
+    bool any = at->second;
+    if (fresh) {
+        for (const auto r : self_.bases.find(owner.def)) {
+            ++ws_.candidates_examined;
+            if (any || lookup_.proven_base(r)) {
+                continue;
+            }
+            const auto sid = ws_.strings.find(self_.base(r).name);
+            if (!sid) {
+                continue; // nothing of the workspace has its name: a gem's
+            }
+            any = std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
+                ++ws_.candidates_examined;
+                return e.family == self_.family && class_like(e.kind);
+            });
+        }
+        unpinned_[owner.def] = any;
     }
-    if (parent == extract::kNone) {
-        return true;
-    }
-    const auto& record = rec(file);
-    auto at = base.enclosing;
-    while (at != extract::kNone && record.def_qname[at] != there.def_qname[parent]) {
-        at = record.surface().defs.parent[at];
-    }
-    return at != extract::kNone;
+    return any && any_may_hold(owner.def, name);
 }
 
-bool RubyLookup::any_may_hold(SymRef owner, std::string_view name) {
-    constexpr std::size_t most_classes = 256; // of a base called `Base`: too many to look at
-    const std::pair key{owner.def, lookup_.consult(name)};
-    const auto [known, fresh] = may_hold_.try_emplace(key, true);
-    if (!fresh) {
-        return known->second;
+const std::vector<SymRef>& RubyLookup::top_path(std::string_view receiver, std::string_view name,
+                                                RefContext context) {
+    std::string q(receiver);
+    q += self_.sep;
+    q += name;
+    q += static_cast<char>('0' + static_cast<int>(context));
+    const auto cached = top_.find(q);
+    if (cached != top_.end()) {
+        return cached->second;
     }
-    std::vector<SymRef> classes{owner};
-    std::set<Sid> qnames;                                  // theirs
-    std::set<std::pair<Sid, std::string_view>> bases_seen; // by name, and what it is written in
-    std::vector<Sid> holders;                              // of a constant a bare base may be
-    for (std::size_t i = 0; i < classes.size(); ++i) {     // grows on the way
-        const auto cls = classes[i];
-        if (classes.size() > most_classes ||
-            !lookup_.direct_members(cls, name, RefContext::constant, false).empty()) {
-            return true;
+    std::vector<SymRef> top;
+    const auto qsid = ws_.strings.find(std::string_view(q).substr(0, q.size() - 1));
+    for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
+        ++ws_.candidates_examined;
+        if (e.family == self_.family && e.global && lookup_.reachable(e) &&
+            accepts(context, e.kind)) {
+            top.push_back(e.ref);
         }
-        qnames.insert(rec(cls.file).def_qname[cls.def]);
-        for (const auto& mixins : mixed_into(cls, false)) {
-            for (const auto row : mixins.rows) {
-                const auto base = rec(mixins.file).base(row);
-                const auto sid = lookup_.consult(base.name);
-                const bool again = !bases_seen.emplace(sid, base.receiver).second;
-                for (const auto& e : ws_.names.by_name(sid)) {
-                    ++ws_.candidates_examined;
-                    if (e.family != self_.family) {
-                        continue;
-                    }
-                    if (class_like(e.kind) && !again) {
-                        classes.push_back(e.ref);
-                    }
-                    if (e.kind != DefKind::constant) {
-                        continue;
-                    }
-                    if (may_be_base(e.ref, base, mixins.file)) {
-                        return true;
-                    }
-                    if (base.receiver.empty()) { // or one of them hands it on
-                        const auto& record = rec(e.ref.file);
-                        holders.push_back(
-                            record.def_qname[record.surface().defs.parent[e.ref.def]]);
-                    }
-                }
-            }
+        if (top.size() > kCandidateCap) {
+            break; // past the cap: no certain answer, and no more to look at
         }
     }
-    return may_hold_[key] =
-               std::ranges::any_of(holders, [&](Sid holder) { return qnames.contains(holder); });
+    return top_.emplace(q, std::move(top)).first->second;
 }
 
 Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view name,
@@ -189,34 +145,14 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
         }
         return true;
     };
-    // A base the workspace has a class of its name for, but none proven: it
-    // may be one that holds the constant. Weighed once per class.
-    const auto unpinned = [&] {
-        const auto [at, fresh] = unpinned_.try_emplace(owner->def, false);
-        if (!fresh) {
-            return at->second;
-        }
-        bool any = false;
-        for (const auto r : self_.bases.find(owner->def)) {
-            ++ws_.candidates_examined;
-            if (any || lookup_.proven_base(r)) {
-                continue;
-            }
-            const auto sid = ws_.strings.find(self_.base(r).name);
-            if (!sid) {
-                continue; // nothing of the workspace has its name: a gem's
-            }
-            any = std::ranges::any_of(ws_.names.by_name(*sid), [&](const NameEntry& e) {
-                ++ws_.candidates_examined;
-                return e.family == self_.family && class_like(e.kind);
-            });
-        }
-        unpinned_[owner->def] = any;
-        return any;
-    };
     const auto held = lookup_.find_member(*owner, first, RefContext::type, 0, false);
     if (!held || held->empty()) {
-        return unpinned() && any_may_hold(*owner, first) ? none : Outcome{};
+        if (!unproven_base_may_hold(*owner, first)) {
+            return {};
+        }
+        auto o = Outcome::of(top_path(receiver, name, context), Provenance::resolved);
+        o.demote(); // a base nobody has read may hold the first name
+        return o.kind == Outcome::Kind::none ? none : o;
     }
     std::vector<SymRef> found;
     for (const auto a : *held) {
@@ -243,28 +179,9 @@ Outcome RubyLookup::inherited_path(std::string_view receiver, std::string_view n
     const auto asked = question(first, *owner, RefContext::type);
     if (open_.contains(asked)) {
         // Held only through an ancestor that may not be there: the search goes
-        // on to the top level's path, an answer too. Asked once per file.
-        std::string q(receiver);
-        q += self_.sep;
-        q += name;
-        q += static_cast<char>('0' + static_cast<int>(context));
-        auto cached = top_.find(q);
-        if (cached == top_.end()) {
-            std::vector<SymRef> top;
-            const auto qsid = ws_.strings.find(std::string_view(q).substr(0, q.size() - 1));
-            for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
-                ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && lookup_.reachable(e) &&
-                    accepts(context, e.kind)) {
-                    top.push_back(e.ref);
-                }
-                if (top.size() > kCandidateCap) {
-                    break; // past the cap: no certain answer, and no more to look at
-                }
-            }
-            cached = top_.emplace(q, std::move(top)).first;
-        }
-        found.insert(found.end(), cached->second.begin(), cached->second.end());
+        // on to the top level's path, an answer too.
+        const auto& top = top_path(receiver, name, context);
+        found.insert(found.end(), top.begin(), top.end());
         auto o = Outcome::of(std::move(found), Provenance::resolved);
         o.demote();
         return o;

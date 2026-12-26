@@ -72,6 +72,11 @@ Blocks blocks_of(Text language) {
                                     Text{"union_declaration"}, Text{"enum_declaration"},
                                     Text{"opaque_declaration"}};
     static constexpr std::array godot{Text{"body"}, Text{"match_body"}, Text{"class_body"}};
+    static constexpr std::array scala{Text{"template_body"}, Text{"block"}, Text{"indented_block"},
+                                      Text{"case_clause"}};
+    if (language == "scala") {
+        return {scala, true};
+    }
     if (language == "elixir") {
         return {elixir, true};
     }
@@ -167,7 +172,8 @@ Span visible_span(TSNode statement, Text language, PythonDeclarations& python, T
         }
         return {ts_node_start_byte(blocks.from_statement ? statement : up), ts_node_end_byte(up)};
     }
-    return blocks.from_statement ? Span{ts_node_start_byte(statement), kNone} : Span{};
+    const bool rest = blocks.from_statement && language != "scala"; // there the whole file
+    return rest ? Span{ts_node_start_byte(statement), kNone} : Span{};
 }
 
 Text exported_name(TSNode name, Text source) {
@@ -177,6 +183,9 @@ Text exported_name(TSNode name, Text source) {
     const bool renamed = around == "import_specifier" || around == "export_specifier" ||
                          (around == "aliased_import" &&
                           type_of(parse::parent_of(parent)) == "import_from_statement");
+    if (around == "namespace_import" || around == "namespace_export") {
+        return kWholeModule; // `import * as ns`, `export * as ns from`
+    }
     TSNode from{};
     if (renamed) {
         from = field(parent, "name");

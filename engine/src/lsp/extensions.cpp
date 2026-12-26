@@ -153,6 +153,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
                 *snap, indexer::parse_unified_diff(params.require("diff").as_string()), unknown);
         }
     }
+    seeds = indexer::with_every_place(*snap, std::move(seeds));
     const rpc::JsonValue allow = params.field("allowHeuristic");
     const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
                                                    allow.present() && allow.as_bool());
@@ -204,10 +205,11 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "seeds", out.integer(static_cast<std::int64_t>(result.seeds.size())));
     out.set(answer, "items", items);
     out.set(answer, "files", strings(result.files));
-    out.set(answer, "tests", strings(result.tests));
+    out.set(answer, "tests", strings(indexer::tests_told(result, tests)));
     out.set(answer, "testsKnown", out.string(indexer::to_string(tests.known())));
     out.set(answer, "possibleTests", possible);
     out.set(answer, "testFilesUnread", out.integer(static_cast<std::int64_t>(tests.unread)));
+    out.set(answer, "testWalkCut", out.boolean(tests.cut || tests.bounded));
     out.set(answer, "testNamesNotChecked",
             out.integer(static_cast<std::int64_t>(tests.names_left)));
     out.set(answer, "notIndexed", strings(unknown)); // files of the diff, not answered for
@@ -237,6 +239,8 @@ rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
         p.budget_chars = params.require("budgetChars").as_uint32();
     }
     render::Frame frame = mcp::explore(env, p);
+    render::qualify(frame, env.snap->status());
+    frame.problem = folder->host->status().problem;
     frame.freshness = render::freshness(env.snap->status());
     rpc::MutDoc& out = context.out();
     rpc::MutVal result = out.object();
@@ -253,9 +257,8 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         out.set(entry, "uri", out.string(folder->uri));
         out.set(entry, "root", out.string(core::path_to_utf8(folder->root)));
         const indexer::SnapshotPtr snap = folder->peek();
-        const std::string problem =
-            folder->host == nullptr ? folder->problem : folder->host->status().problem;
-        const bool complete = snap && snap->status().reconciled && snap->status().pending == 0;
+        const std::string problem = folder->trouble();
+        const bool complete = snap && snap->status().whole();
         const bool evicted =
             folder->host != nullptr && folder->host->state() == session::HostState::evicted;
         out.set(entry, "state",

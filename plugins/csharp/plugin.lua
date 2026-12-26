@@ -40,6 +40,7 @@ return {
       { token = "sealed", modifiers = { "final" } },
       { token = "readonly", modifiers = { "readonly" } },
       { token = "const", modifiers = { "const" } },
+      { token = "partial", modifiers = { "partial" } },
     },
   },
 
@@ -47,9 +48,24 @@ return {
   receivers = {
     constructors = { "@type" },
     declarations = "type_name", implicit_self = true, unseen_names = "namespace",
+    callable_fields = true, -- a delegate: `deps.Load("x")`
   },
 
-  entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
+  -- A namespace is open; a type only where each part says `partial`, in one project.
+  reopened = { kinds = { "module" }, package_files = { "*.csproj" } },
+
+  entrypoints = {
+    files = { "Program.cs" },
+    functions = { "Main" },
+    private_decorators = {
+      "Obsolete", "Serializable", "NonSerialized", "Flags", "Conditional", "MethodImpl",
+      "CLSCompliant", "DebuggerDisplay", "DebuggerStepThrough", "EditorBrowsable",
+      "SuppressMessage", "StructLayout", "AttributeUsage", "ThreadStatic",
+      "ExcludeFromCodeCoverage", "GeneratedCode", "DoesNotReturn",
+    },
+  },
+
+  tests = { files = { "*Test.cs", "*Tests.cs" } },
 
   completion = {
     keywords = {
@@ -82,6 +98,42 @@ return {
     opaque = { "var" },
     array_type = "[]",
     promise_type = "Task",
+    wrappers = {
+      { types = { "Task", "ValueTask" }, gives = { "await", "Result" }, keeps = { "ConfigureAwait()" } },
+      {
+        types = {
+          "[]", "List", "IList", "IReadOnlyList", "ICollection", "IReadOnlyCollection", "Collection",
+          "ObservableCollection", "IEnumerable", "IOrderedEnumerable", "IQueryable", "HashSet", "ISet",
+          "SortedSet", "Queue", "Stack", "ConcurrentQueue", "ConcurrentBag", "IAsyncEnumerable",
+        },
+        gives = {
+          "[]", "for", "First()", "FirstOrDefault()", "Last()", "LastOrDefault()", "Single()",
+          "SingleOrDefault()", "ElementAt()", "ElementAtOrDefault()", "Find()", "MaxBy()", "MinBy()",
+          "Dequeue()", "Peek()", "Pop()",
+        },
+        keeps = {
+          "Where()", "OrderBy()", "OrderByDescending()", "ThenBy()", "ThenByDescending()", "Take()",
+          "Skip()", "TakeWhile()", "SkipWhile()", "Distinct()", "DistinctBy()", "ToList()", "ToArray()",
+          "AsEnumerable()", "AsQueryable()", "AsReadOnly()", "FindAll()", "ToHashSet()",
+        },
+        passes = {
+          "Where", "Select", "SelectMany", "SelectMany:2", "Any", "All", "First", "FirstOrDefault", "Last",
+          "LastOrDefault", "Single", "SingleOrDefault", "Count", "Sum", "Min", "Max", "MinBy", "MaxBy",
+          "Average", "OrderBy", "OrderByDescending", "ThenBy", "ThenByDescending",
+          "GroupBy", -- and not `GroupBy:2`, where `(key, rows) => ..` may stand
+          "ToDictionary", "ToDictionary:2", "TakeWhile", "SkipWhile", "DistinctBy", "ForEach", "Find",
+          "FindAll", "FindIndex", "Exists", "TrueForAll", "RemoveAll",
+        },
+      },
+      {
+        types = { "Dictionary", "IDictionary", "IReadOnlyDictionary", "ConcurrentDictionary", "SortedDictionary" },
+        argument = 2,
+        gives = { "[]", "GetValueOrDefault()", "GetOrAdd()" },
+        makes = { { type = "ICollection", by = { "Values" } } },
+      },
+      { types = { "Lazy", "AsyncLocal", "ThreadLocal" }, gives = { "Value" } },
+      { types = { "IEnumerator" }, gives = { "Current" } },
+    },
     open_classes = true,
     static_receivers = true,
     bare_members = true,
@@ -109,6 +161,7 @@ return {
       { node = "identifier", role = "identifier" },
       { node = "implicit_parameter", role = "identifier" },
       { node = "identifier", role = "annotation", form = "named" },
+      { node = "qualified_name", role = "annotation", form = "named" },
       { node = "predefined_type", role = "annotation", form = "primitive" },
       { node = "implicit_type", role = "annotation", form = "primitive" },
       { node = "nullable_type", role = "annotation", form = "optional", annotation = "type" },
@@ -139,7 +192,7 @@ return {
         role = "declares",
         name = "left",
         annotation = "type",
-        value = "right",
+        object = "right",
         body = "body",
       },
       { node = "catch_declaration", role = "declares", name = "name", annotation = "type" },

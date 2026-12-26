@@ -50,6 +50,18 @@
 //                                         a } = require("x")`: `a` is an import)
 //   @reference.skip                       a region whose names are no uses (an
 //                                         Elixir `@spec`)
+//   @reference.skip.unowned               the same, but for a reference with a
+//                                         @qualifier: `@type t :: %User{age: n}`
+//                                         names the key `age`
+//   @scope.pattern                        a region that takes a value apart: a
+//                                         @reference.write in it is a read
+//                                         (Elixir `%User{name: n} = u`)
+//   @binding + @binding.type              the local declared at this name holds a
+//                                         value of that type (Elixir `%User{} = u`):
+//                                         Refs::receiver_type of what has it as its
+//                                         @qualifier
+//   #set! reference.receiver "x"          the receiver of the pattern's reference,
+//                                         where no node spells it
 //   @reference.inherit.unnamed            what has the base has no name (Ruby's
 //                                         `Class.new { include M }`): no
 //                                         definition is credited with it
@@ -63,10 +75,21 @@
 //                                         `self.extend M`): Refs::mixin
 //   @reference.inherit.singleton.guarded  one the body may not run (Ruby's
 //                                         `extend M if x`)
+//   @reference.association + @name        a class named by a rule of a framework, in
+//                                         snake case (Rails' `belongs_to :bar` is of
+//                                         a `Bar`), or as a string (`"Foo::Bar"`)
+//   @reference.association.many + @name   the same of several (`has_many :bars`): of
+//                                         one by the `associations.singular` table
 //   @reference.write.also                 a second use of the name, beside the one
 //                                         another pattern reports (Ruby's
 //                                         `x.level += 1` calls `level`, then
 //                                         `level=`)
+//   @reference.read.key, @reference.write.key   a key of an object that is taken
+//                                         apart (`const { load } = deps`) or made
+//                                         (`{ load: x }`), beside any other use of
+//                                         the name there: a member of what Tier 3
+//                                         says the object is, or no reference
+//                                         (kObjectOfKey)
 //   @reference.call on `super`, `this` or `base`   the keyword that runs a constructor
 //                                         of the base, or of the class (`super(1)`); on
 //                                         the arguments of a class's head (`class Sub :
@@ -88,6 +111,10 @@
 //                                         (Defs::receiver); @receiver.unnamed on
 //                                         any node: one no single name spells
 //                                         (generic, a path)
+//   @definition.<kind> + @receiver.interface
+//                                         what the block around it implements, `Size` of
+//                                         `defimpl Size, for: List`: it answers for that
+//                                         one's of its name (Defs::receiver), no extension
 //   @reference.inherit + @qualifier       the base belongs to the named type of
 //                                         this file (a Swift extension's)
 //   @reference.<context> + @qualifier     any other context: the receiver no
@@ -104,13 +131,23 @@
 //                                         definition); @parameter.collector: a
 //                                         splat, never bound by a keyword
 //                                         `#strip! @name "^:"`: the name of
-//                                         `:realm` is `realm` (text and range)
+//                                         `:realm` is `realm` (text and range);
+//                                         `":\\s$"` cuts the end (Elixir `age: `)
 //   @definition.method.setter + @name     the method an assignment calls:
 //                                         named @name plus the language's
 //                                         `setter_suffix` (`attr_writer :realm`)
+//   @definition.section.title + @name     a part of a program with a title (`task :sweep do`):
+//                                         found by it, and no owner of what is written in it
+//   @definition.method.static + @name     a method of the class itself that no word of
+//                                         its own says is one (Rails' `scope :open`)
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
+//   @file.class                          a string: the class other languages of the
+//                                         family see the file's top in, where the file
+//                                         names it (Kotlin's `@file:JvmName("Util")`)
+//   @name.elsewhere + @name.here          a string: what they call the definition named
+//                                         there, where it says so (`@JvmName("other")`)
 //   @import + @import.source + @import.name   one statement, its spec, bound names;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
@@ -131,6 +168,30 @@
 //   @test.named [+ @name]                 in place of @test, and over one on the
 //                                         same node: only its name says so, and it
 //                                         is one where its file's path agrees
+//   @test + @test.title...                the test is a definition, a `function` named by
+//                                         its titles joined by `.`, in place of any other
+//                                         at its node (gtest's `TEST(Till, Opens)` is
+//                                         `Till.Opens`). A @test at no definition, whose
+//                                         @name is its title, is one by itself
+//                                         (`it("opens", ...)`). TestKind::titled
+//   @test + @test.fixture                 the type whose members the body of the test has
+//                                         as its own: it is a member function of a class
+//                                         derived from it (gtest's `TEST_F(Till, Opens)`).
+//                                         Defs::receiver
+//   @provider [+ @provider.name]          a function whose result a framework hands to who
+//                                         names it: by its own name, or by the string a
+//                                         pattern captures (pytest's `@fixture(name="till")`)
+//   @provider.everywhere                  the same, to every test that sees it, whether it
+//                                         names it or not (`autouse=True`)
+//   @reference.provided + @name           names such a function where no code calls it: a
+//                                         parameter of a test, `usefixtures("till")`. One in
+//                                         a decorator is the decorated definition's.
+//                                         kProvided
+//   @reference.provided.not               a string with the names, comma separated, that
+//                                         something else hands to the definition it decorates
+//                                         (`parametrize("till,cash", ...)`) and to all in that;
+//                                         where it decorates none, to all in the class or the
+//                                         file around it (`pytestmark`)
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous
 //                                         namespace, `static` function):
@@ -143,6 +204,13 @@
 //                                         `x.instance_eval { }`): a guarded
 //                                         base taken in it is no enclosing
 //                                         class's
+//   @scope.receiver + @scope.receiver.callee   a block that may run on an object of its
+//                                         own, on which its bare names are looked for
+//                                         first: the type of the last parameter of the
+//                                         function called there says whose (Kotlin's
+//                                         `fun box(block: Box.() -> Unit)`)
+//   @scope.receiver + @scope.receiver.type     the same of a named type: the body of
+//                                         `object : Port { }`, of `fun Port.open()`
 //   @definition.route + @route.<part>     a route and what it is made of
 //                                         (docs/plugins/authoring.md, Routes);
 //                                         parts: route_captures
@@ -156,9 +224,12 @@
 
 #include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "engine/plugin/compile_rules.hpp"
 #include "engine/plugin/definition_kinds.hpp"
+#include "engine/plugin/elsewhere.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -182,47 +253,66 @@ enum class Visibility : std::uint8_t {
     global
 };
 
+using plugin::Modifiers;
+
 /// Modifier bits on a definition.
 namespace modifier {
-inline constexpr std::uint16_t static_ = 1U << 0U;
-inline constexpr std::uint16_t async_ = 1U << 1U;
-inline constexpr std::uint16_t abstract_ = 1U << 2U;
-inline constexpr std::uint16_t const_ = 1U << 3U;
-inline constexpr std::uint16_t exported = 1U << 4U;
-inline constexpr std::uint16_t override_ = 1U << 5U;
-inline constexpr std::uint16_t virtual_ = 1U << 6U;
-inline constexpr std::uint16_t final_ = 1U << 7U;
-inline constexpr std::uint16_t readonly_ = 1U << 8U;
+inline constexpr Modifiers static_ = Modifiers{1} << 0U;
+inline constexpr Modifiers async_ = Modifiers{1} << 1U;
+inline constexpr Modifiers abstract_ = Modifiers{1} << 2U;
+inline constexpr Modifiers const_ = Modifiers{1} << 3U;
+inline constexpr Modifiers exported = Modifiers{1} << 4U;
+inline constexpr Modifiers override_ = Modifiers{1} << 5U;
+inline constexpr Modifiers virtual_ = Modifiers{1} << 6U;
+inline constexpr Modifiers final_ = Modifiers{1} << 7U;
+inline constexpr Modifiers readonly_ = Modifiers{1} << 8U;
+/// One part of several, each of which says so: C# `partial`, Kotlin `expect` and `actual`.
+inline constexpr Modifiers partial = Modifiers{1} << 9U;
+/// A method that a read calls: `get size()`, Python's `@property`. The type is the member's.
+inline constexpr Modifiers getter = Modifiers{1} << 10U;
 /// The ones a plugin keyword can name: the bits below this many.
-inline constexpr std::uint16_t count = 9;
+inline constexpr unsigned count = 11;
 /// Built only under a condition the build decides (Rust `#[cfg(...)]`): extraction
 /// sets it from the item's attributes, no keyword does.
-inline constexpr std::uint16_t conditional = 1U << count;
+inline constexpr Modifiers conditional = Modifiers{1} << count;
 /// A Rust module whose file a `#[path = ".."]` names (on it, or applied by a
 /// `cfg_attr`): not the file its name and place would make it. Defs::receiver has the
 /// path, where the attribute says it plainly.
-inline constexpr std::uint16_t relocated = 1U << (count + 1U);
+inline constexpr Modifiers relocated = Modifiers{1} << (count + 1U);
 /// An extension, called on a value of another type: Kotlin `fun C.apply()`, `fun <T>
 /// Box<T>.size()`, C# `static void M(this C c)`, a Dart `extension on C` or Scala 3
-/// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type.
-inline constexpr std::uint16_t receiver = 1U << (count + 2U);
+/// `extension (c: C)` member. Set by @receiver; Defs::receiver names the type. Ruby: a
+/// method in a block that runs on what no name tells (`Class.new do def f; end end`).
+inline constexpr Modifiers receiver = Modifiers{1} << (count + 2U);
 /// A Rust `macro_rules!` that writes no item into the block that calls it, as its rules
 /// say: what else is in the block stays certain (extract/rust_macro_items.hpp).
-inline constexpr std::uint16_t inert = 1U << (count + 3U);
+inline constexpr Modifiers inert = Modifiers{1} << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
-inline constexpr std::uint16_t handed = 1U << (count + 4U);
+inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
-inline constexpr std::uint16_t typedef_ = 1U << (count + 5U);
+inline constexpr Modifiers typedef_ = Modifiers{1} << (count + 5U);
+/// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
+/// macro's to say. The resolver asks its rules.
+inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
+/// A Ruby method that runs a block it is given on another object than the block is written in
+/// (extract/ruby_rebinds.hpp): `draw` of `routes.draw do ... end`.
+inline constexpr Modifiers rebinds = Modifiers{1} << (count + 7U);
+/// A PHP trait: its methods are those of the classes that use it, before what they inherit.
+inline constexpr Modifiers mixin = Modifiers{1} << (count + 8U);
+/// The place of the last of them: the next one goes behind it, and into the names
+/// (vocabulary.cpp), which are checked against this.
+inline constexpr unsigned last = count + 8U;
+static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 
 /// A token in a definition's head (before its name) that sets visibility or modifiers.
 struct KeywordRule {
     std::string token;
     Visibility visibility = Visibility::unspecified;
-    std::uint16_t modifiers = 0;
+    Modifiers modifiers = 0;
 };
 
 /// Visibility implied by the spelling of the name itself.
@@ -255,6 +345,10 @@ enum class UnseenNames : std::uint8_t {
     namespace_
 };
 
+/// Which definitions code of any other language may use by their bare name;
+/// plugin::foreign_names_names says what each one is.
+enum class ForeignNames : std::uint8_t { none, linked, global };
+
 /// P1.5 receiver rules: the spellings lexical hints read to type `x` in
 /// `x.m()` without Tier 3 (extract/lexical_hints, resolve/receivers).
 struct ReceiverRules {
@@ -271,6 +365,9 @@ struct ReceiverRules {
     /// The methods of a type that run when an instance is made; "@type": the one
     /// named as its type. No extraction reads them: questions do.
     std::vector<std::string> constructors;
+    /// `#` of `Publish#call`, where `Publish.call` is another method; empty: no such notation.
+    /// No extraction reads it: questions do.
+    std::string instance_separator;
     DeclarationOrder declarations = DeclarationOrder::none;
     /// A bare `m()` inside a class may call the class's own `m`.
     bool implicit_self = false;
@@ -278,10 +375,34 @@ struct ReceiverRules {
     bool directory_package = false;
     /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
     bool members_only = false;
+    /// `x.f()` calls the function that the field `f` holds, where the type has no such method.
+    bool callable_fields = false;
     UnseenNames unseen_names = UnseenNames::candidates;
+    /// No extraction reads it: questions do.
+    ForeignNames foreign_names = ForeignNames::none;
+    /// What every file sees of the language and its runtime (`JSON`, `Array`): what a member is
+    /// read of there is nothing of the workspace, unless something here declares the name.
+    std::vector<std::string> globals;
     /// The `types` table's key: a name has a type only when every value given
     /// to it has that type (types::TypeRules::agreeing_writes).
     bool agreeing_writes = false;
+    /// The languages that see each other's definitions have one (parse::Language::family);
+    /// empty: this one alone. Neither says anything of what a file's facts are.
+    std::string family;
+    plugin::Elsewhere elsewhere;
+};
+
+/// Which definitions another file opens again (plugin.lua `reopened`). No extraction reads
+/// them: questions do (engine/src/index/reopened.hpp).
+struct ReopenedRules {
+    std::vector<DefKind> kinds;
+    /// Two that define a method of one name, or name two bases, are not one.
+    bool apart_by_method = false;
+    bool apart_by_base = false;
+    /// Names of the files that mark a package, or how they end (`*.gemspec`).
+    std::vector<std::string> package_files;
+    /// A package below another is one of its own, not a part of the outer one.
+    bool nested_packages = true;
 };
 
 struct ExtractionRules {
@@ -311,8 +432,16 @@ struct ExtractionRules {
     /// Parent node types whose head tokens belong to the definition they wrap
     /// (`export_statement`, `decorated_definition`).
     std::vector<std::string> wrappers;
+    /// Node types that stand beside a definition, before it, and are of its head (`annotation`).
+    std::vector<std::string> annotations;
+    /// Base names of the files whose `@provider`s every file of their directory and below it
+    /// is handed (`conftest.py`); of any other file, those that import them.
+    std::vector<std::string> provider_files;
     NameVisibility name_visibility = NameVisibility::none;
     ReceiverRules receivers;
+    /// The `associations` table's: what `@reference.association.many` names, for one.
+    std::vector<plugin::SingularEnding> singular;
+    ReopenedRules reopened;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
 

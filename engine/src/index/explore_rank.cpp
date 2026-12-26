@@ -4,12 +4,16 @@
 #include "engine/index/explore_rank.hpp"
 
 #include "analysis/index/beside_code.hpp"
+#include "analysis/rank/score.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "engine/index/callers.hpp"
+#include "engine/index/path_scope.hpp"
+#include "index/explore_terms.hpp"
 
 #include <algorithm>
-#include <array>
-#include <cctype>
 #include <cmath>
+#include <optional>
+#include <ranges>
 #include <set>
 #include <span>
 #include <unordered_map>
@@ -19,122 +23,80 @@ namespace {
 
 using analysis::graph::EdgeKind;
 
-constexpr std::array<std::string_view, 96> filler{
-    "a",      "about",   "all",     "an",    "and",    "any",    "are",     "as",     "at",
-    "be",     "been",    "being",   "break", "breaks", "but",    "by",      "called", "calls",
-    "can",    "change",  "changes", "code",  "could",  "do",     "does",    "doing",  "done",
-    "each",   "explain", "find",    "for",   "from",   "happen", "happens", "has",    "have",
-    "how",    "i",       "if",      "in",    "into",   "is",     "it",      "its",    "me",
-    "modify", "more",    "most",    "my",    "no",     "not",    "of",      "on",     "or",
-    "other",  "our",     "should",  "show",  "so",     "some",   "such",    "than",   "that",
-    "the",    "their",   "them",    "then",  "there",  "these",  "they",    "this",   "those",
-    "to",     "too",     "used",    "uses",  "using",  "very",   "was",     "we",     "were",
-    "what",   "when",    "where",   "which", "while",  "who",    "why",     "will",   "with",
-    "work",   "works",   "would",   "you",   "your",   "whole",
+/// `query` without the route it names: `GET` there is no method of that name, and the path
+/// no file's.
+std::string without_route(std::string_view query, const analysis::search::ParsedQuery& asked) {
+    std::string out(query);
+    const auto path = out.rfind(asked.path); // the last one named
+    if (path == std::string::npos) {
+        return out;
+    }
+    const auto method = asked.method.empty() ? path : std::min(out.rfind(asked.method, path), path);
+    out.erase(method, path + asked.path.size() - method);
+    return out;
+}
+
+/// The files `text` is the path of: that one, or all that end in it (`till.py`) or are in it
+/// (`src/shop`).
+std::vector<std::uint32_t> files_called(const IndexSnapshot& snap, std::string_view text) {
+    if (const auto file = snap.file_index(text)) {
+        return {*file};
+    }
+    while (text.ends_with('/')) {
+        text.remove_suffix(1);
+    }
+    std::vector<std::uint32_t> out;
+    for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
+        const std::string_view path = snap.files()[f]->path;
+        const bool ends = path.size() > text.size() && path.ends_with(text) &&
+                          path[path.size() - text.size() - 1] == '/';
+        if (!text.empty() && (ends || is_within(path, text))) {
+            out.push_back(f);
+        }
+    }
+    return out;
+}
+
+/// What a query names, and how well: 1 for a name typed.
+struct Named {
+    double weight = 0;
+    /// What its place takes off what the walk says (SymbolSearch::place).
+    double penalty = 1;
+    /// Its place among what is named as well as it, best 1; unset: the walk says.
+    std::optional<double> place;
 };
 
-bool is_filler(std::string_view word) {
-    std::string lower(word);
-    std::transform(lower.begin(), lower.end(), lower.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return std::find(filler.begin(), filler.end(), lower) != filler.end();
+/// Whether the definition `row` is a member of one of `types`: in a part of it, or outside it
+/// (`int Gate::run() {}`).
+bool member_of_any(const IndexSnapshot& snap, Row row, const std::set<std::string_view>& types) {
+    const auto& t = snap.symbols();
+    const auto is_one = [&](Row type) {
+        return type != analysis::index::SymbolTable::kNoRow &&
+               types.contains(t.qualified_name(type));
+    };
+    return is_one(t.parent[row]) || is_one(member_of(snap, row));
 }
 
-bool term_char(char c) {
-    const auto u = static_cast<unsigned char>(c);
-    return std::isalnum(u) != 0 || c == '_' || c == '$' || c == '.' || c == '/' || c == ':' ||
-           c == '#' || c == '-' || c == '\\' || u >= 0x80U;
-}
-
-bool is_hex(std::string_view s) {
-    return std::all_of(s.begin(), s.end(),
-                       [](char c) { return std::isxdigit(static_cast<unsigned char>(c)) != 0; });
-}
-
-bool all_digits(std::string_view s) {
-    return std::all_of(s.begin(), s.end(),
-                       [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; });
-}
-
-std::string_view trim(std::string_view t) {
-    const std::string_view edge = ".:,-#";
-    while (!t.empty() && edge.find(t.back()) != std::string_view::npos) {
-        t.remove_suffix(1);
-    }
-    while (!t.empty() && (t.front() == '.' || t.front() == ':' || t.front() == '-')) {
-        t.remove_prefix(1);
-    }
-    return t;
-}
-
-/// `src/a.ts:12` → `src/a.ts`.
-std::string_view strip_line(std::string_view t) {
-    const auto colon = t.rfind(':');
-    if (colon != std::string_view::npos && colon + 1 < t.size() &&
-        all_digits(t.substr(colon + 1))) {
-        return t.substr(0, colon);
-    }
-    return t;
-}
-
-/// `src/a.py:Till.run`: the path before the name, or before a line; all of `t` for a path
-/// alone.
-std::string_view path_part(std::string_view t) {
-    const auto slash = t.rfind('/');
-    return t.substr(0, t.find(':', slash == std::string_view::npos ? 0 : slash));
-}
-
-void classify(std::string_view raw, std::vector<QueryTerm>& out) {
-    if (raw.size() > 1 && raw.front() == '#' && raw.size() <= 33 && is_hex(raw.substr(1))) {
-        out.push_back({QueryTerm::Kind::handle, std::string(raw)});
-        return;
-    }
-    while (raw.starts_with("./")) { // before trim, which takes the dot alone
-        raw.remove_prefix(2);
-    }
-    std::string_view t = trim(raw);
-    if (t.empty()) {
-        return;
-    }
-    if (t.find('/') != std::string_view::npos) {
-        const std::string_view path = path_part(t);
-        // `:12`, `:12:5` and `:12-40` say where in the file, anything else what in it.
-        const bool names = t.size() > path.size() + 1 && !all_digits(t.substr(path.size() + 1, 1));
-        out.push_back(names ? QueryTerm{QueryTerm::Kind::qualified, std::string(t)}
-                            : QueryTerm{QueryTerm::Kind::path, std::string(path)});
-        return;
-    }
-    if (t.find('-') != std::string_view::npos || t.find('#') != std::string_view::npos) {
-        std::size_t start = 0;
-        for (std::size_t i = 0; i <= t.size(); ++i) {
-            if (i == t.size() || t[i] == '-' || t[i] == '#') {
-                classify(t.substr(start, i - start), out);
-                start = i + 1;
-            }
+/// `text`, with the mark after it in `query` where a definition's name has that too: `cold?`,
+/// `save!`. The splitting into words left it off. In a sentence `?` is the question's when there is
+/// a `cold` as well.
+std::string with_mark(const IndexSnapshot& snap, const std::string& text, std::string_view query) {
+    const auto named = [&](const std::string& spec, std::string_view end) {
+        const auto rows = resolve_symbol(snap, spec);
+        return std::ranges::any_of(rows, [&](Row r) {
+            return snap.symbols().name(r).ends_with(end) && spec.ends_with(snap.symbols().name(r));
+        });
+    };
+    const bool sentence = query.find(' ') != std::string_view::npos;
+    for (const char mark : {'?', '!'}) {
+        const std::string marked = text + mark;
+        if (query.find(marked) != std::string_view::npos &&
+            named(marked, marked.substr(text.size())) &&
+            (mark == '!' || !sentence || !named(text, ""))) {
+            return marked;
         }
-        return;
     }
-    t = strip_line(t);
-    if (t.size() < 2 || all_digits(t) || is_filler(t)) {
-        return;
-    }
-    const bool qualified =
-        t.find_first_of(".\\") != std::string_view::npos || t.find("::") != std::string_view::npos;
-    out.push_back({qualified ? QueryTerm::Kind::qualified : QueryTerm::Kind::name, std::string(t)});
-}
-
-/// Whether `term` is written as code is, so that a definition of that very name is
-/// what it means: `openPool`, `open_pool`, `V8`, or a capital inside a sentence.
-/// In a question any other word is English first (`pool`, `close`).
-bool written_as_code(std::string_view term, bool opens_query) {
-    const auto capital = [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; };
-    return std::any_of(term.begin() + 1, term.end(), capital) ||
-           std::any_of(term.begin(), term.end(),
-                       [](char c) {
-                           return c == '_' || c == '$' ||
-                                  std::isdigit(static_cast<unsigned char>(c)) != 0;
-                       }) ||
-           (capital(term.front()) && !opens_query);
+    return text;
 }
 
 bool dependency_or_structure(EdgeKind kind) noexcept {
@@ -143,42 +105,6 @@ bool dependency_or_structure(EdgeKind kind) noexcept {
 
 } // namespace
 
-std::vector<QueryTerm> query_terms(std::string_view query) {
-    std::vector<QueryTerm> raw;
-    std::size_t i = 0;
-    while (i < query.size()) {
-        while (i < query.size() && !term_char(query[i])) {
-            ++i;
-        }
-        const std::size_t start = i;
-        while (i < query.size() && term_char(query[i])) {
-            ++i;
-        }
-        if (i > start) {
-            classify(query.substr(start, i - start), raw);
-        }
-    }
-    // Of a query of one word, `let!` or `empty?`, the mark is part of the name.
-    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name) {
-        std::string& name = raw.front().text;
-        const auto begin = query.find_first_not_of(" `");
-        const auto mark = begin + name.size();
-        if (query.substr(begin).starts_with(name) && mark < query.size() &&
-            (query[mark] == '!' || query[mark] == '?') &&
-            query.find_first_not_of(" `", mark + 1) == std::string_view::npos) {
-            name += query[mark];
-        }
-    }
-    std::vector<QueryTerm> out;
-    std::set<std::string> seen;
-    for (auto& t : raw) {
-        if (seen.insert(t.text).second) {
-            out.push_back(std::move(t));
-        }
-    }
-    return out;
-}
-
 ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view query,
                                 std::size_t limit) {
     constexpr std::size_t max_rows_per_name = 8;
@@ -186,6 +112,8 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     // Of a question that names nothing: its best answers, each at least half as good
     // as the first.
     constexpr std::size_t max_answers = 5;
+    // Of a path that is several files', a directory's: more say where, not what.
+    constexpr std::size_t max_files_shown = 8;
     constexpr float answer_share = 0.5F;
     constexpr double restart = 0.5;
     constexpr int walk_steps = 3;
@@ -196,13 +124,25 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     constexpr double beside_weight = 0.25;
 
     ExploreRanking out;
-    out.terms = query_terms(query);
     const auto asked = snap.search().read(query);
-    out.question = asked.question;
+    const auto lower = ranked_lower(snap);
+    // `Session Manager` is SessionManager, before anything called Session or Manager.
+    auto joined = snap.search().joined(asked, lower);
     const auto& t = snap.symbols();
+    const auto is_route = [&](const auto& named) {
+        return t.kind[named.row] == analysis::graph::NodeKind::route;
+    };
+    if (snap.file_index(asked.path)) {
+        std::erase_if(joined, is_route);
+    }
+    const bool routed = std::ranges::any_of(joined, is_route);
+    out.terms = query_terms(routed ? without_route(query, asked) : std::string(query));
+    out.question = asked.question;
     const auto beside = [&](Row r) { return analysis::index::beside_code(t, r); };
     std::unordered_map<std::uint32_t, double> seeds;
-    std::unordered_map<Row, double> named; // and how well: 1 for a name typed
+    std::unordered_map<Row, Named> named;
+    std::set<Row> exactly;         // a handle or `server.port` means that very thing, code or not
+    std::set<std::uint32_t> files; // named by their path
     const auto seed = [&](std::uint32_t node, double weight) {
         if (node != kNoIndex) {
             seeds[node] += weight;
@@ -216,48 +156,91 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             }
         }
     };
+    const auto seed_files = [&](std::string_view path) {
+        const auto called = files_called(snap, path);
+        files.insert(called.begin(), called.end());
+        for (const auto file : called | std::views::take(max_files_shown)) {
+            seed_file(file);
+        }
+        return !called.empty();
+    };
     // Before the terms: their lookups then use the names of the search this
     // loads, not a second copy of them.
     auto hits = search(snap, query, lexical_hits);
-    // `Session Manager` is SessionManager, before anything called Session or Manager.
-    const auto joined = snap.search().joined(asked);
-    for (const auto& [r, whole] : joined) {
-        const double weight = whole ? 1.0 : 0.8;
-        named.emplace(r, weight);
+    // The i-th of what is named with this weight. What its owner ranks lower comes after all
+    // of them; `alone`: the query has nothing else to say which of them is meant.
+    const auto name_row = [&](Row r, double weight, std::size_t i, bool alone) {
+        constexpr double lowered = 0.95;
+        const auto at = snap.search().place(asked, r, false, lower);
+        named.emplace(
+            r, Named{at.lowered ? lowered * weight : weight, static_cast<double>(at.penalty),
+                     alone ? std::optional(1.0 / static_cast<double>(i + 1)) : std::nullopt});
         seed(snap.row_node(r), weight);
+    };
+    for (std::size_t i = 0; i < joined.size(); ++i) {
+        const auto& [r, whole] = joined[i];
+        const double weight = whole ? 1.0 : 0.8;
+        name_row(r, weight, i, whole);
     }
     TwinFiles twins(snap);
     if (out.question) {
         std::erase_if(hits,
                       [&](const auto& hit) { return twins.leaves_out(snap.row_file(hit.row)); });
     }
+    out.terms = methods_or_words(snap, std::move(out.terms));
     bool code_named = !out.question && !joined.empty();
+    // `Till open`: of all that is called `open` the one in Till is meant.
+    std::set<std::string_view> types;
+    for (const QueryTerm& term : out.terms) {
+        if (out.terms.size() > 1 && term.kind != QueryTerm::Kind::path &&
+            (!out.question || term.kind != QueryTerm::Kind::name || written_as_code(term.text))) {
+            for (const Row r : resolve_symbol(snap, term.text)) {
+                if (t.kind[r] == analysis::graph::NodeKind::module ||
+                    analysis::graph::names_type(t.kind[r])) {
+                    types.insert(t.qualified_name(r));
+                }
+            }
+        }
+    }
+
+    struct Resolved {
+        std::vector<Row> rows;
+        bool exactly = false;
+        bool as_code = false; // written as code is
+    };
+
+    std::vector<Resolved> resolved_terms;
     for (const QueryTerm& term : out.terms) {
         if (term.kind == QueryTerm::Kind::path) {
-            if (const auto file = snap.file_index(term.text)) {
-                seed_file(*file);
-            } else {
+            if (!seed_files(term.text)) {
                 out.unmatched.push_back(term.text);
             }
             continue;
         }
-        if (out.question && term.kind == QueryTerm::Kind::name &&
-            !written_as_code(term.text, query.starts_with(term.text))) {
+        const bool as_code = term.kind != QueryTerm::Kind::name || written_as_code(term.text);
+        if (out.question && !as_code) {
             continue; // the search weighs it with the rest of the question
         }
-        auto rows = resolve_symbol(snap, term.text);
-        if (rows.empty() && term.kind == QueryTerm::Kind::qualified) {
-            if (const auto file = snap.file_index(term.text)) {
-                seed_file(*file);
-                continue;
-            }
+        const std::string called = with_mark(snap, term.text, query);
+        auto rows = resolve_symbol(snap, called);
+        const auto meant = [&](Row r) { return member_of_any(snap, r, types); };
+        if (term.kind == QueryTerm::Kind::name && std::ranges::any_of(rows, meant)) {
+            std::erase_if(rows, [&](Row r) { return !meant(r); });
+        }
+        if (out.question && term.kind == QueryTerm::Kind::name && !rows.empty() &&
+            std::ranges::none_of(rows, [&](Row r) { return t.name(r) == called; })) {
+            continue; // `PayBridge`, of `paybridge`: perhaps, says the search
         }
         if (rows.empty()) {
-            // `src/a.py:gone`: the file is there to be read.
-            if (const auto file = snap.file_index(path_part(term.text))) {
-                seed_file(*file);
+            if (term.kind == QueryTerm::Kind::name) {
+                if (const auto file = snap.file_index(term.text)) { // `Makefile`
+                    seed_file(*file);
+                }
+                out.unmatched.push_back(term.text);
+            } else if (!seed_files(term.text)) {
+                seed_files(path_part(term.text)); // `src/a.py:gone`: there to be read
+                out.unmatched.push_back(term.text);
             }
-            out.unmatched.push_back(term.text);
             continue;
         }
         if (term.kind == QueryTerm::Kind::name && std::ranges::all_of(rows, beside)) {
@@ -269,19 +252,32 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
                 }
             }
         }
+        resolved_terms.push_back({std::move(rows), term.kind != QueryTerm::Kind::name, as_code});
+    }
+    const bool any_as_code = std::ranges::any_of(resolved_terms, &Resolved::as_code);
+    for (auto& [rows, exact, as_code] : resolved_terms) {
+        // `lib/till.py open`: the one there. Others of the name are other things.
+        const auto there = [&](Row r) { return files.contains(snap.row_file(r)); };
+        if (std::ranges::any_of(rows, there)) {
+            std::erase_if(rows, [&](Row r) { return !there(r); });
+        }
+        snap.search().best_first(asked, rows, lower);
         std::ranges::stable_partition(rows, [&](Row r) { return !beside(r); });
         if (rows.size() > max_rows_per_name) {
             rows.resize(max_rows_per_name);
         }
-        const double weight = joined.empty() ? 1.0 : 0.9;
-        // A handle or `server.port` means that very thing, code or not.
-        const bool exactly = term.kind != QueryTerm::Kind::name;
-        for (const Row r : rows) {
-            const double own = beside(r) && !exactly ? beside_weight : weight;
-            named.emplace(r, own);
-            seed(snap.row_node(r), own);
+        const double weight = (joined.empty() ? 1.0 : 0.9) * (any_as_code && !as_code ? 0.9 : 1.0);
+        // Alone in the query, a name has no other to be near to.
+        const bool alone = out.terms.size() == 1 && joined.empty();
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            const Row r = rows[i];
+            const double own = beside(r) && !exact ? beside_weight : weight;
+            name_row(r, own, i, alone);
+            if (exact) {
+                exactly.insert(r);
+            }
         }
-        code_named = code_named || exactly || !beside(rows.front());
+        code_named = code_named || exact || !beside(rows.front());
     }
     const bool resolved = !seeds.empty(); // a term is a name, a path or a handle here
     const float top = hits.empty() ? 1.0F : std::max(hits.front().score, 1e-6F);
@@ -296,7 +292,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
             }
             if (answers.insert(snap.graph().canonical(snap.row_node(hit.row))).second) {
                 const auto share = static_cast<double>(hit.score / top);
-                auto& weight = named[hit.row];
+                auto& weight = named[hit.row].weight;
                 weight = std::max(weight, beside(hit.row) ? beside_weight * share : share);
             }
         }
@@ -385,8 +381,13 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
                                            &TwinFile::file) != twins.left_out().end()) {
             continue;
         }
-        out.symbols.push_back({ref.row, mass + (is_named ? named_bonus * name->second : 0.0),
-                               is_named, beside(ref.row)});
+        const double score = is_named ? named_bonus * name->second.weight +
+                                            name->second.place.value_or(mass * name->second.penalty)
+                             : lower && lower(t.path(ref.row))
+                                 ? mass * static_cast<double>(analysis::rank::kLoweredAnswer)
+                                 : mass;
+        out.symbols.push_back(
+            {ref.row, score, is_named, beside(ref.row) && !exactly.contains(ref.row)});
     }
     std::sort(out.symbols.begin(), out.symbols.end(),
               [&](const RankedSymbol& a, const RankedSymbol& b) {

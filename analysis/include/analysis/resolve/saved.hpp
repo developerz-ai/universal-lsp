@@ -44,7 +44,14 @@ public:
     /// reference or of what an import binds. Never false for a file that does.
     virtual bool may_have(FileId file, std::string_view name) const = 0;
 
-    /// Adds the definitions called `name`, and those whose qualified name it is, by file and row.
+    /// Whether a literal of the file says where constants are autoloaded from (Autoload), and
+    /// whether a framework hands on what a function of it gives (extract::provides). What says
+    /// it is asked for by no name of the file: never false for one that does.
+    virtual bool sets_autoload(FileId file) const = 0;
+    virtual bool provides(FileId file) const = 0;
+
+    /// Adds the definitions called `name`, and those whose qualified name it is, by file and row,
+    /// but for those that no other file has a name for (extract::confined).
     virtual void add_named(std::string_view name, std::vector<Def>& out) const = 0;
     virtual void add_qualified(std::string_view name, std::vector<Def>& out) const = 0;
 

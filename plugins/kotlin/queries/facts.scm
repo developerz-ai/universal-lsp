@@ -2,6 +2,27 @@
 ; analysis/include/analysis/extract/rules.hpp).
 
 (package_header (identifier) @file.package)
+; `@file:JvmName("Util")`: Java calls the file's functions `Util.run()`.
+(file_annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @file.class)))))
+; `@JvmName("other") fun run()`, `@get:JvmName("size") val length`: the name Java calls it by.
+(function_declaration
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (simple_identifier) @name.here)
+(property_declaration
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (variable_declaration (simple_identifier) @name.here))
+(class_parameter
+  (modifiers (annotation (constructor_invocation
+    (user_type (type_identifier) @_j (#eq? @_j "JvmName"))
+    (value_arguments (value_argument (string_literal (string_content) @name.elsewhere))))))
+  (simple_identifier) @name.here)
 
 ; import kotlin.test.Test binds Test, `import a.b.C as D` binds D, and
 ; `import a.b.*` binds nothing by name.
@@ -43,15 +64,50 @@
 ; `fun Store.twice()` at the top of a file is called on a Store: its receiver
 ; owns it, as `Store.twice` (the same node tags.scm names `twice`: one definition),
 ; and the resolver puts it in Store's member table. Still a function, which
-; another extension calls bare. Left as they are: a generic one (`fun <T>
-; List<T>.last()`, where the receiver may be a parameter), a qualified receiver,
-; and one written in a class, which only that class sees.
-(source_file
+; another extension calls bare. Of `List<Id>` the receiver is List, of `Outer.Tok` the whole.
+; Left as they are: one of a type parameter (`fun <T> T.same()`), which any value has, one of a
+; function type, and one written in a class, which only that class sees.
+((source_file
   (function_declaration
-    "fun" . receiver: (receiver_type [
-      (user_type . (type_identifier) @qualifier.absolute @receiver .)
-      (nullable_type (user_type . (type_identifier) @qualifier.absolute @receiver .))])
+    receiver: (receiver_type [
+      (user_type) @qualifier.absolute @receiver
+      (nullable_type (user_type) @qualifier.absolute @receiver)])
     . (simple_identifier) @name) @definition.function)
+  (#strip! @qualifier.absolute "<[\\s\\S]*$"))
+((source_file
+  (property_declaration
+    receiver: (receiver_type [
+      (user_type) @qualifier.absolute @receiver
+      (nullable_type (user_type) @qualifier.absolute @receiver)])
+    . (variable_declaration . (simple_identifier) @name)) @definition.variable)
+  (#strip! @qualifier.absolute "<[\\s\\S]*$"))
+
+; What a bare name is called on: a lambda may run on an object of its own, `routing { get("/") }`,
+; and so do the body of an object with no name, a function with a receiver and its accessors.
+(call_expression
+  [
+    (simple_identifier) @scope.receiver.callee
+    (navigation_expression (navigation_suffix (simple_identifier) @scope.receiver.callee) .)
+  ]
+  (call_suffix (annotated_lambda (lambda_literal) @scope.receiver)))
+(object_literal
+  (delegation_specifier [
+    (user_type) @scope.receiver.type
+    (constructor_invocation (user_type) @scope.receiver.type)
+    (explicit_delegation . (user_type) @scope.receiver.type)])
+  (class_body) @scope.receiver)
+((function_declaration
+  receiver: (receiver_type [
+    (user_type) @scope.receiver.type
+    (nullable_type (user_type) @scope.receiver.type)])) @scope.receiver
+  (#not-has-parent? @scope.receiver source_file))
+((property_declaration
+  receiver: (receiver_type [
+    (user_type) @scope.receiver.type
+    (nullable_type (user_type) @scope.receiver.type)])) @scope.receiver
+  (#not-has-parent? @scope.receiver source_file))
+(anonymous_function
+  (type_identifier) @scope.receiver.type . (type_arguments)? . (function_value_parameters)) @scope.receiver
 
 ; Routes. Spring: @GetMapping("/users/{id}") on a method of a class, after its
 ; class's @RequestMapping.
@@ -188,7 +244,8 @@
 (value_argument (_) . (simple_identifier) @name @reference.read @reference.local .)
 ; `a to b` calls `to`.
 (infix_expression . (simple_identifier) @name @reference.read @reference.local)
-(infix_expression (_) . (simple_identifier) @name . (_)) @reference.call
+((infix_expression (_) . (simple_identifier) @name . (_)) @reference.call
+  (#set! reference.receiver "?infix"))
 (infix_expression (_) . (_) . (simple_identifier) @name @reference.read @reference.local .)
 ; A local of the name is what is called, not a function elsewhere.
 (call_expression . (simple_identifier) @reference.local)

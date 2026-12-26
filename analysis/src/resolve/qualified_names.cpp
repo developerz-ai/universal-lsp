@@ -76,7 +76,7 @@ public:
                 return it->second;
             }
             if (row == extract::kNone) {
-                return spelled;
+                return spelled.substr(spelled.rfind('.') + 1); // `Outer.Tok`; npos + 1 is 0
             }
         }
     }
@@ -158,35 +158,6 @@ bool NameEntries::erase_file(FileId file) {
     return none;
 }
 
-std::vector<std::uint32_t> import_namespaces(const extract::FileFacts& facts) {
-    // Both tables are in document order, and a namespace's range holds its own.
-    std::vector<std::uint32_t> out(facts.imports.size(), extract::kNone);
-    std::vector<std::uint32_t> open;
-    std::uint32_t next = 0;
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto at = facts.imports.range[i].bytes.begin;
-        for (; next < facts.defs.size() && facts.defs.range[next].bytes.begin <= at; ++next) {
-            if (facts.defs.kind[next] == extract::DefKind::module) {
-                open.push_back(next);
-            }
-        }
-        while (!open.empty() && facts.defs.range[open.back()].bytes.end <= at) {
-            open.pop_back();
-        }
-        out[i] = open.empty() ? extract::kNone : open.back();
-    }
-    return out;
-}
-
-std::string_view project_namespace(const extract::FileFacts& facts, std::uint32_t row) {
-    // `global using E = Ext;` binds the name E: it brings no extension into scope.
-    if (facts.imports.project_wide[row] == 0 || facts.imports.bound_count[row] != 0) {
-        return {};
-    }
-    auto spec = facts.str(facts.imports.spec[row]);
-    return spec.starts_with("global::") ? spec.substr(8) : spec;
-}
-
 bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
     for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {
         if (extract::callable(facts.defs.kind[p])) {
@@ -204,6 +175,24 @@ static bool asked_for(const FileRecord& record, std::uint32_t def) {
            defs.kind[defs.parent[def]] == extract::DefKind::interface;
 }
 
+/// What a framework hands under which name of `record`'s definitions.
+static std::vector<std::pair<Sid, std::uint32_t>> provided_names(const FileRecord& record) {
+    std::vector<std::pair<Sid, std::uint32_t>> out;
+    const auto& tests = record.surface().tests;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        const auto def = tests.def[t];
+        if (extract::provides(tests.kind[t]) && def != extract::kNone &&
+            record.surface().str(tests.name[t]) ==
+                record.surface().str(record.surface().defs.name[def])) {
+            out.emplace_back(record.def_name[def], def);
+        }
+    }
+    for (const auto& [def, name] : record.provided_as) {
+        out.emplace_back(name, def);
+    }
+    return out;
+}
+
 static NameEntry entry_of(FileId file, const FileRecord& record, std::uint32_t def) {
     const auto& facts = record.surface();
     return {.ref = {file, def},
@@ -216,13 +205,13 @@ static NameEntry entry_of(FileId file, const FileRecord& record, std::uint32_t d
 }
 
 NameEntry QualifiedNames::saved_entry(const Saved::Def& def) {
-    const auto language = program_of(saved_->language(def.ref.file));
     return {.ref = def.ref,
             .kind = def.kind,
             .global = def.global,
             .file_local = Tri::maybe,
             .among_snippets = true,
-            .family = strings_.intern(family(language))};
+            .family =
+                strings_.intern(languages_.family(program_of(saved_->language(def.ref.file))))};
 }
 
 void QualifiedNames::bring_name(Sid name) {
@@ -253,6 +242,9 @@ void QualifiedNames::bring_qname(Sid qname) {
 
 void QualifiedNames::add(FileId file, const FileRecord& record) {
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        if (record.is_confined(d)) {
+            continue; // nobody outside means it
+        }
         const auto entry = entry_of(file, record, d);
         bring_name(record.def_name[d]);
         bring_qname(record.def_qname[d]);
@@ -269,9 +261,18 @@ void QualifiedNames::add_beside(FileId file, const FileRecord& record) {
     if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
+    if (record.file_class) {
+        file_classes_[*record.file_class].push_back(file);
+    }
+    if (record.unseen_names == extract::UnseenNames::package) {
+        ++sharing_[record.family][record.language];
+    }
     const auto& defs = record.surface().defs;
     ExtensionReceivers receivers(record.surface());
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        if (record.is_confined(d)) {
+            continue; // nobody outside means it
+        }
         if (asked_for(record, d)) {
             interface_methods_[family_key(record.family, record.def_name[d])].push_back({file, d});
         }
@@ -289,6 +290,9 @@ void QualifiedNames::add_beside(FileId file, const FileRecord& record) {
             bring_qname(f.qname);
             add_entry(qnames_, f.qname, entry_of(file, record, f.def));
         }
+    }
+    for (const auto& [name, def] : provided_names(record)) {
+        providers_[family_key(record.family, name)].push_back({file, def});
     }
     for (const auto& [name, ref] : record.mixins) {
         included_[family_key(record.family, name)].push_back({file, ref});
@@ -309,6 +313,10 @@ std::span<const SymRef> QualifiedNames::interface_methods(Sid family, Sid name) 
                                           : std::span<const SymRef>(it->second);
 }
 
+std::span<const SymRef> QualifiedNames::providers(Sid family, Sid name) const {
+    return refs_of(providers_, family_key(family, name));
+}
+
 std::span<const Inclusion> QualifiedNames::included(Sid family, Sid name) const {
     const auto it = included_.find(family_key(family, name));
     return it == included_.end() ? std::span<const Inclusion>{}
@@ -327,6 +335,19 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
         std::erase(it->second, file);
         if (it->second.empty()) {
             packages_.erase(it);
+        }
+    }
+    if (record.file_class) {
+        const auto it = file_classes_.find(*record.file_class);
+        std::erase(it->second, file);
+        if (it->second.empty()) {
+            file_classes_.erase(it);
+        }
+    }
+    if (record.unseen_names == extract::UnseenNames::package) {
+        auto& languages = sharing_[record.family];
+        if (const auto it = languages.find(record.language); --it->second == 0) {
+            languages.erase(it);
         }
     }
     // Each name once, however often the file defines it: to erase one is to look at all that
@@ -367,6 +388,9 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
     for (const auto& f : record.folded) {
         erase_file(names_, f.name, file);
         erase_file(qnames_, f.qname, file);
+    }
+    for (const auto& [name, def] : provided_names(record)) {
+        erase_refs(providers_, family_key(record.family, name), file);
     }
     const auto forget = [file](auto& all, auto key) {
         if (const auto it = all.find(key); it != all.end()) {
@@ -436,6 +460,17 @@ const Extensions* QualifiedNames::extensions(Sid name) const {
 std::span<const FileId> QualifiedNames::in_package(Sid package) const {
     const auto it = packages_.find(package);
     return it == packages_.end() ? std::span<const FileId>{} : std::span<const FileId>(it->second);
+}
+
+std::span<const FileId> QualifiedNames::file_class(Sid name) const {
+    const auto it = file_classes_.find(name);
+    return it == file_classes_.end() ? std::span<const FileId>{}
+                                     : std::span<const FileId>(it->second);
+}
+
+bool QualifiedNames::mixed(Sid family) const {
+    const auto it = sharing_.find(family);
+    return it != sharing_.end() && it->second.size() > 1;
 }
 
 } // namespace ulsp::analysis::resolve

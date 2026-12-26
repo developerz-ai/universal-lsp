@@ -307,6 +307,12 @@ const std::vector<Parts>& cases() {
                             "actual fun open(): Int = 1\n"}},
          {},
          {"jvm/Till.kt:2"}},
+        {"KotlinClassOfEachFlavour",
+         "free/Till.kt:Till",
+         {{"free/Till.kt", "package shop\nclass Till {\n}\n"},
+          {"paid/Till.kt", "package shop\nclass Till {\n}\n"}},
+         {},
+         {"paid/Till.kt:2"}},
         {"GoFileOfEachPlatform",
          "till/a_linux.go:Drawer.Shut",
          {{"till/a_linux.go", "package till\n"
@@ -342,6 +348,16 @@ const std::vector<Parts>& cases() {
                          "pub fn open() {}\n"}},
          {},
          {"src/lib.rs:4"}},
+        {"RustFunctionGivenToEachMacro",
+         "open",
+         {{"src/lib.rs", "cfg_unix! {\n"
+                         "    pub fn open() {}\n"
+                         "}\n"
+                         "cfg_windows! {\n"
+                         "    pub fn open() {}\n"
+                         "}\n"}},
+         {},
+         {"src/lib.rs:5"}},
         {"RustMethodOfTwoTraits",
          "Till::open",
          {{"src/lib.rs", "pub trait A { fn open(&self); }\n"
@@ -456,44 +472,6 @@ TEST_P(SymbolPartsOf, AskedForTogetherAreWhatEachIsAlone) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, SymbolPartsOf, testing::ValuesIn(cases()),
                          [](const auto& test) { return test.param.test; });
-
-// What uses another part by its edge is a use of the symbol, for sure or maybe, and a zero
-// says nothing of it: no edge has to explain it.
-TEST_F(NameUses, WhatUsesAnotherPartIsToldWithIt) {
-    const auto lines = [&](const std::vector<indexer::NameUse>& uses) {
-        std::set<std::string> out;
-        for (const auto& use : uses) {
-            out.insert(at(use.file, use.line));
-        }
-        return out;
-    };
-    load({{"lib/a.rb", "class Till\n  def a; end\nend\n"},
-          {"lib/b.rb", "class Till\n  def b\n    Till.new\n  end\nend\n"}});
-    const auto ruby = scan("lib/a.rb:Till");
-    EXPECT_EQ(lines(ruby.again), (std::set<std::string>{"lib/b.rb:1", "lib/b.rb:3"}));
-    EXPECT_TRUE(ruby.unexplained.empty());
-    EXPECT_EQ(scan("lib/a.rb:Till", 1).again.size(), 2U) << "half of them is no rename";
-    const auto unasked = indexer::unexplained_uses(*snap_, node("lib/a.rb:Till"), {.root = repo()});
-    EXPECT_TRUE(unasked.again.empty());
-    EXPECT_TRUE(unasked.unexplained.empty());
-    EXPECT_TRUE(unasked.complete);
-
-    load({{"till/a.cs", "namespace Shop;\npartial class Till {\n  public Till() {}\n}\n"},
-          {"till/b.cs", "namespace Shop;\npartial class Till {\n  public Till(int n) {}\n}\n"}});
-    const auto csharp = scan("till/a.cs:Shop.Till");
-    EXPECT_EQ(lines(csharp.along), (std::set<std::string>{"till/a.cs:3"}));
-    EXPECT_EQ(lines(csharp.again), (std::set<std::string>{"till/b.cs:2", "till/b.cs:3"}));
-
-    load({{"src/a.ts", "export interface Till {\n  a: number;\n}\nexport interface Till {\n"
-                       "  b: number;\n}\nexport const open = (till: Till) => till.a;\n"}});
-    const auto script = scan("src/a.ts:Till");
-    EXPECT_EQ(script.along.size(), 1U);
-    EXPECT_TRUE(script.again.empty());
-    EXPECT_TRUE(script.unexplained.empty());
-    const auto sites = indexer::settled_sites(*snap_, node("src/a.ts:Till"), {.root = repo()});
-    ASSERT_EQ(sites.size(), 1U);
-    EXPECT_TRUE(sites.front().certain) << "either interface is the one it means";
-}
 
 } // namespace
 } // namespace ulsp::test

@@ -223,4 +223,25 @@ TEST(KnownLimits, PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition) {
     expect(found, "shop.py:Repo.run -calls[resolved]-> shop.py:Store.put");
 }
 
+// Known to be wrong (docs/analysis/known-limits.md): the value is not the type of its name. Their
+// facts do not say that a receiver may be a local, as Go's, Java's and Scala's do.
+TEST(KnownLimits, PinnedAnUntypedLocalIsTakenForTheTypeOfItsName) {
+    const auto csharp = edges(
+        {{"a.cs", "static class tools { public static int Pick(int n) { return n; } }\n"
+                  "class Use { int Held(dynamic d) { var tools = d; return tools.Pick(1); } }\n"}});
+    EXPECT_NE(csharp.find("Use.Held -calls[resolved]-> a.cs:tools.Pick"), std::string::npos)
+        << csharp;
+    const auto swift = edges(
+        {{"a.swift",
+          "enum tools { static func pick(_ n: Int) -> Int { return n } }\n"
+          "class Use { func held(r: Rows) -> Int { let tools = r; return tools.pick(1) } }\n"}});
+    EXPECT_NE(swift.find("Use.held -calls[resolved]-> a.swift:tools.pick"), std::string::npos)
+        << swift;
+    const auto kotlin =
+        edges({{"a.kt", "object tools { fun pick(n: Int): Int = n }\n"
+                        "class Use { fun held(r: Rows) { val tools = r; tools.pick(1) } }\n"}});
+    EXPECT_NE(kotlin.find("Use.held -calls[resolved]-> a.kt:tools.pick"), std::string::npos)
+        << kotlin;
+}
+
 } // namespace

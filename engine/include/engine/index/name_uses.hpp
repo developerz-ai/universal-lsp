@@ -58,8 +58,6 @@ struct NameUse {
 struct NameUses {
     /// By path, then offset; at most NameScan::limit.
     std::vector<NameUse> unexplained;
-    /// The limit was reached and the scan of this name stopped: there may be more.
-    bool more = false;
     /// Where another definition has the name of the type asked about: its constructors
     /// (`Gate(int n)`), its destructor, what makes one by its constructor's edge, and the
     /// type before a member that stands outside it (`int Gate::run() {}`). And the other
@@ -77,6 +75,16 @@ struct NameUses {
     /// all signs, and no place the name is written. By path, then offset; at most
     /// NameScan::limit.
     std::vector<NameUse> aliases;
+    /// Where code of another language of its family may use it by the name it has there, and no
+    /// edge says so (index/accessor_uses.hpp): Java's `UtilKt.other()` of a Kotlin
+    /// `@JvmName("other") fun run()`, and an accessor that too much is called like for a guess.
+    /// By path, then offset; at most NameScan::limit.
+    std::vector<NameUse> elsewhere;
+    /// The import statements proven to take it by its name where no edge says so, for their file
+    /// does no more with it: `export { open } from './a'`, `from .a import open` of a package's
+    /// __init__.py, and the name in its `__all__`. Uses, and a rename writes them. By path, then
+    /// offset; all of them.
+    std::vector<NameUse> taken;
     /// Strings that spell the name (`"app.tasks.run"`), which a framework may
     /// look it up by. No use by themselves; at most NameScan::limit.
     std::vector<NameUse> quoted;
@@ -84,10 +92,19 @@ struct NameUses {
     /// definitions and files use those: each may run this one, and none says so.
     std::vector<std::uint32_t> overridden;
     std::size_t through = 0;
-    /// Of what is told of the name, what the answer has among its guesses (drop_guessed): there
-    /// are some, and how many of `through`.
-    bool guessed = false;
+    /// How many of `through` the answer has among its guesses (drop_guessed).
     std::size_t through_guessed = 0;
+    /// The files not read, or not to their end: 0 when `complete`.
+    std::size_t unread = 0;
+    /// The languages of the files it was looked for in, by name; empty when those are all that
+    /// are indexed. Nothing is said of a use in another's (a class that JSON names).
+    std::vector<std::string> languages;
+    /// The limit was reached and the scan of this name stopped: there may be more.
+    bool more = false;
+    /// Some of `elsewhere` are an accessor's, which has another name once this has.
+    bool accessors = false;
+    /// Of what is told of the name, some is among the answer's guesses (drop_guessed).
+    bool guessed = false;
     /// It is said to override one, and none is here: a library's, which calls it.
     bool overrides_unseen = false;
     /// Every file that can spell the name was read. False when the deadline
@@ -96,17 +113,20 @@ struct NameUses {
     /// In a file whose extraction failed, or whose places took too long to judge,
     /// every place is unexplained.
     bool complete = true;
-    /// The files not read, or not to their end: 0 when `complete`.
-    std::size_t unread = 0;
-    /// All of those were left for NameScan::most_parsed: a scan without it reads them.
+    /// All of `unread` were left for NameScan::most_parsed: a scan without it reads them.
     bool left = false;
 
-    /// Nothing in the code spells it that the index does not know of.
-    bool unnamed() const noexcept { return unexplained.empty() && aliases.empty(); }
+    /// Nothing in the code spells it that is not known to mean it or something else. Not where
+    /// the limit ended the scan: of what it found some may be told as something else since
+    /// (drop_guessed), and what comes after it was never judged.
+    bool unnamed() const noexcept {
+        return unexplained.empty() && aliases.empty() && elsewhere.empty() && !more;
+    }
 
-    /// Nor may anything run it through a method it overrides, that no guess tells of.
+    /// Nor does a file take it that no edge tells of, nor may anything run it through a method it
+    /// overrides, that no guess tells of.
     bool none() const noexcept {
-        return unnamed() && through == through_guessed && !overrides_unseen;
+        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen;
     }
 };
 
@@ -117,6 +137,9 @@ void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out)
 struct NameScan {
     std::filesystem::path root;
     std::size_t limit = 50;
+    /// A string that spells the name counts towards `limit` as a use does: who asks only whether
+    /// there is any looks no further.
+    bool strings_count = false;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};
     std::stop_token stop{};
@@ -147,9 +170,11 @@ struct NameScan {
     /// The files the answer is about, ascending: no other is read, counted as `unread`, or gone
     /// through. None given: all.
     std::optional<std::span<const std::uint32_t>> only{};
-    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp).
-    /// Asked for one symbol, without `most_parsed`. Null: nobody asks again.
+    /// What earlier scans judged, and where this one adds what it does (scan_progress.hpp), but
+    /// for a scan with `most_parsed`, `settled` or `only`. Null: nobody asks again.
     ScanProgress* progress = nullptr;
+    /// Told of each file the scan comes to: which one of how many. Null: nobody watches.
+    std::function<void(std::size_t file, std::size_t files)> reading{};
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's
@@ -186,15 +211,16 @@ std::vector<SiteMeaning> site_meanings(const IndexSnapshot& snap, std::uint32_t 
 /// reference_sites with each meaning applied: what cannot be the symbol left out,
 /// `certain` where the text proves it or the edge stands alone. Only files with a site
 /// in doubt are read, and one changed since it was indexed keeps what the index says.
-/// `guesses` false leaves the uncertain sites as they are, for an answer that lists them
+/// `guesses` false leaves the sites of uncertain edges as they are, for an answer that lists them
 /// as such: a method called `filter` has thousands, each a file to parse.
 std::vector<ReferenceSite> settled_sites(const IndexSnapshot& snap, std::uint32_t node,
                                          const NameScan& scan, bool guesses = true);
 /// The same of each of `nodes`: a file with places of several is read once, and
 /// NameScan::most_parsed is for all of them. A place in a file past it is `unread`.
-std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
-                                                      std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses = true);
+/// `together`: what reference_sites has for each of them. None given: it alone.
+std::vector<std::vector<ReferenceSite>>
+settled_sites(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes, const NameScan& scan,
+              bool guesses = true, std::span<const std::span<const std::uint32_t>> together = {});
 
 /// What renaming the symbol to `new_name` writes at each place: the name, or a pair where
 /// one word is a key and a value. `{ run }` keeps its key, `{ run: start }`; a member's
@@ -202,6 +228,10 @@ std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
 std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint32_t node,
                                            std::span<const SitePlace> places,
                                            const std::string& new_name, const NameScan& scan);
+
+/// From here on a symbol is the dense nodes of its definitions: one, or each place of a
+/// container that several files open (places_of, queries.hpp).
+using SymbolNodes = std::span<const std::uint32_t>;
 
 /// The certain edges into a symbol, but its own (recursion).
 struct ProvenUses {
@@ -212,20 +242,24 @@ struct ProvenUses {
     bool none() const noexcept { return calls + others == 0; }
 };
 
+ProvenUses proven_uses(const IndexSnapshot& snap, SymbolNodes symbol);
 ProvenUses proven_uses(const IndexSnapshot& snap, std::uint32_t node);
 
 /// Whether `e` guesses that something uses a symbol and does not call it: `on(x.fetch)`. A test
 /// named after what it tests (`tests`) is none: its call or its read has an edge of its own.
 bool guesses_other_use(const QueryEdge& e) noexcept;
 
-/// What may use a symbol that no certain call reaches: its uncertain edges, by place. The
-/// calls alone where something else is certain. Empty where a certain call reaches it.
+/// What may use a symbol that no certain call reaches: its uncertain edges, the likeliest first
+/// (of the fewest candidates, then code before tests), then by place. The calls alone where
+/// something else is certain. Empty where a certain call reaches it.
+std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, SymbolNodes symbol);
 std::vector<QueryEdge> guessed_uses(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The unexplained uses of each symbol of `nodes` that a zero would be claimed
-/// of: no certain call reaches it (`calls_only`), or no certain dependency.
+/// of: no certain call reaches it (`calls_only`), or no certain dependency. A container of which
+/// several places are among them is one symbol, and used where any of these is.
 struct Unproven {
-    std::uint32_t node = 0;
+    std::uint32_t node = 0; // the first of its symbol
     NameUses uses;
     /// guessed_uses(): a zero beside them is shown with them, never with their number
     /// alone (ADR 0010).
@@ -236,19 +270,26 @@ std::vector<Unproven> unproven_zeroes(const IndexSnapshot& snap,
                                       std::span<const std::uint32_t> nodes, bool calls_only,
                                       const NameScan& scan);
 
-/// Leaves out of `node`'s `uses` each place of a guess that the answer lists or counts, so that
+/// Leaves out of a symbol's `uses` each place of a guess that the answer lists or counts, so that
 /// none is told twice, and says so (NameUses::guessed, through_guessed). Of a guess it does not
 /// tell the place stays. And the definition of what it overrides, where that is told with who
 /// uses it. For an answer alone: who writes on the strength of it asks
 /// unexplained_uses.
+void drop_guessed(const IndexSnapshot& snap, SymbolNodes symbol, NameUses& uses);
 void drop_guessed(const IndexSnapshot& snap, std::uint32_t node, NameUses& uses);
 
-/// Leaves out of `node`'s NameUses::aliases what is no other name: `import createStore from
+/// Leaves out of a symbol's NameUses::aliases what is no other name: `import createStore from
 /// './store'` gives what is exported as `default` the name it has, and where an edge comes from
 /// that file the import is what it goes by. One beside it, by another name, stays.
+void drop_explained(const IndexSnapshot& snap, SymbolNodes symbol, std::vector<NameUse>& aliases);
 void drop_explained(const IndexSnapshot& snap, std::uint32_t node, std::vector<NameUse>& aliases);
 
-/// How many of `nodes` are symbols, and so have a name to look for: a file has none.
+/// `nodes`, those of one symbol together, in the order of the first of each: the places of a
+/// container that several files open are one symbol. A file is by itself.
+std::vector<std::vector<std::uint32_t>> by_symbol(const IndexSnapshot& snap,
+                                                  std::span<const std::uint32_t> nodes);
+
+/// How many symbols `nodes` are (by_symbol); a file is none, and has no name to look for.
 std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes);
 
 /// NameScan::most_parsed of an answer that is about more than who uses a name. A word used
@@ -256,11 +297,19 @@ std::size_t symbols_among(const IndexSnapshot& snap, std::span<const std::uint32
 /// this the answer says what is not known, and `relations` reads that.
 inline constexpr std::size_t beside_parses = std::size_t{64} << 10;
 
+/// The same of the symbols a query names, whose uses `explore` lists and calls whole.
+inline constexpr std::size_t named_parses = std::size_t{1} << 20;
+
 /// Those zeroes, and each other symbol of `nodes` that the code may use where no edge says so,
 /// or whose files were not all read: that one caller is proven says nothing of the others. For
 /// these at most `proven_parses` are parsed. In the order of `nodes`.
 std::vector<Unproven> open_uses(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
                                 bool calls_only, const NameScan& scan, std::size_t proven_parses);
+
+/// The same of one container and all its places: a single entry, or none.
+std::vector<Unproven> open_uses_of_one(const IndexSnapshot& snap, SymbolNodes symbol,
+                                       bool calls_only, const NameScan& scan,
+                                       std::size_t proven_parses);
 
 } // namespace ulsp::indexer
 

@@ -83,6 +83,12 @@ public:
 
     QueryEdges in(std::uint32_t node) const { return edges(in_adj(node), in_side); }
 
+    /// out() / in() without what the candidate sets stand for: every certain edge, and few
+    /// others. A pass over a whole graph does not put back the millions of guesses.
+    EdgeRecords out_beside_sets(std::uint32_t node) const { return beside_sets(out_adj(node)); }
+
+    EdgeRecords in_beside_sets(std::uint32_t node) const { return beside_sets(in_adj(node)); }
+
     /// `node`, then the other declarations and the definition of the C/C++
     /// function it stands for (`defines` edges): one symbol, several nodes.
     std::vector<std::uint32_t> entity(std::uint32_t node) const;
@@ -192,6 +198,8 @@ private:
     EdgeRecords records(const Adj& a) const {
         return a.size == 0 ? EdgeRecords{} : blocks_[a.block]->records.subspan(a.offset, a.size);
     }
+
+    EdgeRecords beside_sets(const Adj& a) const;
 
     QueryEdges edges(const Adj& a, EdgeSide side) const {
         const EdgeRecords all = records(a);

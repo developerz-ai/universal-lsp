@@ -4,7 +4,9 @@
 #include "engine/index/index_stats.hpp"
 #include "engine/lsp/uri.hpp"
 #include "lsp/method_reads.hpp"
+#include "lsp/navigation.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace ulsp::lsp::detail {
@@ -58,16 +60,19 @@ Service::Service(IndexBackendOptions options)
           }),
       folders_(checked_workspaces(options_).registry()) {}
 
-rpc::MethodOptions options_of(std::string_view method, rpc::SerialKey serial) {
+const MethodReads& reads_of(std::string_view method) {
     for (const MethodReads& row : method_reads) {
         if (row.method == method) {
-            return {rpc::Exec::worker, std::move(serial),
-                    row.reads == Reads::every ? rpc::Shared::reads : rpc::Shared::untouched};
+            return row;
         }
     }
-    throw core::InvariantError("lsp::options_of",
-                               std::string(method) + " does not say what it reads",
+    throw core::InvariantError("lsp::reads_of", std::string(method) + " does not say what it reads",
                                "add it to method_reads (lsp/method_reads.hpp)");
+}
+
+rpc::MethodOptions options_of(std::string_view method, rpc::SerialKey serial) {
+    return {rpc::Exec::worker, std::move(serial),
+            reads_of(method).reads == Reads::every ? rpc::Shared::reads : rpc::Shared::untouched};
 }
 
 LspServer& Service::server() const {
@@ -125,6 +130,34 @@ Languages Service::languages_of(const std::optional<std::filesystem::path>& path
     return official_;
 }
 
+void Service::show_problems() {
+    const std::scoped_lock lock(shown_mutex_);
+    std::map<std::string, std::string> shown;
+    for (const FolderPtr& folder : folders_.all()) {
+        const auto before = shown_.find(folder->uri);
+        std::string last = before == shown_.end() ? "" : before->second;
+        const bool answers = folder->peek() != nullptr;
+        std::string problem = folder->trouble();
+        if (!problem.empty() && problem != last) {
+            constexpr std::int64_t error = 1;
+            constexpr std::int64_t warning = 2;
+            rpc::MutDoc out;
+            rpc::MutVal params = out.object();
+            out.set(params, "type", out.integer(answers ? warning : error));
+            out.set(params, "message", out.string("ulsp: " + problem));
+            server().notify("window/showMessage", out, params);
+        }
+        // Nothing wrong is said by a workspace that answers, not by one that tries again.
+        if (problem.empty() && !answers) {
+            problem = std::move(last);
+        }
+        if (!problem.empty()) {
+            shown.emplace(folder->uri, std::move(problem));
+        }
+    }
+    shown_ = std::move(shown);
+}
+
 std::string Service::uri_for(const Folder& folder, std::string_view relative) const {
     const std::filesystem::path path = folder.root / core::path_from_utf8(relative);
     if (const ViewPtr open = documents_.find_path(path)) {
@@ -133,12 +166,88 @@ std::string Service::uri_for(const Folder& folder, std::string_view relative) co
     return path_to_uri(path);
 }
 
+std::vector<FolderPtr> Service::asked_of(const rpc::JsonValue& params) const {
+    std::vector<FolderPtr> folders = folders_.all();
+    const auto only = [&](const rpc::JsonValue& uri) {
+        std::erase_if(folders, [&](const FolderPtr& f) { return f->uri != uri.as_string(); });
+    };
+    if (!params.is_object()) {
+        return folders;
+    }
+    if (const auto item = params.field("item"); item.present()) { // of a hierarchy
+        only(item.require("data").require("folder"));
+    } else if (params.field("folder").present()) {
+        only(params.field("folder"));
+    } else if (params.field("textDocument").present()) {
+        const ViewPtr view =
+            documents_.view(params.require("textDocument").require("uri").as_string());
+        const auto& path = view->path();
+        const auto hit = path ? folders_.locate(*path) : std::nullopt;
+        folders = hit ? std::vector<FolderPtr>{hit->folder} : std::vector<FolderPtr>{};
+    }
+    return folders;
+}
+
 void Service::begin(const std::string& method, const rpc::RequestContext& context) {
     if (options_.on_request) {
         options_.on_request(method, context.stop());
     }
     context.throw_if_cancelled();
     folders_.retry_failed();
+    show_problems();
+}
+
+Service::Subject Service::subject_at(const ViewPtr& view, std::uint32_t offset,
+                                     const std::stop_token& stop) {
+    const auto& facts = view->facts(stop);
+    const auto cursor = cursor_at(*view, facts, offset);
+    if (!cursor) {
+        return Subject::no_name;
+    }
+    const auto local = local_at(view, facts, cursor->begin, stop);
+    const bool its_own =
+        local && !local->shared &&
+        std::ranges::find(facts.params.span, local->declaration()) == facts.params.span.end();
+    return its_own ? Subject::a_local : Subject::a_name;
+}
+
+rpc::MutVal Service::within_claims(const std::string& method, rpc::RequestContext& context,
+                                   const std::vector<FolderPtr>& folders,
+                                   const std::function<Subject()>& subject,
+                                   const WorkspaceHandler& handler) const {
+    const auto refuse_what_lacks = [&](rpc::ErrorCode code, const auto& lacks) {
+        for (const FolderPtr& folder : folders) {
+            if (const std::string missing = lacks(*folder); !missing.empty()) {
+                throw rpc::RpcError(code, method,
+                                    "the index of " + folder->uri + " is not complete: " + missing,
+                                    "ask again shortly, or wait with ulsp/settle");
+            }
+        }
+    };
+    const Claims claims = reads_of(method).claims;
+    if (claims == Claims::all_there_is && subject() == Subject::a_name) {
+        refuse_what_lacks(rpc::ErrorCode::request_failed, [&](const Folder& folder) {
+            return folder.lacks_after_catching_up(context.stop());
+        });
+    }
+    const rpc::MutVal answer = handler(context);
+    if (claims == Claims::nothing || claims == Claims::all_there_is) {
+        return answer;
+    }
+    if (yyjson_mut_is_null(answer) ||
+        (yyjson_mut_is_arr(answer) && yyjson_mut_arr_size(answer) == 0)) {
+        if (claims == Claims::what_it_finds_of_a_name && subject() == Subject::no_name) {
+            return answer;
+        }
+        // Editors ask these by themselves, and show no message for this code.
+        refuse_what_lacks(rpc::ErrorCode::content_modified,
+                          [](const Folder& folder) { return folder.lacks(); });
+    } else if (yyjson_mut_val* incomplete = yyjson_mut_obj_get(answer, "isIncomplete")) {
+        const bool lacking = std::ranges::any_of(
+            folders, [](const FolderPtr& folder) { return !folder->lacks().empty(); });
+        yyjson_mut_set_bool(incomplete, lacking || yyjson_mut_get_bool(incomplete));
+    }
+    return answer;
 }
 
 void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::string& method,
@@ -150,15 +259,23 @@ void Service::add_document_request(rpc::Dispatcher& dispatcher, const std::strin
             const std::string_view uri =
                 context.params().require("textDocument").require("uri").as_string();
             const ViewPtr view = documents_.view(uri);
+            std::vector<FolderPtr> folders;
             if (const auto& path = view->path()) {
                 if (const auto hit = folders_.locate(*path)) {
                     hit->folder->host->touch(); // even when the buffer alone answers
+                    folders.push_back(hit->folder);
                 }
             }
             if (!answers(view->language(), minimum)) {
                 return context.out().null(); // the language's plugin cannot answer this
             }
-            return handler(context, view);
+            return within_claims(
+                method, context, folders,
+                [&] {
+                    return subject_at(view, request_offset(context, *view, encoding()),
+                                      context.stop());
+                },
+                [&](rpc::RequestContext& c) { return handler(c, view); });
         },
         options_of(method, document_lane));
 }
@@ -169,7 +286,9 @@ void Service::add_workspace_request(rpc::Dispatcher& dispatcher, const std::stri
         method,
         [this, method, handler = std::move(handler)](rpc::RequestContext& context) {
             begin(method, context);
-            return handler(context);
+            return within_claims(
+                method, context, asked_of(context.params()), [] { return Subject::a_name; },
+                handler);
         },
         options_of(method, lane_if_named));
 }

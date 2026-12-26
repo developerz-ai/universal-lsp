@@ -18,19 +18,27 @@ target_compile_definitions(engine_checkpoint_job_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_live_index_test
-    SOURCES live_index_test.cpp held_files_test.cpp
+    SOURCES live_index_test.cpp held_files_test.cpp included_files_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_live_index_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_cache_test
     SOURCES cache_test.cpp cache_layout_test.cpp digest_codec_test.cpp facts_codec_test.cpp
-            facts_using_scope_test.cpp
+            facts_guests_test.cpp facts_using_scope_test.cpp
     LINK    ulsp::index
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}" ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
 target_include_directories(engine_cache_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# A change that shows in neither size nor mtime, from one process to the next.
+ulsp_add_test(engine_unseen_change_test
+    SOURCES unseen_change_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_unseen_change_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_unseen_change_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # A cache that passes its checksums and does not decode (docs/engine/cache.md).
 ulsp_add_test(engine_damaged_cache_test
@@ -88,6 +96,7 @@ ulsp_add_test(engine_path_test
     SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp test_evidence_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_path_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_incremental_test
     SOURCES incremental_test.cpp
@@ -105,6 +114,7 @@ target_compile_definitions(engine_read_race_test PRIVATE ULSP_POLYGLOT_FIXTURE="
 ulsp_add_test(engine_save_growth_test
     SOURCES save_growth_test.cpp ../perf/counted_alloc.cpp
     LINK    ulsp::index)
+target_compile_definitions(engine_save_growth_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 # Replaces the global allocator to count bytes per warm-start phase.
 ulsp_add_test(engine_memory_test
@@ -162,7 +172,9 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 # Which symbols a typed spec names, which files a typed path does, and which definitions a
 # diff changes.
 ulsp_add_test(engine_symbol_spec_test
-    SOURCES symbol_spec_test.cpp meant_symbol_test.cpp path_scope_test.cpp
+    LISTED_CASES
+    SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
+            path_scope_test.cpp reopened_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -174,11 +186,13 @@ target_compile_definitions(engine_changed_seeds_test PRIVATE ULSP_POLYGLOT_FIXTU
 
 ulsp_add_test(engine_name_uses_test
     LISTED_CASES
-    SOURCES name_guesses_test.cpp name_members_test.cpp
+    SOURCES asked_name_test.cpp asked_words_test.cpp name_guesses_test.cpp name_members_test.cpp
         name_uses_test.cpp name_sites_test.cpp name_scan_limits_test.cpp type_name_test.cpp
-        open_uses_test.cpp
+        open_uses_test.cpp use_lines_test.cpp
         name_aliases_test.cpp symbol_parts_test.cpp files_ahead_test.cpp name_words_test.cpp
-        name_pages_test.cpp qualified_uses_test.cpp
+        name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
+        framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
+        quoted_uses_test.cpp ruby_uses_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"
@@ -200,6 +214,6 @@ target_include_directories(engine_exports_history_test PRIVATE ${PROJECT_SOURCE_
 
 # Who uses a definition, where the graph has no edge that says it.
 ulsp_add_test(engine_callers_test
-    SOURCES callers_test.cpp
+    SOURCES callers_test.cpp whole_sets_test.cpp affected_limits_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_callers_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

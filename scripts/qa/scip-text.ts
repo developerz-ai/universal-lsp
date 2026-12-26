@@ -105,6 +105,17 @@ export class ScipText {
     return /^~?\w+/.exec(slice(this.lines(path)[line] ?? '', this.encoding, character))?.[0];
   }
 
+  /**
+   * Whether the name at `path:line:character` is text: a test's title, `it("adds", ...)`, which
+   * is a definition to ulsp and has no symbol in SCIP.
+   */
+  isTitle(place: string): boolean {
+    const [, path = '', line, character] = /^(.*):(\d+):(\d+)$/.exec(place) ?? [];
+    const from = Math.max(Number(character) - 1, 0);
+    const text = slice(this.lines(path)[Number(line)] ?? '', this.encoding, from, from + 2);
+    return /["'`]/.test(text);
+  }
+
   /** The symbols SCIP defines at `node`'s name. */
   symbolsOf(node: GraphNode): Set<string> {
     const here = this.defsAt.get(`${node.path}:${node.line - 1}`) ?? [];

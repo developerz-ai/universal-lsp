@@ -71,7 +71,7 @@ protected:
 // Its own test, that of who writes its name, and that of who has one through an association.
 TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
     const auto r = run({"affected", "app/models/invoice.rb"});
-    EXPECT_EQ(r.out, "test/models/customer_test.rb\ntest/models/invoice_test.rb\n"
+    EXPECT_EQ(r.out, "test/models/invoice_test.rb\ntest/models/customer_test.rb\n"
                      "test/services/billing_test.rb\n");
     EXPECT_EQ(r.err, "");
     EXPECT_EQ(r.exit, Exit::ok);
@@ -81,7 +81,7 @@ TEST_F(CliAffectedRails, AModelThatNoRequestReachesSelectsItsTests) {
 TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
     const std::string every = "test/integration/orders_test.rb\ntest/models/customer_test.rb\n"
                               "test/models/invoice_test.rb\ntest/models/order_test.rb\n"
-                              "test/services/billing_test.rb\ntest/test_helper.rb\n";
+                              "test/services/billing_test.rb\n";
     const std::string starts = ", which a request, a process or a framework may start";
     const std::vector<std::pair<std::string, std::string>> cases{
         {"app/models/order.rb",
@@ -94,15 +94,45 @@ TEST_F(CliAffectedRails, WhatARequestOrTheBootRunsSelectsEveryTestAndSaysWhy) {
     };
     for (const auto& [changed, reason] : cases) {
         const auto r = run({"affected", changed});
-        EXPECT_EQ(r.out, every) << changed;
+        const std::string proven =
+            changed == "app/models/order.rb" ? "test/models/order_test.rb\n" : "";
+        std::string others = every;
+        others.erase(others.find(proven), proven.size());
+        EXPECT_EQ(r.out, proven + others) << changed;
         EXPECT_TRUE(r.err.starts_with("ulsp: every test file is listed: " + reason))
             << changed << ": " << r.err;
         EXPECT_EQ(r.exit, Exit::ok) << changed;
     }
 }
 
-// With a second class of that name nobody can say which of them the route is for.
+// `Legacy::Invoice` is another class, and no use of `Invoice` is one of it: who names the model, by
+// its constant or in an association, is proven, and so are the tests that they lead to.
+TEST_F(CliAffectedRails, WhoNamesAModelIsProvenWhateverElseIsCalledSo) {
+    spit(repo() / "app/services/legacy/invoice.rb", "module Legacy\n  class Invoice\n  end\nend\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto impact =
+        run({"impact", "app/models/invoice.rb:Invoice", "--depth", "1", "--json"}).json();
+    std::string named;
+    for (const auto& each : impact.root().require("data").require("dependents").elements()) {
+        named += std::string(each.require("name").as_string()) + " " +
+                 std::string(each.require("via").as_string()) + "\n";
+    }
+    EXPECT_EQ(named, "Customer type_of\nBilling::run references\nInvoiceTest::it instantiates\n");
+    const auto summary = impact.root().require("summary").as_string();
+    EXPECT_EQ(summary.find("uncertain"), std::string_view::npos) << summary;
+    const auto affected = run({"affected", "app/models/invoice.rb", "--json"}).json();
+    std::string sure;
+    for (const auto& each : affected.root().require("data").require("sure").elements()) {
+        sure += std::string(each.as_string()) + "\n";
+    }
+    EXPECT_EQ(sure, "test/models/invoice_test.rb\ntest/models/customer_test.rb\n"
+                    "test/services/billing_test.rb\n");
+}
+
+// With a second class of that name, in a pack of the application, nobody can say which of them the
+// route is for.
 TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {
+    spit(repo() / "shop/package.yml", "enforce_dependencies: true\n");
     spit(repo() / "shop/app/controllers/orders_controller.rb",
          "class OrdersController < ApplicationController\n  def index\n    head :ok\n  end\nend\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);

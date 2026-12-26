@@ -131,6 +131,159 @@ TEST_F(NameUses, AScanAskedAgainGoesOnWhereItStopped) {
     EXPECT_EQ(std::ranges::count(changed.unexplained, file, &indexer::NameUse::file), 1);
 }
 
+// A rename asks of a method and of what overrides it in one scan, which goes on as well.
+TEST_F(NameUses, AScanOfAFamilyGoesOnWhereItStopped) {
+    Files files{{"app/box.py", "class Box:\n    def error(self):\n        return 1\n\n\n"
+                               "class Tin(Box):\n    def error(self):\n        return 2\n"}};
+    for (int i = 0; i < 12; ++i) {
+        files.emplace_back("app/f" + std::to_string(i) + ".py",
+                           "def g(x):\n    return x.error\n\n\nHOOK = 'error'\n");
+    }
+    load(files);
+    const std::vector<std::uint32_t> family{node("Box.error"), node("Tin.error")};
+    const auto all = indexer::unexplained_uses(*snap_, family, {.root = repo(), .again = true});
+    indexer::ScanProgress progress;
+    std::vector<indexer::NameUses> uses;
+    int calls = 0;
+    do {
+        const auto had = progress.files();
+        uses = indexer::unexplained_uses(*snap_, family,
+                                         {.root = repo(),
+                                          .expired = [&] { return progress.files() >= had + 3; },
+                                          .again = true,
+                                          .progress = &progress});
+        ASSERT_TRUE(uses.front().complete || progress.files() > had) << calls << " calls";
+    } while (!uses.front().complete && ++calls < 50);
+    EXPECT_GT(calls, 1);
+    ASSERT_EQ(uses.size(), 2U);
+    for (std::size_t i = 0; i < uses.size(); ++i) {
+        EXPECT_FALSE(all[i].quoted.empty());
+        EXPECT_EQ(uses[i].unexplained, all[i].unexplained);
+        EXPECT_EQ(uses[i].quoted, all[i].quoted);
+    }
+}
+
+// `map` asks for all that nothing uses at once, and in a large repository that is more than one
+// answer too.
+TEST_F(NameUses, AScanForManySymbolsGoesOnWhereItStopped) {
+    Files files;
+    for (int i = 0; i < 24; ++i) {
+        const auto n = std::to_string(i);
+        files.emplace_back("app/f" + n + ".py", "class Box" + n +
+                                                    ":\n    def error(self):\n        return 1\n\n"
+                                                    "    def idle" +
+                                                    n +
+                                                    "(self):\n        return 2\n\n\n"
+                                                    "def g" +
+                                                    n + "(x):\n    return x.late" +
+                                                    std::to_string(i + 1) + "('late" + n +
+                                                    "')\n\n\ndef late" + n + "():\n    pass\n");
+    }
+    files.emplace_back("app/z.py", "def z(x):\n    return x.error\n");
+    load(files);
+    std::vector<std::uint32_t> nodes;
+    for (analysis::index::Row row = 0; row < snap_->symbols().size(); ++row) {
+        nodes.push_back(snap_->row_node(row));
+    }
+    indexer::NameScan scan{.root = repo(), .limit = 1, .strings_count = true};
+    const auto all = indexer::unexplained_uses(*snap_, nodes, scan);
+    ASSERT_GT(std::ranges::count_if(all, [](const auto& uses) { return uses.more; }), 20);
+    ASSERT_GT(std::ranges::count_if(all, [](const auto& uses) { return uses.none(); }), 20);
+
+    indexer::ScanProgress progress;
+    scan.progress = &progress;
+    std::vector<indexer::NameUses> uses;
+    int calls = 0;
+    bool done = false;
+    while (!done && ++calls < 50) {
+        const auto had = progress.files();
+        scan.expired = [&, had] { return progress.files() >= had + 3; }; // the time of three
+        uses = indexer::unexplained_uses(*snap_, nodes, scan);
+        done = std::ranges::all_of(uses, &indexer::NameUses::complete);
+        ASSERT_TRUE(done || progress.files() > had) << "after " << calls << " calls";
+    }
+    EXPECT_GT(calls, 5);
+    ASSERT_EQ(uses.size(), all.size());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const auto name = snap_->symbols().qualified_name(snap_->graph().ref(nodes[i]).row);
+        EXPECT_EQ(uses[i].unexplained, all[i].unexplained) << name;
+        EXPECT_EQ(uses[i].quoted, all[i].quoted) << name;
+        EXPECT_EQ(uses[i].more, all[i].more) << name;
+        EXPECT_TRUE(uses[i].complete) << name;
+    }
+}
+
+// The first use of a name ends the search for it, and the files after that were judged for the
+// others alone. Gone from the file where it was, it is looked for in those again.
+TEST_F(NameUses, AUseThatIsGoneIsLookedForInTheFilesAlreadyJudged) {
+    load({{"app/a.py", ""},
+          {"app/b.py", ""},
+          {"app/box.py", "class Box:\n    def error(self):\n        return 1\n\n"
+                         "    def idle(self):\n        return 2\n"},
+          {"app/z.py", ""}});
+    // Written since: no edge tells of a use the index has not seen.
+    spit(repo() / "app/a.py", "def f(x):\n    return x.error\n");
+    spit(repo() / "app/b.py", "def f(x):\n    return x.error\n");
+    spit(repo() / "app/z.py", "def f(x):\n    return x.idle\n");
+    const std::vector<std::uint32_t> nodes{node("Box.error"), node("Box.idle")};
+    indexer::ScanProgress progress;
+    indexer::NameScan scan{.root = repo(), .limit = 1, .progress = &progress};
+    const auto path = [&](const indexer::NameUses& uses) {
+        return uses.unexplained.empty() ? "" : snap_->files()[uses.unexplained[0].file]->path;
+    };
+    scan.expired = [&] { return progress.files() >= 3; };
+    const auto cut = indexer::unexplained_uses(*snap_, nodes, scan);
+    ASSERT_EQ(path(cut[0]), "app/a.py");
+    ASSERT_FALSE(cut[1].complete);
+
+    spit(repo() / "app/a.py", "def f(x):\n    return x\n");
+    scan.expired = nullptr;
+    const auto uses = indexer::unexplained_uses(*snap_, nodes, scan);
+    EXPECT_EQ(path(uses[0]), "app/b.py");
+    EXPECT_EQ(path(uses[1]), "app/z.py");
+}
+
+// A page is read for the names of a script and for a sheet's: what the one reading found is not
+// the answer to the other, in the same scan or the next.
+TEST_F(NameUses, APageIsKnownForEachOfItsLanguages) {
+    load({{"web/desk.css", ".till { color: red; }\n"},
+          {"web/desk.js", "function openDesk() {}\n"},
+          {"web/page.html", "<div class=\"till\" onclick=\"openDesk()\"></div>\n"}});
+    const std::vector<std::uint32_t> nodes{node("web/desk.css:till"), node("openDesk")};
+    indexer::ScanProgress progress;
+    const auto page = snap_->file_index("web/page.html").value();
+    indexer::NameScan scan{.root = repo()};
+    for (int asked = 0; asked < 3; ++asked) {
+        const auto uses = indexer::unexplained_uses(*snap_, nodes, scan);
+        scan.progress = &progress;
+        for (const auto& each : uses) {
+            EXPECT_EQ(std::ranges::count(each.unexplained, page, &indexer::NameUse::file) +
+                          std::ranges::count(each.quoted, page, &indexer::NameUse::file),
+                      1);
+        }
+    }
+}
+
+// Who asks only whether anything has the name is done with a string too.
+TEST_F(NameUses, AStringEndsTheSearchForWhoCountsIt) {
+    load({{"app/a.py", "def run():\n    pass\n\n\ndef idle():\n    pass\n"},
+          {"app/b.py", "HOOKS = ['run']\n"},
+          {"app/c.py", ""}});
+    spit(repo() / "app/c.py", "def f(x):\n    return x.run\n"); // no edge tells of it
+    const std::vector<std::uint32_t> nodes{node("run"), node("idle")};
+    const auto asked = [&](bool strings_count) {
+        return indexer::unexplained_uses(
+            *snap_, nodes, {.root = repo(), .limit = 1, .strings_count = strings_count});
+    };
+    const auto counted = asked(true);
+    EXPECT_EQ(counted[0].quoted.size(), 1U);
+    EXPECT_TRUE(counted[0].unexplained.empty()) << "app/c.py was read for it";
+    EXPECT_TRUE(counted[0].complete);
+    EXPECT_TRUE(counted[1].complete);
+    EXPECT_TRUE(counted[1].none() && counted[1].quoted.empty());
+    EXPECT_EQ(asked(false)[0].unexplained.size(), 1U);
+}
+
 // A scan that leaves places out keeps nothing for one that wants them all.
 TEST_F(NameUses, AScanThatLeavesPlacesOutIsNotGoneOnFrom) {
     load({{"app/box.py", "class Box:\n    def error(self):\n        return 1\n"},

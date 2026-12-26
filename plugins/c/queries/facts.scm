@@ -7,6 +7,8 @@
 (function_definition declarator: (parenthesized_declarator
   (function_declarator declarator: (identifier) @name))) @reference.call
 (preproc_include path: (_) @import.source) @import
+; `struct cmd table[] = {` above `#include "commands.def"`: the grammar has no such line in a list.
+((ERROR "#include") @import . (string_literal) @import.source)
 (type_identifier) @name @reference.type
 ; Every other name of an expression: a macro, an enumerator, a variable, a function that
 ; is a value (`&f`, a table of callbacks). What declares a name, and what a parameter or
@@ -92,6 +94,21 @@
   (#not-has-ancestor? @definition.constant function_definition compound_statement))
 ((declaration declarator: (_) @name.declarator) @definition.variable
   (#not-has-ancestor? @definition.variable function_definition compound_statement))
+
+; In an `#if`, where a statement may stand too, the grammar reads `Box *(*open)(Box *from);` as a
+; product that nobody uses. It declares a pointer to a function, and `Box` is a type.
+((expression_statement (binary_expression
+  left: (identifier)
+  operator: "*"
+  right: (call_expression function: (parenthesized_expression
+    (pointer_expression operator: "*" argument: (identifier) @name))))) @definition.variable
+  (#not-has-ancestor? @definition.variable function_definition compound_statement))
+((expression_statement (binary_expression
+  left: (identifier) @name
+  operator: "*"
+  right: (call_expression function: (parenthesized_expression
+    (pointer_expression operator: "*" argument: (identifier) @reference.skip))))) @reference.type
+  (#not-has-ancestor? @reference.type function_definition compound_statement))
 
 ; Environment variables: getenv("X"). No test pattern: a test_ prefix alone
 ; also names production functions (test_and_set).

@@ -1,4 +1,4 @@
-translation_unit 1:1-140:1
+translation_unit 1:1-152:1
   parameter_list 19:26-19:56
     bind a @19:39
     bind b @19:54
@@ -65,3 +65,14 @@ translation_unit 1:1-140:1
   function_definition 137:1-139:2
     bind m @137:36 <- 138:12
     compound_statement 137:39-139:2
+  bind open_meter @142:17
+  parameter_list 142:28-142:48
+    bind from @142:43
+  parameter_list 145:19-145:32
+    bind from @145:27
+  function_definition 147:1-150:2
+    bind a @147:17 <- 148:5 149:12
+    bind b @147:26 <- 148:10
+    parameter_list 147:28-147:33
+    bind c @147:39 <- 148:13
+    compound_statement 147:42-150:2

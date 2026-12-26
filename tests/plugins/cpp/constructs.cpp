@@ -176,3 +176,13 @@ private:
 int Meter::read() const {
     return level == high ? unit_ : main_meter.read();
 }
+
+#ifdef HOOKS
+Meter* (*copy_meter)(Meter* from);
+API Meter* (*spare_of)(Meter* from)ATTR;
+
+int product(int a, int (*b)(int), int c) {
+    a* (*b)(c);
+    return a;
+}
+#endif

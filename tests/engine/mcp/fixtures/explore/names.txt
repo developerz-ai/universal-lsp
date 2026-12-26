@@ -1,10 +1,10 @@
 status: ok
-summary: 13 symbols across 6 files; source for 2, ≈384 tokens
+summary: 14 symbols across 7 files; source for 2, ≈429 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
 
-Found 13 symbols across 6 files.
+Found 14 symbols across 7 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -14,11 +14,13 @@ Found 13 symbols across 6 files.
 **Uses of `parseConfig`** (2; 1 in tests)
 
 - src/main.ts:5 in `main`: `const config = parseConfig("ulsp.toml");`
-- tests: test/config.test.ts (line 5)
+- tests: test/config.test.ts:5
+- that is all 2; unexplained: none, but 1 string spells the name: test/config.test.ts:3
 
 **Uses of `open_store`** (1)
 
 - pkg/service.py:5 in `serve`: `store = open_store() or None`
+- that is the only one; unexplained: none found in the indexed files of python
 
 `parseConfig` calls `defaults` src/config.ts:6
 `open_store` calls `Store` pkg/store.py:1
@@ -46,10 +48,10 @@ Found 13 symbols across 6 files.
 
 - pkg/service.py: serve:4
 - pkg/store.py: Store:1, Store.get:2
-- src/config.ts: Config:10, defaults:6, Config.verbose:12, Config.path:11
+- src/config.ts: Config.verbose:12, defaults:6, Config:10, Config.path:11
 - src/main.ts: main:4
-- tests/test_service.py: test_serve:4
-- ... and 1 more files
+- test/config.test.ts: reads the path:4
+- ... and 2 more files
 
-next: explore {"query":"serve Store Config main defaults Config.verbose"}
+next: explore {"query":"serve Store Config.verbose defaults Config Config.path"}
 next: impact {"handles":["#ca17fc"]}

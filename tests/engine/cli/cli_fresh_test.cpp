@@ -1,7 +1,6 @@
 // A question asked right after a write is about the code as it is: the command takes in what
 // changed since the last sync, for its answer alone. What it cannot take in, its status says;
 // and the lines it offers next are commands a shell runs.
-#include "cli/shell_commands.hpp"
 #include "cli_fixture.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/shell_word.hpp"
@@ -9,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -19,7 +19,7 @@ namespace {
 class CliFreshTest : public CliFixture {
 protected:
     CliFreshTest() {
-        age(repo());
+        clock_.pass(std::chrono::hours{1});
         EXPECT_EQ(run({"init"}).exit, cli::Exit::ok);
     }
 
@@ -96,9 +96,10 @@ TEST_F(CliFreshTest, OfABurstItTakesInWhatItIsAskedAbout) {
     write_many();
     const auto r = run({"explore", "burstFn217"});
     EXPECT_EQ(r.exit, cli::Exit::ok);
-    EXPECT_TRUE(r.out.starts_with("status: ok\n")) << r.out;
+    // There is what was asked for, and the files left out may call it.
+    EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
     EXPECT_NE(r.out.find("return 217;"), std::string::npos) << r.out;
-    EXPECT_EQ(r.out.find("pending 0 files"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("299 files not indexed yet"), std::string::npos) << r.out;
 }
 
 TEST_F(CliFreshTest, OfABurstATraceTakesInTheFilesOfItsFrames) {
@@ -108,7 +109,7 @@ TEST_F(CliFreshTest, OfABurstATraceTakesInTheFilesOfItsFrames) {
     for (const auto& path : {here, std::string("/app/burst/b217.ts"), std::string("b217.ts")}) {
         const auto r = run({"trace"}, "Error: x\n    at burstFn217 (" + path + ":2:3)\n");
         EXPECT_EQ(r.exit, cli::Exit::ok) << path;
-        EXPECT_TRUE(r.out.starts_with("status: ok\n")) << r.out;
+        EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
         EXPECT_NE(r.out.find("burstFn217"), std::string::npos) << r.out;
     }
 #if !defined(_WIN32)
@@ -125,14 +126,12 @@ TEST_F(CliFreshTest, WhatItDidNotTakeInMakesTheAnswerPartialNotOk) {
     for (const auto* asked : {"parseConfigs", "zqxGoneFn"}) {
         const auto r = run({"explore", asked});
         EXPECT_TRUE(r.out.starts_with("status: partial\n")) << r.out;
-        EXPECT_NE(r.out.find("changed on disk since the index was made may have it"),
-                  std::string::npos)
-            << r.out;
+        EXPECT_NE(r.out.find("300 files not indexed yet"), std::string::npos) << r.out;
         const auto next = next_lines(r.out);
         ASSERT_FALSE(next.empty()) << r.out;
-        EXPECT_EQ(next.front(), "ulsp sync");
+        EXPECT_EQ(next.front(), "ulsp settle");
     }
-    ASSERT_EQ(run({"sync"}).exit, cli::Exit::ok);
+    ASSERT_EQ(run({"settle"}).exit, cli::Exit::ok); // what it offers helps
     const auto synced = run({"explore", "zqxGoneFn"});
     EXPECT_TRUE(synced.out.starts_with("status: not_found\n")) << synced.out;
     EXPECT_EQ(synced.exit, cli::Exit::verdict_false);
@@ -160,20 +159,11 @@ TEST_F(CliFreshTest, WhatComesNextIsACommandOfTheShell) {
                 EXPECT_NE(line.find(named), std::string::npos) << line;
             }
         }
-        if (r.out.starts_with("status: not_found")) { // everything is in it: no sync helps
-            EXPECT_EQ(r.out.find("next: ulsp sync"), std::string::npos) << r.out;
+        if (r.out.starts_with("status: not_found")) { // everything is in it
+            EXPECT_EQ(r.out.find("next: ulsp settle"), std::string::npos) << r.out;
         }
     }
     EXPECT_GE(offered, 7U);
-}
-
-TEST(CliShellCommands, ACallNoVerbStandsForIsABug) {
-    EXPECT_EQ(cli::shell_command({"impact", {{"handles", R"(["#a1b2c3","it's"])"}}}, std::nullopt),
-              R"(ulsp impact -- '#a1b2c3' 'it'\''s')");
-    EXPECT_EQ(cli::shell_command({"settle", {}}, "/a b"), "ulsp sync --root='/a b'");
-    EXPECT_THROW((void)cli::shell_command({"rename", {}}, std::nullopt), core::InvariantError);
-    EXPECT_THROW((void)cli::shell_command({"search", {{"limit", "3"}}}, std::nullopt),
-                 core::InvariantError);
 }
 
 } // namespace

@@ -65,10 +65,8 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
             }
         }
     }
-    analysis::resolve::jvm_source_roots(ctx.relative)
-        .restrict(
-            matches, [](const Match& match) -> std::string_view { return match.path; },
-            language == "java");
+    analysis::resolve::jvm_source_roots(ctx.relative, language, ctx.snap->languages())
+        .restrict(matches, [](const Match& match) -> std::string_view { return match.path; }, true);
     for (auto& match : matches) {
         for (auto& symbol : match.symbols) {
             found.targets.push_back(std::move(symbol));

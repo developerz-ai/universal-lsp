@@ -8,7 +8,9 @@
 
 namespace ulsp::indexer {
 
+using analysis::extract::in_a_program;
 using analysis::extract::is_prose;
+using analysis::extract::is_string;
 using analysis::extract::names_it;
 using analysis::parse::node_text;
 
@@ -161,6 +163,24 @@ bool declared_outer(std::string_view scope, std::string_view name) {
     return false;
 }
 
+/// Whether `string` is a program that has the name at `at`. What stands alone as a statement is a
+/// docstring: its examples are there to be read.
+bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size_t length) {
+    const auto type_of = [](TSNode node) {
+        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+    };
+    if (!is_string(type_of(string)) ||
+        !in_a_program(text, {.begin = ts_node_start_byte(string), .end = ts_node_end_byte(string)},
+                      at, length)) {
+        return false;
+    }
+    auto above = analysis::parse::parent_of(string);
+    while (is_string(type_of(above))) {
+        above = analysis::parse::parent_of(above);
+    }
+    return type_of(above) != "expression_statement";
+}
+
 } // namespace
 
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
@@ -189,6 +209,9 @@ NamePlace NameSyntax::read_place(std::uint32_t begin, std::uint32_t end) {
     place.loaded = (place.shorthand || place.kind == NamePlace::Kind::key ||
                     place.kind == NamePlace::Kind::member) &&
                    beside_import(*tree, begin, end);
+    if (place.receiver.empty() && (place.shorthand || place.kind == NamePlace::Kind::key)) {
+        place.receiver = taken_out_of(*tree, begin, end);
+    }
     return place;
 }
 
@@ -260,17 +283,13 @@ std::optional<std::uint32_t> NameSyntax::local(const Tree& tree, TSNode node) {
     if (definition == nullptr) {
         return std::nullopt;
     }
-    // `def f(): from conf import
-    // run` binds the imported
-    // symbol, no variable.
+    // `def f(): from conf import run` binds the imported symbol, no variable.
     if (std::ranges::any_of(facts_.imports.range, [&](const analysis::extract::Range& r) {
             return r.bytes.begin <= definition->position && definition->position < r.bytes.end;
         })) {
         return std::nullopt;
     }
-    // A class or function named in
-    // itself: its own name, no
-    // variable of its body.
+    // A class or function named in itself: its own name, no variable of its body.
     for (std::size_t d = 0; d < facts_.defs.size(); ++d) {
         const auto name = facts_.defs.name_range[d].bytes;
         const auto whole = facts_.defs.range[d].bytes;
@@ -298,20 +317,19 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
     }
     const std::string_view type = ts_node_type(node);
     const bool exact = ts_node_start_byte(node) == begin && ts_node_end_byte(node) == end;
-    if (is_prose(type)) {
+    if (is_prose(node, tree.quotes_lost)) {
         if (const auto read = read_by_a_string(tree, node, begin, name)) {
             return *read;
         }
-        return {names_it(text_, begin, name.size()) ? Kind::quoted : Kind::text, {}, false};
+        const bool spelled =
+            names_it(text_, begin, name.size()) || runs_name(node, text_, begin, name.size());
+        return {spelled ? Kind::quoted : Kind::text, {}, false};
     }
     std::string_view above;
     if (exact) {
         if (!ts_node_is_named(node)) {
-            return {Kind::text, {}, false}; // the
-                                            // language's
-                                            // own word
-                                            // (`get`,
-                                            // `default`)
+            // the language's own word (`get`, `default`)
+            return {Kind::text, {}, false};
         }
         const TSNode parent = analysis::parse::parent_of(node);
         above = ts_node_is_null(parent) ? std::string_view{} : ts_node_type(parent);
@@ -321,18 +339,11 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         if (const auto called = labelled_call(text_, node)) {
             return {Kind::label, *called, false};
         }
-        // Python's `case
-        // Till(run=1):`; what
-        // stands behind the `=` is
-        // a pattern.
-        if (above == "keyword_"
-                     "pattern" &&
-            ts_node_start_byte(parent) == begin) {
+        // Python's `case Till(run=1):`; what stands behind the `=` is a pattern.
+        if (above == "keyword_pattern" && ts_node_start_byte(parent) == begin) {
             return {Kind::key, {}, false};
         }
-        // Lua's `{ run = 1 }`; `{
-        // [run] = 1 }` and `{ run
-        // }` read the variable.
+        // Lua's `{ run = 1 }`; `{ [run] = 1 }` and `{ run }` read the variable.
         if (above == "field" && tree.language->id() == "lua" &&
             ts_node_start_byte(parent) == begin &&
             ts_node_eq(ts_node_child_by_field_name(parent, "name", 4), node)) {
@@ -340,68 +351,58 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
         }
         if (above == "variable_name" && begin > 0 &&
             accessor_before(text_, begin - 1, rules).kind == Accessor::Kind::none) {
-            return {Kind::local, {}, false}; // PHP
-                                             // `$run`;
-                                             // a static
-                                             // property
-                                             // is
-                                             // `self::$run`
+            // PHP `$run`; a static property is `self::$run`
+            return {Kind::local, {}, false};
         }
-    } else if (ts_node_child_count(node) == 0 && !opaque(type)) {
+    } else if (ts_node_child_count(node) == 0 && !opaque(type) && !is_prose(type)) {
         std::string_view token = node_text(node, text_);
         while (!token.empty() && space(token.back())) {
-            token.remove_suffix(1); // Elixir's
-                                    // `run: `
+            // Elixir's `run: `
+            token.remove_suffix(1);
         }
         if (token.starts_with(':') && token.substr(1) == name) {
-            return {Kind::plain, {}, false}; // `send(:run)`,
-                                             // `apply(m,
-                                             // :run,
-                                             // [])`
+            // `send(:run)`, `apply(m, :run, [])`
+            return {Kind::plain, {}, false};
         }
         if (token.ends_with(':') && token.substr(0, token.size() - 1) == name) {
             return {Kind::key, {}, false};
         }
         const auto word = token.substr(std::min(token.find_first_not_of('@'), token.size()));
         if (word == name) {
-            return {Kind::key, {}, false}; // Ruby
-                                           // `@run`:
-                                           // the
-                                           // object's
-                                           // own
+            // Ruby `@run`: the object's own
+            return {Kind::key, {}, false};
         }
-        if (one_word(token)) {
+        // HEEx's `{@till.run}` is Elixir, which is not read in a `~H`.
+        if (one_word(token) && type != "expression_value") {
             return {Kind::other_name, {}, false};
         }
     }
     const std::uint32_t sigil = above == "variable_name" ? 1U : 0U;
     const Accessor accessor = accessor_before(text_, begin - sigil, rules);
-    // C++ `auto f() -> run<T>`,
-    // `-> run::iterator`: neither
-    // a type nor what qualifies
-    // one is a member, whatever
-    // the arrow looks like.
-    const bool returned = (type == "type_identifier" || type == "namespace_"
-                                                                "identifier") &&
+    // C++ `auto f() -> run<T>`, `-> run::iterator`: neither a type nor what qualifies one is a
+    // member, whatever the arrow looks like.
+    const bool returned = (type == "type_identifier" || type == "namespace_identifier") &&
                           text_.substr(accessor.begin).starts_with("->");
-    // The period that ends the
-    // comment above is none
-    // either.
+    // The period that ends the comment above is none either.
     const auto written = [&] {
         const auto from = static_cast<std::uint32_t>(accessor.begin);
         const TSNode at =
             ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), from, from + 1);
-        return ts_node_is_null(at) || !is_prose(ts_node_type(at));
+        if (ts_node_is_null(at) || !is_prose(ts_node_type(at))) {
+            return true;
+        }
+        // Where the quotes are lost a comment is read as a string too: `# of the net.`
+        return !is_prose(at, tree.quotes_lost) &&
+               text_.substr(accessor.begin, begin - accessor.begin).find('\n') ==
+                   std::string_view::npos;
     };
-    // SCSS's `tokens.$gap` is
-    // `$gap`, whatever the file
-    // calls the module it is from.
+    // SCSS's `tokens.$gap` is `$gap`, whatever the file calls the module it is from.
     const bool sheet = tree.language->id() == "scss" || tree.language->id() == "css";
     if (accessor.kind != Accessor::Kind::none && !returned && !sheet && written()) {
         auto receiver = receiver_before(text_, accessor.begin, rules);
         if (receiver.starts_with('@') && tree.language->id() != "ruby") {
-            receiver.remove_prefix(1); // a decorator:
-                                       // `@module.run`
+            // a decorator: `@module.run`
+            receiver.remove_prefix(1);
         }
         if (const auto cut = receiver.rfind("::");
             cut != std::string_view::npos && tree.language->id() == "julia") {
@@ -411,15 +412,12 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::path, receiver, false};
         }
         if (above == "component_name") {
-            return {Kind::plain, {}, false}; // HEEx's
-                                             // `<.card>`,
-                                             // `<Layouts.app>`
+            // HEEx's `<.card>`, `<Layouts.app>`
+            return {Kind::plain, {}, false};
         }
         return {receiver.empty() ? Kind::key : Kind::member, receiver, false};
     }
-    // Rust's `Till { run }` has
-    // the name in a node of its
-    // own.
+    // Rust's `Till { run }` has the name in a node of its own.
     const bool shorthand = contains_any(type, {"shorthand"}) || contains_any(above, {"shorthand"});
     if (!shorthand && (contains_any(type, {"property_"
                                            "identifier",
@@ -427,9 +425,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
                        above == "literal_element" ||
                        contains_any(above, {"argument_"
                                             "label"}))) {
-        // Go's `T{run: 1}` spells
-        // the key as any other
-        // element.
+        // Go's `T{run: 1}` spells the key as any other element.
         std::size_t next = end;
         while (next < text_.size() && space(text_[next])) {
             ++next;
@@ -440,9 +436,7 @@ NamePlace NameSyntax::read(const Tree& tree, std::uint32_t begin, std::uint32_t 
             return {Kind::key, {}, false};
         }
     }
-    // `total = total(rows)` calls
-    // the method, whatever
-    // variable has its name too.
+    // `total = total(rows)` calls the method, whatever variable has its name too.
     const std::string_view spoken = tree.language->id();
     const bool method =
         (spoken == "ruby" || spoken == "java" || spoken == "kotlin" || spoken == "elixir") &&

@@ -87,7 +87,7 @@ TEST(EngineMarker, KeepsAnExistingReadOnlyMarkerDirectory) {
     cache::write_marker(checkout.path(), old);
     fs::permissions(directory, fs::perms::owner_read);
 
-    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
+    EXPECT_THROW(cache::write_marker(checkout.path(), {}), cache::MarkerRefused);
     EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all, fs::perms::owner_read);
     fs::permissions(directory, fs::perms::owner_all);
     EXPECT_EQ(cache::read_marker(checkout.path()).marker, old);
@@ -181,7 +181,7 @@ TEST(EngineMarker, FirstPublicationCanUseThePrivateIndexCache) {
             try {
                 cache::write_marker(checkout, {});
                 ::_exit(25);
-            } catch (const core::IoError&) {
+            } catch (const cache::MarkerRefused&) { // the index is good without one
             }
             cache::write_marker(checkout, marker);
             ::_exit(0);

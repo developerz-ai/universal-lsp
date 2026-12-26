@@ -70,6 +70,14 @@ fs::path self_executable() {
                             "cannot read /proc/self/exe: " + ec.message(),
                             "mount /proc, or run with --no-daemon");
     }
+    // An update has put another file in its place: that is the ulsp to start by now.
+    constexpr std::string_view replaced = " (deleted)";
+    if (const std::string name = exe.string(); name.ends_with(replaced) && !fs::exists(exe, ec)) {
+        exe = name.substr(0, name.size() - replaced.size());
+        if (!fs::exists(exe, ec)) {
+            return "/proc/self/exe"; // none is there: what runs can still be started from here
+        }
+    }
     return exe;
 #elif defined(__APPLE__)
     std::uint32_t size = 0;
@@ -79,7 +87,14 @@ fs::path self_executable() {
         throw core::IoError("daemon::self_executable", "_NSGetExecutablePath failed",
                             "run with --no-daemon");
     }
-    return fs::canonical(path.c_str());
+    std::error_code ec;
+    const fs::path exe = fs::canonical(path.c_str(), ec);
+    if (ec) { // an update or an uninstall took it away, and nothing is in its place
+        throw core::IoError("daemon::self_executable",
+                            "cannot resolve '" + std::string(path.c_str()) + "': " + ec.message(),
+                            "install ulsp again, or run with --no-daemon");
+    }
+    return exe;
 #elif defined(_WIN32)
     std::wstring path(256, L'\0');
     for (;;) {

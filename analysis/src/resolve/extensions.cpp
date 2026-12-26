@@ -3,7 +3,11 @@
 // written, so a class of the same name elsewhere never takes it. A Kotlin class's
 // member table holds the ones written on it (receiver_members); a C# value takes the
 // extension methods in scope where it is called (csharp_extensions).
+#include "imports.hpp"
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -47,6 +51,11 @@ std::optional<SymRef> Lookup::extension_receiver(std::uint32_t def) {
     if (spelled.empty()) {
         return std::nullopt;
     }
+    if (const auto dot = spelled.rfind('.');
+        dot != std::string_view::npos && self_.language == "kotlin") { // `Outer.Tok`
+        return PackagePaths(*this).base(spelled.substr(0, dot), spelled.substr(dot + 1),
+                                        facts_.defs.parent[def]);
+    }
     auto p = Provenance::resolved;
     const auto receiver = type_named(spelled, facts_.defs.parent[def], p);
     return p == Provenance::resolved ? receiver : std::nullopt;
@@ -71,11 +80,11 @@ std::optional<std::vector<SymRef>> Lookup::receiver_members(SymRef owner, std::s
         ++ws_.candidates_examined;
         const auto& r = rec(e.file);
         const auto& defs = r.surface().defs;
-        // A private one is its file's (or its class's), and a lookup may stand in another
-        // file than the call it answers (a callee's type, walked where it is declared):
-        // left to the candidates.
+        // A private one is its file's, or its class's, which the lookup does not tell.
+        const bool of_class = defs.parent[e.def] != extract::kNone;
         if (r.family != self_.family || !accepts(context, defs.kind[e.def]) ||
-            defs.visibility[e.def] == extract::Visibility::private_) {
+            (of_class && defs.visibility[e.def] == extract::Visibility::private_) ||
+            !kotlin_sees(ws_, ws_.speaker, e)) {
             continue;
         }
         Lookup there(ws_, e.file, r.surface(), consulted_, stems_);
@@ -149,7 +158,11 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
         ++ws_.candidates_examined;
         ++examined;
         const auto& r = rec(e.file);
-        return r.family == self_.family && accepts(context, r.surface().defs.kind[e.def]);
+        const auto& defs = r.surface().defs;
+        const bool of_another_file = // `file static class Ext`
+            e.file != file_ && defs.visibility[e.def] == extract::Visibility::file;
+        return r.family == self_.family && accepts(context, defs.kind[e.def]) && !of_another_file &&
+               Overloads(*this).takes(e) != Tri::no;
     };
     // Every entry the scan could reach: one left unexamined means it stopped early.
     std::size_t reachable = extensions->any.size();
@@ -196,9 +209,9 @@ Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certai
             }
         }
     }
-    if (members.found()) {
-        // The member when it applies, the extension when it does not (an overload):
-        // the arguments decide, unread.
+    if (members.found() && !Overloads(*this).refuses(members)) {
+        // The member when it applies, the extension when it does not (an overload): both
+        // take as many arguments, and their types decide, unread.
         if (may_apply.empty()) {
             return members;
         }
@@ -223,9 +236,10 @@ Lookup::Reach Lookup::csharp_in_scope(SymRef e, std::uint32_t enclosing) {
     const auto& defs = rec(e.file).surface().defs;
     // Private (a class member's default), protected or private protected in a static
     // class: its class's own, never an extension of a call outside it.
-    if (const auto v = defs.visibility[e.def];
-        v != extract::Visibility::public_ && v != extract::Visibility::internal &&
-        (e.file != file_ || !encloses(facts_, defs.parent[e.def], enclosing))) {
+    const auto v = defs.visibility[e.def];
+    const bool of_file = v == extract::Visibility::file; // `file static class`: the file's own
+    if (v != extract::Visibility::public_ && v != extract::Visibility::internal &&
+        (e.file != file_ || !(of_file || encloses(facts_, defs.parent[e.def], enclosing)))) {
         return Reach::no;
     }
     // In scope by its namespace's name, and seen: declared in an assembly the call's
@@ -256,9 +270,9 @@ Outcome Lookup::csharp_project_type(Sid name, RefContext context, std::uint32_t 
         ++ws_.candidates_examined;
         const auto& there = rec(e.ref.file).surface();
         const auto parent = there.defs.parent[e.ref.def];
-        if (e.family != self_.family || ws_.file_local(e) ||
-            is_member(rec(e.ref.file).surface(), e.ref.def) || !accepts(context, e.kind) ||
-            (parent != extract::kNone && there.defs.kind[parent] != DefKind::module)) {
+        if (e.family != self_.family || ws_.file_local(e) || is_member(there, e.ref.def) ||
+            !accepts(context, e.kind) || parent == extract::kNone ||
+            there.defs.kind[parent] != DefKind::module) {
             continue; // a using of a namespace shows none of what a type in it holds
         }
         // One with no modifier is its assembly's: csharp_sees knows.
@@ -321,6 +335,9 @@ Tri Lookup::csharp_named(std::string_view space, std::uint32_t enclosing) {
 }
 
 Tri Lookup::csharp_sees(SymRef e) {
+    if (detail::csharp_kin(ws_, file_, e.file) == CSharpProjects::Kin::none) {
+        return Tri::no;
+    }
     const auto& defs = rec(e.file).surface().defs;
     // Another assembly sees it only when it and every type around it are public.
     bool own_assembly = defs.visibility[e.def] != extract::Visibility::public_;
@@ -336,47 +353,6 @@ Tri Lookup::csharp_sees(SymRef e) {
     const auto r = ws_.csharp.visible(ws_.files.path(file_), ws_.files.path(e.file), own_assembly);
     cache.emplace(key, r);
     return r;
-}
-
-void Lookup::kotlin_unseen_extension(Outcome& o) {
-    if (!o.certain()) {
-        return;
-    }
-    const auto e = o.targets.front();
-    const auto& r = rec(e.file);
-    const auto& there = r.surface();
-    if (r.language != "kotlin" ||
-        (there.defs.modifiers[e.def] & extract::modifier::receiver) == 0 ||
-        there.defs.parent[e.def] != extract::kNone) {
-        return; // a member extension: its class's scope, not an import, shows it
-    }
-    // Seen: this file's package's, `import p.name` (not `as` another name), `import p.*`.
-    // An explicit import binding the name otherwise (`import ext.foo as name`) outranks
-    // the package and a star import: what it names may be meant instead.
-    const auto package = std::string_view(there.package);
-    const auto name = there.str(there.defs.name[e.def]);
-    // Asked of the file's indexes (imports_by_name, star_packages): the rows that bind
-    // this name, never every import per call.
-    ++ws_.candidates_examined;
-    bool seen = e.file == file_ || r.package == self_.package ||
-                std::ranges::binary_search(self_.star_packages, r.package);
-    bool hidden = false;
-    for (const auto i : self_.imports_by_name.find(consult(name))) {
-        ++ws_.candidates_examined;
-        if (facts_.imports.bound_count[i] == 0) {
-            continue; // bound implicitly, not written: no explicit import of the name
-        }
-        const auto spec = facts_.str(facts_.imports.spec[i]);
-        const bool names_it = package.empty()
-                                  ? spec == name
-                                  : spec.size() == package.size() + 1 + name.size() &&
-                                        spec.starts_with(package) && spec[package.size()] == '.' &&
-                                        spec.ends_with(name);
-        (names_it ? seen : hidden) = true;
-    }
-    if (!seen || hidden) {
-        o.demote(); // no import shows it to this call, or one shows another by its name
-    }
 }
 
 } // namespace ulsp::analysis::resolve

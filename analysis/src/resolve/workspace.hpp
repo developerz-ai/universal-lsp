@@ -4,17 +4,23 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_WORKSPACE_HPP
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
 #include "analysis/resolve/saved.hpp"
+#include "autoload.hpp"
 #include "cargo_crates.hpp"
 #include "cpp_names.hpp"
 #include "csharp_projects.hpp"
 #include "edited_files.hpp"
 #include "file_records.hpp"
 #include "file_set.hpp"
+#include "go_modules.hpp"
 #include "member_writes.hpp"
+#include "provided_as.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
+#include "ruby_built_on.hpp"
+#include "rust_macro_blocks.hpp"
 #include "rust_paths.hpp"
 #include "work_count.hpp"
 
@@ -22,7 +28,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -33,8 +41,8 @@ class CppFunctions;
 
 struct Workspace {
     Workspace(const parse::LanguageRegistry& registry, std::string root)
-        : languages(registry), config(std::move(root)), cargo(files), records(*this),
-          names(strings), reverse(strings), rust(*this) {}
+        : languages(registry), config(std::move(root)), autoload(files), cargo(files),
+          records(*this), names(strings, registry), reverse(strings), rust(*this) {}
 
     Workspace(const Workspace&) = delete;
     Workspace& operator=(const Workspace&) = delete;
@@ -52,10 +60,24 @@ struct Workspace {
     /// (`names`): in them from now on.
     void join(FileId file);
     /// The same for every saved file that may write or inherit something called `name`:
-    /// before member_writes, and what `names` has of who includes what, are asked for it.
+    /// before member_writes is asked for it.
     void join_those_with(Sid name);
     /// One of them, the next; nullopt when all are in.
     std::optional<FileId> join_one_with(Sid name);
+
+    // What `names` has of files that no name of a definition leads to, each file that may have
+    // some of it joined first.
+
+    /// The references that include or inherit something called `name`, by the files of `family`.
+    std::span<const Inclusion> included(Sid family, Sid name);
+    /// The bases of what is called `name`, in all its bodies (FileRecord::mixed_into).
+    std::span<const Inclusion> mixed_into(Sid name);
+    /// The functions of a family's files whose result a framework hands on under `name`
+    /// (`@provider`); under kEverywhere, those it hands to every test.
+    std::span<const SymRef> providers(Sid family, Sid name);
+
+    /// FileRecord::language of a live file, which is not read for it.
+    std::string_view language(FileId file) const;
 
     /// NameEntry::file_local.
     bool file_local(const NameEntry& e) {
@@ -70,10 +92,14 @@ struct Workspace {
     StringPool strings;
     FileSet files;
     ProjectConfig config;
+    /// Where Ruby constants are found that nothing requires.
+    Autoload autoload;
     /// C# compilation projects: what a global using's scope is.
     CSharpProjects csharp;
     /// The crates of the workspace, and what each one's code may name.
     CargoCrates cargo;
+    /// The Go modules of the workspace: where an import path leads.
+    GoModules go;
     /// Null: every file there is was given here.
     std::shared_ptr<const Saved> saved;
     FileRecords records;
@@ -85,6 +111,8 @@ struct Workspace {
     /// file not looked at.
     std::vector<bool> joined;
     FlatMap<Sid, FileId> joined_to;
+    /// The saved files not joined yet whose functions a framework hands to others.
+    std::vector<FileId> providing;
     WorkCount candidates_examined;
     EditedFiles edited;
     /// References resolved through a Tier 3 receiver type (cumulative).
@@ -100,6 +128,7 @@ struct Workspace {
         std::vector<SymRef> defs;
         std::vector<std::uint64_t> missing; // file << 32 | import
         std::vector<Sid> names;             // asked for under, where one was renamed
+        std::vector<FileId> modules;        // `export * as ns from`: what `ns` is, whole
         bool guessed = false;               // through a `default` taken for its name
     };
 
@@ -132,6 +161,9 @@ struct Workspace {
     std::uint64_t base_cycles = 0;
     /// The file whose references are being resolved, whichever file's scope is asked in.
     FileId asking = kNoFile;
+    /// The file whose text spells the member being looked up, in whose language it is meant:
+    /// `asking`, or one whose own text says what a definition of it holds (Lookup::type_of).
+    FileId speaker = kNoFile;
     /// Classes being asked for a member, one inside another (OpenClass).
     int classes_open = 0;
     /// What each base reference was proven to name, in Java by the depth of the member lookup
@@ -140,17 +172,37 @@ struct Workspace {
 
     /// C#, for the same batch: (file << 32 | namespace) -> whether a global using of it
     /// holds in the file; (file << 32 | declaring file) -> whether the file's
-    /// compilations see what is declared there, public or of its own assembly only.
+    /// compilations see what is declared there, public or of its own assembly only; the
+    /// projects of each file, and how near two such groups are.
     struct CSharpAnswers {
         FlatMap<std::uint64_t, Tri> scope;
         FlatMap<std::uint64_t, Tri> sees;
         FlatMap<std::uint64_t, Tri> sees_internal;
+        FlatMap<FileId, std::uint32_t> compiled_by;
+        FlatMap<std::uint64_t, CSharpProjects::Kin> kin; // of what compiles them
     };
 
     CSharpAnswers csharp_answers;
 
+    /// For the same batch.
+    RubyBuiltOnNames ruby_built_on;
+    RubyHeldNames ruby_held;
+    ProvidedNames provided;
+    FlatMap<FileId, std::uint32_t> platforms;                       // platforms_of its path
+    FlatMap<FileId, std::shared_ptr<const RustOpaque>> rust_opaque; // Lookup::rust_macro_block
+
     /// (file, member) -> whether another may write it, for the same batch.
     WrittenAnswers written_answers;
+
+    /// jvm_source_roots of the file at `path`, whose names ask for them one after the other.
+    std::shared_ptr<const JvmSourceRoots> jvm_roots(std::string_view path,
+                                                    std::string_view language) {
+        if (roots_of_ != path) {
+            roots_ = std::make_shared<JvmSourceRoots>(jvm_source_roots(path, language, languages));
+            roots_of_ = path;
+        }
+        return roots_;
+    }
 
     /// Forgets all that is for one batch.
     void clear_answers() {
@@ -165,7 +217,18 @@ struct Workspace {
         cpp_called.clear();
         bases_proven.clear();
         csharp_answers = {};
+        ruby_built_on.clear();
+        ruby_held.clear();
+        provided.clear();
+        roots_of_.reset();
+        platforms.clear();
+        rust_opaque.clear();
+        autoload.clear_answers();
     }
+
+private:
+    std::optional<std::string> roots_of_;
+    std::shared_ptr<const JvmSourceRoots> roots_;
 };
 
 } // namespace ulsp::analysis::resolve

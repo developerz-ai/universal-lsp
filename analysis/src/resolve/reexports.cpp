@@ -1,12 +1,16 @@
 // What a module re-exports (`export * from`, `export { a } from`), and the
 // walk through it.
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
+#include <ranges>
 
 namespace ulsp::analysis::resolve {
 
@@ -61,7 +65,7 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                 continue;
             }
             std::string line(use.reexport ? "pub" : use.restriction);
-            line += use.conditional ? "#[cfg]" : "";
+            line += use.given ? "given" : use.conditional ? "#[cfg]" : "";
             line += use.of_crate ? "extern" : "";
             for (const auto& part : use.path) {
                 line += part + "::";
@@ -74,12 +78,30 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                               '\x1f' + std::string(facts.receiver_of(d)));
             }
         }
-        // A macro is seen below it: which of the file's modules that is.
-        const auto macro = [&](extract::DefKind kind) { return kind == extract::DefKind::macro; };
-        if (std::ranges::any_of(facts.defs.kind, macro)) {
-            for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-                if (macro(facts.defs.kind[d]) || facts.defs.kind[d] == extract::DefKind::module) {
-                    out.push_back("macro " + std::string(facts.str(facts.defs.name[d])));
+        // A macro is seen below it: which of the file's modules that is, and of its calls that
+        // are given items.
+        const auto shows = [&](std::uint32_t d) { // a macro, or those of a file
+            return facts.defs.kind[d] == extract::DefKind::macro ||
+                   (facts.defs.kind[d] == extract::DefKind::module &&
+                    (facts.defs.modifiers[d] & extract::modifier::exported) != 0);
+        };
+        const auto rows = std::views::iota(0U, static_cast<std::uint32_t>(facts.defs.size()));
+        if (std::ranges::any_of(rows, shows)) {
+            const auto& given = *facts.given;
+            std::uint32_t call = 0;
+            for (const auto d : rows) {
+                for (; call < given.size() &&
+                       given.text[call].begin <= facts.defs.range[d].bytes.begin;
+                     ++call) {
+                    out.push_back("given " + std::string(facts.str(given.macro[call])));
+                }
+                if (shows(d) || facts.defs.kind[d] == extract::DefKind::module) {
+                    // `#[macro_use]` and `#[cfg]` on it say what is in scope below.
+                    namespace m = extract::modifier;
+                    const auto how =
+                        facts.defs.modifiers[d] & (m::exported | m::conditional | m::given);
+                    out.push_back("macro " + std::to_string(how) + ' ' +
+                                  std::string(facts.str(facts.defs.name[d])));
                 }
             }
         }
@@ -102,7 +124,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     const auto sid = consult(name);
     auto usable = [&](const FileRecord& r, std::uint32_t d) {
         ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d);
+        return accepts(context, r.surface().defs.kind[d]) && !is_member(r.surface(), d) &&
+               seen_bare(self_, r, d);
     };
     std::vector<SymRef> found;
     bool barrel = false;
@@ -124,7 +147,9 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     if (!barrel) {
-        return Outcome::of(std::move(found), Provenance::resolved);
+        auto o = Outcome::of(std::move(found), Provenance::resolved);
+        ClosedSets(*this).of_module(o);
+        return o;
     }
     // A barrel (`export * from`): the walk is shared by every lookup of this
     // batch; the stems of what it followed are replayed into this file's.
@@ -148,6 +173,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
     }
     auto o = Outcome::of(std::move(found), Provenance::resolved);
+    ClosedSets(*this).of_module(o);
     if (walk.guessed) {
         o.demote();
     }
@@ -204,6 +230,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             // A copy: the recursion may rehash the map.
             const auto targets = module_exporters(ws_.files, r.language,
                                                   r.surface().str(im.spec[i]), it->second, there);
+            if (there == extract::kWholeModule) {
+                out.modules.insert(out.modules.end(), targets.begin(), targets.end());
+                return;
+            }
             if (there == kDefaultExport) {
                 out.guessed = true;
                 there = called;
@@ -230,7 +260,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 continue;
             }
             for (const auto k : r.bound.find(own)) {
-                // Not the default, nor a module as a whole: neither has a name there.
+                // Not the default, nor a module by `require`: neither has a name there.
                 if (const auto i = import_of(im, k);
                     !exports_import(r.surface(), i) && im.exported_names[k].length != 0) {
                     pass_on(i, called, own);
@@ -318,6 +348,47 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         }
     };
     walk(walk, importer, language, facts, 0);
+}
+
+Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
+                            extract::RefContext context) {
+    // `from pkg import mod`: the package's own `mod` when it has one, else the file
+    // pkg/mod.py, as Python's import looks.
+    std::optional<FileId> submodule;
+    const auto targets = exporters(row, item, &submodule);
+    if (submodule &&
+        in_exports(targets, item, extract::RefContext::read).kind == Outcome::Kind::none) {
+        return in_exports(std::array{*submodule}, name, context);
+    }
+    // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
+    const auto type = in_exports(targets, item, extract::RefContext::type);
+    // `export * as shapes from './shapes'` there: a member of that module.
+    if (const auto walk = ws_.export_walks.find({targets, consult(item)});
+        walk != ws_.export_walks.end() && !walk->second.modules.empty()) {
+        const auto modules = walk->second.modules; // a copy: the next lookup may add a walk
+        auto o = in_exports(modules, name, context);
+        return o.kind == Outcome::Kind::none && context == extract::RefContext::call
+                   ? in_exports(modules, name, extract::RefContext::read)
+                   : o;
+    }
+    if (!type.found()) {
+        // `export const shared = new Store()`: where it is written says what it holds. Else a
+        // value, or a module's re-export: what the name alone says.
+        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
+    }
+    std::vector<SymRef> members;
+    for (const auto owner : type.targets) {
+        const auto found = member_of(owner, name, context, 0);
+        members.insert(members.end(), found.begin(), found.end());
+    }
+    auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
+    if (!type.certain()) {
+        o.demote();
+    }
+    if (o.kind == Outcome::Kind::none) {
+        o.kind = Outcome::Kind::parked; // another class called that may have it
+    }
+    return o;
 }
 
 } // namespace ulsp::analysis::resolve

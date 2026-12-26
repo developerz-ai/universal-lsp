@@ -47,7 +47,8 @@ struct NamePlace {
 
     Kind kind = Kind::plain;
     /// What stands before the accessor (`member`, `path`), as written, when it
-    /// is a chain of names; `?` for any other expression.
+    /// is a chain of names; `?` for any other expression. Of a name that a pattern takes out of a
+    /// variable, a kind that has none, that variable: `m` of `const { run } = m`.
     std::string_view receiver;
     /// A shorthand (`{ run }`, `const { run } = x`): a plain name and a key in one.
     bool shorthand = false;

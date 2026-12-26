@@ -12,6 +12,9 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <optional>
+#include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -53,14 +56,39 @@ std::string prepare(std::string_view pattern) {
     return out;
 }
 
-/// Wrappers that make a statement or expression a whole program in
-/// languages whose top level allows neither (Go, C, Java, Rust ...).
-constexpr std::array<std::string_view, 6> wrappers{
-    "",           "package p\nfunc _() {\n", "void _() {\n", "class _ { void _() {\n",
-    "fn _() {\n", "function _() {\n",
+/// A program that a pattern is part of: what stands before it and what after.
+struct Form {
+    std::string_view open;
+    std::string_view close;
 };
-constexpr std::array<std::string_view, 6> closers{"",        "\n}\n", "\n}\n",
-                                                  "\n} }\n", "\n}\n", "\n}\n"};
+
+/// Where a statement, an expression and a member of a class may stand. The first that makes a
+/// program of the pattern says what it is. A call without its `;` is no statement in C, C++,
+/// Java and C#, and an expression after `return`. (`_` is no name in Java.)
+constexpr std::array forms{
+    Form{"", ""},
+    Form{"package p\nfunc f() {\n", "\n}\n"},
+    Form{"void f() {\n", "\n}\n"},
+    Form{"class C { void f() {\n", "\n} }\n"},
+    Form{"fn f() {\n", "\n}\n"},
+    Form{"function f() {\n", "\n}\n"},
+    Form{"void f() { return\n", "\n; }\n"},
+    Form{"class C { void f() { return\n", "\n; } }\n"},
+    Form{"class C {\n", "\n}\n"},
+};
+/// Without its tag PHP is a text to print, whatever it says.
+constexpr std::array php_forms{
+    Form{"<?php\n", ""},
+    Form{"<?php\nfunction f() {\n", "\n}\n"},
+    Form{"<?php\nfunction f() { return\n", "\n; }\n"},
+    Form{"<?php\nclass C {\n", "\n}\n"},
+};
+
+std::span<const Form> forms_of(std::string_view language, std::string_view pattern) {
+    return language == "php" && pattern.find("<?") == std::string_view::npos
+               ? std::span<const Form>(php_forms)
+               : std::span<const Form>(forms);
+}
 
 /// `text` is exactly one placeholder of `prefix` (not merely starting with one).
 bool is_placeholder(std::string_view text, std::string_view prefix) {
@@ -100,6 +128,9 @@ struct Generator {
     std::vector<std::string> metavariables;
     std::vector<std::string> literals;
     int leaf = 0;
+    /// A token has a metavariable in it and is not one: `"to $X"`, or a whole text where the
+    /// language has no code. Nothing could match it.
+    bool inside_a_token = false;
 
     struct Item {
         std::string query;
@@ -125,6 +156,8 @@ struct Generator {
             const std::string cap = "_c" + std::to_string(leaf++);
             predicates.push_back("(#eq? @" + cap + " \"" + escape(t) + "\")");
             literals.emplace_back(t);
+            inside_a_token = inside_a_token || t.find(single_prefix) != std::string_view::npos ||
+                             t.find(multi_prefix) != std::string_view::npos;
             return "(" + std::string(ts_node_type(n)) + ") @" + cap;
         }
         std::vector<Item> items;
@@ -177,8 +210,15 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
     if (first == std::string::npos) {
         throw PatternError("the pattern is empty", "pass code such as `foo($X)`");
     }
-    for (std::size_t w = 0; w < wrappers.size(); ++w) {
-        const std::string program = std::string(wrappers[w]) + prepared + std::string(closers[w]);
+    std::optional<PatternError> refused; // by the first form that made a program of it
+    const auto refuse = [&](const std::string& problem, std::string fix) {
+        if (!refused) {
+            refused.emplace("the pattern `" + std::string(pattern) + "` " + problem,
+                            std::move(fix));
+        }
+    };
+    for (const auto& [open, close] : forms_of(language.id(), pattern)) {
+        const std::string program = std::string(open) + prepared + std::string(close);
         auto tree = analysis::parse::parse({language.ts_language(), program, nullptr, {}}, {});
         if (!tree) {
             continue;
@@ -187,20 +227,26 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
         if (ts_node_has_error(root)) {
             continue;
         }
-        const auto begin = static_cast<std::uint32_t>(wrappers[w].size() + first);
-        const auto end = static_cast<std::uint32_t>(wrappers[w].size() + last + 1);
+        const auto begin = static_cast<std::uint32_t>(open.size() + first);
+        const auto end = static_cast<std::uint32_t>(open.size() + last + 1);
         TSNode node = ts_node_descendant_for_byte_range(root, begin, end);
         while (!ts_node_is_named(node) && !ts_node_is_null(ts_node_parent(node))) {
             node = ts_node_parent(node);
         }
         if (ts_node_start_byte(node) != begin || ts_node_end_byte(node) != end) {
-            throw PatternError("the pattern `" + std::string(pattern) +
-                                   "` is not one syntax node (it covers " +
-                                   std::string(ts_node_type(node)) + " partially)",
-                               "search for one expression, statement or definition at a time");
+            refuse("is not one syntax node (it covers " + std::string(ts_node_type(node)) +
+                       " partially)",
+                   "search for one expression, statement or definition at a time");
+            continue;
         }
         Generator gen{program, {}, {}, {}, {}, 0};
         source_ = gen.node(node) + " @" + std::string(match_capture);
+        if (gen.inside_a_token) {
+            refuse("has a metavariable inside of a token (" + std::string(ts_node_type(node)) +
+                       "), where it stands for nothing",
+                   "let $X be a whole name, string or expression");
+            continue;
+        }
         for (const auto& p : gen.predicates) {
             source_ += "\n" + p;
         }
@@ -222,6 +268,9 @@ StructuralPattern::StructuralPattern(const analysis::parse::Language& language,
         }
         compiled_->match = compiled_->query->capture_id(match_capture);
         return;
+    }
+    if (refused) {
+        throw PatternError(*refused);
     }
     throw PatternError("the pattern `" + std::string(pattern) + "` does not parse as " +
                            std::string(language.id()),

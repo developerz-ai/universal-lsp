@@ -274,7 +274,7 @@
         },
         {
           "name": "--depth",
-          "help": "at most this many hops away",
+          "help": "dependents at most this many hops away; tests have no limit",
           "value": "<n>",
           "default": "3",
           "min": 1,
@@ -341,7 +341,7 @@
     {
       "name": "affected",
       "summary": "the test files to run for a change, one per line (CI test selection)",
-      "usage": "ulsp affected [file...] [--stdin] [--diff <file>] [--depth <n>] [--limit <n>] [--root <dir>] [--json]",
+      "usage": "ulsp affected [file...] [--stdin] [--diff <file>] [--sure] [--depth <n>] [--limit <n>] [--root <dir>] [--json]",
       "operands": [
         {
           "name": "file",
@@ -367,6 +367,17 @@
           "name": "--diff",
           "help": "the change: `git diff` output in a file, or - for stdin",
           "value": "<file>",
+          "default": "",
+          "choices": [],
+          "env": "",
+          "required": false,
+          "one_of": "",
+          "repeatable": false
+        },
+        {
+          "name": "--sure",
+          "help": "only the tests that proven edges tie to the change, the nearest first; others may break",
+          "value": "",
           "default": "",
           "choices": [],
           "env": "",
@@ -426,7 +437,8 @@
       "mcp_tool": "",
       "examples": [
         "git diff main... | ulsp affected --diff -",
-        "git diff --name-only main... | ulsp affected --stdin"
+        "git diff --name-only main... | ulsp affected --stdin",
+        "git diff | ulsp affected --diff - --sure"
       ]
     },
     {

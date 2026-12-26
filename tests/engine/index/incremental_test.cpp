@@ -41,13 +41,19 @@ TEST_F(IncrementalTest, AWarmEditThatOnlyAddsACommentReResolvesNothing) {
     EXPECT_TRUE(report.apply.restored);
     EXPECT_FALSE(report.apply.materialized);
     EXPECT_EQ(report.apply.files_resolved, 0U);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);
 }
 
 TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
+    // One file of ten is garbage enough for a compaction, which reads them all.
+    for (int i = 0; i < 20; ++i) {
+        const auto name = "other" + std::to_string(i);
+        spit(repo() / ("src/" + name + ".ts"),
+             "export function " + name + "(): void {\n  " + name + "();\n}\n");
+    }
     checkpoint_cold();
     std::string config = slurp(repo() / "src/config.ts");
     for (std::size_t at = 0; (at = config.find("parseConfig", at)) != std::string::npos;) {
@@ -57,6 +63,7 @@ TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
     auto warm = open();
     const auto report = warm->settle();
     EXPECT_TRUE(report.apply.restored);
+    EXPECT_FALSE(report.apply.compacted);
     // config.ts itself, and the files whose last resolution consulted
     // `parseConfig` or `readConfig`: main.ts and the config test. Not the
     // Python, Go or the other TypeScript files.
@@ -194,7 +201,7 @@ TEST_F(IncrementalTest, ADefinitionRemovedAboveATargetKeepsTheCacheUsable) {
     auto warm = open();
     const auto report = warm->settle();
     EXPECT_TRUE(report.apply.restored);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     EXPECT_EQ(edges(*report.snapshot), fresh().first);
 }
 
@@ -335,7 +342,7 @@ TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
         auto warm = open();
         const auto report = warm->settle();
         EXPECT_TRUE(report.apply.restored);
-        EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         EXPECT_EQ(notify(*report.snapshot).first, method);
         expect_fresh(*report.snapshot);
         ASSERT_TRUE(warm->checkpoint().has_value());
@@ -344,7 +351,7 @@ TEST_F(IncrementalTest, ANodeWhoseKindASaveChangesIsRestoredWithItsNewNode) {
     auto again = open();
     const auto report = again->settle();
     EXPECT_TRUE(report.apply.restored);
-    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+    EXPECT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
     const auto [now, held] = notify(*report.snapshot, method);
     EXPECT_NE(now, method);
     EXPECT_FALSE(held);

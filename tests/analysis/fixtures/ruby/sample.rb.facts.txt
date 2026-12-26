@@ -5,11 +5,13 @@ def module Shapes @4:1-22:4 name@4:8-4:14 sig="module Shapes"
     def field Shapes::Circle::@radius @10:7-10:23 name@10:7-10:14 sig="@radius = radius"
     def method Shapes::Circle::area @13:5-16:8 name@13:9-13:13 sig="def area"
     def method Shapes::Circle::unit @18:5-20:8 name@18:14-18:18 mods=static type=::Shapes::Circle . new()~. sig="def self.unit"
+def function has an area @25:3-27:6 name@25:6-25:19 sig="it \"has an area\" do"
 def class CircleTest @30:1-34:4 name@30:7-30:17 sig="class CircleTest < Minitest::Test"
   def method CircleTest::test_area @31:3-33:6 name@31:7-31:16 type=::CircleTest assert() sig="def test_area"
 def class Gauge @36:1-50:4 name@36:7-36:12 sig="class Gauge"
   def constant Gauge::MAX @37:3-37:11 name@37:3-37:6 sig="MAX = 10"
   def class Gauge::Reading @38:3-42:6 name@38:3-38:10 sig="Reading = Struct.new(:value) do"
+    def method Gauge::Reading::value @38:24-38:30 name@38:25-38:30 sig=":value"
     def method Gauge::Reading::rounded @39:5-41:8 name@39:9-39:16 sig="def rounded"
   def method Gauge::level= @44:3-49:6 name@44:7-44:13 sig="def level=(v)"
   def field Gauge::@level @45:5-45:15 name@45:5-45:11 sig="@level = v"
@@ -26,14 +28,14 @@ ref call new @19:14-19:17 in=Shapes::Circle::unit recv=Circle
 ref call describe @24:1-24:9
 ref constant Shapes @24:10-24:16
 ref constant Circle @24:18-24:24 recv=Shapes
-ref call it @25:3-25:5
-ref call expect @26:5-26:11
-ref constant Shapes @26:12-26:18
-ref constant Circle @26:20-26:26 recv=Shapes
-ref call unit @26:27-26:31 recv=Shapes::Circle
-ref call area @26:32-26:36 recv=Shapes::Circle.unit rpath=::Shapes::Circle . new()~.
-ref call to @26:38-26:40 recv=? rcall=expect
-ref call be @26:41-26:43
+ref call it @25:3-25:5 in=has an area
+ref call expect @26:5-26:11 in=has an area
+ref constant Shapes @26:12-26:18 in=has an area
+ref constant Circle @26:20-26:26 in=has an area recv=Shapes
+ref call unit @26:27-26:31 in=has an area recv=Shapes::Circle
+ref call area @26:32-26:36 in=has an area recv=Shapes::Circle.unit rpath=::Shapes::Circle . new()~.
+ref call to @26:38-26:40 in=has an area recv=? rcall=expect
+ref call be @26:41-26:43 in=has an area
 ref constant Minitest @30:20-30:28 in=CircleTest
 ref inherit Test @30:30-30:34 in=CircleTest recv=Minitest
 ref call assert @32:5-32:11 in=CircleTest::test_area
@@ -55,5 +57,5 @@ bind Reading: Struct in=Gauge::Reading
 import "json" @1:1-1:15
 import "base" @2:1-2:24
 test suite "Shapes::Circle" @24:1-28:4
-test test "has an area" @25:3-27:6
+test titled "has an area" @25:3-27:6 def=has an area
 test test "test_area" @31:3-33:6 def=CircleTest::test_area

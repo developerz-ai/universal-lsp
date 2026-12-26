@@ -27,15 +27,37 @@ the behaviour changes, so that change updates it and this page.
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
+- **C++: an operator is no definition, nor is a destructor written in its class.** `operator[]`,
+  `operator bool` and `~Till() { shut(); }` are not found by a search, and what they call is a use by
+  the class around them, so `impact` still has it. `Till::~Till()` outside the class is a method.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
   the name in the macro itself, which declares the other one: a wrong edge of its own (`:143`).
   Pinned: `PinnedAMemberAMacroMakesIsNotSeen`, `resolve_cpp_overloads_test.cpp`.
+- **C++: a declaration and its definition stay two where both write a path, and not the same**
+  (`shop::Row`, `app::shop::Row`; an alias of a namespace that a header makes), where one writes an
+  alias of the type (`using Text = std::string_view;`), and where a macro stands in one alone.
+  Every use is a candidate of both then: 89 of 3 300 pairs of this repository, 23 of them in one
+  third-party header.
 - **C++: a member with a `const` twin is a candidate.** Of `Row& row();` and
   `const Row& row() const;` the object's own `const` decides, and a type here is kept without
-  it (`extract/cpp_types.hpp`). It is the most frequent reason for a guess in application code:
+  it (`extract/cpp_types.hpp`). A question about both, as one by the name is, has the use as proven
+  ([`any of its 2`](../engine/mcp.md#one-use-several-definitions)); about one of them, by its handle or
+  in a diff, it is a guess. It is the most frequent reason for one in application code:
   1 802 of 88 286 references of one repository of 90 000 lines, 41 of `fmt`'s 24 004.
+- **C and C++: what `#include "commands.def"` brings is a candidate of what it names.** A file that
+  no plugin claims is read in the language of the file that includes it, but on its own: which
+  names the includer has read before that line is not asked, so `{"get", getCommand}` in it is
+  no proof. Not read: one that only `#include <x.def>` names, and one there are two of where
+  the includer is not beside it; of several in a row inside one `{ }`, only the last. One that
+  comes when its includer was read by an earlier daemon waits until that file changes, and one
+  that is no longer included stays until the index is rebuilt.
+- **C and C++: `int n UNUSED;` is a variable `UNUSED`**, and `n` has no use: a bare word in
+  capitals behind a variable reads as the name in `constexpr size_t LIMIT = 4;` does. One with
+  arguments is seen (`int n GUARDED_BY(mu);`), and so is one behind a function's parameters.
+  One in redis, neovim and godot together. Pinned:
+  `PinnedABareMacroBehindAVariableIsTakenForIt`, `resolve_c_misread_test.cpp`.
 - **C++: a name between `LIB_BEGIN` and `LIB_END` is called without its `lib::`**, in every
   answer. `lib::f()` finds it; a bare `f()` in a file outside `lib` does too, as if it were in no
   namespace.
@@ -48,19 +70,36 @@ the behaviour changes, so that change updates it and this page.
   `import static lib.Holder.*` of one, may declare a field `Repo` nothing here can
   see, and the call is still read as the class's.
   Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
-- **A type written by a path in Java, C#, Kotlin and Swift gives guesses.** `Outer.Inner s`
+- **A type written by a path in Java, Kotlin and Swift gives guesses.** `Outer.Inner s`
   or `p1.Base s`, then `s.run()`: the type is certain, the member is not, for Tier 3 reads the one
-  name of a type, not a path of them. `Inner s`, in
+  name of a type there, not a path of them, as it does in C#. `Inner s`, in
   `Outer` where the name means it, is certain, and so is what a method that returns it
   gives, in any file. Two nested types of one qualified name in a file (the parts of a
   partial class, two local classes of one method) are told apart by nothing. Pinned:
   `NestedTypes`, `PackagePaths`.
+- **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
+  where only that object could have it. `with(x) { }`; a block whose object is a type parameter
+  (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
+  is called with; one written between the brackets, `box({ put() })`. A member of that object which
+  is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
+  of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
+  `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
+- **Kotlin: `import shop.*` of a package that two modules share is one module's.** Where the source
+  sets are directories (`app/jvm/test/Use.kt`, not `src/jvmTest/kotlin`), it means the files of the
+  package in the nearest directory above that has any: with a `shop` in `app/jvm/test` too, what
+  `host/common/src` declares in it has no use there. `import shop.start` finds it. Pinned:
+  `KotlinImports.PinnedAPackageOfTwoModulesIsTheNearestOne`.
 
-- **TypeScript, JavaScript and Rust: a member of a call's result can be a guess where the class
-  stands below the use.** `async function run() { (await load()).area() }`, then `load`, then
-  `class Circle`: the engine asks for `area` before it has read `Circle`, and gives up. With
-  `Circle` above, the same call is certain. It is never certain for another class's. Pinned:
-  `DeclarationOrder`, `known()`.
+- **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
+  the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that
+  returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
+  `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
+  another class's. Pinned: `DeclarationOrder`, `known()`.
+- **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
+  candidates in every file that writes them and imports nothing of the name.
+- **TypeScript: `import("./a").Item<T>` and `import("./a").Item["name"]` are not in the grammar.**
+  What stands behind them on the line may be lost. `import("./a").Item[]` is read
+  (`parse/ts_unread.hpp`).
 - **Scala, Dart, Haskell, Perl, Julia and Erlang: a name written behind its package, module or
   prefix often has no edge.** `class Ext extends p1.Base`, Dart's `p1.Base` after
   `import 'base.dart' as p1`, Haskell's `P1.Base.top`, Julia's `x::P1.Base`, Erlang's
@@ -68,22 +107,75 @@ the behaviour changes, so that change updates it and this page.
   Kotlin, C#, PHP, Swift, Go, Rust, Python, TypeScript, C++, Ruby and Elixir have the edge, but
   for a few forms that are unexplained: TypeScript's `import('./base').Base`, Elixir's
   `P1.Base.t()`. Pinned: `QualifiedUses`.
-- **A Java file and a Kotlin file of one package do not see each other without an import.**
-  `class K : Jay()` beside a `Jay.java` of the same package has no edge; behind `import p.Jay`, or
-  as `p.Jay`, it has. The uses are listed as unexplained, and a rename refuses. Pinned:
-  `PackagePaths`.
+- **Java and Kotlin see each other's classes as class files, but for some names.** What each sees is
+  in [README.md](README.md#languages-that-share-packages). No edge, and the use is listed as
+  unexplained:
+  - what an annotation renames: `@JvmName("other") fun top()`, `@get:JvmName("size")`. Only
+    `@file:JvmName` is resolved. Pinned: `AccessorUses`;
+  - a companion with a name of its own: `Kay.Factory.make()`. `Kay.Companion.make()` and
+    `Kay.make()` are resolved.
+
+  Not looked for at all: an accessor where no Java or Kotlin is, `getSize` in Groovy, XML or a
+  template.
+
+  A guess, never certain: an accessor on a value whose type is not told, and in Kotlin `jay.size`
+  where Java has a protected field and a getter of the name, for only a class built on it sees the
+  field. A completion after a value of the other language lists its members by their own names.
+  A name both have often (`close`, `toString`) passes the cap of 32 candidates sooner than in one
+  language, and then an untyped use of it has no edge and is unexplained.
+  Scala is not of the family: its package clause is a definition in its plugin. Pinned:
+  `SharedPackages`.
 - **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
   Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
   return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of
   another file by its name alone, and one that a method elsewhere returned may be another `Kit`.
   The same in a Swift extension of the class that declares it. Pinned: `NestedTypes`.
+  This and the path above want one change: a type hint is a word (`TypeHint` in
+  `resolve/outcome.hpp`), and would have to say the path as written and the definition it is
+  written in, a new column of the facts, so that it is named once, there, and not where it is used.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
   often as one patches the other. Pinned in `resolve_ruby_mixins_test.cpp`. A _module_ that another
   file mixes in (`class C; prepend P; end`, `C.prepend(P)`, `C.extend(P)`) makes both candidates.
-- **Ruby: `::Rec.call`, with the leading `::`, stays a candidate** where `Rec` has a `def self.call`
-  and a `def call`; `Rec.call` is certain.
+- **Ruby: a constant that a gem's superclass holds is taken for the application's.** Beside
+  app/models/query.rb, `Query` in a model is `ActiveRecord::AttributeMethods::Query`, which
+  `ActiveRecord::Base` includes; ulsp says it is the application's. What a gem's classes hold is not
+  known, and every model has one above it. Inside a `module` that a gem of the Gemfile or a gemspec
+  is called after, the same is a guess. A gem that defines a module it is not called after
+  (`gem "rubyzip"`, `Zip`) is not told from the application's own.
+- **Ruby: `Rails.autoloaders.main.collapse`, `.ignore` and `push_dir` with a `namespace:` are not
+  read.** Below a collapsed directory a constant is not at the place its name spells, and is certain
+  only where it is the one of its name.
+- **Rails: an association `through:` another, a `polymorphic:` one and `delegated_type` have no
+  edge to a class**; one in a concern is a guess, whoever includes it. English plurals are Active
+  Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
+  not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
+
+- **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
+  ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may
+  be used by the template of another file. Neither has an edge; the text that calls such a method is
+  an unexplained use of any other of the name. Two strings of one file are two programs, but for the
+  templates of one tag, which are one. In a string of C or C++, or of another language than its file,
+  only a name without a receiver is looked up.
+- **Ruby: a method of an example group is used in that group alone.** A `def`, a `let` or a
+  `subject` in `describe` and `context` is what a bare call there means, the innermost first, and no
+  other file has an edge to it. Shared examples run with what includes them: a name in one is an
+  unexplained use of such a method, and one of a `shared_context` has no edge from the groups that
+  include it. A helper of a group has two candidates where a nested group has another `let` of a
+  name. A Rake `namespace` is no such group, as Ruby has it: its `def` is one of the whole file.
+- **Ruby: `described_class` is the constant of the nearest `describe` or `context` that has one**,
+  and a `subject` that the file does not define an instance of it. A `let` or a `subject` has a type
+  where its block ends in `Till.new`; `create(:till)` and `build(:till)` give none.
+- **Ruby: `x.total` is no candidate for a private `total`**, where `private` is said in the body of
+  its class. Not read: one said in a condition or a block (`included do`), `private(*NAMES)`, and
+  `private_class_method`; nor a `public :total` in another file.
+- **Ruby: a member of a `Struct` has a reader alone.** `point.x = 1` has no edge.
+- **Ruby: a block keeps `self`, unless a method of the project that has its name hands it to
+  `instance_eval` or its like** (`extract/ruby_rebinds.hpp`). `get "/"` in `routes.draw do` is then
+  a guess. With a `draw` that only a gem has, it is a certain call of the `get` around it. So is
+  one in a `def` of a class without a name, `Class.new do def show; get 1; end; end`. Pinned:
+  `RubyDsl`.
 
 ## Bases
 
@@ -99,13 +191,23 @@ the behaviour changes, so that change updates it and this page.
 ## What overrides what
 
 Where no `overrides` edge is made, `impact` of the base's method does not reach the other one, and
-a rename of one does not refuse for it:
+a rename of one neither takes the other along nor refuses for it:
 
 - **A method that a class inherits implements no interface.** `class Fake : Base, IPort` with
   `Step` in Base: Base's `Step` runs for `port.Step()`, and Base names no `IPort`. The same of a Go
-  type that gets a method from an embedded one, a mixin of Scala or a prepended Ruby module.
-- **An object without a class has none**: a Java anonymous class, an object literal in TypeScript,
-  Kotlin's `object : Port { }`, a lambda for an interface of one method.
+  type that gets a method from an embedded one, and of a mixin of Scala. A module of Ruby and a
+  trait of PHP have one: over the method of the class that some class of the workspace has beside
+  them (`resolve/overrides_mixed.cpp`). In Python any class may be such a mixin, and to ask for
+  each who takes it in would read 2% of the project's files at every change: there is no edge, and
+  `relations` of the mixin's method says whose users may call it (`indexer::overridden_beside`).
+  Pinned: `MixinOverrides`, `AMethodOfAMixinNamesTheCallersOfTheOneItRunsInsteadOf`.
+- **An object without a class has none**: a Java anonymous class, Kotlin's `object : Port { }`, a
+  lambda for an interface of one method. In TypeScript and JavaScript an object literal has one
+  where its type is written: on the variable, on the result, behind `satisfies`, for the parameter
+  it is given to, for a field or an element of any of these. None where a call infers it
+  (`make({ step() {} })` of `make<T>(port: T)`), or where the type comes from a package. A rename
+  of a method of such an object, or of one it may implement, refuses. Pinned: `LiteralOverrides`,
+  `NameObjects`.
 - **A Swift type that conforms in an extension in another file** (`extension Fake: Port {}`): only
   what names the protocol in the type's own file counts.
 - **A C# class or base in `partial` parts, and a type parameter's method** (`Save(T)` and
@@ -113,24 +215,93 @@ a rename of one does not refuse for it:
 - **PHP's names in another case** (`function STEP()`), a Go interface among more than 256 that ask
   for the method, and Dart's `_name` across the files of one library.
 
+A base that is not indexed and may declare the method stops a rename that would be right, too: of
+390 methods of four Python packages, 11 were stopped by one and 6 of these wrongly, 4 for
+`Exception` (2026-12-25; Python alone, and 11 cases are few). `allow_heuristic` goes past it.
+
+## What several files open
+
+A container that several files open is one symbol to a question by its name
+([what is one](../engine/mcp.md#naming-a-symbol)). Left refused, though a reader may see one:
+
+- **A type or a namespace of two packages**, also where one depends on the other: a Rails engine
+  that opens the app's module, a C# namespace of two projects. Only the files that mark a package
+  are read, not what it depends on.
+- **A Perl `package`**: every script's is `main`. **A CSS class**: a page has all its sheets, but
+  a CSS module's class is its file's alone.
+- **Kotlin's `expect class` with an `actual typealias`**: two kinds.
+
+Answered as one, and may be two: Ruby classes of one name in two scripts of one package that share
+no method and name no two bases; a C++ project whose build files are not indexed. The answer lists
+every place, so that is seen.
+
+A use of such a container is proven where something says that its places are of one program: a
+project file, a gem, a Rails application, a `require` of the one by the other. In a bare directory of
+Ruby scripts, or of TypeScript files that import nothing, it is a guess.
+
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
 `affected` follows them. `impact` looks for them in test files alone, and says so.
 
+- **TypeScript: a callback without written types takes nothing from the function it is given to**:
+  `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
+  their like does (`types.wrappers`), and in an object literal too: `ctx` of
+  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
   alone it would hide the use it is.
 - **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
   `perform_async`. A plugin has no way yet to say that one method of a class runs another.
 
+- **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
+  entry points are not read, so a parameter that no `conftest.py`, class or import explains is a
+  candidate of each fixture of its name outside of test files. A name put together at run time
+  (`getfixturevalue(kind + "_store")`) is seen by nobody.
+- **C++: the body of a macro the plugin does not know may be in any class.** `MY_TEST(Till, opens)
+  { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
+  refuses. Those of GoogleTest, Catch2, doctest and `BOOST_FIXTURE_TEST_CASE` are known, by the class
+  that they name; what a fixture of a template's parameter has is not found.
+- **C#: a reference that only an import of a Directory.Build file names is not seen.** What
+  `eng/Common.props` adds to every project, imported by `Directory.Build.props`, is not read, and is
+  taken to be no `ProjectReference`: else no two projects of `aspnetcore` would be told apart. A type
+  of the global namespace that is reached by it alone has no edge, and its uses are unexplained.
+- **C#: a use of a shared file's type is a guess where the project names the file behind a
+  property**, `<Compile Include="$(SharedSourceRoot)WebEncoders\WebEncoders.cs" />`, and the type is
+  in the global namespace. Which directory the property is, is not worked out, not even where one
+  file alone ends so: 779 right edges of `aspnetcore` are candidates for it. Pinned:
+  `WhereAPathBehindAPropertyLeadsIsAGuess`, `resolve_csharp_kin_test.cpp`.
+- **Go: `new(limit)` and `new(limits[i])` read a type.** Go 1.26 takes a value there too
+  (`parse/go_new.hpp`): where the text can be nothing else, `new(limit + 1)` or `new(max(a, b))`, it
+  is read as one. A package's variable or constant alone between the parentheses is an unexplained
+  use. A package that declares a `new` of its own in another file than the call has no edge to it.
+
+- **C from another language is a word, not an edge.** A Swift, Lua or Python file that writes the
+  name of a C function is listed as a possible use, and one that writes it for something of its own
+  is too, but for what that file or its imports define. Not found: a name the other language makes
+  (JNI's `Java_shop_Till_open`, Swift's `NS_SWIFT_NAME`, one put together at run time), a C++ function
+  without `extern "C"`, and an Objective-C method, which is found through its class alone. Of Rust's
+  `#[no_mangle]`, Zig's `export` and Go's `//export` no plugin says that others see them. Pinned:
+  `NameAbroad`.
+- **A program in a string is told only by names no sentence has.** `run("stop()")` is no use of
+  `stop`, nor `"SELECT ..."` of `SELECT` or `"<h1>"` of `h1`: of 14 such names react, vscode and bun
+  have up to 7000 places each. A name right behind an escape (`"\nliveCounts()"`) is missed.
+  Pinned: `NameInPrograms`.
+
 ## `affected`
 
 - **A test that starts the program or sends a request is not tied to what runs.** For a change that
-  reaches a route or `main` (`entry_point`) every test file is listed, not that test: nothing says
-  yet which they are.
-- **A fixture that a test framework hands to tests is not tied to them** (`conftest.py`, a factory):
-  every test file is listed, not those below its directory.
+  reaches a route or `main` (`entry_point`) every test file is listed, until `[affected] outside` of
+  `ulsp.toml` says which tests those are ([config.md](../engine/config.md#keys)).
+- **A `main` is not followed to who starts it.** The build names the program as it likes
+  (`add_executable`, `[[bin]]`, a macro of the project's), so no test's `run("shop")` is tied to it.
+  A script is, by the name of its file; one started by a name that is put together
+  (`run(f"{kind}_sizes.py")`), from a language or a file no plugin reads (`Procfile`), is missed.
+- **What a framework hands to tests is tied to a directory or a suite, not to the tests that use
+  it**, and only where the plugin says so (`tests.given`): pytest, RSpec, minitest, ExUnit, Go's
+  `TestMain`, Pest. In any other language every test file is listed.
+  A pytest fixture is tied to the tests that take it; one that nobody here is seen to take, and a
+  factory that tests name by a symbol (`create(:till)`), are not.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
@@ -154,8 +325,6 @@ and paths. What it cannot find, seen on tokio in 2026-12:
   a licence or Rust's `//!` tells a comment on the file from one on what follows.
 - **Of a doc comment, the first 160 characters are searched** (`doc_head_of`). All of it
   would make django's index 1.3 % larger, and no measured question found more by it.
-- **What a Rust macro wraps is not defined here.** Of `cfg_x! { fn f() {} }`, tokio's way to
-  write a feature, `f` has no row: no question and no name finds it.
 - **The definition one edge away is named, not shown.** When the best answer calls the one
   asked for, or is the interface it implements, `explore` prints the call or the name, not
   the signature.
@@ -211,19 +380,40 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `export default new Store()`: the facts hold no name for the default. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
-- **A loop gives its name a type over arrays only.** `for _, it := range items` with
-  `items []Item`, `for (const it of items)`, Python's `for it in items`, Swift's: certain.
-  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`), what a method
-  of another file returns (`range s.All()`), and in Java, C# and Kotlin a loop variable with
-  no type written. Pinned: `LoopElements`.
-- **Elixir: the fields of `defstruct` and `defexception` are no definitions.** `search` finds no
-  `age` of `defstruct name: "", age: 0`, and `user.age`, `%User{age: 1}` and `%{user | age: 1}`
-  are no uses. The name in `age:` ends before the node that holds it does, which no capture can
-  say, and `user.age` is a call to the grammar.
-- **Lua: a module's table under another name is a guess.** After `local data =
-require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold no
-  `return d`, which would say that the table is `d`. Under its own name it is
-  certain. Pinned: `LuaTables`, `resolve_reads_more_test.cpp`.
+- **A value taken out of a library type has a type where the plugin lists how it is taken**
+  (`types.wrappers`): `rows.first().unwrap()`, `for (var row : rows)`, `(await load()).grade()`.
+  Unknown: a Go map or channel (`range byName`, `<-ch`, `byName["a"].Run()`); a struct's fields in
+  a pattern (`Row { near, .. }`), an or-pattern, `Err(e)`; what a method returns whose own result
+  decides (`map()`, `collect()`, `zip()`); Kotlin's `it` and Swift's `$0`; in TypeScript
+  `find()` and `filter()`, which a type guard may make a list of another type.
+  Pinned: `LoopElements`, `HandedOn`, `NotHandedOn`.
+- **Rust: `rows[span]` is taken for one row where `span` is a variable.** Only a range written
+  there (`rows[1..]`) is seen to give a part of the list. It matters for a type that has a method
+  a slice has too.
+- **Elixir: a struct's field is known where its keys are written out.** `defstruct @fields`,
+  `defstruct ~w(a b)a`, a quoted key and Ecto's `field :name, :string` define none. Of
+  `user.age` and `%{user | age: 1}` the resolver is certain where the same clause says what
+  `user` is (`%User{} = user`, `user = %User{}`, `rescue e in Shop.Error`); what a function
+  returns has no type, so of any other `user` it is a candidate. The key of a map
+  (`%{age: a}`, which a struct matches too), `Map.put(user, :age, 1)` and `raise Shop.Error,
+  code: 1` (`exception/1` may read it another way) are no uses: `rename` lists them and
+  writes nothing. So it does for a key whose module the file names in more than one way
+  (a nested `defmodule Till` beside `alias Shop.Till`). Pinned: `ElixirStructs`,
+  `EngineMcpStructKeyDoubt`.
+- **Elixir: a behaviour that only `use` brings is a guess.** `Fake.step/1` overrides
+  `@callback step(x)` for certain where its module says `@behaviour Port`. With `use Port`
+  alone, whose macro may say it, the edge is `heuristic`, and with `import Port` or
+  `require Port` too, which the facts do not tell from it. A `defmacro` has no edge to the
+  `@macrocallback` it answers. Pinned: `ElixirOverrides`.
+- **Elixir, Erlang: a call that does not say how many arguments it passes is a guess**, where
+  the name has functions that differ in that: `apply(Shop, :load, all)`, `{Shop, :load, [1]}`,
+  which something may put more before, an operator of a library (`x ~> load(1)`). Erlang's
+  `fun load/2` and `-export([load/2])` are no uses. Pinned: `FunctionArity`.
+- **Lua: a module's table under another name is a guess**, but for a call of the only function
+  of the name in the module's file. After `local data = require 'a'`, `data.go()` finds `d.go` and
+  `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
+  which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
+  `resolve_reads_more_test.cpp`.
 
 - **C: a name read through a field of a struct with no tag, or through an array field of
   another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:
@@ -234,8 +424,23 @@ require 'a'`, `data.go()` finds `d.go` of a.lua as a candidate: the facts hold n
   `EveryNameOfADesignatorIsAUse`, `resolve_c_doubt_test.cpp`.
 
 - **A constructor among several that take as many arguments is a candidate.** `super(1)` with
-  `Base(int)` and `Base(String)` leads to both: arguments are counted (Java, C#, Kotlin), their
-  types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
+  `Base(int)` and `Base(String)` leads to both, and is proven of the two together (`any of its 2`):
+  arguments are counted (Java, C#, Kotlin), their types are not read. Pinned: `OverloadsOfOneArityStayCandidates`, `resolve_constructors_test.cpp`.
+- **Java, Kotlin, C#, Scala: a call that fits none of a class's methods is a guess.** After
+  `load(int)` became `load(int, int)`, the callers that still pass one are listed as candidates. In
+  a class built on a library's type they may as well mean that one's `load(int)`, so `rows.next()`
+  is a candidate for a `next(int max)` beside `Iterator`'s. Pinned: `Overloads`,
+  `resolve_overloads_test.cpp`.
+- **C#, Swift, Kotlin: a local called like a type, whose own type nothing says, is taken for the
+  type.** `var tools = d; tools.Pick(1);` beside a class `tools` with a static `Pick` is a certain
+  call of that. Go, Java and Scala ask first (`Collector::hide_untyped_locals`); Kotlin's facts say
+  enough for it, those of C# and Swift do not mark a receiver (`@reference.local`). By custom a type
+  there begins with a capital and a local does not. Pinned:
+  `PinnedAnUntypedLocalIsTakenForTheTypeOfItsName`, `known_limits_test.cpp`.
+- **Scala: what is no reference.** A call with a type written for it (`pick[Int]`), and a type in a
+  signature (`def run(conf: SparkConf)`); `new`, `extends`, an import and any other call are. An
+  implicit conversion, a `given` and a type that an `import x._` of a value brings in are not
+  followed.
 - **Not followed to the base's constructor**: Scala's `class Sub extends Base(1)`, GDScript's
   `super(1)`, and `super(1)` in a class without a name (`return class extends Base { ... }`). A Dart constructor marked `const` is no definition.
 
@@ -247,6 +452,11 @@ What each construct is: [kinds.md](../plugins/kinds.md).
   Color(BaseColor)` says nothing of `BaseColor` in its own file, and a file's facts never
   depend on another's: per-file caching rules it out. A direct base named `Enum` or
   `Protocol` (and the standard library's and Django's others) is read by its name.
+- **Objective-C: an enum made by a project's own macro is none.** Apple's are read
+  (`NS_ENUM`, `NS_OPTIONS`, `NS_CLOSED_ENUM`, `NS_ERROR_ENUM` and their `CF_` twins:
+  `parse/enum_macros.cpp`), in a header read as C or C++ too; `typedef SHOP_ENUM(long, State)
+  { ... };` is not, for nothing in the file says what it stands for. A declaration with no body
+  (`typedef NS_ENUM(NSInteger, State);`) defines nothing.
 
 ## Writes
 
@@ -312,6 +522,10 @@ Each of these breaks the program, and nothing in the answer says so.
   that uses it. A macro of the workspace stops the rename (`lsp/rename_macros.cpp`).
 - **C#: a table of labels.** Arguments given by reflection (`Activator.CreateInstance`) name no
   parameter. In Python, Ruby and PHP a call that hands on a table (`total(**opts)`) stops the rename.
+- **Rails: the table of a model**, and what else is named after it by convention: the directory of a
+  module, a fixture, a partial. The file of the model the MCP `rename` names, in the roots that Rails
+  sets by itself; `textDocument/rename` says nothing of it. An association (`belongs_to :customer`)
+  stops both.
 
 ## Types of a value
 
@@ -335,10 +549,21 @@ Then:
 
 What needs macro expansion, or what cargo would evaluate, stays unknown or a candidate:
 
-- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `lazy_static!`'s static,
-  `bitflags!`' type) is no definition, so a use of it has no answer. In a macro the engine does not
-  know, every use is a candidate: `select! { x = size() => x }` may call `size`. The macros it knows
-  to take expressions are listed in `extract/rust_macro_names.cpp`.
+- **What a macro makes.** An item a macro writes (a `derive`'s `impl`, `bitflags!`' type) is no
+  definition, so a use of it has no answer. In a macro the engine does not know, every use is a
+  candidate: `select! { x = size() => x }` may call `size`. The macros it knows to take expressions
+  are listed in `extract/rust_macro_names.cpp`. In those a variable has its type, so
+  `assert_eq!(row.near().grade(), 1)` is certain, but not where the tokens bind a name of their
+  own, declare anything (`let`, `fn`), or a chain goes on behind a turbofish or a `(..)`. A macro
+  of the workspace is not among them, though its rules may say `$row:expr`. Pinned:
+  `MacroTokens`.
+- **An item a macro is given** (`cfg_net! { pub fn connect() {} }`) is a definition where all of the
+  call's text parses as items, which it does not in `cfg_if! { if #[cfg(unix)] { .. } }`, `mock!` or
+  `bitflags!`, nor in a call in a function's body, nor in the fifth of five calls one in another. It
+  and what it uses are candidates where the macro is another crate's (but for `thread_local!`,
+  `lazy_static!` and pin-project-lite's `pin_project!`), hands the items to another macro, or has a
+  rule that does anything but write them back in place. A macro that drops them, or makes others of
+  them, still leaves the definitions as written: `ulsp` expands nothing.
 - **A name inside a format string** is an unexplained use, no edge: `println!("{LIMIT}")` reads
   `LIMIT`, the string is one token here, and what a macro of its own does with one is not known.
   `rename` and `edit_symbol` stop at it.
@@ -386,12 +611,10 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   braces after a path, not those before one). Where a certain edge from the file reaches `B`, the
   import is told by that; else it is an unexplained use, and other places of `B` in that file which
   no edge explains may be taken for another's.
-- **A file indexed within two seconds of its save is opened by every scan for a name from then
-  on**, as an agent's edits mostly are. Another write in those seconds could leave the same size
-  and mtime, so its stat proves nothing, and nothing checks it later. The answer is right, it
-  only takes longer: `relations` of `code_words` here 8 ms as checked out, 42 ms once each of
-  the 2,620 source files had been saved, and 44 ms 20 s later. It ends for a file when it is read
-  again more than two seconds after its last save: by a rescan, or when a new process starts.
+- **A file is opened by every scan for a name in the first two seconds after its save**, and
+  until the daemon has read it once more after them
+  ([filesystem-changes.md](../engine/filesystem-changes.md#when-a-stat-shows-that-a-file-did-not-change)).
+  The answer is right, it only takes longer.
 
 ## Files that are not in the index
 
@@ -405,8 +628,9 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 - **A repository inside the workspace is judged by names.** Its own `.git/index`, and a
   submodule's, is not read: a committed `deps/` in there is left out and reported with no
   tracked file.
-- **Reported as `unparsed`, without a list**: files over 1 MiB, and minified ones (a mean
-  line over 300 bytes). They are file nodes; what they call is not known.
+- **Reported as `unparsed`, without a list**: minified files (a mean line over 300 bytes). They
+  are file nodes; what they call is not known. A file over 4 MiB is not indexed at all, and
+  `ulsp status` names it.
 
 ## Recall
 

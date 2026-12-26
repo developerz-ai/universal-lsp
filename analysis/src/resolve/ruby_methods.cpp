@@ -1,7 +1,9 @@
 // Ruby methods. A bare call is a call on self: the class around it answers,
 // with its ancestors, never the class that one is written in. In a module,
 // self is whatever includes the module.
+#include "closed_sets.hpp"
 #include "lookup.hpp"
+#include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
@@ -87,6 +89,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     const auto& defs = lookup_.facts_.defs;
     const auto receiver = lookup_.facts_.str(refs.receiver[ref]);
     on_class_.reset();
+    on_a_value_ = !receiver.empty() && receiver != "self" && receiver != "super";
     if (refs.context[ref] != RefContext::call) {
         return;
     }
@@ -97,7 +100,7 @@ void RubyLookup::ask(std::uint32_t ref) {
     if (!receiver.empty() && receiver != "self") {
         return; // a value: its type tells (ask_of), if any does
     }
-    auto def = refs.enclosing[ref];
+    auto def = scope_of(lookup_.facts_, ref);
     while (def != extract::kNone && defs.kind[def] != DefKind::method &&
            !extract::owns_members(defs.kind[def])) {
         def = defs.parent[def];
@@ -129,16 +132,26 @@ void RubyLookup::instance_call(Outcome& o) const {
     }
 }
 
-void RubyLookup::doubt_other_side(Outcome& o) const {
-    if (!o.certain() || !other_side(o.targets.front())) {
+void RubyLookup::bare_call(Outcome& o, std::string_view given) {
+    if (!o.found()) {
         return;
     }
-    const auto target = o.targets.front();
-    const auto& defs = rec(target.file).surface().defs;
-    const auto owner = defs.parent[target.def];
-    if (owner != extract::kNone && extract::names_type(defs.kind[owner])) {
-        o.demote(); // a module's may be exposed both ways (`module_function`)
+    if (on_another(given)) {
+        o.demote();
+    } else if (on_class_ == true && given.find(extract::kOwnBlock) == std::string_view::npos) {
+        doubt_other_side(o); // `setup :x` in the body of a class whose base has a `def setup`
     }
+}
+
+void RubyLookup::doubt_other_side(Outcome& o) const {
+    o.demote_if([&](SymRef target) { // a module's may be exposed both ways (`module_function`)
+        if (!other_side(target)) {
+            return false;
+        }
+        const auto& defs = rec(target.file).surface().defs;
+        const auto owner = defs.parent[target.def];
+        return owner != extract::kNone && extract::names_type(defs.kind[owner]);
+    });
 }
 
 RubyLookup::Question RubyLookup::question(std::string_view name, SymRef owner, RefContext context) {
@@ -212,8 +225,7 @@ std::optional<std::vector<SymRef>> RubyLookup::member(SymRef owner, std::string_
 bool RubyLookup::includers_of(SymRef module, std::vector<SymRef>& includers) {
     const auto& record = rec(module.file);
     const auto name = lookup_.consult(record.surface().str(record.surface().defs.name[module.def]));
-    ws_.join_those_with(name);
-    const auto uses = ws_.names.included(self_.family, name);
+    const auto uses = ws_.included(self_.family, name);
     if (uses.size() > kCandidateCap) {
         return false; // included everywhere: no answer worth its cost
     }
@@ -290,7 +302,8 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
         self.found = std::move(given.found);
     }
     auto o = Outcome::of(std::move(self.found), Provenance::resolved);
-    if ((!every || self.doubt) && o.certain()) {
+    o.closed = o.kind == Outcome::Kind::candidates && ClosedSets::one_name(lookup_, o.targets);
+    if (!every || self.doubt) {
         o.demote(); // some includer's is not here, or a module that may have it
     }
     return o;
@@ -299,7 +312,11 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
 // `Request.priority` is `def self.priority`, or a method `module_function` or
 // `extend self` exposes (static in the facts): an instance method is not it.
 void RubyLookup::class_call(std::string_view receiver, Outcome& o) {
-    if (!o.certain() || !names_constant(receiver)) {
+    if (!names_constant(receiver)) {
+        return;
+    }
+    if (!o.certain()) { // not looked into: of several it may be none
+        o.demote();
         return;
     }
     const auto target = o.targets.front();

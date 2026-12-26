@@ -3,7 +3,10 @@
 // impact.cpp.
 #include "engine/index/queries.hpp"
 
+#include "analysis/index/symbol_table.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/whole_sets.hpp"
+#include "engine/workspace/config.hpp"
 
 #include <algorithm>
 #include <tuple>
@@ -15,7 +18,8 @@ using analysis::graph::EdgeKind;
 namespace {
 
 std::vector<SearchHit> found(const IndexSnapshot& snap, std::string_view query,
-                             const analysis::search::SearchOptions& options) {
+                             analysis::search::SearchOptions options) {
+    options.lower = ranked_lower(snap);
     std::vector<SearchHit> out;
     for (const auto& hit : snap.search().search(query, options)) {
         out.push_back({hit.row, hit.score});
@@ -24,6 +28,14 @@ std::vector<SearchHit> found(const IndexSnapshot& snap, std::string_view query,
 }
 
 } // namespace
+
+analysis::search::RankedLower ranked_lower(const IndexSnapshot& snap) {
+    const auto& config = snap.status().config;
+    if (config == nullptr || !config->ranks_any_lower()) {
+        return nullptr;
+    }
+    return [config](std::string_view path) { return config->ranks_lower(path); };
+}
 
 std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query,
                               std::size_t limit) {
@@ -52,9 +64,21 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
     return v;
 }
 
+bool app_uses_test(const IndexSnapshot& snap, std::uint32_t user, std::uint32_t used) {
+    const auto in_test = [&](std::uint32_t node) {
+        return analysis::index::test_path(snap.files()[snap.graph().ref(node).file]->path);
+    };
+    return in_test(used) && !in_test(user);
+}
+
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
+    return relations(snap, std::span(&node, 1), allow_heuristic);
+}
+
+Relations relations(const IndexSnapshot& snap, std::span<const std::uint32_t> nodes,
+                    bool allow_heuristic, std::span<const std::uint32_t> group) {
     Relations out;
-    out.subject = node;
+    out.subject = nodes.front();
     const auto collect = [&](const std::vector<QueryEdge>& edges, std::vector<Related>& into,
                              std::size_t& left_out) {
         for (const QueryEdge& e : edges) {
@@ -67,15 +91,24 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
             }
             into.push_back({e.node, e});
         }
+        const auto unlikely = [&](const Related& r) {
+            return !certain(r.edge) &&
+                   (&into == &out.incoming ? app_uses_test(snap, r.node, out.subject)
+                                           : app_uses_test(snap, out.subject, r.node));
+        };
         std::sort(into.begin(), into.end(), [&](const Related& a, const Related& b) {
             const NodeView va = view(snap, a.node);
             const NodeView vb = view(snap, b.node);
-            return std::make_tuple(static_cast<int>(a.edge.kind), va.path, va.line, va.name) <
-                   std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
+            return std::make_tuple(static_cast<int>(a.edge.kind), unlikely(a), va.path, va.line,
+                                   va.name) < std::make_tuple(static_cast<int>(b.edge.kind),
+                                                              unlikely(b), vb.path, vb.line,
+                                                              vb.name);
         });
     };
-    collect(uses_of(snap, node), out.incoming, out.uncertain_incoming);
-    collect(snap.graph().entity_out(node), out.outgoing, out.uncertain_outgoing);
+    auto uses = uses_of(snap, nodes);
+    settle_together(snap, group, uses);
+    collect(uses, out.incoming, out.uncertain_incoming);
+    collect(used_by(snap, nodes), out.outgoing, out.uncertain_outgoing);
     return out;
 }
 

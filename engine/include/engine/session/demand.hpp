@@ -3,8 +3,9 @@
 // the workspace's paths and a snapshot; the host (workspace_host.hpp) runs them
 // and integrates what they pick ahead of everything else.
 //
-//   seed       named paths, then files whose name holds a query token, then
-//              files whose content does (a bounded byte scan)
+//   seed       named paths, then files whose text defines what a query token names,
+//              has it as a word, or has it at all (a bounded byte scan); a file whose
+//              own name holds a token comes before those that have as much
 //   neighbours the seed's imports, resolved by path or by module name,
 //              transitively up to `import_depth` hops
 //   priority   the rest, nearest the focus first, for the background chunks
@@ -23,6 +24,10 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+namespace ulsp::analysis::parse {
+class LanguageRegistry;
+}
 
 namespace ulsp::session {
 
@@ -49,6 +54,9 @@ struct DemandLimits {
     std::size_t max_neighbours = 96;
     /// Content scan: files larger than this are not read.
     std::uint64_t max_scan_file_bytes = std::uint64_t{1} << 20;
+    /// Lines parsed to see whether they define a token, when more files have it as a word
+    /// than there is room for.
+    std::size_t max_judged_lines = 2048;
 };
 
 /// Identifier-like tokens of `query` worth matching (length >= 3), unique, in order.
@@ -58,7 +66,8 @@ std::vector<std::string> query_tokens(std::string_view query);
 /// host passes the pending ones — integrated files answer through the index). The
 /// content scan reads files under `root` on `pool` and stops at `stop`.
 PathSet select_seed(std::span<const std::string> live_paths, const std::filesystem::path& root,
-                    const Demand& demand, const DemandLimits& limits, core::BackgroundPool& pool,
+                    const Demand& demand, const DemandLimits& limits,
+                    const analysis::parse::LanguageRegistry& languages, core::BackgroundPool& pool,
                     const std::stop_token& stop);
 
 /// Files that files in `from` import, resolved against `live_paths`: a relative

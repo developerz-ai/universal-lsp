@@ -8,18 +8,26 @@
 
 #include "mcp/tools/common.hpp"
 
+#include <cstddef>
 #include <string>
 #include <vector>
 
 namespace ulsp::mcp::detail {
 
-/// "**Uses of `name`** (N; M in tests)" and one line per site:
-/// `- path:line in \`caller\`: \`code\``, test sites folded per file. One
-/// section per symbol of `rows` (a C/C++ function's declarations are one), never
-/// per simple name: `Store.pool` and `tests.pool` are two. "" when nothing
-/// references them. `cut` is set when the deadline left some of `rows` out.
+/// "**Uses of `name`** (N; M in tests)" and every place, up to files_shown files of a hub:
+/// `- path:line in \`caller\`: \`code\`` where they are few, else `- path:3,17,40`, a file's
+/// lines together; test sites always so. The last line says whether that is all, and what else
+/// spells the name. One section per symbol of `rows` (a C/C++ function's declarations are one, and
+/// so are the places of a container that several files open),
+/// never per simple name: `Store.pool` and `tests.pool` are two. "" when nothing references
+/// them. `room`: the characters the answer has for it, past which no code is shown (fit_uses
+/// cuts what is longer still). `cut` is set when the deadline left some of `rows` out.
 std::string call_sites(const ToolEnv& env, SourceCache& sources,
-                       const std::vector<indexer::Row>& rows, bool& cut);
+                       const std::vector<indexer::Row>& rows, std::size_t room, bool& cut);
+
+/// One line for each name of `rows` that other definitions have too: how many, and where the
+/// first are. They follow the uses: what was asked about comes first.
+std::string namesakes(const indexer::IndexSnapshot& snap, const std::vector<indexer::Row>& rows);
 
 /// "Calls `a` path:line, `b` path:line" for what `rows` call (certain edges),
 /// one line per row that calls anything; "" when none do.

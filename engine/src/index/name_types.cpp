@@ -8,6 +8,7 @@
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <array>
 #include <deque>
 #include <set>
 
@@ -111,6 +112,16 @@ bool alias_kind(NodeKind kind, std::string_view language) {
     return kind == NodeKind::type && language != "go";
 }
 
+/// `ReturnType<typeof make>`, `Partial<Props>`: TypeScript works the type out of another one, and
+/// the name says nothing of what its values have.
+bool worked_out(std::string_view type, std::string_view language) {
+    static constexpr auto kNames = std::to_array<std::string_view>(
+        {"Awaited", "Exclude", "Extract", "InstanceType", "NoInfer", "NonNullable", "Omit",
+         "Partial", "Pick", "Readonly", "Record", "Required", "ReturnType", "ThisType"});
+    return speech(language) == speech("typescript") &&
+           std::ranges::find(kNames, type) != kNames.end();
+}
+
 /// Where each name before the one at `at` begins, the nearest first: `Gate`, then `ns` of
 /// `ns::Gate<T>::run`.
 std::vector<std::size_t> scopes_before(std::string_view text, std::size_t at) {
@@ -157,15 +168,7 @@ std::optional<NameVerdict> FileNames::by_head(const NameSubject& subject, std::u
         return same_template(t.qualified_name(type), subject) ? NameVerdict::open
                                                               : NameVerdict::explained;
     };
-    if (!heads_) {
-        heads_.emplace(defs.size(), [&](std::uint32_t d) {
-            return analysis::extract::callable(defs.kind[d])
-                       ? analysis::extract::Span{defs.range[d].bytes.begin,
-                                                 defs.name_range[d].bytes.end}
-                       : analysis::extract::Span{};
-        });
-    }
-    for (const auto d : heads_->at(begin)) {
+    for (const auto d : heads_at(begin)) {
         const auto name = defs.name_range[d].bytes;
         const auto said = facts_->str(defs.name[d]);
         if (!text_.substr(0, name.end).ends_with(said)) {
@@ -223,11 +226,15 @@ bool type_parameter(std::string_view text, std::string_view name) {
     }
     return any_place(text, name, [&](std::string_view rest, std::size_t at) {
         const auto previous = before(text, at);
-        const bool listed =
-            previous == "<" || previous == "," || previous == "[" || previous == "where";
+        const auto in_list = [](std::string_view word) { return word == "<" || word == ","; };
+        const bool listed = in_list(previous) || previous == "[" || previous == "where";
+        // `template <class T>`; `class T:` alone declares a class, Python's.
+        const bool of_template =
+            previous == "typename" ||
+            (previous == "class" &&
+             in_list(before(text, static_cast<std::size_t>(previous.data() - text.data()))));
         return (listed && rest.starts_with(':') && !rest.starts_with("::")) ||
-               rest.starts_with("extends ") || rest.starts_with("super ") ||
-               previous == "typename" || (previous == "class" && !rest.starts_with('{')) ||
+               rest.starts_with("extends ") || rest.starts_with("super ") || of_template ||
                (previous == "[" && !rest.empty() && name_byte(rest.front())) ||
                (rest.starts_with('=') &&
                 rest.substr(1, 24).find("TypeVar(") != std::string_view::npos);
@@ -347,29 +354,6 @@ bool FileNames::same_template(std::string_view qualified, const NameSubject& sub
            (astray(qualified, part) || astray(subject.qualified, ours));
 }
 
-bool FileNames::brought_unseen(std::string_view name, const NameSubject& subject) {
-    const auto& t = snap_.symbols();
-    // A variable of the package's other files, or one a star import brings.
-    if (std::ranges::any_of(snap_.exact(name), [&](Row row) {
-            const auto kind = t.kind[row];
-            return t.name(row) == name && kind != NodeKind::method && kind != NodeKind::field &&
-                   speech(t.language(row)) == speech(language_->id());
-        })) {
-        return true;
-    }
-    if (language_->id() != "go") {
-        return false;
-    }
-    // A package is called what its files say, not what its path ends in: `shop/v2`.
-    const auto& imports = facts_->imports;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        if (imports.bound_count[i] == 0 && brings(subject, i)) {
-            return true;
-        }
-    }
-    return false;
-}
-
 bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
     const auto type = head(written);
     // No owner: a module's method, or one of a class without a name. What includes the
@@ -411,7 +395,8 @@ bool FileNames::excludes(std::string_view written, const NameSubject& subject) {
         it->second = true; // a type of ours, and not related
         return true;
     }
-    it->second = !brought && !inherits_outside(type, subject) &&
+    it->second = !brought && !worked_out(type, language_->id()) &&
+                 !inherits_outside(type, subject) &&
                  !any_place(text_, type, [&](std::string_view rest, std::size_t) {
                      return any_word(arguments(rest), may_be);
                  });
@@ -428,7 +413,7 @@ NameVerdict FileNames::own(const NameSubject& subject, std::string_view self, st
     if (type == subject.owner) {
         return NameVerdict::open;
     }
-    if (std::ranges::any_of(subject.namesakes(), [&](const auto& n) { return n.second == type; })) {
+    if (subject.namesake_in(type)) {
         return NameVerdict::explained;
     }
     if (subject.owner.empty() || related(type, subject)) {

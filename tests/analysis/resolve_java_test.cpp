@@ -81,7 +81,8 @@ TEST(Resolve, JavaStaticImportsFollowMemberAccessibility) {
                                 "src/p/Child.java:Child.run"))
             << test::reference_edges(g);
         test::load(g, {{"src/p/Base.java", "package p; public class Base { "
-                                           "public static void run() {} static void run(char c) {} "
+                                           "public static void run(long v) {} "
+                                           "static void run(char c) {} "
                                            "protected static void run(boolean b) {} }"}});
         EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
                                 "src/p/Base.java:Base.run"))
@@ -162,14 +163,13 @@ TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverlo
     }
 }
 
-TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicability) {
+TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesThatTakeAsMany) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(
-        g,
-        {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
-         {"src/p/B.java", "package p; public class B { public static void run(int x, int y) {} }"},
-         {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
-                               "class Main { void go() { run(1, 2); } }"}});
+        g, {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
+            {"src/p/B.java", "package p; public class B { public static void run(int x) {} }"},
+            {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
+                                  "class Main { void go() { run(1); } }"}});
     for (const auto* owner : {"A", "B"}) {
         EXPECT_TRUE(has_edge(g, std::string("src/app/Main.java:Main.go "
                                             "-calls_candidate[heuristic of 2]-> src/p/") +
@@ -371,6 +371,24 @@ std::uint64_t case_label_work(int foreign) {
 
 TEST(Resolve, JavaCaseLabelsNeverScanAnotherLanguagesConstants) {
     EXPECT_EQ(case_label_work(400), case_label_work(0));
+}
+
+// A variable is no class called the same, whatever says its type.
+TEST(Resolve, JavaALocalIsNoTypeOfItsName) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g,
+               {{"tools.java", "class tools { static int pick(int n) { return n; } }\n"},
+                {"Use.java", "class Use {\n"
+                             "  int parameter(Rows tools) { return tools.pick(1); }\n"
+                             "  int held(Rows r) { var tools = r; return tools.pick(2); }\n"
+                             "  int meant() { return tools.pick(3); }\n}\n"
+                             "class Base { protected Rows tools; }\n"
+                             "class Low extends Base { int own() { return tools.pick(4); } }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_EQ(edge.find("-calls[resolved]->") != std::string::npos,
+                  edge.starts_with("Use.java:Use.meant -calls"))
+            << edge;
+    }
 }
 
 } // namespace

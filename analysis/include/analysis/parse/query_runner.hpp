@@ -88,6 +88,13 @@ struct Predicate {
     std::optional<std::regex> regex;
 };
 
+/// Bytes left out of a node at its two ends: `realm` is all but the first of `:realm`, and
+/// `age` all but the last two of Elixir's `age: `, which its grammar has as one token.
+struct Cut {
+    std::uint32_t front = 0;
+    std::uint32_t back = 0;
+};
+
 struct Property {
     std::string key;
     std::string value;
@@ -144,10 +151,9 @@ public:
     /// (every occurrence); `text` unchanged when the pattern strips nothing.
     std::string strip(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const;
 
-    /// How many bytes `#strip!` removes from the front of `text`, so what is
-    /// left still has a place in the source (a name's range).
-    std::uint32_t strip_front(std::uint32_t pattern, std::uint32_t capture,
-                              std::string_view text) const;
+    /// What `#strip!` takes off the ends of `text`, a node's: a regex that matches at the
+    /// front (`"^:"`) or up to the end (`":\\s*$"`). What is left has a place in the source.
+    Cut cut(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const;
 
     /// A pattern's leading run, lifted out of what tree-sitter runs: `capture`
     /// (kNoCapture when it has none) is on the node the run stands before.
@@ -226,10 +232,19 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
 
 /// The text a node spans in `source`.
 inline std::string_view node_text(TSNode node, std::string_view source) {
+    if (ts_node_is_null(node)) {
+        return {}; // a field this one has not: the `method` of Ruby's `read.(1)`
+    }
     const auto begin = ts_node_start_byte(node);
     const auto end = ts_node_end_byte(node);
     return begin >= end || end > source.size() ? std::string_view{}
                                                : source.substr(begin, end - begin);
+}
+
+/// What `cut` leaves of the text of `node`.
+inline std::string_view node_text(TSNode node, std::string_view source, Cut cut) {
+    const auto text = node_text(node, source);
+    return text.substr(cut.front, text.size() - cut.front - cut.back);
 }
 
 } // namespace ulsp::analysis::parse

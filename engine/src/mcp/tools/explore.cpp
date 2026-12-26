@@ -10,6 +10,7 @@
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/explore_blast.hpp"
 #include "mcp/tools/explore_sites.hpp"
+#include "mcp/tools/explore_source.hpp"
 
 #include <algorithm>
 #include <map>
@@ -23,16 +24,15 @@ using indexer::RankedSymbol;
 using indexer::Row;
 
 constexpr std::size_t ranked_limit = 40;
-constexpr std::size_t max_blast_lines = 8;
 constexpr std::size_t relation_lines_per_kind = 10;
 /// Source shown per name a query names exactly (a name defined in many
 /// places: the best ranked; the rest are listed).
 constexpr std::size_t focus_per_name = 3;
-/// A body longer than this shows its head and its last line.
-constexpr std::uint32_t max_body_lines = 60;
-constexpr std::uint32_t body_head_lines = 40;
-/// Kept for the frame, the not-shown list and the closing note.
-constexpr std::size_t reserve_chars = 1600;
+
+/// Kept for the frame, the not-shown list and the closing note, of an answer of `budget`.
+std::size_t reserve_chars(std::size_t budget) {
+    return std::min<std::size_t>(1600, budget / 4);
+}
 
 std::string relationships(const IndexSnapshot& snap, const std::vector<RankedSymbol>& ranked) {
     std::set<std::uint32_t> members;
@@ -76,39 +76,6 @@ std::string relationships(const IndexSnapshot& snap, const std::vector<RankedSym
     return out;
 }
 
-struct FileGroup {
-    std::uint32_t file = 0;
-    /// Holds code the query is about: before a document that only explains it.
-    bool code = false;
-    double score = 0;
-    std::vector<std::size_t> symbols; // indices into the ranking
-};
-
-/// Characters a run of lines costs when rendered `<n>\t<text>\n`.
-std::size_t run_chars(const render::SourceFile& src, std::uint32_t first, std::uint32_t last) {
-    std::size_t n = 0;
-    for (std::uint32_t l = first; l <= last && l <= src.line_count(); ++l) {
-        n += std::to_string(l).size() + 2 + src.line(l).size();
-    }
-    return n;
-}
-
-/// A definition's lines: all of a short one; the head and the last line of a
-/// long one (the gap marker says the middle was left out).
-std::vector<render::LineRun> body_runs(const analysis::index::SymbolTable& t, Row row) {
-    const std::uint32_t first = t.start_line[row] + 1;
-    const std::uint32_t last = t.end_line[row] + 1;
-    if (last - first + 1 <= max_body_lines) {
-        return {{first, last}};
-    }
-    return {{first, first + body_head_lines - 1}, {last, last}};
-}
-
-/// Containers (a namespace, a module) span whole files: never their source.
-bool container(const analysis::index::SymbolTable& t, Row row) {
-    return t.kind[row] == analysis::graph::NodeKind::module;
-}
-
 std::string kinds_list(const IndexSnapshot& snap, const std::vector<Row>& rows) {
     std::string out;
     constexpr std::size_t shown = 12;
@@ -149,42 +116,23 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         return f;
     }
 
-    std::map<std::uint32_t, FileGroup> groups;
-    for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
-        const auto file = snap.row_file(ranking.symbols[i].row);
-        auto& g = groups[file];
-        g.file = file;
-        g.score += ranking.symbols[i].score;
-        g.code = g.code || (ranking.symbols[i].named && !ranking.symbols[i].beside);
-        g.symbols.push_back(i);
-    }
-    std::vector<FileGroup> files;
-    files.reserve(groups.size());
-    for (auto& [file, g] : groups) {
-        files.push_back(std::move(g));
-    }
-    std::stable_sort(files.begin(), files.end(), [](const FileGroup& a, const FileGroup& b) {
-        return a.code != b.code ? a.code : a.score > b.score;
-    });
+    auto files = detail::files_of(snap, ranking.symbols);
+    const std::size_t files_found = files.size();
 
     std::string head = "**Exploration: " + params.query.substr(0, params.query.find('\n')) +
                        "**\n\nFound " + std::to_string(ranking.symbols.size()) +
                        " symbols across " + std::to_string(files.size()) + " files.\n\n";
     std::vector<Row> blast;
-    const bool code_named = std::ranges::any_of(files, &FileGroup::code);
+    const bool code_named = std::ranges::any_of(files, &detail::FileGroup::code);
     for (const auto& r : ranking.symbols) {
         // Nothing calls a heading: it has a line only where no code is meant.
-        if (r.named && (!r.beside || !code_named) && blast.size() < max_blast_lines) {
+        if (r.named && (!r.beside || !code_named)) {
             blast.push_back(r.row);
         }
     }
     if (blast.empty()) {
         blast.push_back(ranking.symbols.front().row);
     }
-    bool partial = false;
-    head += detail::blast_radius(env, blast, partial);
-    head += "\n";
-
     // Focused: the query names symbols. Their uses (each site's line) and
     // their callees replace the walked neighbours' source and relationships.
     std::set<std::size_t> focus; // ranking indices
@@ -193,7 +141,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         std::map<std::string, std::size_t, std::less<>> per_name;
         for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
             const Row row = ranking.symbols[i].row;
-            if (ranking.symbols[i].named && !container(t, row) &&
+            if (ranking.symbols[i].named && !detail::container(t, row) &&
                 per_name[std::string(t.name(row))]++ < focus_per_name) {
                 focus.insert(i);
                 focus_rows.push_back(row);
@@ -201,88 +149,48 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         }
     }
     const bool focused = !focus.empty();
-    if (focused) {
-        detail::SourceCache site_sources(snap, env.root);
-        head += detail::call_sites(env, site_sources, focus_rows, partial) +
-                detail::callees(snap, focus_rows);
-    } else {
-        head += relationships(snap, ranking.symbols);
-    }
-
-    // Source: the top files, symbols chosen greedily by score per token.
     if (files.size() > max_files) {
         files.resize(max_files);
     }
+    detail::SourceChoice choice(env, ranking, std::move(files), focus);
 
-    // Focused, the named symbols come first, code before what stands beside it; walked
-    // neighbours get a quarter of the source budget, and only for a question, or when
-    // some query term named nothing.
-    struct Pool {
-        std::vector<render::Candidate> candidates;
-        std::vector<std::pair<std::size_t, std::size_t>> owner; // (file slot, ranking index)
-    };
-
-    Pool named_pool;
-    Pool beside_pool;
-    Pool walked_pool;
-    std::vector<render::SourceFile> sources;
-    for (std::size_t s = 0; s < files.size(); ++s) {
-        sources.push_back(render::SourceFile::read(env.root, *snap.files()[files[s].file]));
-        for (const std::size_t i : files[s].symbols) {
-            const Row row = ranking.symbols[i].row;
-            if (container(t, row)) {
-                continue;
-            }
-            std::size_t chars = 0;
-            if (sources.back().state() == render::SourceFile::State::fresh) {
-                for (const auto& run : body_runs(t, row)) {
-                    chars += run_chars(sources.back(), run.first, run.last);
-                }
-            }
-            Pool& pool = focused && !focus.contains(i)             ? walked_pool
-                         : code_named && ranking.symbols[i].beside ? beside_pool
-                                                                   : named_pool;
-            pool.candidates.push_back({ranking.symbols[i].score, chars});
-            pool.owner.emplace_back(s, i);
-        }
+    // The source asked for is the answer: what is said about it gets what that leaves, and
+    // half of the budget at least.
+    const std::size_t room = budget - reserve_chars(budget);
+    const std::size_t about = room - std::min(choice.wanted() * 10 / 9, room / 2);
+    bool partial = false;
+    head += detail::fit_blast(detail::blast_radius(env, blast, partial), about / 2);
+    head += "\n";
+    if (focused) {
+        const auto rest = [&] { return about > head.size() ? about - head.size() : 0; };
+        detail::SourceCache site_sources(snap, env.root);
+        const auto uses = detail::call_sites(env, site_sources, focus_rows, rest(), partial);
+        head += detail::fit_uses(uses, rest());
+        head += detail::fit_lines(detail::namesakes(snap, focus_rows), rest());
+        head += detail::fit_lines(detail::callees(snap, focus_rows), rest());
+    } else {
+        head += relationships(snap, ranking.symbols);
     }
-    const std::size_t used = head.size() + reserve_chars;
-    const std::size_t source_budget = (budget > used ? budget - used : 0) * 9 / 10;
-    std::vector<std::vector<std::size_t>> shown(files.size());
-    std::set<std::size_t> shown_rank;
-    std::size_t filled = 0;
-    const auto fill = [&](const Pool& pool, std::size_t capacity) {
-        for (const std::size_t c : render::greedy_fill(pool.candidates, capacity)) {
-            if (pool.candidates[c].chars != 0) {
-                shown[pool.owner[c].first].push_back(pool.owner[c].second);
-                shown_rank.insert(pool.owner[c].second);
-                filled += pool.candidates[c].chars;
-            }
-        }
-    };
-    fill(named_pool, source_budget);
-    fill(beside_pool, source_budget > filled ? source_budget - filled : 0);
-    if (focused && (ranking.question || !ranking.unmatched.empty())) {
-        const std::size_t left = source_budget > filled ? source_budget - filled : 0;
-        fill(walked_pool, std::min(left, source_budget / 4));
-    }
+    const std::size_t source_budget = (room > head.size() ? room - head.size() : 0) * 9 / 10;
+    choice.fill(source_budget);
+    const auto& shown_rank = choice.shown();
 
     std::string source = "**Source Code**\n\n> Verbatim source re-read from disk on this call, "
                          "line-numbered like a Read: treat each block as already read.\n\n";
     bool truncated = false;
     std::size_t remaining = source_budget;
     std::size_t sent_before = 0;
-    for (std::size_t s = 0; s < files.size(); ++s) {
+    for (std::size_t s = 0; s < choice.files().size(); ++s) {
         if (env.deadline.passed()) {
             partial = true;
             break;
         }
-        const auto& rec = *snap.files()[files[s].file];
-        const auto& src = sources[s];
-        const std::string lang = detail::fence_language(snap, files[s].file);
+        const auto& rec = *snap.files()[choice.files()[s].file];
+        const auto& src = choice.source(s);
+        const std::string lang = detail::fence_language(snap, choice.files()[s].file);
         if (src.state() != render::SourceFile::State::fresh) {
             const bool whole = src.state() == render::SourceFile::State::drifted &&
-                               run_chars(src, 1, src.line_count()) + 200 < remaining;
+                               detail::run_chars(src, 1, src.line_count()) + 200 < remaining;
             source += "**`" + rec.path + "`** — " +
                       (src.state() == render::SourceFile::State::missing
                            ? "missing on disk since indexing; not shown\n\n"
@@ -300,14 +208,14 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
         std::vector<render::LineRun> runs;
         std::vector<Row> rows;
         std::vector<Row> again;
-        for (const std::size_t i : shown[s]) {
+        for (const std::size_t i : choice.shown(s)) {
             const Row row = ranking.symbols[i].row;
             auto key = detail::source_key(snap, row);
             if (params.dedup && env.session != nullptr && env.session->sent(key)) {
                 again.push_back(row);
                 continue;
             }
-            const auto body = body_runs(t, row);
+            const auto body = detail::body_runs(t, row);
             runs.insert(runs.end(), body.begin(), body.end());
             if (body.size() == 1) { // else its middle is left out
                 f.sources.push_back(
@@ -377,14 +285,12 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
 
     f.body = head + source + rest;
     f.status = partial ? "partial" : "ok";
-    f.missing = !ranking.unmatched.empty();
     if (partial) {
         f.retry_after_s = 1;
     }
     f.summary =
-        std::to_string(ranking.symbols.size()) + " symbols across " +
-        std::to_string(groups.size()) + " files; source for " +
-        std::to_string(shown_rank.size() - sent_before) +
+        std::to_string(ranking.symbols.size()) + " symbols across " + std::to_string(files_found) +
+        " files; source for " + std::to_string(shown_rank.size() - sent_before) +
         (sent_before == 0 ? "" : " (" + std::to_string(sent_before) + " sent earlier)") +
         (truncated ? " (truncated to budget)" : "") + ", ≈" +
         std::to_string(render::estimate_tokens(f.body.size())) + " tokens" +
@@ -407,9 +313,10 @@ ToolSpec explore_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "explore",
         .description =
-            "Answers a question about this code in one call. Takes a question, symbol names, paths "
-            "or #handles; returns the source that matters with line numbers, its callers and what "
-            "a change to it breaks: what a grep and several file reads would find.",
+            "Who calls X, is X used, what breaks if X changes, how does Y work: one call answers "
+            "it. Takes `Class.method`, names, paths, #handles or a question; returns every "
+            "use as path:line, the tests and the source. A text search finds a name; this says "
+            "which definition each use means, or that it is uncertain.",
         .arguments = {arg::required(
                           arg::text("query", "A question, or names, paths, #handles", 2000)),
                       arg::integer("max_files", 1, 20, std::nullopt,

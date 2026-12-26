@@ -6,6 +6,7 @@
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -22,11 +23,21 @@ protected:
             spit(repo() / module_path(i), module(i));
         }
         for (int i = 0; i < 6; ++i) {
-            for (const auto& [path, text] : by_package(i)) {
-                spit(repo() / path, text);
+            for (const auto& files : {by_package(i), by_agreement(i)}) {
+                for (const auto& [path, text] : files) {
+                    spit(repo() / path, text);
+                }
             }
         }
-        age(repo());
+        spit(repo() / "config/application.rb",
+             "module Shop\n  class Application\n    config.autoload_paths << 'extras'\n  end\n"
+             "end\n");
+        spit(
+            repo() / "py/conftest.py",
+            "import pytest\n\n\n@pytest.fixture(name=\"own1\")\ndef make_one():\n    return 1\n\n\n"
+            "@pytest.fixture(autouse=True)\ndef clean(): ...\n\n\n@pytest.fixture\n"
+            "def own2(own1): ...\n");
+        clock_.pass(std::chrono::hours{1});
     }
 
     static std::string module_path(int i) {
@@ -67,6 +78,42 @@ protected:
                                            "(x):\n    return own" + next + "(x)\n"},
                 {"rb/r" + n + ".rb",
                  "class Box\n  def own" + n + "\n    own" + next + "\n  end\nend\n"}};
+    }
+
+    /// Files that are joined by what neither names in the other: an autoloader's roots, what a
+    /// test framework hands on, the class of a file of another language, a module that is handed on
+    /// whole. And names that none has but its own file: a method of an example group, a test's
+    /// title, a program in a string.
+    static std::map<std::string, std::string> by_agreement(int i) {
+        const std::string n = std::to_string(i);
+        const std::string next = std::to_string((i + 1) % 6);
+        const std::string here = std::to_string(i % 2);
+        const std::string module =
+            "'../" + module_path(i).substr(0, module_path(i).size() - 3) + "'";
+        return {
+            {"web/whole" + n + ".ts", "export * as api" + n + " from " + module +
+                                          ";\nexport const held" + n + " = await import(" + module +
+                                          ");\n"},
+            {"web/use" + n + ".ts", "import { api" + n + ", held" + n + " } from './whole" + n +
+                                        "';\napi" + n + ".own" + n + "(1);\nheld" + n + ".own" + n +
+                                        "(2);\nnew held" + n + ".Box" + n + "().read(3);\n"},
+            {"extras/shelf" + n + ".rb", "class Shelf" + n + "\n  def own" + n + "\n    Shelf" +
+                                             next + ".new.own" + next + "\n  end\nend\n"},
+            {"lib/shelves" + n + ".rb", "module Other\n  class Shelf" + n + "\n    def own" + next +
+                                            "\n    end\n  end\nend\n"},
+            {"spec/r" + n + "_spec.rb",
+             "describe 'own" + n + "' do\n  let(:own" + n + ") { Shelf" + n + ".new }\n  it 'own" +
+                 next + "' do\n    own" + n + ".own" + n + "\n    own" + next +
+                 "\n    run(<<~RUBY)\n      class Shelf" + n + "\n        def own" + next +
+                 "\n        end\n      end\n    RUBY\n  end\nend\n"},
+            {"py/test_mod" + n + ".py",
+             "def test_own" + n + "(own" + n + ", own" + next + "):\n    own" + n + "\n"},
+            {"java/p" + here + "/K" + n + ".kt", "package p" + here + "\n\nfun own" + n +
+                                                     "(): Int { return 1 }\n\nclass K" + n +
+                                                     " {\n    val size: Int = own" + n + "()\n}\n"},
+            {"java/p" + here + "/U" + n + ".java",
+             "package p" + here + ";\n\nclass U" + n + " {\n  int own(K" + n +
+                 " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"}};
     }
 
     /// Every edge with the lines it joins and all it says of itself, every definition.
@@ -203,7 +250,7 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         }
         const auto report = open()->settle();
         ASSERT_FALSE(report.apply.materialized) << what;
-        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front();
+        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);
         ASSERT_EQ(got.size(), expected.size()) << what << "\n" << difference(got, expected);

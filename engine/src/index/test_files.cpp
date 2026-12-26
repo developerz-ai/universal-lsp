@@ -10,6 +10,7 @@
 
 #include <ranges>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -33,8 +34,40 @@ bool marks_tests(std::string_view query) {
 
 } // namespace
 
-bool TestFiles::by_path(std::string_view path) {
-    return analysis::index::test_path(path);
+std::optional<bool> TestFiles::declared(std::uint32_t file) const {
+    const auto& record = *snap_.files()[file];
+    auto rules = declared_.find(record.language());
+    if (rules == declared_.end()) {
+        std::optional<workspace::IgnoreRules> compiled;
+        const auto* plugin = snap_.languages().find_by_name(record.language());
+        if (const auto* lines = plugin == nullptr ? nullptr : &plugin->spec().tests.files;
+            lines != nullptr && *lines) {
+            workspace::IgnoreRules& rule = compiled.emplace();
+            for (const std::string& line : **lines) {
+                if (auto pattern = workspace::PathPattern::parse(line, "")) {
+                    rule.add(std::move(*pattern));
+                }
+            }
+        }
+        rules = declared_.emplace(std::string(record.language()), std::move(compiled)).first;
+    }
+    const auto& matching = rules->second;
+    if (!matching) {
+        return std::nullopt;
+    }
+    return !record.is_config() && matching->match(record.path, false).value_or(false);
+}
+
+bool TestFiles::by_path(std::uint32_t file) const {
+    auto& known = by_path_[file];
+    if (known == Known::unasked) {
+        const std::string& path = snap_.files()[file]->path;
+        const auto says = declared(file);
+        const bool is = says ? *says || analysis::index::in_test_directory(path)
+                             : analysis::index::test_path(path);
+        known = is ? Known::yes : Known::no;
+    }
+    return known == Known::yes;
 }
 
 TestFiles::Rule TestFiles::rule(std::string_view language) const {
@@ -52,8 +85,10 @@ TestFiles::Rule TestFiles::rule(std::string_view language) const {
     return rules_.emplace(language, rule).first->second;
 }
 
-bool TestFiles::built_with(std::string_view language, std::string_view path) const {
-    const auto* plugin = snap_.languages().find_by_name(language);
+bool TestFiles::built_with(std::uint32_t file) const {
+    const auto& record = *snap_.files()[file];
+    const auto* plugin = snap_.languages().find_by_name(record.language());
+    const std::string_view path = record.path;
     return plugin != nullptr &&
            std::ranges::any_of(plugin->spec().file_names, [&](const std::string& name) {
                return name == path.substr(path.rfind('/') + 1);
@@ -65,9 +100,12 @@ bool TestFiles::runs(std::uint32_t file) const {
 }
 
 bool TestFiles::runs_by_path(std::uint32_t file) const {
+    if (const auto says = declared(file)) {
+        return *says;
+    }
     const auto& record = *snap_.files()[file];
     return !record.is_config() && by_path(file) && rule(record.language()) != Rule::no_code &&
-           !built_with(record.language(), record.path);
+           !built_with(file);
 }
 
 bool TestFiles::covers(std::uint32_t file, analysis::index::Row row) const {
@@ -107,6 +145,18 @@ std::vector<std::string> TestFiles::all() const {
     return out;
 }
 
+std::vector<std::string> TestFiles::others(const std::function<bool(std::uint32_t)>& fn) const {
+    std::vector<std::string> out;
+    for (std::uint32_t file = 0; file < snap_.files().size(); ++file) { // in the order of paths
+        const auto& record = *snap_.files()[file];
+        if (!record.is_config() && by_path(file) && !runs(file) &&
+            rule(record.language()) != Rule::no_code && !built_with(file) && fn(file)) {
+            out.push_back(record.path);
+        }
+    }
+    return out;
+}
+
 std::vector<std::string> TestFiles::languages_without_a_rule() const {
     for (const auto& record : snap_.files()) {
         if (!record->is_config()) {
@@ -123,7 +173,7 @@ std::vector<std::string> TestFiles::languages_without_a_rule() const {
 }
 
 bool TestFiles::may_be_unseen(const std::filesystem::path& root, const std::string& path) const {
-    if (!by_path(path) || snap_.file_index(path)) {
+    if (!analysis::index::test_path(path) || snap_.file_index(path)) {
         return false;
     }
     const auto file = root / core::path_from_utf8(path);

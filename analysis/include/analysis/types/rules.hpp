@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,6 +97,14 @@ enum class Role : std::uint8_t {
     /// as what it points to). `value`: the name's initial value. A `name` key
     /// that selects one selects the name inside.
     declarator,
+    /// `Some(row)` in a match: its one other child has what the wrapper `callee` names
+    /// hands on (TypeRules::wrappers); without `callee`, a tuple.
+    pattern,
+    /// `x?`: what the first named child hands on by the syntax `type` names.
+    unwrap,
+    /// A macro's call (`callee`), its `arguments` kept as tokens: expressions, where the macro
+    /// is one that takes them (Rust's extract::rust_expression_macro).
+    tokens,
 };
 
 enum class AnnotationForm : std::uint8_t {
@@ -115,6 +124,8 @@ enum class AnnotationForm : std::uint8_t {
     literal,
     /// Like a wrapper, or the first nullish type (`Store?`).
     optional,
+    /// No type (Rust's lifetime `'a`): among type arguments, or parameters, none.
+    none,
 };
 
 enum class Style : std::uint8_t {
@@ -141,9 +152,8 @@ constexpr bool classes_scope_types(Style style) noexcept {
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
-static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declarator) + 1);
-static_assert(plugin::type_form_names.size() ==
-              static_cast<std::size_t>(AnnotationForm::optional) + 1);
+static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::tokens) + 1);
+static_assert(plugin::type_form_names.size() == static_cast<std::size_t>(AnnotationForm::none) + 1);
 static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::c) + 1);
 
 struct NodeRule {
@@ -218,6 +228,28 @@ struct MutatingRule {
     friend bool operator==(const MutatingRule&, const MutatingRule&) = default;
 };
 
+/// Library types that hand on one of their arguments, and by what (docs/plugins/schema.md).
+struct WrapperRule {
+    /// What gives another of these types, of the same argument.
+    struct Makes {
+        std::string type;
+        std::vector<std::string> by;
+
+        friend bool operator==(const Makes&, const Makes&) = default;
+    };
+
+    std::vector<std::string> types;
+    std::uint32_t argument = 1; // 1-based
+    std::vector<std::string> gives;
+    std::vector<std::string> keeps;
+    std::vector<Makes> makes;
+    std::vector<std::string> passes; // each an extract::PassedTo
+    std::vector<std::string> wraps;
+    bool through = false;
+
+    friend bool operator==(const WrapperRule&, const WrapperRule&) = default;
+};
+
 struct TypeRules {
     Style style = Style::typescript;
     std::vector<NodeRule> nodes;
@@ -255,7 +287,8 @@ struct TypeRules {
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
     /// Calls whose block's `this` is an object of a library, which has no member a class
-    /// here is asked for by a bare name (Kotlin `launch`): such a name is the class's.
+    /// here is asked for by a bare name (Kotlin `launch`): such a name is the class's. The type
+    /// behind a colon, `launch:CoroutineScope`, where it has nothing a bare name could mean.
     std::vector<std::string> library_self;
     /// Names a block may use for its arguments without declaring them (Ruby `_1`,
     /// `it`): unbound, such a name is a value nothing here types, never a call.
@@ -286,6 +319,17 @@ struct TypeRules {
     bool doc_types = false;
     /// Value types and their methods that change the value in place.
     std::vector<MutatingRule> mutating;
+    /// How a type is spelled in its own body (`Self`).
+    std::string self_type;
+    /// The plugin's, then those that `promise_type` and `array_type` say.
+    std::vector<WrapperRule> wrappers;
+
+    /// The row of the type `name` spells, by a path or not; null: it is none of them.
+    const WrapperRule* wrapper(std::string_view name) const;
+
+    /// The type `library_self` says for a block given to `callee`, empty where it says none;
+    /// nullopt: `callee` is not listed.
+    std::optional<std::string_view> library_block(std::string_view callee) const;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

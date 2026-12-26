@@ -47,32 +47,36 @@ def module ShopWeb.UserController @19:1-30:4 name@19:11-19:33 sig="defmodule Sho
   def function ShopWeb.UserController.show @22:3-25:6 name@22:7-22:11 sig="def show(conn, %{\"id\" => id}) do"
   def function ShopWeb.UserController.load @27:3-27:50 name@27:8-27:12 vis=private sig="defp load(id), do: Shop.Repo.get(Shop.User, id)"
   def function ShopWeb.UserController.describe @29:3-29:37 name@29:8-29:16 vis=private sig="defp describe(user), do: user.name"
-def function String.Chars.Shop.User.to_string @33:3-33:37 name@33:7-33:16 sig="def to_string(user), do: user.name"
-def function String.Chars.Shop.Order.to_string @37:3-37:37 name@37:7-37:16 sig="def to_string(order), do: order.id"
+def function String.Chars.Shop.User.to_string @33:3-33:37 name@33:7-33:16 on=String.Chars sig="def to_string(user), do: user.name"
+def function String.Chars.Shop.Order.to_string @37:3-37:37 name@37:7-37:16 on=String.Chars sig="def to_string(order), do: order.id"
 def module Shop.Report @40:1-46:4 name@40:11-40:22 sig="defmodule Shop.Report do"
   def function Shop.Report.node_name @41:3-41:34 name@41:7-41:16 sig="def node_name, do: :erlang.node"
   def function Shop.Report.run @43:3-43:35 name@43:7-43:10 sig="def run, do: describe(\"invoice\")"
   def function Shop.Report.describe @45:3-45:32 name@45:8-45:16 vis=private sig="defp describe(kind), do: kind"
 def module Helpers @48:1-76:4 name@48:11-48:18 sig="defmodule Helpers do"
-  def function String.Chars.URI.to_string @50:5-50:37 name@50:9-50:18 sig="def to_string(uri), do: uri.host"
-  def function Inspect.Shop.User.inspect @54:5-54:41 name@54:9-54:16 sig="def inspect(value, _opts), do: value"
-  def function Inspect.Shop.Order.inspect @54:5-54:41 name@54:9-54:16 sig="def inspect(value, _opts), do: value"
-  def function Enumerable.Helpers.count @58:5-58:38 name@58:9-58:14 sig="def count(_helpers), do: {:ok, 0}"
+  def function String.Chars.URI.to_string @50:5-50:37 name@50:9-50:18 on=String.Chars sig="def to_string(uri), do: uri.host"
+  def function Inspect.Shop.User.inspect @54:5-54:41 name@54:9-54:16 on=Inspect sig="def inspect(value, _opts), do: value"
+  def function Inspect.Shop.Order.inspect @54:5-54:41 name@54:9-54:16 on=Inspect sig="def inspect(value, _opts), do: value"
+  def function Enumerable.Helpers.count @58:5-58:38 name@58:9-58:14 on=Enumerable sig="def count(_helpers), do: {:ok, 0}"
   def module Helpers.Nested @61:3-65:6 name@61:13-61:19 sig="defmodule Nested do"
-    def function Enumerable.Helpers.Nested.count @63:7-63:39 name@63:11-63:16 sig="def count(_nested), do: {:ok, 1}"
+    def function Enumerable.Helpers.Nested.count @63:7-63:39 name@63:11-63:16 on=Enumerable sig="def count(_nested), do: {:ok, 1}"
   def function Helpers.label @67:3-67:45 name@67:7-67:12 sig="def label(kind_end), do: describe kind_end"
   def function Helpers.quoted @69:3-69:38 name@69:7-69:13 sig="def quoted, do: describe(\"a do: b\")"
   def function Helpers.empty @71:3-71:25 name@71:7-71:12 sig="def empty, do: setup()"
   def function Helpers.setup @73:3-73:22 name@73:8-73:13 vis=private sig="defp setup, do: :ok"
   def function Helpers.describe @75:3-75:32 name@75:8-75:16 vis=private sig="defp describe(kind), do: kind"
 def module Shop.ReportTest @78:1-90:4 name@78:11-78:26 sig="defmodule Shop.ReportTest do"
-ref call scope @4:3-4:8 in=ShopWeb.Router
+  def function Shop.ReportTest.runs @81:3-81:23 name@81:9-81:13 sig="test \"runs\", do: :ok"
+  def function Shop.ReportTest.with context @83:3-83:36 name@83:9-83:21 sig="test \"with context\", ctx, do: ctx"
+  def function Shop.ReportTest.with a map @85:3-85:45 name@85:9-85:19 sig="test \"with a map\", %{user: user}, do: user"
+  def function Shop.ReportTest.on the next line @87:3-89:10 name@87:9-87:25 sig="test \"on the next line\","
+ref call scope @4:3-4:8 in=ShopWeb.Router passes=3
 ref type ShopWeb @4:17-4:24 in=ShopWeb.Router
-ref call get @5:5-5:8 in=ShopWeb.Router
+ref call get @5:5-5:8 in=ShopWeb.Router passes=3
 ref type UserController @5:23-5:37 in=GET /api/users/:id
-ref call post @6:5-6:9 in=ShopWeb.Router
+ref call post @6:5-6:9 in=ShopWeb.Router passes=3
 ref type UserController @6:20-6:34 in=POST /api/users
-ref call resources @7:5-7:14 in=ShopWeb.Router
+ref call resources @7:5-7:14 in=ShopWeb.Router passes=2
 ref type OrderController @7:26-7:41 in=GET /api/orders
 ref type OrderController @7:26-7:41 in=POST /api/orders
 ref type OrderController @7:26-7:41 in=GET /api/orders/new
@@ -80,32 +84,36 @@ ref type OrderController @7:26-7:41 in=GET /api/orders/:id/edit
 ref type OrderController @7:26-7:41 in=GET /api/orders/:id
 ref type OrderController @7:26-7:41 in=PATCH|PUT /api/orders/:id
 ref type OrderController @7:26-7:41 in=DELETE /api/orders/:id
-ref call schema @14:3-14:9 in=Shop.User
-ref call field @15:5-15:10 in=Shop.User
-ref call load @23:12-23:16 in=ShopWeb.UserController.show
-ref call json @24:5-24:9 in=ShopWeb.UserController.show
-ref call describe @24:16-24:24 in=ShopWeb.UserController.show
-ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo
+ref call schema @14:3-14:9 in=Shop.User passes=2
+ref call field @15:5-15:10 in=Shop.User passes=2
+ref call load @23:12-23:16 in=ShopWeb.UserController.show passes=1
+ref call json @24:5-24:9 in=ShopWeb.UserController.show passes=2
+ref call describe @24:16-24:24 in=ShopWeb.UserController.show passes=1
+ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo passes=2
 ref type Shop.User @27:36-27:45 in=ShopWeb.UserController.load
+ref read name @29:33-29:37 in=ShopWeb.UserController.describe recv=user
 ref inherit String.Chars @32:9-32:21
+ref read name @33:33-33:37 in=String.Chars.Shop.User.to_string recv=user
 ref inherit String.Chars @36:9-36:21
-ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
-ref call describe @43:16-43:24 in=Shop.Report.run
+ref read id @37:35-37:37 in=String.Chars.Shop.Order.to_string recv=order
+ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang passes=0
+ref call describe @43:16-43:24 in=Shop.Report.run passes=1
 ref inherit String.Chars @49:11-49:23 in=Helpers
+ref read host @50:33-50:37 in=String.Chars.URI.to_string recv=uri
 ref inherit Inspect @53:11-53:18 in=Helpers
 ref inherit Enumerable @57:11-57:21 in=Helpers
 ref inherit Enumerable @62:13-62:23 in=Helpers.Nested
-ref call describe @67:28-67:36 in=Helpers.label
-ref call describe @69:19-69:27 in=Helpers.quoted
-ref call setup @71:18-71:23 in=Helpers.empty
+ref call describe @67:28-67:36 in=Helpers.label passes=1
+ref call describe @69:19-69:27 in=Helpers.quoted passes=1
+ref call setup @71:18-71:23 in=Helpers.empty passes=0
 import "Phoenix.Router" @2:3-2:21 in @30-214
 import "Ecto.Schema" @12:3-12:18 in @241-312
 import "Phoenix.Controller" @20:3-20:25 in @352-560
 import "ExUnit.Case" @79:3-79:18 in @1433-1605
-test test "runs" @81:3-81:23
-test test "with context" @83:3-83:36
-test test "with a map" @85:3-85:45
-test test "on the next line" @87:3-89:10
+test titled "runs" @81:3-81:23 def=Shop.ReportTest.runs
+test titled "with context" @83:3-83:36 def=Shop.ReportTest.with context
+test titled "with a map" @85:3-85:45 def=Shop.ReportTest.with a map
+test titled "on the next line" @87:3-89:10 def=Shop.ReportTest.on the next line
 literal sql_table "users" @14:10-14:17
 
 ## edges

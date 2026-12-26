@@ -45,15 +45,32 @@ public:
         }
     }
 
+    /// Whether nothing starts the program at `path` without its name (`entrypoints.named`).
+    bool named(std::string_view language, std::string_view path) {
+        return of(language).named.match(path, false).value_or(false);
+    }
+
+    /// The words that say so in the text of one.
+    const std::vector<std::string>& marks(std::string_view language) { return of(language).marks; }
+
     bool function(std::string_view language, std::string_view name) {
         const auto& functions = of(language).functions;
         return std::ranges::find(functions, name) != functions.end();
+    }
+
+    /// The language's own decorator `name`, which hands what it stands on to nobody.
+    bool private_decorator(std::string_view language, std::string_view name) {
+        const auto& decorators = of(language).private_decorators;
+        return std::ranges::find(decorators, name) != decorators.end();
     }
 
 private:
     struct Rules {
         std::vector<workspace::PathPattern> files;
         std::vector<std::string> functions;
+        workspace::IgnoreRules named;
+        std::vector<std::string> marks;
+        std::vector<std::string> private_decorators;
     };
 
     const Rules& of(std::string_view language) {
@@ -68,6 +85,13 @@ private:
                 }
             }
             rules.functions = lang->spec().entrypoints.functions;
+            for (const auto& line : lang->spec().entrypoints.named_files) {
+                if (auto p = workspace::PathPattern::parse(line, "")) {
+                    rules.named.add(std::move(*p));
+                }
+            }
+            rules.marks = lang->spec().entrypoints.named_marks;
+            rules.private_decorators = lang->spec().entrypoints.private_decorators;
         }
         return cache_.emplace(std::string(language), std::move(rules)).first->second;
     }

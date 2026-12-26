@@ -8,7 +8,10 @@
 #include "analysis/resolve/types.hpp"
 #include "workspace.hpp"
 
+#include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +33,20 @@ struct TypeIn {
     std::uint32_t at = extract::kNone;
     /// The class itself: its static members, not an instance's.
     bool itself = false;
+    /// What it hands on (extract::wrapped), as `argument_in` spells it; empty: not told.
+    std::string_view argument{};
+
+    /// Where that is read, when not where `type` is: `Result<Row>` of a file whose `Result` is
+    /// an alias in another one.
+    struct Place {
+        FileId file = 0;
+        std::uint32_t enclosing = extract::kNone;
+        std::uint32_t at = extract::kNone;
+    };
+
+    std::optional<Place> argument_in{};
+    /// `type` is the library's, whatever a file calls so: made by the plugin's rules.
+    bool library = false;
 };
 
 struct Outcome {
@@ -37,6 +54,11 @@ struct Outcome {
 
     Kind kind = Kind::none;
     graph::Provenance provenance = graph::Provenance::resolved;
+    /// Of candidates: the reference is proven to mean one of them, whichever
+    /// (closed_sets.cpp). Else they are what has the name, and it may mean none of them.
+    bool closed = false;
+    /// demote() was called: nothing closes them after that.
+    bool in_doubt = false;
     std::vector<SymRef> targets;
     std::uint32_t count = 0;
 
@@ -53,8 +75,24 @@ struct Outcome {
 
     bool certain() const noexcept { return kind == Kind::resolved; }
 
-    /// A certain target becomes the one candidate: the evidence is incomplete.
+    /// The one definition it is certain of. Nothing where that is a file or a crate, which a
+    /// name can mean too: neither has a row, a type or members.
+    std::optional<SymRef> definition() const {
+        return certain() && targets.front().def != extract::kNone ? std::optional(targets.front())
+                                                                  : std::nullopt;
+    }
+
+    /// A certain target becomes the one candidate, and of several it may be none: the evidence
+    /// is incomplete.
     void demote();
+
+    /// demote() where `doubted(target)` holds for any target.
+    template <class Doubted>
+    void demote_if(Doubted&& doubted) {
+        if (found() && std::ranges::any_of(targets, doubted)) {
+            demote();
+        }
+    }
 };
 
 /// Declared directly in a C++ namespace body.
@@ -77,12 +115,24 @@ bool constructor_unmeant(const FileRecord& r, std::uint32_t def, extract::RefCon
 /// object is called through; a macro is in no scope (CppLookup::macro).
 bool cpp_accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
+/// The `get size()` among `found`, or beside it (`set size(n)`) in the same type; `of_class`:
+/// its `static get size()`, which is another member.
+std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bool of_class);
+
 /// A variable, a constant or a field, which may hold a function; an enum's member does not.
 [[nodiscard]] bool may_hold_function(extract::DefKind kind) noexcept;
 /// A variable of the language may hold a function, and `f()` calls what it holds.
 [[nodiscard]] bool holds_functions(std::string_view language) noexcept;
 /// Outside its type an enum's member is named through it (`Color.red`), as C's are not.
 [[nodiscard]] bool names_constants_whole(std::string_view language) noexcept;
+
+/// What only the package of `def`, a member of a type of `r`, sees: Java's with no word for it.
+[[nodiscard]] bool package_only(const FileRecord& r, std::uint32_t def);
+/// Where a member reached on a class's name says it is the class's (typed_receivers.cpp).
+[[nodiscard]] bool marks_statics(std::string_view language) noexcept;
+/// The import statement that loads the module `type` is (extract::kModuleType; type_names.cpp).
+[[nodiscard]] std::optional<std::size_t> loads(const extract::FileFacts& facts,
+                                               std::string_view type);
 
 /// C and C++, which share headers, scopes and the preprocessor.
 inline bool c_family(std::string_view language) noexcept {

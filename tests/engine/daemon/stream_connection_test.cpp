@@ -100,4 +100,81 @@ TEST_F(StreamConnectionTest, AbortedItWaitsForNoReader) {
     EXPECT_FALSE(everything().ends_with("last"));
 }
 
+/// A client that asks and does not read: the answers wait up to a limit, then its
+/// questions do. Once it reads, it gets every answer, in order.
+TEST_F(StreamConnectionTest, APeerThatDoesNotReadIsReadNoFurtherAndLosesNothing) {
+    constexpr int questions = 1300;
+    constexpr std::size_t answer = std::size_t{64} << 10; // 80 MB if all of them waited
+    int asked = 0;
+    start(
+        [&](std::string_view body) {
+            ++asked;
+            connection_->send(std::string(body) + std::string(answer, '.'));
+        },
+        [this] { connection_->close(); });
+    std::string all;
+    for (int i = 0; i < questions; ++i) {
+        all += std::to_string(10'000 + i) + "\n";
+    }
+    ASSERT_TRUE(daemon::write_all(client_.get(), all)); // fits a socket's buffer, 8 KB on macOS
+    daemon::close_write(client_.get());
+    while (io_.poll_one() != 0) { // until nothing can go on
+    }
+    const auto limit = static_cast<int>(transport::max_unsent / answer);
+    EXPECT_GT(asked, limit / 2);
+    EXPECT_LE(asked, limit + 64) << "what the socket took, and one message over";
+
+    const std::jthread serving([this] { io_.run(); });
+    const std::string answers = everything();
+    EXPECT_EQ(asked, questions);
+    ASSERT_EQ(answers.size(), questions * (answer + 6));
+    for (int i = 0; i < questions; ++i) {
+        const auto at = static_cast<std::size_t>(i) * (answer + 6);
+        ASSERT_EQ(answers.substr(at, 5), std::to_string(10'000 + i));
+    }
+}
+
+TEST_F(StreamConnectionTest, AnAnswerOverTheLimitStillGoesOut) {
+    start([this](
+              std::string_view) { connection_->send(std::string(transport::max_unsent + 1, 'x')); },
+          [this] { connection_->close(); });
+    ASSERT_TRUE(daemon::write_all(client_.get(), "1\n2\n"));
+    daemon::close_write(client_.get());
+    const std::jthread serving([this] { io_.run(); });
+    EXPECT_EQ(everything().size(), 2 * (transport::max_unsent + 2));
+}
+
+TEST_F(StreamConnectionTest, HeldByItsOwnerItReadsOnWhenResumed) {
+    bool full = false;
+    std::string seen;
+    connection_->hold_while([&] { return full; });
+    start(
+        [&](std::string_view body) {
+            seen += body;
+            full = true;
+        },
+        [this] { connection_->close(); });
+    ASSERT_TRUE(daemon::write_all(client_.get(), "a\nb\n"));
+    daemon::close_write(client_.get());
+    while (seen.empty()) {
+        io_.run_one();
+    }
+    io_.poll();
+    EXPECT_EQ(seen, "a");
+    connection_->resume(); // still full
+    io_.poll();
+    EXPECT_EQ(seen, "a");
+    full = false;
+    connection_->resume();
+    while (seen.size() < 2) {
+        io_.run_one();
+    }
+    EXPECT_EQ(seen, "ab");
+    EXPECT_FALSE(closed_);
+    full = false;
+    connection_->resume();
+    io_.run();
+    EXPECT_TRUE(closed_) << "the end of the input came behind the last message";
+}
+
 } // namespace

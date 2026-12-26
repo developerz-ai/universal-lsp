@@ -5,6 +5,7 @@
 #include "engine/render/left_out.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace ulsp::render {
 namespace {
@@ -16,12 +17,35 @@ std::string place(const IndexSnapshot& snap, const NameUse& use) {
     return snap.files()[use.file]->path + ":" + std::to_string(use.line + 1);
 }
 
-std::string places(const IndexSnapshot& snap, const std::vector<NameUse>& uses, std::size_t shown) {
-    std::string out;
-    for (std::size_t i = 0; i < uses.size() && i < shown; ++i) {
-        out += (i == 0 ? "" : ", ") + place(snap, uses[i]);
+/// `uses`, sorted by place, by line: `x = load or load` is one to open.
+std::vector<std::span<const NameUse>> by_line(const std::vector<NameUse>& uses) {
+    std::vector<std::span<const NameUse>> out;
+    for (std::size_t begin = 0; begin < uses.size();) {
+        std::size_t end = begin + 1;
+        while (end < uses.size() && uses[end].file == uses[begin].file &&
+               uses[end].line == uses[begin].line) {
+            ++end;
+        }
+        out.emplace_back(uses.data() + begin, end - begin);
+        begin = end;
     }
-    return uses.size() > shown ? out + ", +" + std::to_string(uses.size() - shown) + " more" : out;
+    return out;
+}
+
+/// ` (2 uses)` of a line with more than one.
+std::string on_the_line(std::size_t uses) {
+    return uses < 2 ? std::string() : " (" + std::to_string(uses) + " uses)";
+}
+
+std::string places(const IndexSnapshot& snap, const std::vector<NameUse>& uses, std::size_t shown) {
+    const auto lines = by_line(uses);
+    std::string out;
+    std::size_t told = 0;
+    for (std::size_t i = 0; i < lines.size() && i < shown; ++i) {
+        out += (i == 0 ? "" : ", ") + place(snap, lines[i].front()) + on_the_line(lines[i].size());
+        told += lines[i].size();
+    }
+    return lines.size() > shown ? out + ", +" + std::to_string(uses.size() - told) + " more" : out;
 }
 
 rpc::MutVal list(rpc::MutDoc& doc, const IndexSnapshot& snap, const std::vector<NameUse>& uses) {
@@ -36,42 +60,49 @@ rpc::MutVal list(rpc::MutDoc& doc, const IndexSnapshot& snap, const std::vector<
     return out;
 }
 
-/// `said`, which claims none, and the source the claim is not about.
-std::string of_the_indexed(const IndexSnapshot& snap, std::string said) {
-    if (const std::string left_out = left_out_note(snap.status()); !left_out.empty()) {
-        said.append("; ").append(left_out);
+/// ` of erb, html and ruby`: where files of other languages are indexed, and were not searched.
+std::string looked_in(const std::vector<std::string>& languages) {
+    std::string out;
+    for (std::size_t i = 0; i < languages.size(); ++i) {
+        out += (i == 0 ? " of " : i + 1 == languages.size() ? " and " : ", ") + languages[i];
     }
-    return said;
+    return out;
 }
 
 /// What code writes of the name, for unexplained().
 std::string spelled(const IndexSnapshot& snap, const indexer::NameUses& uses, std::size_t shown) {
-    const std::size_t n = uses.unexplained.size();
-    const std::size_t imports = uses.aliases.size();
-    std::string aliases = imports == 0
-                              ? ""
-                              : std::to_string(imports) + (imports == 1 ? " import" : " imports") +
-                                    " under another name: " + places(snap, uses.aliases, shown);
-    if (n != 0) {
-        return (uses.more || !uses.complete ? "at least " : "") + std::to_string(n) +
-               (n == 1 ? " use" : " uses") +
-               " of the name: " + places(snap, uses.unexplained, shown) +
-               (imports == 0 ? "" : "; ") + aliases + (uses.complete ? "" : "; " + cut_short(uses));
+    std::vector<std::string> told;
+    const auto tell = [&](const std::vector<NameUse>& all, std::string_view one,
+                          std::string_view many) {
+        if (!all.empty()) {
+            told.push_back(core::counted(all.size(), one, many) + ": " + places(snap, all, shown));
+        }
+    };
+    tell(uses.unexplained, "use of the name", "uses of the name");
+    if (!told.empty() && (uses.more || !uses.complete)) {
+        told.front().insert(0, "at least ");
     }
-    if (!uses.complete) {
-        return aliases + (imports == 0 ? "unknown, " : "; ") + cut_short(uses);
+    tell(uses.aliases, "import under another name", "imports under another name");
+    tell(uses.elsewhere, "use by its name in another language",
+         "uses by its name in another language");
+    const bool open = !told.empty(); // else what is told is no use, or a proven one
+    tell(uses.taken, "import or export of it", "imports or exports of it");
+    if (uses.complete && uses.unexplained.empty()) {
+        tell(uses.quoted, "string spells the name", "strings spell the name");
     }
-    if (const std::size_t strings = uses.quoted.size(); strings != 0) {
-        const std::string spell = std::to_string(strings) +
-                                  (strings == 1 ? " string spells" : " strings spell") +
-                                  " the name: " + places(snap, uses.quoted, shown);
-        return imports == 0 ? of_the_indexed(snap, "none, but " + spell) : aliases + "; " + spell;
+    const bool whole = uses.complete && !uses.more;
+    if (told.empty()) {
+        return !whole ? "unknown, " + cut_short(uses)
+                      : (uses.guessed ? "no other use found in the indexed files"
+                                      : "none found in the indexed files") +
+                            looked_in(uses.languages);
     }
-    if (imports != 0) {
-        return aliases;
+    std::string out = open ? "" : whole ? "none, but " : "unknown, but ";
+    for (std::size_t i = 0; i < told.size(); ++i) {
+        out += (i == 0 ? "" : "; ") + told[i];
     }
-    return of_the_indexed(snap, uses.guessed ? "no other use found in the indexed files"
-                                             : "none found in the indexed files");
+    const bool said = whole || (uses.complete && !uses.unexplained.empty()); // "at least"
+    return said ? out : out + "; " + cut_short(uses);
 }
 
 /// `Port.step (src/port.ts:3)`, and how many more it overrides.
@@ -100,8 +131,9 @@ std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses
     if (base.empty()) {
         return spelled(snap, uses, shown);
     }
-    const bool nothing = uses.unnamed() && uses.quoted.empty() && uses.complete;
-    return nothing ? of_the_indexed(snap, base) : spelled(snap, uses, shown) + "; " + base;
+    const bool nothing =
+        uses.unnamed() && uses.taken.empty() && uses.quoted.empty() && uses.complete;
+    return nothing ? base : spelled(snap, uses, shown) + "; " + base;
 }
 
 std::string guessed_through(const IndexSnapshot& snap, const indexer::NameUses& uses) {
@@ -123,6 +155,9 @@ std::string not_looked_for(std::size_t names, bool other) {
 }
 
 std::string cut_short(const indexer::NameUses& uses) {
+    if (uses.complete) {
+        return "the search for the name ended at its limit, with files left";
+    }
     if (uses.left) {
         return core::counted(uses.unread, "file") + " that may use the name " +
                core::plural(uses.unread, "was", "were") + " not read: `relations` reads all";
@@ -133,12 +168,16 @@ std::string cut_short(const indexer::NameUses& uses) {
 
 std::string use_lines(const IndexSnapshot& snap, const std::vector<NameUse>& uses,
                       std::size_t shown) {
+    const auto lines = by_line(uses);
     std::string out;
-    for (std::size_t i = 0; i < uses.size() && i < shown; ++i) {
-        out += "- " + place(snap, uses[i]) + "  " + uses[i].code + "\n";
+    std::size_t told = 0;
+    for (std::size_t i = 0; i < lines.size() && i < shown; ++i) {
+        const NameUse& use = lines[i].front();
+        out += "- " + place(snap, use) + "  " + use.code + on_the_line(lines[i].size()) + "\n";
+        told += lines[i].size();
     }
-    return uses.size() > shown ? out + "- +" + std::to_string(uses.size() - shown) + " more\n"
-                               : out;
+    return lines.size() > shown ? out + "- +" + std::to_string(uses.size() - told) + " more\n"
+                                : out;
 }
 
 std::string uncertain_others(std::size_t count) {
@@ -193,7 +232,10 @@ void add_unexplained(Rendered& answer, const IndexSnapshot& snap,
         const auto item = doc.object();
         doc.set(item, "symbol", node_json(doc, snap, each.node));
         doc.set(item, "uses", list(doc, snap, each.uses.unexplained));
-        doc.set(item, "aliases", list(doc, snap, each.uses.aliases));
+        auto aliases = each.uses.aliases;
+        aliases.insert(aliases.end(), each.uses.elsewhere.begin(), each.uses.elsewhere.end());
+        doc.set(item, "aliases", list(doc, snap, aliases));
+        doc.set(item, "imports", list(doc, snap, each.uses.taken));
         doc.set(item, "strings", list(doc, snap, each.uses.quoted));
         doc.set(item, "through_overridden",
                 doc.integer(static_cast<std::int64_t>(each.uses.through)));

@@ -1,0 +1,85 @@
+#include "mcp/tools/rename_sites.hpp"
+
+#include "engine/core/error.hpp"
+#include "engine/core/one_line.hpp"
+#include "engine/core/utf8.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <utility>
+
+namespace ulsp::mcp::detail {
+namespace {
+
+using Kind = RenameSite::Kind;
+
+constexpr std::size_t listed = 60;
+
+} // namespace
+
+std::string place_of(const indexer::IndexSnapshot& snap, const RenameSite& site) {
+    return snap.files()[site.file]->path + ":" + std::to_string(site.line);
+}
+
+std::string open_reason(const OpenSites& open, bool more) {
+    const auto definitions =
+        static_cast<std::size_t>(std::ranges::count(open, Kind::definition, &RenameSite::kind));
+    const std::size_t uses = open.size() - definitions;
+    std::string out;
+    if (uses != 0) {
+        out = std::to_string(uses) + (more ? "+" : "") + (uses == 1 ? " use is" : " uses are") +
+              " not proven to mean this symbol";
+    }
+    if (definitions != 0) {
+        out += (out.empty() ? "" : " and ") + std::to_string(definitions) +
+               (definitions == 1 ? " place is" : " places are") +
+               " of another definition that may be this symbol's";
+    }
+    return out;
+}
+
+std::string open_site_lines(const indexer::IndexSnapshot& snap, const OpenSites& open) {
+    std::string out;
+    for (const auto& [kind, title] :
+         {std::pair{Kind::unexplained, "unexplained uses of the name, no edge says what they mean"},
+          std::pair{Kind::candidate, "candidate uses, the receiver's type is not proven"},
+          std::pair{Kind::definition,
+                    "other definitions that may be this symbol's, and their uses"}}) {
+        const auto count = std::ranges::count(open, kind, &RenameSite::kind);
+        if (count == 0) {
+            continue;
+        }
+        out += std::string(title) + " (" + std::to_string(count) + "):\n";
+        std::size_t shown = 0; // lines: what is on one is read, and kept, together
+        std::string last;
+        for (const RenameSite* site : open) {
+            if (site->kind != kind) {
+                continue;
+            }
+            const auto place = place_of(snap, *site);
+            if (std::exchange(last, place) != place && shown++ < listed) {
+                out += "- " + place + "  " + site->code + "\n";
+            }
+        }
+        if (shown > listed) {
+            out += "- +" + std::to_string(shown - listed) + " more\n";
+        }
+    }
+    return out;
+}
+
+edit::TextEdit name_edit(std::string_view path, std::string_view before, std::uint32_t begin,
+                         std::string_view name, std::string text) {
+    const auto there = before.substr(std::min<std::size_t>(begin, before.size()), name.size());
+    if (there != name) {
+        throw core::InvariantError(
+            "mcp::name_edit",
+            "'" + core::one_line(std::string(core::utf8::head(there, name.size()))) +
+                "' stands at byte " + std::to_string(begin) + " of " + std::string(path) +
+                ", and not '" + std::string(name) + "'; nothing was written",
+            "report it: a place to rename is one where the name stands");
+    }
+    return {begin, begin + static_cast<std::uint32_t>(name.size()), std::move(text)};
+}
+
+} // namespace ulsp::mcp::detail

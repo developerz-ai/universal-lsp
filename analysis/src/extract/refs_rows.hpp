@@ -39,6 +39,40 @@ void keep_refs(Refs& refs, Kept&& kept) {
     });
 }
 
+/// The same of a file whose other facts name rows already. Those move along: keyword labels, the
+/// calls they are of, what a call passes, and what C++ knows of it or of a macro's argument. `kept`
+/// must keep each.
+template <class Kept>
+void keep_named_refs(FileFacts& facts, Kept&& kept) {
+    auto& refs = facts.refs;
+    std::vector<std::uint32_t> moved(refs.size(), kNone);
+    std::uint32_t out = 0;
+    for (std::uint32_t r = 0; r < moved.size(); ++r) {
+        if (kept(r)) {
+            moved[r] = out++;
+        }
+    }
+    if (out == moved.size()) {
+        return;
+    }
+    keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
+    const auto move = [&moved](std::vector<std::uint32_t>& rows) {
+        for (auto& row : rows) {
+            row = row == kNone ? kNone : moved[row];
+        }
+    };
+    move(refs.keyword_labels);
+    move(refs.keyword_calls);
+    if (const auto& cpp = *facts.cpp; !cpp.argument_call.empty() || !cpp.given.ref.empty()) {
+        auto& own = facts.cpp.edit();
+        move(own.argument_call);
+        move(own.given.ref);
+    }
+    if (!facts.arity->call.empty()) {
+        move(facts.arity.edit().call);
+    }
+}
+
 } // namespace ulsp::analysis::extract::detail
 
 #endif // ULSP_ANALYSIS_SRC_EXTRACT_REFS_ROWS_HPP

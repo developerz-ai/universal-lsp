@@ -93,9 +93,7 @@ core::Result<ReparseKind> InteractiveTree::apply(const TextEdit& edit,
                                    "convert and clamp wire ranges at the protocol boundary");
     }
     // An edit can make a word far from it a macro, or no longer one.
-    const auto blanked = [&] {
-        return has_prefix_macros(language_) && !prefix_macros(text_, language_).empty();
-    };
+    const auto blanked = [&] { return !unseen_macros(language_, text_).empty(); };
     const bool had = blanked();
     TSInputEdit input{};
     input.start_byte = edit.begin;

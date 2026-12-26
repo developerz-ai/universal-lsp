@@ -18,6 +18,7 @@ namespace {
 /// An empty column is one zero byte: a file without a table allocates nothing for it.
 constexpr std::size_t directive_count = 4;
 constexpr std::size_t alias_count = 5;
+constexpr std::size_t arity_count = 8;
 
 /// Calls `table(column)` for the size column of each C++ table, then `column(column, name)` for
 /// those parallel to it: the one place their order is written. The tables of FileFacts itself:
@@ -36,6 +37,19 @@ void alias_columns(Aliases& aliases, Table&& table, Column&& column) {
     column(aliases.statement, "namespace_aliases.statement");
     column(aliases.scope, "namespace_aliases.scope");
     column(aliases.scope_kind, "namespace_aliases.scope_kind");
+}
+
+/// `optional`: as `column`, for one that only C and C++ have.
+template <class Arity, class Table, class Column, class Optional>
+void arity_columns(Arity& arity, Table&& table, Column&& column, Optional&& optional) {
+    table(arity.call);
+    column(arity.passed, "arity.passed");
+    table(arity.function);
+    column(arity.least, "arity.least");
+    column(arity.most, "arity.most");
+    optional(arity.parameters, "arity.parameters");
+    optional(arity.bare, "arity.bare");
+    optional(arity.shape, "arity.shape");
 }
 
 template <class Cpp, class Table, class Column>
@@ -65,13 +79,6 @@ void cpp_columns(Cpp& cpp, Table&& table, Column&& column) {
     table(cpp.inline_namespaces);
     table(cpp.argument_call);
     column(cpp.argument_type, "cpp.argument_type");
-    table(cpp.arity.call);
-    column(cpp.arity.passed, "cpp.arity.passed");
-    table(cpp.arity.function);
-    column(cpp.arity.least, "cpp.arity.least");
-    column(cpp.arity.most, "cpp.arity.most");
-    column(cpp.arity.parameters, "cpp.arity.parameters");
-    column(cpp.arity.shape, "cpp.arity.shape");
     table(cpp.given.ref);
     column(cpp.given.to, "cpp.given.to");
     column(cpp.given.index, "cpp.given.index");
@@ -92,6 +99,7 @@ void encode_cpp(ByteWriter& out, const FileFacts& f) {
     const auto column = [&](const auto& c, const char*) { columns::put_column(out, c); };
     directive_columns(*f.namespace_directives, table, column);
     alias_columns(*f.namespace_aliases, table, column);
+    arity_columns(*f.arity, table, column, column);
     cpp_columns(*f.cpp, table, column);
 }
 
@@ -122,6 +130,18 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
     if (!in.skip_zeros(alias_count)) {
         alias_columns(f.namespace_aliases.edit(), table, column);
     }
+    const auto past = [](const std::vector<std::uint32_t>& c, std::size_t size) {
+        return std::ranges::any_of(c, [size](std::uint32_t row) { return row >= size; });
+    };
+    if (!in.skip_zeros(arity_count)) {
+        auto& arity = f.arity.edit();
+        arity_columns(arity, table, column,
+                      [&](auto& c, const char* name) { read_optional(in, c, rows, name); });
+        if (past(arity.call, f.refs.size()) || past(arity.function, f.defs.size()) ||
+            !std::ranges::is_sorted(arity.call) || !std::ranges::is_sorted(arity.function)) {
+            in.fail("a count of arguments names no definition or reference row");
+        }
+    }
     if (include_once) {
         f.cpp.edit().include_once = true;
     }
@@ -131,16 +151,11 @@ void decode_cpp(ByteReader& in, FileFacts& f, bool include_once) {
     }
     auto& cpp = f.cpp.edit();
     cpp_columns(cpp, table, column);
-    const auto past = [](const std::vector<std::uint32_t>& c, std::size_t size) {
-        return std::ranges::any_of(c, [size](std::uint32_t row) { return row >= size; });
-    };
     if (past(cpp.inline_namespaces, f.defs.size()) || past(cpp.argument_call, f.refs.size()) ||
-        past(cpp.arity.call, f.refs.size()) || past(cpp.arity.function, f.defs.size()) ||
         past(cpp.given.ref, f.refs.size()) || !std::ranges::is_sorted(cpp.given.ref) ||
         past(cpp.handed.macro, cpp.macro.size()) || !std::ranges::is_sorted(cpp.handed.macro) ||
         past(cpp.angled, f.imports.size()) || !std::ranges::is_sorted(cpp.angled) ||
-        !std::ranges::is_sorted(cpp.argument_call) || !std::ranges::is_sorted(cpp.arity.call) ||
-        !std::ranges::is_sorted(cpp.arity.function)) {
+        !std::ranges::is_sorted(cpp.argument_call)) {
         in.fail("a C++ fact names no definition, reference or import row");
     }
     check_definitions(in, cpp.macro_def, f.defs.size(), "a macro's");

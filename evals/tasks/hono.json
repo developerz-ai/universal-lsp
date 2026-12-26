@@ -1,0 +1,117 @@
+{
+  "name": "hono",
+  "repo": "hono@4eb101dd03e6",
+  "tests": {
+    "files": "src/**/*.test.{ts,tsx}",
+    "prepare": [["bun", "install", "--frozen-lockfile", "--ignore-scripts"]],
+    "run": [
+      "node_modules/.bin/vitest",
+      "--run",
+      "--coverage.enabled=false",
+      "--poolOptions.forks.minForks=1",
+      "--poolOptions.forks.maxForks=2"
+    ],
+    "failing": "^ FAIL  (\\S+)",
+    "failingBefore": ["src/context.test.ts", "src/hono.test.ts", "src/utils/body.test.ts"],
+    "break": "throw new Error('broken on purpose')",
+    "record": "process.getBuiltinModule('node:fs').appendFileSync('{log}', `${new Error().stack?.split('\\n')[2]?.match(/(\\/[^/()][^()]*):\\d+\\)?$/)?.[1]}\\n`)"
+  },
+  "tasks": [
+    {
+      "id": "tests-timing-safe-equal",
+      "kind": "tests",
+      "question": "Suppose `timingSafeEqual` (src/utils/buffer.ts) is broken so that every call of it throws. Which test files then have at least one failing test? The test files are those that `vitest --run` runs with the vitest.config.ts of the repository. Name them all, also those that reach the function through other code, and none that would still pass.",
+      "method": {
+        "file": "src/utils/buffer.ts",
+        "line": 29,
+        "opens": 33,
+        "name": "timingSafeEqual"
+      },
+      "truth": [
+        "src/middleware/basic-auth/index.test.ts",
+        "src/middleware/bearer-auth/index.test.ts",
+        "src/utils/buffer.test.ts"
+      ]
+    },
+    {
+      "id": "callers-merge-path",
+      "kind": "callers",
+      "question": "List every line under src/ that calls the function `mergePath` of src/utils/url.ts, tests included. src/client/utils.ts has a function of the same name: calls of that one do not count.",
+      "method": {
+        "file": "src/utils/url.ts",
+        "line": 136,
+        "name": "mergePath"
+      },
+      "scope": "^src/",
+      "truth": [
+        "src/hono-base.ts:246",
+        "src/hono-base.ts:354",
+        "src/hono-base.ts:372",
+        "src/hono-base.ts:378",
+        "src/hono-base.ts:496",
+        "src/utils/url.test.ts:118",
+        "src/utils/url.test.ts:119",
+        "src/utils/url.test.ts:120",
+        "src/utils/url.test.ts:121",
+        "src/utils/url.test.ts:122",
+        "src/utils/url.test.ts:123",
+        "src/utils/url.test.ts:124",
+        "src/utils/url.test.ts:125",
+        "src/utils/url.test.ts:126",
+        "src/utils/url.test.ts:128",
+        "src/utils/url.test.ts:129",
+        "src/utils/url.test.ts:130",
+        "src/utils/url.test.ts:131",
+        "src/utils/url.test.ts:132",
+        "src/utils/url.test.ts:135",
+        "src/utils/url.test.ts:138",
+        "src/utils/url.test.ts:141"
+      ]
+    },
+    {
+      "id": "callers-request-header",
+      "kind": "callers",
+      "question": "I want to change what the method `header` of the class `HonoRequest` (src/request.ts) returns. List every line under src/ that calls it, leaving out test files (*.test.ts, *.test.tsx) and code in comments. `Context` (src/context.ts) has a method of the same name: calls of that one do not count.",
+      "method": {
+        "file": "src/request.ts",
+        "line": 179,
+        "name": "header"
+      },
+      "scope": "^src/(?!.*\\.test\\.tsx?:)",
+      "truth": [
+        "src/adapter/cloudflare-workers/conninfo.ts:5",
+        "src/adapter/cloudflare-workers/websocket.ts:11",
+        "src/adapter/deno/websocket.ts:6",
+        "src/adapter/vercel/conninfo.ts:6",
+        "src/helper/accepts/accepts.ts:65",
+        "src/middleware/bearer-auth/index.ts:113",
+        "src/middleware/compress/index.ts:53",
+        "src/middleware/cors/index.ts:88",
+        "src/middleware/cors/index.ts:96",
+        "src/middleware/cors/index.ts:124",
+        "src/middleware/csrf/index.ts:79",
+        "src/middleware/csrf/index.ts:80",
+        "src/middleware/etag/index.ts:58",
+        "src/middleware/method-override/index.ts:69",
+        "src/middleware/method-override/index.ts:109",
+        "src/middleware/request-id/request-id.ts:48",
+        "src/middleware/serve-static/index.ts:123",
+        "src/validator/validator.ts:70",
+        "src/validator/validator.ts:134"
+      ]
+    },
+    {
+      "id": "def-which-runtime",
+      "kind": "definition",
+      "question": "The same application runs on Node.js, Deno, Bun, Cloudflare Workers and others. Which function finds out on which of them it is running?",
+      "truth": ["src/helper/adapter/index.ts:45"]
+    },
+    {
+      "id": "unused-dom-view-transition",
+      "kind": "unused",
+      "question": "Is the `viewTransition` that src/jsx/dom/css.ts exports (line 238) used by anything in this repository, tests included? That the published package offers the file to its users does not count as a use.",
+      "truth": [],
+      "note": "src/helper/css/index.ts exports another one, which the tests use. Without the export, `tsc --noEmit` and the tests pass as before."
+    }
+  ]
+}

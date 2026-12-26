@@ -135,6 +135,20 @@ TEST(Bindings, RustPathsMacrosVariantsAndKeywordsAreNotTypes) {
     EXPECT_TRUE(has(b, "p: Point"));
 }
 
+// Kept as `Self` it named a type no file declares, and what was called on the value looked like
+// another's: "no other use".
+TEST(Bindings, SelfIsTheTypeAroundIt) {
+    EXPECT_EQ(binds("rust", "impl Row {\n    fn read() -> u8 { let r = Self { n: 1 }; 1 }\n"
+                            "    fn of(o: Self) {}\n}\nimpl Port for db::Tab { fn t(o: Self) {} }\n"
+                            "trait Shape { fn s(o: Self); }\n"),
+              (Lines{"r: Row", "o: Row", "o: Tab", "o: Shape"}));
+    EXPECT_EQ(binds("swift", "class Row {\n    func c(o: Self) {}\n}\n"
+                             "extension Tab {\n    func c(o: Self) {}\n}\n"),
+              (Lines{"o: Row", "o: Tab"}));
+    EXPECT_EQ(binds("python", "class Row:\n    def a(self, o: Self): pass\n"), (Lines{"o: Row"}));
+    EXPECT_EQ(binds("python", "def a(o: Self): pass\n"), Lines{}) << "of no type";
+}
+
 TEST(Bindings, LuaRequireIsNotAType) {
     EXPECT_EQ(binds("lua", "local json = require(\"json\")\nlocal n = helper()\n"), Lines{});
     EXPECT_TRUE(has(binds("lua", "local s = Store.new()\n"), "s: Store"));

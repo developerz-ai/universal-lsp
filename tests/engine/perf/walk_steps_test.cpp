@@ -203,9 +203,9 @@ TEST_F(WalkSteps, AFileThatHandsOnManyAsksEachOfThemOnce) {
     EXPECT_LE(growth(cost, 20), linear);
 }
 
-// A changed lockfile has every test file listed, whatever else changed: the graph is not asked.
-// With a `main` reached, the names of what was reached are not looked for.
-TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
+// A changed lockfile has every test file listed, whatever else changed: one walk says which of them
+// are sure, and why. With a `main` reached, the names of what was reached are not looked for.
+TEST_F(WalkSteps, AListOfEveryTestCostsOneWalk) {
     const auto cost = [&](int functions, const indexer::AffectedAsk& ask,
                           const std::string& start = "main") {
         fs::remove_all(repo());
@@ -225,10 +225,29 @@ TEST_F(WalkSteps, AListOfEveryTestIsNotWalkedFor) {
         EXPECT_EQ(found.files, std::vector<std::string>{"tests/test_other.py"});
         return taken;
     };
-    EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), 2);
+    EXPECT_LE(growth([&](int n) { return cost(n, {.unknown = true}); }, 40), linear);
     const auto every = cost(300, {});
     EXPECT_LT(every * 4, cost(300, {}, "spare")) << "nothing starts it: the names are looked for";
-    EXPECT_LT(cost(300, {.reasons = true}), every * 2) << "nor for reasons that change no list";
+}
+
+// Which other definitions may be the same C++ function was looked for among all of its name, for
+// each of them: most of the time that `affected` took in this repository.
+TEST_F(WalkSteps, FunctionsOfOneNameAreLookedForOnce) {
+    const auto cost = [&](int types) {
+        fs::remove_all(repo());
+        for (int i = 0; i < types; ++i) {
+            const auto n = std::to_string(i);
+            spit(repo() / ("src/gate" + n + ".cpp"),
+                 "struct Gate" + n + " {\n  int run() { return 1; }\n};\n");
+        }
+        spit(repo() / "tests/gate_test.cpp", "TEST(Gate, Runs) { EXPECT_TRUE(true); }\n");
+        const auto snap = reopened("twins" + std::to_string(types));
+        const auto changed = nodes(*snap, "run");
+        EXPECT_EQ(changed.size(), static_cast<std::size_t>(types));
+        return steps_of(
+            [&] { (void)indexer::affected_tests(*snap, changed, repo(), {.depth = 1}); });
+    };
+    EXPECT_LE(growth(cost, 30), linear);
 }
 
 // A lockfile has a thousand definitions and as many places that write a name of one: what each

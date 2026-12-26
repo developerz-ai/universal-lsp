@@ -125,8 +125,8 @@ std::vector<ViewPtr> callers(Service& service, const Context& ctx, const FileFac
         return views;
     }
     Holders holds(*ctx.snap, facts.language);
-    const auto family = [](std::string_view language) {
-        return analysis::resolve::family(analysis::resolve::program_of(language));
+    const auto family = [&languages = ctx.snap->languages()](std::string_view language) {
+        return languages.family(analysis::resolve::program_of(language));
     };
     for (const auto& record : ctx.snap->files()) {
         if (record->is_config() || record->path == ctx.relative ||

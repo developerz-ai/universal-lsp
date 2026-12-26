@@ -171,6 +171,27 @@ TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
     EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), fs::directory_iterator{}), 2);
 }
 
+#if !defined(_WIN32)
+// A directory that cannot be brought to the disk is found out after the new binary is in place:
+// to say "left unchanged" then sends its reader after an update that is there.
+TEST(EngineUpdateReplace, ADirectoryThatCannotBeSyncedIsNoFailure) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root opens any directory";
+    }
+    const ulsp::test::TempDir dir;
+    const fs::path bin = dir.path() / "bin";
+    fs::create_directory(bin);
+    const fs::path target = bin / "ulsp";
+    spit(target, "old");
+    fs::permissions(bin, fs::perms::owner_write | fs::perms::owner_exec);
+    EXPECT_TRUE(ulsp::update::replace_binary(target, "new", any));
+    EXPECT_EQ(slurp(target), "new");
+    EXPECT_TRUE(ulsp::update::rollback_binary(target, any));
+    EXPECT_EQ(slurp(target), "old");
+    fs::permissions(bin, fs::perms::owner_all);
+}
+#endif
+
 // The binary it refuses may be the second in a row: the one kept from before stays too.
 TEST(EngineUpdateReplace, ARefusedBinaryChangesNothing) {
     const ulsp::test::TempDir dir;
@@ -214,18 +235,35 @@ TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
     const fs::path target = dir.path() / "ulsp";
     spit(target, "v1");
     ASSERT_TRUE(ulsp::update::replace_binary(target, "v2", any));
-    ASSERT_TRUE(ulsp::update::rollback_binary(target));
+    ASSERT_TRUE(ulsp::update::rollback_binary(target, any));
     EXPECT_EQ(slurp(target), "v1");
     EXPECT_EQ(slurp(ulsp::update::previous_path(target)), "v2");
-    ASSERT_TRUE(ulsp::update::rollback_binary(target));
+    ASSERT_TRUE(ulsp::update::rollback_binary(target, any));
     EXPECT_EQ(slurp(target), "v2");
+}
+
+TEST(EngineUpdateReplace, APreviousBinaryThatIsRefusedReplacesNothing) {
+    const ulsp::test::TempDir dir;
+    const fs::path target = dir.path() / "ulsp";
+    spit(target, "v1");
+    ASSERT_TRUE(ulsp::update::replace_binary(target, "v2", any));
+    fs::path asked;
+    const auto result = ulsp::update::rollback_binary(target, [&](const fs::path& previous) {
+        asked = previous;
+        return ulsp::core::Result<std::monostate>(
+            ulsp::core::fail(ulsp::core::IoError("test", "it does not start", "none")));
+    });
+    ASSERT_FALSE(result);
+    EXPECT_EQ(asked, ulsp::update::previous_path(target));
+    EXPECT_EQ(slurp(target), "v2");
+    EXPECT_EQ(slurp(asked), "v1");
 }
 
 TEST(EngineUpdateReplace, RollbackWithoutAPreviousIsAnError) {
     const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "only");
-    const auto result = ulsp::update::rollback_binary(target);
+    const auto result = ulsp::update::rollback_binary(target, any);
     ASSERT_FALSE(result);
     EXPECT_EQ(slurp(target), "only");
 }

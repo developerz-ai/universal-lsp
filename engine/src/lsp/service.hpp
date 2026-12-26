@@ -83,6 +83,10 @@ public:
     /// too); the official ones outside every folder.
     Languages languages_of(const std::optional<std::filesystem::path>& path) const;
 
+    /// Tells the user of each folder's problem (`window/showMessage`): an editor asks for no
+    /// `ulsp/status`. Once, and again when it is another one or comes back.
+    void show_problems();
+
     /// The client's URI for an indexed file: the open document's spelling
     /// when it is open, else built from the path.
     std::string uri_for(const Folder& folder, std::string_view relative) const;
@@ -99,6 +103,28 @@ private:
     /// What every request does first.
     void begin(const std::string& method, const rpc::RequestContext& context);
 
+    /// The folders a workspace request is about: of the item, the folder or the document it
+    /// names, else all of them.
+    std::vector<FolderPtr> asked_of(const rpc::JsonValue& params) const;
+
+    /// What a request is about, as far as its document says.
+    enum class Subject : std::uint8_t {
+        no_name, // nothing is at its position
+        a_local, // that no other file can name
+        a_name,  // of the workspace, or it takes no position
+    };
+
+    /// What stands at `offset`. Not a local: a parameter, which a call may name (`f(x=1)`).
+    static Subject subject_at(const ViewPtr& view, std::uint32_t offset,
+                              const std::stop_token& stop);
+
+    /// The answer of `handler`, or an error in place of one that `folders`, whose index it is
+    /// from, are not complete enough for (Claims, lsp/method_reads.hpp).
+    rpc::MutVal within_claims(const std::string& method, rpc::RequestContext& context,
+                              const std::vector<FolderPtr>& folders,
+                              const std::function<Subject()>& subject,
+                              const WorkspaceHandler& handler) const;
+
     IndexBackendOptions options_;
     /// What every folder's languages extend (session::languages).
     Languages official_;
@@ -107,6 +133,8 @@ private:
     TokenCache tokens_;
     ClientFeatures client_;
     LspServer* server_ = nullptr;
+    std::mutex shown_mutex_;
+    std::map<std::string, std::string> shown_; // folder URI -> the problem last shown
 };
 
 /// The `position` param of a document request, as a byte offset of `view`.

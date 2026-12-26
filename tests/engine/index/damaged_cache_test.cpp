@@ -226,7 +226,7 @@ TEST_F(DamagedCacheTest, AnApplyThatMeetsADamagedResolutionResolvesAnew) {
         [section] { return std::make_shared<const cache::StoredResolutions>(*section, section); },
         saved.node_end());
     const auto prepared = live.prepare();
-    EXPECT_TRUE(prepared.problems.empty()) << prepared.problems.front();
+    EXPECT_TRUE(prepared.problems.empty()) << prepared.problems.front().what;
     EXPECT_TRUE(prepared.restored) << "nothing has read the damage yet";
 
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef extra():\n    pass\n");

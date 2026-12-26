@@ -26,13 +26,18 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                    name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
             r.label = name.substr(9); // ".absolute", ".prefix" or empty
-        } else if (name == "receiver" || name == "receiver.unnamed") {
+        } else if (name == "receiver" || name == "receiver.unnamed" ||
+                   name == "receiver.interface") {
             r.kind = RoleKind::receiver;
-            r.label = name.substr(8); // ".unnamed" or empty
+            r.label = name.substr(8); // ".unnamed", ".interface" or empty
         } else if (name == "definition.module.section") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name == "definition.method.setter") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".setter"};
+        } else if (name == "definition.method.static") {
+            r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".static"};
+        } else if (name == "definition.section.title") {
+            r = {.kind = RoleKind::def, .def_kind = DefKind::section, .label = ".title"};
         } else if (name == "definition.skip") {
             r.kind = RoleKind::def_skip;
         } else if (name == "definition.until") {
@@ -50,8 +55,11 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.label = name.substr(9); // ".collector" or empty
         } else if (name == "parameter.list") {
             r.kind = RoleKind::parameter_list;
-        } else if (name == "reference.skip") {
+        } else if (name == "reference.skip" || name == "reference.skip.unowned") {
             r.kind = RoleKind::ref_skip;
+            r.label = name.substr(14); // ".unowned" or empty
+        } else if (name == "reference.provided.not") {
+            r.kind = RoleKind::ref_not_provided;
         } else if (name == "reference.local") {
             r.kind = RoleKind::ref_local;
         } else if (name == "reference.tokens") {
@@ -71,9 +79,18 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
                       : name == "reference.inherit.singleton"         ? ".singleton"
                       : name == "reference.inherit.singleton.guarded" ? ".singleton.guarded"
                       : name == "reference.write.also"                ? ".also"
+                      : name == "reference.provided"                  ? ".provided"
+                      : name == "reference.association.many"          ? ".many"
+                      : name.ends_with(".key")                        ? ".key"
                                                                       : "";
         } else if (name == "file.package") {
             r.kind = RoleKind::package;
+        } else if (name == "file.class") {
+            r.kind = RoleKind::file_class;
+        } else if (name == "name.elsewhere") {
+            r.kind = RoleKind::name_elsewhere;
+        } else if (name == "name.here") {
+            r.kind = RoleKind::name_here;
         } else if (name == "import") {
             r.kind = RoleKind::import;
         } else if (name == "import.part") {
@@ -96,12 +113,29 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test_suite;
         } else if (name == "test.named") {
             r.kind = RoleKind::test_named;
+        } else if (name.starts_with("provider")) {
+            r.kind = RoleKind::provider;
+            r.label = name.substr(8); // ".name", ".everywhere" or empty
+        } else if (name == "test.title") {
+            r.kind = RoleKind::test_title;
+        } else if (name == "test.fixture") {
+            r.kind = RoleKind::test_fixture;
         } else if (name == "scope.file") {
             r.kind = RoleKind::file_scope;
         } else if (name == "scope.global") {
             r.kind = RoleKind::global_scope;
         } else if (name == "scope.other_self") {
             r.kind = RoleKind::other_self_scope;
+        } else if (name == "scope.receiver" || name == "scope.receiver.callee" ||
+                   name == "scope.receiver.type") {
+            r.kind = RoleKind::receiver_scope;
+            r.label = name.substr(14); // ".callee", ".type" or empty
+        } else if (name == "scope.pattern") {
+            r.kind = RoleKind::pattern_scope;
+        } else if (name == "binding") {
+            r.kind = RoleKind::binding;
+        } else if (name == "binding.type") {
+            r.kind = RoleKind::binding_type;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

@@ -1,5 +1,6 @@
 #include "index/syntax_text.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
@@ -7,6 +8,8 @@
 #include <utility>
 
 namespace ulsp::indexer {
+
+using analysis::extract::quotes_lost_at;
 
 SyntaxText::SyntaxText(const analysis::parse::Language& language,
                        const analysis::parse::LanguageRegistry& languages, std::string_view text,
@@ -19,6 +22,7 @@ SyntaxText::SyntaxText(const analysis::parse::Language& language,
         return;
     }
     own.tree = std::move(parsed.value());
+    own.quotes_lost = quotes_lost_at(ts_tree_root_node(own.tree.get()), text_);
     embed(languages, stop);
 }
 
@@ -46,6 +50,7 @@ void SyntaxText::embed(const analysis::parse::LanguageRegistry& languages,
         Tree& tree = trees_.emplace_back();
         tree.language = guest;
         tree.tree = std::move(parsed.value());
+        tree.quotes_lost = quotes_lost_at(ts_tree_root_node(tree.tree.get()), text_);
         tree.ranges = std::move(region.ranges);
     }
     whole_ = !scan.run.cancelled;

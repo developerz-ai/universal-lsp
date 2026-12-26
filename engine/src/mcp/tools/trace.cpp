@@ -22,8 +22,9 @@ constexpr std::size_t max_callers = 5;
 /// Certain callers, listed; uncertain ones (heuristic, candidate) counted, and listed
 /// where no certain one is — the default of `relations` and `impact`. Then what of the name
 /// no edge explains (render/uses.hpp), from `open`.
-std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
+std::string callers(const ToolEnv& env, std::uint32_t node,
                     const std::vector<indexer::Unproven>& open) {
+    const auto& snap = *env.snap;
     std::string out;
     std::size_t shown = 0;
     std::size_t total = 0;
@@ -57,8 +58,12 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node,
               "\n";
     }
     if (uncertain != 0 && !guessed) {
-        out += "    +" + std::to_string(uncertain) +
-               " uncertain callers (relations with allow_heuristic lists them)\n";
+        out += "    +" + std::to_string(uncertain) + " uncertain callers (listed by " +
+               env.written({"relations",
+                            {{"handle", render::quote(indexer::symbol_handle(
+                                            snap, *indexer::view(snap, node).row))},
+                             {"allow_heuristic", "true"}}}) +
+               ")\n";
     }
     if (more != open.end() && !alone) {
         out += render::open_lines(snap, *more,
@@ -141,7 +146,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
             first_handle = indexer::symbol_handle(snap, *r.symbol);
         }
         if (symbols.insert(node).second) {
-            f.body += callers(snap, node, open);
+            f.body += callers(env, node, open);
         } else {
             f.body += "    (callers listed above)\n";
         }
@@ -171,7 +176,6 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
                     "and `at f(File.ext:N)`)";
         return f;
     }
-    f.missing = !unindexed.empty();
     if (in_workspace == 0) {
         f.status = f.status == "partial" ? f.status : "not_found";
     }

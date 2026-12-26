@@ -202,11 +202,10 @@ void Lookup::limit_to_seen(Outcome& o) const {
             o.kind = Outcome::Kind::parked;
         }
     }
-    if (o.certain() && (swift_sees(o.targets.front()) == Reach::maybe ||
-                        !swift_same_package(ws_.files.path(file_),
-                                            ws_.files.path(o.targets.front().file), ws_.files))) {
-        o.demote();
-    }
+    o.demote_if([&](SymRef t) {
+        return swift_sees(t) == Reach::maybe ||
+               !swift_same_package(ws_.files.path(file_), ws_.files.path(t.file), ws_.files);
+    });
 }
 
 bool Lookup::swift_imports(SymRef ref) const {

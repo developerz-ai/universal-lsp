@@ -89,7 +89,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     analysis::extract::FileFacts facts;
     facts.language = "ruby";
     facts.strings = "GET";
-    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::macro); ++c) {
+    for (unsigned c = 0; c <= static_cast<unsigned>(RefContext::association); ++c) {
         for (unsigned via = 0; via <= static_cast<unsigned>(TypeVia::member_path); ++via) {
             facts.refs.context.push_back(static_cast<RefContext>(c));
             facts.refs.name.push_back({0, 3});
@@ -117,7 +117,7 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
 TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     constexpr std::string_view source =
         "#pragma once\n#define LIMIT(a, b) a##b, NEXT(b)\n"
-        "namespace lib { inline namespace v1 { class X {}; int f(X); } enum Color { red }; }\n"
+        "namespace lib { inline namespace v1 { class X {}; int f(lib::X); } enum Color { red }; }\n"
         "using lib::f;\nusing Alias = int;\n#if LIMIT\nint extra;\n#endif\n"
         "int run() { lib::X x; return f(x) + g(extra); }\n";
     const auto* cpp = analysis::parse::LanguageRegistry::builtin().find("cpp");
@@ -130,6 +130,7 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     ASSERT_EQ(want.cpp->inline_namespaces.size(), 1U);
     ASSERT_EQ(want.cpp->argument_call.size(), 2U); // `f(x)`, and `g(extra)` of a type unknown
     ASSERT_FALSE(want.bindings.at.empty());
+    ASSERT_NE(want.arity->bare.at(0), 0U); // `lib::X` has a path, `X` has none
 
     for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
         const auto& got = *facts->cpp;
@@ -155,11 +156,12 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
         EXPECT_EQ(got.conditionals, want.cpp->conditionals);
         EXPECT_EQ(got.condition, want.cpp->condition);
         EXPECT_EQ(got.inline_namespaces, want.cpp->inline_namespaces);
-        EXPECT_EQ(got.arity.function, want.cpp->arity.function);
-        EXPECT_EQ(got.arity.least, want.cpp->arity.least);
-        EXPECT_EQ(got.arity.most, want.cpp->arity.most);
-        EXPECT_EQ(got.arity.parameters, want.cpp->arity.parameters);
-        EXPECT_EQ(got.arity.shape, want.cpp->arity.shape);
+        EXPECT_EQ(facts->arity->function, want.arity->function);
+        EXPECT_EQ(facts->arity->least, want.arity->least);
+        EXPECT_EQ(facts->arity->most, want.arity->most);
+        EXPECT_EQ(facts->arity->parameters, want.arity->parameters);
+        EXPECT_EQ(facts->arity->bare, want.arity->bare);
+        EXPECT_EQ(facts->arity->shape, want.arity->shape);
         EXPECT_EQ(got.angled, want.cpp->angled);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);
     }
@@ -168,17 +170,17 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     EXPECT_EQ(trip.lazy->surface().bindings.region, want.bindings.region);
     EXPECT_EQ(trip.eager->facts().cpp->argument_call, want.cpp->argument_call);
     EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->argument_type.at(0)), "lib::X");
-    ASSERT_EQ(want.cpp->arity.call.size(), 2U); // f(x), g(extra)
-    ASSERT_EQ(want.cpp->given.ref.size(), 1U);  // extra
+    ASSERT_EQ(want.arity->call.size(), 2U);    // f(x), g(extra)
+    ASSERT_EQ(want.cpp->given.ref.size(), 1U); // extra
     EXPECT_EQ(trip.eager->facts().cpp->given.ref, want.cpp->given.ref);
     EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->given.to.at(0)), "g");
     EXPECT_EQ(trip.eager->facts().cpp->given.index, want.cpp->given.index);
-    ASSERT_EQ(want.cpp->arity.function.size(), 3U); // f and run; extra: a variable has a row too
-    EXPECT_EQ(trip.eager->facts().cpp->arity.call, want.cpp->arity.call);
-    EXPECT_EQ(trip.eager->facts().cpp->arity.passed, want.cpp->arity.passed);
+    ASSERT_EQ(want.arity->function.size(), 3U); // f and run; extra: a variable has a row too
+    EXPECT_EQ(trip.eager->facts().arity->call, want.arity->call);
+    EXPECT_EQ(trip.eager->facts().arity->passed, want.arity->passed);
     // The surface keeps no such reference row to point at.
     EXPECT_TRUE(trip.lazy->surface().cpp->argument_call.empty());
-    EXPECT_TRUE(trip.lazy->surface().cpp->arity.call.empty());
+    EXPECT_TRUE(trip.lazy->surface().arity->call.empty());
     EXPECT_TRUE(trip.lazy->surface().cpp->given.ref.empty());
 }
 
@@ -192,7 +194,29 @@ TEST(FactsCodec, OnlyACppFileCarriesCppFacts) {
     EXPECT_FALSE(python.written.facts().cpp.allocated());
     EXPECT_FALSE(python.eager->facts().cpp.allocated());
     EXPECT_FALSE(python.lazy->surface().cpp.allocated());
-    EXPECT_TRUE(trip("cpp", "int run() { return helper(1); }\n").lazy->surface().cpp.allocated());
+    EXPECT_TRUE(
+        trip("cpp", "int run(Row r) { return helper(r); }\n").lazy->surface().cpp.allocated());
+}
+
+// How many arguments a call passes is stored for the languages whose calls it decides, without
+// the rest of what C++ has.
+TEST(FactsCodec, OnlyALanguageThatCountsArgumentsCarriesTheCounts) {
+    const auto trip = [](const char* language, std::string_view source) {
+        const auto* found = analysis::parse::LanguageRegistry::builtin().find(language);
+        return RoundTrip(analysis::extract::extract_file_facts(*found, source, {}).value());
+    };
+    EXPECT_FALSE(
+        trip("python", "def run():\n    return helper(1)\n").lazy->surface().arity.allocated());
+    const auto java = trip("java", "class A {\n  void run(int a, int b) { helper(1); }\n}\n");
+    EXPECT_FALSE(java.lazy->surface().cpp.allocated());
+    for (const auto* facts : {&java.written.facts(), &java.eager->facts()}) {
+        ASSERT_TRUE(facts->arity.allocated());
+        EXPECT_EQ(facts->arity->passed, java.written.facts().arity->passed);
+        EXPECT_EQ(facts->arity->least, java.written.facts().arity->least);
+        EXPECT_EQ(facts->arity->most, java.written.facts().arity->most);
+    }
+    EXPECT_FALSE(java.eager->facts().arity->passed.empty());
+    EXPECT_FALSE(java.eager->facts().arity->most.empty());
 }
 
 TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
@@ -301,6 +325,12 @@ TEST(FactsCodec, RefusesColumnsThatPointPastEachOther) {
                        f.imports.restriction[0].offset =
                            static_cast<std::uint32_t>(f.strings.size());
                    }));
+    const auto given = facts("rust", "a! { fn f() {} b! { fn g() {} } }\n");
+    ASSERT_EQ(given.given->size(), 2U);
+    EXPECT_EQ(RoundTrip(given).eager->facts().given->outer, given.given->outer);
+    EXPECT_EQ(RoundTrip(given).eager->facts().given->text, given.given->text);
+    expect_refused("a macro call in itself",
+                   broken(given, [](FileFacts& f) { f.given.edit().outer[1] = 1; }));
     const auto route = facts("python", "from fastapi import FastAPI\napp = FastAPI()\n"
                                        "@app.get(\"/x\")\ndef x():\n    pass\n");
     ASSERT_EQ(route.routes->size(), 1U);
@@ -324,7 +354,7 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
         return analysis::extract::extract_file_facts(*found, source, {}).value();
     };
     const auto rust = facts("rust", "mod m { pub(super) use crate::a::b; }\n"
-                                    "fn f() { println!(\"x\"); }\n");
+                                    "fn f() { println!(\"x\"); }\nm! { fn g() {} }\n");
     const auto js = facts("javascript", "import { f as run } from \"m\";\n");
     const auto cpp = facts("cpp", "using Count = int;\n"); // an alias alone has a hidden type
     const auto markdown = analysis::extract::extract_file_facts(
@@ -347,6 +377,7 @@ TEST(FactsCodec, RefusesEachNewStringColumnPastThePool) {
     };
     check("imports.restriction", rust, [](FileFacts& f) -> auto& { return f.imports.restriction; });
     check("macro_names", rust, [](FileFacts& f) -> auto& { return f.macro_names; });
+    check("given.macro", rust, [](FileFacts& f) -> auto& { return f.given.edit().macro; });
     check("snippet_languages", markdown, [](FileFacts& f) -> auto& { return f.snippet_languages; });
     check("imports.exported_names", js,
           [](FileFacts& f) -> auto& { return f.imports.exported_names; });

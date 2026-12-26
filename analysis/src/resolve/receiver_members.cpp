@@ -1,7 +1,9 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "ruby_lookup.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -25,17 +27,12 @@ bool interface_member(const FileRecord& record, std::uint32_t member) {
 // not see, nor an interface's static method.
 bool inherits_jvm(const FileRecord& derived, const FileRecord& declaring, std::uint32_t member) {
     const auto& defs = declaring.surface().defs;
-    if (declaring.language != "java") {
-        return defs.visibility[member] != Visibility::private_;
-    }
-    const bool from_interface = interface_member(declaring, member);
-    if (from_interface && defs.kind[member] == DefKind::method && declaring.is_static(member)) {
+    if (declaring.language == "java" && interface_member(declaring, member) &&
+        defs.kind[member] == DefKind::method && declaring.is_static(member)) {
         return false;
     }
-    const auto visibility = defs.visibility[member];
-    return visibility == Visibility::public_ || visibility == Visibility::protected_ ||
-           (visibility == Visibility::unspecified &&
-            (from_interface || derived.package == declaring.package));
+    return defs.visibility[member] != Visibility::private_ &&
+           (!package_only(declaring, member) || derived.package == declaring.package);
 }
 
 // C# record parameters: an inherited member stands for the positional property
@@ -77,13 +74,17 @@ std::string_view take_parameter(std::string_view& parameters) {
 
 } // namespace
 
+bool package_only(const FileRecord& r, std::uint32_t def) {
+    return r.language == "java" && r.surface().defs.visibility[def] == Visibility::unspecified &&
+           !interface_member(r, def);
+}
+
 bool Lookup::java_static_import_visible(SymRef member) const {
     const auto& declaring = rec(member.file);
     const auto visibility = declaring.surface().defs.visibility[member.def];
-    return visibility == Visibility::public_ ||
-           (visibility == Visibility::unspecified && interface_member(declaring, member.def)) ||
-           (self_.package == declaring.package &&
-            (visibility == Visibility::unspecified || visibility == Visibility::protected_));
+    return visibility != Visibility::private_ &&
+           (self_.package == declaring.package ||
+            (visibility != Visibility::protected_ && !package_only(declaring, member.def)));
 }
 
 std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
@@ -116,6 +117,8 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
             }
         }
     }
+    const auto of_files = SharedPackages(*this).of_file_classes(files, type, name, context);
+    found.insert(found.end(), of_files.begin(), of_files.end());
     return found;
 }
 
@@ -199,20 +202,42 @@ Tri Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     return same;
 }
 
+/// `get size() {}` and `set size(v) {}`, Python's `@property` and `@size.setter`: methods of the
+/// property's name are what a read and a write of it run, and hide what a base has.
+static bool names_accessors_alike(const FileRecord& r) {
+    return r.unseen_names == extract::UnseenNames::es_module || r.language == "python";
+}
+
+/// Where `found` has a getter and something else of its name, what a read runs, or a write.
+static void keep_accessors(Workspace& ws, std::vector<SymRef>& found, bool written) {
+    const auto reads = [&](SymRef member) {
+        const auto& defs = ws.records[member.file].surface().defs;
+        return (defs.modifiers[member.def] & extract::modifier::getter) != 0;
+    };
+    if (std::ranges::any_of(found, reads) && !std::ranges::all_of(found, reads)) {
+        std::erase_if(found, [&](SymRef member) { return reads(member) == written; });
+    }
+}
+
 std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, RefContext context,
                                            bool static_only) {
     const auto& o = rec(owner.file);
     const auto& defs = o.surface().defs;
     std::vector<SymRef> local;
-    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
-        for (const auto row : o.by_name.find(consult(name))) {
+    const bool quoted = o.is_quoted(owner.def);
+    if (o.unseen_names == extract::UnseenNames::package ||
+        (static_only && o.language == "csharp") || quoted) {
+        const bool elsewhere = !quoted && shares_packages(rec(ws_.speaker), o);
+        const bool any = !static_only || (elsewhere && !marks_statics(o.language));
+        for (const auto row : o.named_beside(owner.def, consult(name))) {
             ++ws_.candidates_examined;
             if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
-                !constructor_unmeant(o, row, context) && (!static_only || o.is_static(row))) {
+                !constructor_unmeant(o, row, context) && (any || o.is_static(row))) {
                 local.push_back({owner.file, row});
             }
         }
-        return local;
+        return elsewhere ? SharedPackages(*this).members(owner, name, context, std::move(local))
+                         : local;
     }
     std::string q(o.surface().str(defs.qualified_name[owner.def]));
     q += defs.kind[owner.def] == DefKind::module ? o.module_sep : o.sep;
@@ -323,15 +348,27 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
     ws_.candidates_examined.step(); // a class asked
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
+    if (const bool written = context == RefContext::write;
+        (written || context == RefContext::read) && names_accessors_alike(o)) {
+        if (written && found.empty()) {
+            found = direct_members(owner, name, RefContext::call, static_only);
+        }
+        keep_accessors(ws_, found, written);
+    }
+    // A method that cannot take the call hides none that it inherits.
+    const Overloads overloads(*this);
+    const bool calls = call_ != nullptr && context == RefContext::call;
+    auto refused = calls ? overloads.set_aside(found) : std::vector<SymRef>{};
     // Kotlin: the extensions written on exactly this class are of its table too, beside
-    // the member it declares or inherits, which they never hide.
+    // the member it declares or inherits, which they never hide; for Kotlin code alone.
     std::vector<SymRef> extended;
-    if (o.language == "kotlin" && !static_only) {
+    if (rec(ws_.speaker).language == "kotlin" && !static_only) {
         auto own = receiver_members(owner, name, context);
         if (!own) {
             return std::nullopt;
         }
         extended = std::move(*own);
+        std::erase_if(extended, [&](SymRef e) { return calls && overloads.takes(e) == Tri::no; });
     }
     const auto with_extended = [&extended](std::vector<SymRef> members) {
         members.insert(members.end(), extended.begin(), extended.end());
@@ -367,6 +404,9 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
         };
         auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
         if (!inherited) {
+            if (auto own = overloads.past_library(refused); !own.empty()) {
+                return with_extended(std::move(own));
+            }
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.
             if (java_overloads) {
@@ -374,7 +414,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
             return std::nullopt;
         }
-        if (o.language == "java" || o.language == "kotlin") {
+        if (o.unseen_names == extract::UnseenNames::package) {
             std::erase_if(*inherited, [&](SymRef member) {
                 return !inherits_jvm(o, rec(member.file), member.def);
             });
@@ -385,6 +425,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             });
         }
         if (inherited->empty()) {
+            continue;
+        }
+        if (calls && !overloads.any_takes(*inherited)) {
+            if (refused.empty()) {
+                refused = std::move(*inherited);
+            }
             continue;
         }
         if (java_overloads) {
@@ -399,10 +445,12 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return std::nullopt;
             }
-            return with_extended(std::move(*inherited));
+            return with_extended(overloads.above(refused, std::move(*inherited)));
         }
     }
-    return with_extended(std::move(found));
+    return with_extended(found.empty() && extended.empty() && !refused.empty()
+                             ? overloads.none_above(owner, name, std::move(refused))
+                             : std::move(found));
 }
 
 } // namespace ulsp::analysis::resolve

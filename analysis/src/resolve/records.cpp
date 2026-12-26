@@ -1,8 +1,11 @@
 #include "records.hpp"
 
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "cpp_names.hpp"
 #include "paths.hpp"
+#include "quoted_programs.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -19,32 +22,15 @@ const extract::ExtractionRules& rules_of(const Workspace& ws, std::string_view l
     return language == nullptr ? none : language->rules();
 }
 
-/// What another file's lookup reads of `def` beside its name, kind and type: modifiers,
-/// and whether a Rust module is a file.
-static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
-    namespace m = extract::modifier;
-    constexpr std::uint32_t read =
-        m::static_ | m::final_ | m::handed | m::inert | m::virtual_ | m::abstract_ | m::override_;
-    constexpr std::uint32_t read_of_rust = read | m::conditional | m::exported;
-    constexpr std::uint32_t out_of_line = 1U << 16U; // past every modifier
-    const std::uint32_t modifiers = r.surface().defs.modifiers[def];
-    if (r.language != "rust") {
-        return modifiers & read;
+void learn_autoload(Workspace& ws, std::string_view language) {
+    if (!ws.autoload.has_rules() && language == "ruby") {
+        ws.autoload.set_rules(ws.languages.find(language)->spec().autoload);
     }
-    return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }
 
-/// What is around `def`, outermost last: a value for the kinds and visibilities.
-static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
-    constexpr std::uint64_t fnv_prime = 1099511628211ULL;
-    std::uint64_t out = 0;
-    for (auto p = defs.parent[def]; p != kNone; p = defs.parent[p]) {
-        const auto level = (static_cast<std::uint64_t>(defs.kind[p]) << 8U |
-                            static_cast<std::uint64_t>(defs.visibility[p])) +
-                           1U; // one more level is another value, whatever it is
-        out = (out ^ level) * fnv_prime;
-    }
-    return out;
+/// `Till` of `\Shop\Till`.
+static std::string_view php_last(std::string_view name) {
+    return name.substr(name.rfind('\\') + 1); // npos + 1 is 0
 }
 
 /// `Base as B`: what a file calls B its module calls Base. `class C(B)` is built on that.
@@ -59,60 +45,14 @@ renamed_imports(const extract::FileFacts& facts) {
             out.emplace(here, there);
         }
     }
-    return out;
-}
-
-std::vector<PlacedEntry> entries(const FileRecord& r) {
-    std::vector<PlacedEntry> out;
-    out.reserve(r.def_name.size());
-    const auto& defs = r.surface().defs;
-    const auto& arity = r.surface().cpp->arity;
-    std::vector<std::uint64_t> takes(r.def_name.size());
-    for (std::size_t f = 0; f < arity.function.size(); ++f) {
-        // A default is also read from a scope a syntax error put it in.
-        const bool errors = arity.least[f] != arity.most[f] && r.surface().syntax_errors;
-        takes[arity.function[f]] =
-            std::uint64_t{arity.parameters[f]} << 32U | std::uint64_t{arity.shape[f]} << 17U |
-            (errors ? 1U << 16U : 0U) | (arity.least[f] + 1U) << 8U | arity.most[f];
-    }
-    for (std::uint32_t d = 0; r.language == "c" && d < defs.size(); ++d) {
-        if (extract::names_type(defs.kind[d])) {
-            const auto named = c_names(r.surface(), d);
-            takes[d] = (named.tag ? 1U : 0U) | (named.ordinary ? 2U : 0U);
-            if (const auto held = c_struct_in(r.surface(), d)) {
-                // `T`'s type names the struct; of two called that, this is the one.
-                takes[d] |= (std::uint64_t{defs.ordinal[*held]} + 1U) << 2U;
+    for (std::uint32_t i = 0; facts.language == "php" && i < im.size(); ++i) {
+        const auto there = php_last(facts.str(im.spec[i])); // `use Shop\Till as Drawer;`
+        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+            if (const auto here = facts.str(im.bound_names[im.first_bound[i] + k]); here != there) {
+                out.emplace(here, there);
             }
         }
     }
-    for (std::uint32_t d = 0; r.language == "go" && d < defs.size(); ++d) {
-        // What an interface asks for: a method more, and a type has not all of them.
-        if (const auto p = defs.parent[d];
-            p != kNone && defs.kind[p] == extract::DefKind::interface) {
-            takes[p] =
-                (takes[p] + std::hash<std::string_view>{}(r.surface().str(defs.name[d]))) * 31U +
-                std::hash<std::string_view>{}(r.surface().parameters_of(d));
-        }
-    }
-    const bool cpp = r.language == "cpp";
-    const auto entry = [&](std::uint32_t d, Sid name, Sid qname) {
-        // Which block of a C++ namespace is which, nobody asks (entries_seen).
-        const bool block = cpp && defs.kind[d] == extract::DefKind::module;
-        out.push_back(
-            {Entry(name, qname, defs.kind[d], r.def_type[d], read_elsewhere(r, d),
-                   defs.visibility[d] == extract::Visibility::file, r.surface().called_with(d),
-                   defs.visibility[d], r.script, takes[d],
-                   (defs.modifiers[d] & extract::modifier::receiver) != 0,
-                   r.surface().receiver_of(d), block ? 0U : defs.ordinal[d], around(defs, d)),
-             d});
-    };
-    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        entry(d, r.def_name[d], r.def_qname[d]);
-    }
-    for (const auto& f : r.folded) { // who asked for it in another case
-        entry(f.def, f.name, f.qname);
-    }
-    std::ranges::sort(out, {}, &PlacedEntry::entry);
     return out;
 }
 
@@ -141,43 +81,50 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     FileRecord r;
     r.live = true;
     r.language = program_of(facts->surface().language);
-    r.family = ws.strings.intern(family(r.language));
+    r.family = ws.strings.intern(ws.languages.family(r.language));
     const auto& rules = rules_of(ws, r.language);
+    const auto* language = ws.languages.find(r.language);
+    const auto* typed = language == nullptr ? nullptr : language->type_rules();
+    r.type_rules = typed == nullptr ? nullptr : &typed->rules();
     r.sep = rules.qualifier;
     r.module_sep = rules.joint(extract::DefKind::module);
     r.setter_suffix = rules.setter_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
+    r.callable_fields = rules.receivers.callable_fields;
+    r.globals = rules.receivers.globals;
     r.constructors_as_type = std::ranges::find(rules.receivers.constructors, "@type") !=
                              rules.receivers.constructors.end();
     r.unseen_names = rules.receivers.unseen_names;
-    r.script = r.unseen_names == extract::UnseenNames::es_module &&
-               facts->surface().imports.size() == 0 &&
-               facts->surface().namespace_aliases->size() == 0 &&
-               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
-                   return (m & extract::modifier::exported) != 0;
-               });
+    r.elsewhere = &rules.receivers.elsewhere;
+    learn_autoload(ws, r.language);
+    r.script = r.unseen_names == extract::UnseenNames::es_module && facts->surface().is_script();
     r.header = paths::c_header(path);
     r.source = std::move(facts);
     r.package = ws.strings.intern(r.surface().package);
+    if (const auto held = file_class(r, path); !held.empty()) {
+        r.file_class = ws.strings.intern(held);
+    }
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
-    if (r.language == "ruby" || r.language == "python") {
+    if (r.language == "ruby" || r.language == "python" || r.language == "php") {
         const auto& refs = r.surface().refs;
         const auto renamed = renamed_imports(r.surface());
         for (std::uint32_t i = 0; i < refs.size(); ++i) {
-            if (refs.context[i] != extract::RefContext::inherit) {
+            if (refs.context[i] != extract::RefContext::inherit ||
+                r.surface().quoted_at(refs.range[i].bytes.begin) != kNone) {
                 continue;
             }
-            const auto written = r.surface().str(refs.name[i]);
+            const auto whole = r.surface().str(refs.name[i]);
+            const auto written = r.language == "php" ? php_last(whole) : whole;
             r.mixins.emplace_back(ws.strings.intern(written), BaseRow{i});
             const auto [first, last] = renamed.equal_range(written);
             for (auto it = first; it != last; ++it) {
                 r.mixins.emplace_back(ws.strings.intern(it->second), BaseRow{i});
             }
-            if (r.language == "python") {
+            if (r.language != "ruby") {
                 continue; // a class has one body
             }
             if (const auto holder = ruby_holder(r.surface(), i); !holder.empty()) {
@@ -189,11 +136,20 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.def_qname.reserve(defs.size());
     r.def_type.reserve(defs.size());
     by_name.reserve(defs.size());
+    const auto titles = extract::titled_tests(r.surface()); // names to nobody
+    std::vector<std::pair<Sid, std::uint32_t>> quoted;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
+        if (r.surface().quoted_at(defs.name_range[d].bytes.begin) != kNone) {
+            quoted.emplace_back(name, d);
+            continue;
+        }
+        if (std::ranges::binary_search(titles, d)) {
+            continue;
+        }
         by_name.emplace_back(name, d);
         if (defs.parent[d] == kNone && !rust_associated(r, d)) {
             exports.emplace_back(name, d);
@@ -210,7 +166,27 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             }
         }
     }
+    const auto& tests = r.surface().tests;
+    for (std::uint32_t t = 0; t < tests.size(); ++t) {
+        const auto def = tests.def[t];
+        if (!extract::provides(tests.kind[t]) || def == kNone) {
+            continue;
+        }
+        if (const auto as = ws.strings.intern(r.surface().str(tests.name[t]));
+            as != r.def_name[def]) {
+            r.provided_as.emplace_back(def, as);
+        }
+        if (tests.kind[t] == extract::TestKind::everywhere) {
+            r.provided_as.emplace_back(def, ws.strings.intern(kEverywhere));
+        }
+    }
     r.by_name = Index(std::move(by_name));
+    if (!quoted.empty()) {
+        r.quoted.edit() = Index(std::move(quoted));
+    }
+    if (auto confined = extract::confined(r.surface()); !confined.empty()) {
+        r.confined.edit() = std::move(confined);
+    }
     r.exports = Index(std::move(exports));
     if (r.language == "rust") {
         std::vector<std::pair<Sid, std::uint32_t>> qualified;
@@ -253,6 +229,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
+            if (r.unseen_names == extract::UnseenNames::package) {
+                break; // what the file is called, no definition of it
+            }
             if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);
             }
@@ -276,8 +255,10 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         if (refs.context[i] != extract::RefContext::inherit) {
             continue;
         }
-        if (refs.enclosing[i] != kNone) {
+        if (scope_of(r.surface(), i) != kNone) {
             bases.emplace_back(refs.enclosing[i], BaseRow{i});
+        } else if (r.surface().quoted_at(refs.range[i].bytes.begin) != kNone) {
+            continue; // `include M` that stands alone in a string is of nothing outside it
         } else if (extract::of_singleton_class(refs.mixed(i)) &&
                    refs.receiver_type[i].length == 0) { // else `C.extend(M)`, wherever it stands
             if (const auto around = definition_at(r.surface(), refs.range[i].bytes.begin);

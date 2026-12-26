@@ -8,6 +8,7 @@
 #include "release_builder.hpp"
 
 #include <chrono>
+#include <functional>
 #include <string>
 
 namespace ulsp::test {
@@ -59,12 +60,16 @@ public:
     static constexpr const char* recent = "/repos/o/r/releases?per_page=20";
     static constexpr const char* all = "/repos/o/r/releases?per_page=100";
 
+    /// Run before each answer about what is published next: who waits in it holds the release back.
+    std::function<void()> meanwhile;
+
     FixtureServer server;
 
 private:
     void serve(const std::string& path, const std::string& body) {
         Route route;
         route.body = body;
+        route.meanwhile = meanwhile;
         server.set(path, std::move(route));
     }
 

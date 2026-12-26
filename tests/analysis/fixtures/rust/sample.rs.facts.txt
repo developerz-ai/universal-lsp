@@ -6,9 +6,13 @@ def interface Area @13:1-15:2 name@13:11-13:15 vis=public sig="pub trait Area"
   def method Area::area @14:5-14:27 name@14:8-14:12 sig="fn area(&self) -> f64;"
 def method Circle::new @18:5-20:6 name@18:12-18:15 vis=public type=Circle sig="pub fn new(radius: f64) -> Self"
 def method Circle::area @24:5-26:6 name@24:8-24:12 on=Area sig="fn area(&self) -> f64"
-def function load @29:1-33:2 name@29:21-29:25 vis=internal mods=async sig="pub(crate) async fn load(map: &HashMap<String, Circle>) -> i..."
-def module tests @35:1-42:2 name@35:5-35:10 sig="mod tests"
-  def function tests::area_is_positive @39:5-41:6 name@39:8-39:24 mods=cfg sig="fn area_is_positive()"
+def function load @29:1-33:2 name@29:21-29:25 vis=internal mods=async type=Future<io::Result> sig="pub(crate) async fn load(map: &HashMap<String, Circle>) -> i..."
+def function connect @37:5-39:6 name@37:12-37:19 vis=public mods=given type=Socket sig="pub fn connect(addr: &str) -> Socket" doc="/// Opens a socket."
+def struct Socket @41:5-43:6 name@41:16-41:22 vis=public mods=given sig="pub struct Socket"
+  def field Socket::fd @42:9-42:18 name@42:9-42:11 sig="fd: usize"
+def method Socket::raw @47:13-49:14 name@47:20-47:23 vis=public sig="pub fn raw(&self) -> usize"
+def module tests @54:1-61:2 name@54:5-54:10 sig="mod tests"
+  def function tests::area_is_positive @58:5-60:6 name@58:8-58:24 mods=cfg sig="fn area_is_positive()"
 ref import HashMap @1:23-1:30 recv=std::collections
 ref import io @2:10-2:12 recv=std
 ref import Read @2:21-2:25
@@ -28,21 +32,29 @@ ref type HashMap @29:32-29:39 in=load
 ref type String @29:40-29:46 in=load
 ref type Circle @29:48-29:54 in=load
 ref type Result @29:64-29:70 in=load recv=io
-ref call values @30:21-30:27 in=load recv=map rtype=HashMap
-ref call map @30:30-30:33 in=load recv=? rpath=HashMap values()
-ref call area @30:40-30:44 in=load recv=c
-ref call sum @30:48-30:51 in=load recv=? rpath=HashMap values() map()
+ref call values @30:21-30:27 in=load recv=map rtype=HashMap<Circle>
+ref call map @30:30-30:33 in=load recv=? rpath=HashMap<Circle> values()
+ref call area @30:40-30:44 in=load recv=c rpath=HashMap<Circle> values() '|map
+ref call sum @30:48-30:51 in=load recv=? rpath=HashMap<Circle> values() map()
 ref macro println @31:5-31:12 in=load
 ref call Ok @32:5-32:7 in=load
-ref decorate test @38:7-38:11 in=tests
-ref macro assert @40:9-40:15 in=tests::area_is_positive
-ref type Circle @40:17-40:23 in=tests::area_is_positive
-ref call new @40:25-40:28 in=tests::area_is_positive recv=Circle
-ref call area @40:34-40:38 in=tests::area_is_positive recv=?
+ref macro cfg_net @35:1-35:8
+ref type Socket @37:35-37:41 in=connect
+ref instantiate Socket @38:9-38:15 in=connect
+ref write fd @38:18-38:20 in=connect recv=Socket
+ref call len @38:27-38:30 in=connect recv=addr
+ref macro cfg_unix @45:5-45:13
+ref inherit Socket @46:14-46:20
+ref read fd @48:22-48:24 in=Socket::raw recv=self rtype=Socket
+ref decorate test @57:7-57:11 in=tests
+ref macro assert @59:9-59:15 in=tests::area_is_positive
+ref type Circle @59:17-59:23 in=tests::area_is_positive
+ref call new @59:25-59:28 in=tests::area_is_positive recv=Circle
+ref call area @59:34-59:38 in=tests::area_is_positive recv=?
 bind map: HashMap in=load
 import "std::collections::HashMap" @1:1-1:31 names=HashMap
 import "std::io::{self, Read}" @2:1-2:27 names=io,Read
 import "crate::shapes::Shape as BaseShape" @3:1-3:39 names=BaseShape
-import "super::*" @36:5-36:18 in @618-734
-test suite "tests" @35:1-42:2 def=tests
-test test "area_is_positive" @39:5-41:6 def=tests::area_is_positive
+import "super::*" @55:5-55:18 in @923-1039
+test suite "tests" @54:1-61:2 def=tests
+test test "area_is_positive" @58:5-60:6 def=tests::area_is_positive

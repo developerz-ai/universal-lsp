@@ -52,12 +52,12 @@ writes it for you.
 An agent that reads `.mcp.json`, as Claude Code does, then starts ulsp for whoever opens the
 repository. What that takes on their machine:
 
-| They have            | What happens                                                                          |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| ulsp                 | it starts in milliseconds, without a network                                          |
-| Bun, or Node 18      | the newest release is fetched from npm and started: under 1 s with Bun, 3 s with Node |
-| none of them         | it does not start (`npx: not found`): [install ulsp](#install), which needs neither   |
-| Windows without `sh` | it does not start: [what to do](docs/engine/distribution.md#windows)                  |
+| They have            | What happens                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------ |
+| ulsp                 | it starts in milliseconds, without a network                                               |
+| Bun, or Node 18      | the newest release is fetched from npm and started: about 1 s with Bun, 3 to 5 s with Node |
+| none of them         | it does not start (`npx: not found`): [install ulsp](#install), which needs neither        |
+| Windows without `sh` | it does not start: [what to do](docs/engine/distribution.md#windows)                       |
 
 The first question builds the index. The tool to start with is `explore`: a question or symbol
 names in; definitions, callers, tests and source out.
@@ -178,6 +178,17 @@ Source: [`bench/baselines/django.json`](bench/baselines/django.json), the pins e
 measured against. Method, larger repositories and the gaps:
 [docs/engine/performance.md](docs/engine/performance.md).
 
+## Tested on real projects
+
+Before a release ulsp is run on 22 large public repositories, each at one commit: Rails, Django,
+Kubernetes, VS Code, TypeScript, Bun, Spark, Flutter, Godot, Redis and twelve more. It indexes each
+from nothing and is asked what an agent asks; the answers are held against the
+projects' own source, and beside the last release's. What came out, right and wrong, and how to
+repeat it on any version: [docs/engine/real-projects.md](docs/engine/real-projects.md).
+
+In seven more a compiler's own index says what every edge has to be:
+[how many ulsp gets right](docs/engine/real-projects.md#held-to-a-compiler).
+
 ## How it compares
 
 - **With language servers:** each serves its own language. ulsp is one process for all of them,
@@ -223,16 +234,8 @@ less, and never dependent on what is installed on the box.
 | **4. `relationships`** | call graphs, import graphs, impact radius, call paths        | what the tiers above found, materialised into graph-lite     |
 
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
-breaks if I change this_: answered from a pre-computed graph.
-
-<!-- agent: made of evals/results/sidekiq-agent.json by scripts/readme.test.ts -->
-
-A model-in-the-loop eval on sidekiq pinned at `1b9e2c30c168` is defined in
-[`evals/suites/sidekiq.json`](evals/suites/sidekiq.json), with the method in [docs/engine/evals.md](docs/engine/evals.md).
-No run has been recorded: [`evals/results/sidekiq-agent.json`](evals/results/sidekiq-agent.json) holds no answers or measurements.
-This suite does not establish an agent-quality comparison or complete issue #445.
-
-<!-- /agent -->
+breaks if I change this_ — answered from a graph that is already there, not by opening
+one file after another.
 
 ## Build from source
 
@@ -272,11 +275,11 @@ why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
 
 53 languages and formats are compiled into the binary:
 
-| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                                    |
-| ----------- | ----------------------------------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                                |
-| `structure` | lexical scopes and imports                                        | 2     | cpp, elixir                                                                                                                                                                                                                                                  |
-| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 37    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, heex, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scala, scss, solidity, sql, svelte, toml, vue, yaml, zig |
+| Tier        | Adds                                                              | Count | Languages                                                                                                                                                                                                                                             |
+| ----------- | ----------------------------------------------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `semantics` | types: `x.m()` through what `x` is                                | 14    | c, csharp, go, java, javascript, kotlin, lua, php, python, ruby, rust, swift, tsx, typescript                                                                                                                                                         |
+| `structure` | lexical scopes and imports                                        | 3     | cpp, elixir, scala                                                                                                                                                                                                                                    |
+| `syntax`    | symbols, outline, highlighting; references by name, as candidates | 36    | astro, bash, clojure, cmake, css, dart, dockerfile, elm, erb, erlang, gdscript, graphql, haskell, hcl, heex, html, json, julia, luau, make, markdown, nix, objc, ocaml, perl, powershell, proto, r, scss, solidity, sql, svelte, toml, vue, yaml, zig |
 
 Diagnostics, each only where it is certain: syntax errors in every language; a call with the wrong
 number of arguments in python, tsx, typescript; a member the class does not have in tsx, typescript.

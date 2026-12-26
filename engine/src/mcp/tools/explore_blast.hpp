@@ -11,7 +11,7 @@
 
 namespace ulsp::mcp::detail {
 
-/// The heading, then for each row
+/// The heading, then for each symbol of `rows` (symbols_of), the first eight,
 /// ``- `Name` (path:LINE) — N callers in `a`, `b` +K more; tests: `t`  #handle``.
 /// With no caller, `0 callers proven, unexplained: …` (render/uses.hpp). With no proven test,
 /// `tests: none proven, N possible: …` or `tests unknown` (index/test_evidence.hpp). `cut` is set

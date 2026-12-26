@@ -139,6 +139,69 @@ TEST(UnseenNames, CLinksFunctionsNotTypesAndNeverStatics) {
         << "another language's symbol: only `extern \"C\"` would link";
 }
 
+/// neovim's `luaL_error`, whose one body here is a stub no program has: `<lauxlib.h>` declares it.
+TEST(UnseenNames, AFunctionAHeaderNotHereMayDeclareIsNoProofInC) {
+    const std::string stub = "int luaL_error(void *l, const char *fmt, ...) { return 0; }\n";
+    const std::string use = "int run(void *l) { return luaL_error(l, \"no\"); }\n";
+    const auto call = [&](const std::string& includes, const std::string& path = "tools/x.c") {
+        return edge({{path, stub}, {"src/api.c", includes + use}}, "src/api.c:run",
+                    path + ":luaL_error");
+    };
+    EXPECT_EQ(call("#include <lua.h>\n#include <lauxlib.h>\n"), "candidate");
+    EXPECT_EQ(call("#include <stdio.h>\n"), "candidate");
+    EXPECT_EQ(call(""), "certain") << "nothing else can have it";
+    EXPECT_EQ(edge({{"tools/x.c", stub},
+                    {"src/api.c", "int luaL_error(void *l, const char *fmt, ...);\n"
+                                  "#include <lauxlib.h>\n" +
+                                      use}},
+                   "src/api.c:run", "src/api.c:luaL_error"),
+              "certain")
+        << "the file declares it";
+    // What a header here declares, and one that is called as the file that has it: one the build
+    // makes (neovim's `api/buffer.h.generated.h`), or one whose directory nobody told.
+    EXPECT_EQ(edge({{"src/err.c", stub},
+                    {"src/err.h", "int luaL_error(void *l, const char *fmt, ...);\n"},
+                    {"src/api.c", "#include <lua.h>\n#include \"err.h\"\n" + use}},
+                   "src/api.c:run", "src/err.h:luaL_error"),
+              "certain");
+    EXPECT_EQ(call("#include <lua.h>\n#include \"api/err.h.generated.h\"\n", "src/api/err.c"),
+              "certain");
+    EXPECT_EQ(call("#include <lua.h>\n#include \"api/err.h.generated.h\"\n", "src/err.c"),
+              "candidate");
+    EXPECT_EQ(call("#include <pthread.h>\n", "compat/pthread.c"), "candidate")
+        << "the system has that one";
+}
+
+/// redis: `<hiredis.h>` is found in deps/hiredis by the build alone.
+TEST(UnseenNames, AVendoredHeaderOfTheNameIncludedDeclaresItsFunctionsInC) {
+    EXPECT_EQ(edge({{"deps/hiredis/hiredis.h", "int redisAppend(int c);\n"},
+                    {"deps/hiredis/net.c", "int redisAppend(int c) { return c; }\n"},
+                    {"src/cli.c", "#include <sys/types.h>\n#include <hiredis.h>\n"
+                                  "int run(void) { return redisAppend(1); }\n"}},
+                   "src/cli.c:run", "deps/hiredis/hiredis.h:redisAppend"),
+              "certain");
+}
+
+/// jemalloc's `malloc_mutex_lock` in redis: a function of internal linkage, in a header that
+/// only the build's include directories lead to.
+TEST(UnseenNames, AVendoredHeadersStaticFunctionIsUsedInC) {
+    for (const std::string dir : {"deps", "vendor", "third_party", "extern", "external", "libs"}) {
+        const auto header = dir + "/lib/include/lib/pai.h";
+        const auto own = dir + "/lib/src/pa.c";
+        const std::string use = "#include \"lib/pai.h\"\nint run(int a) { return expand(a); }\n";
+        const std::map<std::string, std::string> files{
+            {header, "static inline int expand(int a) { return a + 1; }\n"},
+            {own, use},
+            {dir + "/other/src/x.c", use},
+            {"src/main.c", use}};
+        EXPECT_EQ(edge(files, own + ":run", header + ":expand"), "certain") << dir;
+        // It may be the system's that others read.
+        const auto* others = dir == "libs" ? "certain" : "candidate";
+        EXPECT_EQ(edge(files, "src/main.c:run", header + ":expand"), others) << dir;
+        EXPECT_EQ(edge(files, dir + "/other/src/x.c:run", header + ":expand"), others) << dir;
+    }
+}
+
 TEST(UnseenNames, RubySharesTopLevelConstants) {
     const std::string shape = "class Shape\nend\n";
     EXPECT_EQ(edge({{"shape.rb", shape}, {"use.rb", "def run\n  Shape.new\nend\n"}}, "use.rb:run",

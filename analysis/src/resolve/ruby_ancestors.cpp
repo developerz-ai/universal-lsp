@@ -38,12 +38,12 @@ std::vector<RubyLookup::Mixins> RubyLookup::mixed_into(SymRef owner, bool single
     const auto qname = record.def_qname[owner.def];
     const auto name = lookup_.consult(record.surface().str(record.surface().defs.name[owner.def]));
     std::vector<Mixins> out{Mixins{.file = owner.file, .rows = {}}};
-    ws_.join_those_with(name);
-    for (const auto& [file, row] : ws_.names.mixed_into(name)) {
+    for (const auto& [file, row] : ws_.mixed_into(name)) {
         ++ws_.candidates_examined;
         const auto& there = rec(file);
         const auto base = there.base(row);
-        if (there.family != self_.family || extract::of_singleton_class(base.mixin) != singleton) {
+        if (there.family != self_.family || extract::of_singleton_class(base.mixin) != singleton ||
+            unseen_test(file)) {
             continue;
         }
         bool same = false;
@@ -191,7 +191,8 @@ std::vector<SymRef> RubyLookup::opened_again(SymRef owner, std::string_view name
     const auto qsid = ws_.strings.find(q);
     for (const auto& e : qsid ? ws_.names.by_qname(*qsid) : std::span<const NameEntry>{}) {
         ++ws_.candidates_examined;
-        if (e.ref.file != owner.file && e.family == self_.family && e.kind == DefKind::method) {
+        if (e.ref.file != owner.file && e.family == self_.family && e.kind == DefKind::method &&
+            !unseen_test(e.ref.file)) {
             found.push_back(e.ref);
         }
     }

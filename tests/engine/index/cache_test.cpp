@@ -251,8 +251,8 @@ TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
     EXPECT_FALSE(report.apply.restored);
     EXPECT_TRUE(report.apply.materialized);
     ASSERT_FALSE(report.apply.problems.empty());
-    EXPECT_NE(report.apply.problems.front().find("node"), std::string::npos)
-        << report.apply.problems.front();
+    EXPECT_NE(report.apply.problems.front().what.find("node"), std::string::npos)
+        << report.apply.problems.front().what;
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "later").size(), 1U);
     auto fresh = open(options(scratch_.path() / "fresh"));
     EXPECT_EQ(edges(*report.snapshot), edges(*fresh->settle().snapshot));
@@ -363,11 +363,11 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.facts_bytes),
                 static_cast<unsigned long long>(w.pack_bytes),
                 static_cast<unsigned long long>(w.index_bytes));
-    // 2472 B in batch 2: member reads became references (#386) beside its new columns.
     // 2592 B since format 30: a byte for each word of a file's code (code_words.hpp).
-    EXPECT_LT(w.facts_bytes, 2'640U);
-    // 3062 B since format 31: a column that follows from another is not stored.
-    EXPECT_LT(w.pack_bytes, 3'100U);
+    // 2704 B since a test is a symbol by its title, and a key in an object a use of the member.
+    EXPECT_LT(w.facts_bytes, 2'740U);
+    // 3341 B with that symbol (3062 B before; any function more costs about 260 B).
+    EXPECT_LT(w.pack_bytes, 3'380U);
     // 3'725 to 3'742 B beside the repository's directory, whose length is the machine's.
     EXPECT_LT(w.index_bytes, 3'760U + repo().string().size());
 }

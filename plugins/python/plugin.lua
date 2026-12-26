@@ -36,19 +36,39 @@ return {
       { token = "async", modifiers = { "async" } },
       { token = "staticmethod", modifiers = { "static" } },
       { token = "abstractmethod", modifiers = { "abstract" } },
+      { token = "property", modifiers = { "getter" } },
+      { token = "cached_property", modifiers = { "getter" } },
+      { token = "override", modifiers = { "override" } }, -- of typing's `@override`
     },
     wrappers = { "decorated_definition" },
+    -- pytest hands the fixtures of a conftest.py to every test below its directory.
+    provider_files = { "conftest.py" },
     name_visibility = "underscore_is_private",
   },
 
   receivers = {
     constructors = { "__init__", "__new__", "__post_init__" },
-    constructions = { "type_call" }, unseen_names = "module",
+    constructions = { "type_call" }, unseen_names = "module", callable_fields = true,
   },
 
   entrypoints = {
     files = { "__main__.py", "**/__main__.py", "manage.py", "main.py", "app.py", "wsgi.py", "asgi.py" },
     functions = { "main" },
+    -- The standard library's, which leave the function to the code that names it. Any other
+    -- may hand it to a framework: a command line's, a server's, a validator's.
+    private_decorators = {
+      "property", "staticmethod", "classmethod", "setter", "getter", "deleter",
+      "abstractmethod", "abstractproperty", "override", "final", "overload", "wraps",
+      "cache", "lru_cache", "cached_property", "total_ordering", "singledispatch",
+      "singledispatchmethod", "contextmanager", "asynccontextmanager", "dataclass",
+      "unique", "runtime_checkable", "no_type_check", "deprecated", "coroutine",
+    },
+    named = { files = { "**/examples/*.py" }, marks = { "__main__" } },
+  },
+
+  tests = {
+    files = { "test_*.py", "*_test.py", "tests.py", "*_tests.py" },
+    given = { { files = { "conftest.py" }, to = "below" } },
   },
 
   completion = {
@@ -73,10 +93,33 @@ return {
   types = {
     style = "python",
     nullish = { "None" },
-    opaque = { "Any", "object" },
+    -- `Self` may be a class that extends the one it stands in.
+    opaque = { "Any", "object", "Self" },
     primitives = { "int", "float", "complex", "str", "bytes", "bool" },
     array_type = "list",
     promise_type = "Coroutine",
+    wrappers = {
+      { types = { "list", "List", "Sequence", "MutableSequence", "deque", "Deque" }, gives = { "[]", "for", "pop()", "popleft()" }, keeps = { "copy()" } },
+      {
+        types = {
+          "Iterable", "Iterator", "Collection", "Generator", "AsyncIterable", "AsyncIterator", "AsyncGenerator",
+          "set", "Set", "frozenset", "FrozenSet", "AbstractSet", "MutableSet",
+        },
+        gives = { "for", "pop()" },
+      },
+      {
+        types = { "dict", "Dict", "Mapping", "MutableMapping", "defaultdict", "DefaultDict", "OrderedDict" },
+        argument = 2,
+        gives = { "[]", "get()", "pop()", "setdefault()" },
+        keeps = { "copy()" },
+        makes = { { type = "Iterable", by = { "values()" } } },
+      },
+      { types = { "Coroutine" }, argument = 3, gives = { "await" } },
+      { types = { "Awaitable" }, gives = { "await" } },
+      { types = { "Task", "Future" }, gives = { "await", "result()" } },
+      -- `Annotated[Repo, Depends(repo)]`: a Repo.
+      { types = { "Annotated", "Final", "ClassVar" }, through = true },
+    },
     optional_type = "Optional",
     union_type = "Union",
     strict_arity = true,
@@ -104,6 +147,8 @@ return {
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },
       { node = "binary_operator", role = "annotation", form = "union", operators = { "|" } },
+      -- `a.total() + 1`: what is in it is read; what it gives, any class may say (`__add__`).
+      { node = "binary_operator", role = "operator" },
       { node = "assignment", role = "binding", name = "left", annotation = "type", value = "right", assign = true },
       { node = "named_expression", role = "binding", name = "name", value = "value", assign = true },
       { node = "typed_parameter", role = "parameter", annotation = "type" },
@@ -123,7 +168,7 @@ return {
       { node = "class_definition", role = "class", name = "name", body = "body", extends = "argument_list" },
       { node = "attribute", role = "member", object = "object", property = "attribute" },
       { node = "call", role = "call", callee = "function", arguments = "arguments" },
-      { node = "subscript", role = "index", object = "value" },
+      { node = "subscript", role = "index", object = "value", alternatives = { "slice" } },
       { node = "list", role = "array" },
       -- `==` and `<` call methods a class may overload (NumPy returns an
       -- array): only identity and membership are always bool.

@@ -229,6 +229,19 @@ Exit answer(std::span<const std::string_view> args, const CliEnv& env) {
 
 } // namespace
 
+std::optional<TwoEntries> two_entries(const ClientSetup& client, const ProjectEntry& project) {
+    if (client.starts.empty() || project.starts.empty() || client.starts == project.starts) {
+        return std::nullopt;
+    }
+    return TwoEntries{"Claude Code has two ulsp entries here, in " + client.file.string() +
+                          " and in " + project.file.string() +
+                          ": it uses one, and `claude mcp list` warns of conflicting scopes",
+                      "keep the one in .mcp.json, which everyone who works here has; keep yours "
+                      "too, and ignore the warning, if you open repositories without one: else "
+                      "`ulsp uninstall --client " +
+                          client.client + "` takes it out"};
+}
+
 bool has_handler(const Command& command) {
     return workspace_handlers().contains(command.name()) || command.verb == "cache" ||
            command.verb == "completions" || command.verb == "help" || command.verb == "hook";

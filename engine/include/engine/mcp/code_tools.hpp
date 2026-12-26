@@ -80,10 +80,6 @@ struct ExploreParams {
 
 render::Frame explore(const ToolEnv& env, const ExploreParams& params);
 
-/// An answer that misses something (Frame::missing) while files are pending is `partial`, and
-/// says why: `ok` and `not_found` are about the files as they are. Whether it was one.
-bool mark_behind(render::Frame& frame, const indexer::IndexStatus& status);
-
 struct MapParams {
     std::string mode = "repo_map"; // repo_map | architecture | file_tree | unreferenced
     std::vector<std::string> focus;
@@ -162,6 +158,8 @@ ToolSpec trace_to_symbols_tool(const ToolContext& ctx);
 
 struct CodeToolsOptions {
     std::chrono::milliseconds deadline = default_deadline;
+    /// The session began at another daemon (SessionState).
+    bool resumed = false;
 };
 
 /// The whole ADR 0012 tool set over `workspaces`, plus `status` (the process

@@ -44,7 +44,8 @@ turns it off.
    downloads stops it.
 6. **Nothing is restarted.** The next session starts the new binary, and the version handshake
    ([0013](0013-process-modes-daemon-and-runner.md)) drains the old daemon, which serves its own
-   sessions to their end.
+   sessions to their end. Under a service manager it leaves them to the new one
+   ([0015](0015-lazy-workspaces-and-cross-process-sharing.md#amendment-2026-12-25-an-mcp-session-outlives-its-daemon)).
 7. **It says what it did.** `ulsp doctor` and `ulsp daemon status`: on or off and why, the last check
    and its result, the last automatic update. One line per check in the daemon's log. The client
    of a session hears nothing of it. The notice stays for installs that do not update
@@ -79,7 +80,8 @@ stays.
   release build checks that its binary does not (`scripts/binary-smoke.ts --release`).
 - An update that fails does so every day until the cause is gone, and says it only in
   `doctor`, `daemon status` and the log.
-- A long session keeps the version it started with, and its daemon beside the new one.
+- A long session keeps the version it started with, and its daemon beside the new one, for as long as
+  that daemon lives; then an agent's goes on at the new one.
 
 ## Alternatives rejected
 

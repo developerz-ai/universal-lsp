@@ -13,7 +13,12 @@ namespace ulsp::analysis::index {
 /// A language to be read, not run: Markdown.
 bool is_document(std::string_view language) noexcept;
 
-/// A definition of a document: a Markdown heading, or code in one of its fences.
+/// A language that says how pages look: CSS, SCSS. A class has a rule in it for each state and
+/// screen, and each rule is a definition.
+bool is_style_sheet(std::string_view language) noexcept;
+
+/// A definition of a document: a Markdown heading, or code in one of its fences. Or of a
+/// program that code quotes in a string, which is no more a part of the one around it.
 bool in_document(const SymbolTable& table, Row row) noexcept;
 
 /// A key of a data file (YAML, JSON, TOML, OpenAPI): a field that belongs to no

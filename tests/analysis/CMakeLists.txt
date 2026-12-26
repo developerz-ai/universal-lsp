@@ -48,7 +48,7 @@ ulsp_add_test(analysis_file_facts_golden_test
 
 ulsp_add_test(analysis_file_facts_test
     SOURCES file_facts_test.cpp written_types_test.cpp code_spans_test.cpp injections_test.cpp
-            nested_spans_test.cpp signatures_test.cpp
+            nested_spans_test.cpp signatures_test.cpp test_titles_test.cpp
     LINK    ulsp::analysis)
 
 # Ordinary Swift compiler-directive inputs at the scanner's keyword boundary.
@@ -69,7 +69,7 @@ ulsp_add_test(analysis_bindings_test
 
 ulsp_add_test(analysis_parse_test
     LISTED_CASES
-    SOURCES header_language_test.cpp prefix_macros_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp prefix_macros_test.cpp enum_macros_test.cpp go_new_test.cpp ts_unread_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 # Installed plugins as a workspace's languages (ADR 0018 amendment): their own ids,
@@ -83,6 +83,11 @@ target_compile_definitions(analysis_plugin_languages_test PRIVATE
 
 ulsp_add_test(analysis_symbol_key_test
     SOURCES symbol_key_test.cpp facts_cache_test.cpp skip_policy_test.cpp string_pool_test.cpp
+    LINK    ulsp::analysis)
+
+# The items a Rust macro is given: as facts, and resolved.
+ulsp_add_test(analysis_rust_given_items_test
+    SOURCES rust_given_items_test.cpp resolve_rust_given_items_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_golden_test
@@ -112,7 +117,7 @@ ulsp_add_test(analysis_crowded_names_test
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
-    SOURCES invalidation_test.cpp
+    SOURCES invalidation_test.cpp resolve_kotlin_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -128,7 +133,7 @@ ulsp_add_test(analysis_routes_budget_test
     ISOLATED "a test asks for the most memory its process has held")
 
 ulsp_add_test(analysis_resolve_test
-    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
+    SOURCES resolve_test.cpp closed_sets_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
             resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
             resolve_cpp_overloads_test.cpp resolve_cpp_entity_test.cpp
             resolve_cpp_class_names_test.cpp resolve_cpp_classes_test.cpp
@@ -141,13 +146,17 @@ ulsp_add_test(analysis_resolve_test
             resolve_macro_arguments_test.cpp
             resolve_cpp_uses_test.cpp resolve_candidate_reads_test.cpp
             resolve_unseen_names_test.cpp resolve_snippets_test.cpp resolve_templates_test.cpp scss_grammar_test.cpp
+            resolve_quoted_programs_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
             resolve_rust_doubt_test.cpp
             resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
-            resolve_ruby_constants_test.cpp resolve_ruby_sides_test.cpp resolve_test_names_test.cpp
+            resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
+            resolve_ruby_examples_test.cpp resolve_ruby_sides_test.cpp
+            resolve_ruby_autoload_test.cpp resolve_ruby_rooted_test.cpp
+            resolve_ruby_associations_test.cpp resolve_test_names_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
@@ -155,22 +164,34 @@ ulsp_add_test(analysis_resolve_test
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
-            resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_own_initializer_test.cpp
+            resolve_reads_more_test.cpp resolve_module_types_test.cpp resolve_files_as_types_test.cpp
+            resolve_own_initializer_test.cpp
             resolve_ruby_mixins_test.cpp locals_test.cpp
-            resolve_implicit_self_test.cpp
+            resolve_implicit_self_test.cpp resolve_elixir_structs_test.cpp
+            resolve_elixir_modules_test.cpp resolve_function_arity_test.cpp
+            resolve_ruby_dsl_test.cpp resolve_mixin_overrides_test.cpp
+            resolve_python_outside_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
             scoped_rows_test.cpp import_bindings_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
+            resolve_kotlin_receivers_test.cpp resolve_kotlin_source_sets_test.cpp
             resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
             csharp_projects_test.cpp resolve_csharp_projects_test.cpp
+            resolve_csharp_kin_test.cpp
             csharp_project_updates_test.cpp csharp_using_items_test.cpp
             resolve_cpp_receivers_test.cpp resolve_cpp_receiver_doubt_test.cpp
             resolve_kinds_test.cpp resolve_limits_test.cpp resolve_constructors_test.cpp
+            resolve_overloads_test.cpp resolve_scala_test.cpp
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
+            resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
-            resolve_imported_values_test.cpp resolve_nested_types_test.cpp
+            resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
+            resolve_nested_types_test.cpp resolve_callable_fields_test.cpp
+            resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
+            resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
+            resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 
 # Every object of the library in one link: a second definition of any function
@@ -196,7 +217,11 @@ ulsp_add_test(analysis_resolve_imports_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_doc_comments_test
-    SOURCES doc_comments_test.cpp
+    SOURCES doc_comments_test.cpp xml_doc_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_def_extents_test
+    SOURCES def_extents_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_packed_edges_test
@@ -210,8 +235,9 @@ ulsp_add_test(analysis_code_words_test
 
 ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
-            search_order_test.cpp symbol_path_test.cpp
+            search_order_test.cpp symbol_path_test.cpp query_parse_test.cpp near_names_test.cpp
     LINK    ulsp::analysis)
+target_include_directories(analysis_search_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
 ulsp_add_test(analysis_search_load_test
     SOURCES search_load_test.cpp
@@ -262,10 +288,13 @@ ulsp_add_test(analysis_types_receiver_test
     LISTED_CASES
     SOURCES types/receiver_test.cpp types/gain_test.cpp types/case_labels_test.cpp
             types/static_receivers_test.cpp types/doubts_test.cpp
-            types/open_members_test.cpp
+            types/open_members_test.cpp types/returned_values_test.cpp
+            types/wrappers_test.cpp types/wrapper_tables_test.cpp
+            types/macro_tokens_test.cpp
     LINK    ulsp::analysis)
 target_compile_definitions(analysis_types_receiver_test PRIVATE
     ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
+    ULSP_WRAPPER_TABLES="${CMAKE_CURRENT_SOURCE_DIR}/types/wrappers"
     ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 
 # Tier 3's resolution gain on a checkout outside the repo (read-only). Not a
@@ -355,11 +384,13 @@ ulsp_add_test(analysis_cancellation_test
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
         SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
+                xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
-        src/extract/file_facts.cpp src/parse/local_captures.cpp src/parse/locals.cpp
-        src/parse/parser_pool.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
+        src/extract/doc_text.cpp src/extract/file_facts.cpp src/extract/xml_doc.cpp
+        src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
+        src/parse/query_runner.cpp src/parse/route_patterns.cpp)
     get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 
@@ -371,38 +402,42 @@ if(ULSP_COUNT_STEPS)
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
         src/resolve/definition_readers.cpp src/resolve/extensions.cpp
         src/resolve/import_readers.cpp src/resolve/imported_names.cpp
-        src/resolve/invalidation.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
-        src/resolve/member_writes.cpp src/resolve/module_names.cpp src/resolve/msbuild.cpp
-        src/resolve/msbuild_items.cpp src/resolve/receivers.cpp src/resolve/records.cpp
+        src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
+        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
+        src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
+        src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp
         src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
-        src/resolve/reverse_names.cpp src/resolve/saved_files.cpp
+        src/resolve/reverse_names.cpp src/resolve/saved_files.cpp src/resolve/type_names.cpp
         src/resolve/typed_receivers.cpp)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_cpp_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp
+        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/cpp_access.cpp src/extract/cpp_arguments.cpp src/extract/cpp_arity.cpp
         src/extract/cpp_given.cpp src/extract/cpp_locals.cpp src/extract/cpp_macro_bodies.cpp
         src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
         src/extract/cpp_regions.cpp src/extract/cpp_scopes.cpp src/extract/cpp_types.cpp
         src/extract/cpp_uses.cpp src/extract/file_facts.cpp src/graph/code_graph.cpp
-        src/parse/parser_pool.cpp src/parse/prefix_macros.cpp src/resolve/c_scopes.cpp
+        src/parse/enum_macros.cpp src/parse/parser_pool.cpp src/parse/prefix_macros.cpp
+        src/parse/unseen_macros.cpp src/resolve/c_scopes.cpp
         src/resolve/cpp_answers.cpp src/resolve/cpp_bare.cpp src/resolve/cpp_bases.cpp
         src/resolve/cpp_blocks.cpp src/resolve/cpp_branches.cpp src/resolve/cpp_declarations.cpp
         src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp
         src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
         src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
-        src/resolve/invalidation.cpp src/resolve/lookup.cpp
-        src/resolve/go_interfaces.cpp src/resolve/override_rules.cpp src/resolve/overrides.cpp
+        src/resolve/invalidation.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp
+        src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
+        src/resolve/override_rules.cpp src/resolve/overrides.cpp
         src/resolve/proven_bases.cpp src/resolve/python_super.cpp src/resolve/qualified_names.cpp
-        src/resolve/receiver_members.cpp src/resolve/receivers.cpp
+        src/resolve/receiver_members.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
         src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp
         src/resolve/rust_names.cpp src/resolve/rust_paths.cpp src/resolve/rust_places.cpp
         src/resolve/translation_unit.cpp
-        src/resolve/typed_receivers.cpp)
+        src/resolve/typed_receivers.cpp src/resolve/type_names.cpp)
 endif()
 
 # Throughput of tags-only extraction, MB/s per core. Not a ctest: timing in a

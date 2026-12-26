@@ -1,20 +1,17 @@
 status: ok
-summary: repo map: top 16 of 16 symbols by PageRank
+summary: repo map: top 17 of 17 symbols by PageRank
 index: epoch 1 · pending 0 files
 
-src/log.ts:
-  3  function log(message: string): void  #c014ab
-  7  function restart(): void  #8707a4
+pkg/store.py:
+  1  class Store:  #c23a49
+  2  def get(self, key):  #d4ad72
+  6  def open_store():  #698d88
 src/config.ts:
   2  function parseConfig(path: string): Config  #ca17fc
   6  function defaults(): Config  #4db975
   10  interface Config  #6439e3
   11  path: string  #072d4f
   12  verbose: boolean  #ec0778
-pkg/store.py:
-  1  class Store:  #c23a49
-  2  def get(self, key):  #d4ad72
-  6  def open_store():  #698d88
 go/main.go:
   3  func greet(name string) string  #96a723
   7  func main()  #84d0a1
@@ -22,9 +19,14 @@ pkg/service.py:
   4  def serve():  #8491ac
 src/main.ts:
   4  function main(): void  #3fd5ab
+src/log.ts:
+  3  function log(message: string): void  #c014ab
+  7  function restart(): void  #8707a4
 README.md:
   1  # polyglot  #62dfac
+test/config.test.ts:
+  4  it("reads the path", () => {  #20f346
 tests/test_service.py:
   4  def test_serve():  #3059fb
 
-next: symbol {"handle":"#c014ab"}
+next: symbol {"handle":"#c23a49"}

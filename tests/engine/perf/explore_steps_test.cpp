@@ -46,7 +46,7 @@ protected:
         std::string uses;
         const auto taken = steps_of([&] {
             blast = mcp::detail::blast_radius(env, rows, cut);
-            uses = mcp::detail::call_sites(env, sources, rows, cut);
+            uses = mcp::detail::call_sites(env, sources, rows, 24000, cut);
         });
         EXPECT_FALSE(cut);
         EXPECT_NE(blast.find(" — " + std::to_string(callers) + " callers in "), std::string::npos)

@@ -24,6 +24,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
     Arity arity;
     const auto receiver = std::exchange(receiver_first_, kNoId);
     const auto function = std::exchange(parameters_of_, TSNode{});
+    auto given = std::exchange(passed_, kNoId); // to the first: `xs.map(|x| ..)`
     bool first = true;
     const auto* lr = own.empty() ? rule(list) : nullptr;
     const bool one = lr != nullptr && lr->role == Role::identifier; // C# `x => x`
@@ -99,6 +100,14 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             }
             continue;
         }
+        auto gets = std::exchange(given, kNoId);
+        const bool written = structured && !ts_node_is_null(field(c, r->annotation));
+        if (gets == kNoId && !written && script()) {
+            gets = expected_.handed_to(function, out.size() - 1, depth);
+        }
+        if (gets != kNoId && !written) {
+            equal(p, gets, c, "passed");
+        }
         if (structured) {
             const auto note = field(c, r->annotation);
             bool typed_by_default = false;
@@ -134,7 +143,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                     typed_by_default = rules_.closed_classes; // TypeScript `r = new Repo()`
                 }
             }
-            if (annotated == kNoId && !typed_by_default) {
+            if (annotated == kNoId && !typed_by_default && gets == kNoId) {
                 solver_.open_parameter(p);
             }
             const bool optional = r->optional || !ts_node_is_null(field(c, r->value));
@@ -156,8 +165,10 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
                                          .scheme = std::nullopt,
                                          .arity = kNoId});
                     site(each, SiteKind::name, type);
+                } else if (index_.patterns() && i == 0) { // `State(repo): State<Repo>`
+                    bind_pattern(each, p, depth + 1);
                 } else if (!ts_node_is_null(each)) {
-                    declare_unknown(each);
+                    script() ? bind_pattern(each, p, depth + 1) : declare_unknown(each);
                     arity.known = false; // `...rest`, `*args`, `this`: not one positional
                 }
                 ++arity.max;
@@ -170,7 +181,9 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
             const auto said = documented(function, "param", depth, text(c));
             if (said != kNoId) {
                 equal(p, said, c, "parameter");
-            } else {
+            } else if (const auto filled = provided_.fills(c); filled != kNoId) {
+                equal(p, filled, c, "parameter");
+            } else if (gets == kNoId) {
                 solver_.open_parameter(p);
             }
             declare(
@@ -183,8 +196,14 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         }
         // A rest or destructuring parameter, a keyword-only marker: its names
         // have no known type, and the count is not certain.
-        declare_unknown(c);
-        equal(p, store_.unknown(), c, "parameter");
+        if (script() || (gets != kNoId && index_.patterns())) {
+            bind_pattern(c, p, depth + 1); // `|(i, r)| ..`
+        } else {
+            declare_unknown(c);
+        }
+        if (gets == kNoId || !(script() || index_.patterns())) {
+            equal(p, store_.unknown(), c, "parameter");
+        }
         arity.known = false;
     }
     return arity;

@@ -9,15 +9,14 @@
 // out. Every name a lookup touches is recorded in `consulted`, which is what
 // lets the reverse index re-resolve exactly the files a change can affect.
 //
-// Here: that order, what a receiver is, and what any step asks of one language and
-// forgets. Part of a language's lookup that keeps answers from one reference to the
-// next is a class of its own, made at its first use: cpp_lookup.hpp, ruby_lookup.hpp.
-// What a lookup says, and what it may land on, is outcome.hpp.
+// Here: that order, what a receiver is, and what any step asks of one language and forgets. What
+// keeps answers for the next reference is a class of its own (cpp_lookup.hpp, ruby_lookup.hpp).
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
 #include "analysis/resolve/project_config.hpp"
 #include "asked.hpp"
+#include "cpp_kept.hpp"
 #include "cpp_names.hpp"
 #include "file_set.hpp"
 #include "keyword_args_fwd.hpp"
@@ -41,16 +40,17 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Call;
 class CppLookup;
+class KotlinLookup;
 class RubyLookup;
 class PythonSuper;
 
 class Lookup {
 public:
-    /// `consulted` and `stems` collect what the lookups depended on: names
-    /// (ReverseNames) and import-spec stems of re-exports followed. `facts`:
-    /// the file's full facts for resolve(); its surface (FactsSource) is
-    /// enough for type_named and member_of_type, which read no reference.
+    /// `consulted` and `stems` collect what the lookups depended on: names (ReverseNames) and
+    /// import-spec stems of re-exports followed. `facts`: the file's full facts for resolve();
+    /// its surface (FactsSource) is enough where no reference is read.
     Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
            std::vector<std::string>& stems);
     Lookup(const Lookup&) = delete;
@@ -67,8 +67,7 @@ public:
     /// What serves a route: a controller and its method (or itself), from `enclosing`.
     Outcome action(std::string_view controller, std::string_view action, std::uint32_t enclosing);
 
-    /// `alias S.Repo` after `alias Shop, as: S`: the files of `Shop.Repo`, set
-    /// in `imports`, this file's (imports_elixir.cpp).
+    /// The files each `alias` names, set in `imports`, this file's (imports_elixir.cpp).
     void elixir_imports(std::vector<ImportResolution>& imports);
 
     /// The files each `use` of this Rust file goes through, set in `imports`, this
@@ -98,8 +97,6 @@ private:
     bool cpp_leads(std::uint32_t ref, SymRef target);
     bool cpp_plain(std::uint32_t function);
     bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
-    /// A name, the function around, what it is used as, what a call passes (kAnyArity: unknown).
-    using CppQuestion = std::tuple<Sid, std::uint32_t, extract::RefContext, std::uint8_t, bool>;
     Outcome cpp_bare(std::string_view text, extract::RefContext context, std::uint32_t enclosing,
                      std::uint32_t call);
     // cpp_bare.cpp
@@ -132,11 +129,11 @@ private:
     /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
     Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
+    KotlinLookup& kotlin();
     RubyLookup& ruby();
     PythonSuper& python_super();
     // cpp_overloads.cpp
-    /// The C++ call being resolved can mean `target`, by the number of its
-    /// arguments; true when either count is unknown or `target` is no function.
+    /// The C++ call being resolved can mean `target`; true when either count is unknown.
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
@@ -192,7 +189,8 @@ private:
     Outcome global_past(SymRef owner, Sid name, extract::RefContext context,
                         std::uint32_t enclosing);
     // imports_elixir.cpp
-    /// `text` is how Elixir spells a module.
+    /// The key `name` of a struct: `of` is its module, or what holds one.
+    Outcome elixir_field(std::string_view of, std::string_view name, std::uint32_t enclosing);
     bool elixir_module_name(std::string_view text) const;
     /// The whole name `text` stands for, through aliases and nesting.
     std::string elixir_module(std::string_view text, std::uint32_t enclosing, int depth = 0);
@@ -202,8 +200,7 @@ private:
     Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
 
     // reexports.cpp
-    /// `name` in the export tables of `files`, following re-exports
-    /// (`export * from`, `export { name } from`) where a file has none.
+    /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
@@ -212,15 +209,8 @@ private:
     /// This file's answer depends on the files statement (file << 32 | import) names.
     void follow(std::uint64_t statement);
 
-    FlatMap<CppQuestion, Outcome> cpp_answers_;
-    FlatMap<std::uint32_t, bool> cpp_plain_;
-    /// cpp_makes(), by macro, argument and cpp_macro_stretch().
-    FlatMap<std::tuple<Sid, std::uint32_t, std::uint32_t>, std::optional<extract::MacroArgument>>
-        cpp_made_;
-    std::optional<std::vector<std::uint32_t>> cpp_macro_lines_;
-
-    // Preserve the inheritance limit across a base type's named static imports.
-    int member_depth_ = 0;
+    CppKept cpp_kept_;
+    int member_depth_ = 0; // kept across a base type's named static imports
 
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
@@ -269,25 +259,24 @@ private:
     Tri csharp_named(std::string_view space, std::uint32_t enclosing);
     /// What `e`'s file declares is seen here: CSharpProjects::visible, cached per batch.
     Tri csharp_sees(SymRef e);
-    /// Kotlin: a certain top-level extension no import or package shows to this file
-    /// (found through its receiver's member table) becomes a candidate.
-    void kotlin_unseen_extension(Outcome& o);
     /// The bindings of `name` in the scopes around `enclosing`.
     std::vector<std::uint32_t> bindings_around(Sid name, std::uint32_t enclosing) const;
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives: a callee's declared type, a class's instance.
+    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
     std::optional<TypeIn> type_of(SymRef target);
-    /// One hop of a member path (types::FileTypes::foreign_path).
+    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
+    /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
+    Outcome callee_of(std::string_view name, std::uint32_t enclosing);
+    /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
-    /// Every hop of `path` from `at` (its type up to the first space).
-    std::optional<TypeIn> walk(TypeIn at, std::string_view path);
+    std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
+    std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
-    /// A C typedef as the struct it names: the one it defines (`typedef
-    /// struct S { ... } T;`), or the one its definition column holds (`typedef
-    /// struct S *T;`); itself otherwise (an anonymous struct's fields are its).
+    /// A C typedef as the struct it names: the one it defines, or the one its definition column
+    /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
     std::optional<SymRef> proven_base(BaseRow at);
     std::optional<SymRef> named_base(const BaseRef& ref);
@@ -333,8 +322,11 @@ private:
     // module_names.cpp
     /// A file of this language sees of another only what it imports.
     bool sees_by_import() const;
-    /// `o`, found by its qualified name alone, is another file's in such a language.
-    bool unimported(const Outcome& o) const;
+    /// `target`, found by its qualified name alone, is another file's in such a language.
+    bool unimported(SymRef target) const;
+    bool same_package(SymRef target) const; // where files have one that no name says
+    /// `path` leads through a name an import binds; yes: of nothing in the workspace.
+    Tri behind_import(std::string_view path, std::uint32_t enclosing) const;
     /// `testing.T`: a type an import of this file takes from outside the workspace.
     bool external_type(std::string_view type, std::uint32_t enclosing);
     /// Import `row` binds `bound` to a module: a name with members, and no value of its own.
@@ -356,8 +348,7 @@ private:
                         extract::RefContext context);
     /// Member `name` of what `value`, a variable of another module, holds; none: not proven.
     Outcome held_member(const Outcome& value, std::string_view name, extract::RefContext context);
-    /// The imports binding `name` that `enclosing` sees: those of the innermost
-    /// scope that has one, kept in `held`.
+    /// The imports of `name` in the innermost scope around `enclosing` that has one, in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,
                                                    std::vector<std::uint32_t>& held) const;
     /// Where a lookup from `enclosing` is made: at_, unless that is elsewhere.
@@ -405,10 +396,8 @@ private:
     // rust_names.cpp
     /// The definition the use at at_ is written in, when that is not `enclosing`.
     std::uint32_t rust_around(std::uint32_t enclosing) const;
-    /// The innermost definition around byte `at`, or kNone.
-    std::uint32_t rust_def_at(std::uint32_t at) const;
-    /// The module `def` is in, itself when it is one.
-    RustSpace rust_space(std::uint32_t def) const;
+    std::uint32_t rust_def_at(std::uint32_t at) const; // the innermost around it, or kNone
+    RustSpace rust_space(std::uint32_t def) const;     // the module it is in, itself when one
     /// What `text!(..)` at at_ is: by the text above it first, then as any other name.
     RustFound rust_macro(std::string_view text, std::uint32_t enclosing);
     /// What `text` alone is inside `enclosing`.
@@ -416,14 +405,14 @@ private:
     /// Where the innermost block of the module around `at` begins that calls a macro
     /// which may write items into it.
     std::optional<std::uint32_t> rust_macro_block(std::uint32_t at);
-    /// Standard macro `name` may be another one in this file.
-    bool rust_macro_renamed(Sid name);
+    RustOpaqueBlocks rust_opaque_blocks();
+    bool rust_macro_renamed(Sid name); // a standard one may be another in this file
     /// Macro `name`, called at `at`, is one of the workspace, all of which write no item.
     bool rust_macro_inert(Sid name, std::uint32_t at);
     /// `path::name`.
     Outcome rust_path(std::string_view path, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    Outcome rust_outcome(RustFound found) const;
+    Outcome rust_outcome(RustFound found);
     /// What `type K = Kind;` stands for; `type` itself when it is no alias of the workspace's.
     SymRef rust_unaliased(SymRef type);
     /// The members `name` of every type a candidate `types` may be: candidates.
@@ -439,12 +428,12 @@ private:
     /// What `value.name` may be, whatever the value's type: a method where it is called,
     /// else a field this module sees.
     bool rust_reaches(const NameEntry& e, extract::RefContext context);
+    /// No macro whose rules are not known is given the use at at_, nor what `o` says it means.
+    bool rust_handed_on(const Outcome& o); // rust_given.cpp
     void rust_depend(RustTrace trace);
 
-    /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition, unless it is a header this file includes.
+    /// Whether this file may land on it: an internal name of another only in a header it includes.
     bool reachable(const NameEntry& e);
-
     /// In a document each snippet has a language: Go's `abs` is not what Python calls.
     bool same_language(SymRef target) const;
 
@@ -459,13 +448,21 @@ private:
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
+    friend class AmbientModules;
+    friend class ClosedSets;
     friend class CppLookup;
+    friend class KotlinLookup;
     friend class RubyLookup;
     friend class PythonSuper;
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;
+    friend class Overloads;
     friend class PackagePaths;
+    friend class Wrappers;
+    friend class Providers;
+    friend class SharedPackages;
+    friend class QuotedPrograms;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -475,22 +472,22 @@ private:
     const FileRecord& self_;
     const extract::FileFacts& facts_;
     std::uint32_t at_ = extract::kNone; // offset looked up from; kNone: the file's end
-    /// What the C++ call being resolved passes; empty: no call, or unknown.
+    /// What the call being resolved passes, where that tells functions apart; empty: unknown.
     std::optional<std::uint8_t> passed_;
+    std::vector<SymRef> miscounted_; // the functions in its place that take more or fewer
+    Call* call_ = nullptr;           // in other languages, those of overloads.hpp
     std::unique_ptr<CppLookup> cpp_;
+    std::unique_ptr<KotlinLookup> kotlin_;
     std::unique_ptr<RubyLookup> ruby_;
     std::unique_ptr<PythonSuper> python_super_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
-    /// Re-export statements (file << 32 | import) whose stems are in stems_.
-    FlatSet<std::uint64_t> stemmed_;
-    FlatSet<Sid> rust_stems_; // in stems_
-    /// The member asked for is a value's: `x.len` is the field, `x.len()` the method.
-    bool rust_value_ = false;
-    std::optional<RustOpaqueBlocks> rust_opaque_; // worked out at the first use
-    /// Definitions whose type leads through others, one inside another (type_of,
-    /// held_member): a few deep, then unknown, never a cycle.
-    static constexpr std::uint8_t kMaxWalks = 4;
+    FlatSet<std::uint64_t> stemmed_; // re-exports (file << 32 | import) with stems in stems_
+    FlatSet<Sid> rust_stems_;        // in stems_
+    bool rust_value_ = false;        // asked of a value: `x.len` is the field, `x.len()` the method
+    const RustOpaqueBlocks* rust_opaque_ = nullptr; // of ws_.rust_opaque, at the first use
+    std::map<std::pair<FileId, std::uint32_t>, RustHands> rust_hands_; // of those asked
+    static constexpr std::uint8_t kMaxWalks = 4; // types that lead through others: no cycle
     std::uint8_t walks_ = 0;
 };
 

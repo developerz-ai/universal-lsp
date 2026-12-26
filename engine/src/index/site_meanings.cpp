@@ -229,7 +229,7 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
-            if ((site.import && !shadowed) || (!site.certain && !guesses)) {
+            if ((site.import && !shadowed) || (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
             const NodeRef& source = snap.graph().ref(site.source);
@@ -256,13 +256,15 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
 
 std::vector<std::vector<ReferenceSite>> settled_sites(const IndexSnapshot& snap,
                                                       std::span<const std::uint32_t> nodes,
-                                                      const NameScan& scan, bool guesses) {
+                                                      const NameScan& scan, bool guesses,
+                                                      std::span<const SymbolNodes> together) {
     std::vector<std::vector<ReferenceSite>> out;
     std::vector<InDoubt> doubts;
     std::vector<Asked> asked;
-    for (const auto node : nodes) {
-        out.push_back(reference_sites(snap, node));
-        doubts.push_back(in_doubt(snap, node, out.back(), scan, guesses));
+    for (std::size_t n = 0; n < nodes.size(); ++n) {
+        out.push_back(
+            reference_sites(snap, nodes[n], together.empty() ? SymbolNodes{} : together[n]));
+        doubts.push_back(in_doubt(snap, nodes[n], out.back(), scan, guesses));
     }
     for (std::size_t n = 0; n < nodes.size(); ++n) {
         asked.push_back({nodes[n], doubts[n].places});

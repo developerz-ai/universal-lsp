@@ -1,6 +1,6 @@
 // Import rules for the module systems that need build-file data or a module
-// tree: TS/JS (tsconfig, package.json), Go (go.mod), C/C++ (include paths).
-#include "analysis/index/symbol_table.hpp"
+// tree: TS/JS (tsconfig, package.json), Go (go_modules.hpp), C/C++ (include paths).
+#include "analysis/index/vendored.hpp"
 #include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
@@ -186,6 +186,16 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
             }
         }
     }
+    if (const auto* own = spec.starts_with('#') ? config->package_around(importer) : nullptr) {
+        // `imports` of the package the file is in: `#internal/clock`.
+        for (const auto& [name, target] : own->imports) {
+            if (const auto star = detail::star_match(name, spec)) {
+                return {.file = detail::package_file(lookup, own->dir,
+                                                     detail::replace_star(target, *star), typed)};
+            }
+        }
+        return {.file = {}, .external = true};
+    }
     const auto [name, sub] = detail::split_package(spec);
     if (const auto* pkg = config->package_named(name)) {
         for (const auto& [subpath, target] : pkg->exports) {
@@ -215,25 +225,33 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
 }
 
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
-                                     std::string_view spec, const ProjectConfig& config) {
+                                     std::string_view spec, const Workspace& ws) {
+    const auto& config = ws.config;
     if (language == "rust") {
         return {"lib", "main"};
     }
     if (language == "go") {
-        const auto [module, dir] = config.go_module_for(importer);
-        return spec == module ? std::vector{std::string(paths::basename(dir))}
-                              : std::vector<std::string>{};
+        const auto dir = ws.go.package_dir(importer, spec);
+        return dir ? std::vector{std::string(paths::basename(*dir))} : std::vector<std::string>{};
     }
     std::vector<std::string> out;
     const bool js = language == "typescript" || language == "tsx" || language == "javascript";
+    // `dist/client.d.ts`: up to the first dot, as its source is spelled.
+    const auto declare = [&](std::string_view target) {
+        const auto base = paths::basename(target);
+        out.emplace_back(base.substr(0, base.find('.')));
+    };
+    const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
+    if (own != nullptr) {
+        for (const auto& [subpath, target] : own->imports) {
+            declare(target);
+        }
+        std::erase(out, "");
+        return out;
+    }
     const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
     if (pkg != nullptr) {
         out.emplace_back("index");
-        // `dist/client.d.ts`: up to the first dot, as its source is spelled.
-        const auto declare = [&](std::string_view target) {
-            const auto base = paths::basename(target);
-            out.emplace_back(base.substr(0, base.find('.')));
-        };
         declare(pkg->main);
         for (const auto& [subpath, target] : pkg->exports) {
             declare(target);
@@ -289,14 +307,7 @@ ImportResolution resolve_go(const ImportRequest& r, Workspace& ws) {
     out.implicit_binding = std::string(go_package(r.spec));
     // `import . "shop/store"` shows its names bare.
     out.wildcard = std::ranges::find(r.bound, ".") != r.bound.end();
-    const auto [module, mod_dir] = ws.config.go_module_for(r.importer);
-    std::optional<std::string> dir;
-    if (!module.empty() && r.spec == module) {
-        dir = std::string(mod_dir);
-    } else if (!module.empty() && r.spec.starts_with(module) && r.spec.size() > module.size() &&
-               r.spec[module.size()] == '/') {
-        dir = paths::join(mod_dir, r.spec.substr(module.size() + 1));
-    }
+    const auto dir = ws.go.package_dir(r.importer, r.spec);
     if (!dir) {
         out.external = true;
         return out;
@@ -325,13 +336,26 @@ ImportResolution resolve_go(const ImportRequest& r, Workspace& ws) {
 
 namespace {
 
+/// The library a vendored file is of, by its directory: `deps/jemalloc` for
+/// `deps/jemalloc/include/a/b.h`. Empty for the workspace's own code.
+std::string_view library_around(std::string_view path) {
+    const auto inside = index::vendored_directory(path);
+    if (inside.empty()) {
+        return {};
+    }
+    const auto below = inside.find('/', inside.find('/') + 1);
+    return path.substr(0, static_cast<std::size_t>(inside.data() - path.data()) +
+                              std::min(below, inside.size()));
+}
+
 /// The one workspace header `spec` can mean when no include directory is
 /// known (no compile_commands.json): `engine/core/error.hpp` for
 /// `lib/include/engine/core/error.hpp`, or a bare quoted `lib.h` for
 /// `lib/include/lib.h`. Two matches prove nothing, nor does one that may be the
-/// system's: a bare `<lib.h>`, or a library vendored here and installed there.
+/// system's: a bare `<lib.h>`, or, outside of its own files, a library vendored here and
+/// installed there.
 std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
-                                            const FileSet& files) {
+                                            std::string_view importer, const FileSet& files) {
     const bool bare = spec.find('/') == std::string_view::npos;
     if (spec.starts_with('.') || (bare && (angled || spec.find('.') == std::string_view::npos))) {
         return std::nullopt;
@@ -340,9 +364,8 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     std::optional<FileId> found;
     for (const auto id : files.by_basename(paths::basename(spec))) {
         if (files.path(id).ends_with(tail)) {
-            const bool vendored =
-                (index::path_flags(files.path(id)) & index::symbol_flags::vendored) != 0;
-            if (found || vendored) {
+            const auto library = library_around(files.path(id));
+            if (found || (!library.empty() && library != library_around(importer))) {
                 return std::nullopt;
             }
             found = id;
@@ -351,8 +374,8 @@ std::optional<FileId> only_header_ending_in(std::string_view spec, bool angled,
     return found;
 }
 
-/// `sys/types.h`, `string.h`: headers the system has, so the compiler reads
-/// those, whatever copy the workspace keeps. It has none called `net/lobby.hpp`.
+} // namespace
+
 bool system_header(std::string_view spec) {
     constexpr std::string_view files =
         " aio.h aliases.h alloca.h ar.h argp.h argz.h assert.h byteswap.h complex.h cpio.h "
@@ -376,8 +399,6 @@ bool system_header(std::string_view spec) {
            (spec.ends_with(".h") &&
             std::ranges::find(dirs, spec.substr(0, spec.find('/'))) != std::end(dirs));
 }
-
-} // namespace
 
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {
@@ -409,7 +430,7 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
     // With a compile command, what no directory of it holds is not indexed.
     if (out.targets.empty() && config.include_dirs_for(r.importer).empty() &&
         !system_header(r.spec)) {
-        if (const auto only = only_header_ending_in(r.spec, r.angled, files)) {
+        if (const auto only = only_header_ending_in(r.spec, r.angled, r.importer, files)) {
             out.targets.push_back(*only);
         }
     }

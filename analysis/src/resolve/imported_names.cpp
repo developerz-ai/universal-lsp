@@ -1,11 +1,14 @@
 // What an import binds in the file that writes it: the definition behind an
 // imported name, and behind a member of an imported module. Which files a
 // spec means is imports.cpp's.
+#include "ambient_modules.hpp"
+#include "closed_sets.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "python_scopes.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,23 +23,27 @@ Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcom
     if (result.kind == Outcome::Kind::none) {
         result.kind = external ? Outcome::Kind::external : missing;
     } else if (external && result.certain()) {
-        result.kind = Outcome::Kind::candidates;
-        result.provenance = graph::Provenance::heuristic;
+        result.demote();
     }
     return result;
 }
 
 /// One name, one binding: of two imports of it in one place (Python's `try` and
 /// `except ImportError`) the file does not say which one runs.
-bool binds_once(std::string_view language) {
-    return language == "python" || family(language) == "js" || language == "lua" ||
-           language == "luau" || language == "zig" || language == "gdscript";
+bool binds_once(const FileRecord& record) {
+    const std::string_view language = record.language;
+    return record.unseen_names == extract::UnseenNames::es_module || language == "python" ||
+           language == "lua" || language == "luau" || language == "zig" || language == "gdscript";
 }
 
 /// What several imports of one name give together.
 class OneOf {
 public:
-    void external() { external_ = missed_ = true; }
+    /// Of an import that names no file here.
+    void add_from_outside(const Outcome& found) {
+        add(found);
+        external_ = external_ || !found.found();
+    }
 
     void add(const Outcome& found) {
         missed_ = missed_ || !found.certain();
@@ -146,7 +153,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     const bool any_case = self_.language == "php" && context == extract::RefContext::call;
     const auto rows = imports_in_view(any_case ? consult(php_folded(text)) : name, enclosing, held);
     OneOf one_of;
-    const bool exclusive = rows.size() > 1 && binds_once(self_.language);
+    const bool exclusive = rows.size() > 1 && binds_once(self_);
     auto scope = extract::kNone;
     const bool scoped = !self_.import_scopes.empty();
     const auto in_scope = [&](std::uint32_t row) {
@@ -176,11 +183,28 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     bool named_static = false;
     const bool java_call = self_.language == "java" && context == extract::RefContext::call;
     if (std::ranges::any_of(rows, in_scope)) {
+        if (self_.language == "csharp") { // a type of a namespace inside the alias's is nearer
+            const auto& facts = self_.surface();
+            const auto space = scope == extract::kNone
+                                   ? std::string_view{}
+                                   : facts.str(facts.defs.qualified_name[scope]);
+            auto o = detail::csharp_visible_type(ws_, file_, text, context, enclosing, space);
+            if (o.found()) {
+                ClosedSets(*this).of_places(o);
+                return o;
+            }
+        }
         for (const auto i : rows) {
             if (!in_scope(i)) {
                 continue;
             }
             const auto& imp = self_.imports[i];
+            if (!imp.external && imp.targets.empty() && !exclusive) {
+                if (auto here = AmbientModules(*this).named(i, name, context, enclosing);
+                    here.found()) {
+                    return here; // `./store` is not indexed, and this file adds to it
+                }
+            }
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 named_static = true;
@@ -194,9 +218,13 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             if (imp.external) {
+                auto elsewhere = AmbientModules(*this).named(i, name, context, enclosing);
                 if (exclusive) {
-                    one_of.external();
+                    one_of.add_from_outside(elsewhere);
                     continue;
+                }
+                if (elsewhere.found()) {
+                    return elsewhere;
                 }
                 Outcome o;
                 o.kind = Outcome::Kind::external;
@@ -238,6 +266,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 continue;
             }
             const auto exported = exported_name(self_, i, name);
+            if (exported == extract::kWholeModule) { // no export of it, whatever one is called
+                return Outcome::park();
+            }
             const bool by_default = exported == kDefaultExport;
             auto o = in_exports(exporters(i, exported),
                                 renamed                          ? imp.original
@@ -264,12 +295,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         }
     }
     if (self_.language == "csharp") {
-        return detail::csharp_visible_type(ws_, self_, text, context, enclosing);
+        auto o = detail::csharp_visible_type(ws_, file_, text, context, enclosing);
+        ClosedSets(*this).of_places(o);
+        return o;
     }
     const auto named_members = members.size();
     // What the package itself declares, no import on demand hides (JLS 6.4.1). In Kotlin one may
     // still have the function that takes a call the package's cannot.
-    const bool jvm = self_.language == "java" || self_.language == "kotlin";
+    const bool jvm = self_.unseen_names == extract::UnseenNames::package;
     const auto own =
         jvm && !self_.wildcard_imports.empty() ? same_module(name, context) : Outcome{};
     const bool overloads =
@@ -311,8 +344,15 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 for (const auto row : target.by_name.find(name)) {
                     ++ws_.candidates_examined;
                     const auto kind = target.surface().defs.kind[row];
+                    // Java's import is of types alone. Kotlin's of what a class of Java has is
+                    // of what needs no object.
                     const bool imported =
-                        self_.language != "java" || accepts(extract::RefContext::type, kind);
+                        self_.language != "java" && !shares_packages(self_, target)
+                            ? true
+                            : accepts(extract::RefContext::type, kind) ||
+                                  (self_.language != "java" &&
+                                   (target.is_static(row) || kind == extract::DefKind::constant ||
+                                    kind == extract::DefKind::enum_member));
                     if (imported && accepts(context, kind) &&
                         target.declares_import(request, row)) {
                         members.push_back({file, row});
@@ -343,25 +383,34 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
                                 std::uint32_t enclosing) {
     std::vector<std::uint32_t> held;
     const auto rows = imports_in_view(receiver, enclosing, held);
-    const bool exclusive = rows.size() > 1 && binds_once(self_.language);
+    const bool exclusive = rows.size() > 1 && binds_once(self_);
     OneOf one_of;
     for (const auto row : rows) {
         const auto& imp = self_.imports[row];
-        if (imp.external && !exclusive) {
+        if (imp.external) {
+            auto elsewhere = AmbientModules(*this).member(row, receiver, name, context, enclosing);
+            if (exclusive) {
+                one_of.add_from_outside(elsewhere);
+                continue;
+            }
+            if (elsewhere.found()) {
+                return elsewhere;
+            }
             Outcome out;
             out.kind = Outcome::Kind::external;
             return out;
         }
-        if (imp.external) {
-            one_of.external();
-            continue;
+        if (imp.declaring_only && self_.unseen_names == extract::UnseenNames::package) {
+            continue; // a type or an object: what else its file has at the top is none of it
         }
         if (self_.language == "swift" && !imp.original.empty() && imp.original != name) {
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
         auto item = exported_name(self_, row, receiver);
         const bool by_default = item == kDefaultExport;
-        item = by_default ? ws_.strings.str(receiver) : item;
+        item = by_default                      ? ws_.strings.str(receiver)
+               : item == extract::kWholeModule ? std::string_view{}
+                                               : item;
         auto out = item.empty() ? in_exports(imp.targets, name, context)
                                 : item_member(row, item, name, context);
         if (item.empty() && context == extract::RefContext::call &&
@@ -401,38 +450,6 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         }
     }
     return one_of.outcome();
-}
-
-Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::string_view name,
-                            extract::RefContext context) {
-    // `from pkg import mod`: the package's own `mod` when it has one, else the file
-    // pkg/mod.py, as Python's import looks.
-    std::optional<FileId> submodule;
-    const auto targets = exporters(row, item, &submodule);
-    if (submodule &&
-        in_exports(targets, item, extract::RefContext::read).kind == Outcome::Kind::none) {
-        return in_exports(std::array{*submodule}, name, context);
-    }
-    // `import { Repo } from './a'`: `Repo.find` is the class's, no `find` of a.ts.
-    const auto type = in_exports(targets, item, extract::RefContext::type);
-    if (!type.found()) {
-        // `export const shared = new Store()`: where it is written says what it holds. Else a
-        // value, or a module's re-export: what the name alone says.
-        return held_member(in_exports(targets, item, extract::RefContext::read), name, context);
-    }
-    std::vector<SymRef> members;
-    for (const auto owner : type.targets) {
-        const auto found = member_of(owner, name, context, 0);
-        members.insert(members.end(), found.begin(), found.end());
-    }
-    auto o = Outcome::of(std::move(members), graph::Provenance::resolved);
-    if (!type.certain()) {
-        o.demote();
-    }
-    if (o.kind == Outcome::Kind::none) {
-        o.kind = Outcome::Kind::parked; // another class called that may have it
-    }
-    return o;
 }
 
 } // namespace ulsp::analysis::resolve

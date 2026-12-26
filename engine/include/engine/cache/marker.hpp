@@ -7,6 +7,8 @@
 #ifndef ULSP_ENGINE_CACHE_MARKER_HPP
 #define ULSP_ENGINE_CACHE_MARKER_HPP
 
+#include "engine/core/error.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -28,7 +30,16 @@ struct Marker {
 
 std::filesystem::path marker_path(const std::filesystem::path& root);
 
-/// Writes `.ulsp/.gitignore` and then `.ulsp/index.json`, each atomically.
+/// The checkout takes no marker from this user: it is read-only, or there is no directory on its
+/// filesystem that is safe to prepare one in (a container, a checkout a group may write to). The
+/// index needs none.
+class MarkerRefused final : public core::IoError {
+public:
+    using core::IoError::IoError;
+};
+
+/// Writes `.ulsp/.gitignore` and then `.ulsp/index.json`, each atomically. Throws MarkerRefused,
+/// or IoError for any other failure.
 void write_marker(const std::filesystem::path& root, const Marker& marker);
 
 struct MarkerRead {

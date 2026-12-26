@@ -11,7 +11,7 @@ ulsp_add_test(engine_lsp_uri_test
 # through a real LspServer and dispatcher.
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 foreach(suite contract header_language locals navigation syntax positions incremental cancel multiroot offload order replay types type_imports starvation
-        semantic_tokens keyword_lookahead diagnostics)
+        semantic_tokens keyword_lookahead diagnostics unfinished)
     ulsp_add_test(engine_lsp_${suite}_test
         SOURCES lsp_${suite}_test.cpp
         LINK    ulsp::index
@@ -32,6 +32,7 @@ target_sources(engine_lsp_navigation_test PRIVATE
 target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)
 target_include_directories(engine_lsp_order_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_lsp_diagnostics_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_include_directories(engine_lsp_unfinished_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # Hovers while this repository indexes in the background, on every core.
 ulsp_add_test(engine_lsp_latency_test

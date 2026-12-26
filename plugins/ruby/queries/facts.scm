@@ -8,6 +8,8 @@
 (super) @name @reference.call
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
+; `class Async < self` in the body of Report: extraction names that one.
+(class superclass: (superclass (self) @name)) @reference.inherit
 ; `include Comparable` as a statement of a class or module body: the includer
 ; has it. Anywhere else in the body (`include M if x`, an arm, a loop, a block,
 ; a rescue) it may not run: guarded, below. In a method, or outside any class,
@@ -231,6 +233,12 @@
 (call
   method: (identifier) @_m (#any-of? @_m "it" "specify" "test" "should")
   arguments: (argument_list . (string) @name)) @test
+; An example without a title: `it { is_expected.to be_open }`.
+(call
+  !receiver
+  method: (identifier) @name (#any-of? @name "it" "specify")
+  !arguments
+  block: (_)) @test
 ((method name: (identifier) @name) @test (#match? @name "^test_"))
 ; And a method of a program that is only called so (`def test_file?(name)`), or one of a module of
 ; tests that others include: in a module, on a class, in a class that neither its name nor its
@@ -263,6 +271,112 @@
   method: (identifier) @_m (#any-of? @_m "fetch" "key?")
   arguments: (argument_list . (string) @literal.env_var))
 
+; Rails: `belongs_to :bar` is of a Bar, `has_many :bars` too (plugin.lua `associations`), and
+; `class_name: "Foo::Bar"` says which class whole. One `through:` another is of what that is
+; of, a `polymorphic:` one of any class: neither says it by its name, nor does one in a
+; `with_options` that has the class.
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "belongs_to" "has_one")
+  arguments: (argument_list . (simple_symbol) @name)) @reference.association
+(call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list . (simple_symbol) @name)) @reference.association.many
+(call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k (#any-of? @_k "class_name" ":class_name")
+      value: (string . (string_content) @name .
+        (#match? @name "^(::)?[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$"))))) @reference.association
+(call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list
+    . (simple_symbol) @reference.skip
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k
+        (#any-of? @_k "class_name" ":class_name" "through" ":through" "polymorphic" ":polymorphic"))))
+(call
+  method: (identifier) @_w (#eq? @_w "with_options")
+  arguments: (argument_list
+    (pair
+      key: [(hash_key_symbol) (simple_symbol)] @_k
+        (#any-of? @_k "class_name" ":class_name" "through" ":through" "polymorphic" ":polymorphic")))
+  block: (_ body: (_
+    (call
+      method: (identifier) @_m
+        (#any-of? @_m "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+      arguments: (argument_list . (simple_symbol) @reference.skip)))))
+
+; Zeitwerk's roots beside `app/*` (plugin.lua `autoload`): `config.autoload_lib(ignore: %w[tasks])`,
+; `config.autoload_paths << root.join("lib")`, `+= %W[#{config.root}/lib]`, `.push("lib")`.
+((call method: (identifier) @literal.autoload_root)
+  (#any-of? @literal.autoload_root "autoload_lib" "autoload_lib_once")
+  (#strip! @literal.autoload_root "^autoload_|_once$"))
+(call
+  method: (identifier) @_m (#any-of? @_m "autoload_lib" "autoload_lib_once")
+  arguments: (argument_list
+    (pair
+      key: (hash_key_symbol) @_k (#eq? @_k "ignore")
+      value: [
+        (string (string_content) @literal.autoload_ignore)
+        (string_array (bare_string) @literal.autoload_ignore)
+        (array (string (string_content) @literal.autoload_ignore))
+      ])))
+(binary
+  left: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  operator: "<<"
+  right: [
+    (string) @literal.autoload_root
+    (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+    (call receiver: (call
+      method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+  ])
+(operator_assignment
+  left: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  right: [
+    (string_array (bare_string) @literal.autoload_root)
+    (array [
+      (string) @literal.autoload_root
+      (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+      (call receiver: (call
+        method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+    ])
+  ])
+(call
+  receiver: (call method: (identifier) @_m)
+    (#any-of? @_m "autoload_paths" "eager_load_paths" "autoload_once_paths")
+  method: (identifier) @_add (#any-of? @_add "push" "unshift" "append" "prepend")
+  arguments: (argument_list [
+    (string) @literal.autoload_root
+    (call method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root)
+    (call receiver: (call
+      method: (identifier) @_j (#eq? @_j "join") arguments: (_) @literal.autoload_root))
+  ]))
+; Words that keep their capitals: `has_one :http_request` is of an HTTPRequest.
+(call
+  method: (identifier) @_m (#eq? @_m "acronym")
+  arguments: (argument_list . (string (string_content) @literal.acronym)))
+; The gems the project asks for. `twilio-ruby` and `ruby-openai` are named after what they
+; define, as every gem is by convention: `aws-sdk-s3` defines an `Aws`.
+(call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "gem")
+  arguments: (argument_list . (string (string_content) @literal.library))
+  (#strip! @literal.library "^ruby-"))
+(call
+  method: (identifier) @_m
+    (#any-of? @_m "add_dependency" "add_runtime_dependency" "add_development_dependency")
+  arguments: (argument_list . (string (string_content) @literal.library))
+  (#strip! @literal.library "^ruby-"))
+
 ; SQL table names: self.table_name = "users".
 (assignment
   left: (call
@@ -290,3 +404,74 @@
   method: (identifier) @_n (#eq? @_n "namespace")
   arguments: (argument_list . (comment)* . (string . (string_content) @route.path (#match? @route.path "^/")))
   block: (_) @route.prefix)
+
+; Methods that a call defines.
+; `Point = Struct.new(:x, :y)`, `class Point < Data.define(:x, :y)`: a reader of each member. A
+; Struct's writers are none here: nobody wrote one, and nobody can take it out.
+((assignment
+  left: (constant)
+  right: (call
+    receiver: [(constant) (scope_resolution !scope name: (constant))] @_base
+      (#any-of? @_base "Struct" "::Struct" "Data" "::Data")
+    method: (identifier) @_new (#any-of? @_new "new" "define")
+    arguments: (argument_list (simple_symbol) @name @definition.method)))
+  (#strip! @name "^:"))
+((class superclass: (superclass (call
+  receiver: [(constant) (scope_resolution !scope name: (constant))] @_base
+    (#any-of? @_base "Struct" "::Struct" "Data" "::Data")
+  method: (identifier) @_new (#any-of? @_new "new" "define")
+  arguments: (argument_list (simple_symbol) @name @definition.method))))
+  (#strip! @name "^:"))
+
+; Rails: `scope :open, -> { where(closed_at: nil) }` is a method of the model itself. In routes
+; a `scope :admin, module: "admin"` has options there, or nothing.
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "scope")
+  arguments: (argument_list
+    . (simple_symbol) @name
+    . [(lambda) (call) (constant) (scope_resolution)])) @definition.method.static
+  (#strip! @name "^:"))
+
+; RSpec: `let(:till) { ... }` and `subject(:till) { ... }` are methods of their example group
+; (analysis/extract/block_scopes.hpp), and either `subject` is one called so.
+((call
+  !receiver
+  method: (identifier) @_m
+    (#any-of? @_m "let" "let!" "let_it_be" "let_it_be!" "subject" "subject!")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)])
+  block: (_)) @definition.method
+  (#strip! @name "^:"))
+(call
+  !receiver
+  method: (identifier) @name (#eq? @name "subject")
+  block: (_)) @definition.method
+
+; Titled parts, which no name in code leads to: shared examples, FactoryBot's factories, tasks
+; of Rake (`task :sweep, [:days] => :environment do`).
+((call
+  method: (identifier) @_m
+    (#any-of? @_m "shared_examples" "shared_examples_for" "shared_context")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)])
+  block: (_)) @definition.section.title
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "factory")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)]))
+  @definition.section.title
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "task" "multitask")
+  arguments: (argument_list . [
+    (simple_symbol) @name
+    (string . (string_content) @name .)
+    (pair key: [
+      (hash_key_symbol) @name
+      (simple_symbol) @name
+      (string . (string_content) @name .)
+    ])
+  ])
+  block: (_)) @definition.section.title
+  (#strip! @name "^:"))

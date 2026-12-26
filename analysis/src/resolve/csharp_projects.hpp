@@ -23,10 +23,13 @@
 #include "engine/core/error.hpp"
 #include "msbuild.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <map>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -62,6 +65,25 @@ public:
     /// InternalsVisibleTo may show it, and none is modelled.
     Tri visible(std::string_view file, std::string_view declared_in, bool internal);
 
+    /// How near the project of one file is to that of another, by all the project files say:
+    /// less than visible() proves, and an answer where that has none.
+    enum class Kin : std::uint8_t {
+        none,   ///< No reference, direct or not, leads there.
+        maybe,  ///< Not told: a file of no project, a project that imports a file, or a path
+                ///< behind a `$(Property)` that several end in.
+        linked, ///< A chain of references leads there: by path, whatever `$(Property)` it
+                ///< starts with, or by the name of a package or an assembly.
+        own,    ///< One project compiles both; or no project has either.
+    };
+
+    /// The projects that compile `file`: that of the nearest directory with one, and those
+    /// that include it. One number for all files of the same ones, until a document changes.
+    std::uint32_t compiled_by(std::string_view file);
+    /// How the projects `here` are to the projects `there` (compiled_by). What a
+    /// Directory.Build file imports is taken to name no reference: it stands for every
+    /// project below it. csharp_kin.cpp.
+    Kin kin(std::uint32_t here, std::uint32_t there);
+
 private:
     struct Project {
         std::string path;
@@ -70,6 +92,12 @@ private:
         const MsBuildDoc* docs[3] = {nullptr, nullptr, nullptr};
         /// The projects (indexes in projects_) it references for certain.
         std::vector<std::size_t> referenced = {};
+        /// The projects a reference may name, whatever condition it stands under.
+        std::vector<std::size_t> named = {};
+        /// Those of a name that several projects have, behind a `$(Property)` or alone.
+        std::vector<std::size_t> perhaps = {};
+        /// The project's own file imports another, or names a reference that is not read.
+        bool vague = false;
     };
 
     /// The projects and the Directory.Build files each reads, once after documents
@@ -90,9 +118,33 @@ private:
     /// Whether `p`'s compilation sees what `declared_in` declares, for certain.
     bool sees(const Project& p, std::string_view declared_in, bool internal) const;
 
+    // csharp_kin.cpp
+    /// `named`, `perhaps` and `vague` of each project, by_dir_ and includes_.
+    void read_kin();
+    /// Whether `p` compiles `file` by what its files write, in order, whatever they import:
+    /// maybe where a path that starts with a `$(Property)` ends as the file's does.
+    Tri compiles(const Project& p, std::string_view file) const;
+
+    /// Whether each project is `project` or one a chain of references leads to from it.
+    struct Reached {
+        std::vector<Tri> projects;
+        bool vague = false; // one of them is
+    };
+
+    const Reached& reached(std::size_t project);
+
     std::map<std::string, MsBuildDoc, std::less<>> docs_;
     std::vector<Project> projects_;
-    bool linked_ = true; // projects_ reflects docs_
+    std::map<std::string_view, std::vector<std::size_t>, std::less<>> by_dir_;
+    /// The Compile items that projects include, as globs of the workspace's paths, by the
+    /// file name they end in; those that end in a wildcard under "".
+    std::map<std::string, std::vector<std::pair<std::size_t, std::string>>, std::less<>> includes_;
+    /// Projects of one file, ascending: those that compile it, and those that may.
+    using Group = std::pair<std::vector<std::size_t>, std::vector<std::size_t>>;
+    std::map<Group, std::uint32_t> groups_;  // what compiled_by() told
+    std::vector<const Group*> group_;        // the keys of groups_, by their number
+    std::map<std::size_t, Reached> reached_; // of the projects asked about
+    bool linked_ = true;                     // projects_ reflects docs_
 };
 
 } // namespace ulsp::analysis::resolve

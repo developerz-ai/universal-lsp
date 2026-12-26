@@ -92,7 +92,7 @@ std::vector<std::string> split_command(std::string_view command) {
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
     return base == "tsconfig.json" || base == "jsconfig.json" || base == "package.json" ||
-           base == "go.mod" || base == "compile_commands.json" || base == "composer.json";
+           base == "compile_commands.json" || base == "composer.json";
 }
 
 std::optional<std::string> ProjectConfig::workspace_dir(std::string_view dir,
@@ -138,8 +138,6 @@ void ProjectConfig::remove(std::string_view path) {
         tsconfigs_.erase(key);
     } else if (base == "package.json") {
         packages_.erase(key);
-    } else if (base == "go.mod") {
-        go_modules_.erase(key);
     } else if (base == "compile_commands.json") {
         compile_dbs_.erase(key);
         merge_include_dirs();
@@ -152,23 +150,6 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
     remove(path);
     const std::string dir(paths::dirname(path));
     const auto base = paths::basename(path);
-    if (base == "go.mod") {
-        for (std::size_t at = 0; at < content.size();) {
-            auto end = content.find('\n', at);
-            end = end == std::string_view::npos ? content.size() : end;
-            auto line = content.substr(at, end - at);
-            at = end + 1;
-            if (line.starts_with("module ")) {
-                line.remove_prefix(7);
-                while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
-                    line.remove_suffix(1);
-                }
-                go_modules_[dir] = std::string(line);
-                return true;
-            }
-        }
-        return core::fail(bad(path, "no `module` line"));
-    }
     const Doc doc = parse_json(content);
     yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
     if (root == nullptr) {
@@ -221,6 +202,14 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
             if (conditions_only) {
                 pkg.exports.emplace_back(".", relativize(dir, export_target(exports)));
+            }
+        }
+        yyjson_val* own = nullptr;
+        yyjson_obj_iter names = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
+        while ((own = yyjson_obj_iter_next(&names)) != nullptr) {
+            const auto target = export_target(yyjson_obj_iter_get_val(own));
+            if (str(own).starts_with('#') && target.starts_with('.')) { // else another package
+                pkg.imports.emplace_back(std::string(str(own)), relativize(dir, target));
             }
         }
         for (const char* field : {"source", "module", "main", "types"}) {
@@ -308,17 +297,14 @@ const PackageJson* ProjectConfig::package_named(std::string_view name) const {
     return nullptr;
 }
 
-std::pair<std::string_view, std::string_view>
-ProjectConfig::go_module_for(std::string_view file) const {
-    std::string_view dir = paths::dirname(file);
-    while (true) {
-        if (const auto it = go_modules_.find(dir); it != go_modules_.end()) {
-            return {it->second, it->first};
+const PackageJson* ProjectConfig::package_around(std::string_view file) const {
+    for (auto dir = paths::dirname(file);; dir = paths::dirname(dir)) {
+        if (const auto it = packages_.find(dir); it != packages_.end()) {
+            return &it->second;
         }
         if (dir.empty()) {
-            return {};
+            return nullptr;
         }
-        dir = paths::dirname(dir);
     }
 }
 

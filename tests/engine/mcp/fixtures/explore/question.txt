@@ -1,5 +1,5 @@
 status: ok
-summary: 5 symbols across 3 files; source for 5, ≈359 tokens
+summary: 5 symbols across 3 files; source for 5, ≈403 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: how does the service open the store and what calls serve?**
@@ -9,15 +9,17 @@ Found 5 symbols across 3 files.
 **Blast radius — what depends on these (update/verify before editing)**
 
 - `open_store` (pkg/store.py:6) — 1 caller in `pkg/service.py`; tests: `tests/test_service.py`  #698d88
-- `serve` (pkg/service.py:4) — 0 callers proven outside tests, unexplained: none found in the indexed files; tests: `tests/test_service.py`  #8491ac
+- `serve` (pkg/service.py:4) — 0 callers proven outside tests, unexplained: none found in the indexed files of python; tests: `tests/test_service.py`  #8491ac
 
 **Uses of `open_store`** (1)
 
 - pkg/service.py:5 in `serve`: `store = open_store() or None`
+- that is the only one; unexplained: none found in the indexed files of python
 
 **Uses of `serve`** (1; 1 in tests)
 
-- tests: tests/test_service.py (line 5)
+- tests: tests/test_service.py:5
+- that is the only one; unexplained: none found in the indexed files of python
 
 `open_store` calls `Store` pkg/store.py:1
 `serve` calls `open_store` pkg/store.py:6

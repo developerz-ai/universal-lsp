@@ -2,6 +2,7 @@
 
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/whole_sets.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
@@ -53,12 +54,18 @@ std::vector<std::uint32_t> proven_hops(const IndexSnapshot& snap,
             reach(node, 0);
         }
     }
+    std::uint32_t at_hops = 0; // of the node the walk is at
+    WholeSets sets(
+        snap, [&](std::uint32_t node) { return away[node] != kNoIndex && away[node] <= at_hops; });
     for (; !queue.empty(); queue.pop_front()) {
         const auto node = queue.front();
         if (away[node] == depth) {
             continue;
         }
-        for (const QueryEdge& e : uses.uses_of(node)) {
+        auto edges = uses.uses_of(node);
+        at_hops = away[node];
+        sets.settle(node, edges);
+        for (const QueryEdge& e : edges) {
             if (is_dependency(e.kind) && certain(e)) {
                 reach(e.node, away[node] + 1);
             }

@@ -12,13 +12,15 @@ namespace ulsp::indexer {
 FactsSummary summarize(const analysis::extract::FileFacts& facts) {
     using analysis::extract::TestKind;
     const auto& kinds = facts.tests.kind;
-    const auto named = std::ranges::count(kinds, TestKind::named);
+    const auto has = [&](TestKind kind) { return std::ranges::find(kinds, kind) != kinds.end(); };
     return {facts.language,
             static_cast<std::uint32_t>(facts.defs.size()),
             facts.unparsed,
             facts.syntax_errors,
-            std::ranges::ssize(kinds) != named,
-            named != 0};
+            has(TestKind::test) || has(TestKind::suite) || has(TestKind::titled),
+            has(TestKind::named),
+            analysis::resolve::sets_autoload(facts),
+            has(TestKind::provider) || has(TestKind::everywhere)};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

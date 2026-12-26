@@ -35,7 +35,8 @@ differently is indexed, dropped or parsed in its other language. There is no com
 and nothing to restart. The same holds for `.gitattributes`.
 
 - **A mistake made then takes no answer away.** The settings from before stay in force,
-  `settle` fails naming the line and the fix, and `status` shows it as `problem:`. To open a
+  `settle` fails naming the line and the fix, and every other MCP answer and `status` say so on
+  a `problem:` line; an editor shows it ([lsp.md](lsp.md#workspace-folders)). To open a
   workspace, or to load one that was unloaded, the file has to be right.
 - **A document an editor has open** keeps the language it was opened with until it is saved
   or opened again.
@@ -57,10 +58,17 @@ include = ["src/", "tools/*.py"]
 # When set, only files with one of these suffixes are indexed. Include the dot.
 extensions = [".c", ".h", ".py"]
 
+# Indexed like the rest, and after it in what `search` and `explore` find.
+rank_lower = ["legacy/", "*_client.ts"]
+
 [languages]
 # Pattern = plugin id. Overrides detection by name and content; last match wins.
 "*.h" = "cpp"
 "src/legacy/*.h" = "c"
+
+[affected]
+# The tests that start the program from outside: relative to the workspace.
+outside = ["tests/e2e/"]
 
 [watch]
 quiet = "2500ms"     # a burst ends after this much silence
@@ -74,16 +82,39 @@ max_wait = "10s"     # never wait longer than this from a batch's first event
 | `index.exclude`         | array of strings | `[]`     | `!` allowed; empty strings and comments are not            |
 | `index.include`         | array of strings | `[]`     | positive patterns only                                     |
 | `index.extensions`      | array of strings | `[]`     | each starts with `.`, no `/`                               |
+| `index.rank_lower`      | array of strings | `[]`     | positive patterns only ([Ranked lower](#ranked-lower))     |
 | `languages.<glob>`      | string           | none     | lowercase id: `[a-z0-9_+-]+`                               |
+| `affected.outside`      | array of strings | none     | positive patterns; each covers a test file; `[]`: none     |
 | `watch.quiet`           | duration         | `2500ms` | `1ms` to `1m`; at most `max_wait` when only that is set    |
 | `watch.max_wait`        | duration         | `10s`    | `1ms` to `1m`, no less than `quiet`                        |
 | `layers.<name>.paths`   | array of strings | none     | required, non-empty, positive patterns ([Layers](#layers)) |
 | `layers.<name>.may_use` | array of strings | `[]`     | names of declared layers; empty: it depends on nothing     |
 
+`affected.outside` names the tests that start the program, by a request or as a process:
+[which tests start the program](cli.md#which-tests-start-the-program). An entry that covers no test
+file is an error once every file is indexed; until then it bounds no list.
+
 The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 they decide when a change nobody asked about is indexed in the background. A request
 does not wait for them: it takes in every change made before it
 ([below the debounce](filesystem-changes.md#a-request-does-not-wait-for-the-debounce)).
+
+### Ranked lower
+
+`index.rank_lower` is for code that is yours and rarely what a search is after: a generated client
+that is checked in, a tree kept for one customer, examples. Its files keep everything
+`index.exclude` would take from them: their definitions, their callers, their part in `impact`,
+`relations`, `map` and the graph. What changes is the order in `search`, `explore` and the LSP's
+`workspace/symbol`:
+
+- Of definitions a name fits equally well, those in such a file come last.
+- **An exact name still finds them**, before anything that is only like it. So does their path
+  (`legacy/pricing.py quote_price`).
+- In answer to a question they rank below the rest: at 0.3 of the score they would have, where
+  vendored code has 0.15. One of them that answers far more of the question still leads.
+
+Patterns are gitignore syntax, relative to the workspace; `!` is refused. An edit is in the next
+answer and parses nothing: no row of the index holds it.
 
 ### Layers
 
@@ -195,9 +226,9 @@ the fuzz target is `fuzz_git_index`.
 Not read: the index of a repository nested in the workspace that is not a submodule, and a
 submodule's own. Names decide there.
 
-Size tiers: ≤ 1 MiB parsed; ≤ 4 MiB indexed as a file node only; larger, not
-indexed or hashed at all. Minified files (a mean line over 300 bytes) are file-node-only
-regardless of size. So is a file whose parse takes over 10 s of processor time, listed
+A file of up to 4 MiB is parsed; a larger one is not indexed or hashed at all. Of those over
+1 MiB one is parsed at a time, since a syntax tree takes a hundred times the text while its file
+is read. Minified files (a mean line over 300 bytes) are file nodes only, regardless of size. So is a file whose parse takes over 10 s of processor time, listed
 under `failures` in `ulsp status --json`: no file somebody wrote does, and one nested tens
 of thousands deep would hold a worker for minutes. Loading a language's plugin and compiling its
 queries, which its first file sets off, is not counted. Looking up a file's references may take 10 s

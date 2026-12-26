@@ -277,6 +277,15 @@ bool owner_controls_recovery(void* handle, bool directory) {
 }
 #endif
 
+std::error_code writing_refused([[maybe_unused]] const fs::path& dir) {
+#if !defined(_WIN32)
+    if (::access(dir.c_str(), W_OK | X_OK) != 0) {
+        return {errno, std::generic_category()};
+    }
+#endif
+    return {};
+}
+
 bool owned_by_user(const fs::path& dir) {
 #if defined(_WIN32)
     const WinHandle held = own_handle(::CreateFileW(

@@ -19,7 +19,9 @@ FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada1
 # static libgcc the link needs; binutils supplies objcopy/strip.
 RUN apk add --no-cache binutils clang cmake g++ linux-headers lld llvm musl-dev samurai
 
-ENV CC=clang CXX=clang++ LDFLAGS=-fuse-ld=lld
+# Functions that came out the same, the copies of templates above all, are in the binary once;
+# `safe`: not those whose address somebody takes.
+ENV CC=clang CXX=clang++ LDFLAGS="-fuse-ld=lld -Wl,--icf=safe"
 
 WORKDIR /src
 COPY CMakeLists.txt CMakePresets.json ./

@@ -70,6 +70,16 @@ const WrapperRule* TypeRules::wrapper(std::string_view name) const {
     return row == wrappers.end() ? nullptr : &*row;
 }
 
+std::optional<std::string_view> TypeRules::library_block(std::string_view callee) const {
+    for (const std::string_view each : library_self) {
+        const auto colon = std::min(each.find(':'), each.size());
+        if (each.substr(0, colon) == callee) {
+            return each.substr(std::min(colon + 1, each.size()));
+        }
+    }
+    return std::nullopt;
+}
+
 TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     TypeRules out;
     out.style = parse<Style>(plugin::type_style_names, tables.style, "style");

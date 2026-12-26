@@ -308,7 +308,7 @@ struct TypeRuleTables {
     std::vector<std::string> returns_receiver;
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
-    /// Calls whose block runs on a library's object (Kotlin `launch`).
+    /// Calls whose block runs on a library's object (Kotlin `launch:CoroutineScope`).
     std::vector<std::string> library_self;
     std::vector<std::string> implicit_parameters;
     std::string self_name;

@@ -473,7 +473,7 @@ bool Generator::trailing(TSNode n, const NodeRule& r, std::string_view callee, i
     };
     if (std::ranges::find(rules_.rebinds_self, callee) != rules_.rebinds_self.end()) {
         on_other_self(walk);
-    } else if (std::ranges::find(rules_.library_self, callee) != rules_.library_self.end()) {
+    } else if (rules_.library_block(callee)) {
         self_.push_back(store_.unknown()); // `this`; a bare name stays the class's
         walk();
         self_.pop_back();

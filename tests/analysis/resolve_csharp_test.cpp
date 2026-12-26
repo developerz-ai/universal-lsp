@@ -49,6 +49,23 @@ TEST(CSharpNamespaces, TheEnclosingNamespaceHidesAUsing) {
     EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;
 }
 
+TEST(CSharpNamespaces, AFileTypeIsSeenByItsFileAlone) {
+    const std::string own =
+        "namespace App {\n"
+        "  file class Row { public void Go() { } }\n"
+        "  file static class Ext { public static void Shout(this User u) { } }\n"
+        "  class User { void Run() { new Row().Go(); this.Shout(); } }\n"
+        "}\n";
+    const auto found =
+        edges({{"a.cs", own},
+               {"b.cs",
+                "namespace App { class Other { void Run(User u) { new Row(); u.Shout(); } } }\n"}});
+    expect(found, "a.cs:App.User.Run -instantiates[resolved]-> a.cs:App.Row");
+    expect(found, "a.cs:App.User.Run -calls[resolved]-> a.cs:App.Ext.Shout");
+    EXPECT_EQ(found.find("b.cs:App.Other.Run -instantiates"), std::string::npos) << found;
+    EXPECT_EQ(found.find("b.cs:App.Other.Run -calls"), std::string::npos) << found;
+}
+
 TEST(CSharpNamespaces, TwoUsingsWithTheNameAreCandidates) {
     const auto found = edges({{"s.cs", kShapes},
                               {"d.cs", kDrafts},

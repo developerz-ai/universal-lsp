@@ -254,7 +254,10 @@ struct FileRecord : Resolved {
             }
             spec.remove_prefix(f.package.size() + 1);
         }
-        return f.str(f.defs.qualified_name[row]) == spec;
+        // `import shop.put` of `fun Box.put()`: an extension is imported without its receiver.
+        const bool extension = language == "kotlin" && f.defs.parent[row] == extract::kNone &&
+                               (f.defs.modifiers[row] & extract::modifier::receiver) != 0;
+        return f.str(extension ? f.defs.name[row] : f.defs.qualified_name[row]) == spec;
     }
 
     std::vector<Sid> def_name;

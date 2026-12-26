@@ -32,22 +32,22 @@ L82 fun show
 language kotlin
 def class Audited @5:1-5:25 name@5:18-5:25 sig="annotation class Audited"
 def interface Shape @7:1-11:2 name@7:11-7:16 sig="interface Shape {"
-  def field Shape.sides @8:5-8:19 name@8:9-8:14 sig="val sides: Int"
+  def field Shape.sides @8:5-8:19 name@8:9-8:14 mods=readonly sig="val sides: Int"
   def method Shape.area @10:5-10:23 name@10:9-10:13 sig="fun area(): Double"
 def enum Color @13:1-20:2 name@13:12-13:17 sig="enum class Color(val rgb: Int) {"
-  def field Color.rgb @13:18-13:30 name@13:22-13:25 sig="val rgb: Int"
+  def field Color.rgb @13:18-13:30 name@13:22-13:25 mods=readonly sig="val rgb: Int"
   def enum_member Color.RED @14:5-14:11 name@14:5-14:8 sig="RED(1)"
   def enum_member Color.GREEN @15:5-15:13 name@15:5-15:10 sig="GREEN(2)"
-  def field Color.hex @17:5-17:30 name@17:9-17:12 sig="val hex: String = \"#$rgb\""
+  def field Color.hex @17:5-17:30 name@17:9-17:12 mods=readonly sig="val hex: String = \"#$rgb\""
   def method Color.next @19:5-19:28 name@19:9-19:13 sig="fun next(): Color = RED"
 def class Store @22:1-24:2 name@22:7-22:12 sig="class Store<T> {"
   def method Store.put @23:5-23:24 name@23:9-23:12 sig="fun put(item: T) {}"
 def class Cached @26:1-26:56 name@26:7-26:13 sig="class Cached(private val inner: Shape) : Shape by inner"
-  def field Cached.inner @26:14-26:38 name@26:26-26:31 vis=private type=Shape sig="private val inner: Shape"
+  def field Cached.inner @26:14-26:38 name@26:26-26:31 vis=private mods=readonly type=Shape sig="private val inner: Shape"
 def class Orders @28:1-28:32 name@28:8-28:14 sig="object Orders : Table(\"orders\")"
 def class Circle @30:1-50:2 name@32:7-32:13 sig="@Audited"
   def field Circle.label @33:5-33:33 name@33:17-33:22 vis=private sig="private var label = \"circle\""
-  def field Circle.sides @34:5-34:28 name@34:18-34:23 mods=override sig="override val sides: Int"
+  def field Circle.sides @34:5-34:28 name@34:18-34:23 mods=override,readonly sig="override val sides: Int"
   def method Circle.constructor @37:5-39:6 name@37:5-37:16 sig="constructor(width: Int, height: Int) : this(Unit(width * hei..."
   def method Circle.area @41:5-41:38 name@41:18-41:22 mods=override sig="override fun area(): Double = 1.0"
   def method Circle.compareTo @43:5-43:51 name@43:18-43:27 mods=override sig="override fun compareTo(other: Circle): Int = 0"
@@ -142,6 +142,7 @@ bind x: Int in=Canvas.paint
 bind y: Int in=Canvas.paint
 bind shape: Shape in=show
 import "shop.units.Meter" @3:1-3:32 names=Unit
+runs on forEach @1145-1182
 literal sql_table "orders" @28:23-28:31
 literal sql_table "circles" @31:15-31:24
 

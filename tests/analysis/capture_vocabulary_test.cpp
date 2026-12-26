@@ -181,7 +181,7 @@ TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
     EXPECT_EQ(found.find("Yaml.str"), std::string::npos) << found;
     const auto f = test::extract("kotlin", "fun <T> T.same(): T = this\nfun a.b.Store.far() {}\n");
     EXPECT_NE(test::find_def(f, "same"), extract::kNone) << "its receiver may be a parameter";
-    EXPECT_NE(test::find_def(f, "far"), extract::kNone);
+    EXPECT_NE(test::find_def(f, "a.b.Store.far"), extract::kNone);
 }
 
 TEST(PhpReceivers, ABareCallIsNeverAMethod) {

@@ -37,6 +37,8 @@ void Overrides::add() {
             go(d);
         } else if (self_.language == "elixir") {
             elixir(d);
+        } else if (self_.language == "kotlin") {
+            expected(d);
         }
         if (rule_.objects && !facts_.receiver_of(d).empty()) {
             object(d);

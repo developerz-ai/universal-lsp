@@ -83,6 +83,7 @@ enum class RoleKind : std::uint8_t {
     file_scope,
     global_scope,
     other_self_scope,
+    receiver_scope,
     pattern_scope,
     binding,
     binding_type,
@@ -241,6 +242,9 @@ private:
     static void own_attributes(FileFacts& f, Interner& intern, Rows& rows);
     /// `name` at `at` is a type parameter of a declaration around it.
     bool type_parameter(std::string_view name, TSNode at) const;
+    /// `fun <T> T.same()` is called on any value: T is the receiver of nothing.
+    void drop_free_receivers();
+    void add_receiver_scopes(FileFacts& f, Interner& intern);
     // bound_imports.cpp
     /// The names imports bind, when a local of the file may hide one.
     std::pmr::unordered_set<std::string_view> shadowed_imports(std::string_view language) const;
@@ -426,6 +430,15 @@ private:
     std::pmr::vector<Span> patterns_; // `@scope.pattern`: a write in one is a read
     std::pmr::unordered_map<std::uint32_t, TSNode> bound_types_; // `@binding`: by where its name is
     std::pmr::vector<Span> other_self_; // `@scope.other_self`: `self` is not the class around
+
+    /// `@scope.receiver`, and what says the object its bare names are called on.
+    struct RawReceiverScope {
+        TSNode block{};
+        TSNode said{};       // the call it is given to, or
+        bool called = false; // no call: the type of the object
+    };
+
+    std::pmr::vector<RawReceiverScope> receiver_scopes_;
 
     /// `@reference.local`; `read`: on a read, which means a parameter too.
     struct MaybeLocal {

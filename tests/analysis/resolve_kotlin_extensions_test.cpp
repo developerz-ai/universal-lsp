@@ -181,9 +181,9 @@ TEST(KotlinExtensionMembers, ABareCallInsideIsOnTheReceiversClass) {
     EXPECT_EQ(calls(files, "app/Ext.kt:Shop.loud"), "-calls[resolved]-> b/Store.kt:Store.get\n");
 }
 
-// A private top-level extension is its file's: never proven through the
-// class's member table, whichever file calls it. A candidate still.
-TEST(KotlinExtensionMembers, APrivateExtensionIsNoMemberOfTheClass) {
+// A private top-level extension is its file's: a member of the class there, and in no other
+// file, whichever file the class is declared in.
+TEST(KotlinExtensionMembers, APrivateExtensionIsItsFilesAlone) {
     const Files apart{{"shop/Store.kt", kStore},
                       {"shop/Ext.kt", "package shop\nprivate fun Store.shout() {}\n"},
                       {"shop/App.kt", "package shop\nfun f(s: Store) { s.shout() }\n"}};
@@ -195,8 +195,12 @@ TEST(KotlinExtensionMembers, APrivateExtensionIsNoMemberOfTheClass) {
         EXPECT_EQ(found.find("-calls[resolved]-> shop/Ext.kt"), std::string::npos) << found;
         EXPECT_EQ(found.find("-calls[resolved]-> shop/Store.kt:Store.shout"), std::string::npos)
             << found;
-        EXPECT_NE(found.find("-calls_candidate"), std::string::npos) << found;
+        EXPECT_EQ(found.find("shout"), std::string::npos) << found;
     }
+    const Files own{{"shop/Store.kt", kStore},
+                    {"shop/Ext.kt", "package shop\nprivate fun Store.shout() {}\n"
+                                    "fun f(s: Store) { s.shout() }\n"}};
+    EXPECT_EQ(calls(own, "shop/Ext.kt:f"), "-calls[resolved]-> shop/Ext.kt:Store.shout\n");
 }
 
 } // namespace

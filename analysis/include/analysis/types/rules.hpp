@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -286,7 +287,8 @@ struct TypeRules {
     /// Members whose block runs on another `self` (Ruby `instance_eval`).
     std::vector<std::string> rebinds_self;
     /// Calls whose block's `this` is an object of a library, which has no member a class
-    /// here is asked for by a bare name (Kotlin `launch`): such a name is the class's.
+    /// here is asked for by a bare name (Kotlin `launch`): such a name is the class's. The type
+    /// behind a colon, `launch:CoroutineScope`, where it has nothing a bare name could mean.
     std::vector<std::string> library_self;
     /// Names a block may use for its arguments without declaring them (Ruby `_1`,
     /// `it`): unbound, such a name is a value nothing here types, never a call.
@@ -324,6 +326,10 @@ struct TypeRules {
 
     /// The row of the type `name` spells, by a path or not; null: it is none of them.
     const WrapperRule* wrapper(std::string_view name) const;
+
+    /// The type `library_self` says for a block given to `callee`, empty where it says none;
+    /// nullopt: `callee` is not listed.
+    std::optional<std::string_view> library_block(std::string_view callee) const;
 
     friend bool operator==(const TypeRules&, const TypeRules&) = default;
 };

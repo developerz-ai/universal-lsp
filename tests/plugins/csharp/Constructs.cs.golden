@@ -125,7 +125,7 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
     def method Example.Shop.Program.LoadAsync @147:9-154:10 name@147:40-147:49 vis=public mods=static,async type=Task<Row> sig="public static async Task<Row?> LoadAsync(Repo repo, long id)"
     def method Example.Shop.Program.Main @156:9-156:100 name@156:28-156:32 vis=public mods=static sig="public static void Main(string[] args)"
 def module Example.Shop.Models @160:1-163:1 name@160:11-160:30 sig="namespace Example.Shop.Models;"
-  def class Example.Shop.Models.Hidden @162:1-162:22 name@162:12-162:18 sig="file class Hidden"
+  def class Example.Shop.Models.Hidden @162:1-162:22 name@162:12-162:18 vis=file sig="file class Hidden"
 ref import Row @5:7-5:10
 ref decorate CLSCompliant @9:12-9:24
 ref decorate Flags @21:6-21:11 in=Example.Shop.Options

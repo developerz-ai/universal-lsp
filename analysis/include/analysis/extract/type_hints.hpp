@@ -70,6 +70,10 @@ inline constexpr std::string_view kOwnConstructor = "?this";
 /// pytest test (`def test_total(store)`), `usefixtures("store")` (`@reference.provided`).
 inline constexpr std::string_view kProvided = "?provided";
 
+/// The receiver of an infix function: `has` of Kotlin's `flags has 4` is called on what stands
+/// before it, whose type nothing here reads.
+inline constexpr std::string_view kLeftOperand = "?infix";
+
 /// Whether `receiver` is one of the two that run a constructor.
 constexpr bool runs_constructor(std::string_view receiver) noexcept {
     return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);

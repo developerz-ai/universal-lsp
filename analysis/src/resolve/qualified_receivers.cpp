@@ -37,7 +37,9 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         }
         // A Swift extension's computed property, a Kotlin extension function, and all an
         // `impl` has in Rust: `const ALL: [Self; 1] = [Self::A];`.
-        if (!is_member(facts_, p) && defs.kind[p] != DefKind::function &&
+        const bool extends =
+            self_.language == "kotlin" && (defs.modifiers[p] & extract::modifier::receiver) != 0;
+        if (!is_member(facts_, p) && defs.kind[p] != DefKind::function && !extends &&
             self_.language != "rust") {
             continue;
         }
@@ -51,7 +53,7 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
             continue;
         }
-        if (self_.language == "kotlin" && (defs.modifiers[p] & extract::modifier::receiver) != 0) {
+        if (extends) {
             return extension_receiver(p); // its receiver as an import or an alias names it
         }
         if (self_.language == "rust") {

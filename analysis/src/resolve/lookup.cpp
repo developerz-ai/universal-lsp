@@ -6,6 +6,7 @@
 #include "cpp_paths.hpp"
 #include "imports.hpp"
 #include "inherited_types.hpp"
+#include "kotlin_lookup.hpp"
 #include "paths.hpp"
 #include "providers.hpp"
 #include "python_scopes.hpp"
@@ -37,6 +38,13 @@ CppLookup& Lookup::cpp() {
         cpp_ = std::make_unique<CppLookup>(*this);
     }
     return *cpp_;
+}
+
+KotlinLookup& Lookup::kotlin() {
+    if (kotlin_ == nullptr) {
+        kotlin_ = std::make_unique<KotlinLookup>(*this);
+    }
+    return *kotlin_;
 }
 
 RubyLookup& Lookup::ruby() {
@@ -118,7 +126,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         limit_to_seen(o);
     }
     if (self_.language == "kotlin") {
-        o.demote_if([&](SymRef e) { return kotlin_unseen_extension(e); });
+        kotlin().limit(o, ref);
     }
     return o;
 }
@@ -163,6 +171,9 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     }
     if (receiver == extract::kProvided) {
         return Providers(*this).handed(text, refs.enclosing[ref]);
+    }
+    if (receiver == extract::kLeftOperand) {
+        return by_name(text, context, enclosing);
     }
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
@@ -218,6 +229,12 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (c) {
         return cpp_bare(text, context, enclosing,
                         context == RefContext::call ? ref : extract::kNone);
+    }
+    if (self_.language == "kotlin" && (context == RefContext::call || context == RefContext::read ||
+                                       context == RefContext::write)) {
+        if (auto o = kotlin().of_lambdas(text, context); o.found()) {
+            return o;
+        }
     }
     return by_name(text, context, enclosing);
 }

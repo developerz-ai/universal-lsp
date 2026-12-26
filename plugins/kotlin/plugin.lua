@@ -35,7 +35,8 @@ return {
       { token = "override", modifiers = { "override" } },
       { token = "suspend", modifiers = { "async" } },
       { token = "const", modifiers = { "const" } },
-      { token = "expect", modifiers = { "partial" } },
+      { token = "val", modifiers = { "readonly" } },
+      { token = "expect", modifiers = { "partial", "abstract" } },
       { token = "actual", modifiers = { "partial" } },
     },
   },
@@ -162,8 +163,9 @@ return {
     rebinds_self = { "apply", "run", "with" },
     library_self = {
       "buildString", "buildList", "buildMap", "buildSet", "sequence", "iterator", "flow", "channelFlow",
-      "callbackFlow", "launch", "async", "runBlocking", "coroutineScope", "supervisorScope", "withContext",
-      "runTest",
+      "callbackFlow", "launch:CoroutineScope", "async:CoroutineScope", "runBlocking:CoroutineScope",
+      "coroutineScope:CoroutineScope", "supervisorScope:CoroutineScope", "withContext:CoroutineScope",
+      "runTest:CoroutineScope",
     },
     nodes = {
       { node = "integer_literal", role = "literal", type = "Int", value = "2147483647" },

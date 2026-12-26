@@ -36,7 +36,7 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
         }
         const Row up = t.parent[row];
         const bool constructor = up != kNoIndex && t.name(up) == name && names_type(t.kind[up]);
-        if (!constructor && !names_type(t.kind[row]) && t.kind[row] != NodeKind::module) {
+        if (!constructor && !names_type(t.kind[row])) {
             return {};
         }
         found = true;
@@ -61,6 +61,25 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
     return name;
 }
 
+std::optional<SiteMeaning> FileNames::by_namespace(const NameSubject& subject, std::uint32_t ref) {
+    const auto name = facts_->str(facts_->refs.receiver[ref]);
+    // Elsewhere a namespace is no value: `cart.load()` in Rust is a variable's.
+    if (!subject.nested || name.empty() || speech(language_->id()) != speech("typescript")) {
+        return std::nullopt;
+    }
+    const auto& t = snap_.symbols();
+    const auto in_it = [&](Row row) {
+        const Row up = t.parent[row];
+        return t.name(row) == subject.name && up != kNoIndex && t.kind[up] == NodeKind::module &&
+               t.name(up) == name && speech(t.language(row)) == speech(language_->id()) &&
+               (snap_.row_file(row) == file_ || !binding(name).empty());
+    };
+    if (!std::ranges::any_of(snap_.exact(subject.name), in_it)) {
+        return std::nullopt;
+    }
+    return name == last_part(subject.owner) ? SiteMeaning::subject : SiteMeaning::other;
+}
+
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
                                               bool certain, ParseBudget& budget) {
     const auto& refs = facts_->refs;
@@ -79,6 +98,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         }
         if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
             return SiteMeaning::listed;
+        }
+        if (const auto told = by_namespace(subject, *ref)) {
+            return told;
         }
         const auto told = proven_type(subject, *ref);
         if (const auto type = told.empty() ? type_itself(*ref) : told;

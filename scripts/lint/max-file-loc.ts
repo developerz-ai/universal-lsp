@@ -4,8 +4,9 @@
  * that on every visit. Split by responsibility (SRP), don't raise the ceiling.
  * The ceiling counts physical lines, including blanks and comments: a helper
  * moved to its own file must be deleted from the caller, not duplicated.
- * Test files are no exception (docs/standards/code-style.md): split an
- * oversized suite by responsibility instead of raising the ceiling.
+ * Test files are no exception (docs/standards/code-style.md): move a cohesive
+ * group of cases and its fixtures into a sibling test source, add it to the
+ * same test target, instead of raising the ceiling.
  */
 import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';

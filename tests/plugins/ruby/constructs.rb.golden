@@ -52,6 +52,7 @@ L187 class << self
 L188 def test_order
 L192 module Checks
 L193 def test_shared
+L198 class Widget
 
 ## facts
 language ruby
@@ -124,6 +125,7 @@ def class Probe @184:1-190:4 name@184:7-184:12 sig="class Probe"
   def method Probe::test_order @188:5-188:29 name@188:9-188:19 mods=static sig="def test_order ="
 def module Checks @192:1-195:4 name@192:8-192:14 sig="module Checks"
   def method Checks::test_shared @193:3-194:6 name@193:7-193:18 sig="def test_shared"
+def class Widget @198:1-201:4 name@198:7-198:13 sig="class Widget" doc="# Rails associations name model constants."
 ref call require @4:1-4:8
 ref call require_relative @5:1-5:17
 ref call require_relative @6:1-6:17
@@ -227,6 +229,10 @@ ref constant Two @171:24-171:27 in=Rooted::One::Two::Three::Four recv=?
 ref constant Three @171:29-171:34 in=Rooted::One::Two::Three::Four recv=?
 ref constant Minitest @176:18-176:26 in=AreaTest
 ref inherit Test @176:28-176:32 in=AreaTest recv=Minitest
+ref call belongs_to @199:3-199:13 in=Widget
+ref constant Bar @199:14-199:18 in=Widget
+ref call belongs_to @200:3-200:13 in=Widget
+ref constant Foo::Bar @200:35-200:43 in=Widget
 bind Point: Struct in=Shop::Point
 bind Point: Struct in=Shop::Point
 import "json" @4:1-4:15

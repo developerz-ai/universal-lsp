@@ -5,7 +5,9 @@
 #include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <regex>
+#include <string>
 
 namespace ulsp::analysis::parse::detail {
 namespace {
@@ -86,9 +88,30 @@ bool has_ancestor_through(TSNode node, std::string_view through, const TextSet& 
 
 } // namespace
 
+std::string camelize(std::string_view text) {
+    std::string out;
+    out.reserve(text.size());
+    bool upper = true;
+    for (const char c : text) {
+        if (c == '/' || c == '_') {
+            if (c == '/') {
+                out += "::";
+            }
+            upper = true;
+        } else if (upper) {
+            out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            upper = false;
+        } else {
+            out += c;
+        }
+    }
+    return out;
+}
+
 bool satisfies(const Predicate& p, std::span<const Capture> captures, std::string_view source,
                const LocalsIndex* locals) {
-    if (p.op == PredicateOp::strip || p.op == PredicateOp::select_adjacent) {
+    if (p.op == PredicateOp::strip || p.op == PredicateOp::camelize ||
+        p.op == PredicateOp::select_adjacent) {
         return true;
     }
     if (p.op == PredicateOp::is_local || p.op == PredicateOp::is_not_local) {

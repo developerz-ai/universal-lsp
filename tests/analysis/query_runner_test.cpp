@@ -163,6 +163,19 @@ TEST_F(QueryRunner, StripAndSetDirectives) {
     EXPECT_FALSE(q.property(0, "absent").has_value());
 }
 
+TEST_F(QueryRunner, RewriteOnlyOwnsTextForTheTransformedCapture) {
+    const CompiledQuery plain(lang().ts_language(), "(identifier) @name @reference", "q");
+    const std::string long_name(4096, 'x');
+    EXPECT_TRUE(plain.rewrite(0, plain.capture_id("name"), long_name).empty());
+    EXPECT_TRUE(plain.rewrite(0, plain.capture_id("reference"), long_name).empty());
+    const CompiledQuery transformed(
+        lang().ts_language(),
+        R"(((identifier) @name @reference (#strip! @name "^prefix_") (#camelize! @name)))", "q");
+    EXPECT_EQ(transformed.rewrite(0, transformed.capture_id("name"), "prefix_long_name"),
+              "LongName");
+    EXPECT_TRUE(transformed.rewrite(0, transformed.capture_id("reference"), long_name).empty());
+}
+
 TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
     source_ = "# detached\n\n# attached\ndef f(): pass\n";
     auto tree = parse::parse({.language = lang().ts_language(),

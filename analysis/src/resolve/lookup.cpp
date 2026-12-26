@@ -125,6 +125,13 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     const bool c = c_family(self_.language);
     if (self_.language == "ruby") {
         ruby().ask(ref);
+        // A class_name literal carries the whole constant path in one capture.
+        if (const auto cut = text.find_last_of(':'); context == RefContext::constant &&
+                                                     cut != std::string_view::npos && cut > 0 &&
+                                                     text[cut - 1] == ':') {
+            return member(text.substr(0, cut - 1), true, text.substr(cut + 1), context,
+                          refs.enclosing[ref], {});
+        }
     }
     if (c && cpp_unheard(consult(text))) {
         return Outcome::park(); // whatever the scopes and receivers say
@@ -428,6 +435,10 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         if (constructor_unmeant(rec(e.ref.file), e.ref.def, context)) {
             continue;
         }
+        if (self_.language == "ruby" && !member && context == RefContext::constant &&
+            ws_.strings.str(rec(e.ref.file).def_qname[e.ref.def]) != ws_.strings.str(name)) {
+            continue; // global Ruby constants never search unrelated namespaces
+        }
         if (is_member(rec(e.ref.file).surface(), e.ref.def) != member &&
             !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
@@ -461,12 +472,10 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         certain = certain && reach == Reach::yes;
         found.push_back(e.ref);
     }
-    if (self_.language == "ruby") {
-        prefer_zeitwerk(ws_, ws_.strings.str(name), found);
-    }
     certain = cpp_entities(found) || certain;
-    o = Outcome::of(std::move(found), Provenance::name_unique);
-    if (!certain && o.certain()) {
+    const bool autoloaded = self_.language == "ruby" && ruby().zeitwerk_certain(found);
+    o = Outcome::of(std::move(found), autoloaded ? Provenance::resolved : Provenance::name_unique);
+    if (!certain && !autoloaded && o.certain()) {
         o.demote();
     }
     if (o.kind == Outcome::Kind::none) {

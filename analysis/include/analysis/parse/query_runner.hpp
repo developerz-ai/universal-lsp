@@ -63,6 +63,9 @@ enum class PredicateOp : std::uint8_t {
     is_not_local,
     select_adjacent,
     strip,
+    /// Ruby's underscored symbol to constant spelling (`bar` -> `Bar`). A text
+    /// transform like strip: it filters nothing, see CompiledQuery::rewrite.
+    camelize,
     /// Neovim's #has-ancestor? / #not-has-ancestor?: `literals` are node types.
     has_ancestor,
     not_has_ancestor,
@@ -148,6 +151,11 @@ public:
     /// left still has a place in the source (a name's range).
     std::uint32_t strip_front(std::uint32_t pattern, std::uint32_t capture,
                               std::string_view text) const;
+
+    /// `text` with the pattern's text-transform predicates for `capture`
+    /// applied in query order (`#strip!` and `#camelize!`); empty without allocating
+    /// when the pattern has no transform for this capture.
+    std::string rewrite(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const;
 
     /// A pattern's leading run, lifted out of what tree-sitter runs: `capture`
     /// (kNoCapture when it has none) is on the node the run stands before.

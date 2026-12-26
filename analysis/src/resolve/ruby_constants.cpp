@@ -30,20 +30,21 @@ bool class_like(DefKind kind) {
 
 } // namespace
 
-void prefer_zeitwerk(Workspace& ws, std::string_view constant, std::vector<SymRef>& refs) {
-    if (refs.size() < 2) {
-        return;
+bool RubyLookup::zeitwerk_certain(const std::vector<SymRef>& refs) {
+    if (refs.size() != 1) {
+        return false;
     }
-    const auto homes = zeitwerk_files(constant, ws.files);
-    std::vector<SymRef> kept;
-    for (const auto r : refs) {
-        if (std::ranges::find(homes, r.file) != homes.end()) {
-            kept.push_back(r);
-        }
+    const SymRef r = refs.front();
+    const auto key = std::pair{r.file, r.def};
+    if (const auto it = zeitwerk_.find(key); it != zeitwerk_.end()) {
+        return it->second;
     }
-    if (kept.size() == 1) {
-        refs = std::move(kept);
-    }
+    auto& ws = lookup_.ws_;
+    const std::string_view qname = ws.strings.str(ws.records[r.file].def_qname[r.def]);
+    const auto homes = zeitwerk_files(qname, ws.files);
+    const bool home = std::ranges::find(homes, r.file) != homes.end();
+    zeitwerk_.emplace(key, home);
+    return home;
 }
 
 Outcome RubyLookup::maybe_past(SymRef owner, std::string_view text, RefContext context,

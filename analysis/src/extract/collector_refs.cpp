@@ -359,9 +359,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto made =
             r.context == RefContext::call && !ruby ? constructor_call(r.name) : ConstructorCall{};
         // `super` calls the method it is written in, of the class's next ancestor.
-        const auto name = super               ? f.defs.name[owning.first]
-                          : made.name.empty() ? intern(parse::node_text(r.name, source_))
-                                              : intern(made.name);
+        const auto name =
+            super ? f.defs.name[owning.first]
+            : made.name.empty()
+                ? intern(r.name_text.empty() ? parse::node_text(r.name, source_) : r.name_text)
+                : intern(made.name);
         const auto range = place_of(made, r.name);
         if (script && receiver.text.empty() && modules.contains(f.str(name))) {
             imported_at.insert(at);

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# Rewrite every tracked C/C++ source with clang-format. No formatting decisions.
+# Rewrite C/C++ sources with clang-format. No formatting decisions.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 # scripts/format.ts implements whole-tree mode when given no paths (and
 # --check reports without writing). Both documented interfaces, bare `bin/fmt`
-# and `bin/fmt --check`, must reach it; path arguments narrow it as before.
+# and `bin/fmt --check`, must reach it. With paths, format just those: the gate
+# names the offenders in its `Fix: bin/fmt` line, and rewriting the whole tree
+# would touch sources other editors are still working on.
+
 exec bun run scripts/format.ts "$@"

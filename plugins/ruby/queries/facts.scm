@@ -224,6 +224,27 @@
   arguments: (argument_list (simple_symbol) @name @definition.method.setter))
   (#strip! @name "^:"))
 
+; Rails associations name a model constant, not the method they declare:
+; `belongs_to :bar` -> Bar, `belongs_to :bar, class_name: 'Foo::Bar'` -> Foo::Bar.
+((call
+  !receiver
+  method: (identifier) @_assoc (#any-of? @_assoc "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list . (simple_symbol) @reference.constant))
+  (#strip! @reference.constant "^:")
+  (#camelize! @reference.constant))
+; An explicit target replaces the inferred one, irrespective of option order.
+((call
+  !receiver
+  method: (identifier) @_assoc (#any-of? @_assoc "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list . (simple_symbol) @reference.skip
+    (pair key: (hash_key_symbol) @_key (#eq? @_key "class_name")))))
+((call
+  !receiver
+  method: (identifier) @_assoc (#any-of? @_assoc "belongs_to" "has_one" "has_many" "has_and_belongs_to_many")
+  arguments: (argument_list
+    (pair key: (hash_key_symbol) @_key (#eq? @_key "class_name")
+      value: (string . (string_content) @reference.constant)))))
+
 ; RSpec, minitest/test-unit, shoulda (`should "close" do`).
 (call
   method: (identifier) @_m (#any-of? @_m "describe" "context")

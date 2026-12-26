@@ -1,0 +1,77 @@
+// The lines a proven edge names: those that prove it. In one function `a.go()` may be the method
+// asked about, `b.go()` another class's and `x.go()` anybody's, and an agent opens what is named.
+#include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
+#include "engine/index/use_lines.hpp"
+#include "name_uses_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace ulsp::test {
+namespace {
+
+using Lines = std::vector<std::uint32_t>;
+
+class UseLines : public NameUses {
+protected:
+    Lines lines(const std::string& user, const std::string& used) const {
+        const indexer::UseEdge edge{node(user), node(used)};
+        return indexer::use_lines(*snap_, std::span(&edge, 1), {.root = repo()}).front();
+    }
+};
+
+TEST_F(UseLines, OnlyWhatIsProvenIsNamedBesideAnyOther) {
+    load({{"m.py", "class Kind:\n    def go(self):\n        pass\n\n\n"
+                   "class Other:\n    def go(self):\n        pass\n\n\n"
+                   "def two(x):\n    a = Kind()\n    b = Other()\n    a.go()\n    b.go()\n"
+                   "    x.go()\n"},
+          {"m.php", "<?php\nclass Bin { function put() {} }\nclass Lid { function put() {} }\n"
+                    "function both($x) {\n  $a = new Bin();\n  $b = new Lid();\n  $a->put();\n"
+                    "  $b->put();\n  $x->put();\n}\n"},
+          {"m.ts",
+           "class Row { cut() {} }\nclass Col { cut() {} }\n"
+           "function all(x: any, a: Row, b: Col) {\n  a.cut();\n  b.cut();\n  x.cut();\n}\n"}});
+    EXPECT_EQ(lines("m.py:two", "m.py:Kind.go"), Lines{14});
+    EXPECT_EQ(lines("m.py:two", "m.py:Other.go"), Lines{15});
+    EXPECT_EQ(lines("m.php:both", "m.php:Bin::put"), Lines{7});
+    EXPECT_EQ(lines("m.php:both", "m.php:Lid::put"), Lines{8});
+    EXPECT_EQ(lines("m.ts:all", "m.ts:Row.cut"), Lines{4});
+    EXPECT_EQ(lines("m.ts:all", "m.ts:Col.cut"), Lines{5});
+}
+
+// Django's managers: `User.objects` and `Kind.objects` in one test.
+TEST_F(UseLines, AClassAskedByItsNameIsNoOther) {
+    load({{"m.py", "class User:\n    pass\n\n\nclass Kind:\n    objects = 1\n\n\n"
+                   "class Other:\n    objects = 2\n\n\n"
+                   "def make(x):\n    User.objects.create()\n    Kind.objects.create()\n"
+                   "    x.objects.create()\n    Other.objects.create()\n"}});
+    EXPECT_EQ(lines("m.py:make", "m.py:Kind.objects"), Lines{15});
+    EXPECT_EQ(lines("m.py:make", "m.py:Other.objects"), Lines{17});
+}
+
+// Nothing says which of the lines it is: all that it may be are told.
+TEST_F(UseLines, WhereNoneIsProvenAllThatMayBeAreNamed) {
+    load({{"only.py", "class Kind:\n    def go_far(self):\n        pass\n"},
+          {"use.py", "def two(x, y):\n    x.go_far()\n    y.go_far()\n"}});
+    EXPECT_EQ(lines("use.py:two", "only.py:Kind.go_far"), (Lines{2, 3}));
+}
+
+// The list of uses says the same of each place.
+TEST_F(UseLines, AListOfUsesTellsTheSameApart) {
+    load({{"m.py", "class Kind:\n    def go(self):\n        pass\n\n\n"
+                   "class Other:\n    def go(self):\n        pass\n\n\n"
+                   "def two(x):\n    a = Kind()\n    b = Other()\n    a.go()\n    b.go()\n"
+                   "    x.go()\n"}});
+    std::vector<std::pair<std::uint32_t, bool>> told;
+    for (const auto& site :
+         indexer::settled_sites(*snap_, node("m.py:Kind.go"), {.root = repo()}, false)) {
+        told.emplace_back(site.line + 1, site.certain);
+    }
+    EXPECT_EQ(told, (std::vector<std::pair<std::uint32_t, bool>>{{14, true}, {16, false}}));
+}
+
+} // namespace
+} // namespace ulsp::test

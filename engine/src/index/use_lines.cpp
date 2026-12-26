@@ -94,7 +94,8 @@ private:
         return out;
     }
 
-    /// Takes out of `sites`, all of one file, those that the text says are not of `used`.
+    /// Leaves of `sites`, all of one file, those that the text proves to be of `used`, or for
+    /// want of any those that it does not say to be another's.
     void leave_others(std::uint32_t used, std::string_view name,
                       std::vector<ReferenceSite>& sites) const {
         const auto& record = *snap_.files()[sites.front().file];
@@ -108,9 +109,13 @@ private:
             places.push_back({s.file, identifier_in(text.view(), {s.begin, s.end}, name).begin});
         }
         const auto meanings = site_meanings(snap_, used, places, scan_);
+        const auto proven = [](SiteMeaning m) {
+            return m == SiteMeaning::subject || m == SiteMeaning::listed;
+        };
+        const bool any = std::ranges::any_of(meanings, proven);
         std::vector<ReferenceSite> kept;
         for (std::size_t i = 0; i < sites.size(); ++i) {
-            if (meanings[i] != SiteMeaning::other) {
+            if (any ? proven(meanings[i]) : meanings[i] != SiteMeaning::other) {
                 kept.push_back(std::move(sites[i]));
             }
         }

@@ -54,7 +54,9 @@ public:
                 continue;
             }
             for (const auto& [n, before] : known->second) {
-                if (begin >= before && text.substr(begin - before).starts_with(names_[n])) {
+                const auto name = names_[n];
+                if (begin >= before && text.substr(begin - before).starts_with(name) &&
+                    whole_word(text, begin - before, begin - before + name.size())) {
                     fn(n, static_cast<std::uint32_t>(begin - before));
                 }
             }

@@ -43,7 +43,7 @@ TEST(AskedWords, ANameIsFoundByAWordInsideIt) {
                       {"==", 33},
                       {"empty?", 25},
                       {"font", 0},
-                      {"font", 45},
+                      {"font", 46},
                       {"font.size", 0},
                       {"size", 5},
                       {"size", 11},

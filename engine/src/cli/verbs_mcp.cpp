@@ -44,12 +44,15 @@ Answer answer(Session& s, const session::Demand& about, F&& fn, bool to_the_end 
     auto snap = s.open_for_question(about).snapshot();
     s.attach_index(*snap);
     const auto time = to_the_end ? std::chrono::hours{24} : mcp::default_deadline;
+    // Made before `env`: GCC 15 takes a throw in the middle of its list for a use of what is not
+    // made yet.
+    auto reading = to_the_end ? s.show_reading() : decltype(mcp::ToolEnv::reading){};
     const mcp::ToolEnv env{
         .snap = snap,
         .root = s.root(),
         .deadline = mcp::Deadline(s.env().clock, time),
         .cache_dir = s.cache_dir(),
-        .reading = to_the_end ? s.show_reading() : nullptr,
+        .reading = std::move(reading),
         .written = [&s](const render::Call& call) { return as_command(call, s.args()); }};
     render::Frame frame = as_given([&] { return fn(env); });
     frame.freshness = render::freshness(snap->status());

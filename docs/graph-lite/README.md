@@ -127,8 +127,8 @@ How it holds:
 - **Snapshots** are read-only graph handles. Writes through one return
   `GRAPH_LITE_ERR_READ_ONLY`; reads take no lock and see the state frozen at the
   call, however long the snapshot lives — even past its source. Taking one copies
-  the overlay, bitmaps and property columns (string values included) and shares the
-  immutable base; calls with no write in between share one handle. A snapshot pins
+  the overlay, bitmaps and property columns, and shares the immutable base and the
+  bytes of string values; calls with no write in between share one handle. A snapshot pins
   its memory until released with `graph_lite_graph_destroy`.
 - **The writer's lock.** Each write holds a mutex internal to the graph for its own
   duration; snapshots, reservations and compaction hand-over take it briefly. Reads

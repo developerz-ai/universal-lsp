@@ -38,6 +38,14 @@ The second exists because the first is no place to wait on: beside a build on ev
 thread at `nice` +10 gets about a tenth of one, so a one-file commit that needed 60 ms of
 CPU took seconds. A request must never wait for a thread below its own priority.
 
+**One question may use several cores** where it reads thousands of files: the search for a name in the
+text (`relations`, `rename`, `map` with `mode: unreferenced`, `affected`). It has threads of its own
+(`core::Helpers`, `NameScan::threads`), joined before the answer is out: a workspace may be unloaded
+while a request still answers from its snapshot, and its pools with it. The files are judged in any
+order and put together in the order of the index, so the answer is the one that one thread gives
+(`engine_name_threads_test`). Each thread looks at the request's deadline and at its cancellation for
+itself, between two files and between two names.
+
 **Work on the whole index does not stand between a save and its answer.** What reads or
 writes all of it — going live, a checkpoint with its compaction, a PageRank recomputed for
 many small changes — runs before anything asks for it or after the answer is out, and

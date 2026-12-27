@@ -5,6 +5,7 @@
 #include "engine/index/export.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
+#include "index/through_bases.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -62,7 +63,7 @@ protected:
         Names out;
         for (const auto row : indexer::unreferenced(*snap_, snap_->languages(), {true, {}})) {
             indexer::NameUses uses;
-            indexer::through_bases(*snap_, snap_->row_node(row), uses);
+            indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
             if (!uses.overrides_unseen) {
                 out.emplace_back(snap_->symbols().qualified_name(row));
             }
@@ -147,7 +148,7 @@ TEST_F(ImplicitUses, NoneIsCalledUnused) {
               (Names{"Row", "precedence", "run", "shop::Drawer", "shop::Till::never"}));
     const auto row = indexer::resolve_symbol(*snap_, "Drawer::operator[]").front();
     indexer::NameUses uses;
-    indexer::through_bases(*snap_, snap_->row_node(row), uses);
+    indexer::ThroughBases(*snap_).tell(snap_->row_node(row), uses);
     EXPECT_TRUE(uses.implicit);
     EXPECT_FALSE(uses.none());
 }

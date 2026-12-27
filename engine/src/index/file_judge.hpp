@@ -85,6 +85,14 @@ public:
 private:
     class Reading;
 
+    /// `file` has as many uses of `symbol` as are looked for: those after it need not look.
+    void ends(std::size_t symbol, std::uint32_t file) const;
+
+    bool ended_before(std::size_t symbol, std::uint32_t file) const {
+        const auto first = ended_[symbol].load(std::memory_order_relaxed);
+        return first != 0 && first <= file;
+    }
+
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     const Pass& pass_;
@@ -94,6 +102,9 @@ private:
     WorkspaceWords& workspace_;
     ParseBudget& budget_;
     ScanTime& time_;
+    /// By symbol: the first such file and one more, 0 for none. What is in the files before it is
+    /// judged all the same, or the answer would go by which thread was faster.
+    mutable std::vector<std::atomic<std::uint32_t>> ended_;
 };
 
 } // namespace ulsp::indexer

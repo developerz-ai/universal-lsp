@@ -34,6 +34,7 @@ if(ULSP_COUNT_STEPS)
         src/index/sure_tests.cpp
         src/index/symbol_parts.cpp src/index/name_answers.cpp src/index/name_syntax.cpp src/index/read_places.cpp
         src/index/syntax_answers.cpp src/index/syntax_text.cpp src/index/test_evidence.cpp
+        src/index/through_bases.cpp
         src/index/test_files.cpp src/index/trace.cpp src/index/handed_out.cpp
         src/index/module_objects.cpp src/index/name_exports.cpp src/index/use_lines.cpp
         src/index/whole_sets.cpp src/mcp/tools/explore_blast.cpp

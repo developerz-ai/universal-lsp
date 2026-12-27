@@ -49,7 +49,7 @@ public:
 
 private:
     bool done_with(std::size_t symbol) const {
-        if (j_.symbols_.uses[symbol].more) {
+        if (j_.symbols_.uses[symbol].more || j_.ended_before(symbol, out_.file)) {
             return true;
         }
         const auto here = counted_.find(symbol);
@@ -91,7 +91,9 @@ private:
             out_.found.push_back({symbol, list, *use});
             if (list == &NameUses::unexplained ||
                 (j_.scan_.strings_count && list == &NameUses::quoted)) {
-                ++counted_[symbol];
+                if (++counted_[symbol] == j_.scan_.limit) {
+                    j_.ends(symbol, out_.file);
+                }
             }
         }
     }
@@ -129,7 +131,16 @@ FileJudge::FileJudge(const IndexSnapshot& snap, const NameScan& scan, const Pass
                      const JudgedSymbols& symbols, const std::deque<AskedName>& asked,
                      WorkspaceWords& workspace, ParseBudget& budget, ScanTime& time)
     : snap_(snap), scan_(scan), pass_(pass), symbols_(symbols), asked_(asked),
-      written_(spelled(asked)), workspace_(workspace), budget_(budget), time_(time) {}
+      written_(spelled(asked)), workspace_(workspace), budget_(budget), time_(time),
+      ended_(symbols.subjects.size()) {}
+
+void FileJudge::ends(std::size_t symbol, std::uint32_t file) const {
+    auto& first = ended_[symbol];
+    auto known = first.load(std::memory_order_relaxed);
+    while ((known == 0 || file + 1 < known) &&
+           !first.compare_exchange_weak(known, file + 1, std::memory_order_relaxed)) {
+    }
+}
 
 JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool anew) const {
     JudgedFile out;

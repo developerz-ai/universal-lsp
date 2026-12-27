@@ -124,9 +124,17 @@ struct NamedElsewhere {
     std::size_t at = 0; // in the nodes asked about
     std::string_view language;
     std::string_view family;
+    bool accessors = false; // has_accessors() of `language`
     std::vector<std::string> names;
     std::vector<std::string> given; // of those
 };
+
+/// Whether code of `language` reads a getter as a property (Kotlin's `user.name`), and has getters
+/// for its own properties.
+bool has_accessors(const IndexSnapshot& snap, std::string_view language) {
+    const auto* known = snap.languages().find(language);
+    return known != nullptr && known->rules().receivers.elsewhere.accessors;
+}
 
 /// Those of `nodes` that are, which nearly no symbol is.
 std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
@@ -139,7 +147,8 @@ std::vector<NamedElsewhere> named_elsewhere(const IndexSnapshot& snap,
         }
         if (auto names = names_elsewhere(snap, row); !names.empty()) {
             const auto language = snap.symbols().language(row);
-            out.push_back({i, language, snap.languages().family(language), std::move(names),
+            out.push_back({i, language, snap.languages().family(language),
+                           has_accessors(snap, language), std::move(names),
                            given_names(snap, row)});
         }
     }
@@ -196,8 +205,22 @@ public:
     }
 
 private:
+    /// Whether code of `language` may use `each` by a name of its own: by one it was given, or by
+    /// an accessor, which one of the two languages alone has.
     bool speaks_of(const NamedElsewhere& each, std::string_view language) const {
-        return language != each.language && snap_.languages().family(language) == each.family;
+        return language != each.language && snap_.languages().family(language) == each.family &&
+               (!each.given.empty() || has_accessors(snap_, language) != each.accessors);
+    }
+
+    /// The same by `name`, one of its names.
+    bool speaks_of(const NamedElsewhere& each, std::string_view language,
+                   std::string_view name) const {
+        return speaks_of(each, language) &&
+               (has_accessors(snap_, language) != each.accessors || is_given(each, name));
+    }
+
+    static bool is_given(const NamedElsewhere& each, std::string_view name) {
+        return std::ranges::find(each.given, name) != each.given.end();
     }
 
     /// Of any that is asked about; every file of a language asks the same.
@@ -214,8 +237,9 @@ private:
     void leave(std::string_view language, std::string_view text) {
         for (const NamedElsewhere& each : asked_) {
             NameUses& uses = out_[each.at];
-            if (!uses.more && speaks_of(each, language) &&
-                std::ranges::any_of(each.names, [&](const auto& n) { return has_word(text, n); })) {
+            if (!uses.more && std::ranges::any_of(each.names, [&](const auto& name) {
+                    return speaks_of(each, language, name) && has_word(text, name);
+                })) {
                 uses.complete = false;
                 uses.left = false;
                 ++uses.unread;
@@ -233,7 +257,8 @@ private:
             leave(record.language(), text.view());
             return;
         }
-        const auto& facts = record.extracted->facts();
+        const auto held = record.extracted->full(); // of thousands of files: none is kept
+        const auto& facts = *held;
         std::map<std::uint32_t, std::uint32_t> nodes{
             {analysis::extract::kNone, snap_.file_node(file)}}; // by definition
         for (const auto each : snap_.rows_of_file(file)) {
@@ -252,7 +277,7 @@ private:
             const NameUse use{file, at.begin, at.end, range.start_line,
                               line_at(text.view(), at.begin)};
             for (const auto k : named->second) {
-                if (speaks_of(asked_[k], record.language())) {
+                if (speaks_of(asked_[k], record.language(), name)) {
                     add(asked_[k], name, use);
                 }
             }
@@ -265,7 +290,7 @@ private:
             uses.more = true;
             return;
         }
-        uses.accessors = uses.accessors || std::ranges::find(each.given, name) == each.given.end();
+        uses.accessors = uses.accessors || !is_given(each, name);
         uses.elsewhere.push_back(use);
     }
 

@@ -152,6 +152,29 @@ TEST_F(NameWords, AFileWhoseStatProvesNothingIsRead) {
     EXPECT_LE(opened.size(), 6U) << "and of the others it does";
 }
 
+// `map` asks for thousands of names and opens every file. What the words of one do not have it may
+// have all the same: a program in a string that a value cuts in two (Spark writes Java so) is one
+// to the syntax and prose to the words. Such a name was called unused.
+TEST_F(NameWords, WhatIsReadIsNotJudgedByItsWords) {
+    Files files{{"p/Fail.scala", "package p\nobject Fail {\n  def checkTill(a: Any) = a\n}\n"},
+                {"p/Gen.scala",
+                 "package p\nobject Gen {\n  def go(a: Any, b: Any) =\n"
+                 "    s\"\"\"\n       |$a.checkTill($b);\n     \"\"\".stripMargin\n}\n"}};
+    std::string many = "package p\nobject Many {\n";
+    for (int i = 0; i < 300; ++i) {
+        many += "  def job" + std::to_string(i) + "() = 1\n";
+    }
+    files.emplace_back("p/Many.scala", many + "}\n");
+    load(files);
+    std::vector<std::uint32_t> nodes{node("checkTill")};
+    for (int i = 0; i < 300; ++i) {
+        nodes.push_back(node("job" + std::to_string(i)));
+    }
+    const auto uses = indexer::unexplained_uses(
+        *snap_, nodes, {.root = repo(), .limit = 1, .strings_count = true, .indexed_words = true});
+    EXPECT_EQ(uses.front().quoted.size(), 1U);
+}
+
 TEST_F(NameWords, AnEditorsBufferIsReadAndNotTheDisk) {
     load_forty();
     const indexer::NameScan scan{.root = repo(),

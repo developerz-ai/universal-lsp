@@ -20,7 +20,9 @@ namespace ulsp::indexer {
 
 /// One text read as syntax: its own tree and one per run of an embedded language (a Vue
 /// file's script). Any number of threads may read it at once; nothing in it changes but the
-/// local scopes, which the first who asks makes. The languages must outlive it.
+/// local scopes and what is embedded, which the first who asks makes: to look through a script for
+/// templates costs a third of what its tree does, and hardly a name is asked about in one. The
+/// languages must outlive it.
 class SyntaxText {
 public:
     struct Tree {
@@ -37,8 +39,8 @@ public:
         mutable std::optional<analysis::parse::LocalsIndex> locals;
     };
 
-    /// Parses on the calling thread. Stopped, or out of time
-    /// (parse::TimeLimit), it has the trees that were read until then and is not whole().
+    /// Parses on the calling thread. Stopped, or out of time (parse::TimeLimit), it has no tree
+    /// and is not whole().
     SyntaxText(const analysis::parse::Language& language,
                const analysis::parse::LanguageRegistry& languages, std::string_view text,
                const std::stop_token& stop);
@@ -48,21 +50,34 @@ public:
     SyntaxText(SyntaxText&&) = delete;
     SyntaxText& operator=(SyntaxText&&) = delete;
 
-    /// The text's own first; its `tree` is null when that was not read.
-    const std::deque<Tree>& trees() const noexcept { return trees_; }
+    bool whole() const noexcept { return own_.tree != nullptr; }
 
-    bool whole() const noexcept { return whole_; }
+    /// The tree of what is embedded at `offset`, else the text's own; null when that was not read,
+    /// or when `stop` or the time ran out first.
+    const Tree* covering(std::uint32_t offset, const std::stop_token& stop) const;
+
+    /// Of all the text, its own first. Fewer when `stop` or the time ran out first.
+    std::vector<const Tree*> trees(const std::stop_token& stop) const;
+
+    /// Where trees() has `tree`, one that covering() gave.
+    std::uint32_t index_of(const Tree& tree) const;
 
     /// The local scopes of one of trees(); null for a language that has no query for them, and
     /// when `stop` or the time ran out first.
     const analysis::parse::LocalsIndex* locals(const Tree& tree, const std::stop_token& stop) const;
 
 private:
-    void embed(const analysis::parse::LanguageRegistry& languages, const std::stop_token& stop);
+    /// Null when `stop` or the time ran out first.
+    const std::deque<Tree>* embedded(const std::stop_token& stop) const;
+    std::deque<Tree> embed(const std::stop_token& stop) const;
+    /// Whether an injection covers `offset`, in whatever language: asked of what is around it.
+    bool injected(std::uint32_t offset, const std::stop_token& stop) const;
 
+    const analysis::parse::LanguageRegistry& languages_;
     std::string text_; // LocalsIndex borrows it
-    std::deque<Tree> trees_;
-    bool whole_ = false;
+    Tree own_;
+    mutable core::Once embedded_asked_;
+    mutable std::deque<Tree> embedded_;
 };
 
 } // namespace ulsp::indexer

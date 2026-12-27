@@ -138,10 +138,6 @@ struct NameUses {
 /// language's to choose: `operator==`, `~Till`, Python's `__eq__`.
 bool runs_unnamed(const IndexSnapshot& snap, analysis::index::Row row);
 
-/// Fills in what may run `node` by another name or by none: NameUses::overridden, through,
-/// overrides_unseen and implicit.
-void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out);
-
 struct NameScan {
     std::filesystem::path root;
     std::size_t limit = 50;

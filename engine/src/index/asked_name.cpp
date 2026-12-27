@@ -102,40 +102,64 @@ std::optional<std::vector<std::size_t>> AskedName::concerned(const ProvenPlace& 
     return out;
 }
 
+std::optional<std::set<std::string_view>> AskedName::bases(std::string_view type) const {
+    const auto& t = snap_.symbols();
+    const auto& g = snap_.graph();
+    constexpr std::size_t furthest = 256; // FileNames::related's
+    std::vector<std::uint32_t> reached;
+    std::set<std::uint32_t> seen;
+    for (const Row row : snap_.exact(type)) {
+        if (t.name(row) == type && analysis::graph::names_type(t.kind[row]) &&
+            seen.insert(snap_.row_node(row)).second) {
+            reached.push_back(snap_.row_node(row));
+        }
+    }
+    std::set<std::string_view> out;
+    for (std::size_t i = 0; i < reached.size(); ++i) {
+        if (seen.size() >= furthest) {
+            return std::nullopt;
+        }
+        if (const Row row = g.ref(reached[i]).row; row != kNoIndex && t.name(row) != type) {
+            out.insert(t.name(row));
+        }
+        for (const QueryEdge& e : g.out(reached[i])) {
+            if (inherits(e.kind) && seen.insert(e.node).second) {
+                reached.push_back(e.node);
+            }
+        }
+    }
+    return out;
+}
+
 const std::optional<AskedName::Symbols>& AskedName::relatives(const std::string& type) const {
     const std::scoped_lock lock(relatives_mutex_); // what is in the map stays where it is
     const auto [it, fresh] = relatives_.try_emplace(type);
     if (!fresh) {
         return it->second;
     }
-    const auto& t = snap_.symbols();
-    const auto& g = snap_.graph();
-    constexpr std::size_t furthest = 256;
-    Symbols out;
-    for (const bool up : {true, false}) {
-        std::vector<std::uint32_t> reached;
-        std::set<std::uint32_t> seen;
-        for (const Row row : snap_.exact(type)) {
-            if (t.name(row) == type && seen.insert(snap_.row_node(row)).second) {
-                reached.push_back(snap_.row_node(row));
+    if (!bases_read_) {
+        bases_read_ = true;
+        for (const auto& [owner, symbols] : by_type_) {
+            const auto above = bases(owner);
+            if (!above) {
+                of_too_many_.insert(of_too_many_.end(), symbols.begin(), symbols.end());
+                continue;
             }
-        }
-        for (std::size_t i = 0; i < reached.size(); ++i) {
-            if (seen.size() >= furthest) {
-                return it->second; // null
-            }
-            for (const QueryEdge& e : up ? g.out(reached[i]) : g.in(reached[i])) {
-                if (inherits(e.kind) && seen.insert(e.node).second) {
-                    reached.push_back(e.node);
-                }
-            }
-        }
-        for (const auto node : reached) {
-            if (const Row row = g.ref(node).row; row != kNoIndex && t.name(row) != type) {
-                add_found(by_type_, t.name(row), out);
+            for (const auto base : *above) {
+                auto& below = by_base_[base];
+                below.insert(below.end(), symbols.begin(), symbols.end());
             }
         }
     }
+    const auto above = bases(type);
+    if (!above) {
+        return it->second; // null
+    }
+    Symbols out = of_too_many_;
+    for (const auto base : *above) {
+        add_found(by_type_, base, out);
+    }
+    add_found(by_base_, std::string_view(type), out);
     return it->second = std::move(out);
 }
 

@@ -1,6 +1,7 @@
 // A scan judges its files on several threads (NameScan::threads), and says what it says on one:
 // the same places, in the same order, for the same symbols, wherever the limit or the time ends it.
 #include "engine/core/error.hpp"
+#include "engine/index/affected.hpp"
 #include "engine/index/scan_progress.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -84,6 +85,30 @@ TEST_F(NameThreads, SeveralSayWhatOneDoes) {
         scan.threads = several;
         expect_same(nodes, one, indexer::unexplained_uses(*snap_, nodes, scan));
     }
+}
+
+// The walk asks a scan at each step, which asks it back whether a place leads anywhere new.
+TEST_F(NameThreads, AndSoDoesTheWalkToTheTests) {
+    load_samples();
+    std::size_t found = 0;
+    for (std::uint32_t file = 0; file < snap_->files().size(); file += 40) {
+        std::vector<std::uint32_t> seeds{snap_->file_node(file)};
+        for (const auto node : every_symbol()) {
+            if (snap_->graph().ref(node).file == file) {
+                seeds.push_back(node);
+            }
+        }
+        const auto one = indexer::affected_tests(*snap_, seeds, repo());
+        const auto of_several =
+            indexer::affected_tests(*snap_, seeds, repo(), {.threads = several});
+        const auto& path = snap_->files()[file]->path;
+        EXPECT_EQ(one.files, of_several.files) << path;
+        EXPECT_EQ(one.sure, of_several.sure) << path;
+        EXPECT_EQ(one.unlisted, of_several.unlisted) << path;
+        EXPECT_EQ(one.all, of_several.all) << path;
+        found += one.files.size();
+    }
+    EXPECT_GT(found, 0U);
 }
 
 // Cut short and asked again, until all of it is read, each time on several threads.

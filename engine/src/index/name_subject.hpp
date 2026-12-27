@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -36,7 +37,7 @@ struct Namesakes {
 };
 
 /// Those of each name, listed once: a scan may look for thousands of symbols of one name
-/// (`affected` asks for all of a file, `map` for all that nothing uses).
+/// (`affected` asks for all of a file, `map` for all that nothing uses). Thread-safe.
 class NamesakeLists {
 public:
     using List = std::shared_ptr<const Namesakes>;
@@ -44,6 +45,7 @@ public:
     List of(const IndexSnapshot& snap, std::string_view name, std::string_view speech);
 
 private:
+    std::mutex mutex_;
     std::map<std::pair<std::string, std::string>, List> lists_;
 };
 

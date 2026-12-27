@@ -14,6 +14,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -52,6 +53,9 @@ public:
 private:
     using Symbols = std::vector<std::size_t>;
 
+    /// What a type inherits from, however far, as FileNames::related goes: by name. Null: more
+    /// than that looks at, so it may be anything.
+    std::optional<std::set<std::string_view>> bases(std::string_view type) const;
     /// Those whose own type inherits from one called `type`, or it from theirs
     /// (FileNames::related). Null: too many types to tell.
     const std::optional<Symbols>& relatives(const std::string& type) const;
@@ -68,8 +72,13 @@ private:
     analysis::FlatMap<std::uint32_t, Symbols> by_node_;
     analysis::FlatMap<std::uint32_t, Symbols> by_qualified_; // SymbolTable::qname_sid
     analysis::StringMap<Symbols> by_type_;                   // members, by the type's name
-    /// Of each type asked about, worked out once for all the files.
+    /// Of each type asked about, worked out once for all the files. Two types are looked at from
+    /// below: a base that thousands inherit from has as many below it, and each of those a few
+    /// above.
     mutable std::mutex relatives_mutex_;
+    mutable bool bases_read_ = false;
+    mutable std::map<std::string_view, Symbols> by_base_; // members, by what their type is made of
+    mutable Symbols of_too_many_;                         // whose type has too many bases to tell
     mutable std::map<std::string, std::optional<Symbols>> relatives_;
 };
 

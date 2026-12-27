@@ -17,12 +17,14 @@
 #include "index/scan_misses.hpp"
 #include "index/scanned_files.hpp"
 #include "index/text_lines.hpp"
+#include "index/through_bases.hpp"
 
 #include <algorithm>
 #include <array>
 #include <deque>
 #include <iterator>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 #include <unordered_map>
@@ -142,6 +144,40 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
     }
 }
 
+/// What is known of each of `nodes`; null for one that is no definition, or that the time did not
+/// reach. Whether definitions of one name in one file are one symbol, its tree tells: a tenth of
+/// all the time for the 17,000 that nothing uses in Spark.
+std::vector<std::optional<NameSubject>> subjects_of(const IndexSnapshot& snap,
+                                                    std::span<const std::uint32_t> nodes,
+                                                    const NameScan& scan, core::Helpers& helpers,
+                                                    ScanTime& time) {
+    const auto row_of = [&](std::size_t i) { return snap.graph().ref(nodes[i]).row; };
+    // Definitions of one full name that follow each other are one part: SymbolParts knows them for
+    // the same symbol then.
+    const std::size_t parts = helpers.threads() == 1 ? 1 : helpers.threads() * 16;
+    std::vector<std::size_t> begins{0};
+    for (std::size_t i = 1; i < nodes.size(); ++i) {
+        const auto [row, before] = std::pair(row_of(i), row_of(i - 1));
+        if (i - begins.back() >= std::max<std::size_t>(nodes.size() / parts, 1) &&
+            row != kNoIndex && before != kNoIndex &&
+            snap.symbols().qname_sid[row] != snap.symbols().qname_sid[before]) {
+            begins.push_back(i);
+        }
+    }
+    begins.push_back(nodes.size());
+    std::vector<std::optional<NameSubject>> out(nodes.size());
+    NamesakeLists lists;
+    helpers.each(begins.size() - 1, [&](std::size_t part) {
+        SymbolParts all_parts(snap, scan);
+        for (auto i = begins[part]; i < begins[part + 1]; ++i) {
+            if (row_of(i) != kNoIndex && !time.over()) {
+                out[i].emplace(snap, nodes[i], lists, all_parts);
+            }
+        }
+    });
+    return out;
+}
+
 } // namespace
 
 std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
@@ -150,10 +186,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     // One pass per group of languages that share names, and one over the files of all others for
     // the names they can use bare.
     std::map<Pass, std::vector<std::size_t>> passes;
-    std::vector<std::optional<NameSubject>> subjects(nodes.size());
     std::vector<bool> first(nodes.size()); // of the definitions of one symbol
-    NamesakeLists lists;
-    SymbolParts parts(snap, scan);
+    ThroughBases through(snap);
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
@@ -169,18 +203,18 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         }
         return it->second;
     };
+    const auto subjects = subjects_of(snap, nodes, scan, helpers, time);
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const auto row = snap.graph().ref(nodes[i]).row;
         if (row == kNoIndex) {
             continue;
         }
-        through_bases(snap, nodes[i], out[i]);
-        if (time.over()) {
-            out[i].complete = false; // nothing was looked for
+        through.tell(nodes[i], out[i]);
+        if (!subjects[i]) {
+            out[i].complete = false; // the time was up: nothing was looked for
             out[i].unread = files_of(speech(snap.symbols().language(row)));
             continue;
         }
-        subjects[i].emplace(snap, nodes[i], lists, parts);
         if (subjects[i]->titled) {
             continue;
         }
@@ -273,17 +307,26 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 resumed.leave(judged.file, judged.content);
             }
         };
-        // Those judged at once know nothing of what the others find, and look for a common name
-        // that the first of them ends the search for: few at first, more once such names are gone.
+        // Those judged at once know little of what the others find, and look for a common name that
+        // two of them together end the search for: few at first, more once such names are gone. And
+        // many then, for each time the threads wait for the one that has the longest file.
         std::vector<std::uint32_t> together;
         std::size_t most = helpers.threads();
         const auto judge_them = [&] {
+            std::vector<std::size_t> longest(together.size());
+            std::iota(longest.begin(), longest.end(), 0U);
+            if (helpers.threads() > 1) { // the first: what is begun last is waited for
+                std::ranges::stable_sort(longest, std::ranges::greater{}, [&](std::size_t i) {
+                    return snap.files()[together[i]]->def_nodes.size(); // goes with its length
+                });
+            }
             std::vector<JudgedFile> judged(together.size());
-            helpers.each(together.size(),
-                         [&](std::size_t i) { judged[i] = judge.judge(together[i], resumed); });
+            helpers.each(together.size(), [&](std::size_t i) {
+                judged[longest[i]] = judge.judge(together[longest[i]], resumed);
+            });
             together.clear();
             std::ranges::for_each(judged, [&](JudgedFile& each) { take(std::move(each)); });
-            most = std::min(most * 2, helpers.threads() == 1 ? 1 : helpers.threads() * 16);
+            most = std::min(most * 2, helpers.threads() == 1 ? 1 : helpers.threads() * 256);
             std::set<std::size_t> shorter;
             for (const auto i : std::exchange(ended, {})) {
                 for (const auto word : words_of(i)) {

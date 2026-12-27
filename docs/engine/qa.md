@@ -243,6 +243,10 @@ falls by more than one per cent. Precision does not see a proof become a guess: 
 1.0 a change made guesses of 129 certain edges of javapoet. The confirmed ones fell from 1726 to
 1693, and precision stayed at 0.984.
 
+Of Rust, SCIP has the code of the default features alone. ripgrep's PCRE2 code is under
+`#[cfg(feature = "pcre2")]`, and its 16 uses that ulsp proves count as wrong. Each was read at its
+line and is right; with them `adjusted` is 0.995, and without 0.997.
+
 **Certain edges** are held to more: once a row's `adjusted` precision meets 0.95, the plan's
 target, it may not fall under it again. C++ (fmt, scip-clang) has another rule, as SCIP says
 nothing there of code that depends on a template's parameters, nor mostly of a macro no file

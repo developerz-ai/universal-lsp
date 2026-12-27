@@ -27,13 +27,13 @@
       "precision": 0.974
     },
     "references": {
-      "recall": 0.941,
-      "precision": 0.977
+      "recall": 0.942,
+      "precision": 0.978
     },
     "certain": {
       "raw": 0.985,
-      "adjusted": 0.997,
-      "confirmed": 10016
+      "adjusted": 0.995,
+      "confirmed": 11322
     }
   },
   "hono": {

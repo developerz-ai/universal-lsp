@@ -102,6 +102,9 @@ the behaviour changes, so that change updates it and this page.
   another class's. Pinned: `DeclarationOrder`, `known()`.
 - **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
   candidates in every file that writes them and imports nothing of the name.
+- **TypeScript: a type outside of an `interface` and a `type` can be lost at a generic signature**, one
+  that begins its line with no `;` before it: `const on: { (a: A): B` and `<T>(a: T): T }` behind it.
+  The grammar ends no member there. In those two it is read; elsewhere the line may be a call.
 - **TypeScript: `import("./a").Item<T>` and `import("./a").Item["name"]` are not in the grammar.**
   What stands behind them on the line may be lost. `import("./a").Item[]` is read
   (`parse/ts_unread.hpp`).

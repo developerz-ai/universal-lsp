@@ -1,6 +1,7 @@
 #include "analysis/parse/ts_unread.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <optional>
 
@@ -83,137 +84,288 @@ std::optional<std::size_t> after_import_type(std::string_view text, std::size_t 
     return end;
 }
 
-/// Past the comment or the string that begins at `at`; `at` where none does.
-std::size_t past_quoted(std::string_view text, std::size_t at) {
-    const auto past = [&](std::string_view end, std::size_t from) {
-        const auto found = text.find(end, from);
-        return found == std::string_view::npos ? text.size() : found + end.size();
-    };
-    const auto rest = text.substr(at);
-    if (rest.starts_with("//")) {
-        return past("\n", at);
-    }
-    if (rest.starts_with("/*")) {
-        return past("*/", at + 2);
-    }
-    if (rest.empty() || std::string_view("'\"`").find(rest.front()) == std::string_view::npos) {
-        return at;
-    }
-    auto end = at + 1;
-    while (end < text.size() && text[end] != text[at]) {
-        end += text[end] == '\\' ? 2U : 1U;
-    }
-    return std::min(end + 1, text.size());
+constexpr auto kNowhere = std::string_view::npos;
+
+bool one_of(std::string_view all, char c) {
+    return all.find(c) != std::string_view::npos;
 }
 
-/// Past the bracket that closes the one at `at`, or npos. `steps` is what the scan may still read
-/// of the file: a text of nothing but open brackets is not read once for each.
-std::size_t past_closing(std::string_view text, std::size_t at, char close, std::size_t& steps) {
-    const char open = text[at];
-    std::size_t depth = 0;
-    while (at < text.size() && steps > 0) {
-        if (const auto past = past_quoted(text, at); past != at) {
-            steps -= std::min(steps, past - at);
+/// Past the string that the quote at `at` opens. It ends with its line: `don't` in the text of an
+/// element opens one that no quote closes.
+std::size_t past_string(std::string_view text, std::size_t at) {
+    const char quote = text[at];
+    for (++at; at < text.size() && text[at] != '\n'; ++at) {
+        if (text[at] == quote) {
+            return at + 1;
+        }
+        at += text[at] == '\\' ? 1U : 0U;
+    }
+    return std::min(at, text.size());
+}
+
+/// Past the comment that begins at `at`: `at` where none does, npos where it has no end.
+std::size_t past_comment(std::string_view text, std::size_t at) {
+    const auto opened = text.substr(at, 2);
+    if (opened == "//") {
+        return std::min(text.find('\n', at), text.size());
+    }
+    if (opened != "/*") {
+        return at;
+    }
+    const auto end = text.find("*/", at + 2);
+    return end == kNowhere ? end : end + 2;
+}
+
+/// Past the template that the backtick at `at` opens, with the code in its `${}` and the templates
+/// in that; npos where it has no end.
+std::size_t past_template(std::string_view text, std::size_t at) {
+    std::vector<std::size_t> code; // of each `${` around, the braces that are open in it
+    bool written = true;           // in the text of a template, not in the code of a `${`
+    for (++at; at < text.size();) {
+        const char c = text[at];
+        const auto past = written            ? at
+                          : one_of("'\"", c) ? past_string(text, at)
+                                             : past_comment(text, at);
+        if (past != at) {
+            if (past == kNowhere) {
+                break;
+            }
             at = past;
             continue;
         }
-        const bool arrow = close == '>' && at > 0 && text[at - 1] == '=';
-        depth += text[at] == open ? 1U : 0U;
-        depth -= text[at] == close && !arrow ? 1U : 0U;
-        ++at;
-        --steps;
-        if (depth == 0) {
-            return at;
+        if (c == '`') {
+            if (written && code.empty()) {
+                return at + 1;
+            }
+            written = !written;
+        } else if (written && text.substr(at, 2) == "${") {
+            code.push_back(0);
+            written = false;
+            ++at;
+        } else if (written) {
+            at += c == '\\' ? 1U : 0U;
+        } else if (c == '{') {
+            ++code.back();
+        } else if (c == '}' && code.back() > 0) {
+            --code.back();
+        } else if (c == '}') {
+            code.pop_back();
+            written = true;
         }
+        ++at;
     }
-    return std::string_view::npos;
+    return kNowhere;
 }
 
-/// Whether `<` at `at` opens the parameters of a signature: `<T>(x: T): R`, and no JSX tag.
-bool opens_signature(std::string_view text, std::size_t at, std::size_t& steps) {
-    const auto name = after_blanks(text, at + 1);
-    const auto end = word_end(text, name);
-    const auto next = text.substr(after_blanks(text, end));
-    const bool lists = next.starts_with(',') || next.starts_with('>') || next.starts_with('=') ||
-                       next.starts_with("extends") || text.substr(name, end - name) == "const";
-    if (end == name || !lists) {
-        return false; // `<div className="wide">`
+/// Past the regular expression that the `/` at `at` opens; `at + 1` where its line has no end of
+/// one near: a line of nothing but `/[` is not read once for each.
+std::size_t past_expression(std::string_view text, std::size_t at) {
+    constexpr std::size_t most = 1024;
+    text = text.substr(0, at + most);
+    bool listed = false; // in `[/]`
+    for (auto end = at + 1; end < text.size() && text[end] != '\n'; ++end) {
+        const char c = text[end];
+        if (c == '/' && !listed) {
+            return end + 1;
+        }
+        listed = c == '[' || (listed && c != ']');
+        end += c == '\\' ? 1U : 0U;
     }
-    const auto closed = past_closing(text, at, '>', steps);
-    const auto parameters =
-        closed == std::string_view::npos ? text.size() : after_blanks(text, closed);
-    if (parameters == text.size() || text[parameters] != '(') {
+    return at + 1;
+}
+
+/// Finds the members `<T>(x: T): T` that only the end of a line divides from the member before
+/// them. It reads the code of a file once, from its start: nothing less tells a template from what
+/// it quotes. A `{` holds members in the types of an `interface` or a `type`. Anywhere else such a
+/// line may be of a value, `ok ? f` and `<T>(x) : y` behind it, and is left alone.
+class Signatures {
+public:
+    explicit Signatures(std::string_view text) : text_(text) {}
+
+    std::vector<MacroSpan> find() {
+        for (bool more = next(); more;) {
+            const bool alias = token_ == "type";
+            if (before_ == "." || (!alias && token_ != "interface")) {
+                more = next();
+                continue;
+            }
+            if (head(alias)) {
+                types(alias);
+            }
+            more = !token_.empty();
+        }
+        if (lost_) { // a template without an end: which text was code, nobody knows
+            out_.clear();
+        }
+        return std::move(out_);
+    }
+
+private:
+    /// Goes to the next token: a word, a string, a template, or one other byte.
+    bool next() {
+        before_ = token_;
+        last_ = at_;
+        token_ = {};
+        fresh_ = false;
+        while (at_ < text_.size()) {
+            const auto begin = at_;
+            at_ = one_of(" \t\r\n", text_[at_]) ? at_ + 1 : past_comment(text_, at_);
+            if (at_ == begin) {
+                break;
+            }
+            fresh_ = fresh_ || text_.substr(begin, at_ - begin).find('\n') != kNowhere;
+        }
+        begin_ = at_;
+        at_ = at_ < text_.size() ? past_token() : at_;
+        lost_ = lost_ || at_ == kNowhere;
+        if (lost_ || begin_ == text_.size()) {
+            return false;
+        }
+        token_ = text_.substr(begin_, at_ - begin_);
+        return true;
+    }
+
+    std::size_t past_token() const {
+        const char c = text_[at_];
+        return word_byte(c)                ? word_end(text_, at_)
+               : one_of("'\"", c)          ? past_string(text_, at_)
+               : c == '`'                  ? past_template(text_, at_)
+               : c == '/' && wants_value() ? past_expression(text_, at_)
+                                           : at_ + 1;
+    }
+
+    /// Whether a value stands behind the token before, so that a `/` opens a regular expression:
+    /// not behind a value, nor in `</p>`.
+    bool wants_value() const {
+        constexpr std::array<std::string_view, 9> words{"return", "typeof", "case",  "in",   "of",
+                                                        "delete", "void",   "throw", "await"};
+        return before_.empty() || after_arrow() ||
+               (before_.size() == 1 && one_of("(,=:[!&|?{;+-*%~^", before_.front())) ||
+               std::ranges::find(words, before_) != words.end();
+    }
+
+    bool after_arrow() const { return before_ == ">" && last_ > 1 && text_[last_ - 2] == '='; }
+
+    /// From `interface` or `type` to the `{` or the `=` its types stand behind. Both are names
+    /// too: then false, at the first token that shows it.
+    bool head(bool alias) {
+        if (!next() || fresh_ || !word_byte(token_.front())) {
+            return false;
+        }
+        while (next()) {
+            if (token_ == "<") {
+                if (!past_parameters()) {
+                    return false;
+                }
+            } else if (token_ == (alias ? "=" : "{")) {
+                return true;
+            } else if (alias || (!word_byte(token_.front()) && token_ != "." && token_ != ",")) {
+                return false;
+            }
+        }
         return false;
     }
-    const auto behind = past_closing(text, parameters, ')', steps);
-    return behind != std::string_view::npos &&
-           text.substr(after_blanks(text, behind)).starts_with(':');
-}
 
-/// Where the comment begins that ends with the `/` at `last`, or npos. `steps` as above.
-std::size_t comment_start(std::string_view text, std::size_t last, std::size_t& steps) {
-    for (auto at = last; at >= 3 && steps > 0; --at, --steps) {
-        if (text[at - 3] == '/' && text[at - 2] == '*') {
-            return at - 3;
+    /// From the `<` of `Box<T = {}>` to its `>`.
+    bool past_parameters() {
+        for (std::size_t open = 1; next();) {
+            open += token_ == "<" ? 1U : 0U;
+            open -= token_ == ">" && before_ != "=" ? 1U : 0U;
+            if (open == 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /// Whether the token is on a line of its own, behind something a type can end with: not behind
+    /// `(a) =>`, `x:` or `A |`.
+    bool divided() const {
+        return fresh_ && !before_.empty() && !after_arrow() &&
+               (word_byte(before_.back()) || one_of(")]}>'\"`", before_.back()));
+    }
+
+    struct Open {
+        char close;
+        bool typed = false; // of a `{`: the member there has its `:`, and so may be at its end
+    };
+
+    /// Reads the types behind head(), and stops at the token behind them.
+    void types(bool alias) {
+        const auto found = static_cast<std::ptrdiff_t>(out_.size());
+        std::vector<Open> open;
+        for (bool more = !alias || next(); more; more = next()) {
+            const char c = token_.front();
+            if (alias && open.empty() &&
+                (one_of(";,)]}", c) || (divided() && !one_of("|&?:=.", c)))) {
+                return;
+            }
+            if (!open.empty() && open.back().typed && open.back().close == '}' && divided() &&
+                (word_byte(c) || one_of("'\"([<", c))) {
+                open.back().typed = false; // another member
+                if (c == '<' && before_ != "new" && one_of(" \t", text_[begin_ - 1])) {
+                    out_.push_back({.begin = static_cast<std::uint32_t>(begin_ - 1),
+                                    .end = static_cast<std::uint32_t>(begin_),
+                                    .kind = MacroSpan::Kind::semicolon});
+                }
+            }
+            if (const auto pair = std::string_view("{([<").find(c); pair != kNowhere) {
+                open.push_back({.close = "})]>"[pair]});
+            } else if (one_of("})]>", c) && !(c == '>' && before_ == "=")) {
+                if (open.empty() || open.back().close != c) {
+                    break; // no code that is understood
+                }
+                open.pop_back();
+                if (open.empty() && !alias) {
+                    next();
+                    return;
+                }
+            } else if (!open.empty() && one_of(":;,", c)) {
+                open.back().typed = c == ':';
+            }
+        }
+        if (!open.empty() || !token_.empty()) {
+            out_.erase(out_.begin() + found, out_.end());
+            token_ = {};
         }
     }
-    return std::string_view::npos;
-}
 
-/// The last byte of code before `at`, comments aside, or npos. `steps` as in past_closing.
-std::size_t code_before(std::string_view text, std::size_t at, std::size_t& steps) {
-    while (at > 0) {
-        const auto last = text.find_last_not_of(" \t\r\n", at - 1);
-        if (last == std::string_view::npos) {
-            return last;
-        }
-        if (last > 0 && text[last] == '/' && text[last - 1] == '*') {
-            const auto open = comment_start(text, last, steps);
-            if (open == std::string_view::npos) {
-                return last;
-            }
-            at = open;
+    std::string_view text_;
+    std::string_view token_;  // empty: at the end
+    std::string_view before_; // the token before it
+    std::size_t begin_ = 0;   // of the token
+    std::size_t at_ = 0;      // behind it
+    std::size_t last_ = 0;    // behind the token before it
+    bool fresh_ = false;      // a line ended between the two
+    bool lost_ = false;
+    std::vector<MacroSpan> out_;
+};
+
+/// Whether a line of `text` begins as `<T>(` or `<T extends` do, and `<p>` or `<Till size=` do
+/// not: a file without one is not read again.
+bool may_have_signatures(std::string_view text) {
+    for (auto at = text.find('<'); at != kNowhere; at = text.find('<', at + 1)) {
+        const auto indent = before_blanks(text, at);
+        if (indent == at || indent == 0 || text[indent - 1] != '\n') {
             continue;
         }
-        const auto line = text.rfind('\n', last) + 1; // npos + 1 is 0
-        auto code = line;
-        while (code <= last && !text.substr(code).starts_with("//")) {
-            code = std::max(past_quoted(text, code), code + 1);
+        const auto name = after_blanks(text, at + 1);
+        const auto end = word_end(text, name);
+        const auto rest = text.substr(after_blanks(text, end));
+        if (end != name &&
+            (rest.starts_with(',') || rest.starts_with('=') || rest.starts_with("extends") ||
+             text.substr(name, end - name) == "const" ||
+             (rest.starts_with('>') && rest.substr(after_blanks(rest, 1)).starts_with('(')))) {
+            return true;
         }
-        if (code > last) {
-            return last;
-        }
-        at = code; // `foo(): void // why`
     }
-    return std::string_view::npos;
-}
-
-/// Whether the member of a type can end with the byte at `at`: not in `(a) =>`, `x =`, `A |`.
-bool ends_member(std::string_view text, std::size_t at) {
-    const char c = text[at];
-    return word_byte(c) || std::string_view(")]}'\"`").find(c) != std::string_view::npos ||
-           (c == '>' && (at == 0 || text[at - 1] != '='));
+    return false;
 }
 
 } // namespace
 
 std::vector<MacroSpan> ts_generic_signatures(std::string_view source) {
-    std::vector<MacroSpan> out;
-    auto steps = 4 * source.size();
-    for (auto at = source.find('<'); at != std::string_view::npos; at = source.find('<', at + 1)) {
-        const auto indent = before_blanks(source, at);
-        if (indent == at || indent == 0 || source[indent - 1] != '\n' ||
-            !opens_signature(source, at, steps)) {
-            continue;
-        }
-        const auto before = code_before(source, indent, steps);
-        if (before != std::string_view::npos && ends_member(source, before)) {
-            out.push_back({.begin = static_cast<std::uint32_t>(at - 1),
-                           .end = static_cast<std::uint32_t>(at),
-                           .kind = MacroSpan::Kind::semicolon});
-        }
-    }
-    return out;
+    return may_have_signatures(source) ? Signatures(source).find() : std::vector<MacroSpan>{};
 }
 
 std::vector<MacroSpan> ts_import_arrays(std::string_view source) {

@@ -140,6 +140,7 @@ bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint3
 
 NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
                                       std::string_view group) {
+    const std::scoped_lock lock(mutex_);
     List& list = lists_[{std::string(name), std::string(group)}];
     if (!list) {
         const auto& t = snap.symbols();

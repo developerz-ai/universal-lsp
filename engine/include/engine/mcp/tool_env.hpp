@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_MCP_TOOL_ENV_HPP
 
 #include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/scan_progress.hpp"
 #include "engine/render/budget.hpp"
@@ -121,6 +122,8 @@ struct ToolEnv {
     std::function<void(std::size_t, std::size_t)> reading = nullptr;
     /// How whoever reads the answer makes a call that its text names.
     render::CallWriter written = render::to_string;
+    /// How many threads one answer may use, the one that has to give it among them.
+    std::size_t threads = core::default_thread_count();
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

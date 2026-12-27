@@ -205,7 +205,7 @@ std::vector<indexer::TestEvidence> tests_of(const IndexSnapshot& snap,
 
 } // namespace
 
-std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool& cut) {
+std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, std::atomic<bool>& cut) {
     const IndexSnapshot& snap = *env.snap;
     auto symbols = symbols_of(snap, rows);
     symbols.resize(std::min(symbols.size(), symbols_shown));

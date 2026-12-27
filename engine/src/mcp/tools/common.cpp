@@ -1,7 +1,6 @@
 #include "mcp/tools/common.hpp"
 
 #include "analysis/index/symbol_table.hpp"
-#include "engine/core/thread_pool.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
 
@@ -59,7 +58,7 @@ bool is_test_path(std::string_view path) {
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
     return {.root = env.root,
             .limit = limit,
-            .threads = core::default_thread_count(),
+            .threads = env.threads,
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,
@@ -72,11 +71,13 @@ std::function<bool()> half_the_time(const ToolEnv& env) {
     return [step = env.deadline.half()] { return step.passed(); };
 }
 
-indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, bool& cut) {
+indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::atomic<bool>& cut) {
     auto scan = name_scan(env, limit);
     scan.expired = [&cut, passed = half_the_time(env)] {
         const bool over = passed();
-        cut = cut || over;
+        if (over) {
+            cut = true;
+        }
         return over;
     };
     return scan;

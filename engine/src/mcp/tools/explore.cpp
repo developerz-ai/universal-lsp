@@ -13,6 +13,7 @@
 #include "mcp/tools/explore_source.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <map>
 #include <set>
 
@@ -158,7 +159,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     // half of the budget at least.
     const std::size_t room = budget - reserve_chars(budget);
     const std::size_t about = room - std::min(choice.wanted() * 10 / 9, room / 2);
-    bool partial = false;
+    std::atomic<bool> partial{false};
+    detail::read_users(env, focus_rows);
     head += detail::fit_blast(detail::blast_radius(env, blast, partial), about / 2);
     head += "\n";
     if (focused) {

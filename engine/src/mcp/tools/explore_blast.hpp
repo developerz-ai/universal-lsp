@@ -6,6 +6,7 @@
 
 #include "mcp/tools/common.hpp"
 
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,8 @@ namespace ulsp::mcp::detail {
 /// `tests: none proven, N possible: …` or `tests unknown` (index/test_evidence.hpp). `cut` is set
 /// when half of the time that is left was not enough for the uses and the tests of them all: the
 /// line of each says what was not looked at.
-std::string blast_radius(const ToolEnv& env, const std::vector<indexer::Row>& rows, bool& cut);
+std::string blast_radius(const ToolEnv& env, const std::vector<indexer::Row>& rows,
+                         std::atomic<bool>& cut);
 
 } // namespace ulsp::mcp::detail
 

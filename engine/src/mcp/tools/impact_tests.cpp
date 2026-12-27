@@ -1,7 +1,6 @@
 #include "mcp/tools/impact_tests.hpp"
 
 #include "engine/core/count.hpp"
-#include "engine/core/thread_pool.hpp"
 #include "engine/index/affected.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/workspace/config.hpp"
@@ -19,7 +18,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     indexer::AffectedAsk ask;
     ask.unknown = !unknown.empty();
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
-    ask.threads = core::default_thread_count();
+    ask.threads = env.threads;
     std::atomic<bool> cut{false}; // the walk was told to stop, not that it ended late
     ask.expired = [&] {
         const bool over = env.deadline.passed();

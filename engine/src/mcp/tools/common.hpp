@@ -14,6 +14,7 @@
 #include "engine/render/text_frame.hpp"
 #include "engine/render/uses.hpp"
 
+#include <atomic>
 #include <functional>
 #include <map>
 #include <optional>
@@ -52,8 +53,8 @@ std::function<bool()> half_the_time(const ToolEnv& env);
 /// there. `env` outlives the scan.
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit);
 /// The same for a step of the answer that others follow: it has half of the time that is left, and
-/// `cut` is set once that has ended it. `cut` outlives the scan.
-indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, bool& cut);
+/// `cut` is set once that has ended it, from any thread of the scan. `cut` outlives that.
+indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::atomic<bool>& cut);
 /// The same for a call that writes on the strength of it: every file is read as it is on
 /// disk, whatever the index says of its words.
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit);

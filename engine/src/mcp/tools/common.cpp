@@ -58,7 +58,7 @@ bool is_test_path(std::string_view path) {
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
     return {.root = env.root,
             .limit = limit,
-            .threads = env.threads,
+            .threads = env.threads_to_use(),
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,

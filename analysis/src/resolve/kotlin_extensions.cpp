@@ -239,6 +239,7 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
         return {}; // any member of the name may be meant as well
     }
     std::vector<SymRef> targets;
+    targets.reserve(found.size());
     for (const auto& f : found) {
         targets.push_back(f.ref);
     }

@@ -18,7 +18,7 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     indexer::AffectedAsk ask;
     ask.unknown = !unknown.empty();
     ask.outside = indexer::outside_tests(snap, workspace::Config::load(env.root, ""));
-    ask.threads = env.threads;
+    ask.threads = env.threads_to_use();
     std::atomic<bool> cut{false}; // the walk was told to stop, not that it ended late
     ask.expired = [&] {
         const bool over = env.deadline.passed();

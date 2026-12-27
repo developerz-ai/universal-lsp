@@ -166,7 +166,7 @@ void read_users(const ToolEnv& env, const std::vector<Row>& rows) {
         }
     }
     const std::vector<std::uint32_t> each(files.begin(), files.end());
-    core::Helpers helpers(std::min(env.threads, each.size()));
+    core::Helpers helpers(std::min(env.threads_to_use(), each.size()));
     helpers.each(each.size(),
                  [&](std::size_t i) { (void)snap.files()[each[i]]->extracted->facts(); });
 }

@@ -57,7 +57,7 @@ bool NameSyntax::lists_names() {
         lists_names_ =
             language_.id() == "python" && text_.find("__all__") != std::string_view::npos;
     }
-    return *lists_names_;
+    return lists_names_.value_or(false);
 }
 
 std::optional<NamePlace> NameSyntax::told(std::uint32_t begin, std::uint32_t end) {

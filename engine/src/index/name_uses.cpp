@@ -125,11 +125,13 @@ void find_aliases(const IndexSnapshot& snap, const NameScan& scan, WorkspaceWord
         const analysis::parse::TimeLimit limit(kNamesTime);
         FileNames names(snap, importer, text.view(), workspace, scan.stop);
         Lines lines(text.view());
-        for (const auto& [uses, as] : exported) {
-            for (const auto begin : names.in_time(std::vector<std::uint32_t>{},
-                                                  [&] { return names.imports_of(file, as); })) {
-                if (uses->aliases.size() < scan.limit) {
-                    uses->aliases.push_back(lines.use(importer, begin, 0));
+        for (const auto& each : exported) {
+            auto& aliases = each.first->aliases;
+            const auto begins = names.in_time(std::vector<std::uint32_t>{},
+                                              [&] { return names.imports_of(file, each.second); });
+            for (const auto begin : begins) {
+                if (aliases.size() < scan.limit) {
+                    aliases.push_back(lines.use(importer, begin, 0));
                 }
             }
         }
@@ -203,14 +205,14 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         };
         // Its name, its name as an attribute, and the calls that run it under another one.
         const auto words_of = [&](std::size_t i) {
-            std::vector<std::string_view> all{subjects[i]->name};
+            std::vector<std::string_view> spellings{subjects[i]->name};
             if (!subjects[i]->attribute.empty()) {
-                all.push_back(subjects[i]->attribute);
+                spellings.push_back(subjects[i]->attribute);
             }
             if (!pass.abroad) {
-                std::ranges::copy(run_words(snap, *subjects[i]), std::back_inserter(all));
+                std::ranges::copy(run_words(snap, *subjects[i]), std::back_inserter(spellings));
             }
-            return all;
+            return spellings;
         };
         for (const auto i : members) {
             for (const auto word : words_of(i)) {

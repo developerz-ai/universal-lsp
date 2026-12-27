@@ -32,17 +32,17 @@ public:
             (j_.scan_.settled && j_.scan_.settled(out_.file, begin))) {
             return;
         }
-        if (!names_) { // read only when a word is found
-            names_.emplace(j_.snap_, out_.file, text_, j_.workspace_, j_.scan_.stop);
-        }
-        const auto proven = own_ ? names_->in_time(std::optional<ProvenPlace>{},
-                                                   [&] { return names_->proven(name, begin); })
+        FileNames& names =
+            names_ ? *names_ // read only when a word is found
+                   : names_.emplace(j_.snap_, out_.file, text_, j_.workspace_, j_.scan_.stop);
+        const auto proven = own_ ? names.in_time(std::optional<ProvenPlace>{},
+                                                 [&] { return names.proven(name, begin); })
                                  : std::nullopt;
         const auto few = proven ? name.concerned(*proven) : std::nullopt;
         std::optional<NameUse> use; // the same for each of them
         for (const auto symbol : few ? std::span(*few) : std::span(name.symbols())) {
             if (!done_with(symbol)) {
-                judge(symbol, name.text(), begin, proven.has_value(), use);
+                judge(names, symbol, name.text(), begin, proven.has_value(), use);
             }
         }
     }
@@ -58,29 +58,29 @@ private:
     }
 
     /// `proven`: an edge says what the place means.
-    void judge(std::size_t symbol, std::string_view name, std::uint32_t begin, bool proven,
-               std::optional<NameUse>& use) {
+    void judge(FileNames& names, std::size_t symbol, std::string_view name, std::uint32_t begin,
+               bool proven, std::optional<NameUse>& use) {
         const NameSubject& subject = *j_.symbols_.subjects[symbol];
         const bool attribute = name == subject.attribute;
         const bool run = !attribute && name != subject.name; // one of run_words()
         if (run && (proven || !own_)) {
             return; // the class has a method of that name itself
         }
-        if (names_->unread() ? attribute : names_->is_attribute(subject, begin) != attribute) {
+        if (names.unread() ? attribute : names.is_attribute(subject, begin) != attribute) {
             return; // its other name is found there too
         }
         const auto end = begin + static_cast<std::uint32_t>(name.size());
-        const auto told = names_->in_time(std::optional(NameVerdict::open), [&] {
+        const auto told = names.in_time(std::optional(NameVerdict::open), [&] {
             if (run) {
-                return std::optional(names_->by_run(subject, begin));
+                return std::optional(names.by_run(subject, begin));
             }
-            auto by_facts = names_->by_facts(subject, begin);
-            if (!by_facts && j_.scan_.imports_told && names_->told_by_a_use(subject, begin, end)) {
+            auto by_facts = names.by_facts(subject, begin);
+            if (!by_facts && j_.scan_.imports_told && names.told_by_a_use(subject, begin, end)) {
                 by_facts = NameVerdict::known;
             }
-            return by_facts || !names_->may_ask(begin, j_.budget_)
+            return by_facts || !names.may_ask(begin, j_.budget_)
                        ? by_facts
-                       : names_->by_syntax(subject, begin, end);
+                       : names.by_syntax(subject, begin, end);
         });
         if (!told) {
             out_.left.push_back(symbol);

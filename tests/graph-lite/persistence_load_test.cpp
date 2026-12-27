@@ -174,6 +174,24 @@ TEST(GraphLitePersistenceV2, KeysOutOfOrderAreRefusedWhateverTheirLength) {
     }
 }
 
+// The same key is the same text, not the same offset: a save writes one a record.
+TEST(GraphLitePersistenceV2, AKeyWrittenTwiceIsOneKey) {
+    for (const size_t length : {size_t{1}, size_t{63}, size_t{64}, size_t{5000}}) {
+        SCOPED_TRACE(length);
+        const std::string key(length, 'k');
+        GraphPtr g = make_graph();
+        for (const auto node : {add_node(g.get()), add_node(g.get())})
+            ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, node, key.c_str(), 1),
+                      GRAPH_LITE_OK);
+        v2::Image image = v2::parse(saved(g.get()));
+        v2::Section& records = image.at(v2::kProperties);
+        ASSERT_NE(records.u64(2), records.u64(4 + 2)) << "each has a copy of its own";
+        records.set64(4, records.u64(0)); // both are the first node's
+        const Bytes twice = v2::build(image);
+        expect_corrupt(twice, v2::offset_of(twice, v2::kProperties) + 32);
+    }
+}
+
 } // namespace
 
 TEST(GraphLitePersistenceV2, BitFlipSweepNamesTheDamagedRegion) {

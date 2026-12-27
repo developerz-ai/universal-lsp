@@ -353,6 +353,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!scoped) {
         types = self_.language == "scala" ? by_name(receiver, RefContext::read, enclosing)
                                           : types_named(receiver, enclosing);
+        const auto module = [&](SymRef t) {
+            return rec(t.file).surface().defs.kind[t.def] == DefKind::module;
+        };
+        if (rust && !path && std::ranges::any_of(types.targets, module)) {
+            types = {}; // `mod route;` beside a variable `route`: `route.call()` is a value's
+        }
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
             return o;
         }

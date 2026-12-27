@@ -124,8 +124,10 @@ TEST(RustCrates, APathLeadsWhereTheLibraryShowsIt) {
         // What the build decides is a candidate.
         {"#[cfg(feature = \"x\")]\npub fn f() {}\n#[cfg(not(feature = \"x\"))]\npub fn f() {}\n",
          "fn run() { my_core::f(); }\n", "calls_candidate[heuristic of 2]-> core/src/lib.rs:f"},
+        {"mod a { pub fn f() {} }\npub use dep::*;\n#[cfg(unix)]\npub use a::f;\n",
+         "fn run() { my_core::f(); }\n", "calls_candidate[heuristic of 1]-> core/src/lib.rs:a::f"},
         {"mod a { pub fn f() {} }\n#[cfg(unix)]\npub use a::f;\n", "fn run() { my_core::f(); }\n",
-         "calls_candidate[heuristic of 1]-> core/src/lib.rs:a::f"},
+         call + "a::f"},
         // A module of the crate's name hides it; `::` names the crate all the same.
         {"pub fn f() {}\n", "mod my_core { pub fn f() {} }\nfn run() { my_core::f(); }\n",
          "calls[resolved]-> app/src/lib.rs:my_core::f"},

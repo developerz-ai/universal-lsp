@@ -573,9 +573,10 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   `rename` and `edit_symbol` stop at it.
 - **What cargo decides.** A crate a `[patch]` may replace, a dependency that differs by target:
   candidates. A root a build script writes to `OUT_DIR` is not here.
-- **An item under `#[cfg]`** is a candidate, the only one of its name too, and from code under the
-  same condition: a `#[cfg(test)] fn helper()` called in a `#[cfg(test)] mod tests`. In ripgrep
-  that is 190 uses, in three other repositories measured 17.
+- **One of two items under `#[cfg]`** is a candidate, from code under the same condition too: which
+  condition holds is not worked out, nor that two exclude each other. So is the only one of its name
+  beside the glob of a crate or a macro that may write items
+  ([the rule](README.md#rust-cfg)).
 - **A module named in a path** (`limits` of `limits::MAX`) is followed, never listed as a use of
   the module.
 - **A type parameter's associated type** (`S::Error` with `S: Sink`) has no answer: only a path

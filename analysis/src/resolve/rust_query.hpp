@@ -25,9 +25,13 @@ public:
 
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    bool glob = false);
+    /// The same of `modules[at]`, where a path may mean any of `modules`: `open` too where one
+    /// may not have the name, and may show one that is not seen here.
+    RustFound item_of(std::span<const SymRef> modules, std::size_t at, std::string_view name,
+                      RustNeed need, const RustSpace& from, bool by_glob);
     RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
                    std::string_view binds);
-    RustFound walk(std::vector<SymRef> at, std::span<const std::string> rest, RustNeed need,
+    RustFound walk(RustFound start, std::span<const std::string> rest, RustNeed need,
                    const RustSpace& from);
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need);
     RustFound files(FileId file, const RustUse& use);
@@ -40,6 +44,7 @@ public:
 
     RustFound macros_of_crates(FileId file, std::string_view name);
     RustFound crate_named(const RustSpace& from, std::string_view name);
+    bool may_be_crate(const RustSpace& from, std::string_view name);
 
     RustHands hands(FileId file, std::uint32_t call);
 
@@ -83,15 +88,20 @@ private:
     /// Whether `asker` sees an item of that visibility. A path that compiles names what
     /// it sees: within one crate it is taken at its word, a glob is not.
     static RustSees seen(extract::Visibility visibility, const Asker& asker);
-    /// `conditional`: some of what it adds is under an `#[cfg]`, or may not be seen.
-    void declared(const RustSpace& in, std::string_view name, RustNeed need, const Asker& asker,
-                  bool& conditional, RustFound& out);
+    RustFound declared(const RustSpace& in, std::string_view name, RustNeed need,
+                       const Asker& asker);
+    /// `out` has something that is `built` so.
+    static void note(RustHands built, RustFound& out);
+    /// A macro is called among the items of `in` that may write any item there.
+    bool writes_items(const RustSpace& in);
+    /// Or it has the glob of a crate.
+    bool unseen_items(const RustSpace& in);
 
     // rust_given.cpp
     /// Whether the build may leave `row` of `file` out: FileRecord::rust_conditional, with
-    /// the macro asked where it is given to one.
-    bool conditional(FileId file, std::uint32_t row);
-    bool conditional(FileId file, const RustUse& use);
+    /// the macro asked where it is given to one; or whether that is not known.
+    RustHands built(FileId file, std::uint32_t row);
+    RustHands built(FileId file, const RustUse& use);
     /// hands() of the macro `call` names alone.
     RustHands hands_alone(FileId file, std::uint32_t call);
     RustHands asked(FileId file, std::uint32_t call);
@@ -107,7 +117,7 @@ private:
 
     RustFound textual(FileId file, std::string_view name, std::uint32_t at, ModWalk& walk);
     /// The macro `name` that `#[macro_export]` puts at the root of the crate of `root`.
-    void exported(FileId root, std::string_view name, bool& conditional, RustFound& out);
+    void exported(FileId root, std::string_view name, RustFound& out);
     /// The macros `name` of `file` in textual scope at byte `at`, the last one written
     /// first, those of its `#[macro_use]` modules among them.
     RustFound written(FileId file, std::string_view name, std::uint32_t at, ModWalk& walk);

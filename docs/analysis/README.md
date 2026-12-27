@@ -625,10 +625,17 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the module `super` is (the one whose `mod` declares the file); a file no `mod` declares, or
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
-  candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates. The file-level import edge of
-  a `use` goes to the last module on its path that is certain: `io` of `crate::io::copy`, where
-  `copy` is under an `#[cfg]`.
+  candidate, never certain and never dropped. The file-level import edge of a `use` goes to the
+  last module on its path that is certain.
+- <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
+  item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a
+  candidate beside it, another item of the name, a glob, an outer module. Where a path can mean
+  nothing else it is certain: a build without it compiles no such path (`RustFound::sure`). It is a
+  candidate where that build may mean what is not seen here: beside the glob of a crate, beside a
+  macro called among the items that may write one (`include!`, a crate's, one of the workspace that
+  is not `inert`), where the path starts with the name of a crate, and where std's prelude has the
+  bare name. Of a module that several `mod name;` declare, each under its own `#[cfg]`, whoever
+  sees one of them sees it.
 - **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
   the file it stands in, or of the inline module around it. The file is the module that names it,
   so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a
@@ -660,10 +667,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   its facts are cached alone, and `FileFacts::given` keeps which macro has which text. What the macro
   makes of them the resolver asks (`resolve/rust_given.cpp`) of its rules, whichever file has it
   (`rust_hands_on`): one that takes `$($item:item)*` and writes `$( #[cfg(..)] $item )*` hands them
-  on, so what they use is certain, and they are as certain themselves as any item under an `#[cfg]`,
-  or plainly certain without one. `thread_local!`, `lazy_static!` and pin-project-lite's
-  `pin_project!` are known by name. Of a macro that is not found, or does anything else with them,
-  they and what they use are candidates.
+  on, so what they use is certain, and they are as certain themselves as
+  [any item under an `#[cfg]`](#rust-cfg), or plainly certain without one. `thread_local!`,
+  `lazy_static!` and pin-project-lite's `pin_project!` are known by name. Of a macro that is not
+  found, or does anything else with them, they and what they use are candidates.
 - **Rust reads**: constants, statics, variants (`Color::Red`, in a pattern too), associated
   constants, functions as values, fields (`self.x`, a literal's, a pattern's, shorthand). What a
   parameter, a `let` or a pattern binds hides them from where Rust says it does

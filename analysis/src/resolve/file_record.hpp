@@ -299,6 +299,15 @@ struct FileRecord : Resolved {
     };
 
     std::vector<MacroBlock> macro_blocks;
+
+    /// Rust: a macro called among the items of a module, where, and its name where it may write
+    /// none. Not the calls of FileFacts::given.
+    struct ItemCall {
+        std::uint32_t at = 0;
+        std::optional<Sid> macro;
+    };
+
+    std::vector<ItemCall> rust_item_calls;
     /// Rust: the `#[macro_use]` modules.
     std::vector<std::uint32_t> rust_macro_modules;
     /// Rust: the modules of the file itself whose `#[path]` says which file they are.

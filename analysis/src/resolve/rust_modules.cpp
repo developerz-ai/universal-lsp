@@ -24,6 +24,17 @@ void RustFound::add(const RustFound& other) {
     }
     external = external || other.external;
     doubt = doubt || other.doubt;
+    absent = absent || other.absent;
+    open = open || other.open;
+}
+
+void RustFound::follow(const RustFound& start) {
+    open = open || start.open;
+    if (!refs.empty()) {
+        doubt = doubt || start.doubt;
+        // Of two modules of a name that a build picks one of, one may lack it.
+        absent = absent || start.absent || start.refs.size() > 1;
+    }
 }
 
 void RustTrace::add(const RustTrace& other) {

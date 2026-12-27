@@ -84,6 +84,17 @@ void Lookup::rust_depend(RustTrace trace) {
     }
 }
 
+/// `found`, where a build leaves out all of `nearer`, which hides it: either is meant.
+static void beside(RustFound& found, const RustFound& nearer) {
+    if (nearer.refs.empty() && !nearer.external) {
+        return;
+    }
+    const bool either = (found.external || !found.refs.empty()) && found.refs != nearer.refs;
+    found.add(nearer);
+    found.absent = true;
+    found.doubt = found.doubt || either || (nearer.external && !nearer.refs.empty());
+}
+
 RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32_t enclosing) {
     const auto name = consult(text);
     enclosing = rust_around(enclosing);
@@ -162,11 +173,10 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     };
     const auto done = [&](RustFound found) {
         rust_depend(trace);
-        if (!kept.refs.empty() || kept.external) {
-            found.add(kept);
-            found.doubt = true;
-        }
-        found.doubt = found.doubt || doubt || (opaque && !std::ranges::all_of(found.refs, nested));
+        beside(found, kept);
+        // Where the build leaves it out, std's own of that name is meant.
+        found.doubt = found.doubt || doubt || (found.absent && rust_prelude_name(text)) ||
+                      (opaque && !std::ranges::all_of(found.refs, nested));
         return found;
     };
     for (std::size_t i = 0; i < steps.size();) {
@@ -227,10 +237,7 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     if (!need && ws_.rust.undeclared(here, text)) {
         found.doubt = true;
     }
-    if (!local.refs.empty()) {
-        found.add(local);
-        found.doubt = true; // every item around may be left out by its `#[cfg]`
-    }
+    beside(found, local); // every item around may be left out by its `#[cfg]`
     return done(std::move(found));
 }
 
@@ -256,7 +263,7 @@ Outcome Lookup::rust_outcome(RustFound found) {
     }
     o.closed = o.kind == Outcome::Kind::candidates &&
                ClosedSets::one_name(*this, o.targets); // `impl Store<u8>`, `impl Store<u16>`
-    if (found.doubt || !rust_handed_on(o)) {
+    if (!found.sure() || !rust_handed_on(o)) {
         o.demote();
     }
     return o;
@@ -292,26 +299,28 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
                 start = std::move(crate);
             }
         }
-        at = ws_.rust.walk(start.refs, std::span(segments).subspan(1), std::nullopt, here, trace);
-        at.doubt = at.doubt || start.doubt;
+        start.doubt = start.doubt || (start.absent && ws_.rust.may_be_crate(here, first, trace));
+        at = ws_.rust.walk(start, std::span(segments).subspan(1), std::nullopt, here, trace);
         at.external = at.external || start.external;
     }
-    RustFound found{.refs = {}, .external = at.external, .doubt = at.doubt};
+    RustFound found;
+    found.external = at.external;
+    found.doubt = at.doubt;
     const bool of_value = std::exchange(rust_value_, false); // `Shape::Square` is no value
-    for (const auto spelled : at.refs) {
-        const auto ref = rust_unaliased(spelled);
+    for (std::size_t i = 0; i < at.refs.size(); ++i) {
+        const auto ref = rust_unaliased(at.refs[i]);
         const auto& facts = rec(ref.file).surface();
         if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
-            found.add(
-                {.refs = member_of(ref, name, context, 0), .external = false, .doubt = false});
+            RustFound members;
+            members.refs = member_of(ref, name, context, 0);
+            // Of two types an `#[cfg]` picks one of, what the other has instead is not told.
+            members.doubt = members.refs.empty() && at.refs.size() > 1;
+            found.add(members);
             continue;
         }
-        const RustSpace space{ref.file,
-                              ref.def == kNone
-                                  ? std::string{}
-                                  : std::string(facts.str(facts.defs.qualified_name[ref.def]))};
-        found.add(ws_.rust.item(space, name, context, here, trace));
+        found.add(ws_.rust.item_of(at.refs, i, name, context, here, trace));
     }
+    found.follow(at);
     rust_value_ = of_value;
     rust_depend(trace);
     return rust_outcome(std::move(found));
@@ -357,7 +366,7 @@ bool Lookup::rust_impl_of(SymRef member, SymRef type) {
     Lookup there(ws_, member.file, rec(member.file).surface(), consulted_, stems_);
     const auto found = there.rust_visible(facts.str(facts.defs.name[type.def]), std::nullopt,
                                           rec(member.file).surface().defs.parent[member.def]);
-    return !found.doubt && found.refs == std::vector{type};
+    return found.sure() && found.refs == std::vector{type};
 }
 
 void Lookup::prefer_inherent(std::vector<SymRef>& found) const {
@@ -452,7 +461,7 @@ void Lookup::rust_imports(std::vector<ImportResolution>& imports) {
         auto& import = imports[use.row];
         inside[use.row] = inside[use.row] || !found.refs.empty();
         for (const auto ref : found.refs) {
-            if (!found.doubt &&
+            if (found.sure() &&
                 std::ranges::find(import.targets, ref.file) == import.targets.end()) {
                 import.targets.push_back(ref.file);
             }

@@ -1,6 +1,7 @@
 // Where a Rust path leads: through modules, enums and re-exports, every segment
-// resolved or the whole path unknown. What two readings of a path give, or an
-// `#[cfg]` decides, is in doubt and never a certain answer.
+// resolved or the whole path unknown. What two readings of a path give is in doubt and never
+// a certain answer. What an `#[cfg]` may leave out is certain where nothing else can be meant:
+// a build without it compiles no path to it.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_RUST_PATHS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_RUST_PATHS_HPP
 
@@ -34,8 +35,17 @@ struct RustFound {
     std::vector<SymRef> refs;
     bool external = false; // some of it is another crate's
     bool doubt = false;    // not proven to be all, or to be the one
+    bool absent = false;   // some builds leave it out: what is looked for next may be meant there
+    /// Something that is not seen here may have the name: a crate's glob that was passed, a macro
+    /// that may write the item. It is asked only of what may be `absent`.
+    bool open = false;
 
+    /// Both, and what either leaves open.
     void add(const RustFound& other);
+    /// It was reached by way of `start`: as sure as that is.
+    void follow(const RustFound& start);
+
+    bool sure() const { return !doubt && !(absent && open); }
 };
 
 /// What a name is wanted as: a use of it, or (nullopt) something a path goes on
@@ -75,12 +85,15 @@ public:
     /// What `name` is among the items of `in`, as `from` sees them.
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    RustTrace& trace);
+    /// The same of `modules[at]`, where a path may mean any of `modules`.
+    RustFound item_of(std::span<const SymRef> modules, std::size_t at, std::string_view name,
+                      RustNeed need, const RustSpace& from, RustTrace& trace);
     /// What `path`, in `from`, leads to. `binds`: the name a `use` binds by the whole
     /// path, which is not its start (`use log;`); empty for any other path.
     RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
                    std::string_view binds, RustTrace& trace);
-    /// What `rest` leads to from `at`, as `from` sees it.
-    RustFound walk(std::vector<SymRef> at, std::span<const std::string> rest, RustNeed need,
+    /// What `rest` leads to from `start`, as `from` sees it.
+    RustFound walk(RustFound start, std::span<const std::string> rest, RustNeed need,
                    const RustSpace& from, RustTrace& trace);
     /// `name` through the glob `use` of `file`.
     RustFound through(FileId file, const RustUse& use, std::string_view name, RustNeed need,
@@ -96,6 +109,9 @@ public:
     /// The root of crate `name`, as the code of `from` names crates: its package's library,
     /// a dependency, an `extern crate` of its crate's root. `external`: one that is not here.
     RustFound crate_named(const RustSpace& from, std::string_view name, RustTrace& trace);
+    /// A path that starts at `name` in `from` may start at a crate, where no module has the
+    /// name: one of the manifest, `std` and its like, or any where no manifest says.
+    bool may_be_crate(const RustSpace& from, std::string_view name, RustTrace& trace);
     /// The files `use` goes through: the last module it names.
     RustFound files(FileId file, const RustUse& use, RustTrace& trace);
     /// What becomes of the items of `call`, a row of FileFacts::given of `file`, where that

@@ -235,6 +235,7 @@ add_library(ulsp_analysis
     src/resolve/rust_layout.cpp
     src/resolve/rust_modules.cpp
     src/resolve/rust_moved.cpp
+    src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp

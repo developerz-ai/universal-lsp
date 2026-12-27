@@ -78,6 +78,16 @@ std::vector<std::string> reexports_of(StringPool& strings, const extract::FileFa
                               '\x1f' + std::string(facts.receiver_of(d)));
             }
         }
+        // A macro called among the items may write any of them (RustPaths::Query::writes_items).
+        for (std::size_t i = 0; i < facts.macro_blocks.size(); ++i) {
+            if (const auto at = facts.macro_blocks[i]; at.empty()) {
+                const auto in = extract::definition_at(facts, at.begin);
+                out.push_back("items " + std::string(facts.str(facts.macro_names[i])) + '\x1f' +
+                              std::string(in == extract::kNone
+                                              ? std::string_view{}
+                                              : facts.str(facts.defs.qualified_name[in])));
+            }
+        }
         // A macro is seen below it: which of the file's modules that is, and of its calls that
         // are given items.
         const auto shows = [&](std::uint32_t d) { // a macro, or those of a file

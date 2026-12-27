@@ -344,8 +344,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   A name with a word not in the list of `resolve/jvm_source_roots.cpp` limits nothing. `import p.*`
   shows the whole package, in whichever module a part of it is: of two modules that have a name the
   nearest one, by the source set or the directory; what is `internal` in another module is not
-  among them. A set of tests sees `commonJvmAndroid` from `commonTest` too, for its module may be
-  built for those platforms alone. An `actual` function, property or member has an `overrides` edge
+  among them. `commonTest` sees `commonJvmAndroid` too, for its module may be built for those
+  platforms alone; `jsTest` does not. An `actual` function, property or member has an `overrides` edge
   to its `expect` one, where the parameters are the same, and so is used where that is
   (`resolve/overrides_expected.cpp`).
 - **Scala's names** (`extract/scala_imports.cpp`, `resolve/companions.cpp`): a file is in the package

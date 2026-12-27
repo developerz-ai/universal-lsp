@@ -27,7 +27,7 @@ constexpr std::uint32_t kIos = 1U << 8U;
 constexpr std::uint32_t kTvos = 1U << 9U;
 constexpr std::uint32_t kWatchos = 1U << 10U;
 constexpr std::uint32_t kAndroidNative = 1U << 11U;
-constexpr std::uint32_t kEvery = (1U << 12U) - 1;
+constexpr std::uint32_t kEvery = kEveryPlatform;
 constexpr std::uint32_t kApple = kMacos | kIos | kTvos | kWatchos;
 constexpr std::uint32_t kUnix = kApple | kLinux | kAndroidNative;
 

@@ -21,13 +21,16 @@ namespace ulsp::analysis::resolve {
 /// A set of tests, and one of the code that some platforms share, `commonJvmAndroid`.
 inline constexpr std::uint32_t kTestSet = 1U << 30U;
 inline constexpr std::uint32_t kSharedSet = 1U << 31U;
+/// The platforms of `common`.
+inline constexpr std::uint32_t kEveryPlatform = (1U << 12U) - 1;
 
 /// Whether a file sees another by their platforms: what is compiled for each of its own.
-/// `jvm` sees `jvmAndPosix` and `common`, and neither of them `jvm`. Tests see what is compiled
-/// for each platform that their module has, and those a shared set names may be all of them.
+/// `jvm` sees `jvmAndPosix` and `common`, and neither of them `jvm`. `commonTest` sees what is
+/// compiled for each platform that its module has, and those a shared set names may be all of
+/// them; tests that name their platforms, `jsTest`, say that it has others.
 [[nodiscard]] constexpr bool sees_platforms(std::uint32_t own, std::uint32_t there) noexcept {
     return own == 0 || there == 0 || (own & ~there & ~(kTestSet | kSharedSet)) == 0 ||
-           ((own & kTestSet) != 0 && (there & kSharedSet) != 0);
+           (own == (kTestSet | kEveryPlatform) && (there & kSharedSet) != 0);
 }
 
 /// The Gradle or Maven module of a file, `core/` of `core/src/main/java/shop/Runner.java`; empty

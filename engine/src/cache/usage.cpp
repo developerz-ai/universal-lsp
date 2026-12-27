@@ -244,22 +244,25 @@ void write_usage(const fs::path& cache_dir, const fs::path& root, const RootIden
     // Unique per writer: concurrent opens of one cache each rename a whole file.
     const fs::path tmp = cache_dir / (std::string(last_used_file) + "." + std::to_string(pid) +
                                       "." + std::to_string(serial++) + ".tmp");
-    {
+    try {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out << stamp_magic << "\ndevice " << identity.device << "\ninode " << identity.inode
             << "\nbirth " << identity.birth_ns << "\nroot " << root.string() << "\n";
-        if (!out.flush()) {
+        out.close();
+        if (!out) {
             throw core::IoError("cache::write_usage", "cannot write '" + tmp.string() + "'",
                                 "check the cache directory's permissions and free space");
         }
-    }
-    set_modified_time(tmp, at);
-    if (const auto ec = core::move_file(tmp, cache_dir / last_used_file)) {
+        set_modified_time(tmp, at);
+        if (const auto ec = core::move_file(tmp, cache_dir / last_used_file)) {
+            throw core::IoError("cache::write_usage",
+                                "cannot rename '" + tmp.string() + "': " + ec.message(),
+                                "check the cache directory's permissions");
+        }
+    } catch (const core::IoError&) {
         std::error_code ignored;
-        fs::remove(tmp, ignored);
-        throw core::IoError("cache::write_usage",
-                            "cannot rename '" + tmp.string() + "': " + ec.message(),
-                            "check the cache directory's permissions");
+        fs::remove(tmp, ignored); // the next try has another name
+        throw;
     }
 }
 
@@ -306,6 +309,10 @@ void UsageStamp::note_use(WallTime now) {
     if (!replaced_.empty() || now - last_ < stamp_interval) {
         return;
     }
+    if (!there()) {
+        write(now);
+        return;
+    }
     try {
         set_modified_time(dir_ / last_used_file, now);
         problem_.clear();
@@ -316,11 +323,15 @@ void UsageStamp::note_use(WallTime now) {
 }
 
 void UsageStamp::note_written(WallTime now) {
-    if (replaced_.empty()) {
+    if (replaced_.empty() && there()) {
         note_use(now);
     } else if (write(now)) {
         replaced_.clear();
     }
+}
+
+bool UsageStamp::there() const {
+    return modified_time(dir_ / last_used_file).has_value();
 }
 
 bool UsageStamp::write(WallTime now) {

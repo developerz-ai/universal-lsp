@@ -107,7 +107,8 @@ struct Written {
 /// writer's files are never overwritten. `base` (may be empty) answers which
 /// facts need not be stored. `fault` is called before each step: facts, pack,
 /// cleanup, and write, write-half, fsync, rename of each file. What one that
-/// throws has written is removed again.
+/// throws has written is removed again. But for `cleanup`: the checkpoint is
+/// published by then and stays, beside the files it replaced.
 Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state,
                          const indexer::FactsLookup& base, const FaultHook& fault = {});
 

@@ -368,6 +368,9 @@ private:
     std::future<void> post_eviction(std::function<bool(const WorkspaceHost&)> still);
     /// Writes the cache anew once it was deleted, or follows who was there first.
     void keep_cache();
+    /// The checkpoint that is due, or the end of one. One that fails stops nothing here: it is
+    /// told, and tried again without a request, which may never come.
+    void tend_cache();
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();

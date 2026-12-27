@@ -14,6 +14,7 @@
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -339,11 +340,16 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
     cache::Written written;
     try {
         written = writing.written.get();
-    } catch (...) {
+    } catch (const core::Cancelled&) {
         dirty_ = true;
         checkpoint_not_before_ = options_.clock->now() + checkpoint_retry;
         throw;
+    } catch (...) {
+        dirty_ = true;
+        put_off_checkpoint();
+        throw;
     }
+    checkpoint_pause_ = checkpoint_retry;
     segments_ = written.segments;
     packs_ = written.packs;
     last_written_ = written;
@@ -375,6 +381,11 @@ std::uint64_t WorkspaceIndex::end_checkpoint() {
     }
     core::release_free_heap(); // the encoded sections were a transient
     return written.bytes;
+}
+
+void WorkspaceIndex::put_off_checkpoint() {
+    checkpoint_not_before_ = options_.clock->now() + checkpoint_pause_;
+    checkpoint_pause_ = std::min<std::chrono::seconds>(checkpoint_pause_ * 2, checkpoint_interval);
 }
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
@@ -416,7 +427,12 @@ bool WorkspaceIndex::tend_checkpoint() {
     const bool first_complete = complete() && !cache_complete_;
     const bool due = !last_checkpoint_ || now - *last_checkpoint_ >= checkpoint_interval;
     if ((first_complete || due) && now >= checkpoint_not_before_) {
-        begin_checkpoint(*options_.bulk_pool);
+        try {
+            begin_checkpoint(*options_.bulk_pool);
+        } catch (...) {
+            put_off_checkpoint();
+            throw;
+        }
     }
     return false;
 }
@@ -451,6 +467,7 @@ void WorkspaceIndex::start_writing() {
         }
     }
     checkpoint_not_before_ = {};
+    checkpoint_pause_ = checkpoint_retry;
     options_.write_cache = true;
     own_checkpoint_.reset(); // the file there is not this index's
     cache_complete_ = false; // or there is none: readers and reloads wait for one

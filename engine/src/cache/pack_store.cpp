@@ -7,7 +7,6 @@
 #include <array>
 #include <cstring>
 #include <map>
-#include <system_error>
 #include <utility>
 
 namespace ulsp::cache {
@@ -32,18 +31,13 @@ std::string header_bytes() {
     return h;
 }
 
-bool still_in(const fs::path& dir, const PackFile& pack) {
-    std::error_code ec;
-    return fs::file_size(dir / pack.file, ec) == pack.bytes && !ec;
-}
-
 } // namespace
 
 void forget_lost(const fs::path& dir, PackIndex& index) {
     std::vector<bool> there;
     there.reserve(index.packs.size());
     for (const auto& pack : index.packs) {
-        there.push_back(still_in(dir, pack));
+        there.push_back(core::still_is(dir / pack.file, pack.identity));
     }
     std::erase_if(index.sections, [&](const PackedSection& s) {
         return std::ranges::any_of(s.chunks, [&](const ChunkRef& c) { return !there[c.pack]; });
@@ -105,11 +99,12 @@ PackIndex decode_pack_index(std::string_view bytes) {
 PackWriter::PackWriter(fs::path dir, std::uint64_t sequence, PackIndex previous)
     : dir_(std::move(dir)), previous_(std::move(previous)) {
     fresh_.file = "pack-" + std::to_string(sequence) + ".ulp";
-    // Chunks of packs a concurrent writer's cleanup removed are not reusable.
+    // Chunks of packs a concurrent writer's cleanup removed or replaced are not reusable.
     std::vector<bool> there;
     there.reserve(previous_.packs.size());
     for (const auto& pack : previous_.packs) {
-        there.push_back(pack.file != fresh_.file && still_in(dir_, pack));
+        there.push_back(pack.file != fresh_.file &&
+                        core::still_is(dir_ / pack.file, pack.identity));
     }
     for (const auto& s : previous_.sections) {
         for (const auto& c : s.chunks) {
@@ -267,6 +262,7 @@ PackIndex PackWriter::finish(const FaultHook& fault) {
         written_ = out_->size();
         out_->commit(fault);
         out_.reset();
+        fresh_.identity = core::identify(dir_ / fresh_.file);
         renumber[fresh] = static_cast<std::uint32_t>(out.packs.size());
         out.packs.push_back(fresh_);
     }
@@ -300,7 +296,8 @@ std::shared_ptr<const CheckpointFile> CheckpointFile::open_once(const fs::path& 
         packs = decode_pack_index(*bytes);
     }
     std::vector<core::MappedFile> mapped;
-    for (const auto& p : packs.packs) {
+    for (auto& p : packs.packs) {
+        p.identity = core::identify(dir / p.file); // first: one put there since is not the one read
         auto file = core::MappedFile::open(dir / p.file);
         if (!file) {
             throw PackGone("cache::CheckpointFile::open", file.error().problem());

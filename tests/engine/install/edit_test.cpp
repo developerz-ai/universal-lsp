@@ -3,6 +3,7 @@
 #include "engine/install/diff.hpp"
 #include "engine/install/json_edit.hpp"
 #include "engine/install/text_block.hpp"
+#include "install/json_scan.hpp"
 
 #include <gtest/gtest.h>
 
@@ -29,6 +30,20 @@ std::string removed(std::string_view text, std::vector<std::string> path) {
     const auto out = remove_member(text, path, "ulsp");
     EXPECT_TRUE(out) << (out ? "" : out.error().what());
     return out ? out.value() : std::string{};
+}
+
+TEST(EngineInstallJson, HalfASurrogatePairIsNoPartOfAnotherCharacter) {
+    using ulsp::install::detail::walk;
+    const auto key = [](const std::string& escaped) {
+        const auto found = walk("{\"" + escaped + "\": 1}", {});
+        EXPECT_TRUE(found) << escaped;
+        return found ? found.value().objects.at(0).members.at(0).key : std::string();
+    };
+    EXPECT_EQ(key(R"(\ud83d\ude00)"), "\U0001f600");
+    EXPECT_EQ(key(R"(\ud83d\u0041)"), "\ufffdA");
+    EXPECT_EQ(key(R"(\ud83d\ud83d\ude00)"), "\ufffd\U0001f600");
+    EXPECT_EQ(key(R"(\ude00b)"), "\ufffdb");
+    EXPECT_EQ(key(R"(\ud83d)"), "\ufffd");
 }
 
 TEST(EngineInstallJson, AppendsInTheFilesOwnIndentation) {

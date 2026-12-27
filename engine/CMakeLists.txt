@@ -45,6 +45,7 @@ add_library(ulsp_engine
     src/core/cancel.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
+    src/core/file_identity.cpp
     src/core/file_lock.cpp
     src/core/hash.cpp
     src/core/heap.cpp
@@ -533,7 +534,8 @@ if(WIN32)
 else()
     target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(ulsp_index PRIVATE src/cache/marker_prepare_linux.cpp)
+        target_sources(ulsp_index PRIVATE src/cache/marker_nfs_linux.cpp
+                                         src/cache/marker_prepare_linux.cpp)
     endif()
 endif()
 

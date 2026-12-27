@@ -103,13 +103,16 @@ public:
     /// disk or a read-only one the index is as good without.
     const std::string& problem() const noexcept { return problem_; }
 
-    /// Another use at `now`: touches the stamp if the last touch is an hour old.
+    /// Another use at `now`: touches the stamp if the last touch is an hour old, or writes it if
+    /// it is not there.
     void note_use(WallTime now);
 
-    /// A checkpoint of the root as it is now was written: the stamp names it.
+    /// A checkpoint of the root as it is now was written: the stamp names it. One that is not
+    /// there, since the disk was full or a cleaner took it, is written.
     void note_written(WallTime now);
 
 private:
+    bool there() const;
     /// Names the root as it is, last used at `now`; whether it could.
     bool write(WallTime now);
 

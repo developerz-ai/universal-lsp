@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <system_error>
 #include <unordered_set>
 #include <utility>
 
@@ -54,6 +53,7 @@ FactsSegment store_segment(const fs::path& dir, std::uint64_t sequence, EncodedS
     FactsSegment out{"facts-" + std::to_string(sequence) + ".ulf", std::move(encoded.keys),
                      encoded.bytes.size()};
     write_atomic(dir / out.file, encoded.bytes, fault);
+    out.identity = core::identify(dir / out.file);
     return out;
 }
 
@@ -72,11 +72,9 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
         }
     }
     // Segments a concurrent writer's cleanup removed no longer count, nor does one that
-    // writer has given the name of a removed one: its size tells it apart.
-    std::error_code ec;
-    std::erase_if(previous, [&](const FactsSegment& s) {
-        return fs::file_size(dir / s.file, ec) != s.bytes || ec;
-    });
+    // writer has given the name of a removed one.
+    std::erase_if(previous,
+                  [&](const FactsSegment& s) { return !core::still_is(dir / s.file, s.identity); });
     std::size_t total = 0;
     std::size_t dead = 0;
     for (const auto& s : previous) {

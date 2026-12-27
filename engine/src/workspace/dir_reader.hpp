@@ -22,6 +22,9 @@ enum class EntryKind : std::uint8_t { file, directory, symlink, other };
 struct DirEntry {
     std::string name;
     EntryKind kind = EntryKind::other;
+    /// On Windows: the name is no UTF-16. `name` is how it reads then, which is no name to open it
+    /// by, and may be another file's.
+    bool unreadable_name = false;
 };
 
 struct PathInfo {

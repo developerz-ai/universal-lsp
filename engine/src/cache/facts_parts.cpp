@@ -84,6 +84,7 @@ std::vector<std::string> unnamed_segments(const fs::path& dir,
 FactsPart read_part(const fs::path& dir, const std::string& file) {
     FactsPart out;
     out.segment.file = file;
+    out.segment.identity = core::identify(dir / file); // before it is read
     out.segment.bytes =
         read_segment(dir, file, {}, [&](std::shared_ptr<const indexer::Extracted> facts) {
             static_cast<void>(facts->full()); // throws CacheRejected, as the next lines do

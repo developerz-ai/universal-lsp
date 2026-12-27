@@ -74,6 +74,33 @@ TEST_F(CacheUsageTest, AnUnreadableStampIsRewritten) {
     EXPECT_EQ(usage().root, fs::canonical(repo()).string());
 }
 
+// A disk that was full when the cache was opened, a cleaner of old files: a stamp that is not
+// there is written with the next use that would touch it, and with every checkpoint.
+TEST_F(CacheUsageTest, AStampThatIsNotThereIsWrittenOnceItCanBe) {
+    const auto root = fs::canonical(repo());
+    const auto dir = scratch_.path() / "not-yet";
+    cache::UsageStamp stamp(dir, root, now_);
+    EXPECT_NE(stamp.problem(), "");
+    stamp.note_written(now_ + 1min);
+    EXPECT_NE(stamp.problem(), "") << "still not";
+    fs::create_directory(dir);
+    stamp.note_written(now_ + 2min);
+    EXPECT_EQ(stamp.problem(), "");
+    const auto written = cache::read_usage(dir).usage;
+    ASSERT_TRUE(written.has_value());
+    EXPECT_EQ(written->root, root.string());
+    EXPECT_EQ(written->last_used, now_ + 2min);
+
+    fs::remove(dir / cache::last_used_file);
+    stamp.note_use(now_ + 3min);
+    EXPECT_FALSE(cache::read_usage(dir).usage.has_value()) << "once an hour";
+    stamp.note_use(now_ + 63min);
+    EXPECT_EQ(stamp.problem(), "");
+    const auto again = cache::read_usage(dir).usage;
+    ASSERT_TRUE(again.has_value());
+    EXPECT_EQ(again->last_used, now_ + 63min);
+}
+
 TEST_F(CacheUsageTest, AReplacedRootIsDiscardedOnOpenAndNeverReused) {
     first_checkpoint();
     // Another tree at the same path: the cache's identity no longer matches.

@@ -9,6 +9,7 @@
 #include "engine/cache/usage.hpp"
 #include "index_fixture.hpp"
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <set>
@@ -123,13 +124,33 @@ TEST_F(LostCacheTest, AnyOneFileMayGo) {
 // have the name of one of ours.
 TEST_F(LostCacheTest, AFileOfTheSameNameIsNotTakenForOurs) {
     auto index = saved();
-    for (const auto& name : named()) {
-        spit(cache() / name, slurp(cache() / name) + "of another index");
+    int n = 1;
+    for (const bool as_long : {false, true}) {
+        for (const bool reopened : {false, true}) {
+            SCOPED_TRACE(std::string(as_long ? "as long" : "longer") +
+                         (reopened ? ", under one that was read from the cache" : ""));
+            if (reopened) {
+                index.reset();
+                index = open(watching());
+                index->load_answers();
+            }
+            for (const auto& name : named()) {
+                std::string other = slurp(cache() / name);
+                for (std::size_t at = 16; at < other.size(); ++at) { // past the magic
+                    other[at] ^= 1;
+                }
+                other += as_long ? "" : "of another index";
+                spit(cache() / "other", other);
+                fs::last_write_time(cache() / "other", // its writer had an index to make first
+                                    fs::last_write_time(cache() / name) + std::chrono::seconds(1));
+                fs::rename(cache() / "other", cache() / name);
+            }
+            edit(n++);
+            index->settle();
+            ASSERT_TRUE(index->checkpoint().has_value());
+            expect_saved(*index);
+        }
     }
-    edit(1);
-    index->settle();
-    ASSERT_TRUE(index->checkpoint().has_value());
-    expect_saved(*index);
 }
 
 // A disk that lies, a copy that was cut: whichever file it is and wherever, the next process

@@ -135,10 +135,10 @@ epoch and the packs; the committer hands over the read model and the resolutions
 files at a time, so a commit waits for one slice at most; the rest — compaction, search,
 encoding, writing — works on what cannot change any more, on the bulk pool. A commit that
 comes while the committer is still being read calls the job off, since the resolutions
-would be of another index than the model; it begins again after 30 s, as one that failed
-does. Closing an index waits for the job under way and writes what came after it. Until
-the first is written, a CLI verb there finds no index and says that a running ulsp is
-still building it, instead of asking for `ulsp init`. Tests:
+would be of another index than the model; it begins again after 30 s. Closing an
+index waits for the job under way and writes what came after it. Until the first is
+written, a CLI verb there finds no index and says that a running ulsp is still building
+it, instead of asking for `ulsp init`. Tests:
 `engine_checkpoint_job_test`, `engine_daemon_stale_answers_test`. A checkpoint writes:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new
@@ -172,12 +172,16 @@ step of each file (`facts`, `pack`, `write`, `write-half`, `fsync`, `rename`, `c
 `engine_cache_test`, `engine_pack_store_test` and `engine_read_model_test`.
 No WAL: the source tree is the log.
 
+A segment or a pack is kept only while it is the very file that this process wrote or opened, by
+inode, size and time (`core::still_is`). The numbers in the names start over in a directory that
+was deleted, so another process may have given the same name to a file as long.
+
 ### When the disk or the directory fails
 
 | What happens                                                         | What it costs                                                                                                                                                                                                                                               | Held by                                                      |
 | -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| Full disk, quota, short write                                        | That checkpoint. The one before stays, and what the failed one had written is removed: a daemon tries again with a later request, 30 s after at the earliest, and each try would leave another segment on a full disk                                       | `engine_cache_failure_test`, `engine_lost_cache_test`        |
-| The directory is deleted under a running process (`rm -rf ~/.cache`) | Nothing. What the index knows is in memory or mapped. A daemon notices at its next tick, takes the writer's lock on the new file and saves the index at once, again at every tick until it can; when another process was there first it goes on as a reader | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
+| Full disk, quota, short write                                        | That checkpoint. The one before stays, and what the failed one had written is removed. A daemon tries again without being asked: after 30 s, then after twice as long each time, up to 5 minutes. `status` says why it could not                            | `engine_cache_failure_test`, `engine_lost_cache_test`        |
+| The directory is deleted under a running process (`rm -rf ~/.cache`) | Nothing. What the index knows is in memory or mapped. A daemon notices at its next tick, takes the writer's lock on the new file and saves the index at once, or as soon as a full disk allows; when another process was there first it goes on as a reader | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
 | Some of its files are deleted (a cleaner that goes by age)           | `index.ulix` is written again at the next tick, what the others held with the next checkpoint. A process that starts before that finds an index with a part missing, and builds a new one                                                                   | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
 | Read-only, with an index in it                                       | Questions are answered. The last use is not noted. What writes (`init`, `sync`, a server) says why it cannot, and how to go on                                                                                                                              | `engine_cache_usage_test`, `engine_cli_first_minutes_test`   |
 | A filesystem without locks (some network and FUSE mounts)            | An error that names it: set `XDG_CACHE_HOME` to a local disk. Nobody could be the one writer there                                                                                                                                                          | nothing: no such mount here                                  |
@@ -314,7 +318,8 @@ nothing else. Code: `engine/cache/usage.hpp` (the stamp), `engine/cache/sweep.hp
 
 **Last use.** Every `WorkspaceIndex` that opens a cache (CLI verb, daemon or runner
 load, MCP) reads `last-used` once. Absent, it is written: the root's realpath, device,
-inode and birth time (where the platform keeps one). Its **mtime** is the last use —
+inode and birth time (where the platform keeps one). When it cannot be (a full disk), or a
+cleaner takes it later, the next checkpoint writes it. Its **mtime** is the last use —
 atime is useless on noatime/relatime mounts. It is touched at most once an hour: on
 open, on close (eviction, process exit) and after a checkpoint. A query never
 writes it. An overlay base's stamp is touched by whoever reads it.

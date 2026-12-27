@@ -41,6 +41,11 @@ core::UniqueFd pin_private_staging(int directory, const std::string& folder,
                                    const std::filesystem::path& path);
 
 #if defined(__linux__)
+/// Whether an ACL of NFSv4, as the attribute `system.nfs4_acl` has it, lets nobody but the owner
+/// change what is in the directory. False for one that does not decode.
+bool only_owner_writes(std::string_view nfs4_acl);
+/// The same of a directory on NFS; false when the server does not say.
+bool only_owner_writes_nfs(int directory);
 bool uses_vfs_directory_group(unsigned long filesystem_type);
 std::string descriptor_path(int directory);
 core::UniqueFd prepare_marker_directory(int checkout, const std::filesystem::path& root,

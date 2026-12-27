@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -147,6 +148,33 @@ TEST(EnginePackStore, KeepCarriesASectionAndRefusesOneThatWasNeverStored) {
     fs::remove(dir.path() / "pack-1.ulp");
     cache::PackWriter third(dir.path(), 3, packs); // its pack is gone: nothing reusable
     EXPECT_THROW(third.keep(20), core::IoError);
+}
+
+// The numbers start over in a cache that was deleted, so another process's pack can have the name
+// of one of ours, and be as long.
+TEST(EnginePackStore, APackThatAnotherOneReplacedIsNotReused) {
+    const TempDir dir;
+    cache::PackWriter first(dir.path(), 1, {});
+    first.add(20, big_a);
+    const auto packs = first.finish({});
+    const fs::path pack = dir.path() / "pack-1.ulp";
+    std::string other = read_all(pack);
+    other.back() = 'b';
+    write_all(dir.path() / "other", other);
+    // Its writer had an index to make first: Windows counts file times in ticks of up to 16 ms.
+    fs::last_write_time(dir.path() / "other", fs::last_write_time(pack) + std::chrono::seconds(1));
+    fs::rename(dir.path() / "other", pack);
+
+    auto left = packs;
+    cache::forget_lost(dir.path(), left);
+    EXPECT_TRUE(left.sections.empty());
+    cache::PackWriter second(dir.path(), 2, packs);
+    EXPECT_THROW(second.keep(20), core::IoError);
+    second.add(20, big_a);
+    publish(dir.path(), second.finish({}));
+    const auto f = cache::CheckpointFile::open(dir.path());
+    f->verify_packs();
+    EXPECT_EQ(f->section(20), std::optional<std::string_view>(big_a));
 }
 
 TEST(EnginePackStore, ACrashBeforeThePackIsPublishedLeavesNoPackBehind) {

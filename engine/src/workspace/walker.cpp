@@ -161,6 +161,11 @@ private:
             if (verdict == Verdict::left_out || verdict == Verdict::ignored) {
                 continue;
             }
+            if (entry.unreadable_name) {
+                batch.problems.push_back(
+                    {task.rel + entry.name, "not indexed: its name is no valid UTF-16"});
+                continue;
+            }
             if (core::has_control(entry.name)) {
                 batch.problems.push_back({core::one_line(task.rel + entry.name),
                                           "not indexed: control characters in its name"});

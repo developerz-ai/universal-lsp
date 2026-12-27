@@ -108,12 +108,17 @@ private:
                     }
                     std::uint32_t cp = unit.value();
                     if (cp >= 0xD800 && cp < 0xDC00 && text_.substr(pos_, 2) == "\\u") {
+                        const auto next = pos_;
                         pos_ += 2;
                         auto low = hex4();
                         if (!low) {
                             return core::fail(low.error());
                         }
-                        cp = 0x10000 + ((cp - 0xD800) << 10U) + (low.value() - 0xDC00);
+                        if (low.value() >= 0xDC00 && low.value() <= 0xDFFF) {
+                            cp = 0x10000 + ((cp - 0xD800) << 10U) + (low.value() - 0xDC00);
+                        } else {
+                            pos_ = next; // a character of its own
+                        }
                     }
                     core::utf8::append(out, cp);
                     continue;

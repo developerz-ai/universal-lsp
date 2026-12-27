@@ -108,22 +108,38 @@ bool FileSet::declare(std::string_view dir, std::vector<SwiftTarget> targets) {
     return true;
 }
 
-std::vector<const SwiftTarget*> FileSet::declared(std::string_view path) const {
-    std::vector<const SwiftTarget*> out;
-    if (declared_.empty() || !path.ends_with(".swift")) {
-        return out;
+bool SwiftTarget::has(std::string_view file) const {
+    const auto of = [&](const std::string& part) {
+        return file == part || paths::within(file, part);
+    };
+    return std::ranges::none_of(without, of) && (!only || std::ranges::any_of(*only, of));
+}
+
+/// `path` from `dir`, which it is within.
+static std::string_view below(std::string_view path, std::string_view dir) {
+    return dir.empty() ? path : path.substr(dir.size() + 1);
+}
+
+std::span<const SwiftTarget> FileSet::targets_around(std::string_view path) const {
+    if (declared_.empty() || !path.ends_with(".swift") || is_swift_manifest(path)) {
+        return {};
     }
     auto dir = paths::dirname(path);
     while (!swift_package(dir)) {
         if (dir.empty()) {
-            return out;
+            return {};
         }
         dir = paths::dirname(dir);
     }
     const auto it = declared_.find(dir);
-    for (std::size_t i = 0; it != declared_.end() && i < it->second.size(); ++i) {
-        const auto& target = it->second[i];
-        if (!paths::within(path, target.dir) ||
+    return it == declared_.end() ? std::span<const SwiftTarget>{} : it->second;
+}
+
+std::vector<const SwiftTarget*> FileSet::declared(std::string_view path) const {
+    std::vector<const SwiftTarget*> out;
+    for (const auto& target : targets_around(path)) {
+        if (!target.placed || !paths::within(path, target.dir) ||
+            !target.has(below(path, target.dir)) ||
             (!out.empty() && out.front()->dir.size() > target.dir.size())) {
             continue;
         }
@@ -133,6 +149,13 @@ std::vector<const SwiftTarget*> FileSet::declared(std::string_view path) const {
         out.push_back(&target);
     }
     return out;
+}
+
+bool FileSet::left_out(std::string_view path, std::string_view root) const {
+    return std::ranges::any_of(targets_around(path), [&](const SwiftTarget& target) {
+        return !target.placed && target.name == paths::basename(root) &&
+               !target.has(below(path, root));
+    });
 }
 
 std::optional<FileId> FileSet::find(std::string_view path) const {

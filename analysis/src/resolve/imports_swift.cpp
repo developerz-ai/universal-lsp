@@ -1,7 +1,7 @@
 // Swift modules: `import Geometry` names a module, never a file, and a
 // module's files see each other without importing. Nothing in a source file
 // says which module it is in. Its package's manifest does where it gives a
-// target a `path:`, and SwiftPM's default layout: a target is
+// target a `path:`, an `exclude:` or its `sources:`, and SwiftPM's default layout: a target is
 // `<package>/Sources/<Target>/` or `<package>/Tests/<Target>/`, whole tree,
 // and a package inside another has a Package.swift of its own.
 // Any other layout (an Xcode project) has no module here and keeps
@@ -39,6 +39,37 @@ void each_target(std::string_view path, std::size_t from, Fn&& fn) {
         }
         begin = slash + 1;
     }
+}
+
+/// The paths in `["a.swift", "b/"]`, those of both lists in `x ? ["a"] : ["b"]`; none where it is
+/// anything else, which the manifest works out as it runs.
+std::optional<std::vector<std::string>> strings_of(std::string_view text) {
+    std::vector<std::string> out;
+    bool name = false; // of a condition, if a `?` is next
+    for (std::size_t at = 0; at < text.size(); ++at) {
+        const char c = text[at];
+        const auto rest = text.substr(at);
+        if (c == '"') {
+            const auto end = text.find('"', at + 1);
+            const auto file = text.substr(at + 1, end - at - 1);
+            if (name || end == std::string_view::npos ||
+                file.find('\\') != std::string_view::npos) {
+                return std::nullopt;
+            }
+            if (auto path = paths::join({}, file)) { // else it is outside
+                out.push_back(*std::move(path));
+            }
+            at = end;
+        } else if (rest.starts_with("//") || rest.starts_with("/*")) {
+            const auto end = text.find(rest[1] == '/' ? "\n" : "*/", at + 2);
+            at = end == std::string_view::npos ? text.size() : end + (rest[1] == '/' ? 0 : 1);
+        } else if (c == '?') {
+            name = false;
+        } else if (std::string_view("[],: \t\r\n").find(c) == std::string_view::npos) {
+            name = true;
+        }
+    }
+    return name ? std::nullopt : std::optional(std::move(out));
 }
 
 /// The nearest directory around `path` with a manifest.
@@ -96,11 +127,47 @@ std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
                                                 std::string_view path) {
     std::vector<SwiftTarget> out;
     const auto& given = *facts.namespace_aliases;
+    // A row for each argument that says something, the text of a list with its label.
+    constexpr std::string_view excluded = "exclude:";
+    constexpr std::string_view alone = "sources:";
     for (std::size_t i = 0; i < given.size(); ++i) {
-        const auto dir = paths::join(paths::dirname(path), facts.str(given.target[i]));
-        // `path: "."` is the whole package, whose files a directory of none cannot name.
-        if (dir && !dir->empty()) {
-            out.push_back({.name = std::string(facts.str(given.name[i])), .dir = *dir});
+        const auto text = facts.str(given.target[i]);
+        if (text.starts_with(excluded) || text.starts_with(alone)) {
+            continue;
+        }
+        if (auto dir = paths::join(paths::dirname(path), text)) {
+            out.push_back({.name = std::string(facts.str(given.name[i])),
+                           .dir = std::move(*dir),
+                           .placed = true,
+                           .without = {},
+                           .only = {}});
+        }
+    }
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        const auto text = facts.str(given.target[i]);
+        const bool taken_out = text.starts_with(excluded);
+        if (!taken_out && !text.starts_with(alone)) {
+            continue;
+        }
+        // Not told which: any may be taken out, and none is alone.
+        const auto files =
+            strings_of(text.substr(taken_out ? excluded.size() : alone.size()))
+                .value_or(taken_out ? std::vector<std::string>{""} : std::vector<std::string>{});
+        // Of two targets of the name, by an `#if`, which one this is said of is not told.
+        const auto name = facts.str(given.name[i]);
+        if (std::ranges::find(out, name, &SwiftTarget::name) == out.end()) {
+            out.push_back(
+                {.name = std::string(name), .dir = {}, .placed = false, .without = {}, .only = {}});
+        }
+        for (auto& target : out) {
+            if (target.name != name) {
+                continue;
+            }
+            if (taken_out) {
+                target.without.insert(target.without.end(), files.begin(), files.end());
+            } else {
+                target.only = files;
+            }
         }
     }
     return out;
@@ -110,7 +177,8 @@ std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
 // `Sources/App/Tests/` is a folder of App unless `Sources/App` is a package.
 std::string_view swift_module_root(std::string_view path, const FileSet& files) {
     if (const auto targets = files.declared(path); !targets.empty()) {
-        return path.substr(0, targets.front()->dir.size());
+        const auto size = targets.front()->dir.size();
+        return size == 0 ? std::string_view(".") : path.substr(0, size);
     }
     std::string_view root;
     if (path.ends_with(".swift")) {
@@ -119,6 +187,9 @@ std::string_view swift_module_root(std::string_view path, const FileSet& files) 
             root = found;
             return false;
         });
+        if (!root.empty() && files.left_out(path, root)) {
+            return {};
+        }
     }
     return root;
 }

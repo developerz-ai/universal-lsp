@@ -748,8 +748,8 @@ Limits that remain:
 
 - **The first look at a common name parses every file that writes it**: the column above. A new
   process starts with it again, and so does a reader that reopens its writer's cache.
-- **`explore` gets to it in steps** of 64 KiB, each about 30 ms: after 19 calls for `record`
-  nothing is left unread. `relations` of the symbol does it in one.
+- **`explore` gets to it in steps**, of 1 MiB since 1.3 (64 KiB when the table was made): the next
+  call goes on where the last one stopped. `relations` of the symbol does it in one.
 - **Without a parse `explore` of a common name is still two to three times what it was before it
   looked beside proven callers**: 36 ms against 14 for `record`. That is spread over the look
   at each file on disk (29 %), unpacking the facts of those that write the name (16 %) and the
@@ -777,8 +777,9 @@ Where the time went, and what was done:
   words of its code, a byte a word (+1% of a cache). A file it rules out stays closed if a stat
   shows that it is still the file that was indexed: 2.1 µs a file with the inodes in memory,
   15 ms for django's 6,824 files.
-- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them and
-  says how many it left; `relations` has no such bound.
+- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them (1 MiB
+  since 1.3, [below](#measured-a-first-explore-2026-12-27)) and says how many it left; `relations`
+  has no such bound.
 - **Every file's facts decoded to say that there is no test** (2026-12-25): of a project without one,
   `impact` cost 86k instructions a file and `explore` 93k, where a question about the tests had just
   been added. Whether a test is in a file stands beside its facts now, as the filter does, and the
@@ -1111,3 +1112,63 @@ instead of 3,675 for a rare one, 24 files pending.
 
 The growth of the first three is held by step counts in `engine_steps_test` (`ManyUnused`,
 `WalkSteps.FunctionsOfOneNameAreLookedForOnce`).
+
+## Measured: a first `explore` (2026-12-27)
+
+1.3 made the first `explore` of a process slower (0.5 to 0.7 s in the middle of 22 projects). It says
+of the symbols asked about who else may use their names, and may parse 1 MiB for that where 1.2 stopped
+at 64 KiB: twice, for who depends on them and for their uses, and 256 KiB more for their tests. Half to
+four fifths of the instructions went into those parses.
+
+Median of 9 new processes, a GitHub runner with 4 processors; instructions are of all threads:
+
+| `explore`                                |  1.2.0 |  1.3.0 | before |    now | instructions  |
+| ---------------------------------------- | -----: | -----: | -----: | -----: | ------------- |
+| django, how `QuerySet.filter` builds SQL | 0.28 s | 0.53 s | 0.53 s | 0.29 s | 4.46 → 2.12 G |
+| django, `QuerySet.filter`                | 0.23 s | 0.32 s | 0.31 s | 0.22 s | 2.56 → 1.75 G |
+| neovim, how the LSP client attaches      | 0.09 s | 0.47 s | 0.49 s | 0.18 s | 4.71 → 1.57 G |
+| neovim, `nvim_buf_set_lines`             | 0.04 s | 0.18 s | 0.19 s | 0.18 s | 1.80 → 1.69 G |
+| swift-nio, how a scheduled task runs     | 0.21 s | 0.48 s | 1.51 s | 0.47 s | 5.20 → 2.50 G |
+| swift-nio, `ByteBuffer.writeInteger`     | 0.14 s | 0.08 s | 0.16 s | 0.11 s | 1.06 → 0.62 G |
+| symfony, how the router matches          | 0.33 s | 0.66 s | 0.64 s | 0.59 s | 4.94 → 4.45 G |
+| symfony, `HttpKernel.handle`             | 0.27 s | 0.47 s | 0.46 s | 0.36 s | 3.57 → 2.64 G |
+
+"Before" and "now" are built on the runner, the releases are the published binaries. The code of 1.3.0
+built there takes three times as long on Swift as the published one (1.6 s for the first question), so
+of swift-nio only "before" and "now" compare. Over MCP, about 40 questions each
+asked of a running daemon for the first time, median: django 136 → 118 ms, neovim 115 → 48,
+swift-nio 294 → 123, symfony 258 → 181.
+
+What it was, and what was done:
+
+- **Most of the files were parsed to be told that a name stands in a comment**: 48 of the 77 for the
+  django question. The extraction has the tree of each file in its hands, so now it writes down where
+  the comments and strings are (`analysis/extract/prose.hpp`), which makes an index 1.8 % larger. A
+  place in one is not asked of a tree, and neither is a variable of PHP. Such a place is charged to the
+  budget all the same, as its parse would be, so an answer looks at the files it did and says of the
+  same ones that it did not.
+- **The files with a use were decoded twice**, for the search and for the list: 184 of the 239 of a
+  django method. They are decoded once, ahead, on several threads.
+
+The answers are the same: 166 questions of the four projects, compared to the byte with the build before.
+Fourteen differ, each in what the summary and the last lines say of the source shown, which was wrong
+when that source had been left out.
+
+Guards: `engine_steps_test` (`ExploreSteps.WhatAnAnswerParsesHasABound`, which a larger budget fails,
+and `TheFilesOfItsUsersAreDecodedOnce`), `engine_name_uses_test` (`NameProse`: every word of every
+plugin's samples, by the index and by the tree; `NothingIsParsedForWhatACommentSays`).
+
+Limits that remain, and what was tried:
+
+- **django alone is back at 1.2.0.** neovim and symfony still take 1.3 to 4.5 times as long. What is
+  left is parsing code: 35 files for `nvim_buf_set_lines`, where a query for the languages in a Lua
+  string is much of it, and 44 for the router question even without the files of `match`.
+- **A word of the language is a word of the code.** 98 of 132 files of symfony are parsed for a method
+  `match`, which PHP 8 has as a keyword. Left out of the filter (`analysis/extract/code_words.hpp`) the
+  router question took 0.46 s instead of 0.59, but the filter then said of a file with
+  `t.operator bool()` that it does not have that name: a use was lost. It wants a rule that knows which
+  words a name can have.
+- **Rust has no such map.** Its strings name what is in scope, so only its comments would be in it, and
+  ripgrep's index went over its size limit (0.505 of the source, 0.5 allowed).
+- **The parses that are left run on one thread.** Files opened ahead of a budget were for nothing
+  wherever a name ended inside a batch: twice the instructions for the swift-nio question.

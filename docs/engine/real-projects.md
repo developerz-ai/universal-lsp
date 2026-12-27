@@ -164,6 +164,8 @@ each line. The other commands take about as long as they did.
 
 **A first `explore` is slower**, in the middle 0.7 seconds where it was 0.5: it reads more of the files to
 put the right one first. So is `affected` on vscode (13.7 seconds, 7.5 before) and spark (2.0, 1.0 before).
+Since then django is back at the time of 1.2.0 and others are part of the way
+([performance.md](performance.md#measured-a-first-explore-2026-12-27)).
 
 What the runs found was fixed in 1.3 itself, each with a test made from the place that showed it:
 

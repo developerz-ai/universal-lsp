@@ -122,7 +122,7 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
     if (importing || (!local && cursor.kind != Cursor::Kind::definition &&
                       std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
         // `build()`: no edge has that name.
-        if (auto taken = imported(service, *view, cursor, out, stop)) {
+        if (auto taken = imported(service, *view, cursor, stop)) {
             out = std::move(*taken);
         }
     }

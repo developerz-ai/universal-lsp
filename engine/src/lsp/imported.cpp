@@ -143,18 +143,20 @@ std::optional<TSNode> import_of(const DocView& view, TSNode root, TSNode name,
     return std::nullopt;
 }
 
-/// Whether `declare module "bun" { ... }` stands around `symbol`, for module `spec`.
-bool declared_in(const Symbol& symbol, std::string_view spec, const std::stop_token& stop) {
-    const bool indexed = symbol.snap && symbol.row != kNoRow;
-    if (!indexed && (!symbol.view || symbol.def == kNone)) {
-        return false;
-    }
-    const FileFacts& facts =
-        indexed ? symbol.snap->files()[symbol.snap->row_file(symbol.row)]->extracted->surface()
-                : symbol.view->facts(stop);
-    const auto module =
-        facts.ambient_module(indexed ? symbol.snap->row_def(symbol.row) : symbol.def);
-    return module != kNone && facts.str(facts.defs.name[module]) == spec;
+/// What a `declare module "bun" { ... }` of the workspace has under `name`, for module `spec`.
+std::vector<Symbol> declared(Service& service, const Context& ctx, std::string_view spec,
+                             std::string_view name, std::string_view language,
+                             const std::stop_token& stop) {
+    std::vector<Symbol> out;
+    for_same_name_rows(*ctx.snap, name, language, [&](Row row) {
+        const FileFacts& facts = ctx.snap->files()[ctx.snap->row_file(row)]->extracted->surface();
+        const auto module = facts.ambient_module(ctx.snap->row_def(row));
+        if (module != kNone && facts.str(facts.defs.name[module]) == spec) {
+            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+        }
+        return out.size() < kMaxGuesses;
+    });
+    return out;
 }
 
 } // namespace
@@ -190,8 +192,7 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
 }
 
 std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
-                                            const Cursor& cursor, std::vector<Symbol> guesses,
-                                            const std::stop_token& stop) {
+                                            const Cursor& cursor, const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     const auto tree = script(facts.language) ? view.tree() : analysis::parse::TreeHandle{};
     if (!tree) {
@@ -220,8 +221,10 @@ std::optional<std::vector<Symbol>> imported(Service& service, const DocView& vie
     }
     auto found = exported_by(service, ctx, taken->spec, taken->name, stop);
     if (found.targets.empty() && found.outside) {
-        std::erase_if(guesses, [&](const Symbol& s) { return !declared_in(s, taken->spec, stop); });
-        return guesses;
+        // `import Till from "till"`: a default is most likely called so there too.
+        const auto& there = found.outside->name;
+        return declared(service, ctx, found.outside->spec,
+                        member || there == "default" ? cursor.name : there, facts.language, stop);
     }
     if (member || found.targets.empty()) {
         return std::nullopt;

@@ -11,6 +11,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -143,9 +144,10 @@ protected:
     }
 
     std::string fresh_answers() {
-        const auto dir = scratch_.path() / "fresh";
-        fs::remove_all(dir);
-        return answers(*open(options(dir))->settle().snapshot);
+        // The oracle only reads its in-memory answers; nothing reopens it.
+        auto fresh = options();
+        fresh.cache_dir.reset();
+        return answers(*open(std::move(fresh))->settle().snapshot);
     }
 
     std::vector<std::string> sources() const {

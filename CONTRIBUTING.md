@@ -41,6 +41,27 @@ bin/dev help       # every other command
 `bin/setup` names anything missing and how to install it. If a step needs
 knowledge that is not in the repo, that is a bug in our DX — file it.
 
+### Fleet setup with mise
+
+Run `bin/setup` from the checkout. If mise has the exact version in `.bun-version`
+installed, setup prefers it over the default Bun on `PATH` before loading repository
+scripts. Setup does not install Bun. Without that mise installation, supply Bun at
+or above `.bun-version` on `PATH`.
+
+Setup does not change the calling shell's `PATH`. For follow-up commands such as
+`bin/check` or the Linux symbolization tests, select and verify the same installation
+from the checkout root:
+
+```bash
+bun_home=$(mise where "bun@$(<.bun-version)") &&
+  export PATH="$bun_home/bin:$PATH" &&
+  bun --version &&
+  bun test scripts/symbolize.test.ts
+```
+
+The reported Bun version should match `.bun-version`. On Linux, the test output
+should show passing cases for separate symbols and for the release debug archive.
+
 ## The loop
 
 `bin/check --files <paths>` after an edit, `bin/check --changed` before a push. The full gate,

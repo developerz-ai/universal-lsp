@@ -92,6 +92,18 @@ TEST_F(ImplicitUses, ASpecNamesThemAsTheyAreWritten) {
     EXPECT_EQ(places("::Till::operator[]"), Names{}) << "it is in shop";
 }
 
+/// Case and separators may differ from what was asked, signs that are the name may not:
+/// `operator<` is none of the operators there are, and `~Row` is not `Row`.
+TEST_F(ImplicitUses, OneThatIsNotThereIsNoOther) {
+    for (const std::string spec : {"operator<", "operator<=>", "operator new", "~Row", "~run"}) {
+        EXPECT_EQ(places(spec), Names{}) << spec;
+        EXPECT_TRUE(indexer::rows_named(snap_->symbols(), spec).empty()) << spec;
+    }
+    EXPECT_EQ(places("row"), Names{"row.dart:1"});
+    EXPECT_EQ(places("till"), Names{"till.hpp:4"}) << "and not its destructor";
+    EXPECT_EQ(indexer::rows_named(snap_->symbols(), "till").size(), 1U);
+}
+
 /// Dart's is named `==`: both ways of writing it are one question, C++'s own first.
 TEST_F(ImplicitUses, TheSignIsTheSameWithTheWordAndWithout) {
     EXPECT_EQ(places("Row.=="), Names{"row.dart:2"});

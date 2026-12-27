@@ -51,6 +51,18 @@ bool constructs(const analysis::index::SymbolTable& t, Row row) {
             !analysis::extract::name_byte(around[around.size() - name.size() - 1]));
 }
 
+/// `operator<`, `~Till`: its signs are what tells it from another.
+bool named_by_signs(std::string_view name) {
+    const auto asked = analysis::extract::asked_operator(name);
+    return asked && asked->size == name.size() && !asked->maybe_words;
+}
+
+/// `orderTotal` where `order_total` is asked: the same but for case and separators.
+bool loosely_named(std::string_view name, std::string_view asked) {
+    return analysis::search::normalize(name) == analysis::search::normalize(asked) &&
+           !named_by_signs(name) && !named_by_signs(asked);
+}
+
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     std::string want;
     for (const char c : spec.substr(1)) {
@@ -118,10 +130,11 @@ std::vector<Row> rows_named(const analysis::index::SymbolTable& t, std::string_v
             rows.push_back(r);
         }
     }
-    if (rows.empty()) {
+    if (rows.empty() && !named_by_signs(name)) {
         const auto want = analysis::search::normalize(name);
         for (Row r = 0; r < t.size(); ++r) {
-            if (t.live(r) && analysis::search::normalize(t.name(r)) == want) {
+            if (t.live(r) && analysis::search::normalize(t.name(r)) == want &&
+                !named_by_signs(t.name(r))) {
                 rows.push_back(r);
             }
         }
@@ -277,8 +290,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
                 named.push_back(r);
             } else if (t.name(r) == name || t.qualified_name(r) == name) {
                 named.push_back(r);
-            } else if (analysis::search::normalize(t.name(r)) ==
-                       analysis::search::normalize(name)) {
+            } else if (loosely_named(t.name(r), name)) {
                 loose.push_back(r);
             }
         }

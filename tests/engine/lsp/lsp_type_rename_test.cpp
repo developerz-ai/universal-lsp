@@ -37,6 +37,14 @@ const std::vector<TypeRename>& type_renames() {
          "till/till.cpp",
          "#include \"till.hpp\"\nTill::Till(int n) {}\nTill::~Till() {}\n"
          "int Till::count() const { return 1; }\n"},
+        {"CppConversion", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {};\nstruct Row {\n  operator |Till() const;\n"
+         "  operator const |Till&() const;\n};\n",
+         "till/row.cpp", "#include \"till.hpp\"\nRow::operator Till() const { return Till(); }\n"},
+        {"CsharpConversion", "csharp", "till/Row.cs",
+         "class |Till { }\nclass Row {\n"
+         "  public static explicit operator |Till(Row row) => null;\n}\n",
+         "till/Use.cs", "class Use {\n  Till Run(Row row) { return (Till)row; }\n}\n"},
         {"CppInItsClass", "cpp", "till/till.hpp",
          "#pragma once\nstruct |Till {\n  ~|Till() { shut(); }\n  void shut() {}\n"
          "  |Till& operator=(const Till& other) { return *this; }\n};\n",

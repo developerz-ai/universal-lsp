@@ -43,7 +43,8 @@ bool owner_only_acl(int directory, uid_t owner) {
     (void)owner;
 
     // These local filesystems enforce POSIX modes and ACL masks in the
-    // kernel. Remote servers and user-space filesystems may apply other ACLs.
+    // kernel. Remote servers and user-space filesystems may apply other ACLs:
+    // a server of NFS can be asked for them.
     struct statfs filesystem {};
 
     if (::fstatfs(directory, &filesystem) != 0) {
@@ -58,6 +59,8 @@ bool owner_only_acl(int directory, uid_t owner) {
     case TMPFS_MAGIC:
     case XFS_SUPER_MAGIC:
         return true;
+    case NFS_SUPER_MAGIC:
+        return only_owner_writes_nfs(directory);
     default:
         return false;
     }

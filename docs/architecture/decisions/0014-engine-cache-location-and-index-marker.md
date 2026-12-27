@@ -33,8 +33,11 @@
   publishing it. First publication requires a protected staging location on
   the same mount that can reproduce the checkout's group and ACL inheritance.
   The existing private index cache can serve as that location.
-  Marker staging requires a local filesystem where ULSP can verify the entry
-  permissions. Use `--no-marker` when the filesystem cannot provide that guarantee.
+  Marker staging requires a filesystem where ULSP can verify the entry
+  permissions: a local one, or NFS whose server says its ACLs (version 4 with ACL
+  support, version 3 with its ACL side protocol; a Linux server has both). On any other
+  (FUSE, SMB, NFS from a server that says none) `init` and `sync` build the index, exit 0
+  and note that no marker was written. `--no-marker` asks for none.
 - Editor and daemon sessions never create `.ulsp/`; only explicit CLI verbs do.
 - Absent, unreadable or `complete: false` marker ⇒ index unusable ⇒ MCP `isError`
   ([0012](0012-agent-surface-mcp-tools.md)), CLI exit 3.

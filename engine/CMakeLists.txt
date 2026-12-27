@@ -534,7 +534,8 @@ if(WIN32)
 else()
     target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(ulsp_index PRIVATE src/cache/marker_prepare_linux.cpp)
+        target_sources(ulsp_index PRIVATE src/cache/marker_nfs_linux.cpp
+                                         src/cache/marker_prepare_linux.cpp)
     endif()
 endif()
 

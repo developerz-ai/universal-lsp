@@ -56,24 +56,26 @@ renamed_imports(const extract::FileFacts& facts) {
     return out;
 }
 
-/// FileRecord::macro_blocks of a Rust file's facts.
-static std::vector<FileRecord::MacroBlock> rust_macro_blocks(StringPool& strings,
-                                                             const extract::FileFacts& facts) {
-    std::vector<FileRecord::MacroBlock> out;
+/// FileRecord::macro_blocks and rust_item_calls of a Rust file.
+static void rust_macro_calls(StringPool& strings, FileRecord& r) {
+    const auto& facts = r.surface();
     for (std::size_t i = 0; i < facts.macro_blocks.size(); ++i) {
         const auto span = facts.macro_blocks[i];
-        if (out.empty() || out.back().span != span) {
-            out.push_back({.span = span, .opaque = false, .calls = {}});
-        }
-        auto& block = out.back();
         const auto name = facts.str(facts.macro_names[i]);
-        if (name.empty()) {
-            block.opaque = true;
-        } else {
-            block.calls.push_back(strings.intern(name));
+        const auto macro = name.empty() ? std::nullopt : std::optional(strings.intern(name));
+        if (span.empty()) {
+            r.rust_item_calls.push_back({.at = span.begin, .macro = macro});
+            continue;
+        }
+        if (r.macro_blocks.empty() || r.macro_blocks.back().span != span) {
+            r.macro_blocks.push_back({.span = span, .opaque = false, .calls = {}});
+        }
+        auto& block = r.macro_blocks.back();
+        block.opaque = block.opaque || !macro;
+        if (macro) {
+            block.calls.push_back(*macro);
         }
     }
-    return out;
 }
 
 FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
@@ -201,7 +203,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             }
         }
         r.rust_qualified = Index(std::move(qualified));
-        r.macro_blocks = rust_macro_blocks(ws.strings, r.surface());
+        rust_macro_calls(ws.strings, r);
     }
     const auto& im = r.surface().imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
@@ -229,8 +231,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
-            if (r.unseen_names == extract::UnseenNames::package) {
-                break; // what the file is called, no definition of it
+            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
+                break; // what the file or a target is called, no definition of it
             }
             if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);

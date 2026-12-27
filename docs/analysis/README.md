@@ -277,7 +277,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   neither a go.work nor a `replace` says so; of two with one path, the one a go.work uses. In it the
   package's directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
-  `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
+  `a.b.X` → a Kotlin or Java file declaring that qualified name (`a.b.X.Companion.of` is `X.of`:
+  what a companion has is its class's here), and in Java `a.b.UtilKt` → the
   Kotlin file whose class that is (_Languages that share packages_ below). The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
@@ -319,13 +320,34 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the function around it or a class around it is of its type; anywhere else it is a candidate, and
   so it is behind a block that runs on an object not known (`with(x) { }`, `types.library_self`),
   which may have one of the name. A `val` is written by its own class alone.
+- <a id="kotlin-library-extensions"></a>**An extension on a type that is not here**
+  (`KotlinLookup::on_value`, `resolve/kotlin_extensions.cpp`): `"a".toUrl()` of
+  `fun String.toUrl()`, at the top of a file or in an object. The library may have a member or an
+  extension of the name, so it is certain only where neither can be meant: the receiver is what the
+  value's type is called and no import says they are two classes, no nearer scope shows another (an
+  object around the call, an import by name, the package, a star import, in that order), and it
+  takes no argument as the call passes none. With arguments (`String.startsWith` has other ones), or
+  for some values of the type alone (`fun List<Id>.sum()`, `modifier::narrowed`), or where it is
+  `internal` in another module, it is `name_unique`: the one that is in scope. So is one that an
+  import names where the value's type is not told, or another, as a `String` is a `CharSequence`.
+  One seen in another way is a candidate there. `fun Url.Companion.of()` is called on the class,
+  `Url.of()`.
+- **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
+  `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
+  whole, a constant's or a field's, the member is that type's, but one of a body of its own comes
+  first (`FAST { override fun run() {} }`); else the path is one.
 - <a id="kotlin-source-sets"></a>**What one Kotlin file sees of another**: not what is `private` at
   the top of another file, nor what is compiled for other platforms only. A source set is told by
   the path, `src/jvmMain/kotlin` or `jvm/src`, and its platforms by its name (`common`, `jvm`,
-  `jvmAndPosix`, `nonJvm`, `iosArm64`): it sees the sets that are compiled for each of its own.
-  A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing. An `actual` function,
-  property or member has an `overrides` edge to its `expect` one, where the parameters are the same,
-  and so is used where that is (`resolve/overrides_expected.cpp`).
+  `jvmAndPosix`, `nonJvm`, `iosArm64`, `commonJvmAndroid`): it sees the sets that are compiled for
+  each of its own, in `src/<set>/kotlin` those of its own module, and no set of tests but from one.
+  A name with a word not in the list of `resolve/jvm_source_roots.cpp` limits nothing. `import p.*`
+  shows the whole package, in whichever module a part of it is: of two modules that have a name the
+  nearest one, by the source set or the directory; what is `internal` in another module is not
+  among them. A set of tests sees `commonJvmAndroid` from `commonTest` too, for its module may be
+  built for those platforms alone. An `actual` function, property or member has an `overrides` edge
+  to its `expect` one, where the parameters are the same, and so is used where that is
+  (`resolve/overrides_expected.cpp`).
 - **Scala's names** (`extract/scala_imports.cpp`, `resolve/companions.cpp`): a file is in the package
   that its clauses name together, and sees that one's names and what it imports, renamed or by
   `_`, from there to the end of the block. A package is one over all the modules of a build. Of a
@@ -640,10 +662,17 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the module `super` is (the one whose `mod` declares the file); a file no `mod` declares, or
   reached with no `mod` naming it, gives candidates. A file no crate
   root is known to declare places only its own inline modules; past that the answer is a
-  candidate, never certain and never dropped. An `#[cfg]` `use`
-  hides no glob, even one of a crate not indexed: both are candidates. The file-level import edge of
-  a `use` goes to the last module on its path that is certain: `io` of `crate::io::copy`, where
-  `copy` is under an `#[cfg]`.
+  candidate, never certain and never dropped. The file-level import edge of a `use` goes to the
+  last module on its path that is certain.
+- <a id="rust-cfg"></a>**What an `#[cfg]` may leave out, of Rust** (`resolve/rust_items.cpp`), an
+  item, a `use` or a `mod`, by its own attribute or the macro it is given to: what it hides is a
+  candidate beside it, another item of the name, a glob, an outer module. Where a path can mean
+  nothing else it is certain: a build without it compiles no such path (`RustFound::sure`). It is a
+  candidate where that build may mean what is not seen here: beside the glob of a crate, beside a
+  macro called among the items that may write one (`include!`, a crate's, one of the workspace that
+  is not `inert`), where the path starts with the name of a crate, and where std's prelude has the
+  bare name. Of a module that several `mod name;` declare, each under its own `#[cfg]`, whoever
+  sees one of them sees it.
 - **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
   the file it stands in, or of the inline module around it. The file is the module that names it,
   so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a
@@ -675,10 +704,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   its facts are cached alone, and `FileFacts::given` keeps which macro has which text. What the macro
   makes of them the resolver asks (`resolve/rust_given.cpp`) of its rules, whichever file has it
   (`rust_hands_on`): one that takes `$($item:item)*` and writes `$( #[cfg(..)] $item )*` hands them
-  on, so what they use is certain, and they are as certain themselves as any item under an `#[cfg]`,
-  or plainly certain without one. `thread_local!`, `lazy_static!` and pin-project-lite's
-  `pin_project!` are known by name. Of a macro that is not found, or does anything else with them,
-  they and what they use are candidates.
+  on, so what they use is certain, and they are as certain themselves as
+  [any item under an `#[cfg]`](#rust-cfg), or plainly certain without one. `thread_local!`,
+  `lazy_static!` and pin-project-lite's `pin_project!` are known by name. Of a macro that is not
+  found, or does anything else with them, they and what they use are candidates.
 - **Rust reads**: constants, statics, variants (`Color::Red`, in a pattern too), associated
   constants, functions as values, fields (`self.x`, a literal's, a pattern's, shorthand). What a
   parameter, a `let` or a pattern binds hides them from where Rust says it does
@@ -702,10 +731,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   switched over is declared as one, and an ordinary constant when it is a number or a string
   (`java.lang.String` spelled whole: a simple `String` may be a type of the package). A
   selector whose type the file does not tell gives candidates, of both, any enum's constant included.
-- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
-  `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
-  manifest is read for dependencies, so what another package declares is only a candidate, and an
-  import of its module gives no import edge.
+- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets: the directory that the
+  package's `Package.swift` gives one, `.target(name: "Shapes", path: "Source")`, read as text and
+  never run (the plugin's `@name.elsewhere` and `@name.here`), else `Sources/<Target>/` or
+  `Tests/<Target>/`. Of two directories the inner one is a file's; one package inside another is told
+  by its `Package.swift`. A save that moves a target resolves the whole workspace again. No manifest
+  is read for dependencies, so what another package declares is only a candidate, and an import of
+  its module gives no import edge.
 - **Markdown code spans** are `FileFacts::code_spans` (text, line, section), read
   from prose and table cells once, at extraction. "Docs that name X" and docs
   drift answer from them; no query parses Markdown.

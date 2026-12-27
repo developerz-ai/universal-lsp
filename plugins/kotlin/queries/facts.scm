@@ -65,8 +65,8 @@
 ; owns it, as `Store.twice` (the same node tags.scm names `twice`: one definition),
 ; and the resolver puts it in Store's member table. Still a function, which
 ; another extension calls bare. Of `List<Id>` the receiver is List, of `Outer.Tok` the whole.
-; Left as they are: one of a type parameter (`fun <T> T.same()`), which any value has, one of a
-; function type, and one written in a class, which only that class sees.
+; Left as they are: one of a type parameter (`fun <T> T.same()`), which any value has, and one of a
+; function type.
 ((source_file
   (function_declaration
     receiver: (receiver_type [
@@ -81,6 +81,19 @@
       (nullable_type (user_type) @qualifier.absolute @receiver)])
     . (variable_declaration . (simple_identifier) @name)) @definition.variable)
   (#strip! @qualifier.absolute "<[\\s\\S]*$"))
+; One written in a class, `companion object { fun String.toUrl() }`, stays that class's.
+(class_body
+  (function_declaration
+    receiver: (receiver_type [
+      (user_type) @receiver
+      (nullable_type (user_type) @receiver)])
+    . (simple_identifier) @name) @definition.method)
+(class_body
+  (property_declaration
+    receiver: (receiver_type [
+      (user_type) @receiver
+      (nullable_type (user_type) @receiver)])
+    . (variable_declaration . (simple_identifier) @name)) @definition.field)
 
 ; What a bare name is called on: a lambda may run on an object of its own, `routing { get("/") }`,
 ; and so do the body of an object with no name, a function with a receiver and its accessors.

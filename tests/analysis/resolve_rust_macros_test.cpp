@@ -196,8 +196,7 @@ TEST(RustMacros, ItemsPassedThroughAreDefinitionsAndACallResolvesToThem) {
         ASSERT_FALSE(hits.empty());
         EXPECT_EQ(table.name(hits.front().row), name);
     }
-    check({{{{"src/lib.rs", source}},
-            "src/lib.rs:dial -calls_candidate[heuristic of 1]-> src/lib.rs:connect"}});
+    check({{{{"src/lib.rs", source}}, "src/lib.rs:dial -calls[resolved]-> src/lib.rs:connect"}});
 }
 
 // known-limits.md, "An item a macro is given": a call in a function's body may stand for
@@ -373,8 +372,9 @@ TEST(RustMacros, RedefinitionsUseOnlyTheVisiblePredecessor) {
     EXPECT_EQ(found.find(certain + "absent"), std::string::npos) << found;
 }
 
+// A guard is seen where a crate's glob may have what it leaves out.
 TEST(RustMacros, InvocationGuardsSurviveNestedPayloads) {
-    const std::string pass = "macro_rules! m { ($i:item) => { $i } }\n";
+    const std::string pass = "use dep::*;\nmacro_rules! m { ($i:item) => { $i } }\n";
     for (const auto* call :
          {"#[cfg(any())] m! { fn f() {} }", "#[cfg_attr(unix, cfg(any()))] m! { fn f() {} }",
           "#[cfg(any())] m! { m! { fn f() {} } }"}) {
@@ -397,13 +397,15 @@ TEST(RustMacros, PayloadLookupUsesInvocationSyntaxAndScope) {
 }
 
 TEST(RustMacros, AGuardedLocalKnownNameDoesNotHideItsPayload) {
-    check({{{{"src/lib.rs", "macro_rules! println { ($i:item) => { #[cfg(any())] $i } }\n"
-                            "println! { fn f() {} } fn run() { f(); }"}},
+    check({{{{"src/lib.rs",
+              "use dep::*;\nmacro_rules! println { ($i:item) => { #[cfg(any())] $i } }\n"
+              "println! { fn f() {} } fn run() { f(); }"}},
             "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
 }
 
 TEST(RustMacros, QualifiedTranscriberGuardsKeepPayloadsUncertain) {
-    check({{{{"src/lib.rs", "#[macro_export] macro_rules! m { ($i:item) => { #[cfg(any())] $i } }\n"
+    check({{{{"src/lib.rs", "use dep::*;\n"
+                            "#[macro_export] macro_rules! m { ($i:item) => { #[cfg(any())] $i } }\n"
                             "crate::m! { fn f() {} } fn run() { f(); }"}},
             "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:f"}});
 }

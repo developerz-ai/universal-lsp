@@ -182,12 +182,13 @@ TEST(RustDoubtCfg, AConditionalExternalUseHidesNoGlob) {
     }
 }
 
-// A `use` an `#[cfg]` may leave out is no certain answer even alone.
-TEST(RustDoubtCfg, AConditionalUseAloneIsACandidate) {
-    const auto found = edges({{"src/lib.rs", "mod a;\n#[cfg(unix)] use crate::a::f;\n"
-                                             "fn run() { f(); }\n"},
-                              {"src/a.rs", kF}});
-    expect(found, "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f");
+// A `use` an `#[cfg]` may leave out is all that `f` can mean, where nothing unseen may be `f`.
+TEST(RustDoubtCfg, AConditionalUseAloneIsCertain) {
+    const std::string lib = "mod a;\n#[cfg(unix)] use crate::a::f;\nfn run() { f(); }\n";
+    expect(edges({{"src/lib.rs", lib}, {"src/a.rs", kF}}),
+           "src/lib.rs:run -calls[resolved]-> src/a.rs:f");
+    expect(edges({{"src/lib.rs", lib + "use dep::*;\n"}, {"src/a.rs", kF}}),
+           "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/a.rs:f");
 }
 
 // What another file's answer read changes with an `#[cfg]` added to a function or
@@ -195,18 +196,18 @@ TEST(RustDoubtCfg, AConditionalUseAloneIsACandidate) {
 TEST(RustDoubtCfg, AddingACfgReachesTheReaders) {
     graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/lib.rs", "mod a;\nmod b;\nmod user;\n"},
-                   {"src/a.rs", kF},
-                   {"src/b.rs", "pub use crate::a::f;\n"},
+                   {"src/a.rs", "pub use dep::*;\n" + kF},
+                   {"src/b.rs", "pub use dep::*;\npub use crate::a::f;\n"},
                    {"src/user.rs", "fn go() { crate::a::f(); }\nfn via() { crate::b::f(); }\n"}});
     auto found = test::reference_edges(g);
     expect(found, "src/user.rs:go -calls[resolved]-> src/a.rs:f");
     expect(found, "src/user.rs:via -calls[resolved]-> src/a.rs:f");
-    test::feed(g, "src/b.rs", "#[cfg(unix)] pub use crate::a::f;\n");
+    test::feed(g, "src/b.rs", "pub use dep::*;\n#[cfg(unix)] pub use crate::a::f;\n");
     g.settle();
     found = test::reference_edges(g);
     expect(found, "src/user.rs:go -calls[resolved]-> src/a.rs:f");
     expect(found, "src/user.rs:via -calls_candidate[heuristic of 1]-> src/a.rs:f");
-    test::feed(g, "src/a.rs", "#[cfg(unix)] pub fn f() {}\n");
+    test::feed(g, "src/a.rs", "pub use dep::*;\n#[cfg(unix)] pub fn f() {}\n");
     g.settle();
     found = test::reference_edges(g);
     expect(found, "src/user.rs:go -calls_candidate[heuristic of 1]-> src/a.rs:f");

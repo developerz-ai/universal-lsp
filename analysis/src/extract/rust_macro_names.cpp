@@ -14,6 +14,7 @@ bool rust_known_macro(std::string_view name) noexcept {
                                                                    "assert_matches",
                                                                    "assert_ne",
                                                                    "bail",
+                                                                   "compile_error",
                                                                    "concat",
                                                                    "dbg",
                                                                    "debug",

@@ -170,7 +170,8 @@ TEST(RustCfg, AnImportBesideADeclarationIsAnAlternative) {
 // An `extern` block under one leaves out all it declares; one of two is no block's but its own.
 TEST(RustCfg, WhatAnExternBlockDeclaresIsAsConditionalAsTheBlock) {
     const auto called = [](const std::string& block) {
-        return edges({{"src/lib.rs", block + "\nfn run() { unsafe { tick() } }\n"}});
+        return edges({{"src/lib.rs", "use dep::*;\n" + block + // which may have a `tick` too
+                                         "\nfn run() { unsafe { tick() } }\n"}});
     };
     const std::string sure = "src/lib.rs:run -calls[resolved]-> src/lib.rs:tick";
     const std::string maybe = "src/lib.rs:run -calls_candidate[heuristic of 1]-> src/lib.rs:tick";
@@ -186,7 +187,7 @@ TEST(RustCfg, WhatAnExternBlockDeclaresIsAsConditionalAsTheBlock) {
 }
 
 // An item under `#[cfg]` may not be built: what it hides stays an answer beside it,
-// in a block as in a module, and alone it is a candidate, never certain.
+// in a block as in a module. Alone it is all that its name can mean.
 TEST(RustCfg, AConditionalItemHidesNothingForCertain) {
     const auto found = edges(
         {{"src/lib.rs", "mod a;\nuse crate::a::*;\nfn f() {}\n"
@@ -203,7 +204,7 @@ TEST(RustCfg, AConditionalItemHidesNothingForCertain) {
     expect(found, "src/lib.rs:plain -calls[resolved]-> src/lib.rs:plain::f");
     expect(found, "src/lib.rs:module -calls_candidate[heuristic of 2]-> src/lib.rs:g");
     expect(found, "src/lib.rs:module -calls_candidate[heuristic of 2]-> src/a.rs:g");
-    expect(found, "src/lib.rs:alone -calls_candidate[heuristic of 1]-> src/lib.rs:only");
+    expect(found, "src/lib.rs:alone -calls[resolved]-> src/lib.rs:only");
 }
 
 // Whatever attribute can take an item out of the build makes it conditional: a

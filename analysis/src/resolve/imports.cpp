@@ -349,12 +349,12 @@ std::vector<std::string> import_stems(std::string_view spec) {
     return out;
 }
 
-std::vector<std::string_view> file_stems(std::string_view path) {
+std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files) {
     std::vector<std::string_view> out{paths::stem(path), {}};
     if (const auto dir = paths::basename(paths::dirname(path)); !dir.empty()) {
         out.push_back(dir);
     }
-    std::ranges::copy(swift_target_names(path), std::back_inserter(out));
+    std::ranges::copy(swift_modules(path, files), std::back_inserter(out));
     return out;
 }
 

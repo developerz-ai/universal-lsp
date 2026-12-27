@@ -221,7 +221,7 @@ FlatSet<FileId> DefinitionReaders::find_importers() {
         ws_.saved->add_importers(file_, files);
     }
     FlatSet<FileId> waiting;
-    for (const auto stem : file_stems(ws_.files.path(file_))) {
+    for (const auto stem : file_stems(ws_.files.path(file_), ws_.files)) {
         ws_.reverse.dependents_of_stem(stem, waiting);
     }
     for (const auto file : waiting) {

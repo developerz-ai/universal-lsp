@@ -313,9 +313,12 @@ inline constexpr Modifiers mixin = Modifiers{1} << (count + 8U);
 /// `operator fun`, Lua's `__index` (@definition.implicit). That nothing names it says
 /// nothing of whether it is used, and the language finds it by its name.
 inline constexpr Modifiers implicit = Modifiers{1} << (count + 9U);
+/// A Kotlin extension of some values of its receiver's type alone: `fun List<Id>.cancel()`,
+/// which a `List<Int>` has not; not `fun <T> List<T>.half()`.
+inline constexpr Modifiers narrowed = Modifiers{1} << (count + 10U);
 /// The place of the last of them: the next one goes behind it, and into the names
 /// (vocabulary.cpp), which are checked against this.
-inline constexpr unsigned last = count + 9U;
+inline constexpr unsigned last = count + 10U;
 static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 

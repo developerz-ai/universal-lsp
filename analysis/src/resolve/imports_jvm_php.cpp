@@ -5,6 +5,7 @@
 #include "analysis/resolve/project_config.hpp"
 #include "closed_sets.hpp"
 #include "imports.hpp"
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "shared_packages.hpp"
@@ -22,7 +23,8 @@ using extract::RefContext;
 
 // `package shop` is one in src/test/kotlin/shop and src/main/java/shop, whatever the
 // directories: a test names what it tests without importing it.
-Outcome Lookup::jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages) {
+Outcome Lookup::jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages,
+                            bool imported) {
     const auto entries = ws_.names.by_name(name);
     if (entries.size() > std::size_t{4} * kCandidateCap) {
         return {}; // global() reports it over the cap; bounded work either way
@@ -37,7 +39,11 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context, std::span<con
             e.family == self_.family && defs.parent[e.ref.def] == extract::kNone &&
             there.def_qname[e.ref.def] == name && !is_member(there.surface(), e.ref.def) &&
             accepts(context, e.kind) && seen_bare(self_, there, e.ref.def) &&
-            defs.visibility[e.ref.def] != extract::Visibility::private_) {
+            defs.visibility[e.ref.def] != extract::Visibility::private_ &&
+            // Java's own word for "in this package alone" is none.
+            !(imported && there.language == "java" &&
+              defs.visibility[e.ref.def] == extract::Visibility::unspecified) &&
+            !(imported && kept_in_module(ws_, file_, e.ref))) {
             found.push_back(e.ref);
         }
     }
@@ -45,7 +51,7 @@ Outcome Lookup::jvm_package(Sid name, extract::RefContext context, std::span<con
         return {};
     }
     ws_.jvm_roots(ws_.files.path(file_), self_.language)
-        ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, false);
+        ->restrict(found, [&](SymRef ref) { return ws_.files.path(ref.file); }, imported);
     auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
     ClosedSets(*this).of_places(o); // Kotlin's `expect` and `actual`
     return o;
@@ -185,18 +191,22 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
         spec.remove_suffix(2);
+        std::vector<FileId> jvm;
         if (!static_import) {
             const auto files = ws.names.in_package(ws.strings.intern(spec));
-            std::vector<FileId> jvm;
             std::ranges::copy_if(files, std::back_inserter(jvm),
                                  [&](FileId file) { return ws.records[file].family == family; });
-            out.targets = visible_files(ws, *roots, std::move(jvm), false);
+            out.targets = visible_files(ws, *roots, jvm, false);
         }
         if (out.targets.empty()) {
             out.targets = visible_files(ws, *roots,
                                         declaring_files(ws, spec, family, r.language, true), true);
             // An owner wildcard resolves member names using its complete path.
             out.original = spec;
+        }
+        if (out.targets.empty() && !jvm.empty()) { // a package of another module alone
+            out.targets = visible_files(ws, *roots, std::move(jvm), true);
+            out.original = {};
         }
     } else {
         out.original = last_segment(spec);

@@ -180,6 +180,7 @@ add_library(ulsp_analysis
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
     src/resolve/jvm_source_roots.cpp
+    src/resolve/kotlin_extensions.cpp
     src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
@@ -240,6 +241,7 @@ add_library(ulsp_analysis
     src/resolve/rust_layout.cpp
     src/resolve/rust_modules.cpp
     src/resolve/rust_moved.cpp
+    src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp

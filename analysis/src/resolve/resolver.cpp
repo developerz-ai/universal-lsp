@@ -76,7 +76,11 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     FlatSet<FileId> dirty;
     dependents_of_change(ws, id, before, dirty);
     ws.edited.add(id);
-    all_dirty_ = all_dirty_ || (!existed && is_swift_manifest(path)); // targets move
+    if (is_swift_manifest(path)) { // targets move
+        const bool moved = ws.files.declare(paths::dirname(path),
+                                            swift_declared_targets(ws.records[id].surface(), path));
+        all_dirty_ = all_dirty_ || moved || !existed;
+    }
     if (!existed) {
         check_autoload_marker(path);
         ws.cargo.files_changed();

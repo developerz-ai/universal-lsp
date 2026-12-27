@@ -41,11 +41,10 @@ FileId FileSet::add(std::string_view path) {
     ids_.emplace(std::string(path), id);
     dirs_[std::string(paths::dirname(path))].push_back(id);
     bases_[std::string(paths::basename(path))].push_back(id);
-    for (const auto name : swift_target_names(path)) {
-        modules_[std::string(name)].push_back(id);
-    }
+    index_modules(id);
     if (is_swift_manifest(path)) {
-        packages_.emplace(std::string(paths::dirname(path)), id);
+        const auto dir = paths::dirname(path);
+        move_modules(dir, [&] { packages_.emplace(std::string(dir), id); });
     }
     return id;
 }
@@ -59,14 +58,81 @@ void FileSet::remove(FileId id) {
     const std::string_view p = paths_[id];
     erase_id(dirs_, paths::dirname(p), id);
     erase_id(bases_, paths::basename(p), id);
-    for (const auto name : swift_target_names(p)) {
-        erase_id(modules_, name, id);
-    }
     if (is_swift_manifest(p)) {
-        packages_.erase(packages_.find(paths::dirname(p)));
+        const auto dir = paths::dirname(p);
+        declare(dir, {});
+        move_modules(dir, [&] { packages_.erase(packages_.find(dir)); });
     }
+    drop_modules(id);
     ids_.erase(ids_.find(p));
     live_[id] = false;
+}
+
+void FileSet::index_modules(FileId id) {
+    for (const auto name : swift_modules(paths_[id], *this)) {
+        modules_[std::string(name)].push_back(id);
+    }
+}
+
+void FileSet::drop_modules(FileId id) {
+    for (const auto name : swift_modules(paths_[id], *this)) {
+        erase_id(modules_, name, id);
+    }
+}
+
+template <class Change>
+void FileSet::move_modules(std::string_view dir, const Change& change) {
+    std::vector<FileId> below;
+    for (FileId id = 0; !declared_.empty() && id < end(); ++id) {
+        if (live(id) && paths_[id].ends_with(".swift") && paths::within(paths_[id], dir)) {
+            below.push_back(id);
+            drop_modules(id);
+        }
+    }
+    change();
+    for (const auto id : below) {
+        index_modules(id);
+    }
+}
+
+bool FileSet::declare(std::string_view dir, std::vector<SwiftTarget> targets) {
+    const auto it = declared_.find(dir);
+    if (it == declared_.end() ? targets.empty() : it->second == targets) {
+        return false;
+    }
+    const auto now = declared_.try_emplace(std::string(dir)).first;
+    move_modules(dir, [&] { now->second = std::move(targets); });
+    if (now->second.empty()) {
+        declared_.erase(now);
+    }
+    return true;
+}
+
+std::vector<const SwiftTarget*> FileSet::declared(std::string_view path) const {
+    std::vector<const SwiftTarget*> out;
+    if (declared_.empty() || !path.ends_with(".swift")) {
+        return out;
+    }
+    auto dir = paths::dirname(path);
+    while (!swift_package(dir)) {
+        if (dir.empty()) {
+            return out;
+        }
+        dir = paths::dirname(dir);
+    }
+    const auto it = declared_.find(dir);
+    for (std::size_t i = 0; it != declared_.end() && i < it->second.size(); ++i) {
+        const auto& target = it->second[i];
+        if (!paths::within(path, target.dir) ||
+            (!out.empty() && out.front()->dir.size() > target.dir.size())) {
+            continue;
+        }
+        if (!out.empty() && out.front()->dir.size() < target.dir.size()) {
+            out.clear();
+        }
+        out.push_back(&target);
+    }
+    return out;
 }
 
 std::optional<FileId> FileSet::find(std::string_view path) const {

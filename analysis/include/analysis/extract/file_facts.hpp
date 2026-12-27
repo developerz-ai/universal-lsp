@@ -334,7 +334,8 @@ struct FileFacts {
     Bindings bindings;
     OnDemand<CodeSpans> code_spans;
     /// Rust: the blocks that call a macro where an item may stand, which may write any
-    /// item into them (rust_attributes.hpp), sorted; one row per block and name.
+    /// item into them (rust_attributes.hpp), sorted; one row per block and name. A call among
+    /// the items of a module is a row of its own, an empty span where it begins.
     std::vector<Span> macro_blocks;
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.

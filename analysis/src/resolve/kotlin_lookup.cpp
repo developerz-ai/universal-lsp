@@ -20,9 +20,7 @@ using extract::RefContext;
 using graph::Provenance;
 namespace modifier = extract::modifier;
 
-/// Blocks one inside another, bases above a class, aliases of an alias: no deeper than anybody
-/// writes.
-constexpr int kMostBlocks = 32;
+/// Bases above a class, aliases of an alias: no deeper than anybody writes.
 constexpr std::size_t kMostClasses = 16;
 constexpr int kMostAliases = 4;
 
@@ -271,6 +269,15 @@ KotlinLookup::Receiver KotlinLookup::of_type(const TypeIn& type) {
     return {.kind = Receiver::Kind::type, .type = type};
 }
 
+KotlinLookup::Receiver KotlinLookup::receiver_of(std::uint32_t def) {
+    const auto spelled = in_.facts_.receiver_of(def);
+    return spelled.empty() ? Receiver{.kind = Receiver::Kind::unknown}
+                           : of_type({.type = spelled,
+                                      .file = in_.file_,
+                                      .enclosing = in_.facts_.defs.parent[def],
+                                      .at = in_.facts_.defs.range[def].bytes.begin});
+}
+
 Outcome KotlinLookup::of_lambdas(std::string_view name, RefContext context) {
     if (in_.at_ == kNone || parents_.empty()) {
         return {};
@@ -353,11 +360,14 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
 }
 
 bool KotlinLookup::called_bare(SymRef extension, std::uint32_t enclosing) {
+    // One of a class is found in it: that it is called on what is around is all it can mean.
+    const bool of_class = in_.rec(extension.file).surface().defs.parent[extension.def] != kNone;
+    const auto on_it = [&](const Receiver& on) { return of_class || fits(on, extension); };
     int asked = 0;
     for (auto block = in_.at_ == kNone ? kNone : block_at(in_.at_); block != kNone;
          block = parents_[block]) {
         const auto on = receiver(block);
-        if (on.kind != Receiver::Kind::none && fits(on, extension)) {
+        if (on.kind != Receiver::Kind::none && on_it(on)) {
             return on.sure;
         }
         if (on.kind == Receiver::Kind::unknown || ++asked == kMostBlocks) {
@@ -367,20 +377,13 @@ bool KotlinLookup::called_bare(SymRef extension, std::uint32_t enclosing) {
     const auto& defs = in_.facts_.defs;
     for (auto p = enclosing; p != kNone; p = defs.parent[p]) {
         if (extract::owns_members(defs.kind[p]) &&
-            fits({.kind = Receiver::Kind::type, .type = {}, .cls = SymRef{in_.file_, p}},
-                 extension)) {
+            on_it({.kind = Receiver::Kind::type, .type = {}, .cls = SymRef{in_.file_, p}})) {
             return true;
         }
         if ((defs.modifiers[p] & modifier::receiver) == 0) {
             continue;
         }
-        const auto spelled = in_.facts_.receiver_of(p);
-        const auto on = spelled.empty() ? Receiver{.kind = Receiver::Kind::unknown}
-                                        : of_type({.type = spelled,
-                                                   .file = in_.file_,
-                                                   .enclosing = defs.parent[p],
-                                                   .at = defs.range[p].bytes.begin});
-        if (fits(on, extension)) {
+        if (on_it(receiver_of(p))) {
             return true;
         }
     }

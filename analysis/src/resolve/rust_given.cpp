@@ -133,20 +133,22 @@ RustHands RustPaths::Query::hands(FileId file, std::uint32_t call) {
     return out;
 }
 
-bool RustPaths::Query::conditional(FileId file, std::uint32_t row) {
+RustHands RustPaths::Query::built(FileId file, std::uint32_t row) {
+    namespace m = extract::modifier;
     const auto& facts = rec(file).surface();
     const auto modifiers = facts.defs.modifiers[row];
-    return (modifiers & extract::modifier::conditional) != 0 ||
-           ((modifiers & extract::modifier::given) != 0 &&
-            hands(file, facts.given->around(facts.defs.range[row].bytes.begin)) != RustHands::on);
+    const auto own = (modifiers & m::conditional) != 0 ? RustHands::conditional : RustHands::on;
+    return (modifiers & m::given) == 0
+               ? own
+               : std::min(own, hands(file, facts.given->around(facts.defs.range[row].bytes.begin)));
 }
 
-bool RustPaths::Query::conditional(FileId file, const RustUse& use) {
+RustHands RustPaths::Query::built(FileId file, const RustUse& use) {
+    if (!use.given) {
+        return use.conditional ? RustHands::conditional : RustHands::on;
+    }
     const auto& facts = rec(file).surface();
-    return use.conditional &&
-           (!use.given ||
-            hands(file, facts.given->around(facts.imports.range[use.row].bytes.begin)) !=
-                RustHands::on);
+    return hands(file, facts.given->around(facts.imports.range[use.row].bytes.begin));
 }
 
 bool Lookup::rust_handed_on(const Outcome& o) {

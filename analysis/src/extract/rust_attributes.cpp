@@ -296,13 +296,20 @@ void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view sour
             }
             std::vector<Text> name;
             segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
-            if (type_of(around) == "block" && !name.empty()) {
+            const auto place = ts_node_is_null(around) ? parse::parent_of(node) : around;
+            const bool among_items =
+                type_of(place) == "source_file" || (type_of(place) == "declaration_list" &&
+                                                    type_of(parse::parent_of(place)) == "mod_item");
+            if ((type_of(around) == "block" || among_items) && !name.empty()) {
                 // `println!`, `tracing::info!`; any other path (`a::info!`) names its own.
                 const bool known = (name.size() == 1 || rust_macro_crate(name.front())) &&
                                    rust_known_macro(name.back());
                 // One of the project may write none either, given nothing that declares one.
                 const bool bare = name.size() == 1 && !rust_may_declare(list, source);
-                calls.push_back({{ts_node_start_byte(around), ts_node_end_byte(around)},
+                const auto at = ts_node_start_byte(node);
+                calls.push_back({among_items
+                                     ? Span{at, at}
+                                     : Span{ts_node_start_byte(around), ts_node_end_byte(around)},
                                  known || bare ? intern(name.back()) : StrRef{}});
             }
         }

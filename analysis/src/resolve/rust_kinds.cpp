@@ -3,6 +3,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::resolve {
 
@@ -36,6 +37,46 @@ bool rust_macro_name(RefContext context) noexcept {
 bool rust_type_name(std::string_view name) noexcept {
     return !name.empty() && name.front() >= 'A' && name.front() <= 'Z' &&
            std::ranges::any_of(name, [](char c) { return c >= 'a' && c <= 'z'; });
+}
+
+bool rust_prelude_name(std::string_view name) noexcept {
+    // std::prelude::rust_2024 and the primitive types. Sorted.
+    static constexpr auto names =
+        std::to_array<std::string_view>({"AsMut",        "AsRef",
+                                         "AsyncFn",      "AsyncFnMut",
+                                         "AsyncFnOnce",  "Box",
+                                         "Clone",        "Copy",
+                                         "Default",      "DoubleEndedIterator",
+                                         "Drop",         "Eq",
+                                         "Err",          "ExactSizeIterator",
+                                         "Extend",       "Fn",
+                                         "FnMut",        "FnOnce",
+                                         "From",         "FromIterator",
+                                         "Future",       "Into",
+                                         "IntoFuture",   "IntoIterator",
+                                         "Iterator",     "None",
+                                         "Ok",           "Option",
+                                         "Ord",          "PartialEq",
+                                         "PartialOrd",   "Result",
+                                         "Send",         "Sized",
+                                         "Some",         "String",
+                                         "Sync",         "ToOwned",
+                                         "ToString",     "TryFrom",
+                                         "TryInto",      "Unpin",
+                                         "Vec",          "align_of",
+                                         "align_of_val", "bool",
+                                         "char",         "drop",
+                                         "f32",          "f64",
+                                         "i128",         "i16",
+                                         "i32",          "i64",
+                                         "i8",           "isize",
+                                         "size_of",      "size_of_val",
+                                         "str",          "u128",
+                                         "u16",          "u32",
+                                         "u64",          "u8",
+                                         "usize"});
+    static_assert(std::ranges::is_sorted(names));
+    return std::ranges::binary_search(names, name);
 }
 
 EdgeKind rust_edge(EdgeKind edge, DefKind kind) noexcept {

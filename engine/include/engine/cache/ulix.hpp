@@ -30,7 +30,9 @@
 namespace ulsp::cache {
 
 /// 36: a FACTS entry has where the comments and strings of its file are
-///     (analysis/extract/prose.hpp), after the docs.
+///     (analysis/extract/prose.hpp), after the docs, and modifier::narrowed, one more bit behind
+///     the last. FileFacts::macro_blocks has an empty span for a macro called among a module's
+///     items.
 /// 35: FACTS entries have modifier::implicit, one more bit behind the last.
 /// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
 ///     modifier::given, and one more bit of imports.conditional; FILES has the change time of

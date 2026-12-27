@@ -40,6 +40,13 @@ bool kotlin_sees(Workspace& ws, FileId from, SymRef ref) {
     return sees_platforms(platforms(from), platforms(ref.file));
 }
 
+bool kept_in_module(Workspace& ws, FileId from, SymRef ref) {
+    return ref.def != extract::kNone &&
+           ws.records[ref.file].surface().defs.visibility[ref.def] ==
+               extract::Visibility::internal &&
+           other_module(ws.files.path(from), ws.files.path(ref.file));
+}
+
 Outcome Lookup::nested_type_member(std::string_view type, std::string_view member,
                                    RefContext context, std::uint32_t enclosing) {
     const auto first_dot = type.find('.');

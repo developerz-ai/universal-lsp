@@ -41,6 +41,8 @@ const TIMEOUT_MS = 10 * 60_000;
 /** A function that starts its line and has no receiver. */
 const FREE =
   /^(?:(?:pub(?:\([^)]*\))?|public|internal|private|export|default|async|unsafe|const)\s+)*(?:func|function|fun|fn|def)\s+(\w+)\s*[(<]/gm;
+/** `fun <K, V> Map<K, V>.merge(`, `fun Box?.put(`: type parameters and the receiver come first. */
+const DEFINED_KOTLIN = /\bfun\s+(?:<[^(){}=]*>\s*)?(?:[^(){}=\n]*\.)?(\w+)(?=\s*\()/g;
 /** A name used for something else: declared, given a value or a type, or read as a member. */
 const ELSE =
   /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!!?\s*(?:\(|<|::|\?\.\s*[(<]))/g;
@@ -52,16 +54,24 @@ const MOST_FILES = 20;
 /** Who goes first this round: they swap. */
 export const order = (round: number): Arm[] => (round % 2 ? [...ARMS] : [...ARMS].reverse());
 
+/** A function to ask about, the file it is defined in, and those that call it. */
+export interface Question {
+  name: string;
+  home: string;
+  files: string[];
+  /** Outside any class, and nowhere called as `x.name()`. */
+  free: boolean;
+}
+
 /**
- * The question for a repository, by rule: of the functions defined exactly once whose name is more
- * than one word and names nothing else, the one called from the most files, 20 at most, first by
- * name on a tie. A function outside any class comes before a method, and one also called as
- * `x.name()` counts as a method (Go and Python write a module's function that way): a library type
- * may share a method's name, and a text search cannot tell those calls apart. `files` is what a
- * text search says the answer is.
+ * The functions a text search can answer for: defined exactly once, with a name of more than one
+ * word that names nothing else. `files` is what the text search says calls it. A function outside
+ * any class that is nowhere called as `x.name()` is `free` (Go and Python write a module's function
+ * that way too, and are not asked): a library type may share a method's name, and a text search
+ * cannot tell those calls apart.
  */
-export function pickQuestion(sources: ReadonlyMap<string, string>) {
-  const defined = new Map<string, number>();
+export function askable(sources: ReadonlyMap<string, string>): Question[] {
+  const defined = new Map<string, string[]>();
   const called = new Map<string, Set<string>>();
   const taken = new Set<string>();
   const free = new Set<string>();
@@ -69,9 +79,9 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
   for (const [path, text] of sources) {
     const { code, calls } = readCode(text, path);
     const names = new Set<number>();
-    for (const m of code.matchAll(DEFINITION)) {
+    for (const m of code.matchAll(path.endsWith('.kt') ? DEFINED_KOTLIN : DEFINITION)) {
       const name = m[1] ?? '';
-      defined.set(name, (defined.get(name) ?? 0) + 1);
+      defined.set(name, [...(defined.get(name) ?? []), path]);
       names.add(m.index + m[0].length - name.length);
     }
     for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
@@ -85,25 +95,37 @@ export function pickQuestion(sources: ReadonlyMap<string, string>) {
       if (dot && !/\.(go|py)$/.test(path)) member.add(name);
     }
   }
-  for (const name of member) free.delete(name);
-  const [best] = [...called]
-    .filter(([name]) => defined.get(name) === 1 && !taken.has(name))
-    .filter(([, files]) => files.size <= MOST_FILES)
+  return [...called]
+    .filter(([name]) => defined.get(name)?.length === 1 && !taken.has(name))
     .filter(([name]) => WORDS.test(name))
-    .sort(
-      ([a, x], [b, y]) =>
-        Number(free.has(b)) - Number(free.has(a)) || y.size - x.size || (a < b ? -1 : 1),
-    );
+    .map(([name, files]) => ({
+      ...{ name, home: defined.get(name)?.[0] ?? '', files: [...files].sort() },
+      free: free.has(name) && !member.has(name),
+    }));
+}
+
+/** Called from more files first, then by name. */
+export const mostCalled = (a: Question, b: Question) =>
+  b.files.length - a.files.length || (a.name < b.name ? -1 : 1);
+
+/**
+ * The question for a repository, by rule: of the `askable` functions, the one called from the most
+ * files, 20 at most, first by name on a tie. A free function comes before a method.
+ */
+export function pickQuestion(sources: ReadonlyMap<string, string>) {
+  const [best] = askable(sources)
+    .filter(({ files }) => files.length <= MOST_FILES)
+    .sort((a, b) => Number(b.free) - Number(a.free) || mostCalled(a, b));
   if (!best) throw new Error('no function fits the rule');
-  return { name: best[0], files: [...best[1]].sort() };
+  return { name: best.name, files: best.files };
 }
 
 /**
- * The files an answer names, and how many of them for a proven use. ulsp says which uses it proved
+ * The files an answer names, and which of them for a proven use. ulsp says which uses it proved
  * and is asked for the rest too (`--allow-heuristic`); CodeGraph lists its own without a label.
  * A cut or an unfinished answer is refused.
  */
-export function filesOf(arm: Arm, json: string): { files: string[]; proven?: number } {
+export function filesOf(arm: Arm, json: string): { files: string[]; proven?: string[] } {
   const answer = JSON.parse(json);
   if (arm === 'codegraph') {
     if (answer.truncated) throw new Error('codegraph: the answer was cut');
@@ -113,7 +135,7 @@ export function filesOf(arm: Arm, json: string): { files: string[]; proven?: num
   if (truncated || index.pending_files > 0) throw new Error('ulsp: the answer is not whole');
   const paths = (uses: { path: string }[]) => unique(uses.map((use) => use.path));
   const proven = incoming.filter((use: { provenance: string }) => use.provenance === 'resolved');
-  return { files: paths(incoming), proven: paths(proven).length };
+  return { files: paths(incoming), proven: paths(proven) };
 }
 const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
 const unique = (paths: string[]) => [...new Set(paths)].sort();
@@ -171,7 +193,7 @@ export function compare(truth: string[], samples: Sample[]) {
       found: truth.filter((f) => answer.includes(f)).length,
       missed: truth.filter((f) => !answer.includes(f)),
       extra: answer.filter((f) => !truth.includes(f)),
-      proven: first.answer.proven,
+      proven: first.answer.proven?.length,
       byDefault: first.byDefault,
     };
   };

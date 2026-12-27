@@ -435,6 +435,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                  !ts_node_is_null(ts_node_child_by_field_name(d.node, "receiver", 8)))) {
                 defs.modifiers.back() |= modifier::receiver;
             }
+            if (f.language == "kotlin" && !ts_node_is_null(d.receiver) &&
+                narrowed(d.node, d.receiver, source_)) {
+                defs.modifiers.back() |= modifier::narrowed;
+            }
             defs.receiver.push_back(
                 moved ? intern(*moved)
                       : intern(receiver_of(f.language, d.node, d.receiver, source_)));

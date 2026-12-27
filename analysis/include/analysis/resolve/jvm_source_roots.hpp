@@ -15,18 +15,32 @@ namespace ulsp::analysis::resolve {
 
 /// The platforms that the source set of a Kotlin Multiplatform file is compiled for, a bit each:
 /// all for `common/src/A.kt` and `src/commonMain/kotlin/A.kt`, one for `jvm/src/A.kt`. 0: its
-/// path does not say.
+/// path does not say. With them `kTestSet` or `kSharedSet`.
 [[nodiscard]] std::uint32_t platforms_of(std::string_view path);
 
+/// A set of tests, and one of the code that some platforms share, `commonJvmAndroid`.
+inline constexpr std::uint32_t kTestSet = 1U << 30U;
+inline constexpr std::uint32_t kSharedSet = 1U << 31U;
+
 /// Whether a file sees another by their platforms: what is compiled for each of its own.
-/// `jvm` sees `jvmAndPosix` and `common`, and neither of them `jvm`.
+/// `jvm` sees `jvmAndPosix` and `common`, and neither of them `jvm`. Tests see what is compiled
+/// for each platform that their module has, and those a shared set names may be all of them.
 [[nodiscard]] constexpr bool sees_platforms(std::uint32_t own, std::uint32_t there) noexcept {
-    return own == 0 || there == 0 || (own & ~there) == 0;
+    return own == 0 || there == 0 || (own & ~there & ~(kTestSet | kSharedSet)) == 0 ||
+           ((own & kTestSet) != 0 && (there & kSharedSet) != 0);
 }
 
 /// The Gradle or Maven module of a file, `core/` of `core/src/main/java/shop/Runner.java`; empty
 /// for the one at the root, and where no `src/<set>/<directory>/` is in the path.
 [[nodiscard]] std::string_view jvm_module(std::string_view path);
+
+/// Whether the paths say that two files are of two modules, `core/src/main/kotlin/A.kt` and
+/// `app/jvm/src/B.kt`: neither sees what is `internal` in the other.
+[[nodiscard]] bool other_module(std::string_view a, std::string_view b);
+
+/// Whether `path` is of a source set of `module` whose platforms are told, and none of tests
+/// unless `tests`. Such a one is compiled with every other of the module that has its platforms.
+[[nodiscard]] bool compiled_with(std::string_view module, bool tests, std::string_view path);
 
 struct JvmSourceRoots {
     std::vector<std::string> dirs;
@@ -35,6 +49,9 @@ struct JvmSourceRoots {
     /// What is outside of them is seen where nothing inside is: a package of Scala spans the
     /// modules of a build, and which are built on which is not read.
     bool open = false;
+    /// The Gradle module they are of, and whether they are those of a set of tests.
+    std::string module;
+    bool tests = false;
 
     /// Keep the languages and source sets inside a source-set project, or the
     /// closest ancestor containing a candidate for a flat source tree. `external`: those
@@ -47,10 +64,10 @@ struct JvmSourceRoots {
             });
         }
         if (external && !candidates.empty()) {
-            const auto module = jvm_module(path(candidates.front()));
+            const auto first = jvm_module(path(candidates.front()));
             if (candidates.size() == 1 ||
-                (!module.empty() && std::ranges::all_of(candidates, [&](const auto& candidate) {
-                    return jvm_module(path(candidate)) == module;
+                (!first.empty() && std::ranges::all_of(candidates, [&](const auto& candidate) {
+                    return jvm_module(path(candidate)) == first;
                 }))) {
                 return;
             }
@@ -65,7 +82,9 @@ struct JvmSourceRoots {
                     return all ? std::size_t{0} : i;
                 }
             }
-            return outside;
+            // `src/commonJvmAndroid/kotlin`, of a set that no rule for names lists.
+            return all && platforms != 0 && compiled_with(module, tests, name) ? std::size_t{0}
+                                                                               : outside;
         };
         auto best = outside;
         for (const auto& candidate : candidates) {

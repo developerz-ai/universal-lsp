@@ -293,7 +293,8 @@ describe('the checked-in baseline', () => {
     });
   });
 
-  // Run 51643109136 scored ripgrep against 2,000 references and printed this entry.
+  // Run 52028733789 scored ripgrep against 2,000 references and printed this entry, but for
+  // `adjusted`: docs/engine/qa.md says what it counts as wrong.
   it('records the measured ripgrep run, so the Rust run has a baseline to gate against', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
     const rust = base.ripgrep as Baseline | null;
@@ -315,12 +316,12 @@ describe('the checked-in baseline', () => {
         extra: [],
       },
       definitions: { recall: 0.844, precision: 0.974 },
-      references: { recall: 0.941, precision: 0.977 },
-      certain: { raw: 0.985, adjusted: 0.997, confirmed: 10016 },
+      references: { recall: 0.942, precision: 0.978 },
+      certain: { raw: 0.985, adjusted: 0.997, confirmed: 11322 },
     });
   });
 
-  // The counts of that run and of the one the row held before (49778201697): the first passes the
+  // The counts of that run and of an old one (49778201697): the first passes the
   // pin, the second would be a regression by now. What the gate does not read is 0.
   it('gates the recorded ripgrep run against its pin, and fails the run before it', async () => {
     const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
@@ -370,14 +371,14 @@ describe('the checked-in baseline', () => {
         candidate: of(0, 0),
         alone: of(0, 0),
       }) satisfies EdgeScores;
-    const run = measured(10163, 10016, 117);
-    expect(gate(scored(1883, 21), run, coverage, pinned)).toEqual([]);
+    const run = measured(11485, 11322, 117);
+    expect(gate(scored(1885, 21), run, coverage, pinned)).toEqual([]);
     const before = gate(scored(1761, 0), measured(4315, 4167, 105), coverage, pinned);
     for (const metric of ['references.recall', 'certain.raw', 'certain.confirmed'])
       expect(before).toContainEqual(expect.stringContaining(metric));
     // Without the `impl` rule the same run falls under the new pin.
-    const unruled = { ...run, certain: { ...run.certain, adjusted: of(10163, 10016) } };
-    expect(gate(scored(1883, 21), unruled, coverage, pinned)).toEqual([
+    const unruled = { ...run, certain: { ...run.certain, adjusted: of(11485, 11322) } };
+    expect(gate(scored(1885, 21), unruled, coverage, pinned)).toEqual([
       expect.stringContaining('certain.adjusted'),
     ]);
   });

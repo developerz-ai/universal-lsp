@@ -100,6 +100,49 @@ inline std::string repaired(std::string_view text) {
     return out;
 }
 
+/// The character `cp`, a code point, at the end of `out`.
+inline void append(std::string& out, std::uint32_t cp) {
+    const auto rest = [&](std::uint32_t shift) {
+        out += static_cast<char>(0x80U | ((cp >> shift) & 0x3FU));
+    };
+    if (cp < 0x80) {
+        out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+        out += static_cast<char>(0xC0U | (cp >> 6U));
+        rest(0);
+    } else if (cp < 0x10000) {
+        out += static_cast<char>(0xE0U | (cp >> 12U));
+        rest(6);
+        rest(0);
+    } else {
+        out += static_cast<char>(0xF0U | (cp >> 18U));
+        rest(12);
+        rest(6);
+        rest(0);
+    }
+}
+
+/// UTF-16 that nobody has checked, such as the name of a file on Windows: half a surrogate pair
+/// is one U+FFFD. `std::filesystem::path::u8string` throws for one.
+template <class Unit>
+std::string from_utf16(std::basic_string_view<Unit> text) {
+    const auto unit = [&](std::size_t i) -> std::uint32_t {
+        return i < text.size() ? static_cast<std::uint16_t>(text[i]) : 0U;
+    };
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        std::uint32_t cp = unit(i);
+        if (cp >= 0xD800 && cp <= 0xDBFF && unit(i + 1) >= 0xDC00 && unit(i + 1) <= 0xDFFF) {
+            cp = 0x10000 + ((cp - 0xD800) << 10U) + (unit(++i) - 0xDC00);
+        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
+            cp = 0xFFFD;
+        }
+        append(out, cp);
+    }
+    return out;
+}
+
 } // namespace ulsp::core::utf8
 
 #endif // ULSP_ENGINE_CORE_UTF8_HPP

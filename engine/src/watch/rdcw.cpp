@@ -8,6 +8,7 @@
 #if defined(_WIN32)
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "engine/core/utf8.hpp"
 #include "engine/watch/vcs_state.hpp"
 #include "engine/watch/watcher.hpp"
 
@@ -16,9 +17,11 @@
 #endif
 #include <windows.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -36,14 +39,9 @@ std::string last_error() {
 }
 
 std::string utf8_path(const wchar_t* name, std::size_t chars) {
-    std::wstring wide(name, chars);
-    for (wchar_t& c : wide) {
-        if (c == L'\\') {
-            c = L'/';
-        }
-    }
-    const std::u8string u8 = std::filesystem::path(wide).u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
+    std::string path = core::utf8::from_utf16(std::wstring_view(name, chars));
+    std::ranges::replace(path, '\\', '/');
+    return path;
 }
 
 class RdcwWatcher final : public Watcher {

@@ -13,6 +13,7 @@
 #include "doc_comments.hpp"
 #include "engine/core/one_line.hpp"
 #include "function_arity.hpp"
+#include "implicit_names.hpp"
 #include "interner.hpp"
 #include "ruby_visibility.hpp"
 #include "rust_attributes.hpp"
@@ -278,6 +279,8 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         std::string name_text = d.titled
                                     ? title(d.title, d.name, source_)
                                     : std::string(parse::node_text(d.name, source_, d.name_cut));
+        const auto special = implicit_name(f.language, d.node, d.name, name_text);
+        name_text = special.value_or(std::move(name_text));
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
             rows.own.push_back(kNone);
@@ -344,6 +347,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             ruby_methods.read(d.kind, d.node, d.on_class, parent == kNone, head);
             head.visibility = d.hidden ? Visibility::private_ : head.visibility;
         }
+        head.modifiers |= special || implicit_.contains(d.name.id) ? modifier::implicit : 0U;
         const bool look = d.doc.empty() && !d.positional;
         if (look && span_key(d.node) != asked) {
             asked = span_key(d.node);

@@ -65,6 +65,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
 
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
+            implicit_definitions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
@@ -238,6 +239,7 @@ ulsp_add_test(analysis_code_words_test
 ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
             search_order_test.cpp symbol_path_test.cpp query_parse_test.cpp near_names_test.cpp
+            operator_names_test.cpp search_operator_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_search_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 

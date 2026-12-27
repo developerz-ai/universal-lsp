@@ -33,6 +33,19 @@ TEST_F(NameMembers, TheFirstMemberOfAnotherIsNoPattern) {
     EXPECT_EQ(told("Till.shut"), Lines{});
 }
 
+/// `till.operator bool()` has no edge, but it writes the name.
+TEST_F(NameMembers, AnOperatorCalledByItsName) {
+    load({{"till.hpp", "struct Till {\n  operator bool() const;\n  operator std::string() const;\n"
+                       "  int operator[](int i) { return i; }\n};\n"},
+          {"till.cpp", "#include \"till.hpp\"\n"
+                       "Till::operator std::string() const { return {}; }\n"},
+          {"use.cpp", "#include \"till.hpp\"\nvoid run(Till& t) {\n  t.operator bool();\n"
+                      "  t.operator[](1);\n  t.operator std::string();\n}\n"}});
+    EXPECT_TRUE(unexplained("Till::operator bool").contains("use.cpp:3"));
+    EXPECT_TRUE(unexplained("Till::operator[]").contains("use.cpp:4"));
+    EXPECT_TRUE(unexplained("till.cpp:Till::operator std::string").contains("use.cpp:5"));
+}
+
 TEST_F(NameMembers, AFunctionGivenToAnObject) {
     load({{"till.js", "function Till() {}\nTill.prototype.shut = function () { return 1; };\n"
                       "module.exports = { Till };\n"},

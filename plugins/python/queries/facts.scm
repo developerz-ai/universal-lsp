@@ -457,3 +457,8 @@
           ]) @definition.route))
     ])
   (#set! route.text "urlpatterns"))
+
+; `till[0]`, `with till:`: Python runs these by their name. `Till()` is a use of `__init__`.
+((function_definition name: (identifier) @definition.implicit)
+  (#match? @definition.implicit "^__.*__$")
+  (#not-eq? @definition.implicit "__init__"))

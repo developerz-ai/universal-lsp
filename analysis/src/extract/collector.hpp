@@ -51,6 +51,7 @@ enum class RoleKind : std::uint8_t {
     receiver,
     def,
     def_skip,
+    def_implicit,
     def_until,
     ref,
     ref_class,
@@ -428,7 +429,8 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::unordered_map<const void*, TSNode> import_parts_; // by node id: its statement
     std::pmr::vector<RawPartName> part_names_;
-    std::pmr::unordered_set<const void*> no_defs_; // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> no_defs_;  // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> implicit_; // `@definition.implicit`: names, by node id
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawProvider> providers_;
     std::pmr::vector<TSNode> not_provided_; // @reference.provided.not

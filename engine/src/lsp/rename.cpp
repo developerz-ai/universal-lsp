@@ -297,6 +297,12 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                        "which no code uses",
                    "edit the title where the test stands");
         }
+        if (indexer::runs_unnamed(*first.snap, first.row)) {
+            refuse("`" + first.name +
+                       "` is run by code that does not write its name (as `a == b` "
+                       "does), and that is not looked for",
+                   "write a function of the new name beside it, and edit the uses you know");
+        }
     }
     if (first.local && !first.local->shared) {
         check_local_rename(service, first, context.stop());

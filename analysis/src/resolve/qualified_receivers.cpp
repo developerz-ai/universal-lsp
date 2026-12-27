@@ -47,7 +47,10 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         // An explicit qualifier names the owner when the nesting does not:
         // its prefix differs from the parent's qualified name.
         const auto q = facts_.str(defs.qualified_name[p]);
-        const auto cut = q.rfind(self_.sep);
+        // Before its own name, which may have a separator: `operator std::string`, Swift's `...`.
+        const auto name = facts_.str(defs.name[p]);
+        const auto front = q.substr(0, q.size() - (q.ends_with(name) ? name.size() : 0));
+        const auto cut = front.rfind(self_.sep);
         const auto parent = defs.parent[p];
         const auto parent_q =
             parent == extract::kNone ? std::string_view{} : facts_.str(defs.qualified_name[parent]);

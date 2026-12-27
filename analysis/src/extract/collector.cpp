@@ -64,10 +64,10 @@ std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* sc
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
-      tests_(scratch), providers_(scratch), not_provided_(scratch), literals_(scratch),
-      routes_(source), skips_(scratch), patterns_(scratch), bound_types_(scratch),
-      other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch), hidden_(scratch),
-      hidden_reads_(scratch), parameter_reads_(scratch), reassigned_(scratch),
+      implicit_(scratch), tests_(scratch), providers_(scratch), not_provided_(scratch),
+      literals_(scratch), routes_(source), skips_(scratch), patterns_(scratch),
+      bound_types_(scratch), other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch),
+      hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch), reassigned_(scratch),
       doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
       global_scopes_(scratch) {}
 
@@ -173,6 +173,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         case RoleKind::def_skip:
             no_defs_.insert(c.node.id);
+            break;
+        case RoleKind::def_implicit:
+            implicit_.insert(c.node.id);
             break;
         case RoleKind::def_until:
             until_ = std::min(until_, ts_node_start_byte(c.node));
@@ -344,6 +347,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         def = function_of(def);
+        if (type_of(name) == "operator_cast") { // the node of `operator bool() const` is all of it
+            name_cut.back = ts_node_end_byte(name) - conversion_end(name, source_);
+        }
         if (const auto parameter = csharp_records_.classify(def, name, source_);
             parameter != RecordParameter::elsewhere) {
             defs_.push_back({.rules = &rules,

@@ -443,6 +443,9 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
+    if (detail::refuse_unnamed(snap, *row, f)) {
+        return f;
+    }
     const auto& facts = snap.files()[snap.row_file(*row)]->extracted->surface();
     if (std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(*row))) {
         f.status = "refused";

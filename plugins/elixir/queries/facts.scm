@@ -395,3 +395,25 @@
       operand: (call
         target: (identifier) @_m (#eq? @_m "moduledoc")
         (arguments . [(string) (sigil)] @doc))))) @definition.interface
+
+; `def a <~> b`, `def a <~> b when is_list(a)`: an operator. `x <~> y` is no use of it here.
+((call
+  target: (identifier) @_k
+  (arguments . [
+    (binary_operator operator: _ @name @definition.implicit)
+    (binary_operator
+      left: (binary_operator operator: _ @name @definition.implicit)
+      operator: "when")]))
+  @definition.function
+  (#any-of? @_k "def" "defp" "defdelegate")
+  (#not-any-of? @name "when" "\\\\"))
+((call
+  target: (identifier) @_k
+  (arguments . [
+    (binary_operator operator: _ @name @definition.implicit)
+    (binary_operator
+      left: (binary_operator operator: _ @name @definition.implicit)
+      operator: "when")]))
+  @definition.macro
+  (#any-of? @_k "defmacro" "defmacrop")
+  (#not-any-of? @name "when" "\\\\"))

@@ -284,6 +284,11 @@ These captures say what a shape alone does not:
 - `@definition.skip`: the node has no definition, whatever else captures one at it. For a case told
   by what stands after the names: JavaScript's `const { a, b } = load()` defines them,
   `const { a, b } = require("x")` imports them.
+- `@definition.implicit`, on the name of a definition that another pattern has: code runs it without
+  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`. It is left out of the
+  list of what nothing uses, an answer about its uses says that such a run is not looked for, and
+  `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
+  their own.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.

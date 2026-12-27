@@ -1,6 +1,7 @@
 #include "workspace/toml_lite.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/utf8.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -20,24 +21,6 @@ bool is_bare_key_char(char c) noexcept {
 
 bool is_digit(char c) noexcept {
     return c >= '0' && c <= '9';
-}
-
-void append_utf8(std::string& out, std::uint32_t cp) {
-    if (cp < 0x80) {
-        out.push_back(static_cast<char>(cp));
-    } else if (cp < 0x800) {
-        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else if (cp < 0x10000) {
-        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    } else {
-        out.push_back(static_cast<char>(0xF0 | (cp >> 18)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 12) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
-        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
-    }
 }
 
 class Parser {
@@ -317,7 +300,7 @@ private:
                           " hex digits of a Unicode scalar value");
             }
             pos_ += width;
-            append_utf8(out, cp);
+            core::utf8::append(out, cp);
             return;
         }
         default:

@@ -265,10 +265,16 @@ public:
     /// still serving its sessions after an upgrade.
     bool cache_readable() const;
 
+    /// The checkpoint this index wrote or was opened from is gone: deleted by somebody else.
+    bool checkpoint_lost() const;
+
     /// This process took the writer lock and keeps its own index rather than
-    /// reopening a cache it cannot read: it writes from now on, and its next
-    /// checkpoint replaces the unreadable one with all of its state.
+    /// reopening a cache it cannot read, or one that was deleted: it writes from now
+    /// on, and its next checkpoint, due at once, has all of its state.
     void start_writing();
+
+    /// Another process has the writer lock now: this index writes no checkpoint more.
+    void stop_writing() noexcept { options_.write_cache = false; }
 
     /// What the last `checkpoint()` wrote (zeros before the first).
     const cache::Written& last_written() const noexcept { return last_written_; }
@@ -375,6 +381,11 @@ private:
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
+    /// Why the last use of the cache is not noted, if it is not: no answer depends on it.
+    void log_stamp() const;
+    /// Makes the cache directory fit to write to, whatever became of it since the last time
+    /// (`rm -rf ~/.cache`, a cleaner of old files): there, stamped, and `packs_` in it.
+    void restore_cache_dir(const std::filesystem::path& dir);
     /// Begins a checkpoint of the index as it is; `writer` runs its last part.
     void begin_checkpoint(core::BackgroundPool& writer);
     void read_committer(const std::shared_ptr<CheckpointJob>& job);

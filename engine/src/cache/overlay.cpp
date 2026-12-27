@@ -119,8 +119,8 @@ std::optional<fs::path> index_before_update(const fs::path& root, const CacheEnv
     for (const fs::path& dir : caches_of_other_versions(own)) {
         const auto usage = read_usage(dir).usage;
         // Of another tree at this path: a clone somebody else had indexed.
-        if (usage && usage->identity == here && fs::exists(dir / index_file, ec) &&
-            (!last || usage->last_used > used)) {
+        if (usage && here && same_tree(usage->identity, *here) &&
+            fs::exists(dir / index_file, ec) && (!last || usage->last_used > used)) {
             last = dir;
             used = usage->last_used;
         }

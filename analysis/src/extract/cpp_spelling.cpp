@@ -145,6 +145,9 @@ void Spelling::result(TSNode node) {
     }
     for (auto at = field_of(node, Field::declarator); !ts_node_is_null(at);
          at = inner_declarator(at)) {
+        if (type_of(at) == "operator_cast" || type_of(at) == "qualified_identifier") {
+            return; // what a conversion returns is in its name
+        }
         const bool own = ts_node_eq(at, function);
         const auto inner = inner_declarator(at);
         for (const TSNode child : parse::children(at)) {

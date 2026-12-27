@@ -13,6 +13,19 @@ bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std:
                                    indexer::names_two(snap, file, begin));
 }
 
+bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                    render::Frame& f) {
+    if (!indexer::runs_unnamed(snap, row)) {
+        return false;
+    }
+    f.status = "refused";
+    f.summary = std::string(snap.symbols().name(row)) +
+                " is run by code that does not write its name (as `a == b` does), "
+                "and that is not looked for; nothing was written";
+    f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+    return true;
+}
+
 std::string otherwise_lines(const indexer::IndexSnapshot& snap,
                             const std::vector<indexer::NameUse>& otherwise,
                             std::string_view new_name) {

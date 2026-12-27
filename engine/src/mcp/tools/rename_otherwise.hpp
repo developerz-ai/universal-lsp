@@ -8,6 +8,7 @@
 
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
+#include "engine/render/text_frame.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,10 @@ namespace ulsp::mcp::detail {
 /// name of two methods (indexer::names_two): no edit of it does what the rename means.
 bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
                     std::string_view name);
+
+/// Refuses in `f` where code runs `row` and never writes its name (indexer::runs_unnamed); false
+/// where it does.
+bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row, render::Frame& f);
 
 /// Where they are, and what to do with them; "" for none.
 std::string otherwise_lines(const indexer::IndexSnapshot& snap,

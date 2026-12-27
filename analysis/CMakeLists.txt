@@ -69,6 +69,7 @@ add_library(ulsp_analysis
     src/extract/java_switch.cpp
     src/extract/jvm_receiver.cpp
     src/extract/nested_spans.cpp
+    src/extract/operator_names.cpp
     src/extract/lexical_hints.cpp
     src/extract/line_comments.cpp
     src/extract/type_parameters.cpp

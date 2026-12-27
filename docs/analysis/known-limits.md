@@ -89,6 +89,9 @@ the behaviour changes, so that change updates it and this page.
   `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
   ([the rule](README.md#kotlin-library-extensions)). A companion with a name of its own is not told
   in an import: `shop.Url.Factory.of`.
+- **Swift: the module of a file is not told** in an Xcode project with no `Package.swift`, nor for
+  a target whose manifest says `path: "."` or makes the path of anything but one string. The names of
+  such files are the whole workspace's: the only one is a guess.
 - **Kotlin: a package in two modules.** With no import a name of the package in another Gradle
   module is the only one of its name, or a guess: which module is built on which is not read.
 

@@ -22,6 +22,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::analysis::extract {
+struct FileFacts;
+} // namespace ulsp::analysis::extract
+
 namespace ulsp::analysis::resolve {
 
 struct FileRecord;
@@ -59,8 +63,8 @@ std::vector<std::string> import_stems(std::string_view spec);
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
                                      std::string_view spec, const Workspace& ws);
 
-/// The names `path` can satisfy in import_stems(): its stem, its directory.
-std::vector<std::string_view> file_stems(std::string_view path);
+/// The names `path` can satisfy in import_stems(): its stem, its directory, its modules.
+std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files);
 
 struct Workspace;
 
@@ -76,8 +80,15 @@ bool is_swift_manifest(std::string_view path);
 /// start decides which one it is.
 std::vector<std::string_view> swift_target_names(std::string_view path);
 
-/// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`);
-/// empty outside that layout.
+/// Those, and the ones that a manifest declares the directory of `path` for.
+std::vector<std::string_view> swift_modules(std::string_view path, const FileSet& files);
+
+/// The targets that the manifest at `path`, of `facts`, gives a directory of their own.
+std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
+                                                std::string_view path);
+
+/// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`, or what its
+/// manifest says); empty for a file of none.
 std::string_view swift_module_root(std::string_view path, const FileSet& files);
 
 /// Two Swift files in one package. Nothing here says what a package depends

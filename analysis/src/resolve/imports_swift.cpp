@@ -1,10 +1,11 @@
 // Swift modules: `import Geometry` names a module, never a file, and a
 // module's files see each other without importing. Nothing in a source file
-// says which module it is in; SwiftPM's default layout does: a target is
+// says which module it is in. Its package's manifest does where it gives a
+// target a `path:`, and SwiftPM's default layout: a target is
 // `<package>/Sources/<Target>/` or `<package>/Tests/<Target>/`, whole tree,
 // and a package inside another has a Package.swift of its own.
-// Any other layout (an Xcode project, a manifest `path:`) has no module here
-// and keeps workspace-wide names.
+// Any other layout (an Xcode project) has no module here and keeps
+// workspace-wide names.
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -54,6 +55,9 @@ std::optional<std::string_view> manifest_dir(std::string_view path, const FileSe
 
 /// The directory of the package `path` is in: `lib` for `lib/Sources/Geometry`.
 std::optional<std::string_view> package_of(std::string_view path, const FileSet& files) {
+    if (!files.declared(path).empty()) {
+        return manifest_dir(path, files);
+    }
     const auto root = swift_module_root(path, files);
     return root.empty() ? manifest_dir(path, files) : paths::dirname(paths::dirname(root));
 }
@@ -78,9 +82,36 @@ std::vector<std::string_view> swift_target_names(std::string_view path) {
     return names;
 }
 
+std::vector<std::string_view> swift_modules(std::string_view path, const FileSet& files) {
+    auto names = swift_target_names(path);
+    for (const auto* target : files.declared(path)) {
+        if (std::ranges::find(names, target->name) == names.end()) {
+            names.emplace_back(target->name);
+        }
+    }
+    return names;
+}
+
+std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
+                                                std::string_view path) {
+    std::vector<SwiftTarget> out;
+    const auto& given = *facts.namespace_aliases;
+    for (std::size_t i = 0; i < given.size(); ++i) {
+        const auto dir = paths::join(paths::dirname(path), facts.str(given.target[i]));
+        // `path: "."` is the whole package, whose files a directory of none cannot name.
+        if (dir && !dir->empty()) {
+            out.push_back({.name = std::string(facts.str(given.name[i])), .dir = *dir});
+        }
+    }
+    return out;
+}
+
 // The outermost target of the innermost package that a manifest shows:
 // `Sources/App/Tests/` is a folder of App unless `Sources/App` is a package.
 std::string_view swift_module_root(std::string_view path, const FileSet& files) {
+    if (const auto targets = files.declared(path); !targets.empty()) {
+        return path.substr(0, targets.front()->dir.size());
+    }
     std::string_view root;
     if (path.ends_with(".swift")) {
         const auto package = manifest_dir(path, files).value_or(std::string_view{});
@@ -111,10 +142,22 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
     const auto own = swift_module_root(r.importer, files);
     std::vector<std::pair<std::string_view, FileId>> in_targets;
     std::vector<std::string_view> roots;
+    const auto called_so = [&](std::string_view path, std::string_view root) {
+        const auto targets = files.declared(path);
+        return targets.empty() ? paths::basename(root) == module
+                               : std::ranges::any_of(targets, [&](const SwiftTarget* target) {
+                                     return target->name == module;
+                                 });
+    };
+    std::vector<std::string_view> in_package;
+    const auto package = package_of(r.importer, files);
     for (const auto file : files.in_module(module)) {
         const auto root = swift_module_root(files.path(file), files);
-        if (root == own || paths::basename(root) != module) {
+        if (root == own || !called_so(files.path(file), root)) {
             continue;
+        }
+        if (package && package_of(files.path(file), files) == package) {
+            in_package.push_back(root);
         }
         in_targets.emplace_back(root, file);
         if (std::ranges::find(roots, root) == roots.end()) {
@@ -123,13 +166,9 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
     }
     // The importer's own package first. Elsewhere only a name one package
     // has: which of two a manifest depends on is not known here.
-    const auto package = package_of(r.importer, files);
-    const auto same_package = std::ranges::find_if(roots, [&](std::string_view root) {
-        return package && paths::dirname(paths::dirname(root)) == *package;
-    });
     std::string_view target;
-    if (same_package != roots.end()) {
-        target = *same_package;
+    if (!in_package.empty()) {
+        target = in_package.front();
     } else if (roots.size() == 1) {
         target = roots.front();
     }

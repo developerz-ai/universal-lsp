@@ -231,8 +231,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         for (std::uint32_t i = 0; i < aliases.size(); ++i) {
             const auto name = r.surface().str(aliases.name[i]);
             const auto sid = ws.strings.intern(name);
-            if (r.unseen_names == extract::UnseenNames::package) {
-                break; // what the file is called, no definition of it
+            if (r.unseen_names == extract::UnseenNames::package || r.language == "swift") {
+                break; // what the file or a target is called, no definition of it
             }
             if (name != r.surface().str(aliases.target[i]) || r.exports.find(sid).empty()) {
                 given.emplace_back(sid, i);

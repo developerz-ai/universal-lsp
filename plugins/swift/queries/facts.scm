@@ -9,6 +9,25 @@
   (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "testable"))))
   (identifier) @import.source @import.name) @import
 
+; A Package.swift says where the files of a target are, `.target(name: "Shapes", path: "Source")`:
+; its module, and the directory from the manifest's own.
+(call_expression
+  [
+    (prefix_expression target: (simple_identifier) @_f)
+    (navigation_expression
+      target: (simple_identifier) @_t (#eq? @_t "Target")
+      suffix: (navigation_suffix suffix: (simple_identifier) @_f))
+  ]
+  (call_suffix
+    (value_arguments
+      (value_argument
+        name: (value_argument_label (simple_identifier) @_n (#eq? @_n "name"))
+        value: (line_string_literal . (line_str_text) @name.elsewhere .))
+      (value_argument
+        name: (value_argument_label (simple_identifier) @_p (#eq? @_p "path"))
+        value: (line_string_literal . (line_str_text) @name.here .))))
+  (#any-of? @_f "target" "testTarget" "executableTarget" "macro" "plugin"))
+
 ; XCTest: a test* method of an XCTestCase subclass.
 (class_declaration
   (inheritance_specifier

@@ -114,7 +114,7 @@ void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
                          FlatSet<FileId>& dirty) {
     FlatSet<std::string_view> stems;
     for (const auto& path : paths) {
-        const auto own = file_stems(path);
+        const auto own = file_stems(path, ws.files);
         stems.insert(own.begin(), own.end());
     }
     FlatSet<FileId> waiting;
@@ -128,7 +128,7 @@ void dependents_of_paths(Workspace& ws, std::span<const std::string> paths,
         }
     }
     for (const auto& path : paths) {
-        const auto own = file_stems(path);
+        const auto own = file_stems(path, ws.files);
         if (std::ranges::any_of(own, [&](auto stem) { return through.contains(stem); })) {
             for (const auto stem : own) {
                 ws.reverse.dependents_of_stem(stem, dirty);

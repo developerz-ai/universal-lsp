@@ -31,6 +31,10 @@ std::string_view without_extension(std::string_view path) noexcept {
     return path.substr(0, path.size() - extension(path).size());
 }
 
+bool within(std::string_view path, std::string_view dir) noexcept {
+    return dir.empty() || (path.starts_with(dir) && path.substr(dir.size()).starts_with('/'));
+}
+
 std::optional<std::string> join(std::string_view dir, std::string_view rel) {
     std::vector<std::string_view> parts;
     auto push = [&parts](std::string_view text) {

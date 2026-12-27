@@ -719,10 +719,13 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   switched over is declared as one, and an ordinary constant when it is a number or a string
   (`java.lang.String` spelled whole: a simple `String` may be a type of the package). A
   selector whose type the file does not tell gives candidates, of both, any enum's constant included.
-- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets, `Sources/<Target>/` or
-  `Tests/<Target>/` of a package; one package inside another is told by its `Package.swift`. No
-  manifest is read for dependencies, so what another package declares is only a candidate, and an
-  import of its module gives no import edge.
+- **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets: the directory that the
+  package's `Package.swift` gives one, `.target(name: "Shapes", path: "Source")`, read as text and
+  never run (the plugin's `@name.elsewhere` and `@name.here`), else `Sources/<Target>/` or
+  `Tests/<Target>/`. Of two directories the inner one is a file's; one package inside another is told
+  by its `Package.swift`. A save that moves a target resolves the whole workspace again. No manifest
+  is read for dependencies, so what another package declares is only a candidate, and an import of
+  its module gives no import edge.
 - **Markdown code spans** are `FileFacts::code_spans` (text, line, section), read
   from prose and table cells once, at extraction. "Docs that name X" and docs
   drift answer from them; no query parses Markdown.

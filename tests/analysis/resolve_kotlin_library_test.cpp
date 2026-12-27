@@ -158,6 +158,41 @@ TEST(KotlinLibraryExtension, IsACandidateWhereAnotherMayBeMeant) {
     });
 }
 
+// `String` is the language's own only where no import, and no path before it, says another.
+TEST(KotlinLibraryExtension, ATypeNamedLikeTheLanguagesOwnIsALibrarys) {
+    const std::string vendor = "import vendor.String\n";
+    const std::string reset = "fun String.reset() {}\n";
+    const std::string go = "import shop.reset\nfun go(s: String) { s.reset() }\n";
+    const std::string bare = "import shop.reset\nfun go(s: String) = s.apply { reset() }\n";
+    check({
+        {vendor + reset, vendor + go, kOnly},
+        {vendor + reset, vendor + bare, kOnly},
+        {"import java.lang.String\n" + reset, "import java.lang.String\n" + go, kOnly},
+        {"import vendor.Text as String\n" + reset, "import vendor.Text as String\n" + go, kOnly},
+        {"fun vendor.String.reset() {}\n",
+         "import shop.reset\nfun go(s: vendor.String) { s.reset() }\n", kOnly},
+        // One of the two files says it alone, and the other may see it by a star.
+        {vendor + reset, "import vendor.*\n" + go, kOnly},
+        {"import vendor.*\n" + reset, vendor + go, kOnly},
+        {"import kotlin.String\n" + reset, go, kSure},
+        {reset, "import kotlin.String\n" + bare, kSure},
+        {"fun kotlin.String.reset() {}\n", go, kSure},
+        // They are two classes.
+        {vendor + reset, "import shop.*\nfun go(s: String) { s.reset() }\n", kMaybe},
+        {vendor + reset, bare, kMaybe},
+        {kFile + kHash,
+         "import okio.File\nimport shop.hash\nfun go(f: File) = f.apply { hash() }\n", kMaybe},
+        // Written whole in one file, and imported in the other.
+        {"fun java.io.File.hash() = 1\n",
+         kFile + "import shop.hash\nfun go(f: File) = f.apply { hash() }\n", kOnly},
+        // An object of a library around the call may show an extension of its own.
+        {"fun Int.pad() {}\n",
+         vendor + "import shop.*\nfun go(s: String, n: Int) = s.apply { n.pad() }\n", kOnly},
+        {"fun Int.pad() {}\n", "import shop.*\nfun go(s: String, n: Int) = s.apply { n.pad() }\n",
+         kSure},
+    });
+}
+
 TEST(KotlinLibraryExtension, IsNoneWhereItCannotBeCalled) {
     check({
         {"fun Int.pad() {}\n", "import shop.*\nfun go(s: String) { s.pad() }\n", kNone},
@@ -282,6 +317,19 @@ TEST(KotlinLibraryExtension, ASaveOfItsImportsReachesTheCallers) {
         g.settle();
         EXPECT_EQ(used(test::reference_edges(g)), kMaybe) << from << test::reference_edges(g);
     }
+}
+
+// So is one of the imports of the file that says what a lambda runs on.
+TEST(KotlinLibraryExtension, ASaveOfTheImportsOfItsObjectReachesTheCallers) {
+    const std::string box = "fun box(block: String.() -> Unit) {}\n";
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"lib/Lib.kt", "package shop\nfun String.shout() {}\n"},
+                   {"src/Box.kt", "package shop\n" + box},
+                   {"app/App.kt", "package app\nimport shop.*\nfun go() = box { shout() }\n"}});
+    EXPECT_EQ(used(test::reference_edges(g)), kSure) << test::reference_edges(g);
+    test::feed(g, "src/Box.kt", "package shop\nimport vendor.String\n" + box);
+    g.settle();
+    EXPECT_EQ(used(test::reference_edges(g)), kMaybe) << test::reference_edges(g);
 }
 
 } // namespace

@@ -120,9 +120,11 @@ private:
     std::optional<Shown> shown(SymRef extension, std::string_view name, const Around& around);
     /// A class here has a member of the name, no extension.
     bool has_member(std::string_view name, extract::RefContext context);
-    /// `String`, `Int`: a class that is built on none of the others.
-    bool built_in(std::string_view type) const;
-    /// What `file` imports by the first name of `type`, `java.io.File`; empty where nothing says.
+    /// `String`, `Int`: a class of the language, as `file` spells it, not `vendor.String`. It is
+    /// built on none of the others.
+    bool built_in(FileId file, std::string_view type);
+    /// What `file` imports by the first name of `type`, `java.io.File`, or writes whole; empty
+    /// where nothing says.
     std::string_view imported_as(FileId file, std::string_view type);
     /// `type`, which no file here declares, and the receiver of `extension` have one name: no
     /// import says that they are two classes.

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -76,30 +77,48 @@ bool built_in_member(std::string_view name) {
 
 } // namespace
 
-bool KotlinLookup::built_in(std::string_view type) const {
+bool KotlinLookup::built_in(FileId file, std::string_view type) {
+    constexpr std::string_view own = "kotlin.";
     const auto* rules = in_.self_.type_rules;
+    const auto name = last_name(type);
+    const auto from = imported_as(file, type);
     return rules != nullptr &&
-           std::ranges::find(rules->primitives, type) != rules->primitives.end();
+           std::ranges::find(rules->primitives, name) != rules->primitives.end() &&
+           (from.empty() || (from.starts_with(own) && from.substr(own.size()) == name));
 }
 
 bool KotlinLookup::may_have_other(const Receiver& on, SymRef extension, std::string_view name) {
-    return on.cls ? !hierarchy(*on.cls).elsewhere.empty()
-                  : !built_in(last_name(on.type.type)) || built_in_member(name) ||
-                        !Overloads(in_).takes_nothing(extension);
+    if (on.cls) {
+        return !hierarchy(*on.cls).elsewhere.empty();
+    }
+    const auto written_on = in_.rec(extension.file).surface().receiver_of(extension.def);
+    const bool any = written_on.empty() || last_name(written_on) == "Any";
+    return !built_in(on.type.file, on.type.type) ||
+           (!any && !built_in(extension.file, written_on)) || built_in_member(name) ||
+           !Overloads(in_).takes_nothing(extension);
 }
 
 std::string_view KotlinLookup::imported_as(FileId file, std::string_view type) {
     const auto& record = in_.rec(file);
-    const auto name = in_.ws_.strings.find(type.substr(0, type.find('.')));
-    if (!name) {
-        return {};
-    }
-    for (const auto i : record.imports_by_name.find(*name)) {
-        if (record.surface().imports.bound_count[i] != 0) {
-            return record.surface().str(record.surface().imports.spec[i]);
+    auto end = type.find('.');
+    const auto first = type.substr(0, end);
+    if (const auto name = in_.ws_.strings.find(first)) {
+        for (const auto i : record.imports_by_name.find(*name)) {
+            if (record.surface().imports.bound_count[i] != 0) {
+                return record.surface().str(record.surface().imports.spec[i]);
+            }
         }
     }
-    return {};
+    const auto package = [&](std::size_t at) {
+        return at < type.size() && std::islower(static_cast<unsigned char>(type[at])) != 0;
+    };
+    if (end == std::string_view::npos || !package(0)) {
+        return {};
+    }
+    while (end != std::string_view::npos && package(end + 1)) {
+        end = type.find('.', end + 1);
+    }
+    return end == std::string_view::npos ? type : type.substr(0, type.find('.', end + 1));
 }
 
 bool KotlinLookup::may_be_one(const TypeIn& type, SymRef extension) {
@@ -128,7 +147,7 @@ KotlinLookup::Around KotlinLookup::around(std::uint32_t enclosing) {
             return;
         }
         if (!on.cls) {
-            out.open |= on.kind == Receiver::Kind::unknown || !built_in(on.type.type);
+            out.open |= on.kind == Receiver::Kind::unknown || !built_in(on.type.file, on.type.type);
             return;
         }
         const auto& all = hierarchy(*on.cls);
@@ -236,11 +255,12 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
             !kotlin_sees(ws, in_.file_, e) || Overloads(in_).takes(e) == Tri::no) {
             continue;
         }
-        const auto receiver = last_name(there.surface().receiver_of(e.def));
-        const bool any = receiver.empty() || receiver == "Any";
-        const bool exact = !any && fits(on, e) && (on.cls || may_be_one(on.type, e));
+        const auto receiver = there.surface().receiver_of(e.def);
+        const bool any = receiver.empty() || last_name(receiver) == "Any";
+        const bool exact = !any && fits(on, e);
         if (!any && !exact &&
-            (closed || (!on.cls && built_in(last_name(on.type.type)) && built_in(receiver)))) {
+            (closed ||
+             (!on.cls && built_in(on.type.file, on.type.type) && built_in(e.file, receiver)))) {
             continue; // `fun Int.pad()` on a String
         }
         if (const auto by = shown(e, name, near)) {

@@ -326,7 +326,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   (`KotlinLookup::on_value`, `resolve/kotlin_extensions.cpp`): `"a".toUrl()` of
   `fun String.toUrl()`, at the top of a file or in an object. The library may have a member or an
   extension of the name, so it is certain only where neither can be meant: the type is one of the
-  language's own, whose members are known (`types.primitives`, `built_in_member`), the receiver is
+  language's own, whose members are known (`types.primitives`, `built_in_member`), and no import or
+  path in either file makes it another one (`import vendor.String`, `vendor.String`), the receiver is
   what it is called and no import says they are two classes, no nearer scope shows another (an
   object around the call, an import by name, the package, a star import, in that order), and it
   takes no argument as the call passes none. On a value of any other class (`fun File.delete()`: Java

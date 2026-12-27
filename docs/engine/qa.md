@@ -245,7 +245,8 @@ falls by more than one per cent. Precision does not see a proof become a guess: 
 
 Of Rust, SCIP has the code of the default features alone. ripgrep's PCRE2 code is under
 `#[cfg(feature = "pcre2")]`, and its 16 uses that ulsp proves count as wrong. Each was read at its
-line and is right; with them `adjusted` is 0.995, and without 0.997.
+line and is right. So a run prints 99.6 % for the certain edges, 11,439 of 11,485; the pin stays at
+the 0.997 they come to without those 16.
 
 **Certain edges** are held to more: once a row's `adjusted` precision meets 0.95, the plan's
 target, it may not fall under it again. C++ (fmt, scip-clang) has another rule, as SCIP says

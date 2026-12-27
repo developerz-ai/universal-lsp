@@ -27,11 +27,29 @@ export const PINNED_CLANG_FORMAT = `clang-format-${CLANG_FORMAT_MAJOR}`;
  */
 export const PINNED_CLANG_TIDY = 'clang-tidy-18';
 
+const UBUNTU_SYMBOLIZER = 'llvm-symbolizer-18';
+
+/** The first symbolizer on PATH, in the order the crash decoder accepts them. */
+export function resolveSymbolizer(
+  which: (bin: string) => string | null = Bun.which,
+): string | undefined {
+  const candidates = [
+    'llvm-symbolizer',
+    ...[22, 21, 20, 19].map((major) => `llvm-symbolizer-${major}`),
+    UBUNTU_SYMBOLIZER,
+  ];
+  return candidates.find((bin) => which(bin) !== null);
+}
+
 /**
- * What setup checks. `clangFormat` is the binary `resolveClangFormat` settled on;
- * when it settled on none, the pinned one is what is missing.
+ * What setup checks. Pass the resolved binary names when available; the defaults
+ * name the binaries the Ubuntu packages will install when none were found.
  */
-export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
+export function prereqs(
+  clangFormat = PINNED_CLANG_FORMAT,
+  symbolizer = UBUNTU_SYMBOLIZER,
+  platform = process.platform,
+): Prereq[] {
   return [
     { bin: 'cmake', why: 'build system (≥3.24)', apt: 'cmake', required: true },
     { bin: 'ninja', why: 'generator used by every preset', apt: 'ninja-build', required: true },
@@ -51,7 +69,13 @@ export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
       bin: 'valgrind',
       why: 'the query-cost step of the full gate, and bin/dev profile',
       apt: 'valgrind',
-      required: process.platform === 'linux',
+      required: platform === 'linux',
+    },
+    {
+      bin: symbolizer,
+      why: 'the Linux crash symbolization tests',
+      apt: 'llvm-18',
+      required: platform === 'linux',
     },
     // The asan/fuzz presets pin clang and clang++; apt's `clang` package provides both.
     { bin: 'clang', why: 'the asan and fuzz presets', apt: 'clang', required: true },

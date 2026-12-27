@@ -64,7 +64,7 @@ describe('the CodeGraph bench', () => {
     expect(codeOnly(rust, 'a.rs').replace(/\s+/g, ' ')).toBe('#[test] fn a() { get( ); } d');
   });
   it('keeps the code between two templates that hold code', () => {
-    const ts = 'a(`${x} b`);\nreal(c);\nd(`${y} e`, `plain(z)`);';
+    const ts = `a(\`\${x} b\`);\nreal(c);\nd(\`\${y} e\`, \`plain(z)\`);`;
     expect(codeOnly(ts, 'a.ts')).toContain('real(c);');
     expect(codeOnly(ts, 'a.ts')).not.toContain('plain');
   });
@@ -77,12 +77,12 @@ describe('the CodeGraph bench', () => {
           ['c.ts', call],
         ]),
       ).files;
-    expect(files('const s = `at ${drawPoint(x)} px`;')).toEqual(['b.ts', 'c.ts']);
-    expect(files('const s = `${a ? `${drawPoint({ x: 1 })}` : "}"} px`;')).toEqual([
+    expect(files(`const s = \`at \${drawPoint(x)} px\`;`)).toEqual(['b.ts', 'c.ts']);
+    expect(files(`const s = \`\${a ? \`\${drawPoint({ x: 1 })}\` : "}"} px\`;`)).toEqual([
       'b.ts',
       'c.ts',
     ]);
-    expect(files('const s = `drawPoint() ${x}`;')).toEqual(['b.ts']);
+    expect(files(`const s = \`drawPoint() \${x}\`;`)).toEqual(['b.ts']);
     expect(files("const s = 'drawPoint()';")).toEqual(['b.ts']);
   });
   it('keeps the code after a Rust lifetime and a backtick that opens nothing', () => {
@@ -134,7 +134,7 @@ describe('the CodeGraph bench', () => {
     ['java', '/* a /* b */ fixedZone(1);'],
     ['go', 'a(`x\\`); fixedZone(1); b(`y`)'],
     ['go', "a('\"'); fixedZone(1); b('\"')"],
-    ['kt', 'val s = "at ${fixedZone(1)} px"'],
+    ['kt', `val s = "at \${fixedZone(1)} px"`],
     ['swift', 'let s = "at \\(fixedZone(1)) px"'],
     ['rs', "fn a<'a>(x: &'a str) { fixedZone(x) }"],
     ['rs', 'fixedZone::<u8>\n(1)'],
@@ -162,7 +162,7 @@ describe('the CodeGraph bench', () => {
     ['ts', 'this.#in / fixedZone(1) / 2'],
     ['ts', 'otherCall<{ a(): void }>(fixedZone(1))'],
     ['ts', 'fixedZone`1`'],
-    ['ts', 'obj.fixedZone`a ${1} b`'],
+    ['ts', `obj.fixedZone\`a \${1} b\``],
     ['ts', 'new fixedZone'],
     ['ts', "obj['fixedZone'](1)"],
     ['ts', '(fixedZone as (n: number) => void)(1)'],
@@ -174,7 +174,7 @@ describe('the CodeGraph bench', () => {
     ['ts', 'if (a[0]! / fixedZone(1) / 2) b()'],
     ['ts', '(a) / fixedZone(1) / b'],
     ['tsx', '<b></b>; fixedZone(1); <i></i>'],
-    ['tsx', '`${a ? `${fixedZone({ x: 1 })}` : "}"} px`'],
+    ['tsx', `\`\${a ? \`\${fixedZone({ x: 1 })}\` : "}"} px\``],
   ])('counts the call in %s, case %#', (ext, source) => {
     expect(calls(ext, source)).toBe(true);
   });
@@ -209,8 +209,8 @@ describe('the CodeGraph bench', () => {
     ['ts', 'if (a(b)) /fixedZone(1)/.test(c)'],
     ['ts', 'return /* a */ /fixedZone(1)/'],
     ['rs', 'fixedZone!(1)'],
-    ['ts', '`fixedZone(1) ${x}`'],
-    ['ts', '`\\${fixedZone(1)}`'],
+    ['ts', `\`fixedZone(1) \${x}\``],
+    ['ts', `\`\\\${fixedZone(1)}\``],
   ])('counts no call in %s, case %#', (ext, source) => {
     expect(calls(ext, source)).toBe(false);
   });

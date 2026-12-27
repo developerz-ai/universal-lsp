@@ -15,7 +15,6 @@ import { tidyArgv } from './lib/tidy-scope.ts';
 const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
 const releaseBuild = await Bun.file(`${REPO_ROOT}/.github/workflows/release-build.yml`).text();
-const toolchain = await Bun.file(`${REPO_ROOT}/docker/ci.Dockerfile`).text();
 
 interface Step {
   id?: string;
@@ -340,23 +339,6 @@ describe('CI parity', () => {
     expect(commands(releaseJobs.verify)).toContain(
       'bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60',
     );
-  });
-
-  it('the guards job and toolchain image install llvm-18 for the Linux symbolization tests', () => {
-    const steps = ciJobs.guards?.steps ?? [];
-    const install = steps.findIndex((s) => {
-      const args = s.run?.match(/^scripts\/ci\/apt-install\.sh "[^"\n]+" ([\w -]+)$/)?.[1];
-      return s.if === undefined && args?.split(/\s+/).includes('llvm-18');
-    });
-    const tests = steps.findIndex(
-      (s) => s.if === undefined && s.run?.startsWith('bun run scripts/script-tests.ts scripts/ '),
-    );
-    expect(install).toBeGreaterThanOrEqual(0);
-    expect(install).toBeLessThan(tests);
-
-    const instructions = toolchain.replace(/^\s*#.*$/gm, '').replace(/\\\r?\n/g, ' ');
-    const packages = /^RUN apt-get update\s+&& apt-get install ([^&;\n]+)/m.exec(instructions)?.[1];
-    expect(packages?.trim().split(/\s+/)).toContain('llvm-18');
   });
 
   it('clang-tidy runs in parallel: scoped to the diff on a PR, everything otherwise', async () => {

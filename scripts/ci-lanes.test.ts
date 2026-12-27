@@ -202,4 +202,19 @@ describe('the lanes of a CI run', () => {
     expect(detector).toContain('const earlier = await donors(event);');
     expect(detector).toContain('donor_runs=$' + '{JSON.stringify(earlier.map(({ id }) => id))}');
   });
+
+  it('llvm-18 is in the lane that runs the script tests, before it does, and in the image', async () => {
+    const steps = (ciJobs.scripts?.steps ?? []).filter((s) => s.if === undefined);
+    const install = steps.findIndex((s) =>
+      /^scripts\/ci\/apt-install\.sh "[^"\n]+" (.* )?llvm-18\b/.test(s.run ?? ''),
+    );
+    const tests = steps.findIndex((s) => s.run?.startsWith('bun run scripts/script-tests.ts '));
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(install).toBeLessThan(tests);
+
+    const image = await Bun.file(`${REPO_ROOT}/docker/ci.Dockerfile`).text();
+    const run = image.replace(/^\s*#.*$/gm, '').replace(/\\\r?\n/g, ' ');
+    const packages = /^RUN apt-get update\s+&& apt-get install ([^&;\n]+)/m.exec(run)?.[1];
+    expect(packages?.trim().split(/\s+/)).toContain('llvm-18');
+  });
 });

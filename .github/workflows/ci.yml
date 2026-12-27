@@ -160,16 +160,16 @@ jobs:
       - id: apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/apt-guards
-          key: apt-guards-${{ steps.image.outputs.version }}
-      - name: Install formatter and script test prerequisites
+          path: ${{ runner.temp }}/apt-format
+          key: apt-format-${{ steps.image.outputs.version }}
+      - name: Install clang-format
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
-        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-guards" clang-format-18 ninja-build llvm-18
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-format" clang-format-18 ninja-build
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/apt-guards
+          path: ${{ runner.temp }}/apt-format
           key: ${{ steps.apt.outputs.cache-primary-key }}
       # scripts/lint/grammar-array-aliasing.ts reads the fetched grammar archives
       # and fails closed without them. The build job's entry, restored, never saved.
@@ -215,6 +215,23 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-scripts
+          key: apt-scripts-${{ steps.image.outputs.version }}
+      - name: Install the symbolizer that scripts/symbolize.ts runs
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-scripts" llvm-18
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-scripts
+          key: ${{ steps.apt.outputs.cache-primary-key }}
       # A guard's own test asks it about this repository, and it reads the fetched grammars.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

@@ -13,10 +13,10 @@
 #ifndef ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 #define ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 
+#include "engine/core/file_identity.hpp"
 #include "engine/core/file_lock.hpp"
 #include "engine/core/handles.hpp"
 
-#include <cstdint>
 #include <filesystem>
 #include <optional>
 
@@ -51,18 +51,6 @@ private:
     bool lost_ = false;
 };
 
-/// What identifies one published checkpoint file.
-struct FileIdentity {
-    std::uint64_t inode = 0;
-    std::uint64_t size = 0;
-    std::int64_t mtime_ns = 0;
-
-    friend bool operator==(const FileIdentity&, const FileIdentity&) = default;
-};
-
-/// The identity of `file`; nullopt when it does not exist.
-std::optional<FileIdentity> identify(const std::filesystem::path& file);
-
 class CheckpointWatch {
 public:
     /// Watches `cache_dir/index.ulix`; the identity now is the baseline.
@@ -93,7 +81,7 @@ private:
 #endif
 
     std::filesystem::path file_;
-    std::optional<FileIdentity> seen_;
+    std::optional<core::FileIdentity> seen_;
 #if !defined(_WIN32)
     core::UniqueFd inotify_;
 #endif

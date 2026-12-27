@@ -3,15 +3,11 @@
 #include "engine/cache/location.hpp"
 #include "engine/core/error.hpp"
 
-#include <array>
-#include <system_error>
-
-#if !defined(_WIN32)
-#include <sys/stat.h>
-#endif
 #if defined(__linux__)
 #include <sys/inotify.h>
 #include <unistd.h>
+
+#include <array>
 #endif
 
 namespace ulsp::session {
@@ -43,34 +39,8 @@ bool CacheWriterLock::try_acquire() {
     return held();
 }
 
-std::optional<FileIdentity> identify(const fs::path& file) {
-#if defined(_WIN32)
-    std::error_code ec;
-    const auto size = fs::file_size(file, ec);
-    if (ec) {
-        return std::nullopt;
-    }
-    const auto time = fs::last_write_time(file, ec);
-    return FileIdentity{0, size, static_cast<std::int64_t>(time.time_since_epoch().count())};
-#else
-    struct stat st {};
-
-    if (::stat(file.c_str(), &st) != 0) {
-        return std::nullopt;
-    }
-#if defined(__APPLE__)
-    const auto& mtime = st.st_mtimespec;
-#else
-    const auto& mtime = st.st_mtim;
-#endif
-    return FileIdentity{static_cast<std::uint64_t>(st.st_ino),
-                        static_cast<std::uint64_t>(st.st_size),
-                        static_cast<std::int64_t>(mtime.tv_sec) * 1'000'000'000 + mtime.tv_nsec};
-#endif
-}
-
 CheckpointWatch::CheckpointWatch(const fs::path& cache_dir)
-    : file_(cache_dir / cache::index_file), seen_(identify(file_)) {
+    : file_(cache_dir / cache::index_file), seen_(core::identify(file_)) {
 #if defined(__linux__)
     inotify_ = core::UniqueFd(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
     watch_directory();
@@ -101,7 +71,7 @@ bool CheckpointWatch::changed() {
         watch_directory(); // it may have been deleted, and made anew: the same path, another watch
     }
 #endif
-    auto now = identify(file_);
+    auto now = core::identify(file_);
     if (now == seen_) {
         return false;
     }

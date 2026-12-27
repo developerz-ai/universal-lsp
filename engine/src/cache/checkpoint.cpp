@@ -319,6 +319,9 @@ CheckpointReader::load(const indexer::FactsLookup& base,
     out.state.languages = languages_;
     out.state.files = files();
     out.state.segments = segments();
+    for (auto& segment : out.state.segments) { // before they are read
+        segment.identity = core::identify(dir_ / segment.file);
+    }
     out.state.packs = file.packs();
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted, health);
     {

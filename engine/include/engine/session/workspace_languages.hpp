@@ -15,7 +15,7 @@
 #define ULSP_ENGINE_SESSION_WORKSPACE_LANGUAGES_HPP
 
 #include "analysis/parse/language_registry.hpp"
-#include "engine/session/cache_writer.hpp"
+#include "engine/core/file_identity.hpp"
 
 #include <filesystem>
 #include <functional>
@@ -65,7 +65,7 @@ private:
     const analysis::parse::LanguageRegistry* official_ = nullptr;
     /// The lockfile current_ was built from: its identity, and the bytes it
     /// was parsed from (nullopt: there was none).
-    std::optional<FileIdentity> seen_;
+    std::optional<core::FileIdentity> seen_;
     std::optional<std::string> bytes_;
 };
 

@@ -172,6 +172,10 @@ step of each file (`facts`, `pack`, `write`, `write-half`, `fsync`, `rename`, `c
 `engine_cache_test`, `engine_pack_store_test` and `engine_read_model_test`.
 No WAL: the source tree is the log.
 
+A segment or a pack is kept only while it is the very file that this process wrote or opened, by
+inode, size and time (`core::still_is`). The numbers in the names start over in a directory that
+was deleted, so another process may have given the same name to a file as long.
+
 ### When the disk or the directory fails
 
 | What happens                                                         | What it costs                                                                                                                                                                                                                                               | Held by                                                      |

@@ -45,6 +45,7 @@ add_library(ulsp_engine
     src/core/cancel.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
+    src/core/file_identity.cpp
     src/core/file_lock.cpp
     src/core/hash.cpp
     src/core/heap.cpp

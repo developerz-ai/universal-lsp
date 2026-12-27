@@ -53,7 +53,7 @@ std::shared_ptr<const analysis::parse::LanguageRegistry> WorkspaceLanguages::cur
     const std::scoped_lock lock(mutex_);
     // Identity first, then the bytes: a write after the stat moves the identity
     // again, and the next call reads it.
-    const auto now = identify(lockfile_);
+    const auto now = core::identify(lockfile_);
     if (current_ != nullptr && now == seen_) {
         return current_; // the one stat a call costs
     }

@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <type_traits>
 
 namespace graph_lite::internal {
 
@@ -39,14 +40,19 @@ struct HugeRange {
 // before the range is first written: pages already there stay as they are.
 void advise_huge(void* data, size_t bytes) noexcept;
 
-// reserve(count) with the hint applied to the new room, so the fill that
-// follows lands on large pages. May throw what reserve throws.
+// reserve(count) with the hint given for the new room before anything is
+// written there: what the vector holds already is copied onto large pages, and
+// the fill that follows lands on them. May throw what reserve throws.
 template <typename Vector>
 void reserve_huge(Vector& vector, size_t count) {
+    static_assert(std::is_trivially_copyable_v<typename Vector::value_type>);
     if (count <= vector.capacity())
         return;
-    vector.reserve(count);
-    advise_huge(vector.data(), vector.capacity() * sizeof(typename Vector::value_type));
+    Vector grown;
+    grown.reserve(count);
+    advise_huge(grown.data(), grown.capacity() * sizeof(typename Vector::value_type));
+    grown.insert(grown.end(), vector.begin(), vector.end());
+    vector.swap(grown);
 }
 
 // resize(count) through reserve_huge.

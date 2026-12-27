@@ -1,8 +1,8 @@
 ---
 
 description: Write a multi-file execution plan to docs/plans/<YYYY>/<MM>/<DD>/<1NN>-<slug>/ for another agent to execute
-argument-hint: [what you want done]
-allowed-tools: Write, Read, Glob, Grep, Task, Bash
+argument-hint: '[what you want done]'
+allowed-tools: Write, Read, Glob, Grep, Agent, Bash
 ---
 
 # /planx
@@ -19,7 +19,7 @@ $ARGUMENTS
    `Glob docs/plans/<YYYY>/<MM>/<DD>/1*` → next = highest `1NN-*` + 1, else `101`.
    Slug kebab-case, ≤ 5 words.
 
-2. **Explore read-only** (`Task`, subagent_type=Explore, "very thorough"): the
+2. **Explore read-only** (`Agent`, subagent_type=Explore, "very thorough"): the
    files to touch with `file:line`, which subsystem owns them
    (`graph-lite` / `engine` / `analysis` / `plugins`), the existing tests and how
    they are registered (`ulsp_add_test`), and anything in
@@ -29,9 +29,8 @@ $ARGUMENTS
 
 3. **Write `overview.md` plus one `<NN>-<aspect>.md` per separable area of work.**
    Never a single `plan.md`. Split by area, not by chapter: the slice boundary is
-   the file-set boundary an executor locks on. Slices are not PRs: group several
-   compatible slices by area into each PR batch, at most five PRs per day per
-   [`docs/standards/pr-cadence.md`](../../docs/standards/pr-cadence.md).
+   the file-set boundary an executor locks on. Slices are not PRs: they become the
+   workstreams of one, [`docs/standards/large-work.md`](../../docs/standards/large-work.md).
    Shapes and rules: [`docs/plans/README.md`](../../docs/plans/README.md).
 
 4. **Write `status.yml`** — the one tracker. `created_by`/`owner` from

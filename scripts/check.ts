@@ -5,13 +5,13 @@ import { Glob } from 'bun';
  * The gate. Three tiers — run the tightest one that answers your question:
  *
  *   bin/check --files <paths>   after each edit      format + guards on those files
- *   bin/check --changed         after a slice        the affected subsystems only
- *   bin/check                   once, before push    everything, sanitizers included
+ *   bin/check --changed         before a push        the changed files; the dev suite when they reach it
+ *   bin/check                   before a release     everything, sanitizers included
  *   bin/check --deep            before a release     fuzz, soak, TSan, SCIP, corpus smoke
  *
  * Do NOT reflexively run the full gate: it configures five build trees (dev, dev-lite,
  * graph-lite standalone, release, asan) and runs the suite twice, once under
- * ASan + UBSan. Run it once, before pushing.
+ * ASan + UBSan. No push needs it: the pull request's CI does that work.
  *
  * Fail one, fix one: the run stops at the first failing step. Re-run only that
  * command after the fix — re-running the chain wastes the fast tiers on a
@@ -41,9 +41,9 @@ const {
   usage: USAGE,
   about:
     '--files  after each edit: format + guards on those files\n' +
-    '--changed  after a slice: the affected subsystems\n' +
+    '--changed  before a push: the changed files, and the dev build and suite when they reach it\n' +
     '--fast  everything but the release and sanitizer builds\n' +
-    'no flag  once, before push: everything\n' +
+    'no flag  before a release, or to reproduce a red job: everything (17-47 min)\n' +
     '--deep  before a release, beside the gate: what no workflow runs (hours)\n' +
     `--from  go on after a failed step was fixed; never a full gate. Steps:\n  ${STEP_IDS.join(' ')}`,
   switches: ['--changed', '--files', '--fast', '--deep'],

@@ -1,5 +1,6 @@
 #include "associations.hpp"
 
+#include "analysis/extract/association_class.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
@@ -8,7 +9,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace ulsp::analysis::extract::detail {
+namespace ulsp::analysis::extract {
 namespace {
 
 bool word(char c) {
@@ -38,6 +39,21 @@ std::string_view type_of(TSNode node) {
 
 } // namespace
 
+std::string association_class(std::string_view member,
+                              const std::vector<plugin::SingularEnding>* many) {
+    std::string one(member);
+    if (many != nullptr) {
+        const auto ending = std::ranges::find_if(
+            *many, [&](const plugin::SingularEnding& e) { return member.ends_with(e.many); });
+        if (ending != many->end()) {
+            one.replace(one.size() - ending->many.size(), std::string::npos, ending->one);
+        }
+    }
+    return camel(one);
+}
+
+namespace detail {
+
 std::string_view association_name(TSNode node, std::string_view source) {
     auto call = node;
     while (!ts_node_is_null(call) && type_of(call) != "call") {
@@ -63,15 +79,7 @@ AssociatedClass associated_class(TSNode node, std::string_view source,
         if (text.empty() || !std::ranges::all_of(text, word)) {
             return {};
         }
-        std::string one(text);
-        if (many != nullptr) {
-            const auto ending = std::ranges::find_if(
-                *many, [&](const plugin::SingularEnding& e) { return text.ends_with(e.many); });
-            if (ending != many->end()) {
-                one.replace(one.size() - ending->many.size(), std::string::npos, ending->one);
-            }
-        }
-        return {.name = camel(one), .path = {}};
+        return {.name = association_class(text, many), .path = {}};
     }
     const auto colon = text.rfind(':'); // the last of the joint
     if (colon == std::string_view::npos) {
@@ -82,4 +90,5 @@ AssociatedClass associated_class(TSNode node, std::string_view source,
             .path = std::string(before.empty() ? joint : before)};
 }
 
-} // namespace ulsp::analysis::extract::detail
+} // namespace detail
+} // namespace ulsp::analysis::extract

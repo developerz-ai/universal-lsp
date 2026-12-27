@@ -228,16 +228,20 @@ describe('cmake/BuildSpeed.cmake', () => {
   }, 120_000);
 
   it.skipIf(process.platform !== 'linux')(
-    "keeps a Debug build's debug info out of the link, and a sanitized build's in it",
+    "keeps a Debug build's debug info out of the link, a sanitized build's in it, and makes none on request",
     async () => {
       const { root, configure } = await fixture();
       try {
-        const [plain, sanitized] = await Promise.all([
+        const [plain, none, sanitized] = await Promise.all([
           configure(['-DULSP_SANITIZE=OFF']),
+          configure(['-DULSP_SANITIZE=OFF', '-DULSP_DEBUG_INFO=OFF']),
           configure(['-DULSP_SANITIZE=address,undefined']),
         ]);
         expect(plain.compileOptions).toContain('$<$<CONFIG:Debug>:-gsplit-dwarf>');
         expect(plain.compileOptions).toContain('$<$<CONFIG:Debug>:-gz=zstd>');
+        // CI's lanes make none. After the build type's own `-g`, or that one counts.
+        expect(none.compileOptions).toContain('-g0');
+        expect(none.compileOptions).not.toMatch(/split-dwarf|gz=/);
         // Its reports read the line tables from the binary.
         expect(sanitized.compileOptions).not.toContain('-gsplit-dwarf');
       } finally {

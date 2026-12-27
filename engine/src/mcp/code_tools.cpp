@@ -74,7 +74,7 @@ session::Demand demand_of(const ToolArgs& args) {
 }
 
 /// What kept a request that the deadline cut short, and before the body the files its
-/// snapshot does not hold. "" when nothing cut it.
+/// snapshot does not hold, when those are few enough to name all. "" when nothing cut it.
 std::string say_cut(render::Frame& frame, const session::Answerable& answer) {
     if (!answer.timed_out) {
         return {};
@@ -82,13 +82,11 @@ std::string say_cut(render::Frame& frame, const session::Answerable& answer) {
     const std::size_t pending = answer.snapshot->status().pending;
     const auto& files = answer.backlog.files;
     std::string missing;
-    if (!files.empty()) {
+    // Ten of thousands tell nobody whether his file is among them: the `index:` line counts them.
+    if (!files.empty() && files.size() >= pending) {
         missing = "Changed on disk, not in this answer (" + std::to_string(pending) + "):\n";
         for (const std::string& path : files) {
             missing += "- " + path + "\n";
-        }
-        if (pending > files.size()) {
-            missing += "- ... " + std::to_string(pending - files.size()) + " more\n";
         }
     }
     frame.body = missing + (missing.empty() || frame.body.empty() ? "" : "\n") + frame.body;

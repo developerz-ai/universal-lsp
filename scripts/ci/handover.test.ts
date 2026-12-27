@@ -17,13 +17,14 @@ async function bench(event = 'pull_request', ref = 'refs/heads/main') {
   mkdirSync(join(root, 'bin'));
   mkdirSync(served);
   // gh run download <run> -R <repo> -p <pattern> -D <dir>: a directory for each artifact.
+  // One with a file <artifact>.refused beside it fails.
   // gh api repos/<repo>/actions/runs/<run>/artifacts?…: their names.
   await Bun.write(
     join(root, 'bin/gh'),
     `#!/bin/sh
 if [ "$1" = api ]; then run=\${2%/artifacts*}; ls "${served}/\${run##*/}" 2> /dev/null; exit 0; fi
 [ "$1 $2 $6" = "run download -p" ] || exit 9
-cd "${served}/$3" || exit 1
+cd "${served}/$3" && [ ! -e "$7.refused" ] || exit 1
 cp -r $7 "$9"
 `,
   );
@@ -277,6 +278,21 @@ describe('the handover between CI runs', () => {
     await job.script('fetch', job.dir, 'objects-asan-*');
     const said = await job.script('take', job.dir, 'part-asan', '2/2', '--wait', '0');
     expect(said).toContain('::warning::part-asan-1: not there after 0 s');
+  });
+
+  it('says so of a part that is listed and cannot be downloaded or unpacked', async () => {
+    using b = await bench();
+    await Bun.write(join(b.served, '20/part-asan-1/added.tar'), 'not a tar');
+    await Bun.write(join(b.served, '20/part-asan-2/added.tar'), 'whole');
+    await Bun.write(join(b.served, '20/part-asan-2.refused'), '');
+    // A job that compiled nothing hands on an archive with nothing in it, which is no failure.
+    const giver = b.job('giver3');
+    await giver.script('fetch', giver.dir, 'objects-asan-*');
+    await giver.script('pack', giver.dir, join(b.served, '20/part-asan-3'));
+    const job = b.job('taker');
+    await job.script('fetch', job.dir, 'objects-asan-*');
+    const said = await job.script('take', job.dir, 'part-asan', '4/4', '--wait', '0');
+    expect(said).toContain('::warning::part-asan-1, part-asan-2: not there after 0 s');
   });
 
   it('takes every artifact a pattern names, and goes on past a damaged one', async () => {

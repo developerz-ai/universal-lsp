@@ -150,7 +150,7 @@ function layEntries(from: string, to: string, laid: Map<string, number>): number
 
 const REPO = process.env.GITHUB_REPOSITORY ?? '';
 
-/** Unpack `donor`'s artifacts of that name or pattern: the files laid, undefined when it has none. */
+/** Unpack `donor`'s artifacts of that name or pattern: the files laid, undefined when none came whole. */
 async function layFrom(donor: string, pattern: string, dir: string): Promise<string[] | undefined> {
   using scratch = scratchDir('ulsp-handover-');
   // -p: each artifact in a directory of its own, whether one matches or six.
@@ -158,6 +158,7 @@ async function layFrom(donor: string, pattern: string, dir: string): Promise<str
   const got = await run([...download, '-D', scratch.dir]);
   const artifacts = got.code === 0 ? readdirSync(scratch.dir).sort() : [];
   const laid = new Map<string, number>();
+  let whole = 0;
   for (const artifact of artifacts) {
     using staging = scratchDir('ulsp-handover-staging-');
     const unpack = ['tar', '--no-same-owner', '-xf', ARCHIVE, '-C', staging.dir];
@@ -166,6 +167,7 @@ async function layFrom(donor: string, pattern: string, dir: string): Promise<str
       console.log(`::warning::${artifact} of run ${donor} does not unpack: ${unpacked.stderr}`);
       continue;
     }
+    whole++;
     const refused = layEntries(staging.dir, dir, laid);
     console.log(`${artifact}: from run ${donor}`);
     if (refused > 0)
@@ -173,10 +175,10 @@ async function layFrom(donor: string, pattern: string, dir: string): Promise<str
         `::warning::${artifact} of run ${donor}: ${refused} ${refused === 1 ? 'file that is' : 'files that are'} no cache entry left out`,
       );
   }
-  return artifacts.length > 0 ? [...laid.keys()] : undefined;
+  return whole > 0 ? [...laid.keys()] : undefined;
 }
 
-/** Unpack what the newest donor with any such artifact gives. */
+/** Unpack what the newest donor with any such artifact, whole, gives. */
 async function lay(dir: string, pattern: string): Promise<void> {
   for (const donor of JSON.parse(process.env.DONOR_RUNS || '[]') as number[])
     if ((await layFrom(String(donor), pattern, dir)) !== undefined) return;
@@ -200,9 +202,12 @@ async function take(dir: string, name: string, shard: string, patience: number):
   const before = (await Bun.file(marks()).json()) as Before;
   for (const until = Date.now() + patience * 1000; ; await Bun.sleep(POLL_MS)) {
     for (const part of await handedOver(id)) {
-      if (!missing.delete(part)) continue;
-      for (const file of (await layFrom(id, part, dir)) ?? [])
-        before.files[file] = await digest(join(dir, file));
+      if (!missing.has(part)) continue;
+      const files = await layFrom(id, part, dir);
+      // Listed and not here: asked for again on the next look.
+      if (files === undefined) continue;
+      missing.delete(part);
+      for (const file of files) before.files[file] = await digest(join(dir, file));
     }
     if (missing.size === 0 || Date.now() >= until) break;
   }

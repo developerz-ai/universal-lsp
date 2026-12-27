@@ -41,8 +41,19 @@ std::uint32_t types_hash(std::string_view types) {
 std::optional<std::uint32_t> function_name(TSNode node) {
     TSNode function{};
     while (!ts_node_is_null(node)) {
-        if (type_of(node) == "function_declarator") {
+        const auto kind = type_of(node);
+        if (kind == "operator_cast") {
+            return ts_node_start_byte(node);
+        }
+        if (kind == "function_declarator") {
             function = node;
+        }
+        if (kind == "qualified_identifier") {
+            const auto leaf = last_name(node);
+            if (type_of(leaf) == "operator_cast") {
+                return ts_node_start_byte(leaf);
+            }
+            break;
         }
         node = inner_declarator(node);
     }
@@ -184,7 +195,12 @@ void CppArities::call(TSNode node) {
 }
 
 void CppArities::function(TSNode node, std::string_view source) {
-    const auto name = last_name(field_of(node, Field::declarator));
+    const bool conversion = type_of(node) == "operator_cast";
+    const auto name = conversion ? node : last_name(field_of(node, Field::declarator));
+    node = conversion ? conversion_declarator(node) : node;
+    if (ts_node_is_null(node)) {
+        return;
+    }
     const auto list = field_of(node, Field::parameters);
     if (ts_node_is_null(name) || ts_node_is_null(list)) {
         return;

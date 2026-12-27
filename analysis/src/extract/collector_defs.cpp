@@ -1,5 +1,6 @@
 // The definition rows of a file: one per name, in document order, each with its
 // owner and qualified name.
+#include "../parse/c_tokens.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/time_limit.hpp"
@@ -8,6 +9,7 @@
 #include "collector_nodes.hpp"
 #include "constructors.hpp"
 #include "cpp_access.hpp"
+#include "cpp_declarators.hpp"
 #include "cpp_regions.hpp"
 #include "def_attributes.hpp"
 #include "doc_comments.hpp"
@@ -20,7 +22,6 @@
 #include "signatures.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <span>
 #include <string>
 #include <tuple>
@@ -35,37 +36,31 @@ namespace ulsp::analysis::extract::detail {
 /// text) had 400 MB of names. No code is nested a kilobyte of names deep.
 static constexpr std::size_t kLongestQualifiedName = 1024;
 
-/// Template arguments as part of a name: however they were wrapped, one text. A string or
-/// character literal stays as written.
-static std::string one_line(std::string_view text) {
+/// Keep literals intact. For a conversion, drop trivia and attach type punctuation to the name.
+static std::string one_line(std::string_view text, bool conversion = false) {
     std::string out;
-    char quote = '\0';   // of the literal being read
-    bool number = false; // in `1'000` the quote separates digits
-    const auto word_at = [&](std::size_t i) {
-        return std::isalnum(static_cast<unsigned char>(text[i])) != 0 || text[i] == '_';
-    };
-    for (std::size_t i = 0; i < text.size(); ++i) {
-        const char c = text[i];
-        if (quote != '\0') {
-            out += c;
-            if (c == '\\' && i + 1 < text.size()) {
-                out += text[++i];
-            } else if (c == quote) {
-                quote = '\0';
+    parse::Tokens tokens(text);
+    std::size_t end = 0;
+    for (auto token = tokens.next();; token = tokens.next()) {
+        const auto part = text.substr(token.at.begin, token.at.end - token.at.begin);
+        if (!conversion) {
+            for (const char c : text.substr(end, token.at.begin - end)) {
+                if (std::string_view(" \t\r\n").find(c) == std::string_view::npos) {
+                    out += c;
+                } else if (!out.ends_with(' ')) {
+                    out += ' ';
+                }
             }
-            continue;
-        }
-        const bool starts_number = c >= '0' && c <= '9' && (i == 0 || !word_at(i - 1));
-        number = word_at(i) ? number || starts_number : number && c == '\'';
-        if (c == '"' || (c == '\'' && !number)) {
-            quote = c;
-        }
-        const bool space = c == ' ' || c == '\n' || c == '\t' || c == '\r';
-        if (!space) {
-            out += c;
-        } else if (!out.ends_with(' ')) {
+        } else if (out == "operator" ||
+                   (!out.empty() && !part.empty() && parse::word_char(part.front()) &&
+                    (parse::word_char(out.back()) || part == "const" || part == "volatile"))) {
             out += ' ';
         }
+        if (part.empty()) {
+            break;
+        }
+        out += part;
+        end = token.at.end;
     }
     return out;
 }
@@ -278,6 +273,19 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         std::string name_text = d.titled
                                     ? title(d.title, d.name, source_)
                                     : std::string(parse::node_text(d.name, source_, d.name_cut));
+        if (f.language == "cpp" && callable(d.kind)) { // name_range stays as written
+            if (type_of(d.name) == "operator_cast") {
+                name_text = one_line(name_text, true);
+            } else if (auto special = cpp_symbolic_name(d.name, source_); !special.empty()) {
+                name_text = std::move(special);
+                if (type_of(d.name) == "operator_name" && ts_node_is_null(d.qualifier) &&
+                    type_of(parse::parent_of(d.node)) == "friend_declaration") {
+                    while (parent != kNone && names_type(defs.kind[parent])) {
+                        parent = defs.parent[parent]; // an inline friend defines a free function
+                    }
+                }
+            }
+        }
         if (around != kNone && !unnamed[i] && f.str(defs.name[around]) == name_text &&
             names_its_holder(d.node, defs.kind[around], rows.def_nodes[around])) {
             rows.own.push_back(kNone);

@@ -81,14 +81,18 @@ def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
   def struct shop::Point @29:1-35:2 name@29:8-29:13 sig="struct Point"
     def field shop::Point::x @30:5-30:18 name@30:12-30:13 vis=public sig="double x = 0;"
     def field shop::Point::y @31:5-31:18 name@31:12-31:13 vis=public sig="double y = 0;"
+    def method shop::Point::operator== @32:5-32:51 name@32:10-32:20 vis=public sig="bool operator==(const Point&) const = default;"
+    def method shop::Point::operator+ @34:5-34:85 name@34:11-34:20 vis=public sig="Point operator+(const Point& other) const"
   def class shop::Shape @37:1-69:2 name@37:7-37:12 sig="class Shape"
     def method shop::Shape::Shape @39:5-39:23 name@39:5-39:10 vis=public sig="Shape() = default;"
     def method shop::Shape::Shape#1 @41:5-41:60 name@41:14-41:19 vis=public sig="explicit Shape(string name) : name_(std::move(name))"
+    def method shop::Shape::~Shape @43:5-43:32 name@43:13-43:19 vis=public mods=virtual sig="virtual ~Shape() = default;"
     def method shop::Shape::Shape#2 @44:5-44:34 name@44:5-44:10 vis=public sig="Shape(const Shape&) = delete;"
     def method shop::Shape::area @46:20-46:32 name@46:20-46:24 vis=public mods=virtual sig="area() const"
     def method shop::Shape::scale @47:18-47:38 name@47:18-47:23 vis=public mods=virtual sig="scale(double factor)"
     def method shop::Shape::name @49:5-49:58 name@49:19-49:23 vis=public mods=const type=string sig="const string& name() const noexcept"
     def method shop::Shape::count @51:5-51:42 name@51:16-51:21 vis=public mods=static sig="static int count()"
+    def method shop::Shape::operator bool @55:5-55:62 name@55:14-55:27 vis=public sig="explicit operator bool() const"
     def struct shop::Shape::Options @57:5-59:6 name@57:12-57:19 vis=public sig="struct Options"
       def field shop::Shape::Options::filled @58:9-58:21 name@58:14-58:20 vis=public sig="bool filled;"
     def enum shop::Shape::Kind @60:5-60:37 name@60:16-60:20 vis=public sig="enum class Kind"
@@ -113,6 +117,7 @@ def module shop @10:1-159:2 name@10:11-10:15 sig="namespace shop"
   def type shop::Pile @109:1-109:26 name@109:7-109:11 sig="using Pile = Stack<T, 8>;"
   def method shop::Shape::scale#1 @113:1-113:29 name@113:13-113:18 sig="void Shape::scale(double)"
   def method shop::Square::scale#1 @115:1-117:2 name@115:14-115:19 sig="void Square::scale(double factor)"
+  def function shop::operator< @119:1-121:2 name@119:6-119:15 sig="bool operator<(const Shape& a, const Shape& b)"
   def function shop::total @124:1-131:2 name@124:8-124:13 sig="double total(const std::vector<T>& shapes)"
   def module shop::detail @133:1-139:2 name@133:11-133:17 sig="namespace detail"
     def module shop::detail::v1 @134:1-138:2 name@134:18-134:20 sig="inline namespace v1"
@@ -140,13 +145,13 @@ ref read SHOP_LIMIT @17:31-17:41 in=shop::kLimit
 ref type T @25:34-25:35 in=shop::HasArea
 ref call area @26:9-26:13 in=shop::HasArea recv=t rpath=T{}
 ref type convertible_to @26:26-26:40 in=shop::HasArea recv=std
-ref type Point @32:27-32:32 in=shop::Point
-ref type Point @34:5-34:10 in=shop::Point
-ref type Point @34:27-34:32 in=shop::Point
-ref read x @34:57-34:58 in=shop::Point
-ref read x @34:67-34:68 in=shop::Point recv=other rpath=Point{}
-ref read y @34:70-34:71 in=shop::Point
-ref read y @34:80-34:81 in=shop::Point recv=other rpath=Point{}
+ref type Point @32:27-32:32 in=shop::Point::operator==
+ref type Point @34:5-34:10 in=shop::Point::operator+
+ref type Point @34:27-34:32 in=shop::Point::operator+
+ref read x @34:57-34:58 in=shop::Point::operator+
+ref read x @34:67-34:68 in=shop::Point::operator+ recv=other rpath=Point{}
+ref read y @34:70-34:71 in=shop::Point::operator+
+ref read y @34:80-34:81 in=shop::Point::operator+ recv=other rpath=Point{}
 ref type string @41:20-41:26 in=shop::Shape::Shape
 ref write name_ @41:35-41:40 in=shop::Shape::Shape recv=this rpath=this *
 ref call move @41:46-41:50 in=shop::Shape::Shape recv=std
@@ -156,8 +161,8 @@ ref read name_ @49:50-49:55 in=shop::Shape::name
 ref read count_ @51:33-51:39 in=shop::Shape::count
 ref type Shape @53:33-53:38 in=shop::Shape
 ref type Shape @53:49-53:54 in=shop::Shape
-ref read name_ @55:46-55:51 in=shop::Shape
-ref call empty @55:52-55:57 in=shop::Shape recv=name_ rpath=name_
+ref read name_ @55:46-55:51 in=shop::Shape::operator bool
+ref call empty @55:52-55:57 in=shop::Shape::operator bool recv=name_ rpath=name_
 ref type unique_ptr @61:22-61:32 in=shop::Shape::Ptr recv=std
 ref type Shape @61:33-61:38 in=shop::Shape::Ptr
 ref type string @64:5-64:11 in=shop::Shape::name_
@@ -195,10 +200,10 @@ ref write count_ @111:12-111:18 in=shop recv=Shape
 ref type Shape @113:6-113:11 in=shop::Shape::scale
 ref type Square @115:6-115:12 in=shop::Square::scale
 ref write side_ @116:5-116:10 in=shop::Square::scale
-ref type Shape @119:22-119:27 in=shop
-ref type Shape @119:38-119:43 in=shop
-ref call area @120:14-120:18 in=shop recv=a rpath=Shape{}
-ref call area @120:25-120:29 in=shop recv=b rpath=Shape{}
+ref type Shape @119:22-119:27 in=shop::operator<
+ref type Shape @119:38-119:43 in=shop::operator<
+ref call area @120:14-120:18 in=shop::operator< recv=a rpath=Shape{}
+ref call area @120:25-120:29 in=shop::operator< recv=b rpath=Shape{}
 ref type HasArea @123:11-123:18 in=shop
 ref type vector @124:25-124:31 in=shop::total recv=std
 ref type T @124:32-124:33 in=shop::total
@@ -239,7 +244,7 @@ ref type Meter @182:24-182:29 in=spare_of
 ref type ATTR @182:36-182:40 in=spare_of
 bind Ids: std::vector in=shop::Ids
 bind t: T in=shop::HasArea
-bind other: Point in=shop::Point
+bind other: Point in=shop::Point::operator+
 bind name: string in=shop::Shape::Shape
 bind a: Shape in=shop::Shape
 bind b: Shape in=shop::Shape
@@ -248,8 +253,8 @@ bind N: std::size_t in=shop
 bind item: T in=shop::Stack::push
 bind items_: std::vector in=shop::Stack
 bind item: T in=shop::Stack<T, N>::pop
-bind a: Shape in=shop
-bind b: Shape in=shop
+bind a: Shape in=shop::operator<
+bind b: Shape in=shop::operator<
 bind shapes: std::vector in=shop::total
 bind points: Stack in=shop::make
 bind from: Meter
@@ -274,22 +279,22 @@ constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:Meter::unit_
 constructs.cpp:Meter::read -reads[resolved]-> constructs.cpp:main_meter
 constructs.cpp:Meter::read -references[resolved]-> constructs.cpp:Meter
 constructs.cpp:copy_meter -references[resolved]-> constructs.cpp:Meter
-constructs.cpp:shop -calls[resolved]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::HasArea
 constructs.cpp:shop -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop -writes[resolved]-> constructs.cpp:shop::Shape::count_
 constructs.cpp:shop::Ids -references[resolved]-> constructs.cpp:shop::Id
 constructs.cpp:shop::Pile -references[resolved]-> constructs.cpp:shop::Stack
-constructs.cpp:shop::Point -reads[resolved]-> constructs.cpp:shop::Point::x
-constructs.cpp:shop::Point -reads[resolved]-> constructs.cpp:shop::Point::y
-constructs.cpp:shop::Point -references[resolved]-> constructs.cpp:shop::Point
-constructs.cpp:shop::Shape -reads[resolved]-> constructs.cpp:shop::Shape::name_
+constructs.cpp:shop::Point::operator+ -reads[resolved]-> constructs.cpp:shop::Point::x
+constructs.cpp:shop::Point::operator+ -reads[resolved]-> constructs.cpp:shop::Point::y
+constructs.cpp:shop::Point::operator+ -references[resolved]-> constructs.cpp:shop::Point
+constructs.cpp:shop::Point::operator== -references[resolved]-> constructs.cpp:shop::Point
 constructs.cpp:shop::Shape -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::Ptr -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::Shape -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Shape::Shape -writes[resolved]-> constructs.cpp:shop::Shape::name_
 constructs.cpp:shop::Shape::count -reads[resolved]-> constructs.cpp:shop::Shape::count_
 constructs.cpp:shop::Shape::name -reads[resolved]-> constructs.cpp:shop::Shape::name_
+constructs.cpp:shop::Shape::operator bool -reads[resolved]-> constructs.cpp:shop::Shape::name_
 constructs.cpp:shop::Shape::scale -defines[resolved]-> constructs.cpp:shop::Shape::scale
 constructs.cpp:shop::Shape::scale -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::Square -extends[resolved]-> constructs.cpp:shop::Point
@@ -316,6 +321,8 @@ constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Shape::Pt
 constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Square
 constructs.cpp:shop::make -references[resolved]-> constructs.cpp:shop::Stack
 constructs.cpp:shop::make -writes[resolved]-> constructs.cpp:shop::counter
+constructs.cpp:shop::operator< -calls[resolved]-> constructs.cpp:shop::Shape::area
+constructs.cpp:shop::operator< -references[resolved]-> constructs.cpp:shop::Shape
 constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Shape::area
 constructs.cpp:shop::total -calls_candidate[heuristic of 2]-> constructs.cpp:shop::Square::area
 constructs.cpp:shop_main -calls[resolved]-> constructs.cpp:shop::Shape::area

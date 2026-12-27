@@ -329,6 +329,29 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         qualifier_end = ts_node_is_null(scope) ? qualifier_end : ts_node_end_byte(scope);
         name = field_of(name, Field::name);
     }
+    if (type_of(name) == "operator_cast" && !ts_node_is_null(def)) {
+        def = name;
+        const auto target = field_of(name, Field::type);
+        if (ts_node_is_null(target) || zero_width(target)) {
+            return; // error recovery left no conversion type
+        }
+        const auto suffix = conversion_declarator(name);
+        if (ts_node_is_null(suffix)) {
+            return; // error recovery put no callable suffix on the conversion
+        }
+        const auto parameters = field_of(suffix, Field::parameters);
+        if (ts_node_is_null(parameters)) {
+            return;
+        }
+        const auto end = conversion_name_end(name, parameters);
+        if (end < ts_node_end_byte(target)) {
+            return;
+        }
+        name_cut.back = ts_node_end_byte(name) - end;
+    } else if (!ts_node_is_null(qualifier) && def_role.def_kind == DefKind::method &&
+               type_of(def) == "qualified_identifier") {
+        return; // the qualified conversion pattern can also match a nested non-callable name
+    }
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.

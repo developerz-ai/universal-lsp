@@ -23,6 +23,7 @@ enum class Act : std::uint8_t {
     callable,   // a block its own parameter list belongs to
     capture,    // `[s = f()]`: a variable of the lambda
     declarator, // a function's: its name and parameters
+    conversion,
     parameters,
     template_, // a block its own template parameters belong to
     template_parameters,
@@ -66,6 +67,7 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"catch_clause", Act::callable},
     {"function_definition", Act::function},
     {"function_declarator", Act::declarator},
+    {"operator_cast", Act::conversion},
     {"parameter_list", Act::parameters},
     {"declaration", Act::declaration},
     {"field_declaration", Act::declaration},

@@ -1,5 +1,7 @@
 #include "analysis/search/query_parse.hpp"
 
+#include "cpp_query_name.hpp"
+
 #include <algorithm>
 #include <array>
 #include <span>
@@ -180,6 +182,35 @@ std::vector<ParsedQuery::Joined> joined_names(const std::vector<std::vector<std:
 
 } // namespace
 
+std::optional<CppSpecialName> cpp_special_name(std::string_view text) {
+    auto name = text;
+    std::string_view file;
+    const auto colon = text.find_first_of(": \t\r\n,?\"`'()[]{}!");
+    if (colon != text.npos && text[colon] == ':') {
+        const auto prefix = text.substr(0, colon);
+        if (prefix.substr(prefix.rfind('/') + 1).find('.') != prefix.npos) {
+            file = prefix;
+            name.remove_prefix(colon + 1);
+        }
+    }
+    const auto start = name.starts_with("::") ? 2U : 0U;
+    auto leaf = name.substr(start);
+    for (auto word = cpp_query::cpp_word(leaf);
+         !word.empty() && leaf.substr(word.size()).starts_with("::");
+         word = cpp_query::cpp_word(leaf)) {
+        leaf.remove_prefix(word.size() + 2);
+    }
+    const auto end = cpp_query::special_leaf_end(leaf);
+    if (end == 0 || !cpp_query::special_boundary(leaf.substr(end))) {
+        return std::nullopt;
+    }
+    const auto offset = name.size() - leaf.size();
+    const auto owner =
+        offset == start ? std::string_view{} : name.substr(start, offset - start - 2);
+    return CppSpecialName{text.substr(0, text.size() - leaf.size() + end), file, owner,
+                          leaf.substr(0, end)};
+}
+
 std::vector<std::string> split_identifier(std::string_view s) {
     std::vector<std::string> out;
     std::string cur;
@@ -250,6 +281,12 @@ ParsedQuery parse_query(std::string_view query) {
             ++i;
         }
         const auto start = i;
+        const auto candidate = query.substr(start);
+        if (const auto special = cpp_special_name(candidate)) {
+            i += special->spelling.size();
+            tokens.push_back(special->spelling);
+            continue;
+        }
         while (i < query.size() && query[i] != ' ' && query[i] != '\t' && query[i] != '\n' &&
                query[i] != ',' && query[i] != '?' && query[i] != '"' && query[i] != '`' &&
                query[i] != '\'') {
@@ -270,7 +307,8 @@ ParsedQuery parse_query(std::string_view query) {
     if (one_word) {
         auto& token = tokens.front();
         const auto after = static_cast<std::size_t>(token.data() - query.data()) + token.size();
-        if (token.back() != '.' && query.substr(after).starts_with('?')) {
+        if (token.back() != '.' && !cpp_special_name(token) &&
+            query.substr(after).starts_with('?')) {
             token = query.substr(after - token.size(), token.size() + 1);
         }
     }
@@ -284,11 +322,26 @@ ParsedQuery parse_query(std::string_view query) {
             q.method = std::string(token);
             continue;
         }
-        while (!token.empty() && (token.back() == '.' || (token.back() == '!' && !one_word))) {
+        while (!token.empty() && (token.back() == '.' || (token.back() == '!' && !one_word &&
+                                                          !cpp_special_name(token).has_value()))) {
             token.remove_suffix(1);
         }
         token = without_brackets(token);
         if (token.empty()) {
+            continue;
+        }
+        if (const auto special = cpp_special_name(token); special && special->spelling == token) {
+            words_only = false;
+            runs.emplace_back();
+            q.names.emplace_back(special->leaf);
+            if (!special->file.empty()) {
+                q.path = special->file;
+                token.remove_prefix(special->file.size() + 1);
+            }
+            if (token != special->leaf) {
+                q.qualified.emplace_back(token);
+            }
+            add_terms(special->spelling, q.terms);
             continue;
         }
         // `path/file.ts:Class.method` or `file.ts:42`.

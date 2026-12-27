@@ -144,6 +144,18 @@
 ; (function_of, analysis/src/extract/cpp_declarators.hpp).
 (function_declarator
   declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name)) @definition.method
+; A special name directly declared as a function, not `(*pointer)(...)` or a use.
+((function_declarator
+  declarator: [(operator_name) (destructor_name)] @name) @definition.function
+  (#not-has-ancestor? @definition.function parameter_list type_definition type_descriptor))
+; Conversions have an abstract declarator inside the name. For a nested qualifier,
+; the collector follows its name path and keeps only a terminal operator_cast.
+(declaration declarator: (operator_cast) @name @definition.function)
+(function_definition declarator: (operator_cast) @name @definition.function)
+(declaration declarator: (qualified_identifier
+  scope: (_) @qualifier name: [(qualified_identifier) (operator_cast)] @name) @definition.method)
+(function_definition declarator: (qualified_identifier
+  scope: (_) @qualifier name: [(qualified_identifier) (operator_cast)] @name) @definition.method)
 ; A specialization is a class beside the one it specializes: its arguments are
 ; part of its qualified name, and its head is no use of the template.
 (class_specifier name: (template_type

@@ -1,5 +1,8 @@
 #include "engine/index/architecture.hpp"
 
+#include "analysis/extract/code_words.hpp"
+#include "analysis/extract/vocabulary.hpp"
+#include "analysis/graph/vocabulary.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/path_scope.hpp"
@@ -51,6 +54,17 @@ bool reportable(NodeKind kind) noexcept {
 bool special_name(std::string_view name) {
     return (name.size() > 4 && name.starts_with("__") && name.ends_with("__")) ||
            name == "constructor" || name == "initialize" || name == "init";
+}
+
+bool cpp_operator(const analysis::index::SymbolTable& t, Row r) {
+    const auto kind = analysis::graph::def_kind(t.kind[r]);
+    if (!kind || !analysis::extract::callable(*kind) || t.language(r) != "cpp") {
+        return false;
+    }
+    constexpr std::string_view keyword = "operator";
+    const auto name = t.name(r);
+    return name.size() > keyword.size() && name.starts_with(keyword) &&
+           !analysis::extract::name_byte(name[keyword.size()]);
 }
 
 std::tuple<std::string, std::uint32_t, std::string> order_key(const IndexSnapshot& snap,
@@ -135,13 +149,14 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
     const PathScope scope({}, options.paths);
     Constructors constructors(snap);
     std::vector<Row> out;
+    // An operator can be invoked without spelling its name; no edge is not evidence of disuse.
     for (Row r = 0; r < t.size(); ++r) {
         if (!t.live(r) || !reportable(t.kind[r]) ||
             (t.flags[r] & (flags::test | flags::vendored)) != 0 ||
             tests.by_path(snap.row_file(r)) ||    // `tests.py`, as Python's plugin says
             analysis::index::in_document(t, r) || // an example is there to be read
             (!options.include_exported && (t.flags[r] & flags::exported) != 0) ||
-            special_name(t.name(r))) {
+            special_name(t.name(r)) || cpp_operator(t, r)) {
             continue;
         }
         const std::string_view path = t.path(r);

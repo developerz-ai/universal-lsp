@@ -1,6 +1,10 @@
 // `ulsp map --mode unreferenced`: a definition is on the list when nothing can be seen to use it.
 #include "cli_fixture.hpp"
 
+#include <algorithm>
+#include <string>
+#include <string_view>
+
 namespace ulsp::test {
 namespace {
 
@@ -34,6 +38,43 @@ TEST_F(CliUnused, WhatOverridesALibrarysMethodIsNotUnused) {
                                   "zapScript", "zap_python", "zapPhp", "zapDart", "zapGetter"}) {
         EXPECT_EQ(r.out.find(overrides), std::string::npos) << overrides << "\n" << r.out;
     }
+}
+
+TEST_F(CliUnused, CppOperatorsAreIndexedButNotReportedAsUnreferenced) {
+    spit(repo() / "ops/till.cpp", R"cpp(
+struct Till {
+    int operator[](int i) const { return i; }
+    explicit operator bool() const { return true; }
+};
+bool operator==(const Till&, const Till&) { return true; }
+void operatorHelper() {}
+)cpp");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+
+    for (const std::string_view name : {"Till::operator[]", "Till::operator bool", "operator=="}) {
+        const auto found = run({"search", name, "--json"});
+        ASSERT_EQ(found.exit, Exit::ok) << found.err;
+        const auto doc = found.json();
+        const auto hits = doc.root().require("data").require("hits").elements();
+        const auto kind = name.starts_with("Till::") ? "method" : "function";
+        ASSERT_TRUE(std::ranges::any_of(hits,
+                                        [&](const auto& hit) {
+                                            return hit.require("name").as_string() == name &&
+                                                   hit.require("path").as_string() ==
+                                                       "ops/till.cpp" &&
+                                                   hit.require("kind").as_string() == kind;
+                                        }))
+            << name << "\n"
+            << found.out;
+    }
+
+    // This fixture has no calls to the operators, spelled out or implicit.
+    const auto r = run({"map", "--mode", "unreferenced", "ops"});
+    ASSERT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_EQ(r.out.find("Till::operator[]"), std::string::npos) << r.out;
+    EXPECT_EQ(r.out.find("Till::operator bool"), std::string::npos) << r.out;
+    EXPECT_EQ(r.out.find("operator=="), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("operatorHelper"), std::string::npos) << r.out;
 }
 
 } // namespace

@@ -2,6 +2,7 @@
 // name, without the English around them.
 #include "index/explore_terms.hpp"
 
+#include "analysis/search/query_parse.hpp"
 #include "engine/index/explore_rank.hpp"
 
 #include <algorithm>
@@ -133,7 +134,9 @@ std::string_view path_part(std::string_view t) {
 }
 
 bool written_as_code(std::string_view term) {
-    return std::any_of(term.begin() + 1, term.end(),
+    const auto special = analysis::search::cpp_special_name(term);
+    return (special && special->spelling == term) ||
+           std::any_of(term.begin() + 1, term.end(),
                        [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; }) ||
            std::any_of(term.begin(), term.end(), [](char c) {
                return c == '_' || c == '$' || std::isdigit(static_cast<unsigned char>(c)) != 0;
@@ -144,19 +147,26 @@ std::vector<QueryTerm> query_terms(std::string_view query) {
     std::vector<QueryTerm> raw;
     std::size_t i = 0;
     while (i < query.size()) {
-        while (i < query.size() && !term_char(query[i])) {
-            ++i;
+        const auto start = i;
+        if (const auto special = analysis::search::cpp_special_name(query.substr(start))) {
+            const bool qualified = special->spelling != special->leaf;
+            raw.push_back({qualified ? QueryTerm::Kind::qualified : QueryTerm::Kind::name,
+                           std::string(special->spelling)});
+            i += special->spelling.size();
+            continue;
         }
-        const std::size_t start = i;
+        if (!term_char(query[i])) {
+            ++i;
+            continue;
+        }
         while (i < query.size() && term_char(query[i])) {
             ++i;
         }
-        if (i > start) {
-            classify(query.substr(start, i - start), raw);
-        }
+        classify(query.substr(start, i - start), raw);
     }
     // Of a query of one word, `let!` or `empty?`, the mark is part of the name.
-    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name) {
+    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name &&
+        !analysis::search::cpp_special_name(raw.front().text)) {
         std::string& name = raw.front().text;
         const auto begin = query.find_first_not_of(" `");
         const auto mark = begin + name.size();

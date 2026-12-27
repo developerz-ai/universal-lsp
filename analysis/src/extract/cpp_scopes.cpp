@@ -56,14 +56,13 @@ private:
     void open_namespace(TSNode node, std::uint32_t depth);
     void using_statement(TSNode node);
     void match_inline_namespaces();
+    void variables(TSNode node);
 
     std::string_view text(TSNode node) const { return parse::node_text(node, source_); }
 
     void push(Span span, CppScope kind, std::uint32_t depth, bool awaits_parameters = false) {
         scopes_.push_back({span, kind, depth, awaits_parameters});
     }
-
-    void variables(TSNode node);
 
     FileFacts& f_;
     bool c_;
@@ -173,10 +172,13 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         push(span_of(node), CppScope::block, depth, true);
         scopes_.back().awaits_template_parameters = type_of(node) == "lambda_expression";
         break;
+    case Act::conversion:
     case Act::declarator:
         if (!c_) {
             arities_.function(node, source_);
-            address_operator(node);
+            if (act == Act::declarator) {
+                address_operator(node);
+            }
         }
         break;
     case Act::capture: { // visible from the end of the list, not in the next initializer
@@ -293,8 +295,6 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     }
 }
 
-/// Outside functions and classes a variable may be declared here and defined
-/// elsewhere, as a function may (resolve/cpp_entities.cpp).
 void Walk::variables(TSNode node) {
     if (scopes_.back().kind > CppScope::anonymous) {
         return;

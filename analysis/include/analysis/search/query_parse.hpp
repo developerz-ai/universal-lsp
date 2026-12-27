@@ -5,6 +5,7 @@
 #ifndef ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
 #define ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,7 +19,8 @@ struct ParsedQuery {
     /// The names that are plain words (`pool`, not `openPool`): in a question,
     /// English first and a name second.
     std::vector<std::string> words;
-    /// Qualified tokens with their separator normalized to `.`: `App.run`.
+    /// Qualified tokens with their separator normalized to `.`: `App.run`. C++ special
+    /// callables keep their original spelling.
     std::vector<std::string> qualified;
     /// A path or file name: `src/app.ts`, `app.ts`.
     std::string path;
@@ -46,6 +48,19 @@ struct ParsedQuery {
 };
 
 ParsedQuery parse_query(std::string_view query);
+
+struct CppSpecialName {
+    std::string_view spelling;
+    std::string_view file;
+    std::string_view owner;
+    std::string_view leaf;
+};
+
+/// Recognize a C++ destructor, operator or conversion prefix, optionally file-qualified.
+/// All views borrow the input. `spelling` includes the file and global `::`, if written;
+/// `owner` excludes those and the trailing `::`. Tokenizers consume `spelling.size()`;
+/// callers comparing a complete name must first check `spelling == text`.
+std::optional<CppSpecialName> cpp_special_name(std::string_view text);
 
 /// `parseHTTPRequest2_v` -> parse, http, request, 2, v (lowercased).
 std::vector<std::string> split_identifier(std::string_view identifier);

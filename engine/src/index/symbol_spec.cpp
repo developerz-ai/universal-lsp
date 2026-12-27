@@ -1,6 +1,4 @@
-// Which symbols a spec names: a `#handle`, a name, a qualified name in any
-// language's spelling, the end of one, or one led by the module it stands in; and
-// which of the rows it names are one symbol.
+// Resolve symbol specs and group rows that name one symbol.
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/beside_code.hpp"
@@ -256,10 +254,43 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         }
     }
     auto [file, written] = split_file(snap, spec);
+    if (const auto token = analysis::search::cpp_special_name(written);
+        file.empty() && token && token->spelling == written && !token->file.empty()) {
+        return {}; // an explicit file qualifier, but no such indexed file
+    }
     const bool whole_path = snap.file_index(file).has_value(); // and not the end of another
+    const auto here = [&](Row r) {
+        return file.empty() || (whole_path ? t.path(r) == file : in_file(t.path(r), file));
+    };
     const bool globally_qualified = written.starts_with("::");
     if (globally_qualified) {
         written.remove_prefix(2);
+    }
+    if (const auto special = analysis::search::cpp_special_name(written);
+        special && special->spelling == written) {
+        const auto suffix = "::" + std::string(written);
+        bool exact_owner = false;
+        for (const Row r : snap.exact(special->leaf)) {
+            if (t.language(r) != "cpp" || t.name(r) != special->leaf || !here(r) ||
+                analysis::index::in_document(t, r)) {
+                continue;
+            }
+            const auto stored = t.qualified_name(r);
+            const bool exact = stored == written;
+            if (!exact &&
+                (globally_qualified || (!special->owner.empty() && !stored.ends_with(suffix)))) {
+                continue;
+            }
+            if (!special->owner.empty() && exact && !exact_owner) {
+                exact_owner = true;
+                rows.clear();
+            }
+            if (exact || !exact_owner) {
+                rows.push_back(r);
+            }
+        }
+        rank_rows(t, rows);
+        return rows;
     }
     std::string exact(written);
     // Go prints a method as `(*Store).Get`.
@@ -277,9 +308,6 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     }
     const std::string& name = segments.back();
     const bool is_qualified = globally_qualified || segments.size() > 1;
-    const auto here = [&](Row r) {
-        return file.empty() || (whole_path ? t.path(r) == file : in_file(t.path(r), file));
-    };
     // An example in a document is no definition of the program: it is meant where nothing
     // else has the name, and by the document's path.
     const auto example = [&](Row r) {
@@ -362,7 +390,6 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
 std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::string_view spec) {
     const auto rows = resolve_symbol(snap, spec);
     const auto& t = snap.symbols();
-    // For each row the first one it is the same symbol as, itself when there is none.
     std::vector<std::size_t> first(rows.size());
     std::iota(first.begin(), first.end(), std::size_t{0});
     const auto of = [&](std::size_t i) {
@@ -380,6 +407,10 @@ std::vector<std::vector<Row>> named_symbols(const IndexSnapshot& snap, std::stri
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const auto node = snap.graph().canonical(snap.row_node(rows[i]));
         join(i, by_entity.try_emplace(node, i).first->second);
+        if (const auto special = analysis::search::cpp_special_name(t.name(rows[i]));
+            special && special->leaf == t.name(rows[i]) && t.language(rows[i]) == "cpp") {
+            continue; // same name and file do not prove the same overload
+        }
         const std::pair key{snap.row_file(rows[i]), t.qualified_name(rows[i])};
         join(i, by_name.try_emplace(key, i).first->second);
     }

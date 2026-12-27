@@ -327,5 +327,79 @@ TEST_F(CliNames, SymbolTakesTheCppQualifiedNameOfASearchHit) {
     EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
 }
 
+TEST_F(CliNames, CppSpecialNamesRoundTripWithoutFoldingPunctuation) {
+    spit(repo() / "native/till.cpp", R"cpp(namespace value { struct Token {}; }
+struct Till {
+    ~Till() {}
+    int operator[](int i) const { return i; }
+    int operator()() const { return 0; }
+    int operator/(int i) const { return i; }
+    int operator<<(int i) const { return i; }
+    int operator<<=(int i) { return i; }
+    bool operator!=(int i) const { return i != 0; }
+    bool operator==(int i) const { return i == 0; }
+    explicit operator bool() const { return true; }
+    operator unsigned long() const { return 1; }
+    operator value::Token() const { return {}; }
+};
+)cpp");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    for (const std::string_view leaf : {"~Till", "operator[]", "operator()", "operator/",
+                                        "operator<<=", "operator!=", "operator==", "operator bool",
+                                        "operator unsigned long", "operator value::Token"}) {
+        const std::string name = "Till::" + std::string(leaf);
+        const std::string scoped = "native/till.cpp:" + name;
+        for (const std::string_view query :
+             {leaf, std::string_view(name), std::string_view(scoped)}) {
+            SCOPED_TRACE(query);
+            const auto search = run({"search", query, "--json"});
+            ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
+            const auto search_doc = search.json();
+            const auto hits = search_doc.root().require("data").require("hits").elements();
+            ASSERT_EQ(hits.size(), 1U) << search.out;
+            EXPECT_EQ(hits.front().require("name").as_string(), name);
+            const auto symbol = run({"symbol", query, "--json"});
+            ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
+            const auto symbol_doc = symbol.json();
+            const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
+            ASSERT_EQ(symbols.size(), 1U) << symbol.out;
+            EXPECT_EQ(symbols.front().require("name").as_string(), name);
+            EXPECT_EQ(symbols.front().require("handle").as_string(),
+                      hits.front().require("handle").as_string());
+            const auto explored = run({"explore", query});
+            ASSERT_EQ(explored.exit, Exit::ok) << explored.out << explored.err;
+            EXPECT_NE(explored.out.find("\n- `" + name + "` (native/till.cpp:"), std::string::npos)
+                << explored.out;
+        }
+    }
+}
+
+TEST_F(CliNames, SameArityCppSpecialOverloadsAreDistinctNamedChoices) {
+    spit(repo() / "native/till.cpp", R"cpp(struct Till {
+    bool operator==(const Till& other) const;
+    bool operator==(int other) const { return other == 0; }
+};
+bool Till::operator==(const Till& other) const { return this == &other; }
+)cpp");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto answer = run({"symbol", "Till::operator==", "--json"});
+    ASSERT_EQ(answer.exit, Exit::usage) << answer.out << answer.err;
+    const auto doc = answer.json();
+    const auto choices = doc.root().require("data").require("candidates").elements();
+    ASSERT_EQ(choices.size(), 2U) << answer.out;
+    EXPECT_NE(choices[0].require("handle").as_string(), choices[1].require("handle").as_string());
+    for (const auto& choice : choices) {
+        EXPECT_EQ(choice.require("name").as_string(), "Till::operator==");
+        EXPECT_EQ(choice.require("path").as_string(), "native/till.cpp");
+        const auto handle = choice.require("handle").as_string();
+        const auto resolved = run({"symbol", handle, "--json"});
+        ASSERT_EQ(resolved.exit, Exit::ok) << resolved.out << resolved.err;
+        const auto resolved_doc = resolved.json();
+        const auto symbol = resolved_doc.root().require("data").require("symbols").elements();
+        ASSERT_EQ(symbol.size(), 1U) << resolved.out;
+        EXPECT_EQ(symbol.front().require("handle").as_string(), handle);
+    }
+}
+
 } // namespace
 } // namespace ulsp::test

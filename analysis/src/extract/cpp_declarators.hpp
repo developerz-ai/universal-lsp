@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 namespace ulsp::analysis::extract::detail {
@@ -176,14 +177,69 @@ inline bool befriended(TSNode declarator, std::uint32_t outer) {
     return false;
 }
 
+/// The canonical spelling of a symbolic operator or destructor, without trivia.
+inline std::string cpp_symbolic_name(TSNode node, std::string_view source) {
+    const auto kind = type_of(node);
+    if (kind != "operator_name" && kind != "destructor_name") {
+        return {};
+    }
+    std::string out;
+    for (const auto token : parse::children(node)) {
+        if (ts_node_is_extra(token)) {
+            continue;
+        }
+        const auto part = parse::node_text(token, source);
+        if (const auto first = part.empty() ? '\0' : part.front();
+            out == "operator" && first >= 'a' && first <= 'z') {
+            out += ' '; // `operator new[]`, `operator co_await`
+        }
+        out += part;
+    }
+    return out;
+}
+
+/// The callable suffix of `operator const T*() const`, behind any conversion type wrappers.
+inline TSNode conversion_declarator(TSNode conversion) {
+    auto at = field_of(conversion, Field::declarator);
+    while (type_of(at) == "abstract_pointer_declarator" ||
+           type_of(at) == "abstract_reference_declarator") {
+        const auto inner = field_of(at, Field::declarator);
+        at = ts_node_is_null(inner) ? parse::last_named_child(at) : inner;
+    }
+    return type_of(at) == "abstract_function_declarator" ? at : TSNode{};
+}
+
+/// End of a conversion's type, before the parameter list and any trivia preceding it.
+inline std::uint32_t conversion_name_end(TSNode conversion, TSNode parameters) {
+    for (auto at = parameters; !ts_node_is_null(at) && !ts_node_eq(at, conversion);) {
+        const auto parent = parse::parent_of(at);
+        TSNode before{};
+        for (const auto child : parse::children(parent)) {
+            if (ts_node_eq(child, at)) {
+                break;
+            }
+            if (!ts_node_is_extra(child)) {
+                before = child; // Includes anonymous tokens such as `*` and `&`.
+            }
+        }
+        if (!ts_node_is_null(before)) {
+            return ts_node_end_byte(before);
+        }
+        at = parent;
+    }
+    return ts_node_start_byte(conversion);
+}
+
 /// The function whose body follows `declarator`, however many `*`, `&` and parentheses are
 /// between (`T* f() {}`, `int (*f())(int) {}`); any other node, or one with no body, is itself.
 inline TSNode function_of(TSNode declarator) {
-    if (type_of(declarator) != "function_declarator") {
+    const bool conversion = type_of(declarator) == "operator_cast";
+    if (type_of(declarator) != "function_declarator" && !conversion) {
         return declarator;
     }
     auto up = parse::parent_of(declarator);
-    while (type_of(up).ends_with("_declarator")) {
+    while (type_of(up).ends_with("_declarator") ||
+           (conversion && type_of(up) == "qualified_identifier")) {
         up = parse::parent_of(up);
     }
     return type_of(up) == "function_definition" ? up : declarator;

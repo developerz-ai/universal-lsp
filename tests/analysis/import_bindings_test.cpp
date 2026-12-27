@@ -111,11 +111,56 @@ TEST(ScriptImports, AModuleHandedOnUnderAName) {
     expect(found, "u.ts:f -calls[resolved]-> pow.ts:wrapped");
 }
 
-// Which module's default export is not known: the name it is imported under is a
+// The definition that `export default` names is what others import without a name for it.
+TEST(ScriptImports, ADefaultIsTheDefinitionItsModuleSays) {
+    const Files files{
+        {"a.ts", "export default class Till {\n  constructor(n: number) {}\n  open(): void {}\n"
+                 "  static make(): Till { return new Till(1); }\n}\nexport class Drawer {}\n"},
+        {"b.ts", "function start() {}\nexport default start;\n"},
+        {"c.ts", "import start from './b';\nexport default start;\n"},
+        {"d.ts", "export { default } from './a';\nexport { default as begin } from './c';\n"},
+        {"e.ts", "function start() {}\nexport { start as default };\n"},
+        // Named as what it is not, in its module and here.
+        {"u.ts", "import Drawer from './a';\nimport run from './b';\n"
+                 "function one(): Drawer { return new Drawer(1); }\n"
+                 "function two(d: Drawer) { d.open(); Drawer.make().open(); }\n"
+                 "function three() { run(); }\n"},
+        {"v.ts",
+         "import run from './c';\nimport Desk, { begin } from './d';\nimport go from './e';\n"
+         "function one() { run(); }\nfunction two() { begin(); }\n"
+         "function three(d: Desk) { d.open(); }\nfunction four() { go(); }\n"}};
+    const auto found = edges(files);
+    expect(found, "u.ts:one -instantiates[resolved]-> a.ts:Till");
+    expect(found, "u.ts:one -references[resolved]-> a.ts:Till");
+    expect(found, "u.ts:two -calls[resolved]-> a.ts:Till.open");
+    expect(found, "u.ts:two -calls[resolved]-> a.ts:Till.make");
+    expect(found, "u.ts:three -calls[resolved]-> b.ts:start");
+    expect(found, "v.ts:one -calls[resolved]-> b.ts:start");
+    expect(found, "v.ts:two -calls[resolved]-> b.ts:start");
+    expect(found, "v.ts:three -calls[resolved]-> a.ts:Till.open");
+    expect(found, "v.ts:four -calls[resolved]-> e.ts:start");
+    expect_no(found, "-> a.ts:Drawer");
+}
+
+// Whichever way a file comes in, its importers follow what it says.
+TEST(ScriptImports, ADefaultThatChangesIsFollowed) {
+    const std::string both = "export class Till { open() {} }\nexport class Drawer { open() {} }\n";
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"u.ts", "import Desk from './face';\nfunction go(d: Desk) { d.open(); }\n"},
+                   {"face.ts", "export { default } from './a';\n"},
+                   {"a.ts", both + "export default Till;\n"}});
+    expect(test::reference_edges(g), "u.ts:go -calls[resolved]-> a.ts:Till.open");
+    test::feed(g, "a.ts", both + "export default Drawer;\n");
+    g.settle();
+    expect(test::reference_edges(g), "u.ts:go -calls[resolved]-> a.ts:Drawer.open");
+    expect_no(test::reference_edges(g), "-calls[resolved]-> a.ts:Till.open");
+}
+
+// Which definition a function without a name is, nothing says: the name it is imported under is a
 // guess at it.
 TEST(ScriptImports, AnExplicitDefaultIsNoNameOfTheModule) {
     const auto found =
-        edges({{"a.ts", "export default function f() {}\nexport function run() {}\n"},
+        edges({{"a.ts", "export default function () {}\nexport function run() {}\n"},
                {"face.ts", "export { default as run } from './a';\n"},
                {"u.ts", "import { run } from './face';\nfunction go() { run(); }\n"},
                {"v.ts", "import { default as run } from './a';\nfunction go() { run(); }\n"}});

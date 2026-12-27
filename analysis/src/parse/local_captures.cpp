@@ -56,9 +56,14 @@ enum class Role : std::uint8_t {
     fields_of,
     fields_type,
     fields_key,
+    type,
+    type_reference,
+    type_scope,
+    type_scope_from,
+    type_scope_to,
 };
 
-constexpr std::array<std::pair<std::string_view, Role>, 36> kRoles{{
+constexpr std::array<std::pair<std::string_view, Role>, 41> kRoles{{
     {"local.scope", Role::scope},
     {"local.scope.function", Role::scope_function},
     {"local.scope.member", Role::scope_member},
@@ -95,6 +100,11 @@ constexpr std::array<std::pair<std::string_view, Role>, 36> kRoles{{
     {"local.fields.of", Role::fields_of},
     {"local.fields.type", Role::fields_type},
     {"local.fields.key", Role::fields_key},
+    {"local.type", Role::type},
+    {"local.type.reference", Role::type_reference},
+    {"local.type.scope", Role::type_scope},
+    {"local.type.scope.from", Role::type_scope_from},
+    {"local.type.scope.to", Role::type_scope_to},
 }};
 
 Role role_of(std::string_view capture) {
@@ -190,7 +200,7 @@ public:
         whole.member_of = query_.property(match.pattern, "local.member_of").value_or("");
         for (const auto& c : match.captures) {
             const Role role = roles_[c.id];
-            if (role == Role::scope_from) {
+            if (role == Role::scope_from || role == Role::type_scope_from) {
                 whole.from = ts_node_start_byte(c.node);
             } else if (role == Role::after || role == Role::after_same) {
                 whole.after = ts_node_end_byte(c.node);
@@ -217,6 +227,8 @@ public:
         merge(out_.uses);
         merge(out_.labels);
         merge(out_.unsure);
+        merge(out_.type_names);
+        merge(out_.type_uses);
         out_.fields.sort();
         // A definition may stand where its name is also another's (Swift's `if let x {`), or
         // where the name is a member's in general (Kotlin's `fun g()`, written in a function).
@@ -356,6 +368,20 @@ private:
             return out_.fields.add_source(match.pattern, FieldPath::From::type, begin, end);
         case Role::fields_key:
             return out_.fields.add_nested(match.pattern, begin);
+        case Role::type:
+            out_.type_names.push_back({.name = text(), .position = begin, .from = begin});
+            out_.type_uses.push_back({text(), begin, true, true, match.traits});
+            return;
+        case Role::type_reference:
+            out_.type_uses.push_back({text(), begin, false, false, match.traits});
+            return;
+        case Role::type_scope: // `<A extends B, B>`
+            out_.type_scopes.push_back({.begin = begin, .end = end, .whole = true});
+            return;
+        case Role::type_scope_to:
+            out_.type_scopes.push_back({.begin = match.from, .end = end, .whole = true});
+            return;
+        case Role::type_scope_from:
         case Role::field_in:
         case Role::fields:
             return;
@@ -415,6 +441,28 @@ private:
 };
 
 } // namespace
+
+std::span<const std::string_view> editor_captures() {
+    static constexpr std::array<std::string_view, 18> names{"local.reference",
+                                                            "local.reference.write",
+                                                            "local.member",
+                                                            "local.label",
+                                                            "local.unsure",
+                                                            "local.interpolated",
+                                                            "local.interpolated.unsure",
+                                                            "local.field",
+                                                            "local.field.in",
+                                                            "local.fields",
+                                                            "local.fields.of",
+                                                            "local.fields.type",
+                                                            "local.fields.key",
+                                                            "local.type",
+                                                            "local.type.reference",
+                                                            "local.type.scope",
+                                                            "local.type.scope.from",
+                                                            "local.type.scope.to"};
+    return names;
+}
 
 void check_locals_captures(const CompiledQuery& query, std::string_view what) {
     for (std::uint32_t id = 0; id < query.capture_count(); ++id) {

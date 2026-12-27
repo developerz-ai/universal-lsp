@@ -1,0 +1,6 @@
+type Props<‹t›T> = { of: ‹t›T; each: (x: ‹t›T) => void };
+
+export function List<‹u›T extends object>(props: Props<‹u›T>) {
+  const all: ‹u›T[] = [props.of];
+  return <ul onClick={() => all.forEach((x: ‹u›T) => props.each(x))} />;
+}

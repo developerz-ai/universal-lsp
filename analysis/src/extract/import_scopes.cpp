@@ -189,6 +189,9 @@ Text exported_name(TSNode name, Text source) {
     TSNode from{};
     if (renamed) {
         from = field(parent, "name");
+    } else if (is == "default") { // `export default till`, `export default class Till {}`
+        const auto value = field(parent, "value");
+        from = ts_node_is_null(value) ? field(field(parent, "declaration"), "name") : value;
     } else if (is == "shorthand_property_identifier_pattern" ||
                (around == "import_from_statement" && is != "wildcard_import")) {
         from = name;

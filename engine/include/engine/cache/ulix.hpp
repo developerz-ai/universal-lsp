@@ -29,8 +29,9 @@
 
 namespace ulsp::cache {
 
-/// 35: a FACTS entry has where the comments and strings of its file are
+/// 36: a FACTS entry has where the comments and strings of its file are
 ///     (analysis/extract/prose.hpp), after the docs.
+/// 35: FACTS entries have modifier::implicit, one more bit behind the last.
 /// 34: FACTS entries have the calls of a Rust macro that are given items (FileFacts::given),
 ///     modifier::given, and one more bit of imports.conditional; FILES has the change time of
 ///     each file (workspace::FileStat::change_ns). modifier::partial and modifier::getter,
@@ -89,7 +90,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 35;
+inline constexpr std::uint32_t ulix_format = 36;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

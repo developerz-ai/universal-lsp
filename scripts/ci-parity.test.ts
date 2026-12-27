@@ -44,11 +44,24 @@ const ciJobs = jobsOf(ci);
 const ciSteps = stepsOf(ci);
 /** Every workflow, discovered: a new file is held to the pins without being listed. */
 const workflowFiles = [...new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)].sort();
-const allSteps = (
-  await Promise.all(
-    workflowFiles.map((file) => Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text()),
-  )
-).flatMap(stepsOf);
+/** The repository's own actions: steps of the jobs that use them, and held to the same. */
+const ownActions = [
+  ...new Bun.Glob('*/action.yml').scanSync(`${REPO_ROOT}/.github/actions`),
+].sort();
+const actionSteps = await Promise.all(
+  ownActions.map(async (file) => {
+    const text = await Bun.file(`${REPO_ROOT}/.github/actions/${file}`).text();
+    return (Bun.YAML.parse(text) as { runs: { steps: Step[] } }).runs.steps;
+  }),
+);
+const allSteps = [
+  ...(
+    await Promise.all(
+      workflowFiles.map((file) => Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text()),
+    )
+  ).flatMap(stepsOf),
+  ...actionSteps.flat(),
+];
 /** The tidy job's clang-tidy step: the driver `bin/dev tidy` runs too. */
 const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD" --enforced';
 /** The detect job's step that sizes the tidy job's matrix. */
@@ -130,7 +143,7 @@ describe('CI parity', () => {
       ['sanitizers', 'asan'],
     ] as const) {
       const steps = ciJobs[job]?.steps ?? [];
-      const configure = steps.findIndex((s) => s.run === `cmake --preset ${preset}`);
+      const configure = steps.findIndex((s) => s.run?.startsWith(`cmake --preset ${preset}`));
       expect(configure).toBeGreaterThan(-1);
       expect(configure).toBeLessThan(steps.findIndex((s) => s.name === 'Build'));
     }
@@ -282,7 +295,8 @@ describe('CI parity', () => {
     // A tag is mutable: `@v7` runs whatever that tag points at on the day.
     const unpinned = allSteps
       .map((s) => s.uses)
-      .filter((u): u is string => u !== undefined && !/@[0-9a-f]{40}$/.test(u));
+      .filter((u): u is string => u !== undefined && !/@[0-9a-f]{40}$/.test(u))
+      .filter((u) => !ownActions.includes(`${u.replace('./.github/actions/', '')}/action.yml`));
     expect(unpinned).toEqual([]);
   });
 
@@ -376,7 +390,12 @@ describe('CI parity', () => {
     // Plan and shards must compute one selection: same scope, same base. On a PR
     // detect's job-level BASE_REF is the base branch, as the shard's is.
     expect(plan?.id).toBe('tidy');
-    expect(plan?.env).toEqual({ TIDY_SCOPE: '$' + '{{ steps.detect.outputs.tidy_scope }}' });
+    const told = (output: string) => '$' + `{{ steps.detect.outputs.${output} }}`;
+    expect(plan?.env).toEqual({
+      TIDY_SCOPE: told('tidy_scope'),
+      TIDY_MOST: told('tidy_most'),
+      TIDY_MOST_NARROW: told('tidy_most_narrow'),
+    });
     expect(plan?.if).toBe("steps.detect.outputs.tidy_scope != ''");
     // The shards split by the plan's own list of what is left to lint: one that worked it out
     // again could split another way, and a file would be in no shard.

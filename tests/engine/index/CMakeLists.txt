@@ -47,6 +47,13 @@ ulsp_add_test(engine_damaged_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_damaged_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# A cache directory that changes under a running index (docs/engine/cache.md).
+ulsp_add_test(engine_lost_cache_test
+    SOURCES lost_cache_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_lost_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 # An index killed before its first checkpoint (docs/engine/cache.md).
 ulsp_add_test(engine_facts_parts_test
     SOURCES facts_parts_test.cpp
@@ -66,12 +73,20 @@ ulsp_add_test(engine_cache_sweep_test
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
-# The operating system refusing a checkpoint write (POSIX limits and signals).
+# The operating system refusing a checkpoint write (POSIX limits).
 if(NOT WIN32)
     ulsp_add_test(engine_cache_failure_test
         SOURCES cache_failure_test.cpp
         LINK    ulsp::index
-        ISOLATED "its tests set a limit and the handlers of two signals")
+        ISOLATED "one sets a limit and the handler of a signal")
+
+    # A process killed at every step of one.
+    ulsp_add_test(engine_killed_checkpoint_test
+        SOURCES killed_checkpoint_test.cpp
+        LINK    ulsp::index
+        ISOLATED "it forks, which a process with other tests' threads must not")
+    target_compile_definitions(engine_killed_checkpoint_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 endif()
 
 ulsp_add_test(engine_pack_store_test
@@ -174,7 +189,7 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 ulsp_add_test(engine_symbol_spec_test
     LISTED_CASES
     SOURCES symbol_spec_test.cpp meant_symbol_test.cpp nearest_symbols_test.cpp
-            path_scope_test.cpp reopened_test.cpp
+            path_scope_test.cpp reopened_test.cpp implicit_uses_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_symbol_spec_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
@@ -194,6 +209,7 @@ ulsp_add_test(engine_name_uses_test
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
         quoted_uses_test.cpp ruby_uses_test.cpp name_family_test.cpp named_programs_test.cpp
+        association_users_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

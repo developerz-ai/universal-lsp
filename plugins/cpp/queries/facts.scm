@@ -144,6 +144,23 @@
 ; (function_of, analysis/src/extract/cpp_declarators.hpp).
 (function_declarator
   declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name)) @definition.method
+; An operator and a destructor in their class, or a free operator: named as written, however it is
+; spaced (extract/operator_names.hpp).
+(function_declarator declarator: [(operator_name) (destructor_name)] @name) @definition.function
+; `operator=(other.span());`, a call alone in a statement: the grammar reads a declaration of one,
+; and of what is called in its arguments.
+(compound_statement (ERROR (function_declarator declarator: (operator_name)) @definition.skip))
+(compound_statement (ERROR (function_declarator
+  declarator: (operator_name)
+  parameters: (parameter_list
+    (parameter_declaration declarator: (function_declarator) @definition.skip)))))
+; A conversion, whose declarator is in its name: `operator const char*() const`.
+([(declaration declarator: (operator_cast) @name @definition.function)
+  (function_definition declarator: (operator_cast) @name @definition.function)])
+([(declaration declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name))
+  (function_definition declarator: (qualified_identifier scope: (_) @qualifier name: (_) @name))]
+  @definition.method
+  (#match? @name "^([^(]*::)?operator[^A-Za-z0-9_]"))
 ; A specialization is a class beside the one it specializes: its arguments are
 ; part of its qualified name, and its head is no use of the template.
 (class_specifier name: (template_type

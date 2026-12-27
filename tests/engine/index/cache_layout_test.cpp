@@ -48,8 +48,8 @@ FileFacts sample_facts() {
     f.defs.doc = {{1, 9}, {}};
     f.defs.visibility = {Visibility::file, Visibility::unspecified};
     // The last bit: one put in front of it changes these bytes, and what every cache says.
-    f.defs.modifiers = {5, modifier::mixin};
-    static_assert(modifier::mixin == Modifiers{1} << modifier::last);
+    f.defs.modifiers = {5, modifier::implicit};
+    static_assert(modifier::implicit == Modifiers{1} << modifier::last);
     f.defs.parent = {kNone, 0};
     f.defs.ordinal = {2, 0};
     f.defs.type = {label, {}};
@@ -214,7 +214,8 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
         {34, 16294113246527671800ULL},
-        {35, 1644771962215280542ULL},
+        {35, 18344359976661951010ULL},
+        {36, 17891143524722946961ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

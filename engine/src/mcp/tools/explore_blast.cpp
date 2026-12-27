@@ -169,7 +169,7 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& use
         }
         // One proven says nothing of the others. An import that takes it is one more of those.
         if (!uses.unnamed() || !uses.complete || uses.through != uses.through_guessed ||
-            uses.overrides_unseen) {
+            uses.overrides_unseen || uses.implicit) {
             out += "; unexplained: " + render::unexplained(snap, uses, user_files_shown);
         }
     }

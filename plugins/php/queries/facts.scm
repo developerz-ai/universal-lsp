@@ -596,3 +596,9 @@
       scope: (_) @qualifier
       name: (variable_name (name) @name)))
 ]) @reference.write
+
+; What PHP runs by its name: `$till->gone`, `(string) $till`, the end of a till.
+((method_declaration name: (name) @definition.implicit)
+  (#any-of? @definition.implicit
+    "__destruct" "__call" "__callStatic" "__get" "__set" "__isset" "__unset" "__sleep" "__wakeup"
+    "__serialize" "__unserialize" "__toString" "__invoke" "__set_state" "__clone" "__debugInfo"))

@@ -3,13 +3,16 @@
  * Compile every object of a configured build tree and link nothing: what fills a compiler
  * cache, without the 240 test binaries (ci.yml `fill`).
  *
- *   bun run scripts/ci/compile-objects.ts <preset>
+ *   bun run scripts/ci/compile-objects.ts <preset> [<index>/<total>]
+ *
+ * With a shard, every <total>th of them: what a push changed lies together, and is dealt out.
  */
 import { cli } from '../lib/cli.ts';
 import { attach } from '../lib/cmd.ts';
 import { type CompileCommand, objectOf } from '../lib/compile-commands.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail } from '../lib/log.ts';
+import { parseShard } from '../lib/suite-shards.ts';
 
 /** The objects of a compile database, as ninja names them: relative to the build tree. */
 export const objectsOf = (commands: readonly CompileCommand[]): string[] =>
@@ -17,11 +20,12 @@ export const objectsOf = (commands: readonly CompileCommand[]): string[] =>
 
 if (import.meta.main) {
   const { args } = cli({
-    usage: 'bun run scripts/ci/compile-objects.ts <preset>',
-    about: 'Compile every object of build/<preset>, linking nothing.',
-    args: [1, 1],
+    usage: 'bun run scripts/ci/compile-objects.ts <preset> [<index>/<total>]',
+    about: 'Compile every object of build/<preset>, or a part of them, linking nothing.',
+    args: [1, 2],
   });
-  const preset = args[0] as string;
+  const [preset, spec = '1/1'] = args as [string, string?];
+  const { index, total } = parseShard(spec);
   const tree = `${REPO_ROOT}/build/${preset}`;
   const database = Bun.file(`${tree}/compile_commands.json`);
   const objects = (await database.exists()) ? objectsOf(await database.json()) : [];
@@ -29,7 +33,8 @@ if (import.meta.main) {
     fail(`build/${preset} names no object to compile. Fix: cmake --preset ${preset}`);
     process.exit(1);
   }
-  console.log(`${objects.length} objects`);
-  const build = ['cmake', '--build', '--preset', preset, '--target', ...objects];
+  const mine = objects.filter((_, i) => i % total === index - 1);
+  console.log(`${mine.length} of ${objects.length} objects`);
+  const build = ['cmake', '--build', '--preset', preset, '--target', ...mine];
   process.exit(await attach(build, REPO_ROOT));
 }

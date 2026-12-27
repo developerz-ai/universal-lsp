@@ -118,6 +118,11 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
     return out;
 }
 
+bool runs_unnamed(const IndexSnapshot& snap, Row row) {
+    const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    return (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::implicit) != 0;
+}
+
 void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out) {
     const auto& g = snap.graph();
     out.overridden = overridden_by(snap, node);
@@ -138,10 +143,14 @@ void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out)
     out.overrides_unseen =
         out.overridden.empty() && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
             const auto& ref = g.ref(twin);
-            const auto& defs = snap.files()[ref.file]->extracted->surface().defs;
-            return (defs.modifiers[snap.row_def(ref.row)] &
-                    analysis::extract::modifier::override_) != 0;
+            const auto& facts = snap.files()[ref.file]->extracted->surface();
+            const auto def = snap.row_def(ref.row);
+            // What a Rust `impl Drop for Till` has, the trait has.
+            return (facts.defs.modifiers[def] & analysis::extract::modifier::override_) != 0 ||
+                   (facts.language == "rust" && !facts.receiver_of(def).empty());
         });
+    out.implicit = std::ranges::any_of(
+        g.entity(node), [&](std::uint32_t twin) { return runs_unnamed(snap, g.ref(twin).row); });
 }
 
 } // namespace ulsp::indexer

@@ -173,8 +173,8 @@ bool History::carry_over(const fs::path& cache_dir, const fs::path& root) {
     fs::path from;
     for (const fs::path& other : cache::caches_of_other_versions(cache_dir)) {
         const auto usage = cache::read_usage(other).usage;
-        if (usage && usage->identity == identity && fs::is_directory(other / history_dir, ec) &&
-            (!newest || usage->last_used > *newest)) {
+        if (usage && identity && cache::same_tree(usage->identity, *identity) &&
+            fs::is_directory(other / history_dir, ec) && (!newest || usage->last_used > *newest)) {
             newest = usage->last_used;
             from = other / history_dir;
         }

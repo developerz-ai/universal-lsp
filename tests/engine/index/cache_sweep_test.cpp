@@ -133,6 +133,16 @@ TEST_F(CacheSweepTest, ACacheWhoseRootWasReplacedIsDeleted) {
     EXPECT_EQ(entry(report, dir).state, CacheState::replaced);
 }
 
+TEST_F(CacheSweepTest, ACacheWhoseRootIsOnADeviceWithAnotherNumberIsKept) {
+    const fs::path dir = make_cache("remounted", now_ - 1h);
+    auto usage = cache::read_usage(dir).usage.value();
+    usage.identity.device += 7;
+    cache::write_usage(dir, usage.root, usage.identity, now_ - 1h);
+    const auto report = cache::sweep(base(), policy());
+    EXPECT_TRUE(fs::exists(dir));
+    EXPECT_EQ(entry(report, dir).state, CacheState::fresh);
+}
+
 TEST_F(CacheSweepTest, TheRateLimitedSweepRunsAtMostOncePerInterval) {
     const fs::path first = make_cache("first", now_ - week - 1h);
     ASSERT_TRUE(cache::sweep_if_due(base(), policy()).has_value());

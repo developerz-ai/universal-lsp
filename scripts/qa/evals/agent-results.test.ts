@@ -78,8 +78,16 @@ describe('sidekiq answer contracts', () => {
       { field: 'tests', includes: 'x' },
       { field: 'tests', setEquals: [] },
       { field: 'tests', setEquals: ['x'] },
+      { field: 'tests', setEquals: ['x'], strip: '^.*#' },
     ])
       expect(errors(check)).toEqual([]);
+    for (const check of [
+      { field: 'tests', setEquals: ['x'], strip: '(' },
+      { field: 'tests', setEquals: ['x'], strip: 1 },
+      { field: 'tests', includes: 'x', strip: '^.*#' },
+      { contains: 'x', strip: '^.*#' },
+    ])
+      expect(errors(check).join(' ')).toContain('strip needs a regex, beside setEquals');
   });
   it('rejects malformed structured answers and validates structured checks at load time', async () => {
     const checks = [{ field: 'tests', includes: 'retrieves' }];
@@ -121,13 +129,9 @@ describe('sidekiq answer contracts', () => {
       'tests-scheduled-enqueue': [
         'executes client middleware',
         'should empty the retry and scheduled queues up to the current time',
-        'Actors::scheduler#test_0002_can schedule',
+        'can schedule',
       ],
-      'tests-fetch-retrieve': [
-        'retrieves',
-        'bulk requeues',
-        'Actors::processor#test_0002_deals with errors',
-      ],
+      'tests-fetch-retrieve': ['retrieves', 'bulk requeues', 'deals with errors'],
     };
     for (const [id, tests] of Object.entries(truth)) {
       const c = (await suite())?.cases.find((c) => c.id === id);
@@ -137,11 +141,6 @@ describe('sidekiq answer contracts', () => {
         'test/actors_test.rb',
       ];
       expect(exactFailures(JSON.stringify({ files, tests }), c.exact)).toEqual([]);
-      const abbreviated = tests.map((name) => name.replace(/^Actors::\w+#test_\d+_/, ''));
-      expect(
-        exactFailures(JSON.stringify({ files, tests: abbreviated }), c.exact).join(' '),
-      ).toContain('tests missing "Actors::');
-      expect(c.question).toContain('complete failure identifier');
       for (const omitted of tests) {
         expect(
           exactFailures(

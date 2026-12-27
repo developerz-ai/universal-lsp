@@ -33,11 +33,11 @@ Each replacement is applied alone and restored before the next run. Each mutated
 has 776 runs, 4 failures (the baseline failure plus all three new failures below),
 0 errors, 3 skips, exit 1. No new failures occur in other files.
 
-| Mutation                                                                 | Assertions | All new failures, exact `it` names or full actor failure identifiers grouped by file                                                                                                            |
-| ------------------------------------------------------------------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `lib/sidekiq/job_retry.rb:238`: `delay = (count**4) + 15` to `delay = 4` | 5565       | `test/retry_test.rb`: `retries with a default delay`; `retries with a default delay and exception in case of configured with nil`; `falls back to the default retry on exception`               |
-| `lib/sidekiq/scheduled.rb:38`: `while !@done &&` to `while false &&`     | 5551       | `test/scheduled_test.rb`: `executes client middleware`; `should empty the retry and scheduled queues up to the current time`. `test/actors_test.rb`: `Actors::scheduler#test_0002_can schedule` |
-| `lib/sidekiq/fetch.rb:48`: Redis assignment to `queue, job = nil`        | 5556       | `test/fetch_test.rb`: `retrieves`; `bulk requeues`. `test/actors_test.rb`: `Actors::processor#test_0002_deals with errors`                                                                      |
+| Mutation                                                                 | Assertions | All new failures, exact `it` names grouped by file                                                                                                                                |
+| ------------------------------------------------------------------------ | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/sidekiq/job_retry.rb:238`: `delay = (count**4) + 15` to `delay = 4` | 5565       | `test/retry_test.rb`: `retries with a default delay`; `retries with a default delay and exception in case of configured with nil`; `falls back to the default retry on exception` |
+| `lib/sidekiq/scheduled.rb:38`: `while !@done &&` to `while false &&`     | 5551       | `test/scheduled_test.rb`: `executes client middleware`; `should empty the retry and scheduled queues up to the current time`. `test/actors_test.rb`: `can schedule`               |
+| `lib/sidekiq/fetch.rb:48`: Redis assignment to `queue, job = nil`        | 5556       | `test/fetch_test.rb`: `retrieves`; `bulk requeues`. `test/actors_test.rb`: `deals with errors`                                                                                    |
 
 The retry failures each say `Expected 4 to not be equal to 4.` Scheduled failures
 expect 1 but receive 0, including `Actors::scheduler#test_0002_can schedule` at
@@ -47,6 +47,6 @@ says `Expected nil to be truthy.`
 
 The JSON answer's `files` and `tests` arrays must equal the complete unordered sets
 in the table, with each complete name as its own string. Extra entries are wrong;
-actor entries use the full failure identifier, including the `Actors` namespace,
-actor name and test number, not only the `it` description. No substring matching or
-name normalization applies. The baseline failure is excluded.
+a longer name cannot stand in for a shorter one. The baseline failure is excluded.
+What minitest prints for a failure, `Actors::scheduler#test_0002_can schedule`, is the
+name `can schedule`: a name counts with that prefix and without it.

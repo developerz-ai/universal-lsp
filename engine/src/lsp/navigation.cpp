@@ -110,9 +110,14 @@ std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std
                       cursor.enclosing};
         }
     }
-    if (cursor.kind == Cursor::Kind::definition) {
+    // `operator Row()`: its name has a type in it, in C# is one, and that is what is pointed at.
+    const bool around_a_type =
+        cursor.kind == Cursor::Kind::definition &&
+        (facts.defs.modifiers[cursor.index] & analysis::extract::modifier::implicit) != 0;
+    if (cursor.kind == Cursor::Kind::definition && !around_a_type) {
         return cursor;
     }
+    best += around_a_type ? 1 : 0;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         const std::string_view name = facts.str(facts.refs.name[r]);
         const Span ident = identifier_in(view.text(), facts.refs.range[r].bytes, name);
@@ -125,7 +130,7 @@ std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std
                       facts.refs.enclosing[r]};
         }
     }
-    if (cursor.kind == Cursor::Kind::reference) {
+    if (cursor.kind == Cursor::Kind::reference || around_a_type) {
         return cursor;
     }
     cursor.kind = Cursor::Kind::word;

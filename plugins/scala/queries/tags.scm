@@ -36,21 +36,21 @@
 
 (compilation_unit
   [
-    (function_definition name: (identifier) @name)
-    (function_declaration name: (identifier) @name)
+    (function_definition name: [(identifier) (operator_identifier)] @name)
+    (function_declaration name: [(identifier) (operator_identifier)] @name)
   ] @definition.function)
 
 (template_body
   [
-    (function_definition name: (identifier) @name)
-    (function_declaration name: (identifier) @name)
+    (function_definition name: [(identifier) (operator_identifier)] @name)
+    (function_declaration name: [(identifier) (operator_identifier)] @name)
   ] @definition.method)
 
 ; Scala 3 `extension (s: Store) def shout()`: a function, called on a Store.
 (extension_definition
   body: [
-    (function_definition name: (identifier) @name)
-    (function_declaration name: (identifier) @name)
+    (function_definition name: [(identifier) (operator_identifier)] @name)
+    (function_declaration name: [(identifier) (operator_identifier)] @name)
   ] @definition.function)
 
 (compilation_unit

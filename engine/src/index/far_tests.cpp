@@ -3,6 +3,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "index/association_users.hpp"
 
 #include <string_view>
 #include <unordered_map>
@@ -28,8 +29,8 @@ bool makes_one(EdgeKind kind) {
 class FarWalk {
 public:
     FarWalk(const IndexSnapshot& snap, std::size_t steps, const std::function<bool()>& stop)
-        : snap_(snap), stop_(stop), uses_(snap), left_(steps), seen_(snap.graph().size(), false),
-          met_(snap.files().size(), false) {}
+        : snap_(snap), stop_(stop), uses_(snap), associations_(snap), left_(steps),
+          seen_(snap.graph().size(), false), met_(snap.files().size(), false) {}
 
     void reach(std::uint32_t node) {
         if (seen_[node]) {
@@ -53,7 +54,8 @@ public:
                 break;
             }
             const std::uint32_t node = queue_[at];
-            const auto edges = uses_.uses_of(node);
+            auto edges = uses_.uses_of(node);
+            associations_.follow(node, edges);
             left_ -= std::min(left_, edges.size() + 1);
             for (const QueryEdge& e : edges) {
                 if (is_dependency(e.kind) && certain(e) &&
@@ -125,6 +127,7 @@ private:
     const IndexSnapshot& snap_;
     const std::function<bool()>& stop_;
     UsesWalk uses_;
+    AssociationUsers associations_;
     std::size_t left_;       // of the steps
     std::vector<bool> seen_; // by node
     std::vector<bool> met_;  // by file

@@ -32,15 +32,20 @@ inline constexpr const char* last_used_file = "last-used";
 /// The stamp is touched at most this often.
 inline constexpr std::chrono::hours stamp_interval{1};
 
-/// Which directory a root path names: device, inode and (where the platform
-/// keeps it) birth time, so a recycled inode number still reads as new.
+/// Which directory a root path names: inode and (where the platform keeps it) birth time, so
+/// a recycled inode number still reads as new. The device is told, and compared by no one but
+/// versions before 1.4.
 struct RootIdentity {
     std::uint64_t device = 0;
     std::uint64_t inode = 0;
     std::int64_t birth_ns = 0;
-
-    friend bool operator==(const RootIdentity&, const RootIdentity&) = default;
 };
+
+/// Whether both name one directory, by inode and birth; by inode alone where a birth is unknown.
+/// The device says nothing: btrfs, NFS and every mount without a disk of its own are numbered in
+/// the order they are mounted, so after a reboot the same directory is on another one, and to a
+/// second machine that shares the home as well.
+bool same_tree(const RootIdentity& a, const RootIdentity& b) noexcept;
 
 /// The identity of the directory at `root`, following symlinks as the realpath
 /// did; nullopt when nothing is there. Throws IoError when it cannot be told
@@ -83,7 +88,7 @@ public:
     /// absent or unreadable stamp is written now; a stamp of another tree marks
     /// the cache replaced, and stays as it is until `note_written`, so every
     /// open discards the old index until a new one is written. Otherwise the
-    /// stamp is touched when it is `stamp_interval` old.
+    /// stamp is touched when it is `stamp_interval` old. Throws IoError when `root` is gone.
     UsageStamp(std::filesystem::path cache_dir, std::filesystem::path root, WallTime now);
     ~UsageStamp() = default;
     UsageStamp(const UsageStamp&) = delete;
@@ -94,6 +99,10 @@ public:
     /// Why this cache's index must not be used ("" when it may).
     const std::string& replaced() const noexcept { return replaced_; }
 
+    /// Why the stamp could not be written the last time that was due ("" when it was): on a full
+    /// disk or a read-only one the index is as good without.
+    const std::string& problem() const noexcept { return problem_; }
+
     /// Another use at `now`: touches the stamp if the last touch is an hour old.
     void note_use(WallTime now);
 
@@ -101,10 +110,14 @@ public:
     void note_written(WallTime now);
 
 private:
+    /// Names the root as it is, last used at `now`; whether it could.
+    bool write(WallTime now);
+
     std::filesystem::path dir_;
     std::filesystem::path root_;
     RootIdentity identity_;
     std::string replaced_;
+    std::string problem_;
     WallTime last_{};
 };
 

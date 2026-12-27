@@ -107,6 +107,9 @@ struct NameUses {
     bool guessed = false;
     /// It is said to override one, and none is here: a library's, which calls it.
     bool overrides_unseen = false;
+    /// Code runs it without its name (modifier::implicit): `a == b`, the end of a scope. No use
+    /// of that kind is looked for.
+    bool implicit = false;
     /// Every file that can spell the name was read. False when the deadline
     /// stopped the scan, one file alone took too long to search, or
     /// NameScan::most_parsed was used up: an empty `unexplained` then proves nothing.
@@ -124,14 +127,19 @@ struct NameUses {
     }
 
     /// Nor does a file take it that no edge tells of, nor may anything run it through a method it
-    /// overrides, that no guess tells of.
+    /// overrides, that no guess tells of, or without its name.
     bool none() const noexcept {
-        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen;
+        return unnamed() && taken.empty() && through == through_guessed && !overrides_unseen &&
+               !implicit;
     }
 };
 
-/// Fills in what may run `node` by the name of a method it overrides: NameUses::overridden,
-/// through and overrides_unseen.
+/// Whether code runs the definition `row` without its name (NameUses::implicit), which is the
+/// language's to choose: `operator==`, `~Till`, Python's `__eq__`.
+bool runs_unnamed(const IndexSnapshot& snap, analysis::index::Row row);
+
+/// Fills in what may run `node` by another name or by none: NameUses::overridden, through,
+/// overrides_unseen and implicit.
 void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out);
 
 struct NameScan {

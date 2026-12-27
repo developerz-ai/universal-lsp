@@ -282,6 +282,51 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
     }
   });
 
+  it('quarantines a workstream whose commits all went into a merged PR of another branch', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      const commit = (dir: string, text: string) =>
+        git('-C', dir, 'commit', '--quiet', '--allow-empty', '-m', text);
+      for (const name of ['wip-a', 'wip-b', 'whole']) {
+        await git('worktree', 'add', '--quiet', '-b', name, `${agents}/${name}`);
+        await commit(`${agents}/${name}`, `work of ${name}`);
+      }
+      // The coordinator merges the workstreams into the branch that becomes the pull request.
+      await git('-C', `${agents}/whole`, 'merge', '--quiet', '--no-edit', 'wip-a', 'wip-b');
+      const headRefOid = (await git('rev-parse', 'whole')).trim();
+      await commit(`${agents}/wip-b`, 'after the merge');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      // One whose commits this clone never fetched proves nothing, and stops nothing.
+      const absent = {
+        number: 8,
+        headRefName: 'x',
+        headRefOid: 'f'.repeat(40),
+        mergeCommit: { oid },
+      };
+      const prs = [absent, { number: 9, headRefName: 'whole', headRefOid, mergeCommit: { oid } }];
+
+      const stale = async () =>
+        (await inspectWorktrees(root, prs)).map((j) => [j.worktree.branch, j.verdict.stale]).sort();
+      expect(await stale()).toEqual([
+        ['whole', false],
+        ['wip-a', false],
+        ['wip-b', false],
+      ]);
+      await git('update-ref', 'refs/remotes/origin/main', oid);
+      expect(await stale()).toEqual([
+        ['whole', true],
+        ['wip-a', true],
+        ['wip-b', false],
+      ]);
+      const judged = await inspectWorktrees(root, prs);
+      const { verdict } = judged.find((j) => j.worktree.branch === 'wip-a') ?? {};
+      expect(verdict).toMatchObject({ removable: true, why: 'wip-a merged as PR #9' });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('keeps a worktree when its squash merge leaves origin/main after inspection', async () => {
     const { root, git, agents } = await repository('');
     try {

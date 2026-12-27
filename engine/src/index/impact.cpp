@@ -7,6 +7,7 @@
 #include "engine/index/reference_sites.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "engine/index/whole_sets.hpp"
+#include "index/association_users.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
@@ -35,7 +36,9 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
     std::set<std::uint32_t> guessed;
+    std::map<std::uint32_t, std::uint32_t> holders; // by an association, and how far away
     UsesWalk uses(snap);
+    AssociationUsers associations(snap);
     std::uint32_t at_depth = 0; // of the node the walk is at: what is further is not reached yet
     WholeSets sets(
         snap, [&](std::uint32_t node) { return seen[node] != kNoIndex && seen[node] <= at_depth; });
@@ -76,6 +79,17 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
         if (certain_only) {
             at_depth = seen[n];
             sets.settle(n, edges);
+            for (const QueryEdge& e : associations.follow(n, edges)) {
+                if (seen[e.node] != kNoIndex || holders.contains(e.node)) {
+                    continue;
+                }
+                if (seen[n] == depth) {
+                    out.deeper = true;
+                    break;
+                }
+                holders.emplace(e.node, seen[n] + 1);
+                out.items.push_back({.node = e.node, .depth = seen[n] + 1, .via = e.kind});
+            }
         }
         for (const QueryEdge& e : edges) {
             if (!is_dependency(e.kind) || seen[e.node] != kNoIndex) {
@@ -92,11 +106,28 @@ void reverse_walk(const IndexSnapshot& snap, const std::vector<std::uint32_t>& s
                 break;
             }
             mark(e.node, seen[n] + 1);
-            out.items.push_back({.node = e.node,
-                                 .depth = seen[e.node],
-                                 .via = e.kind,
-                                 .whole_set = certain(e) ? e.candidates : std::uint16_t{0}});
+            if (!holders.contains(e.node)) { // it is told already, and no further away
+                out.items.push_back({.node = e.node,
+                                     .depth = seen[e.node],
+                                     .via = e.kind,
+                                     .whole_set = certain(e) ? e.candidates : std::uint16_t{0}});
+            }
             queue.push_back(e.node);
+        }
+    }
+    // Who names a class that only has an association may use it through that, or nothing of it.
+    for (const auto& [holder, at] : holders) {
+        if (seen[holder] != kNoIndex) {
+            continue;
+        }
+        for (const QueryEdge& e : uses_of(snap, holder)) {
+            if (is_dependency(e.kind) && !holders.contains(e.node)) {
+                if (at == depth) {
+                    out.deeper = true;
+                    break;
+                }
+                guessed.insert(e.node);
+            }
         }
     }
     std::set<std::uint32_t> unseen;
@@ -118,8 +149,9 @@ public:
 
     /// `proven`: over certain edges alone, and what is found is TestsReached::proven.
     TestWalk(const IndexSnapshot& snap, const TestFiles& tests, bool proven)
-        : snap_(snap), tests_(tests), proven_(proven), uses_(snap), seen_(snap.graph().size(), 0),
-          fresh_(snap.graph().size(), 0), files_(snap.files().size(), 0) {}
+        : snap_(snap), tests_(tests), proven_(proven), uses_(snap), associations_(snap),
+          seen_(snap.graph().size(), 0), fresh_(snap.graph().size(), 0),
+          files_(snap.files().size(), 0) {}
 
     void run(std::span<const std::uint32_t> nodes, std::uint32_t depth,
              const std::function<bool()>& stop, std::span<TestsReached> out) {
@@ -150,7 +182,11 @@ public:
                 if (cut) {
                     break;
                 }
-                for (const QueryEdge& e : uses_.uses_of(level[i], from[i])) {
+                auto edges = uses_.uses_of(level[i], from[i]);
+                if (proven_) {
+                    associations_.follow(level[i], edges);
+                }
+                for (const QueryEdge& e : edges) {
                     if (is_dependency(e.kind) && follows(e)) {
                         reach(e.node, from[i], next);
                     }
@@ -206,6 +242,7 @@ private:
     const TestFiles& tests_;
     bool proven_;
     UsesWalk uses_;
+    AssociationUsers associations_;
     std::vector<Origins> seen_;  // by node
     std::vector<Origins> fresh_; // of those, what the next hop goes on from
     std::vector<Origins> files_; // by file

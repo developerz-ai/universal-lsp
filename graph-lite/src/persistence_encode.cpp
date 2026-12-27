@@ -13,40 +13,43 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace graph_lite::internal {
 namespace {
 
+// One cell, by reference: the key and the text are the graph's own.
 struct PropertyRecord {
-    unsigned char owner_kind = 0;
-    unsigned char value_kind = 0;
-    uint64_t owner_id = 0;
-    std::string key;
-    uint64_t value = 0; // int64 / double bits / bool; string values use text
-    std::string text;
+    uint64_t owner_id;
+    std::string_view key;
+    uint64_t value; // int64 / double bits / bool; string values use text
+    std::string_view text;
+    unsigned char owner_kind;
+    unsigned char value_kind;
 };
 
 // Deterministic ordering is what makes a golden fixture meaningful: the same
 // logical graph always has exactly one byte image, regardless of hash iteration.
 std::vector<PropertyRecord> collect_properties(const graph_lite_graph& graph) {
     std::vector<PropertyRecord> records;
+    records.reserve(static_cast<size_t>(graph.properties.cell_count()));
     const Store& store = graph.store;
     for (unsigned kind = 0; kind < 2; ++kind) {
         graph.properties.for_each(kind, [&](uint32_t owner, const std::string& key, Cell cell) {
             const bool node = kind == GRAPH_LITE_NODE;
             if (!(node ? store.node_live(owner) : store.edge_live(owner)))
                 return; // tombstoned owner; compaction has not reclaimed it yet
-            PropertyRecord record;
-            record.owner_kind = static_cast<unsigned char>(kind);
-            record.owner_id = node ? store.node_id_at(owner) : store.edge_id_at(owner);
-            record.key = key;
-            record.value_kind = cell.kind;
+            PropertyRecord record{.owner_id =
+                                      node ? store.node_id_at(owner) : store.edge_id_at(owner),
+                                  .key = key,
+                                  .value = cell.payload,
+                                  .text = {},
+                                  .owner_kind = static_cast<unsigned char>(kind),
+                                  .value_kind = cell.kind};
             if (cell.kind == GRAPH_LITE_VALUE_STRING)
                 record.text = graph.properties.text(cell.payload);
-            else
-                record.value = cell.payload;
-            records.push_back(std::move(record));
+            records.push_back(record);
         });
     }
     std::sort(records.begin(), records.end(), [](const PropertyRecord& a, const PropertyRecord& b) {
@@ -62,12 +65,17 @@ std::vector<PropertyRecord> collect_properties(const graph_lite_graph& graph) {
 // Keys and string values, NUL-terminated, appended in record order.
 void encode_properties(const std::vector<PropertyRecord>& records,
                        std::vector<unsigned char>& table, std::vector<unsigned char>& pool) {
-    const auto append = [&pool](const std::string& text) {
+    const auto append = [&pool](std::string_view text) {
         const uint64_t offset = pool.size();
         pool.insert(pool.end(), text.begin(), text.end());
         pool.push_back(0);
         return offset;
     };
+    size_t bytes = 0; // the pool's, so that it is allocated once
+    for (const PropertyRecord& record : records)
+        bytes += record.key.size() + 1 +
+                 (record.value_kind == GRAPH_LITE_VALUE_STRING ? record.text.size() + 1 : 0);
+    pool.reserve(bytes);
     table.assign(records.size() * kPropertyBytes, 0);
     unsigned char* row = table.data();
     for (const PropertyRecord& record : records) {

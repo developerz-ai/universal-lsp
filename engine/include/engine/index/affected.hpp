@@ -92,6 +92,10 @@ struct AffectedTests {
     /// Those of them that proven edges alone tie to the change, the nearest first. A test may
     /// break that is not among them.
     std::vector<std::string> sure;
+    /// Dense nodes, ascending: the classes that have what `sure` is tied to by an association alone
+    /// (Rails' `has_many :lines`). A test that names one may use it through that: it is in `files`,
+    /// and not in `sure` for it.
+    std::vector<std::uint32_t> holders;
     /// Programs beside the tests that the change may break, or any where `all`, and that are no
     /// test file by their plugin: `tests/run.sh`. `files` does not have them. By path.
     std::vector<std::string> unlisted;

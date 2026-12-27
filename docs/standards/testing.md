@@ -27,9 +27,8 @@ ulsp_add_test(graph_lite_traversal_test
     LINK    graph-lite::graph-lite)
 ```
 
-The name prefix matters: `scripts/lib/affected.ts` maps a subsystem to a CTest
-regex by prefix, so `graph_lite_*` and `engine_*` are how the scoped tier finds
-your test.
+Name it after its subsystem (`graph_lite_*`, `engine_*`, `analysis_*`, `plugins_*`): the name is what
+`bin/dev test engine` selects by. The scoped tier needs none, it runs the whole dev suite.
 
 ## A process for many tests
 

@@ -139,6 +139,34 @@ TEST(GraphLiteCoordination, ReservationsOutliveSnapshotsAndSaves) {
     }
 }
 
+// A batch may take ids out of the middle of a reservation. What is left on
+// either side of them can still be applied; the ids it took, and the ones past
+// the end, cannot.
+TEST(GraphLiteCoordination, BothSidesOfAReservationOutliveItsMiddle) {
+    const GraphPtr g = make_graph();
+    graph_lite_id n = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), 5, &n), GRAPH_LITE_OK);
+    const auto apply = [&g](const std::vector<graph_lite_id>& ids, uint64_t* op) {
+        graph_lite_batch* batch = nullptr;
+        EXPECT_EQ(graph_lite_batch_create(&batch), GRAPH_LITE_OK);
+        for (const graph_lite_id id : ids)
+            EXPECT_EQ(graph_lite_batch_add_node(batch, id, 1), GRAPH_LITE_OK);
+        const graph_lite_status status = graph_lite_batch_apply(g.get(), batch, op);
+        graph_lite_batch_destroy(batch);
+        return status;
+    };
+    uint64_t op = 99;
+    EXPECT_EQ(apply({n + 3, n + 4, n + 5}, &op), GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(op, 2u);
+    EXPECT_EQ(graph_lite_node_count(g.get()), 0u);
+    EXPECT_EQ(apply({n + 1, n + 2}, nullptr), GRAPH_LITE_OK);
+    op = 99;
+    EXPECT_EQ(apply({n, n + 2}, &op), GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(op, 1u);
+    EXPECT_EQ(apply({n, n + 3, n + 4}, nullptr), GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_node_count(g.get()), 5u);
+}
+
 // A handle at the reference limit refuses one more instead of wrapping the
 // count (a wrapped count frees a handle still in use).
 TEST(GraphLiteCoordination, SnapshotReferencesRefuseToWrap) {

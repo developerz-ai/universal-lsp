@@ -88,6 +88,7 @@ describe('judge', () => {
     merged: false,
     upstreamGone: false,
     mergedPr: null,
+    lost: null,
     unclean: null,
   };
 

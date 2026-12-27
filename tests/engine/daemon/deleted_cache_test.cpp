@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <filesystem>
@@ -148,6 +149,39 @@ TEST_F(DeletedCacheTest, IsWrittenAnewAsSoonAsItCanBe) {
     fs::remove(home);
     EXPECT_TRUE(saved_again(cache_dir));
     EXPECT_EQ(lease.host().status().role, CacheRole::writer);
+}
+
+// Nor when the disk is full by then: the one before is gone, so there is none until one is written.
+TEST_F(DeletedCacheTest, IsWrittenAnewOnceTheDiskHasRoom) {
+    std::atomic<bool> full = false;
+    std::atomic<int> tries = 0;
+    auto o = options();
+    o.host.checkpoint_fault = [&](std::string_view step) {
+        if (step == "write" && full) {
+            throw core::IoError("test::disk", "no space, try " + std::to_string(++tries),
+                                "free some");
+        }
+    };
+    session::WorkspaceRegistry registry(std::move(o));
+    const session::Lease lease = registry.acquire(repo());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    const fs::path cache_dir = lease.host().status().cache_dir;
+    ASSERT_TRUE(saved_again(cache_dir));
+
+    // The host says so once it knows when to try again, and not before: the clock may go on then.
+    const auto told = [&](std::string_view what) {
+        return test::wait_until(
+            [&] { return lease.host().status().problem.find(what) != std::string::npos; });
+    };
+    full = true;
+    fs::remove(cache_dir / cache::index_file); // in one step, so that it is noticed once
+    ASSERT_TRUE(told("no space, try 1"));
+    clock_.advance(indexer::WorkspaceIndex::checkpoint_retry);
+    ASSERT_TRUE(told("no space, try 2")) << "nobody asked again";
+    full = false;
+    clock_.advance(indexer::WorkspaceIndex::checkpoint_interval);
+    EXPECT_TRUE(saved_again(cache_dir));
+    EXPECT_TRUE(test::wait_until([&] { return lease.host().status().problem.empty(); }));
 }
 
 // A reader whose writer is gone too: there is no lock file to wait for.

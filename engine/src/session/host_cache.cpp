@@ -43,7 +43,8 @@ void WorkspaceHost::keep_cache() {
         return; // again at the next tick
     }
     loaded_->cache_refused = false;
-    background_failed_ = false; // a checkpoint may have, into what was being deleted
+    loaded_->save_problem.clear();
+    background_failed_ = false; // the index has to be saved, whatever it gave up on
     if (lock.held()) {
         log(core::LogLevel::warn, "the cache was deleted under this process: writing it anew to '" +
                                       cache_dir_.string() + "'");
@@ -53,6 +54,20 @@ void WorkspaceHost::keep_cache() {
         index.stop_writing();
     }
     publish_status();
+}
+
+void WorkspaceHost::tend_cache() {
+    try {
+        if (loaded_->index->tend_checkpoint()) {
+            loaded_->save_problem.clear();
+            publish_status();
+        }
+    } catch (const std::exception& e) {
+        if (std::exchange(loaded_->save_problem, e.what()) != e.what()) { // once, not at every try
+            log(core::LogLevel::error, std::string("the index is not saved: ") + e.what());
+        }
+        publish_status(e.what());
+    }
 }
 
 void WorkspaceHost::close_index() {

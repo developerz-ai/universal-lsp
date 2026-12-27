@@ -147,7 +147,8 @@ public:
     static constexpr std::size_t bulk_batch = 256;
     /// Checkpoints at most this often while dirty (`tend_checkpoint`).
     static constexpr std::chrono::minutes checkpoint_interval{5};
-    /// One that failed, or that a commit called off, begins again after this.
+    /// One that failed, or that a commit called off, begins again after this; one that goes on
+    /// failing after twice as long each time, up to `checkpoint_interval`.
     static constexpr std::chrono::seconds checkpoint_retry{30};
     /// A checkpoint writes a compacted read model past this share of tombstones.
     static constexpr double compact_on_save = 0.05;
@@ -395,6 +396,8 @@ private:
     std::uint64_t end_checkpoint();
     /// Calls it off unless it has read the committer already.
     void overtake_checkpoint();
+    /// One failed: the next waits, and longer than this one did.
+    void put_off_checkpoint();
     /// Applies a commit, after calling off a checkpoint it would tear.
     ApplyStats commit(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                       const std::vector<std::string>& removals);
@@ -438,6 +441,7 @@ private:
     cache::Written last_written_;
     Writing writing_;
     std::chrono::steady_clock::time_point checkpoint_not_before_{};
+    std::chrono::seconds checkpoint_pause_ = checkpoint_retry;
     /// When the cache on disk last matched this index: written, or loaded warm.
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
     LoadReport load_;

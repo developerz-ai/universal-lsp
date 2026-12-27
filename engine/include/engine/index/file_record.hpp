@@ -8,6 +8,7 @@
 
 #include "analysis/extract/facts_cache.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/once.hpp"
@@ -108,6 +109,8 @@ public:
         std::string_view words;
         /// encode_docs(): what doc_heads() gives.
         std::string_view docs;
+        /// encode_prose() (analysis/extract/prose.hpp): what prose() gives.
+        std::string_view prose;
     };
 
     Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
@@ -137,6 +140,9 @@ public:
 
     /// The docs of its definitions (analysis::index::DocHeads), read anew by each call.
     std::vector<std::string> doc_heads() const;
+
+    /// Where its comments and strings are, read anew by each call.
+    analysis::extract::ProseMap prose() const;
 
     /// Decodes on first use (thread-safe), and keeps them.
     const analysis::extract::FileFacts& facts() const { return body().facts; }

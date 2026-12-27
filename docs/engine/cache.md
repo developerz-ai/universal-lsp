@@ -65,6 +65,9 @@ byte. SEARCH stores BM25 postings as row gaps and prefix keys as shared prefixes
 An entry's header, beside its key, has the words of the file's code, a Bloom filter of one byte
 a word (`analysis/extract/code_words.hpp`), as they are: a scan for a name asks every file's
 and decodes no body for it.
+After the docs it has where the file's comments and strings are (`analysis/extract/prose.hpp`),
+some 3 bytes for each: that a name stands in a comment is most of what such a scan would parse a
+file to find out.
 Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS and KEYWORD_TARGETS are
 cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
 it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:

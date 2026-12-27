@@ -29,8 +29,11 @@ Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFa
       body_(std::make_shared<const Body>(Body{std::move(facts), std::move(digests)})) {
     auto held = std::make_shared<std::string>(beside.words);
     *held += beside.docs;
-    beside_.words = std::string_view(*held).substr(0, beside.words.size());
-    beside_.docs = std::string_view(*held).substr(beside.words.size());
+    *held += beside.prose;
+    const std::string_view all(*held);
+    beside_.words = all.substr(0, beside.words.size());
+    beside_.docs = all.substr(beside.words.size(), beside.docs.size());
+    beside_.prose = all.substr(beside.words.size() + beside.docs.size());
     keep_ = std::move(held);
     once_.call([] {}); // nothing to decode
     decoded_.store(true, std::memory_order_release);
@@ -85,6 +88,10 @@ std::vector<std::string> Extracted::doc_heads() const {
         in.expect_done();
         return heads;
     });
+}
+
+analysis::extract::ProseMap Extracted::prose() const {
+    return checked([this] { return analysis::extract::ProseMap(beside_.prose); });
 }
 
 const Extracted::Body& Extracted::body() const {

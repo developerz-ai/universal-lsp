@@ -13,9 +13,10 @@ NameSyntax::NameSyntax(ReadPlaces& places, std::string_view path,
                        const analysis::parse::Language& language,
                        const analysis::parse::LanguageRegistry& languages, std::string_view text,
                        const core::Hash128& content, const analysis::extract::FileFacts& facts,
-                       std::stop_token stop)
+                       std::stop_token stop, analysis::extract::ProseMap prose)
     : places_(places), language_(language), languages_(languages), text_(text), content_(content),
-      facts_(facts), stop_(std::move(stop)), answers_(places_.answers(path, language, content)) {}
+      facts_(facts), stop_(std::move(stop)), prose_(std::move(prose)),
+      answers_(places_.answers(path, language, content)) {}
 
 const SyntaxText& NameSyntax::parsed() {
     if (text_read_ == nullptr) {
@@ -31,8 +32,9 @@ auto NameSyntax::said(const Question& question, const Read& read) -> decltype(re
         return std::get<Said>(std::move(*known));
     }
     Said now = read();
-    // Read half way, a text says less than it holds.
-    if (parsed().whole() && !stop_.stop_requested() && !analysis::parse::TimeLimit::reached()) {
+    // Read half way, a text says less than it holds; one that was not read said it by the index.
+    if ((text_read_ == nullptr || text_read_->whole()) && !stop_.stop_requested() &&
+        !analysis::parse::TimeLimit::reached()) {
         answers_->add(question, now, text_);
         places_.weigh(language_, content_, answers_);
     }
@@ -40,7 +42,55 @@ auto NameSyntax::said(const Question& question, const Read& read) -> decltype(re
 }
 
 NamePlace NameSyntax::at(std::uint32_t begin, std::uint32_t end) {
-    return said({Question::Kind::place, begin, end}, [&] { return read_place(begin, end); });
+    return said({Question::Kind::place, begin, end}, [&] {
+        const auto by_index = told(begin, end);
+        return by_index ? *by_index : read_place(begin, end);
+    });
+}
+
+bool NameSyntax::of_words(std::uint32_t begin, std::uint32_t end) const {
+    return prose_.known() && begin < end && name_byte(text_[begin]) && name_byte(text_[end - 1]);
+}
+
+bool NameSyntax::lists_names() {
+    if (!lists_names_) {
+        lists_names_ =
+            language_.id() == "python" && text_.find("__all__") != std::string_view::npos;
+    }
+    return *lists_names_;
+}
+
+std::optional<NamePlace> NameSyntax::told(std::uint32_t begin, std::uint32_t end) {
+    using analysis::extract::ProseKind;
+    if (!of_words(begin, end)) {
+        return std::nullopt;
+    }
+    NamePlace place;
+    place.language = &language_;
+    const auto kind = prose_.at(begin, end);
+    if (!kind) {
+        // `$run`, a parameter or a variable. Not `self::$run`, nor where the grammar lost its way.
+        const bool variable = language_.id() == "php" && !facts_.syntax_errors && begin > 0 &&
+                              text_[begin - 1] == '$' &&
+                              !behind_an_accessor(text_, begin - 1, language_.rules().receivers);
+        place.kind = NamePlace::Kind::local;
+        return variable ? std::optional(place) : std::nullopt;
+    }
+    // What a string may be read for, only the tree tells (read_by_a_string, runs_name).
+    const auto name = text_.substr(begin, end - begin);
+    const bool may_be_read = *kind == ProseKind::string &&
+                             (language_.id() == "rust" || analysis::extract::is_joined(name));
+    if (*kind == ProseKind::page || may_be_read || lists_names()) {
+        return std::nullopt;
+    }
+    place.kind = analysis::extract::names_it(text_, begin, name.size()) ? NamePlace::Kind::quoted
+                                                                        : NamePlace::Kind::text;
+    return place;
+}
+
+bool NameSyntax::in_page(std::uint32_t begin, std::uint32_t end) {
+    return of_words(begin, end) ? prose_.at(begin, end) == analysis::extract::ProseKind::page
+                                : node(begin, end).type == "text";
 }
 
 SyntaxNode NameSyntax::node(std::uint32_t begin, std::uint32_t end) {

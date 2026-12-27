@@ -79,12 +79,6 @@ bool in_a_spelled_name(std::string_view text, std::size_t begin, std::size_t end
     return begin > 0 && end < text.size() && quote(begin - 1) && quote(end);
 }
 
-/// The node types that word_list() looks at.
-bool lists_words(std::string_view type) {
-    return type == "string_array" || type == "symbol_array" || type == "quoted_word_list" ||
-           type == "sigil";
-}
-
 /// The token of a string that ends at `end`: `click->chat#send` in `"focus click->chat#send"`.
 std::string_view string_token(std::string_view text, std::size_t end) {
     constexpr std::size_t longest = 256;
@@ -103,88 +97,6 @@ bool may_be_formatted(std::string_view text, std::size_t begin, std::size_t end)
     }
     return (begin > 0 && text[begin - 1] == '{') || (end < text.size() && text[end] == '$');
 }
-
-struct Stretch {
-    Span span;
-    bool string = false; // and no comment
-};
-
-/// The stretches of `root`'s text whose innermost node is prose, in order: `"a ${run} b"` is
-/// two of them. The words of a word_list are none.
-class Prose {
-public:
-    /// `markup`: text is a page's, which names things, and no prose.
-    Prose(TSNode root, std::string_view text, bool markup)
-        : text_(text), markup_(markup), errors_(ts_node_has_error(root)),
-          lost_(quotes_lost_at(root, text)) {
-        parse::TreeCursor cursor(root);
-        std::vector<TSNode> above;
-        std::uint32_t at = ts_node_start_byte(root);
-        for (;;) {
-            const TSNode node = cursor.node();
-            if (!above.empty()) {
-                add(above.back(), at, ts_node_start_byte(node));
-                at = std::max(at, ts_node_start_byte(node));
-            }
-            if (ts_tree_cursor_goto_first_child(cursor.get())) {
-                above.push_back(node);
-                lists_ += is_list(node) ? 1U : 0U;
-                continue;
-            }
-            add(node, at, ts_node_end_byte(node));
-            at = std::max(at, ts_node_end_byte(node));
-            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return;
-                }
-                add(above.back(), at, ts_node_end_byte(above.back()));
-                at = std::max(at, ts_node_end_byte(above.back()));
-                lists_ -= is_list(above.back()) ? 1U : 0U;
-                above.pop_back();
-            }
-        }
-    }
-
-    std::vector<Stretch> take() noexcept { return std::move(spans_); }
-
-private:
-    void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
-        if (begin < end && lists_ == 0 && kind_of(node) == Kind::prose &&
-            (!errors_ || is_prose(node, lost_))) {
-            spans_.push_back(
-                {.span = {.begin = begin, .end = end}, .string = is_string(ts_node_type(node))});
-        }
-    }
-
-    enum class Kind : std::uint8_t { unknown, code, prose, may_be_a_list };
-
-    /// Asked of every node: a type's name is read once.
-    Kind kind_of(TSNode node) {
-        const std::size_t symbol = ts_node_symbol(node);
-        if (symbol >= known_.size()) {
-            known_.resize(symbol + 1, Kind::unknown);
-        }
-        if (known_[symbol] == Kind::unknown) {
-            const std::string_view type = ts_node_type(node);
-            known_[symbol] = lists_words(type)                                ? Kind::may_be_a_list
-                             : is_prose(type) && !(markup_ && type == "text") ? Kind::prose
-                                                                              : Kind::code;
-        }
-        return known_[symbol];
-    }
-
-    bool is_list(TSNode node) {
-        return kind_of(node) == Kind::may_be_a_list && word_list(node, text_) != WordList::none;
-    }
-
-    std::string_view text_;
-    bool markup_;
-    bool errors_;
-    std::uint32_t lost_;
-    std::size_t lists_ = 0;   // open around the cursor
-    std::vector<Kind> known_; // by grammar symbol
-    std::vector<Stretch> spans_;
-};
 
 } // namespace
 
@@ -293,15 +205,19 @@ bool is_string(std::string_view type) {
            });
 }
 
-bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_t length) {
-    const auto name = text.substr(at, length);
+bool is_joined(std::string_view name) {
     const auto lower = [](char c) { return c >= 'a' && c <= 'z'; };
-    bool joined = false; // `liveCounts`, `live_counts`
     for (std::size_t i = 1; i + 1 < name.size(); ++i) {
-        joined = joined || (name[i] == '_' && name[i - 1] != '_' && name[i + 1] != '_') ||
-                 (name[i] >= 'A' && name[i] <= 'Z' && (lower(name[i - 1]) || lower(name[i + 1])));
+        if ((name[i] == '_' && name[i - 1] != '_' && name[i + 1] != '_') ||
+            (name[i] >= 'A' && name[i] <= 'Z' && (lower(name[i - 1]) || lower(name[i + 1])))) {
+            return true;
+        }
     }
-    if (!joined) {
+    return false;
+}
+
+bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_t length) {
+    if (!is_joined(text.substr(at, length))) {
         return false;
     }
     constexpr std::size_t furthest = 200; // a string may be a file, and have the name everywhere
@@ -336,13 +252,18 @@ std::string_view bound_by(std::string_view text, std::size_t at, std::size_t len
     return arrow == std::string_view::npos ? std::string_view{} : before.substr(arrow + 2);
 }
 
+bool may_list_words(std::string_view type) {
+    return type == "string_array" || type == "symbol_array" || type == "quoted_word_list" ||
+           type == "sigil";
+}
+
 WordList word_list(TSNode node, std::string_view text) {
     const std::string_view type = ts_node_type(node);
     if (type == "symbol_array") {
         return WordList::symbols;
     }
     if (type != "sigil") {
-        return lists_words(type) ? WordList::strings : WordList::none;
+        return may_list_words(type) ? WordList::strings : WordList::none;
     }
     auto list = WordList::none;
     for (const TSNode child : parse::named_children(node)) {
@@ -357,15 +278,13 @@ WordList word_list(TSNode node, std::string_view text) {
     return list;
 }
 
-std::string code_words(const FileFacts& facts, TSNode root, std::string_view text,
+std::string code_words(const FileFacts& facts, std::string_view text, const ProseFound& found,
                        std::span<const Span> guests) {
     ankerl::unordered_dense::set<std::uint64_t> words;
+    ankerl::unordered_dense::set<std::uint64_t> own; // the language's
     const auto add = [&](std::string_view word) { words.insert(core::hash64(word)); };
-    // Nothing of a page is prose alone, so its tree is not asked. PHP is a program too.
-    const bool page = is_page(facts.language);
-    const auto prose =
-        page && facts.language != "php" ? std::vector<Stretch>{} : Prose(root, text, page).take();
-    auto said = prose.begin();
+    auto said = found.prose.begin();
+    auto keyword = found.keywords.begin();
     auto guest = guests.begin();
     const bool formats = facts.language == "rust";
     const bool scripts = facts.language == "ruby"; // `onclick: "go()"`
@@ -379,19 +298,29 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
                });
     };
     each_word(text, [&](std::size_t begin, std::size_t end) {
-        while (said != prose.end() && said->span.end < end) {
+        while (said != found.prose.end() && said->span.end < end) {
             ++said;
+        }
+        while (keyword != found.keywords.end() && keyword->end < end) {
+            ++keyword;
         }
         while (guest != guests.end() && guest->end <= begin) {
             ++guest;
         }
-        const bool is_said = said != prose.end() && said->span.begin <= begin;
+        const bool is_said =
+            said != found.prose.end() && said->span.begin <= begin && said->kind != ProseKind::page;
         const bool in_guest = guest != guests.end() && guest->begin < end;
+        if (!in_guest && keyword != found.keywords.end() && keyword->begin == begin &&
+            keyword->end == end) {
+            own.insert(core::hash64(text.substr(begin, end - begin)));
+            return true; // `match (true)` calls no `match`
+        }
         if (!is_said || in_guest || in_a_spelled_name(text, begin, end) ||
             (formats && may_be_formatted(text, begin, end)) ||
             (scripts && end < text.size() && text[end] == '(') ||
             !bound_by(text, begin, end - begin).empty() || is_whole(said->span) ||
-            (said->string && in_a_program(text, said->span, begin, end - begin))) {
+            (said->kind == ProseKind::string &&
+             in_a_program(text, said->span, begin, end - begin))) {
             add(text.substr(begin, end - begin));
         }
         return true;
@@ -410,7 +339,12 @@ std::string code_words(const FileFacts& facts, TSNode root, std::string_view tex
     add_names(facts.imports.bound_names);
     add_names(facts.imports.exported_names);
 
-    std::string set(std::max<std::size_t>(words.size(), 1), '\0');
+    // The language's own words have their byte and set no bit in it: a file without them is never
+    // taken for one that has a name where it was not with them.
+    const auto unsaid =
+        std::ranges::count_if(own, [&](auto word) { return !words.contains(word); });
+    const std::size_t bytes = words.size() + static_cast<std::size_t>(unsaid);
+    std::string set(std::max<std::size_t>(bytes, 1), '\0');
     for (const auto word : words) {
         each_bit(word, std::uint64_t{set.size()} * 8, [&](std::uint64_t bit) {
             auto& byte = set[static_cast<std::size_t>(bit / 8)];

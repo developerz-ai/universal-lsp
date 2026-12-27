@@ -11,6 +11,7 @@
 #define ULSP_ANALYSIS_EXTRACT_CODE_WORDS_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/prose.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -62,9 +63,11 @@ bool names_it(std::string_view text, std::size_t at, std::size_t length);
 /// Whether a grammar gives a string this node type, or the text in one.
 bool is_string(std::string_view type);
 
+/// `liveCounts`, `live_counts`: a name of several words, which no sentence has by chance.
+bool is_joined(std::string_view name);
+
 /// `run("import { liveCounts } from './a'; liveCounts()")`: whether the string over `string` is a
-/// program where the name at `at` stands, and the name one that no text has by chance:
-/// `liveCounts`, `live_counts`, and not `run`, `SELECT` or `h1`.
+/// program where the name at `at` stands, and the name is_joined(), not `run`, `SELECT` or `h1`.
 bool in_a_program(std::string_view text, Span string, std::size_t at, std::size_t length);
 
 /// The controller of `click->chat#send`, which binds an event of a page to the method at `at`:
@@ -75,6 +78,9 @@ std::string_view bound_by(std::string_view text, std::size_t at, std::size_t len
 /// `~w(run stop)` of Elixir for strings, `%i[run stop]` and `~w(run stop)a` for symbols.
 enum class WordList : std::uint8_t { none, strings, symbols };
 
+/// Whether word_list() of a node of this type may be a list.
+bool may_list_words(std::string_view type);
+
 /// `node`: the literal itself.
 WordList word_list(TSNode node, std::string_view text);
 
@@ -82,9 +88,11 @@ WordList word_list(TSNode node, std::string_view text);
 /// a word_list), that is a program (in_a_program) or that binds or calls it (bound_by; `"go()"` in
 /// Ruby), all of a page's markup
 /// (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
-/// in strings). `root` is its tree and `guests` the spans another language reads, sorted: what is
-/// prose there, its own grammar says, so every word of one counts. Never empty.
-std::string code_words(const FileFacts& facts, TSNode root, std::string_view text,
+/// in strings). `found` is what its tree says is prose, and which words are the language's own:
+/// `match (true)` in PHP is no use of a method `match`, and one of those takes a byte and says
+/// nothing. `guests` are the spans another language reads, sorted: what is prose there, its own
+/// grammar says, so every word of one counts. Never empty.
+std::string code_words(const FileFacts& facts, std::string_view text, const ProseFound& found,
                        std::span<const Span> guests);
 
 /// Whether a file with these code words may have `name` as one, or as several with other

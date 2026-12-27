@@ -134,7 +134,7 @@ cache::CheckpointState sample_state() {
     record->extracted = std::make_shared<const indexer::Extracted>(
         FactsKey{content, 13}, sample_facts(),
         std::vector<indexer::DefDigest>{{14, 15, 24}, {22, 22, 0}}, std::string{},
-        indexer::Extracted::Beside{.words = "words", .docs = docs});
+        indexer::Extracted::Beside{.words = "words", .docs = docs, .prose = "prose"});
     record->file_node = 1;
     record->def_nodes = {2, 3};
     record->resolved.keyword_targets = {{1, 2, 0}};
@@ -214,6 +214,7 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
         {34, 16294113246527671800ULL},
+        {35, 1644771962215280542ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});

@@ -222,9 +222,17 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (given) {
         given->into(facts, bytes, context.scratch);
     }
-    if (context.words != nullptr) {
+    if (context.words != nullptr || context.prose != nullptr) {
         std::ranges::sort(guests, {}, &Span::begin);
-        *context.words = code_words(facts, root, bytes, guests);
+        const bool page = is_page(facts.language);
+        const bool walked = !page || facts.language == "php"; // of a page nothing is prose alone
+        const auto found = walked ? find_prose(root, bytes, page) : ProseFound{};
+        if (context.words != nullptr) {
+            *context.words = code_words(facts, bytes, found, guests);
+        }
+        if (context.prose != nullptr && walked) {
+            *context.prose = encode_prose(found.prose, bytes, guests);
+        }
     }
     if (facts.language == kDocument &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {

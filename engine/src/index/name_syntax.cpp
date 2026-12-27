@@ -192,6 +192,11 @@ bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size
 
 } // namespace
 
+bool behind_an_accessor(std::string_view text, std::size_t at,
+                        const analysis::extract::ReceiverRules& rules) {
+    return accessor_before(text, at, rules).kind != Accessor::Kind::none;
+}
+
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
     const auto& trees = parsed().trees();
     for (const Tree& tree : trees) {

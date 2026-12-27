@@ -385,6 +385,11 @@ NameVerdict FileNames::guest(std::string_view language, std::uint32_t begin, std
 std::optional<NameVerdict> FileNames::in_markup(const NameSubject& subject, const Place& place,
                                                 std::uint32_t begin, std::uint32_t end) {
     const std::string_view here = language_->id();
+    const auto read_as = place.language == nullptr ? std::string_view{} : place.language->id();
+    if ((here == "php" && !syntax().in_page(begin, end)) ||
+        (here == "elixir" && read_as != "heex")) {
+        return std::nullopt; // code
+    }
     const auto node = is_page(here) || here == "elixir" ? syntax().node(begin, end) : SyntaxNode{};
     if (node.language == "heex") { // `<.card>`, `<Layouts.app>`
         return node.above == "component_name" ? std::optional(NameVerdict::open) : std::nullopt;

@@ -436,6 +436,13 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
+    if (indexer::runs_unnamed(snap, *row)) {
+        f.status = "refused";
+        f.summary = old_name + " is run by code that does not write its name (as `a == b` does), "
+                               "and that is not looked for; nothing was written";
+        f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+        return f;
+    }
     const auto& facts = snap.files()[snap.row_file(*row)]->extracted->surface();
     if (std::ranges::binary_search(analysis::extract::titled_tests(facts), snap.row_def(*row))) {
         f.status = "refused";

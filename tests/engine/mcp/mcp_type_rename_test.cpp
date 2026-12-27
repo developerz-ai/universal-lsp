@@ -16,7 +16,7 @@ using ulsp::test::spit;
 struct TypeRename {
     std::string test;
     std::vector<std::pair<std::string, std::string>> files; // `Till` in them is the type
-    std::string constructor;                                // "path:line" of one, "" for none
+    std::string constructor; // or a destructor: its name, "" for none
 };
 
 std::ostream& operator<<(std::ostream& out, const TypeRename& c) {
@@ -46,6 +46,27 @@ const std::vector<TypeRename>& type_renames() {
           {"till/main.cpp", "#include \"till.hpp\"\nint main() {\n  Till t(3);\n"
                             "  return t.count();\n}\n"}},
          "till/till.hpp:Till::Till"},
+        {"CppInItsClass",
+         {{"till/till.hpp", "#pragma once\nclass Till {\npublic:\n  ~Till() { shut(); }\n"
+                            "  Till& operator=(const Till& other) { return *this; }\n"
+                            "  void shut() {}\n};\n"}},
+         "till/till.hpp:Till::~Till"},
+        {"CppConversion",
+         {{"till/till.hpp", "#pragma once\nstruct Till {};\n"},
+          {"till/row.hpp", "#pragma once\n#include \"till.hpp\"\nstruct Row {\n"
+                           "  operator Till() const;\n  operator const Till&() const;\n};\n"},
+          {"till/row.cpp",
+           "#include \"row.hpp\"\nRow::operator Till() const { return Till(); }\n"}},
+         ""},
+        {"CsharpConversion",
+         {{"till/Till.cs", "class Till {\n"
+                           "  public static implicit operator Till(int n) => null;\n}\n"},
+          {"till/Row.cs", "class Row {\n"
+                          "  public static explicit operator Till(Row row) => null;\n}\n"}},
+         ""},
+        {"CsharpDestructor",
+         {{"till/Till.cs", "class Till {\n  ~Till() { Shut(); }\n  void Shut() {}\n}\n"}},
+         "till/Till.cs:Till.~Till"},
         {"Typescript",
          {{"till/till.ts", "export class Till {\n  constructor(readonly n: number) {}\n}\n"
                            "export const open = () => new Till(3);\n"}},
@@ -108,6 +129,31 @@ TEST_P(EngineMcpTypeRename, IsWhatARenameOfItsConstructorIs) {
 
 INSTANTIATE_TEST_SUITE_P(Languages, EngineMcpTypeRename, testing::ValuesIn(type_renames()),
                          [](const auto& test) { return test.param.test; });
+
+/// Nothing that runs an operator is found, so a rename of one would leave them all behind.
+class EngineMcpOperatorRename : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/till.hpp", text_);
+        spit(repo() / "till/Till.kt", "class Till {\n  operator fun get(i: Int): Int = i\n}\n");
+        start();
+    }
+
+    std::string text_ = "struct Till {\n  bool operator==(int) const { return true; }\n"
+                        "  explicit operator bool() const { return true; }\n};\n";
+};
+
+TEST_F(EngineMcpOperatorRename, IsRefused) {
+    for (const std::string handle :
+         {"Till::operator==", "Till::operator bool", "till/Till.kt:Till.get"}) {
+        const auto r =
+            call("rename", R"({"handle":")" + handle + R"(","new_name":"same","apply":true})");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find("is run by code that does not write its name"), std::string::npos)
+            << r.text;
+    }
+    EXPECT_EQ(slurp(repo() / "till/till.hpp"), text_);
+}
 
 /// A Ruby class opened in two files: nothing says that they are of one program.
 class EngineMcpSymbolParts : public ulsp::test::McpFixture {

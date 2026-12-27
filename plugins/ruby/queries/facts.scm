@@ -475,3 +475,14 @@
   ])
   block: (_)) @definition.section.title
   (#strip! @name "^:"))
+
+; `till[0]`, `a <=> b`; and what Ruby itself runs by its name.
+(method name: (operator) @definition.implicit)
+(singleton_method name: (operator) @definition.implicit)
+([(method name: (identifier) @definition.implicit)
+  (singleton_method name: (identifier) @definition.implicit)]
+  (#any-of? @definition.implicit
+    "method_missing" "respond_to_missing?" "const_missing" "method_added" "singleton_method_added"
+    "inherited" "included" "extended" "prepended" "initialize_copy" "initialize_dup"
+    "initialize_clone" "coerce" "to_s" "to_str" "to_a" "to_ary" "to_proc" "to_hash" "inspect"
+    "hash" "eql?"))

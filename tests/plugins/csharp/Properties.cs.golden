@@ -35,7 +35,7 @@ def module Shop.Properties @4:1-91:1 name@4:11-4:26 sig="namespace Shop.Properti
     def field Shop.Properties.Item.Name @12:5-12:44 name@12:19-12:23 vis=public sig="public string Name { get; init; } = \"\";"
     def field Shop.Properties.Item.Label @14:5-14:38 name@14:19-14:24 vis=public sig="public string Label => Name + Id;"
     def field Shop.Properties.Item.Next @16:5-16:36 name@16:18-16:22 vis=public type=Item sig="public Item? Next { get; set; }"
-    def method Shop.Properties.Item.this @18:5-18:39 name@18:19-18:23 vis=public sig="public string this[int i] => Name;"
+    def method Shop.Properties.Item.this @18:5-18:39 name@18:19-18:23 vis=public mods=implicit sig="public string this[int i] => Name;"
     def method Shop.Properties.Item.Twice @20:5-23:6 name@20:16-20:21 vis=public sig="public int Twice()"
     def method Shop.Properties.Item.Before @25:5-28:6 name@25:16-25:22 vis=public sig="public int Before(Item other)"
   def class Shop.Properties.Reader @31:1-54:2 name@31:14-31:20 vis=public sig="public class Reader"

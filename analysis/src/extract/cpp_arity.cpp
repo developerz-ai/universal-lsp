@@ -37,17 +37,22 @@ std::uint32_t types_hash(std::string_view types) {
 }
 
 /// Where the name of the function `node` declares starts: the innermost
-/// declarator's, for `int (*f(int))(char)` too.
+/// declarator's, for `int (*f(int))(char)` too, and that of a conversion.
 std::optional<std::uint32_t> function_name(TSNode node) {
     TSNode function{};
+    TSNode name{};
     while (!ts_node_is_null(node)) {
         if (type_of(node) == "function_declarator") {
             function = node;
+        } else if (const auto last = last_name(node); type_of(last) == "operator_cast") {
+            name = last;
+            break;
         }
         node = inner_declarator(node);
     }
-    const auto name =
-        ts_node_is_null(function) ? function : last_name(field_of(function, Field::declarator));
+    if (!ts_node_is_null(function)) {
+        name = last_name(field_of(function, Field::declarator));
+    }
     return ts_node_is_null(name) ? std::nullopt : std::optional(ts_node_start_byte(name));
 }
 
@@ -184,8 +189,10 @@ void CppArities::call(TSNode node) {
 }
 
 void CppArities::function(TSNode node, std::string_view source) {
-    const auto name = last_name(field_of(node, Field::declarator));
-    const auto list = field_of(node, Field::parameters);
+    const bool conversion = type_of(node) == "operator_cast"; // its declarator is in its name
+    const auto name = conversion ? node : last_name(field_of(node, Field::declarator));
+    node = conversion ? conversion_function(node) : node;
+    const auto list = ts_node_is_null(node) ? node : field_of(node, Field::parameters);
     if (ts_node_is_null(name) || ts_node_is_null(list)) {
         return;
     }

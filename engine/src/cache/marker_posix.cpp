@@ -141,6 +141,36 @@ core::UniqueFd open_made_directory(int parent, const char* name) {
     return directory;
 }
 
+core::UniqueFd make_marker_directory(int checkout, const fs::path& path, const MarkerHooks& hooks) {
+    const bool created = ::mkdirat(checkout, ".ulsp", 0777) == 0;
+    if (!created && errno != EEXIST) {
+        fail("cannot create marker directory", path);
+    }
+    auto directory = created ? open_made_directory(checkout, ".ulsp")
+                             : core::UniqueFd(::openat(checkout, ".ulsp", search_flags));
+    if (!directory.valid()) {
+        fail("cannot open marker directory", path);
+    }
+    if (!created) {
+        return directory;
+    }
+    if (hooks.preparing_directory) {
+        hooks.preparing_directory();
+    }
+    const auto made = directory_info(directory.get(), path);
+    if ((made.st_mode & S_IRWXU) != S_IRWXU) {
+        if (made.st_uid != ::geteuid()) {
+            marker_io_error("cannot verify owner of newly created marker directory at", path,
+                            std::make_error_code(std::errc::permission_denied));
+        }
+        const auto mode = static_cast<mode_t>((made.st_mode & 07777) | S_IRWXU);
+        if (chmod_directory(directory.get(), mode) != 0) {
+            fail("cannot make new marker directory searchable", path);
+        }
+    }
+    return directory;
+}
+
 bool protects_staging_names(int directory, const struct stat& info) {
     // Other users cannot remove our entry in a sticky directory or write a
     // private parent's entries when access is governed by the mode bits.
@@ -274,42 +304,17 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         fail("cannot open workspace root", root);
     }
     core::UniqueFd directory(::openat(checkout.get(), ".ulsp", search_flags));
+    if (!directory.valid() && errno == ENOENT) {
 #if defined(__linux__)
-    if (!directory.valid() && errno == ENOENT) {
         directory = prepare_marker_directory(checkout.get(), root, index_cache, hooks);
-    }
 #else
-    bool created = false;
-    if (!directory.valid() && errno == ENOENT) {
-        created = ::mkdirat(checkout.get(), ".ulsp", 0777) == 0;
-        if (!created && errno != EEXIST) {
-            fail("cannot create marker directory", path);
-        }
-        directory = created ? open_made_directory(checkout.get(), ".ulsp")
-                            : core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
-    }
+        directory = make_marker_directory(checkout.get(), path, hooks);
 #endif
+    }
     if (!directory.valid()) {
         fail("cannot open marker directory", path);
     }
-#if !defined(__linux__)
-    if (created && hooks.preparing_directory) {
-        hooks.preparing_directory();
-    }
-#endif
     const auto target = directory_info(directory.get(), path);
-#if !defined(__linux__)
-    if (created && (target.st_mode & S_IRWXU) != S_IRWXU) {
-        if (target.st_uid != ::geteuid()) {
-            marker_io_error("cannot verify owner of newly created marker directory at", path,
-                            std::make_error_code(std::errc::permission_denied));
-        }
-        const auto mode = static_cast<mode_t>((target.st_mode & 07777) | S_IRWXU);
-        if (chmod_directory(directory.get(), mode) != 0) {
-            fail("cannot make new marker directory searchable", path);
-        }
-    }
-#endif
     const auto try_file = [&](int fd, const fs::path& parent, const char* name,
                               std::string_view contents, mode_t mode) {
         MarkerTemp temporary(path, hooks);

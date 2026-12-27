@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
+#include "../../support/no_rename_flags.hpp"
 #include "cache/marker_posix.hpp"
 
 #include <linux/magic.h>
@@ -113,6 +114,47 @@ TEST(EngineMarker, FirstPublicationPreservesAConcurrentlyCreatedDirectory) {
               fs::perms::owner_write | fs::perms::owner_exec);
     fs::permissions(directory, fs::perms::owner_all);
     EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout.path())));
+}
+
+/// On NFS `ulsp init` ended with "cannot publish marker directory: Invalid argument".
+TEST(EngineMarker, WhereEveryRenameMayReplaceTheDirectoryIsMadeInPlace) {
+    for (const int error : {EINVAL, EOPNOTSUPP, ENOSYS}) {
+        for (const bool appears : {false, true}) {
+            SCOPED_TRACE(std::to_string(error) + (appears ? ", made by another meanwhile" : ""));
+            const TempDir checkout;
+            fs::permissions(checkout.path(), fs::perms::owner_all);
+            const auto directory = checkout.path() / ".ulsp";
+            const cache::detail::MarkerHooks hooks{
+                .next_temp_name = {},
+                .staged = {},
+                .preparing_directory =
+                    [&] {
+                        if (appears) {
+                            fs::create_directory(directory);
+                            fs::permissions(directory,
+                                            fs::perms::owner_write | fs::perms::owner_exec);
+                        }
+                    },
+            };
+            EXPECT_EXIT(
+                {
+                    if (!refuse_rename_flags(static_cast<unsigned>(error))) {
+                        ::_exit(2);
+                    }
+                    ::umask(0177);
+                    cache::detail::write_marker_files(checkout.path(), "{}\n", hooks);
+                    ::_exit(0);
+                },
+                ::testing::ExitedWithCode(0), "");
+            // Its owner's access is mended in the one made here, and another's left as it is.
+            EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
+                      static_cast<fs::perms>(appears ? 0300U : 0700U));
+            fs::permissions(directory, fs::perms::owner_all);
+            EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout.path())));
+            EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), {}), 1)
+                << "nothing is left beside it";
+        }
+    }
 }
 
 TEST(EngineMarker, FirstPublicationInheritsSharedCheckoutModeAndGroup) {

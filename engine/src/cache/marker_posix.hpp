@@ -32,6 +32,10 @@ int chmod_directory(int directory, mode_t mode);
 /// withheld some of the owner's access. Changes nothing: the mode is mended
 /// through the descriptor. Invalid, with errno set, when it cannot be opened.
 core::UniqueFd open_made_directory(int parent, const char* name);
+/// `.ulsp` in the checkout, made at its final name and then given the owner's access that a umask
+/// withheld; or the one somebody else made there meanwhile, as it is.
+core::UniqueFd make_marker_directory(int checkout, const std::filesystem::path& path,
+                                     const MarkerHooks& hooks);
 bool protects_staging_names(int directory, const struct stat& info);
 core::UniqueFd pin_private_staging(int directory, const std::string& folder,
                                    const std::filesystem::path& path);

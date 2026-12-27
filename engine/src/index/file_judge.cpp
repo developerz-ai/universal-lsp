@@ -60,7 +60,11 @@ private:
     /// `proven`: an edge says what the place means.
     void judge(FileNames& names, std::size_t symbol, std::string_view name, std::uint32_t begin,
                bool proven, std::optional<NameUse>& use) {
-        const NameSubject& subject = *j_.symbols_.subjects[symbol];
+        const auto& asked = j_.symbols_.subjects[symbol];
+        if (!asked) {
+            return; // no AskedName has one without a subject
+        }
+        const NameSubject& subject = *asked;
         const bool attribute = name == subject.attribute;
         const bool run = !attribute && name != subject.name; // one of run_words()
         if (run && (proven || !own_)) {

@@ -88,11 +88,9 @@ WordList word_list(TSNode node, std::string_view text);
 /// a word_list), that is a program (in_a_program) or that binds or calls it (bound_by; `"go()"` in
 /// Ruby), all of a page's markup
 /// (is_page), and the names `facts` have, wherever they stand (YAML keeps its keys
-/// in strings). `found` is what its tree says is prose, and which words are the language's own:
-/// `match (true)` in PHP is no use of a method `match`, and one of those takes a byte and says
-/// nothing. `guests` are the spans another language reads, sorted: what is prose there, its own
-/// grammar says, so every word of one counts. Never empty.
-std::string code_words(const FileFacts& facts, std::string_view text, const ProseFound& found,
+/// in strings). `prose` is find_prose() of its tree, and `guests` the spans another language reads,
+/// sorted: what is prose there, its own grammar says, so every word of one counts. Never empty.
+std::string code_words(const FileFacts& facts, std::string_view text, std::span<const Prose> prose,
                        std::span<const Span> guests);
 
 /// Whether a file with these code words may have `name` as one, or as several with other

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,7 +64,7 @@ class NameProse : public testing::TestWithParam<std::string> {};
 TEST_P(NameProse, SaysOfAPlaceWhatTheTreeSays) {
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
     std::size_t told = 0;
-    bool programs = false; // of a page alone the index says nothing
+    bool pages = true;
     for (const auto& entry : fs::recursive_directory_iterator(fs::path(samples) / GetParam())) {
         const auto path = entry.path().string();
         if (!entry.is_regular_file() || path.ends_with(".golden")) {
@@ -74,7 +75,8 @@ TEST_P(NameProse, SaysOfAPlaceWhatTheTreeSays) {
         if (language == nullptr) {
             continue;
         }
-        programs |= !analysis::extract::is_page(language->id()) || language->id() == "php";
+        // Of a page alone nothing is said, nor of Rust.
+        pages &= analysis::extract::is_page(language->id()) && language->id() != "php";
         const auto [facts, prose] = extraction_of(*language, text);
         const auto content = core::hash128(text);
         indexer::ReadPlaces by_index;
@@ -102,7 +104,9 @@ TEST_P(NameProse, SaysOfAPlaceWhatTheTreeSays) {
             }
         });
     }
-    EXPECT_EQ(told > 0, programs) << told << " places told";
+    // The samples of two have no comment, and no string that is none of a name's.
+    const std::set<std::string_view> silent{"rust", "clojure", "hcl"};
+    EXPECT_EQ(told > 0, !pages && !silent.contains(GetParam())) << told << " places told";
 }
 
 std::vector<std::string> languages() {
@@ -181,31 +185,11 @@ TEST(NameProseOf, WhatStandsBetweenTwoStringsIsNoProse) {
 // A string is code to somebody else in these: whether it is one here, the tree says.
 TEST(NameProseOf, WhatAStringMayBeReadForIsNot) {
     EXPECT_EQ(told_of("python", "__all__ = ['run']\n# run\n", "run"), "--");
-    EXPECT_EQ(told_of("rust", "fn f() { println!(\"{run}\"); } // run\n", "run"), "-t");
+    EXPECT_EQ(told_of("rust", "fn f() { println!(\"{run}\"); } // run\n", "run"), "--");
     EXPECT_EQ(told_of("ruby", "%w[run stop] # run\n", "run"), "-t");
     EXPECT_EQ(told_of("javascript", "t('import { liveCounts }'); // liveCounts\n", "liveCounts"),
               "-t");
     EXPECT_EQ(told_of("ruby", "a = <<~JS\n  run() // run\nJS\n# run\n", "run"), "--t");
-}
-
-// The words of the language itself are no use of what somebody called the same.
-TEST(NameProseOf, AKeywordIsNoWordOfTheCode) {
-    const auto& registry = analysis::parse::LanguageRegistry::builtin();
-    const auto may_have_match = [&](std::string_view text) {
-        const core::ArenaScope scope;
-        std::string words;
-        EXPECT_TRUE(analysis::extract::extract_file_facts(*registry.find("php"), text,
-                                                          {.registry = &registry,
-                                                           .stop = {},
-                                                           .scratch = scope.resource(),
-                                                           .skip = {},
-                                                           .words = &words})
-                        .has_value());
-        return analysis::extract::may_have(words, "match");
-    };
-    EXPECT_FALSE(may_have_match("<?php $a = match (true) { default => 1 };\n"));
-    EXPECT_FALSE(may_have_match("<?php function f() { return match (true) { default => 1 }; }\n"));
-    EXPECT_TRUE(may_have_match("<?php $a = match (true) { default => $b->match() };\n"));
 }
 
 // Every file writes about `hub` and calls it: the call is an edge, and the comment needs no parse.

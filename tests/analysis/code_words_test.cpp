@@ -130,22 +130,6 @@ TEST(CodeWords, OfAFileNobodyReadAreUnknown) {
     EXPECT_FALSE(extract::may_have(words_of("python", ""), "drawer")) << "read, and it has none";
 }
 
-// The size is what it was when they counted: a smaller filter says "maybe" of names that the
-// larger one ruled out, and a scan opens files for them that it did not before.
-TEST(CodeWords, OfTheLanguageItselfTakeAByteAndSayNothing) {
-    const auto words = words_of("python", "def f():\n    if a:\n        return b\n");
-    EXPECT_EQ(words.size(), 6U); // def, f, if, a, return, b
-    for (const auto* name : {"f", "a", "b"}) {
-        EXPECT_TRUE(extract::may_have(words, name)) << name;
-    }
-    for (const auto* own : {"def", "if", "return"}) {
-        EXPECT_FALSE(extract::may_have(words, own)) << own;
-    }
-    // One that somebody has as a name says so.
-    EXPECT_TRUE(
-        extract::may_have(words_of("php", "<?php $b->match(match (1) { 1 => 2 });\n"), "match"));
-}
-
 TEST(CodeWords, TakeAByteEachAndAreSeldomWrong) {
     std::string text;
     for (int i = 0; i < 2000; ++i) {

@@ -278,13 +278,11 @@ WordList word_list(TSNode node, std::string_view text) {
     return list;
 }
 
-std::string code_words(const FileFacts& facts, std::string_view text, const ProseFound& found,
+std::string code_words(const FileFacts& facts, std::string_view text, std::span<const Prose> prose,
                        std::span<const Span> guests) {
     ankerl::unordered_dense::set<std::uint64_t> words;
-    ankerl::unordered_dense::set<std::uint64_t> own; // the language's
     const auto add = [&](std::string_view word) { words.insert(core::hash64(word)); };
-    auto said = found.prose.begin();
-    auto keyword = found.keywords.begin();
+    auto said = prose.begin();
     auto guest = guests.begin();
     const bool formats = facts.language == "rust";
     const bool scripts = facts.language == "ruby"; // `onclick: "go()"`
@@ -298,23 +296,15 @@ std::string code_words(const FileFacts& facts, std::string_view text, const Pros
                });
     };
     each_word(text, [&](std::size_t begin, std::size_t end) {
-        while (said != found.prose.end() && said->span.end < end) {
+        while (said != prose.end() && said->span.end < end) {
             ++said;
-        }
-        while (keyword != found.keywords.end() && keyword->end < end) {
-            ++keyword;
         }
         while (guest != guests.end() && guest->end <= begin) {
             ++guest;
         }
         const bool is_said =
-            said != found.prose.end() && said->span.begin <= begin && said->kind != ProseKind::page;
+            said != prose.end() && said->span.begin <= begin && said->kind != ProseKind::page;
         const bool in_guest = guest != guests.end() && guest->begin < end;
-        if (!in_guest && keyword != found.keywords.end() && keyword->begin == begin &&
-            keyword->end == end) {
-            own.insert(core::hash64(text.substr(begin, end - begin)));
-            return true; // `match (true)` calls no `match`
-        }
         if (!is_said || in_guest || in_a_spelled_name(text, begin, end) ||
             (formats && may_be_formatted(text, begin, end)) ||
             (scripts && end < text.size() && text[end] == '(') ||
@@ -339,12 +329,7 @@ std::string code_words(const FileFacts& facts, std::string_view text, const Pros
     add_names(facts.imports.bound_names);
     add_names(facts.imports.exported_names);
 
-    // The language's own words have their byte and set no bit in it: a file without them is never
-    // taken for one that has a name where it was not with them.
-    const auto unsaid =
-        std::ranges::count_if(own, [&](auto word) { return !words.contains(word); });
-    const std::size_t bytes = words.size() + static_cast<std::size_t>(unsaid);
-    std::string set(std::max<std::size_t>(bytes, 1), '\0');
+    std::string set(std::max<std::size_t>(words.size(), 1), '\0');
     for (const auto word : words) {
         each_bit(word, std::uint64_t{set.size()} * 8, [&](std::uint64_t bit) {
             auto& byte = set[static_cast<std::size_t>(bit / 8)];

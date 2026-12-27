@@ -33,7 +33,6 @@ public:
                 lists_ += is_list(node) ? 1U : 0U;
                 continue;
             }
-            add_keyword(node);
             add(node, at, ts_node_end_byte(node));
             at = std::max(at, ts_node_end_byte(node));
             while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
@@ -48,7 +47,7 @@ public:
         }
     }
 
-    ProseFound take() noexcept { return std::move(found_); }
+    std::vector<Prose> take() noexcept { return std::move(found_); }
 
 private:
     void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
@@ -57,17 +56,8 @@ private:
         }
         const Kind kind = kind_of(node);
         if (kind == Kind::page || (kind == Kind::prose && (!errors_ || is_prose(node, lost_)))) {
-            found_.prose.push_back(
+            found_.push_back(
                 {{begin, end}, kind == Kind::page ? ProseKind::page : prose_kind(node)});
-        }
-    }
-
-    /// `if`: the grammar has no name for the node, and what it spells is a word.
-    void add_keyword(TSNode leaf) {
-        const auto begin = ts_node_start_byte(leaf);
-        const auto end = ts_node_end_byte(leaf);
-        if (begin < end && !ts_node_is_named(leaf) && name_byte(text_[begin])) {
-            found_.keywords.push_back({begin, end});
         }
     }
 
@@ -106,7 +96,7 @@ private:
     std::uint32_t lost_;
     std::size_t lists_ = 0;   // open around the cursor
     std::vector<Kind> known_; // by grammar symbol
-    ProseFound found_;
+    std::vector<Prose> found_;
 };
 
 constexpr unsigned kind_bits = 2;
@@ -116,7 +106,7 @@ constexpr char known_byte = 1;
 
 } // namespace
 
-ProseFound find_prose(TSNode root, std::string_view text, bool page) {
+std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page) {
     return ProseWalk(root, text, page).take();
 }
 

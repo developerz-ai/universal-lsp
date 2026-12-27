@@ -453,7 +453,7 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
-    /// The same for where its prose is (extract/prose.hpp). A page's program alone has any.
+    /// The same for where its prose is (extract/prose.hpp). Not of a page, nor of Rust.
     std::string* prose = nullptr;
     /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
     /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.

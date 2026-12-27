@@ -78,8 +78,7 @@ std::optional<NamePlace> NameSyntax::told(std::uint32_t begin, std::uint32_t end
     }
     // What a string may be read for, only the tree tells (read_by_a_string, runs_name).
     const auto name = text_.substr(begin, end - begin);
-    const bool may_be_read = *kind == ProseKind::string &&
-                             (language_.id() == "rust" || analysis::extract::is_joined(name));
+    const bool may_be_read = *kind == ProseKind::string && analysis::extract::is_joined(name);
     if (*kind == ProseKind::page || may_be_read || lists_names()) {
         return std::nullopt;
     }

@@ -107,6 +107,14 @@ bool RustPaths::Query::may_be_crate(const RustSpace& from, std::string_view name
     return crate.external || !crate.refs.empty();
 }
 
+RustFound RustPaths::Query::or_crate(RustFound start, const RustSpace& from,
+                                     std::string_view name) {
+    if (start.absent && may_be_crate(from, name)) {
+        start.add({.refs = crate_named(from, name).refs, .external = false, .doubt = true});
+    }
+    return start;
+}
+
 /// The modules at `dir` that declare `mod name`: of a file there, or inline in one
 /// above. Every one there when none declares it.
 std::vector<SymRef> RustPaths::Query::module_at(std::string_view dir,

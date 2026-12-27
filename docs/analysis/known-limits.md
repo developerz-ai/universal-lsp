@@ -84,14 +84,16 @@ the behaviour changes, so that change updates it and this page.
   is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
   of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
   `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
-- **Kotlin: an extension on a library's type is rarely certain.** What the library has is not here:
-  a call with an argument may mean its own `String.startsWith()`, and that a `String` is a
-  `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
+- **Kotlin: an extension on a library's type is rarely certain**, nor is one on a class here that is
+  built on such a type (`class Box : Closeable`). What the library has is not here:
+  `file.delete()` may be Java's own, a call with an argument may mean `String.startsWith()`, and that
+  a `String` is a `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
   ([the rule](README.md#kotlin-library-extensions)). A companion with a name of its own is not told
   in an import: `shop.Url.Factory.of`.
 - **Swift: the module of a file is not told** in an Xcode project with no `Package.swift`, nor for
-  a target whose manifest says `path: "."` or makes the path of anything but one string. The names of
-  such files are the whole workspace's: the only one is a guess.
+  a target whose manifest makes the path of anything but one string, or the list after `exclude:` or
+  `sources:` of anything but strings. The names of such files are the whole workspace's: the only one
+  is a guess. Of two targets of one name, by an `#if`, a list of one is taken for both.
 - **Kotlin: a package in two modules.** With no import a name of the package in another Gradle
   module is the only one of its name, or a guess: which module is built on which is not read.
 
@@ -626,7 +628,8 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
 - **One of two items under `#[cfg]`** is a candidate, from code under the same condition too: which
   condition holds is not worked out, nor that two exclude each other. So is the only one of its name
   beside the glob of a crate or a macro that may write items
-  ([the rule](README.md#rust-cfg)).
+  ([the rule](README.md#rust-cfg)). Two inline modules of one name, `mod net { .. }` under two
+  `#[cfg]`s, are read as one: a path from another crate finds what only the private one has.
 - **A module named in a path** (`limits` of `limits::MAX`) is followed, never listed as a use of
   the module.
 - **A type parameter's associated type** (`S::Error` with `S: Sink`) has no answer: only a path

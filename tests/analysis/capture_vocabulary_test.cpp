@@ -174,7 +174,7 @@ TEST(KotlinExtensions, AreOwnedByTheirReceiver) {
     const auto found = test::reference_edges(g);
     for (const auto* edge : {
              "a/Store.kt:Store.sweep -calls[resolved]-> a/Store.kt:Store.tidy\n", // bare, on `this`
-             "a/Store.kt:read -calls[resolved]-> a/Store.kt:Json.str\n", // a library's type
+             "a/Store.kt:read -calls[name_unique]-> a/Store.kt:Json.str\n", // a library's type
          }) {
         EXPECT_NE(found.find(edge), std::string::npos) << edge << found;
     }

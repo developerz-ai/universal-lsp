@@ -95,6 +95,7 @@ process.exit(answer.status === 'ok' ? 0 : 2);
   writeFileSync(join(root, 'a.rs'), 'fn a() { fixed_zone(); }\n');
   writeFileSync(join(root, 'b.rs'), 'fn b() { fixed_zone(); }\n');
   writeFileSync(join(root, 'c.rs'), '// fixed_zone is not used\n');
+  writeFileSync(join(root, 'd.rs'), 'fn d() {}\n');
   return { bin, root, cacheHome: join(scratch, 'xdg'), scratch, timeoutMs: 60_000 };
 }
 
@@ -121,14 +122,14 @@ test('asks by handle where the name stands for a module too, and reads both answ
   const ctx = fakeUlsp({
     ...{ fixed_zone: ambiguous, 'fixed_zone+': ambiguous },
     '#fn': uses(['a.rs', 'resolved']),
-    '#fn+': uses(['a.rs', 'resolved'], ['c.rs', 'heuristic']),
+    '#fn+': uses(['a.rs', 'resolved'], ['c.rs', 'heuristic'], ['d.rs', 'heuristic']),
   });
-  const { answers } = await recall('shop', ctx, ['zone.rs', 'a.rs', 'b.rs', 'c.rs'], 5);
+  const { answers } = await recall('shop', ctx, ['zone.rs', 'a.rs', 'b.rs', 'c.rs', 'd.rs'], 5);
   expect(answers).toEqual([
     {
       ...{ name: 'fixed_zone', home: 'zone.rs', files: ['a.rs', 'b.rs'], free: true },
       ...{ found: ['a.rs'], proven: ['a.rs'], byDefault: ['a.rs'], missed: ['b.rs'] },
-      ...{ otherUse: [], noUse: ['c.rs'] },
+      ...{ otherUse: ['c.rs'], noUse: ['d.rs'] }, // a comment is a use, no call
     },
   ]);
 });

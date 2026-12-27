@@ -123,6 +123,27 @@ TEST(RustBuilt, WhatIsNotSeenMayHaveTheName) {
          kMaybe,
          {}},
         {"other! { fn g() {} }\n#[cfg(unix)]\nfn f() {}\nfn run() { f() }\n", kMaybe, {}},
+        // Beside a `use` that some build leaves out, in the module or in a block.
+        {"macro_rules! define { () => { fn f() {} } }\nmod a;\n#[cfg(unix)]\nuse a::f;\n"
+         "define!();\nfn run() { f() }\n",
+         kMaybe,
+         {{"src/a.rs", kF}}},
+        {"mod a;\n#[cfg(unix)]\nuse a::f;\ndep::other!();\nfn run() { crate::f() }\n",
+         kMaybe,
+         {{"src/a.rs", kF}}},
+        {"mod a;\n#[cfg(unix)]\nuse a::*;\ndep::other!();\nfn run() { f() }\n",
+         kMaybe,
+         {{"src/a.rs", kF}}},
+        {"mod a;\ndep::other!();\nfn run() { #[cfg(unix)]\nuse crate::a::f;\nf() }\n",
+         kMaybe,
+         {{"src/a.rs", kF}}},
+        {"dep::other!();\nfn run() { #[cfg(unix)]\nfn f() {}\nf() }\n", kMaybe, {}},
+        {"use dep::*;\nfn run() { #[cfg(unix)]\nfn f() {}\nf() }\n", kMaybe, {}},
+        {"mod a;\nuse a::f;\ndep::other!();\nfn run() { f() }\n", kSure, {{"src/a.rs", kF}}},
+        // The `use` is in every build that compiles, though what it names is not.
+        {"mod a;\nuse a::f;\ndep::other!();\nfn run() { f() }\n",
+         kSure,
+         {{"src/a.rs", "#[cfg(unix)]\n" + kF}}},
         // One that writes none says nothing of the name.
         {"#[cfg(not(unix))]\ncompile_error!(\"unix\");\n#[cfg(unix)]\nfn f() {}\n"
          "fn run() { f() }\n",
@@ -156,6 +177,62 @@ TEST(RustBuilt, AModuleDeclaredTwiceIsSeenWhereEitherIs) {
                               {"src/net.rs", "pub fn dial() {}\n"},
                               {"tests/net.rs", "fn far() { app::net::dial() }\n"}});
     EXPECT_EQ(found.find("tests/net.rs:far"), std::string::npos) << found;
+}
+
+// Of two files, each under its own `#[cfg]`, another crate sees the one that is public.
+TEST(RustBuilt, AModuleOfTwoFilesIsSeenAsTheRowOfEachSays) {
+    const std::string open = "#[cfg(unix)]\n#[path = \"unix.rs\"]\npub mod net;\n";
+    const std::string shut = "#[cfg(windows)]\n#[path = \"windows.rs\"]\nmod net;\n";
+    const std::string plain = "#[cfg(windows)]\nmod net;\n"; // src/net.rs
+    for (const auto& both : {open + shut, shut + open, open + plain, plain + open}) {
+        const std::string hidden =
+            both.find("windows.rs") != std::string::npos ? "src/windows.rs" : "src/net.rs";
+        const auto found = edges({{"src/lib.rs", both + "fn near() { net::only() }\n"},
+                                  {"src/unix.rs", "pub fn dial() {}\n"},
+                                  {hidden, "pub fn dial() {}\npub fn only() {}\n"},
+                                  {"tests/net.rs", "fn far() { app::net::dial() }\n"
+                                                   "fn never() { app::net::only() }\n"}});
+        EXPECT_NE(found.find("tests/net.rs:far -calls[resolved]-> src/unix.rs:dial\n"),
+                  std::string::npos)
+            << both << found;
+        EXPECT_EQ(found.find("tests/net.rs:never"), std::string::npos) << both << found;
+        EXPECT_NE(found.find("src/lib.rs:near -calls[resolved]-> " + hidden + ":only\n"),
+                  std::string::npos)
+            << both << found;
+    }
+}
+
+// `#[cfg(unix)] mod dep;` beside a crate of that name: `dep::f()` is either's.
+TEST(RustBuilt, AModuleSomeBuildLeavesOutIsBesideTheCrateOfItsName) {
+    const std::string app = "[package]\nname = \"app\"\nedition = \"2021\"\n"
+                            "[dependencies]\ndep = { path = \"dep\" }\n";
+    const Files files{{"Cargo.toml", app},
+                      {"dep/Cargo.toml", "[package]\nname = \"dep\"\nedition = \"2021\"\n"},
+                      {"dep/src/lib.rs", "pub fn f() {}\npub fn g() {}\n"},
+                      {"src/dep.rs", "pub fn f() {}\n"},
+                      {"src/lib.rs", "#[cfg(unix)]\nmod dep;\n"
+                                     "fn run() { dep::f() }\nfn other() { dep::g() }\n"
+                                     "mod user { use crate::dep; }\n"}};
+    const auto found = edges(files);
+    for (const std::string edge : {"run -calls_candidate[heuristic of 2]-> src/dep.rs:f",
+                                   "run -calls_candidate[heuristic of 2]-> dep/src/lib.rs:f",
+                                   "other -calls_candidate[heuristic of 1]-> dep/src/lib.rs:g"}) {
+        EXPECT_NE(found.find("src/lib.rs:" + edge + "\n"), std::string::npos) << edge << "\n"
+                                                                              << found;
+    }
+    auto bound = files; // the same by way of a `use`
+    bound["src/lib.rs"] = "#[cfg(unix)]\nmod dep;\nuse dep::f;\nfn run() { f() }\n";
+    const auto by_use = edges(bound);
+    for (const std::string to : {"src/dep.rs:f", "dep/src/lib.rs:f"}) {
+        EXPECT_NE(by_use.find("src/lib.rs:run -calls_candidate[heuristic of 2]-> " + to + "\n"),
+                  std::string::npos)
+            << to << "\n"
+            << by_use;
+    }
+    bound["src/lib.rs"] = "mod dep;\nfn run() { dep::f() }\n"; // in every build
+    EXPECT_NE(edges(bound).find("src/lib.rs:run -calls[resolved]-> src/dep.rs:f\n"),
+              std::string::npos)
+        << edges(bound);
 }
 
 // `mod route;` beside a variable of the name: `route.call()` is a value's.

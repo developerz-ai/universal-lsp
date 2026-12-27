@@ -83,12 +83,13 @@ std::vector<std::string_view> swift_target_names(std::string_view path);
 /// Those, and the ones that a manifest declares the directory of `path` for.
 std::vector<std::string_view> swift_modules(std::string_view path, const FileSet& files);
 
-/// The targets that the manifest at `path`, of `facts`, gives a directory of their own.
+/// The targets that the manifest at `path`, of `facts`, gives a directory of their own, or some
+/// files of it.
 std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
                                                 std::string_view path);
 
 /// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`, or what its
-/// manifest says); empty for a file of none.
+/// manifest says, `.` for all of the workspace); empty for a file of none.
 std::string_view swift_module_root(std::string_view path, const FileSet& files);
 
 /// Two Swift files in one package. Nothing here says what a package depends

@@ -17,11 +17,18 @@
 
 namespace ulsp::analysis::resolve {
 
-/// A SwiftPM target whose manifest says where its files are: `.target(name: "Shapes", path:
-/// "Source")`. `dir` is from the workspace's root.
+/// A SwiftPM target whose manifest says which files it has: `.target(name: "Shapes", path:
+/// "Source", exclude: ["Old"])`.
 struct SwiftTarget {
     std::string name;
-    std::string dir;
+    std::string dir;     // from the workspace's root
+    bool placed = false; // the manifest says `dir`; else the default layout does
+    /// What is not of it below that directory (`exclude:`), and what alone is (`sources:`).
+    std::vector<std::string> without;
+    std::optional<std::vector<std::string>> only;
+
+    /// Whether it has what is `file` from its directory.
+    bool has(std::string_view file) const;
 
     friend bool operator==(const SwiftTarget&, const SwiftTarget&) = default;
 };
@@ -56,15 +63,20 @@ public:
     /// `dir` has a Package.swift: a SwiftPM package starts there.
     bool swift_package(std::string_view dir) const { return packages_.contains(dir); }
 
-    /// The manifest in `dir` declares `targets` of a directory of their own. Whether it said
-    /// another thing before: every file below `dir` may be in another module then.
+    /// The manifest in `dir` says which files `targets` have. Whether it said another thing
+    /// before: every file below `dir` may be in another module then.
     bool declare(std::string_view dir, std::vector<SwiftTarget> targets);
 
     /// The declared targets `path` is in, by the innermost directory of any. No more than one
     /// but where a package has two targets of the same files.
     std::vector<const SwiftTarget*> declared(std::string_view path) const;
 
+    /// The manifest takes `path` out of the target that the default layout has in `root`.
+    bool left_out(std::string_view path, std::string_view root) const;
+
 private:
+    /// What the nearest manifest around `path` declares.
+    std::span<const SwiftTarget> targets_around(std::string_view path) const;
     void index_modules(FileId id);
     void drop_modules(FileId id);
     /// Makes `change`, by which files below `dir` may move to other modules.

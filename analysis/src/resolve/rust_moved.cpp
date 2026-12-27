@@ -33,6 +33,18 @@ std::optional<std::string> RustPaths::path_of(const RustSpace& in, std::uint32_t
 }
 
 std::vector<FileId> RustPaths::module_files(const RustSpace& in, std::string_view name) {
+    std::vector<FileId> out;
+    FlatSet<FileId> known;
+    for (const auto& one : module_rows(in, name)) {
+        if (known.insert(one.file).second) {
+            out.push_back(one.file);
+        }
+    }
+    return out;
+}
+
+std::vector<RustPaths::ModuleFile> RustPaths::module_rows(const RustSpace& in,
+                                                          std::string_view name) {
     const auto& record = ws_.records[in.file];
     const auto rows = [&](std::string_view module) {
         const auto sid = ws_.strings.find(module);
@@ -52,10 +64,10 @@ std::vector<FileId> RustPaths::module_files(const RustSpace& in, std::string_vie
             return {};
         }
     }
-    std::vector<FileId> out;
-    const auto add = [&](std::optional<FileId> file) {
-        if (file && std::ranges::find(out, *file) == out.end()) {
-            out.push_back(*file);
+    std::vector<ModuleFile> out;
+    const auto add = [&](std::optional<FileId> file, std::uint32_t row) {
+        if (file) {
+            out.push_back({*file, row});
         }
     };
     bool declared = false;
@@ -65,14 +77,14 @@ std::vector<FileId> RustPaths::module_files(const RustSpace& in, std::string_vie
         }
         declared = true;
         if (!record.rust_relocated(row)) {
-            add(layout_.child(in, name));
-            add(layout_.child_beside(in, name));
+            add(layout_.child(in, name), row);
+            add(layout_.child_beside(in, name), row);
         } else if (const auto path = path_of(in, row)) {
-            add(ws_.files.find(*path));
+            add(ws_.files.find(*path), row);
         }
     }
     if (!declared) {
-        add(layout_.child(in, name));
+        add(layout_.child(in, name), kNone);
     }
     return out;
 }

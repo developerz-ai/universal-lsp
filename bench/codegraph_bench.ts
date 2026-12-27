@@ -41,8 +41,17 @@ const TIMEOUT_MS = 10 * 60_000;
 /** A function that starts its line and has no receiver. */
 const FREE =
   /^(?:(?:pub(?:\([^)]*\))?|public|internal|private|export|default|async|unsafe|const)\s+)*(?:func|function|fun|fn|def)\s+(\w+)\s*[(<]/gm;
-/** `fun <K, V> Map<K, V>.merge(`, `fun Box?.put(`: type parameters and the receiver come first. */
-const DEFINED_KOTLIN = /\bfun\s+(?:<[^(){}=]*>\s*)?(?:[^(){}=\n]*\.)?(\w+)(?=\s*\()/g;
+/** Brackets, two more inside them; not those of a function's own parameters, behind its name. */
+const TYPE_IN_BRACKETS = String.raw`(?<=(?:\bfun|\bsuspend|[^\w\s])\s*)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)`;
+/**
+ * `fun <K, V> Map<K, V>.merge(`, `fun Box?.put(`, `fun (() -> Unit).run(`: type parameters and the
+ * receiver come first. `first`: it starts its line, whatever modifiers it has, so no class has it.
+ */
+const DEFINED_KOTLIN = new RegExp(
+  String.raw`(?:(?<first>^(?:@?[\w.]+[ \t]+)*fun)|\bfun)\s+(?:<[^(){}=]*>\s*)?` +
+    String.raw`(?<on>(?:[^(){}=\n]|${TYPE_IN_BRACKETS})*\.)?(?<name>\w+)(?=\s*\()`,
+  'gm',
+);
 /** A name used for something else: declared, given a value or a type, or read as a member. */
 const ELSE =
   /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!!?\s*(?:\(|<|::|\?\.\s*[(<]))/g;
@@ -79,12 +88,14 @@ export function askable(sources: ReadonlyMap<string, string>): Question[] {
   for (const [path, text] of sources) {
     const { code, calls } = readCode(text, path);
     const names = new Set<number>();
-    for (const m of code.matchAll(path.endsWith('.kt') ? DEFINED_KOTLIN : DEFINITION)) {
-      const name = m[1] ?? '';
+    const kotlin = path.endsWith('.kt');
+    for (const m of code.matchAll(kotlin ? DEFINED_KOTLIN : DEFINITION)) {
+      const name = m.groups?.['name'] ?? m[1] ?? '';
       defined.set(name, [...(defined.get(name) ?? []), path]);
       names.add(m.index + m[0].length - name.length);
+      if (m.groups?.['first'] && !m.groups['on']) free.add(name);
     }
-    for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
+    if (!kotlin) for (const [, name = ''] of code.matchAll(FREE)) free.add(name);
     const calledAt = new Set(calls.map(({ at }) => at));
     const rest = code.replace(/^\s*import\b.*$/gm, (line) => ' '.repeat(line.length));
     for (const { 1: a, 2: b, 3: read, index } of rest.matchAll(ELSE))

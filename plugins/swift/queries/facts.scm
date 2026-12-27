@@ -10,7 +10,8 @@
   (identifier) @import.source @import.name) @import
 
 ; A Package.swift says where the files of a target are, `.target(name: "Shapes", path: "Source")`:
-; its module, and the directory from the manifest's own.
+; its module, and the directory from the manifest's own. Which files there are its own,
+; `exclude: ["Old"]` and `sources: ["Core"]`, is kept as it is written.
 (call_expression
   [
     (prefix_expression target: (simple_identifier) @_f)
@@ -23,9 +24,14 @@
       (value_argument
         name: (value_argument_label (simple_identifier) @_n (#eq? @_n "name"))
         value: (line_string_literal . (line_str_text) @name.elsewhere .))
-      (value_argument
-        name: (value_argument_label (simple_identifier) @_p (#eq? @_p "path"))
-        value: (line_string_literal . (line_str_text) @name.here .))))
+      [
+        (value_argument
+          name: (value_argument_label (simple_identifier) @_p (#eq? @_p "path"))
+          value: (line_string_literal . (line_str_text) @name.here .))
+        (value_argument
+          name: (value_argument_label (simple_identifier) @_l (#any-of? @_l "exclude" "sources")))
+          @name.here
+      ]))
   (#any-of? @_f "target" "testTarget" "executableTarget" "macro" "plugin"))
 
 ; XCTest: a test* method of an XCTestCase subclass.

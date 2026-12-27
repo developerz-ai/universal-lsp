@@ -87,17 +87,33 @@ TEST(KotlinLibraryExtension, IsCertainOnAValueOfTheTypeItIsFor) {
         {"fun String.shout() {}\n", "import shop.*\nfun go(s: String) { s.shout() }\n", kSure},
         {"val String.loud: Int get() = 1\n", "import shop.loud\nfun go(s: String) = s.loud\n",
          kSure},
-        {kFile + kHash, kFile + "import shop.hash\nfun go(f: File) { f.hash() }\n", kSure},
-        {kFile + kHash, "import java.io.*\nimport shop.hash\nfun go(f: File) { f.hash() }\n",
-         kSure},
-        // A class here that is built on the one it is for.
-        {"fun Closeable.shut() {}\n",
-         "import shop.shut\nclass Box : Closeable\nfun go(b: Box) { b.shut() }\n", kSure},
         // The one for the type, and one for what any value is.
         {"fun String.shout() {}\nfun Any.shout() {}\n",
          "import shop.shout\nfun go(s: String) { s.shout() }\n", kSure},
-        {"fun <T> List<T>.half() {}\n", "import shop.half\nfun go(l: List<Int>) { l.half() }\n",
-         kSure},
+    });
+}
+
+// `java.io.File.delete()` is Java's, whatever extension of the name an import shows: which
+// members a class has that is not here, nobody says but for the language's own.
+TEST(KotlinLibraryExtension, IsTheOnlyOneWhereTheClassMayHaveAMemberOfTheName) {
+    check({
+        {kFile + "fun File.delete() {}\n",
+         kFile + "import shop.delete\nfun go(f: File) { f.delete() }\n", kOnly},
+        {kFile + kHash, kFile + "import shop.hash\nfun go(f: File) { f.hash() }\n", kOnly},
+        {kFile + kHash, kFile + "import shop.hash\nfun go(f: File) = f.apply { hash() }\n", kOnly},
+        {kFile + kHash, "import java.io.*\nimport shop.hash\nfun go(f: File) { f.hash() }\n",
+         kOnly},
+        {"fun <T> List<T>.reversed() {}\n",
+         "import shop.reversed\nfun go(l: List<Int>) { l.reversed() }\n", kOnly},
+        // A class here that is built on the one it is for.
+        {"fun Closeable.shut() {}\n",
+         "import shop.shut\nclass Box : Closeable\nfun go(b: Box) { b.shut() }\n", kOnly},
+        // The language's own: what they have is known.
+        {"fun Int.inv() = 1\n", "import shop.inv\nfun go(n: Int) { n.inv() }\n", kOnly},
+        {"fun String.hashCode() = 1\n",
+         "import shop.hashCode\nfun go(s: String) { s.hashCode() }\n", kOnly},
+        {"val String.length get() = 1\n", "import shop.length\nfun go(s: String) = s.length\n",
+         kOnly},
     });
 }
 
@@ -261,7 +277,7 @@ TEST(KotlinLibraryExtension, ASaveOfItsImportsReachesTheCallers) {
     for (const std::string from : {"okio.File", "okio.*"}) {
         graph::CodeGraph g{parse::LanguageRegistry::builtin()};
         test::load(g, files);
-        EXPECT_EQ(used(test::reference_edges(g)), kSure) << test::reference_edges(g);
+        EXPECT_EQ(used(test::reference_edges(g)), kOnly) << test::reference_edges(g);
         test::feed(g, "lib/Lib.kt", "package shop\nimport " + from + "\n" + kHash);
         g.settle();
         EXPECT_EQ(used(test::reference_edges(g)), kMaybe) << from << test::reference_edges(g);

@@ -11,7 +11,6 @@ import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
 import { askable, filesOf, mostCalled, type Question } from '../../bench/codegraph_bench.ts';
-import { readCode } from '../../bench/questions.ts';
 import { ok, step } from '../lib/log.ts';
 import { resolveTarget, type Target } from './corpus.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
@@ -135,7 +134,7 @@ export async function recall(
   const answers: Answer[] = [];
   for (const question of questions(sources, names)) {
     const word = new RegExp(`\\b${question.name}\\b`);
-    const uses = (f: string) => word.test(sources.has(f) ? readCode(read(f), f).code : read(f));
+    const uses = (f: string) => word.test(read(f)); // in a comment too: that is no call, but a use
     const all = await ask(question, '--allow-heuristic');
     answers.push(judge(question, all, (await ask(question)).files, uses));
   }

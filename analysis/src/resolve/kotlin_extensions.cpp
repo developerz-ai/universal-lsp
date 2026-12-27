@@ -1,9 +1,9 @@
 // A Kotlin extension called on a value whose class is not here, `"a".toUrl()`, `file.hash()`.
-// The class may have a member of the name, and a library an extension of it, so one is certain
-// only where neither can be meant: its receiver is what the value's type is called, no nearer
-// scope shows another, and it takes no argument as the call passes none. A member that takes none
-// either would hide it from every call, and nobody writes an extension that cannot be called.
-// One that takes arguments may stand beside `String.startsWith()` for other ones.
+// The class may have a member of the name, which comes before any extension (`File.delete()`), and
+// a library an extension of it. So one is certain only on a value of the language's own types,
+// whose members are known: its receiver is what the value's type is called, no nearer scope shows
+// another, and it takes no argument as the call passes none. One that takes arguments may stand
+// beside `String.startsWith()` for other ones.
 #include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
@@ -42,12 +42,50 @@ bool by_default(std::string_view package) {
     return std::ranges::find(names, package) != names.end();
 }
 
+/// A value of some built_in() type has a member of the name that takes nothing: Kotlin's, and
+/// what it shows of the JVM's `String`.
+bool built_in_member(std::string_view name) {
+    constexpr std::array names{
+        std::string_view{"toString"},
+        std::string_view{"hashCode"},
+        std::string_view{"length"},
+        std::string_view{"inc"},
+        std::string_view{"dec"},
+        std::string_view{"unaryPlus"},
+        std::string_view{"unaryMinus"},
+        std::string_view{"inv"},
+        std::string_view{"not"},
+        std::string_view{"toByte"},
+        std::string_view{"toShort"},
+        std::string_view{"toInt"},
+        std::string_view{"toLong"},
+        std::string_view{"toFloat"},
+        std::string_view{"toDouble"},
+        std::string_view{"toChar"},
+        std::string_view{"chars"},
+        std::string_view{"codePoints"},
+        std::string_view{"strip"},
+        std::string_view{"stripLeading"},
+        std::string_view{"stripTrailing"},
+        std::string_view{"stripIndent"},
+        std::string_view{"translateEscapes"},
+        std::string_view{"describeConstable"},
+    };
+    return std::ranges::find(names, name) != names.end();
+}
+
 } // namespace
 
 bool KotlinLookup::built_in(std::string_view type) const {
     const auto* rules = in_.self_.type_rules;
     return rules != nullptr &&
            std::ranges::find(rules->primitives, type) != rules->primitives.end();
+}
+
+bool KotlinLookup::may_have_other(const Receiver& on, SymRef extension, std::string_view name) {
+    return on.cls ? !hierarchy(*on.cls).elsewhere.empty()
+                  : !built_in(last_name(on.type.type)) || built_in_member(name) ||
+                        !Overloads(in_).takes_nothing(extension);
 }
 
 std::string_view KotlinLookup::imported_as(FileId file, std::string_view type) {
@@ -226,9 +264,8 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
         const bool narrowed = (defs.modifiers[one.ref.def] & modifier::narrowed) != 0;
         // Not to be seen from there, and then the library's own is meant.
         const bool kept = nearest > Shown::imported && kept_in_module(ws, in_.file_, one.ref);
-        const bool sure = alone && !elsewhere && !hidden && !narrowed && !kept &&
-                          (!on.cls || hierarchy(*on.cls).elsewhere.size() == 1) &&
-                          Overloads(in_).takes_nothing(one.ref);
+        const bool sure = alone && !elsewhere && !hidden && !narrowed && !kept && !on.cls &&
+                          !may_have_other(on, one.ref, name);
         return Outcome::of({one.ref}, sure ? Provenance::resolved : Provenance::name_unique);
     }
     if (found.size() == 1 && nearest == Shown::imported && !elsewhere && !hidden &&

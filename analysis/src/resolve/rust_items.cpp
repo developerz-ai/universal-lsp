@@ -56,10 +56,7 @@ RustFound RustPaths::Query::declared(const RustSpace& in, std::string_view name,
     // that of a `mod name { ... }` alone, beside which a file of its name is stray.
     // `#[cfg]` may keep both forms: then both are answers.
     bool inline_module = false;
-    // `mod name;`, and who sees it: of `#[cfg(a)] pub mod name;` and `#[cfg(not(a))] mod name;`,
-    // whoever sees either. A path that compiles is of the build that shows it.
-    std::optional<RustSees> file_module;
-    auto file_built = RustHands::on; // `#[cfg(..)] mod name;`
+    bool file_module = false;
     for (const auto row : rows) {
         if (facts.defs.kind[row] != DefKind::module) {
             continue;
@@ -68,27 +65,37 @@ RustFound RustPaths::Query::declared(const RustSpace& in, std::string_view name,
             inline_module = true;
             continue;
         }
-        const auto shown = seen(facts.defs.visibility[row], asker);
-        file_module = !file_module || shown == RustSees::yes || *file_module == RustSees::no
-                          ? shown
-                          : *file_module;
-        file_built = std::min(file_built, built(in.file, row));
+        file_module = true;
         if (const auto path = paths_.path_of(in, row)) {
             trace_->stems.insert(ws_.strings.intern(paths::stem(*path))); // it may appear
         }
     }
-    // A file with no `mod` for it is seen as what its crate alone has.
-    const auto file_seen = file_module.value_or(seen(Visibility::internal, asker));
-    const auto files = need || (inline_module && !file_module) ? std::vector<FileId>{}
-                                                               : paths_.module_files(in, name);
-    if (!files.empty() && file_seen != RustSees::no) {
-        for (const auto file : files) {
-            out.refs.push_back({file, kNone});
+    // Who sees a file is said by the `mod`s that name it: of `#[cfg(a)] pub mod name;` and
+    // `#[cfg(not(a))] mod name;`, whoever sees either. A path that compiles is of the build that
+    // shows it. A file with no `mod` for it is seen as what its crate alone has.
+    const auto files = need || (inline_module && !file_module) ? std::vector<ModuleFile>{}
+                                                               : paths_.module_rows(in, name);
+    FlatMap<FileId, RustSees> shown_by;
+    for (const auto& [file, row] : files) {
+        const auto shown =
+            seen(row == kNone ? Visibility::internal : facts.defs.visibility[row], asker);
+        if (shown == RustSees::no) {
+            continue;
         }
-        note(file_built, out);
-        // With no `mod name;` here the file is no module of this one: a crate may be meant.
-        out.doubt = out.doubt || !file_module || file_seen == RustSees::maybe;
+        const auto [known, first] = shown_by.try_emplace(file, shown);
+        if (first) {
+            out.refs.push_back({file, kNone});
+        } else if (shown == RustSees::yes) {
+            known->second = shown;
+        }
+        if (row != kNone) {
+            note(built(in.file, row), out);
+        }
     }
+    // With no `mod name;` here the file is no module of this one: a crate may be meant.
+    out.doubt =
+        out.doubt || (!out.refs.empty() && !file_module) ||
+        std::ranges::any_of(shown_by, [](const auto& by) { return by.second == RustSees::maybe; });
     const auto add = [&](const auto& wanted) {
         for (const auto row : rows) {
             ++ws_.candidates_examined;
@@ -173,16 +180,27 @@ bool RustPaths::Query::unseen_items(const RustSpace& in) {
     });
 }
 
-RustFound RustPaths::Query::item_of(std::span<const SymRef> modules, std::size_t at,
+RustFound RustPaths::Query::one_of(const RustSpace& in, std::string_view name, RustNeed need,
+                                   const RustSpace& from, bool by_glob, bool again) {
+    auto out = item(in, name, need, from, by_glob);
+    out.open = out.open || ((out.refs.empty() || again) && unseen_items(in));
+    return out;
+}
+
+RustFound RustPaths::Query::in_each(std::span<const SymRef> modules, bool others,
                                     std::string_view name, RustNeed need, const RustSpace& from,
                                     bool by_glob) {
-    const auto in = space_of(modules[at]);
-    auto out = item(in, name, need, from, by_glob);
-    if (modules.size() > 1) {
-        // `mod a { .. }` under two `#[cfg]`s is one space: what either has is found in both.
-        const auto same =
-            std::ranges::count_if(modules, [&](SymRef m) { return space_of(m) == in; });
-        out.open = out.open || ((out.refs.empty() || same > 1) && unseen_items(in));
+    if (modules.size() == 1 && !others) {
+        return item(space_of(modules.front()), name, need, from, by_glob);
+    }
+    // `mod a { .. }` under two `#[cfg]`s is one space: what either has is found in both.
+    std::map<RustSpace, std::size_t> times;
+    for (const auto module : modules) {
+        ++times[space_of(module)];
+    }
+    RustFound out;
+    for (const auto& [in, written] : times) {
+        out.add(one_of(in, name, need, from, by_glob, written > 1));
     }
     return out;
 }
@@ -191,11 +209,8 @@ RustFound RustPaths::Query::through(FileId file, const RustUse& use, std::string
                                     RustNeed need) {
     const RustSpace here{file, use.space};
     const auto shown = used(here, use, std::nullopt);
-    RustFound out;
-    out.external = shown.external;
-    for (std::size_t i = 0; i < shown.refs.size(); ++i) {
-        out.add(item_of(shown.refs, i, name, need, here, true));
-    }
+    auto out = in_each(shown.refs, shown.refs.size() > 1, name, need, here, true);
+    out.external = out.external || shown.external;
     out.follow(shown);
     return out;
 }
@@ -236,6 +251,7 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     // An answer of a `use` an `#[cfg]` may leave out, a crate not indexed too: what it hides may
     // be meant.
     bool conditional = false;
+    bool left_out = false; // an answer is of a `use` that some build has not
     if (const auto sid = ws_.strings.find(name)) {
         uses.named.around(*sid, at, [&](const auto& entry) {
             const auto& use = uses.all[entry.row];
@@ -244,6 +260,7 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
                 missed = missed || one.refs.empty();
                 const auto stands = built(in.file, use);
                 conditional = conditional || seen == RustSees::maybe || stands != RustHands::on;
+                left_out = left_out || (stands != RustHands::on && !one.refs.empty());
                 note(stands, out);
                 out.doubt = out.doubt || seen == RustSees::maybe;
                 out.add(one);
@@ -270,13 +287,17 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
         out.open = out.open || one.external;
         one.external = false;
         if (!one.refs.empty()) {
-            note(built(in.file, *use), one);
+            const auto stands = built(in.file, *use);
+            note(stands, one);
+            left_out = left_out || stands != RustHands::on;
             one.doubt = one.doubt || unseen;
         }
         out.add(one);
     }
     // `#[cfg(windows)] use dep::f;` beside a glob that has an `f`: either.
     out.doubt = out.doubt || (out.external && !out.refs.empty());
+    // A `use` that is always there leaves a macro no room for the name, whatever it leads to.
+    out.open = out.open || (left_out && writes_items(in));
     return out;
 }
 

@@ -25,9 +25,12 @@ public:
 
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    bool glob = false);
-    /// The same of `modules[at]`, where a path may mean any of `modules`: `open` too where one
-    /// may not have the name, and may show one that is not seen here.
-    RustFound item_of(std::span<const SymRef> modules, std::size_t at, std::string_view name,
+    /// The same where something else may be meant too: `open` as well where `in` has not the
+    /// name, or is written `again` and one of it may lack it, and may show one not seen here.
+    RustFound one_of(const RustSpace& in, std::string_view name, RustNeed need,
+                     const RustSpace& from, bool by_glob, bool again);
+    /// That of all of `modules`, any of which a path may mean; `others`: and more than one thing.
+    RustFound in_each(std::span<const SymRef> modules, bool others, std::string_view name,
                       RustNeed need, const RustSpace& from, bool by_glob);
     RustFound path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
                    std::string_view binds);
@@ -45,6 +48,9 @@ public:
     RustFound macros_of_crates(FileId file, std::string_view name);
     RustFound crate_named(const RustSpace& from, std::string_view name);
     bool may_be_crate(const RustSpace& from, std::string_view name);
+    /// `start`, what `name` is in `from`, and the crate of the name where a build may leave
+    /// that out.
+    RustFound or_crate(RustFound start, const RustSpace& from, std::string_view name);
 
     RustHands hands(FileId file, std::uint32_t call);
 

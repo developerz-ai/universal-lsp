@@ -146,8 +146,11 @@ TEST(KotlinSourceSets, ASetOfAnyNameIsSeenByThoseItIsMadeFor) {
     EXPECT_FALSE(call("commonMain", "commonJvmAndroid"));
     EXPECT_FALSE(call("jsMain", "commonJvmAndroid"));
     EXPECT_FALSE(call("jvmMain", "jvmTest")) << "no program is compiled with its tests";
-    // The module may have no platforms but these.
+    // The module may have no platforms but these, where the tests name none that is not one.
     EXPECT_TRUE(call("commonTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jsTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jvmAndJsTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("nonJvmTest", "commonJvmAndroid"));
     EXPECT_FALSE(call("commonTest", "jvmMain"));
     EXPECT_FALSE(call("commonTest", "commonJvmAndroidTest"));
     EXPECT_FALSE(call("jvmMain", "integration")) << "a name that says nothing";

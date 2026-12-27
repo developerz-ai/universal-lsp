@@ -88,26 +88,11 @@ std::vector<std::string_view> swift_modules(std::string_view path, const FileSet
 std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
                                                 std::string_view path);
 
-/// A SwiftPM target: its directory (`lib/Sources/Geometry`, or what its manifest says, `.` for
-/// all of the workspace) and its name, for two may share a directory. Empty: none.
-struct SwiftModule {
-    std::string_view root;
-    std::string_view name;
-
-    bool empty() const { return root.empty(); }
-
-    friend bool operator==(const SwiftModule&, const SwiftModule&) = default;
-};
-
-/// The one that `path` is in.
-SwiftModule swift_module_of(std::string_view path, const FileSet& files);
-
-/// Two Swift files in one package. Nothing here says what a package depends
-/// on, so a name found in another one is never certain.
-bool swift_same_package(std::string_view a, std::string_view b, const FileSet& files);
+/// Where the Swift file at `path` is; FileSet::swift_home keeps it for the files of the workspace.
+SwiftHome swift_home_of(std::string_view path, const FileSet& files);
 
 namespace detail {
-ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
+ImportResolution resolve_swift(const ImportRequest& r, FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);

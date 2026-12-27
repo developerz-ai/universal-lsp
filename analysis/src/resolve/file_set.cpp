@@ -90,6 +90,7 @@ void FileSet::move_modules(std::string_view dir, const Change& change) {
         }
     }
     change();
+    homes_.clear();
     for (const auto id : below) {
         index_modules(id);
     }
@@ -162,6 +163,16 @@ bool FileSet::left_out(std::string_view path, std::string_view root) const {
         out = out || (target.placed && (named || target.dir == root));
     }
     return out;
+}
+
+const SwiftHome& FileSet::swift_home(FileId file) {
+    const auto where = path(file);
+    homes_.resize(paths_.size());
+    auto& home = homes_[file];
+    if (home == nullptr) {
+        home = std::make_unique<const SwiftHome>(swift_home_of(where, *this));
+    }
+    return *home;
 }
 
 std::optional<FileId> FileSet::find(std::string_view path) const {

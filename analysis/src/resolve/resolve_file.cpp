@@ -149,7 +149,7 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
             const bool sure = rec.language != "swift" ||
-                              swift_same_package(ws.files.path(file), ws.files.path(t), ws.files);
+                              ws.files.swift_home(file).package == ws.files.swift_home(t).package;
             if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},

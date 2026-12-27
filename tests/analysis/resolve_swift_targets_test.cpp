@@ -1,6 +1,7 @@
 // Which files a SwiftPM target has where its Package.swift says more than a directory: `exclude:`,
 // `sources:`, and two targets that share one. What a manifest takes out is not given back by the
 // default layout, `Sources/<Target>/`.
+#include "../../analysis/src/resolve/file_set.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -108,6 +109,42 @@ TEST(SwiftTargets, NilIsNoListAndAnEmptyOneHasNothing) {
                 << found;
         }
     }
+}
+
+// Asked of every declaration that a name may mean: told anew each time, swift-nio took a quarter
+// longer to index.
+TEST(SwiftTargets, WhereAFileIsIsWorkedOutOnce) {
+    resolve::FileSet files;
+    const auto file = files.add("lib/Sources/Shapes/Kept.swift");
+    const auto* home = &files.swift_home(file);
+    EXPECT_EQ(home->root, "lib/Sources/Shapes");
+    EXPECT_EQ(home->name, "Shapes");
+    EXPECT_EQ(home->package, "lib");
+    const auto more = files.add("lib/Sources/Shapes/More.swift");
+    EXPECT_TRUE(files.swift_home(more).same_target(files.swift_home(file)));
+    EXPECT_EQ(&files.swift_home(file), home) << "another file came: nothing moved";
+}
+
+TEST(SwiftTargets, WhereAFileIsFollowsTheManifests) {
+    resolve::FileSet files;
+    const auto file = files.add("App/Sources/Deep/Sources/Shapes/Kept.swift");
+    EXPECT_EQ(files.swift_home(file).root, "App/Sources/Deep");
+    // No target is declared: a package that starts there is enough.
+    const auto manifest = files.add("App/Sources/Deep/Package.swift");
+    EXPECT_EQ(files.swift_home(file).root, "App/Sources/Deep/Sources/Shapes");
+    EXPECT_EQ(files.swift_home(file).package, "App/Sources/Deep");
+
+    const resolve::SwiftTarget all{.name = "All",
+                                   .dir = "App/Sources/Deep/Sources",
+                                   .placed = true,
+                                   .without = {},
+                                   .only = {}};
+    EXPECT_TRUE(files.declare("App/Sources/Deep", {all}));
+    EXPECT_EQ(files.swift_home(file).root, "App/Sources/Deep/Sources");
+    EXPECT_EQ(files.swift_home(file).names, std::vector<std::string>{"All"});
+
+    files.remove(manifest);
+    EXPECT_EQ(files.swift_home(file).root, "App/Sources/Deep");
 }
 
 } // namespace

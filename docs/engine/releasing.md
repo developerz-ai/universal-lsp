@@ -72,9 +72,10 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
    After a change to extraction or resolving also `bin/qa big --against <the last release>`, about
-   two hours on a machine that does nothing else, and read each `lost.txt`
+   two hours on a machine that does nothing else, and read each `lost.txt` and the times of `init`
    ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
-   Rails, and found 14 functions of a Redis header gone, with every suite green.
+   Rails, and found 14 functions of a Redis header gone, with every suite green. The one before 1.4
+   found swift-nio slower to index, which no bench times.
 4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
    `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
    check never joins the PR's own (seen on #235, which became mergeable only once

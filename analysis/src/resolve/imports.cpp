@@ -211,7 +211,7 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
         return native([&] { return detail::resolve_go(request, ws); });
     }
     if (lang == "swift") {
-        return native([&] { return detail::resolve_swift(request, files); });
+        return native([&] { return detail::resolve_swift(request, ws.files); });
     }
     if (rules_of(ws, lang).receivers.unseen_names == extract::UnseenNames::package &&
         language->spec().imports.resolvers.empty()) {

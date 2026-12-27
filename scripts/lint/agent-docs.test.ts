@@ -59,6 +59,16 @@ describe('agent-docs', () => {
     expect(await messages('.claude/commands/go.md', long)).toContain('budget of 30');
   });
 
+  it('reads a file that a Windows editor saved with CRLF as git will store it', async () => {
+    const text =
+      '---\ndescription: Does it\n---\n\n```bash\nbin/dev asan   # not bin/dev nope\n```\n';
+    const crlf = (of: string) => ({ '.claude/commands/go.md': of.replaceAll('\n', '\r\n') });
+    expect(await findings(crlf(text))).toEqual([]);
+    // Read, not passed over.
+    const bad = await findings(crlf(text.replace('description', 'title')));
+    expect(bad.map((f) => f.message).join()).toContain('no description');
+  });
+
   it('flags a bin/dev subcommand that does not exist, naming the real ones', async () => {
     const [f, ...rest] = await findings({ 'AGENTS.md': 'Run `bin/dev fuzz` now.\n' });
     expect(rest).toEqual([]);

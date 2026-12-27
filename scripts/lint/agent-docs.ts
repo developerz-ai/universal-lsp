@@ -66,7 +66,7 @@ function readerProblems(rel: string, text: string): string[] {
   if (count > budget) problems.push(`${count} lines, over the budget of ${budget}.`);
   let head: unknown;
   try {
-    head = Bun.YAML.parse(/^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? '');
+    head = Bun.YAML.parse(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? '');
   } catch (error) {
     return [
       ...problems,

@@ -344,6 +344,23 @@ TEST_F(LspFamilyRename, AnEnqueueStopsTheMethods) {
     EXPECT_EQ(range.require("end").require("character").as_uint32(), 17U);
 }
 
+// The word of a `delegate` is the name of both methods: written for one, the other has none.
+TEST_F(LspFamilyRename, ADelegateStopsBoth) {
+    const std::string cart = "class Cart\n  def tally\n  end\nend\n";
+    const std::string order = "class Order\n  def initialize\n    @cart = Cart.new\n  end\n"
+                              "  delegate :tally, to: :@cart\nend\n";
+    spit(repo() / "lib/cart.rb", cart);
+    spit(repo() / "lib/order.rb", order);
+    settle_index();
+    for (const auto& [path, text] : {std::pair{"lib/cart.rb", cart}, {"lib/order.rb", order}}) {
+        const auto refused = rename(path, text, "ruby", "tally");
+        EXPECT_NE(refused.error(), 0) << path;
+        EXPECT_NE(std::string(refused.message()).find("name another method by the same word"),
+                  std::string::npos)
+            << path << ": " << refused.message();
+    }
+}
+
 // A base that only may declare the method stops the MCP tool, which can be told to go on.
 TEST_F(LspFamilyRename, ABaseThatIsNotIndexedStopsWhatSaysItOverrides) {
     const auto said = rename("gate/Heard.java", heard_, "java", "told");

@@ -210,11 +210,14 @@ std::optional<NameVerdict> FileNames::by_definition(const NameSubject& subject,
     if (const auto named = named_at(begin); !named.empty()) {
         const auto d = named.front();
         const auto node = node_of(d);
+        if (node != kNoIndex && subject.has_node(node)) {
+            return NameVerdict::known;
+        }
+        if (const auto call = handed_on(d, subject.name, begin)) { // of the cart's `total` too
+            return by_reference(subject, *call).value_or(NameVerdict::open);
+        }
         if (node == kNoIndex) {
             return NameVerdict::explained;
-        }
-        if (subject.has_node(node)) {
-            return NameVerdict::known;
         }
         if (const auto part = subject.part(rows_[d])) {
             return *part ? NameVerdict::along : NameVerdict::again;

@@ -332,6 +332,16 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
+    const bool delegated = def_role.label == ".delegated";
+    const auto delegate = delegated ? ruby_delegate(name, source_) : std::nullopt;
+    if (delegate) {
+        refs_.push_back({.context = RefContext::call,
+                         .name = delegate->calls,
+                         .cut = {.front = 1, .back = 0}, // the `:` of a symbol
+                         .delegate = delegate});
+    } else if (delegated) {
+        def = {}; // it hands on nothing
+    }
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         def = function_of(def);
         if (const auto parameter = csharp_records_.classify(def, name, source_);
@@ -360,7 +370,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                              .positional = parameter != RecordParameter::none,
                              .until = def_role.label == ".until",
                              .on_class = def_role.label == ".static",
-                             .heading = def_role.label == ".title"});
+                             .heading = def_role.label == ".title",
+                             .lead = delegate ? delegate->prefix : std::string_view{},
+                             .hidden = delegate && delegate->hidden});
         }
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {

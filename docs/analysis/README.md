@@ -601,6 +601,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Mailer actions** (`resolve/ruby_actions.cpp`, the plugin's `actions`): `UserMailer.welcome(user)`
   and `UserMailer.with(...).welcome` call the public instance method of a class built on
   `ActionMailer::Base`.
+- **Ruby delegates** (`extract/ruby_delegates.cpp`): `delegate :total, to: :cart` is the definition of a
+  method of its class and, at the same symbol, that method's call of `total` on what `cart` gives. The
+  type of `cart` is that of a method, an instance variable, or a `belongs_to` or `has_one` of the class
+  (`RubyLookup::associated_type`); with none of them the call is a guess.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

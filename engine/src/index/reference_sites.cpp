@@ -52,6 +52,19 @@ bool run_for(const analysis::extract::FileFacts& facts, std::string_view name,
     return false;
 }
 
+std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin) {
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        const auto def = refs.enclosing[r];
+        if (refs.range[r].bytes.begin == begin && def != kNone &&
+            facts.defs.name_range[def].bytes.begin == begin &&
+            facts.defs.kind[def] == analysis::extract::DefKind::method) {
+            return def;
+        }
+    }
+    return kNone;
+}
+
 bool is_dependency(EdgeKind kind) noexcept {
     return kind != EdgeKind::contains && kind != EdgeKind::co_changes &&
            kind != EdgeKind::defines && kind != EdgeKind::overrides;

@@ -121,4 +121,39 @@ Outcome RubyLookup::associated(std::uint32_t ref) {
     }
 }
 
+std::optional<TypeIn> RubyLookup::associated_type(const TypeIn& in, std::string_view name) {
+    const auto& refs = lookup_.facts_.refs;
+    auto proven = Provenance::resolved;
+    const auto cls = lookup_.type_named(in.type, in.enclosing, proven);
+    if (!cls || cls->file != lookup_.file_ || proven != Provenance::resolved) {
+        return std::nullopt;
+    }
+    if (!named_) {
+        named_.emplace();
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] == RefContext::association && refs.receiver_type[r].length != 0) {
+                named_->push_back(r);
+            }
+        }
+    }
+    std::optional<SymRef> held;
+    for (const auto r : *named_) {
+        if (refs.enclosing[r] != cls->def || lookup_.facts_.str(refs.receiver_type[r]) != name) {
+            continue;
+        }
+        const auto o = associated(r);
+        if (!o.definition() || (held && *held != o.targets.front())) {
+            return std::nullopt; // not told, or said twice of two classes
+        }
+        held = o.definition();
+    }
+    if (!held) {
+        return std::nullopt;
+    }
+    const auto& defs = rec(held->file).surface().defs;
+    return TypeIn{.type = rec(held->file).surface().str(defs.name[held->def]),
+                  .file = held->file,
+                  .enclosing = defs.parent[held->def]};
+}
+
 } // namespace ulsp::analysis::resolve

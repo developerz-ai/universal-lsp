@@ -248,9 +248,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
   their like does (`types.wrappers`), and in an object literal too: `ctx` of
   `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.
-- **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
-  `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
-  alone it would hide the use it is.
+- **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
+  proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
+  method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
+  it is a candidate of each `total`. `delegate_missing_to`, a list of names that is put together
+  (`delegate(*NAMES, to: :cart)`) and `SimpleDelegator` name no method, and have no edge. What an
+  association gives is known in the file of its model alone: `order.cart.total` elsewhere is a guess.
 - **A job that is enqueued by a value is a guess, and by its name as text nothing.**
   `job.perform_later` with nothing to say what `job` is has an edge to each `perform`, where there are
   up to 32, and is `unexplained` for each where there are more.

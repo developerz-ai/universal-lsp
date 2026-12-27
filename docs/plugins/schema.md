@@ -18,7 +18,7 @@ A **stable** key keeps its name and meaning until the next major version of the 
 - `reopened`: what tells two packages of a repository apart may need more than the names of files
 - `types`: the type rules still grow with every language that gets them
 - the route captures (`@definition.route`, `@route.*`) in `queries.facts`: frameworks still add shapes ([authoring.md](authoring.md#routes))
-- what says the type of a variable and of a key, and what a block implements (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, `@receiver.interface`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
+- what says the type of a variable and of a key, what a block implements, and whom a method hands on to (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, `@receiver.interface`, `@definition.method.delegated`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
 
 ## Top level
 

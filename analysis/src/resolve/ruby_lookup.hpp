@@ -113,6 +113,9 @@ public:
     /// Reference `ref`, of an association, to a class as Rails looks one up: by the whole name
     /// of the model, from the inside out, whatever is written around it.
     Outcome associated(std::uint32_t ref);
+    /// What `name` of an instance of `in` gives, a class of this file, where an association of
+    /// one is called so: `belongs_to :cart` a Cart.
+    std::optional<TypeIn> associated_type(const TypeIn& in, std::string_view name);
 
     // ruby_blocks.cpp
     /// The method `name` that is in no class and that a bare call at Lookup::at_ sees: the one of
@@ -295,6 +298,7 @@ private:
     StringMap<std::vector<SymRef>> top_;      // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_;   // a class of this file -> a base may hold any name
     std::map<std::uint32_t, Bases> bases_of_; // by class of this file
+    std::optional<std::vector<std::uint32_t>> named_; // its associations of one, by reference
 };
 
 } // namespace ulsp::analysis::resolve

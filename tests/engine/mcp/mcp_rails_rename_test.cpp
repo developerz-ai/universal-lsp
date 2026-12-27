@@ -89,6 +89,27 @@ TEST_F(EngineMcpRailsRename, AnEnqueueStopsTheMethodUntilItIsKept) {
     EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
 }
 
+// The word of a `delegate` names the method of the order and the cart's.
+TEST_F(EngineMcpRailsRename, ADelegateStopsBothItNames) {
+    const std::string cart = "class Cart < ApplicationRecord\n  def total\n  end\nend\n";
+    const std::string basket = "class Basket < ApplicationRecord\n  belongs_to :cart\n"
+                               "  delegate :total, to: :cart\nend\n";
+    write_file("app/models/cart.rb", cart);
+    write_file("app/models/basket.rb", basket);
+    warm();
+    for (const std::string handle :
+         {"app/models/cart.rb:Cart#total", "app/models/basket.rb:Basket#total"}) {
+        const auto r =
+            call("rename", R"({"handle":")" + handle + R"(","new_name":"sum","apply":true})");
+        EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+        EXPECT_NE(r.text.find("app/models/basket.rb:3  delegate :total, to: :cart"),
+                  std::string::npos)
+            << r.text;
+        EXPECT_EQ(slurp(repo() / "app/models/cart.rb"), cart);
+        EXPECT_EQ(slurp(repo() / "app/models/basket.rb"), basket);
+    }
+}
+
 // The call it offers goes on: allow_heuristic, which it offered, is refused all the same.
 TEST_F(EngineMcpRailsRename, WhatItOffersNextIsNotRefusedAgain) {
     for (const std::string more : {"", R"(,"allow_heuristic":true)", R"(,"apply":true)"}) {

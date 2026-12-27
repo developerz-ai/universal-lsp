@@ -49,8 +49,39 @@ NameVerdict FileNames::by_run(const NameSubject& subject, std::uint32_t begin) {
     return held ? NameVerdict::open : NameVerdict::explained;
 }
 
+std::optional<std::uint32_t> FileNames::handed_on(std::uint32_t def, std::string_view name,
+                                                  std::uint32_t begin) {
+    if (language_->id() != "ruby") {
+        return std::nullopt;
+    }
+    if (!handed_on_) {
+        handed_on_.emplace();
+        const auto& refs = facts_->refs;
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            const auto by = refs.enclosing[r];
+            const auto at = refs.range[r].bytes.begin;
+            if (by != analysis::extract::kNone && facts_->defs.name_range[by].bytes.begin == at) {
+                handed_on_->try_emplace(at, r);
+            }
+        }
+    }
+    const auto found = handed_on_->find(begin);
+    return found != handed_on_->end() && facts_->refs.enclosing[found->second] == def &&
+                   facts_->str(facts_->refs.name[found->second]) == name
+               ? std::optional(found->second)
+               : std::nullopt;
+}
+
 bool FileNames::unspelled(std::uint32_t ref) const {
-    return facts_->str(facts_->refs.receiver[ref]).starts_with(analysis::extract::kRun);
+    const auto& refs = facts_->refs;
+    if (facts_->str(refs.receiver[ref]).starts_with(analysis::extract::kRun)) {
+        return true;
+    }
+    // A symbol in front of the name of the method around it, or that name: `:total`.
+    const auto def = refs.enclosing[ref];
+    const auto at = refs.range[ref].bytes.begin;
+    return language_->id() == "ruby" && def != analysis::extract::kNone && at != 0 &&
+           text_[at - 1] == ':' && at <= facts_->defs.name_range[def].bytes.begin;
 }
 
 } // namespace ulsp::indexer

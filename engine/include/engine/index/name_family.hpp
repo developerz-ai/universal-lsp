@@ -50,6 +50,10 @@ std::vector<ReferenceSite> family_sites(const IndexSnapshot& snap, const NameFam
 /// a place: each is wrong once they have another name.
 std::vector<ReferenceSite> family_accessors(const IndexSnapshot& snap, const NameFamily& family);
 
+/// Whether the word at `begin` of `file` names two methods, so that a rename of either breaks who
+/// calls the other: `:total` of Ruby's `delegate :total, to: :cart`.
+bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin);
+
 /// Whether `site`, one of family_sites() in a file of the text `text`, names the symbol without
 /// spelling its name, so that no rename can write it and each breaks it: `belongs_to :customer` of
 /// `Customer`. Ruby's bare `super` does not where the method around it is of the family.

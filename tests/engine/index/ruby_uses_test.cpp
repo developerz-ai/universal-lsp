@@ -88,6 +88,21 @@ TEST_F(SpelledUses, AClassWithItsOwnEnqueueHidesNothing) {
     EXPECT_EQ(listed("Own.perform_later"), (Places{"use.rb:3"}));
 }
 
+// `delegate :total, to: :cart` is a method of the order and a use of the cart's.
+TEST_F(SpelledUses, ADelegateIsAUse) {
+    load(
+        {{"app/models/base.rb", "class Base < ActiveRecord::Base\nend\n"},
+         {"app/models/cart.rb", "class Cart < Base\n  def total\n  end\n\n  def tax\n  end\nend\n"},
+         {"app/models/order.rb", "class Order < Base\n  belongs_to :cart\n"
+                                 "  delegate :total, to: :cart\n"
+                                 "  delegate :tax, to: :other\nend\n"},
+         {"app/models/use.rb", "class Use\n  def go\n    Order.new.total\n  end\nend\n"}});
+    EXPECT_EQ(listed("Cart#total"), (Places{"app/models/order.rb:3"}));
+    EXPECT_EQ(unexplained("Cart#total"), Places{});
+    EXPECT_EQ(listed("Order#total"), (Places{"app/models/use.rb:3"}));
+    EXPECT_EQ(told("Cart#tax"), (Places{"app/models/order.rb:4"}));
+}
+
 const Files kPage{{"app/javascript/controllers/chat_controller.js",
                    "import { Controller } from '@hotwired/stimulus'\n\nexport default class "
                    "extends Controller {\n"

@@ -197,8 +197,12 @@ private:
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
 
     // name_runs.cpp
+    /// The call of a method called `name` that definition `def` makes by its own name, which stands
+    /// at `begin` (delegator_at).
+    std::optional<std::uint32_t> handed_on(std::uint32_t def, std::string_view name,
+                                           std::uint32_t begin);
     /// Reference `ref` is written as no call of the name is, so its syntax does not say what it
-    /// means: what a framework runs for another word.
+    /// means: what a framework runs for another word, or whom a `delegate :total` calls.
     bool unspelled(std::uint32_t ref) const;
 
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
@@ -344,6 +348,8 @@ private:
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
+    /// handed_on(), by where the name stands.
+    std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     std::map<Row, bool> stand_ins_;                     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;                      // of the definitions

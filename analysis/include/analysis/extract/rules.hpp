@@ -136,6 +136,10 @@
 //   @definition.method.setter + @name     the method an assignment calls:
 //                                         named @name plus the language's
 //                                         `setter_suffix` (`attr_writer :realm`)
+//   @definition.method.delegated + @name  a method that a call makes, which calls one of
+//                                         another object: `delegate :total, to: :cart`
+//                                         (ruby_delegates.hpp). It is the owner of a
+//                                         reference to that one, at the same place
 //   @definition.section.title + @name     a part of a program with a title (`task :sweep do`):
 //                                         found by it, and no owner of what is written in it
 //   @definition.method.static + @name     a method of the class itself that no word of

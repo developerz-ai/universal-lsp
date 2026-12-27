@@ -14,6 +14,7 @@
 #include "csharp_records.hpp"
 #include "doc_comments.hpp"
 #include "routes.hpp"
+#include "ruby_delegates.hpp"
 #include "ruby_examples.hpp"
 
 #include <cstddef>
@@ -294,6 +295,9 @@ private:
         bool titled = false;     // title_tests(): TestKind::titled
         bool on_class = false;   // @definition.method.static: modifier::static_
         bool heading = false;    // @definition.section.title: nothing is written in it
+        /// @definition.method.delegated: what stands before the name, `cart` of `cart_total`.
+        std::string_view lead{};
+        bool hidden = false; // `private: true` of that call
     };
 
     struct RawRef {
@@ -317,6 +321,8 @@ private:
         std::string_view receiver{};
         TSNode type{};    // @binding.type of the local `owner` is; may be null
         bool key = false; // @reference.<context>.key: `also`, of an object nothing spells
+        /// What the method around it, a @definition.method.delegated, calls.
+        std::optional<RubyDelegate> delegate{};
     };
 
     struct RawImportPiece {

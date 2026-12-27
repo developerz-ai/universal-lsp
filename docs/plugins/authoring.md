@@ -271,6 +271,11 @@ These captures say what a shape alone does not:
   has the name it would have beside it.
 - `@definition.method.static`: a method of the class itself that no word of its own says is one
   (Rails' `scope :open, -> { ... }`).
+- `@definition.method.delegated`: a method that a call makes, which calls one of another object:
+  Ruby's `delegate :total, to: :cart` and `def_delegators :@cart, :total`. The engine reads the
+  call around the name (`analysis/src/extract/ruby_delegates.cpp`): the options of Active Support
+  and of Forwardable, and what the method is called on. **Provisional**: it may change in a minor
+  release.
 - `@definition.<kind>.until`: a definition only up to the first `@definition.until` of the file: PHP's
   `define('X', 1)` declares a global constant until a `namespace` statement stands before it. Say
   "none after that statement" this way: an optional sibling in front of what is wanted

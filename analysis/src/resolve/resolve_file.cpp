@@ -103,6 +103,15 @@ void leave_to_its_own(Workspace& ws, const Outcome& called, Outcome& run) {
     }
 }
 
+/// `delegate :total, to: :cart` calls the `total` of another object: `o` without `self`, the method
+/// it makes, unless that is proven to be the one.
+void leave_out(SymRef self, Outcome& o) {
+    if (o.found() && !o.certain() && std::erase(o.targets, self) != 0) {
+        o.count = static_cast<std::uint32_t>(o.targets.size());
+        o.kind = o.targets.empty() ? Outcome::Kind::parked : o.kind;
+    }
+}
+
 void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                   std::vector<ResolvedEdge>& edges) {
     auto& rec = ws.records[file];
@@ -210,6 +219,11 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 if (const auto by = run_by(facts, rules_of(ws, rec.language).runs, r)) {
                     leave_to_its_own(ws, lookup.resolve(*by), o);
                 }
+            }
+            if (const auto from = facts.refs.enclosing[r];
+                rec.language == "ruby" && from != kNone &&
+                facts.defs.name_range[from].bytes == facts.refs.range[r].bytes) {
+                leave_out({file, from}, o);
             }
             take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
         }

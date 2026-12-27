@@ -335,6 +335,12 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
            (written != "super" || !std::ranges::binary_search(family.together, site.source));
 }
 
+bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin) {
+    const auto& record = *snap.files()[file];
+    return !record.is_config() && record.language() == "ruby" &&
+           delegator_at(record.extracted->facts(), begin) != analysis::extract::kNone;
+}
+
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {
     const auto& t = snap.symbols();
     const auto* language = snap.languages().find(t.language(row));

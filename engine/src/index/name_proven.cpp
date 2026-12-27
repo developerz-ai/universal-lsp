@@ -95,7 +95,7 @@ std::optional<ProvenPlace> FileNames::proven(const AskedName& name, std::uint32_
         if (rows_[d] == kNoIndex || facts_->str(defs.name[d]) != name.text() ||
             (value && speech(language_->id()) == speech("javascript")) ||
             std::ranges::any_of(heads, [&](std::uint32_t head) { return head != d; }) ||
-            of_any_type(snap_, snap_.row_node(rows_[d]))) {
+            of_any_type(snap_, snap_.row_node(rows_[d])) || handed_on(d, name.text(), begin)) {
             return std::nullopt;
         }
         return ProvenPlace{{rows_[d]}, true};

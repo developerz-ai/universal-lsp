@@ -76,6 +76,10 @@ end
 
 class Checkout < ApplicationRecord
   belongs_to :order
+  belongs_to :payer, class_name: "Customer"
+  delegate :seller, :paid?, to: :order
+  delegate :address, to: :payer, prefix: true, allow_nil: true
+  delegate :name, to: :shop, prefix: :store, private: true
 
   def pay(job, ids)
     SyncJob.perform_async(id)
@@ -83,5 +87,6 @@ class Checkout < ApplicationRecord
     ActiveJob.perform_all_later(ids.map { |i| SyncJob.new(i) })
     job.perform_later
     OrderMailer.with(order: order).paid(order).deliver_later
+    order.lines
   end
 end

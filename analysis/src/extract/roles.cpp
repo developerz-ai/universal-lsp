@@ -36,6 +36,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".setter"};
         } else if (name == "definition.method.static") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".static"};
+        } else if (name == "definition.method.delegated") {
+            r = {.kind = RoleKind::def, .def_kind = DefKind::method, .label = ".delegated"};
         } else if (name == "definition.section.title") {
             r = {.kind = RoleKind::def, .def_kind = DefKind::section, .label = ".title"};
         } else if (name == "definition.skip") {

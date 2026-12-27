@@ -288,7 +288,7 @@ CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions
         report.provisional.push_back(route_captures_note);
     }
     if (any_uses({"@binding", "@scope.pattern", "@reference.skip.unowned", "reference.receiver",
-                  "@receiver.interface"})) {
+                  "@receiver.interface", "@definition.method.delegated"})) {
         report.provisional.push_back(value_captures_note);
     }
     return report;

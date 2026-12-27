@@ -224,6 +224,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
             o = Outcome::of({*read}, p);
         }
     }
+    if (!o.found() && called && !in.itself && self_.language == "ruby" && in.file == file_) {
+        if (auto held = ruby().associated_type(in, name)) {
+            return held; // `belongs_to :cart` makes the method
+        }
+    }
     // Kotlin: its own, an extension of that name the value may take, or the
     // standard scope function: the arguments decide, unread.
     if (otherwise && called && rec(ws_.speaker).language == "kotlin" &&

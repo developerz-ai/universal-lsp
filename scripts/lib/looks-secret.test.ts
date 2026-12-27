@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { run } from './cmd.ts';
 import { trackedFiles } from './git.ts';
-import { type Blob, SecretScanError, secretName, secretsAmong } from './looks-secret.ts';
+import { SecretScanError, secretName, secretsIn } from './looks-secret.ts';
 import { scratchDir } from './scratch.ts';
 
 // In halves, so that this file is none.
@@ -37,29 +37,65 @@ describe('what looks like a secret', () => {
     expect(files.filter(secretName)).toEqual([]);
   });
 
+  /** A repository, and what commits these files in it with that message. */
+  const repository = async (dir: string) => {
+    const git = async (...args: string[]) => {
+      const own = ['-c', 'user.name=t', '-c', 'user.email=t@t'];
+      const { code, stdout, stderr } = await run(['git', ...own, ...args], dir);
+      if (code !== 0) throw new Error(`git ${args.join(' ')}: ${stderr}`);
+      return stdout.trim();
+    };
+    await git('init', '-q', '-b', 'main');
+    const commit = async (files: Record<string, string>, message = 'x') => {
+      for (const [path, text] of Object.entries(files)) await Bun.write(`${dir}/${path}`, text);
+      await git('add', '-A', '-f');
+      await git('commit', '-q', '--allow-empty', '-m', message);
+    };
+    return { git, commit };
+  };
+
   it('is a text with a key or a token in it, whatever the file is called', async () => {
     using scratch = scratchDir('ulsp-secret-');
     const { dir } = scratch;
-    await run(['git', 'init', '-q'], dir);
-    const blob = async (path: string, text: string): Promise<Blob> => {
-      const { stdout } = await run(['git', 'hash-object', '-w', '--stdin'], dir, undefined, text);
-      return { oid: stdout.trim(), path };
-    };
-    const clean = await Promise.all([
-      blob('a.md', 'a -----BEGIN CERTIFICATE----- and a PRIVATE KEY, ghp_short, task-ant-hill'),
-      blob('empty', ''),
-    ]);
-    expect(await secretsAmong(dir, clean)).toEqual([]);
-    expect(await secretsAmong(dir, [])).toEqual([]);
+    const { commit } = await repository(dir);
+    const clean = 'a -----BEGIN CERTIFICATE----- and a PRIVATE KEY, ghp_short, task-ant-hill';
+    // More than one command line takes, the first commit of all, and a path git would quote.
+    const many = Array.from({ length: 501 }, (_, i) => [`many/${i}`, `${i}`] as const);
+    await commit({ 'ä "b".md': clean, empty: '', ...Object.fromEntries(many) }, clean);
+    expect(await secretsIn(dir, ['HEAD'])).toEqual([]);
+    expect(await secretsIn(dir, ['HEAD', '--not', 'HEAD'])).toEqual([]);
     for (const [name, token] of Object.entries(TOKENS)) {
-      const dirty = await blob(`${name}.json`, `{"mine": "${token}"}\n`);
-      expect(await secretsAmong(dir, [...clean, dirty])).toEqual([`${name}.json`]);
+      await commit({ [`${name} ü.json`]: `{"mine": "${token}"}\n` });
+      expect(await secretsIn(dir, ['HEAD', '--not', 'HEAD^'])).toEqual([`${name} ü.json`]);
     }
-    // Past the first command line, and in a file git calls binary.
-    const many = Array.from({ length: 501 }, () => clean[0] as Blob);
-    const binary = await blob('z.bin', `\0${TOKENS.github}`);
-    expect(await secretsAmong(dir, [...many, binary])).toEqual(['z.bin']);
-    const gone = { oid: 'f'.repeat(40), path: 'x' };
-    await expect(secretsAmong(dir, [gone])).rejects.toThrow(SecretScanError);
+    // In a file git calls binary.
+    await commit({ 'z.bin': `\0${TOKENS.github}` });
+    expect(await secretsIn(dir, ['HEAD', '--not', 'HEAD^'])).toEqual(['z.bin']);
+    expect(await secretsIn(dir, ['HEAD'])).toHaveLength(Object.keys(TOKENS).length + 1);
+    await expect(secretsIn(dir, ['f'.repeat(40)])).rejects.toThrow(SecretScanError);
+  });
+
+  it('is looked for in each commit whole: its message, each path, and what a merge adds', async () => {
+    using scratch = scratchDir('ulsp-secret-');
+    const { git, commit } = await repository(scratch.dir);
+    const since = async () => await secretsIn(scratch.dir, ['HEAD', '--not', 'base']);
+    await commit({ a: 'A=1' });
+    await git('branch', 'base');
+    await commit({}, `try\n\nwith ${TOKENS.npm}`);
+    const said = `the message of ${await git('rev-parse', '--short', 'HEAD')}`;
+    expect(await since()).toEqual([said]);
+    // The text of a file that is there, and gone again since.
+    await commit({ '.env': 'A=1' });
+    await git('rm', '-q', '.env');
+    await commit({});
+    expect(await since()).toEqual(['.env', said]);
+    // By neither side, only by who merged them.
+    await git('switch', '-q', '-c', 'side', 'base');
+    await commit({ b: '' });
+    await git('switch', '-q', '-c', 'other', 'base');
+    await commit({ c: '' });
+    await git('merge', '-q', '--no-ff', '--no-commit', 'side');
+    await commit({ 'x.key': '' });
+    expect(await since()).toEqual(['x.key']);
   });
 });

@@ -88,7 +88,7 @@ describe('judge', () => {
     merged: false,
     upstreamGone: false,
     mergedPr: null,
-    lost: null,
+    partOfPr: null,
     unclean: null,
   };
 
@@ -283,7 +283,7 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
     }
   });
 
-  it('quarantines a workstream whose commits all went into a merged PR of another branch', async () => {
+  it('names a workstream that went into a merged PR of another branch, and leaves it', async () => {
     const { root, git, agents } = await repository('');
     try {
       const commit = (dir: string, text: string) =>
@@ -322,7 +322,10 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       ]);
       const judged = await inspectWorktrees(root, prs);
       const { verdict } = judged.find((j) => j.worktree.branch === 'wip-a') ?? {};
-      expect(verdict).toMatchObject({ removable: true, why: 'wip-a merged as PR #9' });
+      expect(verdict).toMatchObject({ removable: false, why: 'wip-a is part of merged PR #9' });
+      const kept = (await removeStale(root, judged, prs)).filter((r) => !r.removed);
+      expect(kept.map((r) => r.path)).toEqual([`${agents}/wip-a`]);
+      expect(kept[0]?.note).toContain('PR #9 may have changed or reverted its work');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -5,7 +5,6 @@ import {
   MAIN_REF,
   type MergedPr,
   mainCommit,
-  mergedAs,
   mergedPrOf,
   NO_PR,
   type PrFacts,
@@ -28,7 +27,13 @@ export type BranchVerdict = { stale: false } | { stale: true; why: string };
 export function judgeBranch(b: Branch, facts: BranchFacts): BranchVerdict {
   if (b.name === 'main' || b.checkedOut) return { stale: false };
   if (facts.merged) return { stale: true, why: `${b.name} is merged into origin/main` };
-  if (facts.mergedPr !== null) return { stale: true, why: mergedAs(b.name, facts) };
+  if (facts.mergedPr !== null)
+    return { stale: true, why: `${b.name} merged as PR #${facts.mergedPr}` };
+  if (facts.partOfPr !== null)
+    return {
+      stale: true,
+      why: `${b.name} is part of merged PR #${facts.partOfPr}; review its commits`,
+    };
   if (b.upstreamGone)
     return { stale: true, why: `upstream of ${b.name} is gone; review its commits` };
   return { stale: false };

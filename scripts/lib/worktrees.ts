@@ -15,10 +15,12 @@
  * Only a clean worktree whose work is already on `origin/main` goes: every
  * commit an ancestor of it, or — this repo squash-merges, so that is the usual
  * case — HEAD is the head of a merged pull request whose merge commit is still on
- * `origin/main` (`mergedPrs`, from `gh`), or a commit of one: a workstream's branch, merged
- * into the one the pull request was of and not reverted there (`lostFrom`). A commit made after
- * the merge exists nowhere else, so a HEAD that moved on keeps its worktree. A stale branch
- * with neither is reported with the command to run and left alone.
+ * `origin/main` (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
+ * so a HEAD that moved on keeps its worktree. A stale branch with neither is
+ * reported with the command to run and left alone. So is a workstream's branch, merged into the
+ * one the pull request was of: it may have reverted or rewritten that work. Whether the work
+ * landed as it was is not worth asking: of the first 19 such merges (#505) none had, as others
+ * went on in the same files.
  */
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -76,12 +78,12 @@ export async function listWorktrees(repoRoot: string): Promise<Worktree[]> {
   return parseWorktrees(res.stdout);
 }
 
-/** What a merged pull request says of a commit. */
+/** The merged pull request a commit went into, if any. */
 export interface PrFacts {
-  /** The one it went into, if any: as its head, or as a commit of it. */
+  /** As its head, which is what GitHub landed. */
   mergedPr: number | null;
-  /** What of its work that one may have landed without, to be read after `merged as PR #9, `. */
-  lost: string | null;
+  /** As another commit of it: no proof that the work is on main. */
+  partOfPr: number | null;
 }
 
 export interface WorktreeFacts extends PrFacts {
@@ -103,23 +105,23 @@ export type Verdict =
   | { stale: true; why: string; removable: true }
   | { stale: true; why: string; removable: false; blocker: string };
 
-export const mergedAs = (name: string, { mergedPr, lost }: PrFacts) =>
-  `${name} merged as PR #${mergedPr}${lost === null ? '' : `, ${lost}`}`;
-
 /**
  * A locked worktree has a live owner (the agent harness locks the ones it is
  * using) and the current one is in use by definition: neither is ever stale.
  */
 export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.current || wt.locked !== null) return { stale: false };
-  if (!facts.merged && !facts.upstreamGone && facts.mergedPr === null) return { stale: false };
+  const { merged, mergedPr, partOfPr, upstreamGone } = facts;
+  if (!merged && !upstreamGone && mergedPr === null && partOfPr === null) return { stale: false };
 
   const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
   const why = facts.merged
     ? `${name} is merged into origin/main`
     : facts.mergedPr !== null
-      ? mergedAs(name, facts)
-      : `upstream of ${name} is gone`;
+      ? `${name} merged as PR #${facts.mergedPr}`
+      : partOfPr !== null
+        ? `${name} is part of merged PR #${partOfPr}`
+        : `upstream of ${name} is gone`;
   if (facts.unclean !== null) {
     return { stale: true, why, removable: false, blocker: facts.unclean };
   }
@@ -129,13 +131,11 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
       why,
       removable: false,
       blocker:
-        'its commits are not in origin/main (a squash merge looks like this) — ' +
+        (partOfPr === null
+          ? 'its commits are not in origin/main (a squash merge looks like this) — '
+          : `PR #${partOfPr} may have changed or reverted its work before it landed — `) +
         `check, then: git worktree remove ${shellWord(wt.path)}`,
     };
-  }
-  if (!facts.merged && facts.lost !== null) {
-    const blocker = `${why}: check, then: git worktree remove ${shellWord(wt.path)}`;
-    return { stale: true, why, removable: false, blocker };
   }
   return { stale: true, why, removable: true };
 }
@@ -197,40 +197,13 @@ async function isPartOf(repoRoot: string, commit: string, of: string): Promise<b
   return (await run(argv, repoRoot)).code === 0;
 }
 
-export const NO_PR: PrFacts = { mergedPr: null, lost: null };
-
-/**
- * What the pull request that ended at `whole` landed without of the work of `head`, a commit of
- * it: a workstream that was merged in and then reverted is part of it all the same. Asked by
- * merging that work in once more: a file this changes lacks it. Where somebody went on in the
- * same lines it conflicts, and that is no loss.
- */
-async function lostFrom(
-  repoRoot: string,
-  main: string,
-  whole: string,
-  head: string,
-): Promise<string | null> {
-  const git = (...args: string[]) => run(['git', '--no-replace-objects', ...args], repoRoot);
-  const base = (await git('merge-base', main, head)).stdout.trim();
-  const how = ['--write-tree', '-z', '--name-only', '--no-messages', `--merge-base=${base}`];
-  const again = await git('merge-tree', ...how, whole, head);
-  const [tree = '', ...conflicts] = again.stdout.split('\0');
-  const differ = await git('diff-tree', '-r', '-z', '--name-only', '--no-renames', whole, tree);
-  // 1 is a conflict. Git before 2.40 takes no --merge-base.
-  if (again.code > 1 || differ.code !== 0)
-    return 'and this git cannot tell whether its work is in there';
-  const lost = differ.stdout.split('\0').filter((path) => path !== '' && !conflicts.includes(path));
-  if (lost.length === 0) return null;
-  const more = lost.length > 3 ? ` and ${lost.length - 3} more` : '';
-  return `without what it did to ${lost.slice(0, 3).join(', ')}${more} (reverted?)`;
-}
-
 const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
 
+export const NO_PR: PrFacts = { mergedPr: null, partOfPr: null };
+
 /**
- * The pull request that brought `head` to main: its own, by name and exact head, or one that
- * holds it among its commits. Proof only while what GitHub landed is on main's history now.
+ * The pull request that `head` went to main with: its own, by name and exact head, or one that
+ * holds it among its commits. Only while what GitHub landed is on main's history now.
  */
 export async function mergedPrOf(
   repoRoot: string,
@@ -244,7 +217,7 @@ export async function mergedPrOf(
     OID.test(mergeCommit?.oid ?? '') && (await isPartOf(repoRoot, mergeCommit?.oid ?? '', main));
   for (const pr of prs)
     if (pr.headRefName === branch && pr.headRefOid === head && (await landed(pr)))
-      return { mergedPr: pr.number, lost: null };
+      return { ...NO_PR, mergedPr: pr.number };
 
   // One question for all of them first: most branches are part of none.
   const heads = prs.map(({ headRefOid }) => headRefOid).filter((oid) => OID.test(oid));
@@ -253,8 +226,7 @@ export async function mergedPrOf(
   if (left.code !== 0 || left.stdout.trim() !== '') return NO_PR;
   for (const pr of prs)
     if (OID.test(pr.headRefOid) && (await isPartOf(repoRoot, head, pr.headRefOid)))
-      if (await landed(pr))
-        return { mergedPr: pr.number, lost: await lostFrom(repoRoot, main, pr.headRefOid, head) };
+      if (await landed(pr)) return { ...NO_PR, partOfPr: pr.number };
   return NO_PR;
 }
 

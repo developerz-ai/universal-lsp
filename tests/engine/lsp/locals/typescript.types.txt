@@ -26,3 +26,11 @@ interface Get<‹n›E extends Row> {
 function same<‹q›T>(x: ‹q›T): ‹q›T {
   return x as ‹q›T;
 }
+
+namespace Shop {
+  export type T = number;
+}
+type Held<‹x›T> = [‹x›T, Shop.T, Array<Shop.T>];
+class Own<‹y›Own> {
+  held?: ‹y›Own;
+}

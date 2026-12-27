@@ -244,6 +244,7 @@ public:
         std::erase_if(out_.unsure,
                       [&](const Use& u) { return std::ranges::binary_search(sure_, u.position); });
         std::erase_if(out_.uses, named);
+        std::erase_if(out_.type_uses, named);
         bind_patterns();
         merge(out_.definitions);
         const auto by_region = [](const Region& r) { return std::tuple(r.begin, ~r.end); };

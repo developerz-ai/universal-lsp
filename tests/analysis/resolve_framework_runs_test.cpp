@@ -74,17 +74,24 @@ INSTANTIATE_TEST_SUITE_P(
 
 INSTANTIATE_TEST_SUITE_P(
     OfInstances, RubyRuns,
-    testing::Values(RunCase{"ActiveJob.perform_all_later(SyncJob.new(1), MailJob.new(2))",
-                            kMail + " " + kSync},
-                    RunCase{"ActiveJob.perform_all_later([SyncJob.new(1), MailJob.new(2)])",
-                            kMail + " " + kSync},
-                    RunCase{"ActiveJob.perform_all_later(ids.map { |i| SyncJob.new(i) })", kSync},
-                    RunCase{"ActiveJob.perform_all_later(ids.map do |i|\n      i += 1\n"
-                            "      SyncJob.new(i)\n    end)",
-                            kSync},
-                    RunCase{"Delayed::Job.enqueue(SyncJob.new(1))", kSync},
-                    RunCase{"Delayed::Job.enqueue SyncJob.new(1), queue: 'x'", kSync},
-                    RunCase{"ActiveJob.perform_all_later(ids)", kMail + "? " + kSync + "?"}));
+    testing::Values(
+        RunCase{"ActiveJob.perform_all_later(SyncJob.new(1), MailJob.new(2))", kMail + " " + kSync},
+        RunCase{"ActiveJob.perform_all_later([SyncJob.new(1), MailJob.new(2)])",
+                kMail + " " + kSync},
+        RunCase{"ActiveJob.perform_all_later(ids.map { |i| SyncJob.new(i) })", kSync},
+        RunCase{"ActiveJob.perform_all_later(ids.map do |i|\n      i += 1\n"
+                "      SyncJob.new(i)\n    end)",
+                kSync},
+        RunCase{"ActiveJob.perform_all_later(ids.flat_map { |i| [SyncJob.new(i)] })", kSync},
+        // `each` gives `ids`, and `tap` what it is called on: not what the block does.
+        RunCase{"ActiveJob.perform_all_later(ids.each { |i| SyncJob.new(i) })",
+                kMail + "? " + kSync + "?"},
+        RunCase{"ActiveJob.perform_all_later(jobs.tap { MailJob.new(1) })",
+                kMail + "? " + kSync + "?"},
+        RunCase{"Delayed::Job.enqueue(ids.each { |i| SyncJob.new(i) })", ""},
+        RunCase{"Delayed::Job.enqueue(SyncJob.new(1))", kSync},
+        RunCase{"Delayed::Job.enqueue SyncJob.new(1), queue: 'x'", kSync},
+        RunCase{"ActiveJob.perform_all_later(ids)", kMail + "? " + kSync + "?"}));
 
 INSTANTIATE_TEST_SUITE_P(
     Unknown, RubyRuns,

@@ -18,7 +18,11 @@
             "retries with a default delay and exception in case of configured with nil",
             "falls back to the default retry on exception"
           ],
-          "strip": "^.*#test_\\d{4}_"
+          "printed": [
+            "Sidekiq::JobRetry::middleware::custom retry delay#test_0001_retries with a default delay",
+            "Sidekiq::JobRetry::middleware::custom retry delay#test_0006_retries with a default delay and exception in case of configured with nil",
+            "Sidekiq::JobRetry::middleware::custom retry delay#test_0009_falls back to the default retry on exception"
+          ]
         }
       ]
     },
@@ -38,7 +42,11 @@
             "should empty the retry and scheduled queues up to the current time",
             "can schedule"
           ],
-          "strip": "^.*#test_\\d{4}_"
+          "printed": [
+            "Sidekiq::Scheduled::poller#test_0001_executes client middleware",
+            "Sidekiq::Scheduled::poller#test_0002_should empty the retry and scheduled queues up to the current time",
+            "Actors::scheduler#test_0002_can schedule"
+          ]
         }
       ]
     },
@@ -54,7 +62,11 @@
         {
           "field": "tests",
           "setEquals": ["retrieves", "bulk requeues", "deals with errors"],
-          "strip": "^.*#test_\\d{4}_"
+          "printed": [
+            "Sidekiq::BasicFetch#test_0001_retrieves",
+            "Sidekiq::BasicFetch#test_0003_bulk requeues",
+            "Actors::processor#test_0002_deals with errors"
+          ]
         }
       ]
     },

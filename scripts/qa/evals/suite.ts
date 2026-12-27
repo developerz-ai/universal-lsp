@@ -16,8 +16,8 @@ export type ExactCheck =
   | { matches: string }
   | { notContains: string }
   | { field: string; equals: string }
-  /** `strip`: what a runner prints in front of a name, a regex: the answer may have it or not. */
-  | { field: string; setEquals: string[]; strip?: string }
+  /** `printed`: each of them as the test runner prints it, in their order: as good as the name. */
+  | { field: string; setEquals: string[]; printed?: string[] }
   | { field: string; contains: string }
   | { field: string; includes: string };
 
@@ -76,8 +76,10 @@ export function validateSuite(
         out.push(`${where}: exact check needs exactly one operator: ${operators.join(' / ')}`);
         continue;
       }
-      if ('strip' in e && (!('setEquals' in e) || !isRegex(e.strip)))
-        out.push(`${where}: strip needs a regex, beside setEquals`);
+      if ('printed' in e && !('setEquals' in e && printsEach(e.printed, e.setEquals)))
+        out.push(
+          `${where}: printed needs each name of setEquals, in order, as its runner prints it`,
+        );
       if ('matches' in e) {
         if ('field' in e || typeof e.matches !== 'string') {
           out.push(`${where}: matches needs a string regex and no field`);
@@ -109,6 +111,18 @@ export function validateSuite(
     }
   }
   return out;
+}
+
+/** `Actors::scheduler#test_0002_can schedule` is `can schedule`. */
+function printsEach(printed: unknown, names: unknown): boolean {
+  return (
+    Array.isArray(printed) &&
+    Array.isArray(names) &&
+    printed.length === names.length &&
+    printed.every(
+      (p, i) => typeof p === 'string' && /^.+#test_\d{4}_/.exec(p)?.[0] + names[i] === p,
+    )
+  );
 }
 
 function isRegex(text: unknown): boolean {
@@ -175,8 +189,8 @@ export function gradeExact(
         const valid = Array.isArray(value) && value.every((v) => typeof v === 'string');
         if (fields && !valid) diagnose(`${c.field} must be a string array`, 'setEquals' in c);
         if ('setEquals' in c) {
-          const strip = c.strip === undefined ? null : new RegExp(c.strip);
-          const given = valid ? value.map((v) => (strip ? v.replace(strip, '') : v)) : [];
+          const named = (v: string) => c.setEquals[c.printed?.indexOf(v) ?? -1] ?? v;
+          const given: string[] = valid ? value.map(named) : [];
           // Invalid arrays earn no credit, even if some elements match.
           for (const expected of new Set(c.setEquals))
             if (!given.includes(expected))

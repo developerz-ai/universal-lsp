@@ -29,18 +29,16 @@
  *   discipline — see scripts/lint/graph-lite-vocabulary.ts.
  *
  * STATUS
- *   Model phase (v0.1.0): the in-memory node/edge model with typed
- *   properties ships behind this ABI — create/destroy, add/remove, counts,
- *   adjacency listing and property storage — with stable, never-reused ids and
- *   both adjacency directions materialized contiguously (see benchmark.md).
- *   Native traversal ships over the contiguous forward and reverse adjacency.
- *   Persistence ships: save/load through this ABI, with an explicit format
- *   version and verified checksums — see docs/graph-lite/persistence.md.
- *   v0.2.0 (unreleased) moves to a CSR base + overlay store and persistence
- *   format v2 (mmap load; v1 files are refused, not migrated), and adds
+ *   0.2.0 was the first release. Behind this ABI: the in-memory node/edge model
+ *   with typed properties (create/destroy, add/remove, counts, adjacency
+ *   listing) over a CSR base + overlay store, with stable, never-reused ids and
+ *   both adjacency directions materialized contiguously (see benchmark.md);
+ *   native traversal over them, with tag-set filters (graph-lite/walk.h);
  *   read-only snapshots, id reservation, all-or-nothing batches and
- *   embedder-driven compaction (graph-lite/batch.h), tag-set filters
- *   (graph-lite/walk.h) and whole-graph algorithms (graph-lite/algo.h).
+ *   embedder-driven compaction (graph-lite/batch.h); whole-graph algorithms
+ *   (graph-lite/algo.h); and save/load in persistence format v2, a mapped load
+ *   with an explicit format version and verified checksums (v1 files are
+ *   refused, not migrated) — see docs/graph-lite/persistence.md.
  *
  * Licensed under the MIT License. See graph-lite/LICENSE.
  */

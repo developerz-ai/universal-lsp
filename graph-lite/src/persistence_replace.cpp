@@ -154,7 +154,7 @@ public:
     // Closes the written file and reports it: a write may fail as late as here.
     [[nodiscard]] int close_file() noexcept { return ::close(file_.release()) == 0 ? 0 : errno; }
 
-    // The file left for its published name; only the directory is left to remove.
+    // The file moved to its published name; only the directory is left to remove.
     void file_published() noexcept { file_exists_ = false; }
 
     void remove() noexcept {
@@ -267,19 +267,27 @@ int match_destination(int directory, const char* name, int file, bool* existing)
 }
 
 // Bytes and metadata to the device, not only to its cache where the system
-// tells the two apart.
+// tells the two apart. A signal may end the wait early: it is waited for again.
 int flush(int fd) noexcept {
+    for (;;) {
 #ifdef __APPLE__
-    return ::fcntl(fd, F_FULLFSYNC) == 0 ? 0 : errno;
+        const int result = ::fcntl(fd, F_FULLFSYNC);
 #else
-    return ::fsync(fd) == 0 ? 0 : errno;
+        const int result = ::fsync(fd);
 #endif
+        if (result == 0)
+            return 0;
+        if (errno != EINTR)
+            return errno;
+    }
 }
 
 int write_all(int fd, const std::vector<unsigned char>& bytes) noexcept {
     size_t written = 0;
     while (written < bytes.size()) {
         const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
+        if (n < 0 && errno == EINTR)
+            continue;
         if (n <= 0)
             return n == 0 ? EIO : errno;
         written += static_cast<size_t>(n);
@@ -287,24 +295,29 @@ int write_all(int fd, const std::vector<unsigned char>& bytes) noexcept {
     return 0;
 }
 
-// One rename over a destination that exists; a publication that refuses to
-// overwrite when there was none, so a competing creator's file survives.
-int publish(Staging& staging, int directory, const char* name, bool existing) noexcept {
-    if (existing) {
-        if (::renameat(staging.directory(), Staging::kFile, directory, name) != 0)
-            return errno;
-    } else {
+// Gives the staged file its name unless something has that name already, so a
+// competing creator's file survives. A rename moves it there; a link leaves the
+// staged name behind for the staging directory's own removal.
+int publish_new(Staging& staging, int directory, const char* name) noexcept {
 #ifdef __linux__
-        if (::syscall(SYS_renameat2, staging.directory(), Staging::kFile, directory, name,
-                      RENAME_NOREPLACE) != 0)
-            return errno;
-#else
-        if (::linkat(staging.directory(), Staging::kFile, directory, name, 0) != 0)
-            return errno;
-        if (::unlinkat(staging.directory(), Staging::kFile, 0) != 0)
-            return errno;
-#endif
+    if (::syscall(SYS_renameat2, staging.directory(), Staging::kFile, directory, name,
+                  RENAME_NOREPLACE) == 0) {
+        staging.file_published();
+        return 0;
     }
+    // EINVAL, EOPNOTSUPP: the filesystem has no such rename (NFS, many FUSE
+    // mounts). ENOSYS: the kernel or a sandbox has none. None of them has
+    // changed anything.
+    if (errno != EINVAL && errno != EOPNOTSUPP && errno != ENOSYS)
+        return errno;
+#endif
+    return ::linkat(staging.directory(), Staging::kFile, directory, name, 0) == 0 ? 0 : errno;
+}
+
+// One rename over the file that has the name.
+int publish_over(Staging& staging, int directory, const char* name) noexcept {
+    if (::renameat(staging.directory(), Staging::kFile, directory, name) != 0)
+        return errno;
     staging.file_published();
     return 0;
 }
@@ -461,7 +474,9 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return error;
     if (const int error = staging->close_file(); error != 0)
         return error;
-    if (const int error = publish(*staging, directory.get(), name.c_str(), existing); error != 0)
+    if (const int error = existing ? publish_over(*staging, directory.get(), name.c_str())
+                                   : publish_new(*staging, directory.get(), name.c_str());
+        error != 0)
         return error;
     staging->remove();
     return flush(directory.get()); // after the removal: one sync covers both

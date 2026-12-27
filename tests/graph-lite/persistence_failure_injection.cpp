@@ -2,6 +2,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 
 #include <atomic>
@@ -22,9 +23,11 @@ bool fail(const char* name) {
 std::atomic<long> kill_at{0};
 std::atomic<long> calls{0};
 
-// Fault sweep: once armed, the Nth filesystem call fails with EIO instead of
-// running, and its name is kept so a test can tell which one it was.
+// Fault sweep: once armed, the Nth filesystem call fails with EIO, or with the
+// error it was armed with, instead of running, and its name is kept so a test
+// can tell which one it was.
 std::atomic<long> fail_at{0};
+std::atomic<int> fail_with{EIO};
 std::atomic<const char*> faulted{nullptr};
 
 // True when this call is the one to fail, errno set.
@@ -39,9 +42,12 @@ std::atomic<const char*> faulted{nullptr};
     if (call != fail_target)
         return false;
     faulted.store(name);
-    errno = EIO;
+    errno = fail_with.load();
     return true;
 }
+
+// How a filesystem without renameat2's RENAME_NOREPLACE refuses it; 0: it has it.
+std::atomic<int> rename_refusal{0};
 } // namespace
 
 extern "C" void graph_lite_test_enable_interposition() {}
@@ -56,7 +62,18 @@ extern "C" void graph_lite_test_kill_at_step(long target) {
 extern "C" void graph_lite_test_fail_at_step(long target) {
     calls.store(0);
     faulted.store(nullptr);
+    fail_with.store(EIO);
     fail_at.store(target);
+}
+
+// The same, failing the way a call ended by a signal does.
+extern "C" void graph_lite_test_interrupt_at_step(long target) {
+    graph_lite_test_fail_at_step(target);
+    fail_with.store(EINTR);
+}
+
+extern "C" void graph_lite_test_refuse_renames(int error) {
+    rename_refusal.store(error);
 }
 
 // The call the armed fault hit, or null when the sweep ran past the last one.
@@ -100,6 +117,14 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
         return -1;
     }
     return real(fd, data, size);
+}
+
+extern "C" ssize_t pread(int fd, void* data, size_t size, off_t offset) {
+    if (step("pread"))
+        return -1;
+    using Function = ssize_t (*)(int, void*, size_t, off_t);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "pread"));
+    return real(fd, data, size, offset);
 }
 
 extern "C" int fsync(int fd) {
@@ -245,6 +270,10 @@ extern "C" int close(int fd) {
 extern "C" long syscall(long number, ...) {
     if (step("syscall"))
         return -1;
+    if (const int error = rename_refusal.load(); number == SYS_renameat2 && error != 0) {
+        errno = error;
+        return -1;
+    }
     va_list args;
     va_start(args, number);
     long a[6];

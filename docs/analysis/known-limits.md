@@ -263,10 +263,15 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   candidate of each fixture of its name outside of test files. A name put together at run time
   (`getfixturevalue(kind + "_store")`) is seen by nobody.
 - **What an operator, a conversion or a destructor is run by has no edge**, in any language: `a + b`,
-  `till[0]`, `if (till)`, the end of a scope, nor has C++'s `a.operator==(b)`. Whose it is, the
-  types of both sides decide, and which of them a base or another file has. The definition is found by
-  its name and has what its body uses; the answer about its uses says that nothing looked for them
-  ([mcp.md](../engine/mcp.md#what-a-zero-says)).
+  `till[0]`, `if (till)`, the end of a scope. Whose it is, the types of both sides decide, and which of
+  them a base or another file has. The definition is found by its name and has what its body uses; the
+  answer about its uses says that nothing looked for them
+  ([mcp.md](../engine/mcp.md#what-a-zero-says)). C++'s `a.operator==(b)` has none either, but writes
+  the name: it is `unexplained`.
+- **`map` with `mode: unreferenced` lists what five languages run without its name**: OCaml's
+  `let ( <+> )`, Objective-C's `dealloc`, Perl's `DESTROY`, R's `` `%+%` `` and GDScript's `_init`. Their
+  plugins do not mark them (`@definition.implicit`). TypeScript's `[Symbol.iterator]()` and R's
+  `"+.money" <- function` are no definitions.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.

@@ -168,6 +168,7 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     static_cast<void>(locals);
     static_cast<void>(injections);
     static_cast<void>(reopened); // no fact of a file depends on it
+    static_cast<void>(runs);     // resolution rules, not extracted facts
     const auto& [arrow, colon, type_call, literal, any_case_literal, new_method, constructors,
                  instance_separator, declarations, implicit_self, directory_package, members_only,
                  callable_fields, unseen_names, foreign_names, globals, agreeing_writes, family,
@@ -207,13 +208,6 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     }
     if (!annotations.empty()) { // the same
         out.list(annotations, [&out](const std::string& type) { out.add(type); });
-    }
-    if (!runs.empty()) {
-        out.add(std::string_view("runs"));
-        out.list(runs, [&out](const plugin::RunRule& rule) {
-            out.add(rule.target);
-            out.list(rule.spellings, [&out](const std::string& word) { out.add(word); });
-        });
     }
     return std::move(out).take();
 }

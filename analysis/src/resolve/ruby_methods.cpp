@@ -153,7 +153,7 @@ Outcome RubyLookup::registered_call(std::uint32_t ref, std::string_view target) 
         return {};
     }
     const auto enclosing = scope_of(lookup_.facts_, ref);
-    const auto classes = lookup_.types_named(receiver, enclosing);
+    auto classes = lookup_.types_named(receiver, enclosing);
     if (!classes.found()) {
         return classes;
     }

@@ -273,6 +273,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             std::optional<FileNames> names; // read only when a word is found
             const bool own = speech(snap.files()[file]->language()) == group;
             const auto* language = snap.languages().find(snap.files()[file]->language());
+            const bool registered_words =
+                language != nullptr &&
+                std::ranges::any_of(language->rules().runs, [&](const auto& rule) {
+                    return std::ranges::any_of(rule.spellings, [&](const auto& word) {
+                        return text.find(word) != std::string_view::npos;
+                    });
+                });
             const auto found = [&](std::size_t w, std::uint32_t begin) {
                 auto& asking = asked[w].symbols();
                 if (asking.empty() || expired() || (scan.settled && scan.settled(file, begin))) {
@@ -340,8 +347,11 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                         add(place);
                     }
                 };
+                // Ordinary spellings can use graph proofs when the file writes no registered
+                // spelling whose edge could be mistaken for that literal spelling.
+                const bool literal_proof = registered_target.empty() && !registered_words;
                 const auto proven =
-                    own && !exact_word
+                    own && (!exact_word || literal_proof)
                         ? names->in_time(std::optional<ProvenPlace>{},
                                          [&] { return names->proven(asked[w], begin); })
                         : std::nullopt;

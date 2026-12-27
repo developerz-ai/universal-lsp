@@ -90,6 +90,8 @@ struct RegisteredCallSite {
     std::uint32_t reference;
     SymRef target;
     bool certain;
+
+    friend bool operator==(const RegisteredCallSite&, const RegisteredCallSite&) = default;
 };
 
 struct FileResolution {

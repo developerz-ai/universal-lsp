@@ -202,10 +202,6 @@ void change(std::vector<ulsp::plugin::SingularEnding>& field) {
     field.push_back({.many = "xs", .one = "x"});
 }
 
-void change(std::vector<ulsp::plugin::RunRule>& field) {
-    field.push_back({.target = "work", .spellings = {"later"}});
-}
-
 template <class Enum>
     requires std::is_enum_v<Enum>
 void change(Enum& field) {
@@ -224,7 +220,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
                wrappers, annotations, provider_files, names, receivers, singular, reopened, limit,
                runs] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
-        static_cast<void>(provider_files); // the resolver's
+        static_cast<void>(std::tie(provider_files, runs)); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
                order, self, package, members, callable, unseen, foreign, globals, agreeing, family,
                elsewhere] = receivers;
@@ -233,7 +229,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         const auto all =
             std::tie(qualifier, module_qualifier, setter, keywords, wrappers, annotations, names,
                      limit, arrow, colon, type_call, literal, any_case, new_method, order, self,
-                     package, members, callable, unseen, globals, agreeing, singular, runs);
+                     package, members, callable, unseen, globals, agreeing, singular);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -244,7 +240,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 24;
+    constexpr std::size_t rules = 23;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";
@@ -283,7 +279,7 @@ TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     EXPECT_TRUE(registry.find("lua")->rules().run_target("perform_later").empty());
 }
 
-TEST(RulesFromPlugin, RunsOrderIsCanonicalAndTheTargetIsFingerprinted) {
+TEST(RulesFromPlugin, RunsDoNotInvalidateExtractedFacts) {
     const auto lower = [](const std::string& runs) {
         return extract::rules_from_plugin(plugin_from({{"plugin.lua", R"lua(return {
   name = "x", version = "0.1.0", engine = ">=1.0",
@@ -294,8 +290,10 @@ TEST(RulesFromPlugin, RunsOrderIsCanonicalAndTheTargetIsFingerprinted) {
     const auto b = lower("{ check = { 'check_now' }, work = { 'later', 'now' } }");
     const auto c = lower("{ check = { 'check_now' }, run = { 'later', 'now' } }");
     EXPECT_EQ(a.run_target("later"), "work");
+    EXPECT_EQ(b.run_target("later"), "work");
+    EXPECT_EQ(c.run_target("later"), "run");
     EXPECT_EQ(extract::rules_fingerprint(a, {}), extract::rules_fingerprint(b, {}));
-    EXPECT_NE(extract::rules_fingerprint(b, {}), extract::rules_fingerprint(c, {}));
+    EXPECT_EQ(extract::rules_fingerprint(b, {}), extract::rules_fingerprint(c, {}));
 }
 
 // Every process holds the registry: it must not copy what the binary holds.

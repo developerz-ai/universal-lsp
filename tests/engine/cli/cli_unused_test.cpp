@@ -80,9 +80,11 @@ TEST_F(CliUnused, ActiveJobCallsReachOnlyTheirOwnInstanceMethods) {
         "require 'rails/all'\nmodule Shop\n  class Application < Rails::Application\n  end\nend\n");
     spit(repo() / "app/jobs/application_job.rb", "class ApplicationJob < ActiveJob::Base\nend\n");
     spit(repo() / "app/jobs/sync_job.rb", "class SyncJob < ApplicationJob\n"
-                                          "  def perform(id) = id\n  def spare = nil\nend\n");
+                                          "  def perform(id) = id\nend\n");
     spit(repo() / "app/jobs/notify_job.rb", "class NotifyJob < ApplicationJob\n"
                                             "  def perform(id) = id\nend\n");
+    // Job files are entrypoints, so put the unused method in an ordinary helper file.
+    spit(repo() / "lib/job_helper.rb", "class JobHelper\n  def spare = nil\nend\n");
     // The same caller calls two jobs, using the same spelling for one call to each.
     spit(repo() / "app/services/scheduler.rb", "class Scheduler\n\n\n"
                                                "  def schedule(id)\n"
@@ -94,7 +96,7 @@ TEST_F(CliUnused, ActiveJobCallsReachOnlyTheirOwnInstanceMethods) {
 
     expect_incoming_calls("SyncJob#perform", "app/services/scheduler.rb", {5, 7});
     expect_incoming_calls("NotifyJob#perform", "app/services/scheduler.rb", {6});
-    expect_only_the_spare_method_is_unused("app/jobs");
+    expect_only_the_spare_method_is_unused(".");
 }
 
 TEST_F(CliUnused, SidekiqSchedulingCallsReachTheInstanceMethodAtEachLine) {

@@ -155,9 +155,10 @@ function hold(path: string) {
 }
 
 const dry = switches.has('--dry-run');
+// Before any command acts: an option it does not have is no wish to run it without.
+if (dry && command !== 'rm') usageExit('--dry-run is for rm', USAGE);
+if (values['--from'] !== undefined && command !== 'add') usageExit('--from is for add', USAGE);
 if (command === 'rm' && name !== undefined) await rm(name, dry);
-else if (dry) usageExit('--dry-run is for rm', USAGE);
-else if (values['--from'] !== undefined && command !== 'add') usageExit('--from is for add', USAGE);
 else if (command === 'list' && name === undefined) list();
 else if (command === 'add' && name !== undefined) await add(name, values['--from']);
 else usageExit(`cannot read '${args.join(' ')}'`, USAGE);

@@ -48,3 +48,5 @@ says `Expected nil to be truthy.`
 The JSON answer's `files` and `tests` arrays must equal the complete unordered sets
 in the table, with each complete name as its own string. Extra entries are wrong;
 a longer name cannot stand in for a shorter one. The baseline failure is excluded.
+What minitest prints for a failure, `Actors::scheduler#test_0002_can schedule`, is the
+name `can schedule`: a name counts with that prefix and without it.

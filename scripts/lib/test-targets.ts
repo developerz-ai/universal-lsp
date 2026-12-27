@@ -15,9 +15,7 @@ export interface Suite {
 }
 
 export type Selection =
-  | { kind: 'targets'; targets: string[] }
-  | { kind: 'all'; reason: string }
-  | { kind: 'none' };
+  { kind: 'targets'; targets: string[] } | { kind: 'all'; reason: string } | { kind: 'none' };
 
 /** What a value-parameterised test may be called after its last slash. */
 export interface Params {

@@ -143,8 +143,7 @@ function owe(s: RunState, repo: SoakRepo, at: number): void {
 }
 
 type Asked =
-  | { lost: true }
-  | { lost: false; ms: number; text: string; ok: boolean; answered: boolean };
+  { lost: true } | { lost: false; ms: number; text: string; ok: boolean; answered: boolean };
 
 async function ask(
   session: Session,

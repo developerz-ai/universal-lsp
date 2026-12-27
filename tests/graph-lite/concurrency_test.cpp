@@ -16,6 +16,7 @@
 #include <deque>
 #include <mutex>
 #include <random>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -26,12 +27,14 @@ struct Reading {
     size_t edges = 0;
     std::vector<graph_lite_id> walk;
     int64_t sum = 0;
+    std::string texts;
 
     bool operator==(const Reading&) const = default;
 };
 
-// Counts, a breadth-first walk from node 1, and a property sum: enough reads
-// to touch base, overlay, tombstones and columns.
+// Counts, a breadth-first walk from node 1, a property sum and the string
+// values: enough reads to touch base, overlay, tombstones, columns and the
+// string bytes a snapshot shares with the graph.
 Reading read(const graph_lite_graph* g) {
     Reading r;
     r.nodes = graph_lite_node_count(g);
@@ -45,6 +48,11 @@ Reading read(const graph_lite_graph* g) {
             int64_t v = 0;
             if (graph_lite_get_int(g, GRAPH_LITE_NODE, id, "w", &v) == GRAPH_LITE_OK)
                 r.sum += v;
+            char text[32] = {};
+            size_t length = 0;
+            if (graph_lite_get_string(g, GRAPH_LITE_NODE, id, "s", text, sizeof(text), &length) ==
+                GRAPH_LITE_OK)
+                r.texts += text;
         }
         graph_lite_traversal_destroy(t);
     }
@@ -80,6 +88,9 @@ TEST(GraphLiteConcurrency, SnapshotsStayStableUnderWriterBuildersAndCompactor) {
     for (int i = 0; i < 2000; ++i) {
         const graph_lite_id id = add_node(g.get(), 1);
         ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, id, "w", i), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, id, "s",
+                                        ("text " + std::to_string(i % 1500)).c_str()),
+                  GRAPH_LITE_OK);
         if (i > 0)
             (void)add_edge(g.get(), id / 2, id);
     }
@@ -136,6 +147,10 @@ TEST(GraphLiteConcurrency, SnapshotsStayStableUnderWriterBuildersAndCompactor) {
             if (graph_lite_remove_node(g.get(), 1001 + rng() % 999) == GRAPH_LITE_OK)
                 ++removed;
             (void)add_edge(g.get(), 1 + rng() % 1000, 1 + rng() % 1000);
+            // Lets go of a value snapshots may be reading, on this thread or theirs.
+            EXPECT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, 1 + rng() % 100, "s",
+                                            std::to_string(writes).c_str()),
+                      GRAPH_LITE_OK);
             ++writes;
         }
         const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(30);

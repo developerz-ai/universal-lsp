@@ -12,11 +12,19 @@
 
 namespace ulsp::indexer {
 
-/// By dense node: how many certain edges lead from `changed` to it, at most `depth`; kNoIndex where
-/// none do. A guess, a name nothing explains, or a method that somebody with an instance may run,
-/// ties nothing.
-std::vector<std::uint32_t> proven_hops(const IndexSnapshot& snap,
-                                       std::span<const std::uint32_t> changed, std::uint32_t depth);
+struct ProvenHops {
+    /// By dense node: how many certain edges lead from the change to it; kNoIndex where none do. A
+    /// guess, a name nothing explains, or a method that somebody with an instance may run, ties
+    /// nothing.
+    std::vector<std::uint32_t> away;
+    /// The classes that have one of those by an association alone, ascending: what names them is
+    /// tied to nothing for that (index/association_users.hpp).
+    std::vector<std::uint32_t> holders;
+};
+
+/// At most `depth` edges from `changed`.
+ProvenHops proven_hops(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
+                       std::uint32_t depth);
 
 /// Says of each of `doubts` how far from the change it is (Doubt::hops), by those `hops`.
 void prove(const IndexSnapshot& snap, const std::vector<std::uint32_t>& hops,

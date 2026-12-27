@@ -4,8 +4,8 @@
 
 #include <cassert>
 #include <cstring>
-#include <memory>
 #include <stdexcept>
+#include <string_view>
 
 namespace graph_lite::internal {
 
@@ -70,17 +70,9 @@ uint64_t KeyTable::memory_bytes() const noexcept {
 }
 
 StringPool::StringPool(const StringPool& other)
-    : free_(other.free_), bytes_(other.bytes_), index_(other.index_) {
-    free_.reserve(other.free_.capacity()); // release() relies on the capacity
-    entries_.reserve(other.entries_.size());
-    for (const Entry& entry : other.entries_) {
-        Entry copy{nullptr, entry.hash, entry.length, entry.refs};
-        if (entry.text) {
-            copy.text = std::make_unique<char[]>(entry.length + 1);
-            std::memcpy(copy.text.get(), entry.text.get(), entry.length + 1);
-        }
-        entries_.push_back(std::move(copy));
-    }
+    : entries_(other.entries_), bytes_(other.bytes_), index_(other.index_) {
+    free_.reserve(entries_.size()); // release() pushes without allocating
+    free_.insert(free_.end(), other.free_.begin(), other.free_.end());
 }
 
 StringPool& StringPool::operator=(const StringPool& other) {
@@ -102,8 +94,7 @@ uint64_t StringPool::acquire(const char* text) {
             return U64Map::value(found);
         }
     }
-    auto copy = std::make_unique<char[]>(length + 1);
-    std::memcpy(copy.get(), text, length + 1);
+    SharedText copy(std::string_view(text, length));
     const uint64_t handle = free_.empty() ? entries_.size() : free_.back();
     if (free_.empty()) {
         reserve_for(entries_, entries_.size() + 1);
@@ -116,7 +107,7 @@ uint64_t StringPool::acquire(const char* text) {
     else
         free_.pop_back();
     entries_[handle] = Entry{std::move(copy), hash, length, 1};
-    bytes_ += length + 1;
+    bytes_ += SharedText::bytes_for(length);
     return handle;
 }
 
@@ -128,7 +119,7 @@ void StringPool::release(uint64_t handle) noexcept {
     const uint64_t* indexed = index_.find(entry.hash);
     if (indexed != nullptr && U64Map::value(indexed) == handle)
         index_.erase(entry.hash);
-    bytes_ -= entry.length + 1;
+    bytes_ -= SharedText::bytes_for(entry.length);
     entry = Entry{};
     free_.push_back(handle); // capacity covers every entry: cannot throw
 }

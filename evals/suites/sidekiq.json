@@ -17,7 +17,8 @@
             "retries with a default delay",
             "retries with a default delay and exception in case of configured with nil",
             "falls back to the default retry on exception"
-          ]
+          ],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },
@@ -36,7 +37,8 @@
             "executes client middleware",
             "should empty the retry and scheduled queues up to the current time",
             "can schedule"
-          ]
+          ],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },
@@ -51,7 +53,8 @@
         },
         {
           "field": "tests",
-          "setEquals": ["retrieves", "bulk requeues", "deals with errors"]
+          "setEquals": ["retrieves", "bulk requeues", "deals with errors"],
+          "strip": "^.*#test_\\d{4}_"
         }
       ]
     },

@@ -97,6 +97,18 @@ one agent's session, and answers one question after another, never two at once.
 - This is one small project, starting from nothing. Once its index is there, CodeGraph answers in milliseconds
   too.
 
+How long one answer took in the median round, once ulsp had its index:
+
+| Question                  | ulsp, median                       |
+| ------------------------- | ---------------------------------- |
+| Where is it               | 0.9 ms, one in twenty over 3.1 ms  |
+| Show it                   | 3.0 ms, one in twenty over 20.3 ms |
+| What calls it             | 1.6 ms, one in twenty over 17.4 ms |
+| What breaks if it changes | 1.6 ms, one in twenty over 9.8 ms  |
+
+This is Gin alone, the smallest of the six. The [next section](#once-everything-is-indexed) has the times
+over all six.
+
 ## Once everything is indexed
 
 With all six projects open, 20 functions in each, the same questions to both, three rounds. Median of the

@@ -86,6 +86,20 @@ TEST(QueryParse, AnOperatorIsAName) {
     EXPECT_TRUE(asked.question);
 }
 
+// Extraction has one spelling for each, so a question that spaces it asks for that one.
+TEST(QueryParse, AnOperatorIsItsNameHoweverItIsSpaced) {
+    for (const auto& [text, name] : std::vector<std::pair<std::string, std::string>>{
+             {"operator [ ]", "operator[]"},
+             {"who calls operator new []", "operator new[]"},
+             {"operator delete [ ]", "operator delete[]"},
+             {"operator,(const Till&)", "operator,"},
+             {"what does `operator,` do", "operator,"}}) {
+        const auto asked = search::parse_query(text);
+        ASSERT_EQ(asked.operators.size(), 1U) << text;
+        EXPECT_EQ(asked.operators.front().name, name) << text;
+    }
+}
+
 TEST(QueryParse, AWordOrASignOfAnExpressionIsNoOperator) {
     for (const std::string text :
          {"operator precedence", "a == b", "GET /", "the operator, then"}) {

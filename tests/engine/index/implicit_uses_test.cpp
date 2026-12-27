@@ -44,6 +44,13 @@ protected:
         snap_ = index_->settle().snapshot;
     }
 
+    /// Takes in the files written since.
+    void read_again() {
+        index_.reset();
+        index_ = open();
+        snap_ = index_->settle().snapshot;
+    }
+
     std::string place(Row row) const {
         const auto v = indexer::view(*snap_, snap_->row_node(row));
         return v.path + ":" + std::to_string(v.line);
@@ -79,6 +86,7 @@ protected:
 TEST_F(ImplicitUses, ASpecNamesThemAsTheyAreWritten) {
     EXPECT_EQ(places("Till::operator[]"), Names{"till.hpp:6"});
     EXPECT_EQ(places("shop::Till::operator []"), Names{"till.hpp:6"});
+    EXPECT_EQ(places("shop::Till::operator [ ](int)"), Names{"till.hpp:6"});
     EXPECT_EQ(places("::shop::Till::operator[]"), Names{"till.hpp:6"});
     EXPECT_EQ(places("till.hpp:Till::operator[]"), Names{"till.hpp:6"});
     EXPECT_EQ(places("operator[]"), (Names{"till.hpp:16", "till.hpp:6"}));
@@ -102,6 +110,61 @@ TEST_F(ImplicitUses, OneThatIsNotThereIsNoOther) {
     EXPECT_EQ(places("row"), Names{"row.dart:1"});
     EXPECT_EQ(places("till"), Names{"till.hpp:4"}) << "and not its destructor";
     EXPECT_EQ(indexer::rows_named(snap_->symbols(), "till").size(), 1U);
+}
+
+/// `new` and `new[]` are two, and the comma is a name where its parameters follow it.
+TEST_F(ImplicitUses, TheOneAskedIsNotItsNeighbour) {
+    spit(repo() / "pool.hpp", "struct Pool {\n  void* operator new(unsigned long n);\n"
+                              "  void* operator new[](unsigned long n);\n"
+                              "  void operator delete(void* p);\n"
+                              "  void operator delete[](void* p);\n"
+                              "  Pool operator,(const Pool& o) const;\n};\n");
+    read_again();
+    EXPECT_EQ(places("operator new"), Names{"pool.hpp:2"});
+    EXPECT_EQ(places("operator new []"), Names{"pool.hpp:3"});
+    EXPECT_EQ(places("Pool::operator delete"), Names{"pool.hpp:4"});
+    EXPECT_EQ(places("Pool::operator delete [ ]"), Names{"pool.hpp:5"});
+    EXPECT_EQ(places("operator,(const Pool&)"), Names{"pool.hpp:6"});
+}
+
+/// An example is meant where the program has none, and of several the one whose owner fits best.
+TEST_F(ImplicitUses, OfExamplesInDocumentsTheOwnerDecidesToo) {
+    const auto example = [](const std::string& before, const std::string& type,
+                            const std::string& after) {
+        return "# Use\n\n```cpp\n" + before + "struct " + type +
+               " {\n  int operator[](int i) const { return i; }\n};\n" + after + "```\n";
+    };
+    spit(repo() / "docs/a.md", example("namespace shop { ", "Case", "}\n"));
+    spit(repo() / "docs/b.md", example("", "Case", ""));
+    spit(repo() / "docs/c.md", example("", "Case", ""));
+    spit(repo() / "docs/d.md", example("", "Till", ""));
+    read_again();
+    EXPECT_EQ(places("shop::Case::operator[]"), Names{"docs/a.md:5"});
+    EXPECT_EQ(places("Case::operator[]"), (Names{"docs/b.md:5", "docs/c.md:5"}));
+    EXPECT_EQ(places("Till::operator[]"), Names{"till.hpp:6"}) << "the program's own";
+}
+
+/// Nothing but signs, or no ASCII at all: what is left of either without its signs is nothing, and
+/// that all of them have in common.
+TEST_F(ImplicitUses, ADottedSignAndOneThatIsNoAsciiAreNamesOfTheirOwn) {
+    spit(repo() / "till.swift", "struct Case {\n"
+                                "  static func + (a: Case, b: Case) -> Case { a }\n"
+                                "  static func .+ (a: Case, b: Case) -> Case { a }\n"
+                                "  static func ∘ (a: Case, b: Case) -> Case { a }\n}\n");
+    spit(repo() / "Till.hs", "module Till where\na .&. b = a\na <.> b = a\n");
+    spit(repo() / "till.py", "def 计():\n    return 1\n\n\ndef größe():\n    return 2\n");
+    read_again();
+    EXPECT_EQ(places("Case.+"), Names{"till.swift:2"});
+    EXPECT_EQ(places("Case..+"), Names{"till.swift:3"});
+    EXPECT_EQ(places(".+"), Names{"till.swift:3"});
+    EXPECT_EQ(places("∘"), Names{"till.swift:4"});
+    EXPECT_EQ(places(".&."), Names{"Till.hs:2"});
+    EXPECT_EQ(places("<.>"), Names{"Till.hs:3"});
+    EXPECT_EQ(places("Größe"), Names{"till.py:5"}) << "case may differ";
+    for (const std::string spec : {".-", ".|.", "<|.", "√", "Case.√", "数", "grüße"}) {
+        EXPECT_EQ(places(spec), Names{}) << spec;
+        EXPECT_TRUE(indexer::rows_named(snap_->symbols(), spec).empty()) << spec;
+    }
 }
 
 /// Dart's is named `==`: both ways of writing it are one question, C++'s own first.
@@ -186,9 +249,7 @@ protected:
     Names unused(const std::string& path, const std::string& text) {
         fs::remove_all(repo());
         spit(repo() / path, text);
-        index_.reset();
-        index_ = open();
-        snap_ = index_->settle().snapshot;
+        read_again();
         auto all = unreferenced();
         std::erase_if(all, [](const std::string& n) { return n == "Till" || n == "A.Till"; });
         return all;

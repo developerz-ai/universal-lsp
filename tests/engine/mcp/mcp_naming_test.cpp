@@ -180,4 +180,25 @@ TEST_F(EngineMcpNaming, AHandleOnALineIsOfThatSymbolAndOfNoOther) {
     EXPECT_NE(text.find("def f3927():\n    return 3\n"), std::string::npos) << text;
 }
 
+// A name as it is copied has its call's brackets behind it. Those of `operator()` are its name.
+TEST_F(EngineMcpNaming, TheBracketsOfAnOperatorAreItsName) {
+    spit(repo() / "native/till.hpp", "struct Till {\n"
+                                     "  int operator[](int i) const { return i; }\n"
+                                     "  int operator()(int i) const { return i; }\n"
+                                     "  Till operator,(const Till& o) const { return o; }\n"
+                                     "  int look() const { return 1; }\n};\n");
+    events_->add(repo(), "native/till.hpp");
+    for (const auto& [spec, line] :
+         std::vector<std::pair<std::string, std::string>>{{"Till::operator()", "3"},
+                                                          {"`Till::operator()`", "3"},
+                                                          {"operator()(int)", "3"},
+                                                          {"Till::operator[](int)", "2"},
+                                                          {"operator,(const Till&)", "4"},
+                                                          {"`Till::look()`", "5"}}) {
+        const auto r = call("symbol", R"({"handle":")" + spec + "\"}");
+        EXPECT_TRUE(has(r, "status: ok\n")) << spec << "\n" << r.text;
+        EXPECT_TRUE(has(r, "(native/till.hpp:" + line + "-")) << spec << "\n" << r.text;
+    }
+}
+
 } // namespace

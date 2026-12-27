@@ -145,7 +145,7 @@ TEST_F(EngineMcpFederation, AllTheWorkspacesShareOneDeadline) {
     const auto fresh = fs::path(scratch_.path()) / "fresh";
     spit(fresh / "package.json", "{ \"name\": \"@acme/fresh\" }\n");
     spit(fresh / "main.ts", "export function createFresh(): number {\n  return 1;\n}\n");
-    on_extract_ = [this] { harness_.clock.advance(std::chrono::seconds{9}); };
+    on_extract_ = [this] { harness_.clock.advance(call_deadline); };
     const auto found =
         call("search", in_project(fresh, R"("query":"createFresh","federated":true)"));
     ASSERT_FALSE(found.is_error) << found.text;

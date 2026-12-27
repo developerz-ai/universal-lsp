@@ -104,13 +104,15 @@ struct ToolCall {
 
 class McpFixture : public CliFixture {
 protected:
+    /// The time a call has here. Longer than the 8 s that a client gets: an answer cut short is for
+    /// the tests that ask for one, not for a sanitizer's build on a busy machine.
+    static constexpr std::chrono::milliseconds call_deadline = std::chrono::minutes{1};
+
     /// Indexes the repo and loads it into the session's workspace, as an
     /// earlier call would have (unless `index` is false: a cold repository the
     /// first call indexes on demand), then starts a server over the session.
     /// Loaded first so a test's own out-of-editor write lands after the load.
-    /// Longer than the 8 s that a client gets: an answer cut short is for the tests that ask for
-    /// one, not for a sanitizer's build on a busy machine.
-    void start(bool index = true, std::chrono::milliseconds deadline = std::chrono::minutes{1}) {
+    void start(bool index = true, std::chrono::milliseconds deadline = call_deadline) {
         if (index) {
             const auto r = run({"init", "--no-marker"});
             ASSERT_EQ(r.exit, cli::Exit::ok) << r.err;

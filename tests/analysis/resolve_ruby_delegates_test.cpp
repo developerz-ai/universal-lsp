@@ -107,17 +107,19 @@ TEST(RubyDelegates, ToWhatElseHasAName) {
 }
 
 TEST(RubyDelegates, Forwardable) {
-    const std::string head =
-        "  extend Forwardable\n  def initialize\n    @cart = Cart.new\n  end\n";
+    const auto handing_on = [](const std::string& line) {
+        return shop("  extend Forwardable\n  def initialize\n    @cart = Cart.new\n  end\n  " +
+                    line + "\n");
+    };
     for (const std::string line :
          {"def_delegators :@cart, :total, :tax", "def_delegator :@cart, :total",
           "def_instance_delegators :@cart, :total", "delegate [:total, :tax] => :@cart",
           "delegate :total => :@cart", "instance_delegate [:total] => :@cart"}) {
-        const auto files = shop(head + "  " + line + "\n");
+        const auto files = handing_on(line);
         EXPECT_EQ(test::edges_from(files, "Order::total"), kTotal) << line;
         EXPECT_EQ(test::edges_from(files, "Use::go"), kOwn) << line;
     }
-    const auto other = shop(head + "  def_delegator :@cart, :tax, :total\n");
+    const auto other = handing_on("def_delegator :@cart, :tax, :total");
     EXPECT_EQ(test::edges_from(other, "Order::total"), kTax);
     EXPECT_EQ(test::edges_from(other, "Order::tax"), "");
 }

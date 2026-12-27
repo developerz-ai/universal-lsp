@@ -302,9 +302,12 @@ inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
 inline constexpr Modifiers rebinds = Modifiers{1} << (count + 7U);
 /// A PHP trait: its methods are those of the classes that use it, before what they inherit.
 inline constexpr Modifiers mixin = Modifiers{1} << (count + 8U);
+/// A Kotlin extension of some values of its receiver's type alone: `fun List<Id>.cancel()`,
+/// which a `List<Int>` has not; not `fun <T> List<T>.half()`.
+inline constexpr Modifiers narrowed = Modifiers{1} << (count + 9U);
 /// The place of the last of them: the next one goes behind it, and into the names
 /// (vocabulary.cpp), which are checked against this.
-inline constexpr unsigned last = count + 8U;
+inline constexpr unsigned last = count + 9U;
 static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 

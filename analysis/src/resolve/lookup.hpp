@@ -164,8 +164,9 @@ private:
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
-    /// Java, Kotlin, Scala: what `packages` have of the name, in the source sets this file sees.
-    Outcome jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages);
+    /// Java, Kotlin, Scala: what `packages` have of the name here; `imported`: in any module.
+    Outcome jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages,
+                        bool imported = false);
     /// PHP: what `Curl\Util` stands for at `enclosing`, whole, and the definition of it.
     std::string php_whole(std::string_view text, std::uint32_t enclosing);
     Outcome php_named(std::string_view text, extract::RefContext context, std::uint32_t enclosing);

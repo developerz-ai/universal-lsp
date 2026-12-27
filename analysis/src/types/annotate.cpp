@@ -379,14 +379,18 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto on = types.rests_on(s.origin);
         return on.empty() ? std::move(hint) : std::string(extract::kHeld) + on + ";" + hint;
     };
+    // `Color.RED.label()`: read as the path of a type by its capital, and maybe a value's. Where
+    // the type does not decide, the path does.
+    const bool jvm = types.rules().style == Style::java || types.rules().style == Style::kotlin;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.receiver[r].length == 0 || refs.receiver_is_path[r] != 0 ||
+        if (refs.receiver[r].length == 0 || (refs.receiver_is_path[r] != 0 && !jvm) ||
             (refs.context[r] == extract::RefContext::inherit &&
              refs.receiver_type[r].length != 0)) { // what Ruby's `C.include(Web::M)` is made into
             continue;
         }
         const auto it = receivers.find(key(refs.range[r].bytes));
-        if (it != receivers.end() && it->second->kind == SiteKind::undecided) {
+        const bool as_path = refs.receiver_is_path[r] != 0;
+        if (it != receivers.end() && it->second->kind == SiteKind::undecided && !as_path) {
             refs.receiver_type[r] = add(extract::kUndecided);
             refs.receiver_via[r] = extract::TypeVia::type;
             continue;
@@ -396,6 +400,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         }
         const auto at = refs.range[r].bytes.begin;
         const auto say = [&](const std::string& hint, extract::TypeVia via) {
+            if (as_path && hint == extract::kUndecided) {
+                return;
+            }
             refs.receiver_type[r] = add(held(*it->second, hint));
             refs.receiver_via[r] = via;
         };
@@ -407,6 +414,8 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                                                 : extract::TypeVia::member_path);
         } else if (const auto local = locals.hint(types, type); !local.empty()) {
             say(local, extract::TypeVia::type);
+        } else if (const auto own = types.built_in(type); !own.empty()) {
+            say(locals.seen_from(at, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
         } else if (auto path = types.foreign_path(type); !path.empty()) {

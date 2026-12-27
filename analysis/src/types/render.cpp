@@ -343,6 +343,17 @@ std::string FileTypes::nominal_name(TermId type) const {
     return t.kind == TermKind::nominal ? path_name(t.name) : std::string{};
 }
 
+std::string_view FileTypes::built_in(TermId type) const {
+    if (exhausted() || rules_.style != Style::kotlin) {
+        return {};
+    }
+    const auto& t = store_.term(present(type));
+    const auto name = t.kind == TermKind::prim ? store_.name(t.name) : std::string_view{};
+    return std::ranges::find(rules_.primitives, name) == rules_.primitives.end()
+               ? std::string_view{}
+               : name;
+}
+
 std::string FileTypes::argument_path(TermId type) const {
     auto path = foreign_path(type);
     if (path.empty() && !external_callee(type).empty()) {

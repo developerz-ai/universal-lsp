@@ -41,6 +41,8 @@ public:
     /// Maybe: a method that takes the call as it stands comes first.
     Tri takes(SymRef target) const;
     bool any_takes(const std::vector<SymRef>& targets) const;
+    /// The call passes nothing and `target` has no parameter; a value that is read has none.
+    bool takes_nothing(SymRef target) const;
     /// A definition was found, and no call like this one means it.
     bool refuses(const Outcome& o) const;
 

@@ -123,7 +123,7 @@ def class Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<S
   def method Registry.iterator @99:5-99:48 name@99:18-99:26 mods=override type=mutableListOf() iterator() sig="override fun iterator() = shapes.iterator()"
 def function Shape.doubled @102:1-102:41 name@102:11-102:18 mods=receiver on=Shape sig="fun Shape.doubled(): Double = area() * 2"
 def variable Shape.label @104:1-104:24 name@104:11-104:16 mods=readonly,receiver on=Shape sig="val Shape.label: String"
-def function List.largest @107:1-107:60 name@107:33-107:40 mods=receiver on=List sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
+def function List.largest @107:1-107:60 name@107:33-107:40 mods=receiver,narrowed on=List sig="fun <T : Comparable<T>> List<T>.largest(): T? = maxOrNull()"
 def function load @109:1-112:2 name@109:13-109:17 mods=async type=Row sig="suspend fun load(repo: Repo, id: Id): Row? {"
 def function countdown @114:1-114:73 name@114:13-114:22 sig="tailrec fun countdown(n: Int): Int = if (n <= 0) 0 else coun..."
 def function total @116:1-142:2 name@117:5-117:10 sig="@Audited(\"total\")"
@@ -193,7 +193,7 @@ ref read side @85:34-85:38 in=Square.area
 ref type Square @87:35-87:41 in=Square.compareTo
 ref type Int @87:44-87:47 in=Square.compareTo
 ref read side @87:50-87:54 in=Square.compareTo
-ref call compareTo @87:55-87:64 in=Square.compareTo recv=side
+ref call compareTo @87:55-87:64 in=Square.compareTo recv=side rtype=Double
 ref read side @87:71-87:75 in=Square.compareTo recv=other rtype=Square
 ref type Square @89:30-89:36 in=Square.plus
 ref call Square @89:40-89:46 in=Square.plus

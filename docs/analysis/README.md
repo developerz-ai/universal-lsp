@@ -277,7 +277,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   neither a go.work nor a `replace` says so; of two with one path, the one a go.work uses. In it the
   package's directory (no `_test.go`), bound under the name its package clause says
   (`chi` of `.../chi/v5`); Java package path → class file, `.*` → directory, a Kotlin
-  `a.b.X` → a Kotlin or Java file declaring that qualified name, and in Java `a.b.UtilKt` → the
+  `a.b.X` → a Kotlin or Java file declaring that qualified name (`a.b.X.Companion.of` is `X.of`:
+  what a companion has is its class's here), and in Java `a.b.UtilKt` → the
   Kotlin file whose class that is (_Languages that share packages_ below). The resolver
   probes package directories and class owners under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
@@ -319,13 +320,34 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   the function around it or a class around it is of its type; anywhere else it is a candidate, and
   so it is behind a block that runs on an object not known (`with(x) { }`, `types.library_self`),
   which may have one of the name. A `val` is written by its own class alone.
+- <a id="kotlin-library-extensions"></a>**An extension on a type that is not here**
+  (`KotlinLookup::on_value`, `resolve/kotlin_extensions.cpp`): `"a".toUrl()` of
+  `fun String.toUrl()`, at the top of a file or in an object. The library may have a member or an
+  extension of the name, so it is certain only where neither can be meant: the receiver is what the
+  value's type is called and no import says they are two classes, no nearer scope shows another (an
+  object around the call, an import by name, the package, a star import, in that order), and it
+  takes no argument as the call passes none. With arguments (`String.startsWith` has other ones), or
+  for some values of the type alone (`fun List<Id>.sum()`, `modifier::narrowed`), or where it is
+  `internal` in another module, it is `name_unique`: the one that is in scope. So is one that an
+  import names where the value's type is not told, or another, as a `String` is a `CharSequence`.
+  One seen in another way is a candidate there. `fun Url.Companion.of()` is called on the class,
+  `Url.of()`.
+- **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
+  `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
+  whole, a constant's or a field's, the member is that type's, but one of a body of its own comes
+  first (`FAST { override fun run() {} }`); else the path is one.
 - <a id="kotlin-source-sets"></a>**What one Kotlin file sees of another**: not what is `private` at
   the top of another file, nor what is compiled for other platforms only. A source set is told by
   the path, `src/jvmMain/kotlin` or `jvm/src`, and its platforms by its name (`common`, `jvm`,
-  `jvmAndPosix`, `nonJvm`, `iosArm64`): it sees the sets that are compiled for each of its own.
-  A name not in the list of `resolve/jvm_source_roots.cpp` limits nothing. An `actual` function,
-  property or member has an `overrides` edge to its `expect` one, where the parameters are the same,
-  and so is used where that is (`resolve/overrides_expected.cpp`).
+  `jvmAndPosix`, `nonJvm`, `iosArm64`, `commonJvmAndroid`): it sees the sets that are compiled for
+  each of its own, in `src/<set>/kotlin` those of its own module, and no set of tests but from one.
+  A name with a word not in the list of `resolve/jvm_source_roots.cpp` limits nothing. `import p.*`
+  shows the whole package, in whichever module a part of it is: of two modules that have a name the
+  nearest one, by the source set or the directory; what is `internal` in another module is not
+  among them. A set of tests sees `commonJvmAndroid` from `commonTest` too, for its module may be
+  built for those platforms alone. An `actual` function, property or member has an `overrides` edge
+  to its `expect` one, where the parameters are the same, and so is used where that is
+  (`resolve/overrides_expected.cpp`).
 - **Scala's names** (`extract/scala_imports.cpp`, `resolve/companions.cpp`): a file is in the package
   that its clauses name together, and sees that one's names and what it imports, renamed or by
   `_`, from there to the end of the block. A package is one over all the modules of a build. Of a

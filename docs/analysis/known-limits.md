@@ -84,11 +84,13 @@ the behaviour changes, so that change updates it and this page.
   is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
   of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
   `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
-- **Kotlin: `import shop.*` of a package that two modules share is one module's.** Where the source
-  sets are directories (`app/jvm/test/Use.kt`, not `src/jvmTest/kotlin`), it means the files of the
-  package in the nearest directory above that has any: with a `shop` in `app/jvm/test` too, what
-  `host/common/src` declares in it has no use there. `import shop.start` finds it. Pinned:
-  `KotlinImports.PinnedAPackageOfTwoModulesIsTheNearestOne`.
+- **Kotlin: an extension on a library's type is rarely certain.** What the library has is not here:
+  a call with an argument may mean its own `String.startsWith()`, and that a `String` is a
+  `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
+  ([the rule](README.md#kotlin-library-extensions)). A companion with a name of its own is not told
+  in an import: `shop.Url.Factory.of`.
+- **Kotlin: a package in two modules.** With no import a name of the package in another Gradle
+  module is the only one of its name, or a guess: which module is built on which is not read.
 
 - **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
   the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that

@@ -130,7 +130,10 @@ public:
     std::string nominal_name(TermId type) const;
     /// The path of a type that another file says, `makeRepo()` too, as an argument has it.
     std::string argument_path(TermId type) const;
-    /// That name with what a library type hands on (extract::wrapped): `Option<Row>`, and
+    /// The name of a type the rules list as built in, where the language's files write
+    /// extensions of one (Kotlin: `String` of `"a"`); empty for any other.
+    std::string_view built_in(TermId type) const;
+    /// nominal_name() with what a library type hands on (extract::wrapped): `Option<Row>`, and
     /// `[]<Row>` for an array, which has no name of its own.
     std::string hint(TermId type, int depth = 0) const;
     /// Where the name of a type stands that nominal_name() has no answer for, being

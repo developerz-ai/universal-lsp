@@ -22,7 +22,7 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
-        return modifiers & (read | m::rebinds);
+        return modifiers & (read | m::rebinds | m::narrowed);
     }
     return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }
@@ -38,6 +38,23 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
         out = (out ^ level) * fnv_prime;
     }
     return out;
+}
+
+/// What a Kotlin file says of where `type` is from: the import that binds its first name, or
+/// every package it opens.
+static std::uint64_t kotlin_type_source(const extract::FileFacts& facts, std::string_view type) {
+    const auto first = type.substr(0, type.find('.'));
+    const auto& imports = facts.imports;
+    std::uint64_t opened = 0;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto spec = facts.str(imports.spec[i]);
+        if (imports.bound_count[i] == 0) {
+            opened += std::hash<std::string_view>{}(spec); // in whatever order
+        } else if (facts.str(imports.bound_names[imports.first_bound[i]]) == first) {
+            return std::hash<std::string_view>{}(spec);
+        }
+    }
+    return opened;
 }
 
 std::vector<PlacedEntry> entries(const FileRecord& r) {
@@ -84,6 +101,12 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
              call = given.outer[call]) {
             takes[d] =
                 takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        }
+    }
+    for (std::uint32_t d = 0; r.language == "kotlin" && d < defs.size(); ++d) {
+        if (const auto type = r.surface().receiver_of(d); !type.empty()) {
+            // Which class that is, where none here is called so (KotlinLookup::may_be_one).
+            takes[d] = takes[d] * 31U + kotlin_type_source(r.surface(), type);
         }
     }
     const auto& tests = r.surface().tests;

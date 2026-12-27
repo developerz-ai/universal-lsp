@@ -254,6 +254,14 @@ struct FileRecord : Resolved {
             }
             spec.remove_prefix(f.package.size() + 1);
         }
+        // `import shop.Url.Companion.of`: what a companion has is its class's here.
+        constexpr std::string_view kCompanion = ".Companion.";
+        if (const auto at = language == "kotlin" ? spec.find(kCompanion) : std::string_view::npos;
+            at != std::string_view::npos) {
+            const auto name = f.str(f.defs.qualified_name[row]);
+            return name.starts_with(spec.substr(0, at)) &&
+                   name.substr(at) == spec.substr(at + kCompanion.size() - 1);
+        }
         // `import shop.put` of `fun Box.put()`: an extension is imported without its receiver.
         const bool extension = language == "kotlin" && f.defs.parent[row] == extract::kNone &&
                                (f.defs.modifiers[row] & extract::modifier::receiver) != 0;

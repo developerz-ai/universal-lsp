@@ -740,7 +740,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets: the directory that the
   package's `Package.swift` gives one, `.target(name: "Shapes", path: "Source")`, read as text and
   never run (the plugin's `@name.elsewhere` and `@name.here`), else `Sources/<Target>/` or
-  `Tests/<Target>/`. A file that `exclude:` names is in no target, nor one that `sources:` does not.
+  `Tests/<Target>/`. A file that `exclude:` names is in no target, nor one that `sources:` does not;
+  the default layout gives none back. Two targets that share a directory are two modules (`SwiftModule`).
   Of two directories the inner one is a file's; one package inside another is told
   by its `Package.swift`. A save that moves a target resolves the whole workspace again. No manifest
   is read for dependencies, so what another package declares is only a candidate, and an import of

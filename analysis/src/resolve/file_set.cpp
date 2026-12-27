@@ -152,10 +152,16 @@ std::vector<const SwiftTarget*> FileSet::declared(std::string_view path) const {
 }
 
 bool FileSet::left_out(std::string_view path, std::string_view root) const {
-    return std::ranges::any_of(targets_around(path), [&](const SwiftTarget& target) {
-        return !target.placed && target.name == paths::basename(root) &&
-               !target.has(below(path, root));
-    });
+    bool out = false;
+    for (const auto& target : targets_around(path)) {
+        const bool named = target.name == paths::basename(root);
+        if (!target.placed && named) {
+            return !target.has(below(path, root));
+        }
+        // It has its files elsewhere, or is one of the directory and has not this file.
+        out = out || (target.placed && (named || target.dir == root));
+    }
+    return out;
 }
 
 std::optional<FileId> FileSet::find(std::string_view path) const {

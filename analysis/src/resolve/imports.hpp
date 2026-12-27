@@ -88,9 +88,19 @@ std::vector<std::string_view> swift_modules(std::string_view path, const FileSet
 std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
                                                 std::string_view path);
 
-/// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`, or what its
-/// manifest says, `.` for all of the workspace); empty for a file of none.
-std::string_view swift_module_root(std::string_view path, const FileSet& files);
+/// A SwiftPM target: its directory (`lib/Sources/Geometry`, or what its manifest says, `.` for
+/// all of the workspace) and its name, for two may share a directory. Empty: none.
+struct SwiftModule {
+    std::string_view root;
+    std::string_view name;
+
+    bool empty() const { return root.empty(); }
+
+    friend bool operator==(const SwiftModule&, const SwiftModule&) = default;
+};
+
+/// The one that `path` is in.
+SwiftModule swift_module_of(std::string_view path, const FileSet& files);
 
 /// Two Swift files in one package. Nothing here says what a package depends
 /// on, so a name found in another one is never certain.

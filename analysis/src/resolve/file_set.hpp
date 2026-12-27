@@ -57,7 +57,7 @@ public:
     std::span<const FileId> in_dir(std::string_view dir) const;
     std::span<const FileId> by_basename(std::string_view base) const;
     /// The Swift files that can be in a target called `module`, by
-    /// swift_target_names and `declared`; swift_module_root says which one each is in.
+    /// swift_target_names and `declared`; swift_module_of says which one each is in.
     std::span<const FileId> in_module(std::string_view module) const;
 
     /// `dir` has a Package.swift: a SwiftPM package starts there.
@@ -71,7 +71,8 @@ public:
     /// but where a package has two targets of the same files.
     std::vector<const SwiftTarget*> declared(std::string_view path) const;
 
-    /// The manifest takes `path` out of the target that the default layout has in `root`.
+    /// The manifest says that `path`, which it declares for no target, is not of the one that the
+    /// default layout has in `root` either.
     bool left_out(std::string_view path, std::string_view root) const;
 
 private:

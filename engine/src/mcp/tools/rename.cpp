@@ -1,7 +1,7 @@
 // Rename a symbol's definitions and uses, including its override family. Unproven uses or
 // definitions and potentially unindexed bases block apply unless allowed by `allow_heuristic`.
 // A use under another spelling (a cross-language accessor or a framework call) is never edited.
-// Only `keep` can exclude those uses from the refusal.
+// `keep` can exclude accessors, never registered framework dispatches.
 #include "engine/core/count.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_family.hpp"
@@ -177,11 +177,12 @@ private:
             const auto* language = snap_.languages().find(snap_.files()[s.file]->language());
             const bool registered = !s.as.empty() && language != nullptr &&
                                     language->rules().run_target(s.as) == old_name_;
+            registered_dispatch_ = registered_dispatch_ || registered;
             const auto at = registered ? analysis::extract::Span{s.begin, s.end}
                                        : indexer::identifier_in(*text, {s.begin, s.end}, old_name_);
             if (std::string_view(*text).substr(at.begin, at.end - at.begin) != old_name_) {
-                if ((registered || indexer::says_otherwise(snap_, family_, s, *text)) &&
-                    !p_.keep.covers(snap_.files()[s.file]->path, s.line + 1)) {
+                if (registered || (indexer::says_otherwise(snap_, family_, s, *text) &&
+                                   !p_.keep.covers(snap_.files()[s.file]->path, s.line + 1))) {
                     otherwise_.push_back(
                         {s.file, s.begin, s.end, s.line, detail::line_at(*text, s.begin)});
                 }
@@ -229,9 +230,8 @@ private:
                     const auto word =
                         std::string_view(*text).substr(use.begin, use.end - use.begin);
                     if (word != old_name_ && lang->rules().run_target(word) == old_name_) {
-                        if (!p_.keep.covers(file.path, use.line + 1)) {
-                            otherwise_.push_back(use);
-                        }
+                        registered_dispatch_ = true;
+                        otherwise_.push_back(use);
                         continue;
                     }
                 }
@@ -368,14 +368,14 @@ private:
         if (snap_.status().pending != 0) {
             f.next.push_back({"settle", {}});
         }
-        if (accessors_.empty() && otherwise_.empty()) { // those `keep` alone passes
+        if (accessors_.empty() && otherwise_.empty()) {
             const bool guess =
                 p_.allow_heuristic || !open.empty() || !family_.outside.empty(); // else ask again
             f.next.push_back(guess ? again().with("allow_heuristic", "true") : again());
         }
         const auto unproven = p_.allow_heuristic ? detail::OpenSites{} : open;
         const auto listed = unproven.size() + accessors_.size() + otherwise_.size();
-        if (listed != 0 && listed <= few) {
+        if (!registered_dispatch_ && listed != 0 && listed <= few) {
             const auto places = detail::places_to_keep(snap_, unproven, {&accessors_, &otherwise_});
             f.next.push_back(again().with("keep", p_.keep.json(places)));
         }
@@ -396,6 +396,7 @@ private:
     std::vector<indexer::NameUse> otherwise_; // says_otherwise()
     detail::RenamedKeys keys_;
     std::size_t proven_ = 0;
+    bool registered_dispatch_ = false;
 };
 
 /// Whether `rows` are one symbol: a C/C++ function's declarations, the definitions a type is

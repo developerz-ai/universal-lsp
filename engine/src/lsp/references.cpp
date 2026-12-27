@@ -1,3 +1,4 @@
+#include "analysis/resolve/resolver.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/name_uses.hpp"
@@ -135,7 +136,51 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (open && open->language() != nullptr &&
             core::hash128(open->text()) != snap.files()[file]->content) {
             if (exact_calls) {
-                continue; // no per-reference resolution for the edited text
+                const auto& live = open->facts(stop);
+                const auto text = places.doc(open);
+                const auto entity = snap.graph().entity(snap.row_node(symbol.row));
+                analysis::resolve::Resolver resolver(snap.languages(),
+                                                     symbol.folder->root.string());
+                std::map<analysis::resolve::FileId, std::uint32_t> files;
+                analysis::resolve::FileId changed = analysis::resolve::kNoFile;
+                for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
+                    const auto& record = *snap.files()[f];
+                    if (record.is_config()) {
+                        resolver.set_config(record.path, record.config).value();
+                        continue;
+                    }
+                    auto facts = record.extracted;
+                    if (f == file) {
+                        facts = std::make_shared<const indexer::Extracted>(
+                            analysis::extract::FactsKey{core::hash128(open->text()), 0}, live,
+                            std::vector<indexer::DefDigest>{}, std::string{});
+                    }
+                    const auto id = resolver.upsert(record.path, facts);
+                    files.emplace(id, f);
+                    if (f == file) {
+                        changed = id;
+                    }
+                }
+                resolver.resolve([&](auto, auto) {
+                    if (stop.stop_requested()) {
+                        throw core::Cancelled("lsp::references", "cancelled live call resolution",
+                                              "none: the request was cancelled");
+                    }
+                });
+                for (const auto& call : resolver.registered_calls(changed)) {
+                    const auto target_file = files.at(call.target.file);
+                    for (const auto target : entity) {
+                        const auto& ref = snap.graph().ref(target);
+                        if (ref.file == target_file && ref.row != indexer::kNoIndex &&
+                            snap.row_def(ref.row) == call.target.def) {
+                            const auto r = call.reference;
+                            const auto span = identifier_in(open->text(), live.refs.range[r].bytes,
+                                                            live.str(live.refs.name[r]));
+                            out.push_back({text, span, call.certain, false, false});
+                        }
+                    }
+                }
+                continue;
             }
             const FileFacts& live = open->facts(stop);
             std::map<std::uint32_t, bool> scopes;

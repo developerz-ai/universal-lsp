@@ -346,6 +346,24 @@ TEST_F(LspFamilyRename, AnEnqueueRefusesTheMethodRename) {
         << reply.message();
 }
 
+TEST_F(LspFamilyRename, EditedRubyBuffersRecheckCallsAgainstTheirLiveReceivers) {
+    const std::string job = "class Job\n  def perform = 1\nend\n";
+    const std::string calls = "require_relative 'job'\nJob.new.perform\nJob.perform_later\n";
+    spit(repo() / "lib/job.rb", job);
+    spit(repo() / "lib/other.rb", "class Other\n  def perform = 2\nend\n");
+    spit(repo() / "lib/run.rb", calls);
+    settle_index();
+    const auto here = uri("lib/job.rb");
+    open(here, job, "ruby");
+    open(uri("lib/run.rb"), "# comment\n" + calls + "require_relative 'other'\nOther.new.perform\n",
+         "ruby");
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                  position(1, 7) + R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    EXPECT_EQ(locations(refs), (std::vector<Loc>{{"lib/run.rb", 2, 8}, {"lib/run.rb", 3, 4}}));
+}
+
 // A base that only may declare the method stops the MCP tool, which can be told to go on.
 TEST_F(LspFamilyRename, ABaseThatIsNotIndexedStopsWhatSaysItOverrides) {
     const auto said = rename("gate/Heard.java", heard_, "java", "told");

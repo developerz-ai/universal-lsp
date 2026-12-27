@@ -47,7 +47,17 @@ bool written_apart(const IndexSnapshot& snap, const std::vector<ReferenceSite>& 
 
 class UseSites {
 public:
-    UseSites(const IndexSnapshot& snap, const NameScan& scan) : snap_(snap), scan_(scan) {}
+    UseSites(const IndexSnapshot& snap, const NameScan& scan, std::span<const UseEdge> edges)
+        : snap_(snap), scan_(scan) {
+        for (const auto& edge : edges) {
+            sources_[edge.used].push_back(edge.user);
+        }
+        for (auto& [used, sources] : sources_) {
+            std::ranges::sort(sources);
+            const auto duplicate = std::ranges::unique(sources);
+            sources.erase(duplicate.begin(), duplicate.end());
+        }
+    }
 
     std::vector<std::uint32_t> lines(const UseEdge& edge) {
         const Row row = snap_.graph().ref(edge.used).row;
@@ -64,10 +74,11 @@ public:
         if (tracked) {
             const auto [it, fresh] = exact_.try_emplace(edge.used);
             if (fresh) {
-                it->second = reference_sites(snap_, edge.used);
+                for (auto& site : reference_sites(snap_, edge.used, {}, sources_.at(edge.used))) {
+                    it->second[site.source].push_back(std::move(site));
+                }
             }
-            std::ranges::copy_if(it->second, std::back_inserter(sites),
-                                 [&](const auto& site) { return site.source == edge.user; });
+            sites = it->second[edge.user];
         } else {
             sites = named(edge.user, name);
         }
@@ -146,14 +157,15 @@ private:
     const IndexSnapshot& snap_;
     const NameScan& scan_;
     std::map<std::uint32_t, std::vector<ReferenceSite>> otherwise_; // by symbol
-    std::map<std::uint32_t, std::vector<ReferenceSite>> exact_;
+    std::map<std::uint32_t, std::vector<std::uint32_t>> sources_;
+    std::map<std::uint32_t, std::map<std::uint32_t, std::vector<ReferenceSite>>> exact_;
 };
 
 } // namespace
 
 std::vector<std::vector<std::uint32_t>>
 use_lines(const IndexSnapshot& snap, std::span<const UseEdge> edges, const NameScan& scan) {
-    UseSites sites(snap, scan);
+    UseSites sites(snap, scan, edges);
     std::vector<std::vector<std::uint32_t>> out;
     out.reserve(edges.size());
     for (const UseEdge& edge : edges) {

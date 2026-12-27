@@ -72,7 +72,9 @@ TEST_F(EngineMcpRailsRename, AnEnqueueTokenIsNeverAnEdit) {
     write_file("lib/run.rb", use);
     warm();
     for (const std::string more :
-         {"", R"(,"apply":true)", R"(,"apply":true,"allow_heuristic":true)"}) {
+         {"", R"(,"apply":true)", R"(,"apply":true,"allow_heuristic":true)",
+          R"(,"apply":true,"keep":["lib/run.rb:2"])",
+          R"(,"apply":true,"allow_heuristic":true,"keep":["lib/run.rb"] )"}) {
         const auto r =
             call("rename", R"({"handle":"lib/job.rb:Job#perform","new_name":"work")" + more + "}");
         EXPECT_TRUE(r.text.starts_with(more.empty() ? "status: preview\n" : "status: refused\n"))
@@ -81,6 +83,21 @@ TEST_F(EngineMcpRailsRename, AnEnqueueTokenIsNeverAnEdit) {
         EXPECT_EQ(slurp(repo() / "lib/job.rb"), job);
         EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
     }
+}
+
+TEST_F(EngineMcpRailsRename, AnUnexplainedEnqueueCannotBeKeptToBypassRefusal) {
+    const std::string job = "class Job\n  def perform = 1\nend\n";
+    const std::string use = "def run(job)\n  job.perform_later\nend\n";
+    write_file("lib/job.rb", job);
+    write_file("lib/run.rb", use);
+    warm();
+    const auto r =
+        call("rename", R"({"handle":"lib/job.rb:Job#perform","new_name":"work",)"
+                       R"("apply":true,"allow_heuristic":true,"keep":["lib/run.rb:2"]})");
+    EXPECT_TRUE(r.text.starts_with("status: refused\n")) << r.text;
+    EXPECT_NE(r.text.find("another spelling"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "lib/job.rb"), job);
+    EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
 }
 
 // The call it offers goes on: allow_heuristic, which it offered, is refused all the same.

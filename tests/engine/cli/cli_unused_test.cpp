@@ -79,14 +79,21 @@ TEST_F(CliUnused, ActiveJobCallsReachOnlyTheirOwnInstanceMethods) {
         repo() / "config/application.rb",
         "require 'rails/all'\nmodule Shop\n  class Application < Rails::Application\n  end\nend\n");
     spit(repo() / "app/jobs/application_job.rb", "class ApplicationJob < ActiveJob::Base\nend\n");
-    spit(repo() / "app/jobs/sync_job.rb", "class SyncJob < ApplicationJob\n"
-                                          "  def perform(id) = id\nend\n");
-    spit(repo() / "app/jobs/notify_job.rb", "class NotifyJob < ApplicationJob\n"
-                                            "  def perform(id) = id\nend\n");
-    // Job files are entrypoints, so put the unused method in an ordinary helper file.
+    spit(repo() / "lib/sync_job.rb", "class SyncJob < ApplicationJob\n"
+                                     "  def perform(id) = id\nend\n");
+    spit(repo() / "lib/notify_job.rb", "class NotifyJob < ApplicationJob\n"
+                                       "  def perform(id) = id\nend\n");
+    // Outside app/jobs, only an incoming enqueue keeps perform out of the unused map.
     spit(repo() / "lib/job_helper.rb", "class JobHelper\n  def spare = nil\nend\n");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto before = run({"map", "--mode", "unreferenced", "lib"});
+    ASSERT_EQ(before.exit, Exit::ok) << before.err;
+    EXPECT_NE(before.out.find("SyncJob::perform"), std::string::npos) << before.out;
+    EXPECT_NE(before.out.find("NotifyJob::perform"), std::string::npos) << before.out;
     // The same caller calls two jobs, using the same spelling for one call to each.
-    spit(repo() / "app/services/scheduler.rb", "class Scheduler\n\n\n"
+    spit(repo() / "app/services/scheduler.rb", "require_relative '../../lib/sync_job'\n"
+                                               "require_relative '../../lib/notify_job'\n"
+                                               "class Scheduler\n"
                                                "  def schedule(id)\n"
                                                "    SyncJob.perform_later(id)\n"
                                                "    NotifyJob.perform_later(id)\n"

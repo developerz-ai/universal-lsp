@@ -13,6 +13,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -217,13 +218,15 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {32, 2076888774384604094ULL},
         {33, 10825191798708141206ULL},
         {34, 16294113246527671800ULL},
+        {35, 17595128633621727602ULL},
     };
     const TempDir dir;
-    cache::write_checkpoint(dir.path(), sample_state(), {});
+    cache::write_checkpoint(dir.path(), sample_state(true), {});
 
     const auto loaded = cache::load_checkpoint(dir.path(), {});
     ASSERT_EQ(loaded.state.records.size(), 2U);
-    EXPECT_TRUE(loaded.state.records[0]->resolved.registered_calls.empty());
+    EXPECT_EQ(loaded.state.records[0]->resolved.registered_calls,
+              (std::vector<indexer::RegisteredCallSite>{{0, 2, true}, {1, 2, false}}));
     EXPECT_NO_THROW((void)loaded.state.records[0]->extracted->facts()) << "the sample is valid";
 
     ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format) << "pin the new format's bytes here";
@@ -241,6 +244,22 @@ TEST(CacheLayout, RegisteredCallsRestoreWithoutDecodingFacts) {
     EXPECT_EQ(loaded.state.records[0]->resolved.registered_calls,
               (std::vector<indexer::RegisteredCallSite>{{0, 2, true}, {1, 2, false}}));
     EXPECT_TRUE(loaded.state.records[1]->resolved.registered_calls.empty());
+}
+
+TEST(CacheLayout, CheckpointsBeforeRegisteredCallsRequireRebuild) {
+    EXPECT_GT(cache::ulix_format, 34U);
+    const TempDir dir;
+    cache::write_checkpoint(dir.path(), sample_state(), {});
+    const auto path = dir.path() / "index.ulix";
+    std::ifstream in(path, std::ios::binary);
+    std::string bytes(std::istreambuf_iterator<char>(in), {});
+    in.close();
+    const std::uint32_t old_format = 34;
+    std::memcpy(bytes.data() + 8, &old_format, sizeof(old_format));
+    const auto checksum = core::hash64(std::string_view(bytes).substr(0, 32));
+    std::memcpy(bytes.data() + 32, &checksum, sizeof(checksum));
+    cache::write_atomic(path, bytes);
+    EXPECT_THROW((void)cache::load_checkpoint(dir.path(), {}), cache::CacheRejected);
 }
 
 } // namespace

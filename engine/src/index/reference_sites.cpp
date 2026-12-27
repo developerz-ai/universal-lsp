@@ -154,7 +154,8 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
 }
 
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,
-                                           std::span<const std::uint32_t> together) {
+                                           std::span<const std::uint32_t> together,
+                                           std::optional<std::span<const std::uint32_t>> only) {
     const NodeRef& subject = snap.graph().ref(node);
     if (subject.row == kNoIndex) {
         return {}; // a file is imported, not referenced by name
@@ -171,8 +172,21 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         return std::ranges::find(entity, target) != entity.end() ||
                std::ranges::find(together, target) != together.end();
     };
-    auto edges = snap.graph().entity_in(node);
-    settle_together(snap, together, edges);
+    std::vector<QueryEdge> edges;
+    if (only) {
+        for (const auto source : *only) {
+            for (const QueryEdge& edge : snap.graph().out(source)) {
+                if (ours(edge.node)) {
+                    auto incoming = edge;
+                    incoming.node = source;
+                    edges.push_back(incoming);
+                }
+            }
+        }
+    } else {
+        edges = snap.graph().entity_in(node);
+        settle_together(snap, together, edges);
+    }
 
     struct Source {
         std::uint32_t node = 0;

@@ -3,6 +3,7 @@
 #include "engine/index/architecture.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/index/use_lines.hpp"
 #include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -75,6 +76,34 @@ TEST_F(SpelledUses, RegisteredCallsAreUsesOnlyOfTheirReceiver) {
     changed.replace(changed.find("One.perform_later"), 3, "two");
     spit(repo() / "use.rb", changed);
     EXPECT_EQ(unexplained("One#perform"), (Places{"use.rb:4", "use.rb:6", "use.rb:7"}));
+}
+
+TEST_F(SpelledUses, BoundedCallLinesDecodeOnlyRequestedCallerFiles) {
+    Files files{{"job.rb", "class Job\n  def perform = 1\nend\n"}};
+    for (unsigned i = 0; i < 40; ++i) {
+        files.emplace_back("caller" + std::to_string(i) + ".rb",
+                           "require_relative 'job'\ndef first\n  Job.perform_later\nend\n"
+                           "def second\n  Job.new.perform\nend\n# caller " +
+                               std::to_string(i) + "\n");
+    }
+    load(files);
+    snap_.reset();
+    index_.reset();
+    index_ = open();
+    index_->load_answers();
+    snap_ = index_->snapshot();
+    const auto job = node("Job#perform");
+    const auto caller = node("caller0.rb:first");
+    const auto second = node("caller0.rb:second");
+    const auto caller_file = snap_->graph().ref(caller).file;
+    const std::vector<indexer::UseEdge> edges{{caller, job}, {second, job}};
+    EXPECT_EQ(indexer::use_lines(*snap_, edges, {.root = repo()}),
+              (std::vector<std::vector<std::uint32_t>>{{3}, {6}}));
+    for (std::uint32_t file = 0; file < snap_->files().size(); ++file) {
+        if (snap_->files()[file]->path.starts_with("caller") && file != caller_file) {
+            EXPECT_FALSE(snap_->files()[file]->extracted->decoded()) << snap_->files()[file]->path;
+        }
+    }
 }
 
 const Files kPage{{"app/javascript/controllers/chat_controller.js",

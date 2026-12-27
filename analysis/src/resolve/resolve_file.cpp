@@ -61,27 +61,54 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
     return extract::names_type(kind) ? EdgeKind::references : edge;
 }
 
-/// The call that has a framework run what `run` calls, a reference of extract::kRun: at the same
-/// word, or in front of it and given the instance (plugin.lua `runs`).
-std::optional<std::uint32_t> run_by(const extract::FileFacts& facts,
-                                    const std::vector<plugin::RunRule>& runs, std::uint32_t run) {
-    const auto& refs = facts.refs;
-    const auto has = [](const std::vector<std::string>& words, std::string_view word) {
-        return std::ranges::find(words, word) != words.end();
-    };
-    for (auto r = run; r-- > 0;) {
-        const auto word = facts.str(refs.name[r]);
-        const bool here = refs.range[r].bytes == refs.range[run].bytes;
-        const auto does = [&](const plugin::RunRule& rule) {
-            return rule.method == facts.str(refs.name[run]) &&
-                   (has(rule.given, word) || (here && has(rule.calls, word)));
-        };
-        if (refs.context[r] == extract::RefContext::call && std::ranges::any_of(runs, does)) {
-            return r;
+/// The call that has a framework run what a reference of extract::kRun calls: at the same word, or
+/// in front of it and given the instance (plugin.lua `runs`). Asked in the order of the
+/// references: what one call is given may be a list of thousands.
+class RunBy {
+public:
+    RunBy(const extract::FileFacts& facts, const std::vector<plugin::RunRule>& runs)
+        : facts_(facts), runs_(runs) {}
+
+    std::optional<std::uint32_t> of(std::uint32_t run) {
+        const auto& refs = facts_.refs;
+        const auto method = facts_.str(refs.name[run]);
+        for (auto r = run; r-- > 0;) {
+            if (r == last_ && facts_.str(refs.name[r]) == method) {
+                last_ = run; // no call between the two is given anything
+                return by_;
+            }
+            if (refs.context[r] != extract::RefContext::call) {
+                continue;
+            }
+            const auto word = facts_.str(refs.name[r]);
+            const bool here = refs.range[r].bytes == refs.range[run].bytes;
+            for (const auto& rule : runs_) {
+                if (rule.method != method) {
+                    continue;
+                }
+                if (has(rule.given, word)) {
+                    last_ = run;
+                    by_ = r;
+                    return r;
+                }
+                if (here && has(rule.calls, word)) {
+                    return r;
+                }
+            }
         }
+        return std::nullopt;
     }
-    return std::nullopt;
-}
+
+private:
+    static bool has(const std::vector<std::string>& words, std::string_view word) {
+        return std::ranges::find(words, word) != words.end();
+    }
+
+    const extract::FileFacts& facts_;
+    const std::vector<plugin::RunRule>& runs_;
+    std::uint32_t last_ = kNone; // the last that a call was given, `by_`
+    std::uint32_t by_ = kNone;
+};
 
 /// `run`, what a framework runs where `called` is what the word there names: nothing where the
 /// class has a method of that name itself, whose body says what it runs; and no more than a guess
@@ -193,6 +220,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         lookup.elixir_imports(rec.imports);
         lookup.rust_imports(rec.imports);
         import_edges(ws, file, consulted, edges);
+        RunBy run_by(facts, rules_of(ws, rec.language).runs);
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
@@ -216,7 +244,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             }
             auto o = lookup.resolve(r);
             if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
-                if (const auto by = run_by(facts, rules_of(ws, rec.language).runs, r)) {
+                if (const auto by = run_by.of(r)) {
                     leave_to_its_own(ws, lookup.resolve(*by), o);
                 }
             }

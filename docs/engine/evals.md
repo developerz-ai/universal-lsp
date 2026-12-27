@@ -296,8 +296,8 @@ unused checks. Exact checks compare complete field values or complete unordered 
 not substrings, so a negation, an extra invented caller or an unrelated line number cannot satisfy them.
 Full-suite mutations also fail actor tests outside the method-specific test files;
 the rubric records every new failure separately from an unchanged baseline failure.
-A test counts by its `it` name, with what minitest prints in front of it
-(`Actors::scheduler#test_0002_can schedule`) or without: `strip` of the check takes that off. No
+A test counts by its `it` name, or whole as minitest prints it, which is `printed` of the check
+(`Actors::scheduler#test_0002_can schedule`): another class or number in front is another test. No
 question says where the failures are, and that some are in the actor tests is part of the answer.
 `rubrics/tests-to-run.md` and `rubrics/unused.md` add the two judge scales; the definition
 and caller cases reuse `navigation.md` and `impact.md`.

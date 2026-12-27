@@ -13,6 +13,7 @@ namespace ulsp::analysis::resolve {
 
 using extract::DefKind;
 using extract::RefContext;
+using extract::Visibility;
 using graph::Provenance;
 
 std::string_view RubyLookup::called_class(std::uint32_t ref, std::string_view receiver,
@@ -63,7 +64,10 @@ void RubyLookup::action_call(std::uint32_t ref, std::string_view receiver, Outco
     auto found = lookup_.member_of(type.targets.front(), name, RefContext::call, 0);
     const bool doubt = doubts_.contains(question(name, type.targets.front(), RefContext::call));
     on_class_ = side;
-    std::erase_if(found, [this](SymRef m) { return refuses(m); });
+    std::erase_if(found, [this](SymRef m) {
+        const auto access = rec(m.file).surface().defs.visibility[m.def];
+        return access == Visibility::private_ || access == Visibility::protected_;
+    });
     if (found.empty()) {
         return;
     }

@@ -78,16 +78,18 @@ describe('sidekiq answer contracts', () => {
       { field: 'tests', includes: 'x' },
       { field: 'tests', setEquals: [] },
       { field: 'tests', setEquals: ['x'] },
-      { field: 'tests', setEquals: ['x'], strip: '^.*#' },
+      { field: 'tests', setEquals: ['x', 'y z'], printed: ['A::b#test_0001_x', 'A#test_0012_y z'] },
     ])
       expect(errors(check)).toEqual([]);
     for (const check of [
-      { field: 'tests', setEquals: ['x'], strip: '(' },
-      { field: 'tests', setEquals: ['x'], strip: 1 },
-      { field: 'tests', includes: 'x', strip: '^.*#' },
-      { contains: 'x', strip: '^.*#' },
+      { field: 'tests', setEquals: ['x'], printed: ['A#test_0001_y'] },
+      { field: 'tests', setEquals: ['x'], printed: ['A#x'] },
+      { field: 'tests', setEquals: ['x'], printed: [] },
+      { field: 'tests', setEquals: ['x'], printed: 'A#test_0001_x' },
+      { field: 'tests', includes: 'x', printed: ['A#test_0001_x'] },
+      { contains: 'x', printed: ['A#test_0001_x'] },
     ])
-      expect(errors(check).join(' ')).toContain('strip needs a regex, beside setEquals');
+      expect(errors(check).join(' ')).toContain('printed needs each name of setEquals');
   });
   it('rejects malformed structured answers and validates structured checks at load time', async () => {
     const checks = [{ field: 'tests', includes: 'retrieves' }];

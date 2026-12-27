@@ -160,9 +160,9 @@ the behaviour changes, so that change updates it and this page.
   Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
   **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
-  `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one under a
-  `class_name:`, whose own name they do not look for. Both say which classes have such an
-  association. Pinned: `AssociationUsers`.
+  `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one in a model
+  with an `Admin::User` by its `class_name:`, for a `User` it may have too. Both say which classes have
+  such an association. Pinned: `AssociationUsers`.
 
 - **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
   ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may

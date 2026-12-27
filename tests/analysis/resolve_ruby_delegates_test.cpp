@@ -54,6 +54,11 @@ TEST(RubyDelegates, TheOptionsSayHowItIsCalled) {
         EXPECT_EQ(test::edges_from(files, "Use::tax"), "app/models/order.rb:Order::cart_tax")
             << options;
     }
+    for (const std::string text : {"'true'", ":true"}) { // a word as any other
+        const auto files =
+            shop("  belongs_to :cart\n  delegate :total, to: :cart, prefix: " + text + "\n");
+        EXPECT_EQ(test::edges_from(files, "Order::true_total"), kTotal) << text;
+    }
     const auto plain = shop("  belongs_to :cart\n  delegate :total, to: :cart, prefix: false\n");
     EXPECT_EQ(test::edges_from(plain, "Order::total"), kTotal);
     const auto hidden = shop("  belongs_to :cart\n  delegate :total, to: :cart, private: true\n");

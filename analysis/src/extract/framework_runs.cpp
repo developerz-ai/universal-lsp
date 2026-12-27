@@ -81,7 +81,8 @@ private:
     void called(std::uint32_t r, const RunRule& rule) {
         const auto on = ruby_ ? on_ruby(r, rule) : on_facts(r);
         if (on && (!rule.common || on->via != TypeVia::none)) {
-            put(r, rule, facts_.refs.range[r], *on);
+            auto behind = r;
+            put(r, rule, facts_.refs.range[r], *on, behind);
         }
     }
 
@@ -89,14 +90,15 @@ private:
     void given(std::uint32_t r, const RunRule& rule) {
         const auto call = parse::parent_of(name_of(r));
         bool told = false;
+        auto behind = r; // each class it is given stands after the one before
         for (const TSNode argument : parse::named_children(field(call, "arguments"))) {
             made(argument, [&](TSNode type) {
                 told = true;
-                put(r, rule, range_of(type), {std::string(text(type)), TypeVia::type});
+                put(r, rule, range_of(type), {std::string(text(type)), TypeVia::type}, behind);
             });
         }
         if (!told && !rule.common) {
-            put(r, rule, facts_.refs.range[r], {});
+            put(r, rule, facts_.refs.range[r], {}, behind);
         }
     }
 
@@ -122,12 +124,19 @@ private:
             }
         } else if (ruby_ && is(node, "call")) {
             const auto type = field(node, "receiver");
-            if (constant(type) && text(field(node, "method")) == "new") {
+            const auto method = text(field(node, "method"));
+            if (constant(type) && method == "new") {
                 found(type);
-            } else {
+            } else if (gives_what_its_block_does(method)) {
                 made(last_of(field(field(node, "block"), "body")), found, depth + 1);
             }
         }
+    }
+
+    /// `map` and its kind. `each` gives what it is called on.
+    static bool gives_what_its_block_does(std::string_view method) {
+        return method == "map" || method == "collect" || method == "flat_map" ||
+               method == "collect_concat" || method == "filter_map";
     }
 
     /// The statement whose value a block gives; a null node for none.
@@ -231,13 +240,14 @@ private:
                static_cast<unsigned char>(c) >= 0x80;
     }
 
-    void put(std::uint32_t call, const RunRule& rule, Range range, const RunOn& on) {
+    /// `behind`: `call`, or where the last one it was put for stands.
+    void put(std::uint32_t call, const RunRule& rule, Range range, const RunOn& on,
+             std::uint32_t& behind) {
         const auto told = on.via == TypeVia::none ? facts_.str(facts_.refs.receiver[call])
                                                   : std::string_view(on.type);
         const std::string receiver = std::string(kRun) + std::string(told);
         // Behind all that stands before it or has its place: the call, or the class it is given.
         const auto& places = facts_.refs.range;
-        auto behind = call;
         while (behind + 1 < places.size() && places[behind + 1].bytes.begin <= range.bytes.begin &&
                range.bytes.begin != places[call].bytes.begin) {
             ++behind;

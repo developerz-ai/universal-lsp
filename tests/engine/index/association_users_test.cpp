@@ -91,16 +91,27 @@ TEST_F(AssociationUsers, AMethodThatHandsOnToItCallsIt) {
     EXPECT_EQ(followed("LineItem"), (Names{"size", "(Order)"}));
 }
 
-// What it is called then no fact says, and a guess is no proof: `line_item` may be a column.
-TEST_F(AssociationUsers, AClassNameDoesNotSayWhatItIsCalled) {
-    shop("has_many :parts, class_name: \"LineItem\"",
-         method("first", "parts.first") + method("column", "line_item"));
-    EXPECT_EQ(followed("LineItem"), (Names{"(Order)"}));
+// It is called what the model calls it, whatever its class is: `line_item` may be a column.
+TEST_F(AssociationUsers, IsCalledByTheNameItIsGiven) {
+    for (const std::string parts : {"has_many :parts, class_name: \"LineItem\"",
+                                    "has_one :parts, class_name: \"LineItem\""}) {
+        shop(parts, method("first", "parts.first") + method("column", "line_item"));
+        EXPECT_EQ(followed("LineItem"), (Names{"first", "(Order)"})) << parts;
+    }
+    // Written without `_`, and as long, it is another.
+    shop("has_many :line_items\n  has_many :lin_eitems, class_name: 'Order'",
+         method("total", "line_items.size") + method("others", "lin_eitems.size"));
+    EXPECT_EQ(followed("LineItem"), (Names{"total", "(Order)"}));
 }
 
+// `super` in it is the one that the association makes.
 TEST_F(AssociationUsers, AMethodOfThatNameIsTheOneThatIsCalled) {
-    shop("has_many :line_items",
-         method("line_items", "super.sorted") + method("total", "line_items.sum(&:price)"));
+    const auto total = method("total", "line_items.sum(&:price)");
+    shop("has_many :line_items", method("line_items", "super.sorted") + total);
+    EXPECT_EQ(followed("LineItem"), (Names{"line_items", "(Order)"}));
+    shop("has_many :line_items", method("line_items", "@lines") + total);
+    EXPECT_EQ(followed("LineItem"), (Names{"(Order)"}));
+    shop("has_many :line_items", method("self.line_items", "super") + method("size", "super"));
     EXPECT_EQ(followed("LineItem"), (Names{"(Order)"}));
 }
 

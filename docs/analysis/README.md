@@ -625,7 +625,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   dropped, and to one of a base it is a guess: the wrapper's body says what runs.
 - **Mailer actions** (`resolve/ruby_actions.cpp`, the plugin's `actions`): `UserMailer.welcome(user)`
   and `UserMailer.with(...).welcome` call the public instance method of a class built on
-  `ActionMailer::Base`.
+  `ActionMailer::Base`. Like the models above, one built on a class that is here is what that one is
+  built on (`RubyLookup::built_on_one`), whatever its name; the name counts where it is not here.
 - **Ruby delegates** (`extract/ruby_delegates.cpp`): `delegate :total, to: :cart` is the definition of a
   method of its class and, at the same symbol, that method's call of `total` on what `cart` gives. The
   type of `cart` is that of a method, an instance variable, or a `belongs_to` or `has_one` of the class

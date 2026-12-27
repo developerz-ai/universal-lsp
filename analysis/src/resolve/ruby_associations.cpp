@@ -18,35 +18,95 @@ using graph::Provenance;
 
 bool RubyLookup::built_on_one(SymRef cls, const std::vector<std::string>& wanted) {
     constexpr int most = 64; // classes: far past a real chain, and a cycle ends
-    for (int depth = 0; depth < most; ++depth) {
-        std::optional<SymRef> above;
-        for (const auto& bases : mixed_into(cls, false)) {
-            const auto& there = rec(bases.file);
-            for (const auto row : bases.rows) {
-                const auto base = there.base(row);
-                if (base.mixin != Mixin::none) {
-                    continue; // a module
-                }
-                std::string whole(base.receiver);
-                whole.erase(0, whole.starts_with("::") ? 2 : 0);
-                whole += whole.empty() ? "" : "::";
-                whole += base.name;
-                if (std::ranges::find(wanted, whole) != wanted.end()) {
-                    return true;
-                }
-                if (!above) {
-                    Lookup from(ws_, bases.file, there.surface(), lookup_.consulted_,
-                                lookup_.stems_);
-                    above = from.proven_base(row);
-                }
-            }
-        }
-        if (!above || rec(above->file).surface().defs.kind[above->def] != DefKind::class_) {
+    std::vector<SymRef> open{cls};
+    for (int asked = 0; !open.empty(); ++asked) {
+        cls = open.back();
+        open.pop_back();
+        if (asked == most || rec(cls.file).surface().defs.kind[cls.def] != DefKind::class_) {
             return false;
         }
-        cls = *above;
+        const auto above = superclass(cls, wanted);
+        if (!above.wanted && above.classes.empty()) {
+            return false;
+        }
+        if (!above.wanted) {
+            open.insert(open.end(), above.classes.begin(), above.classes.end());
+        }
     }
-    return false;
+    return true;
+}
+
+RubyLookup::Above RubyLookup::superclass(SymRef cls, const std::vector<std::string>& wanted) {
+    const auto in = [&](std::string_view name) {
+        return std::ranges::find(wanted, name) != wanted.end();
+    };
+    // `ActionMailer::Base` is Rails' wherever it is; `ApplicationMailer` an application's own,
+    // which says itself what it is built on.
+    const auto librarys = [&](std::string_view name) {
+        return name.find("::") != std::string_view::npos && in(name);
+    };
+    Above out;
+    for (const auto& bases : mixed_into(cls, false)) {
+        const auto& there = rec(bases.file);
+        for (const auto row : bases.rows) {
+            const auto base = there.base(row);
+            if (base.mixin != Mixin::none) {
+                continue; // a module
+            }
+            Lookup from(ws_, bases.file, there.surface(), lookup_.consulted_, lookup_.stems_);
+            if (const auto known = from.proven_base(row)) {
+                out.wanted = librarys(ws_.strings.str(rec(known->file).def_qname[known->def]));
+                if (out.classes.empty()) {
+                    out.classes.push_back(*known);
+                }
+            } else {
+                std::string whole(base.receiver);
+                const bool rooted = whole.starts_with("::"); // nothing nearer is meant
+                whole.erase(0, rooted ? 2 : 0);
+                whole += whole.empty() ? "" : "::";
+                whole += base.name;
+                if (!in(whole)) {
+                    continue;
+                }
+                lookup_.consult(base.name);
+                auto here =
+                    called(whole, rooted ? std::string_view{}
+                                         : ws_.strings.str(there.def_qname[base.enclosing]));
+                out.wanted = here && (here->empty() || librarys(whole));
+                if (here && out.classes.empty()) {
+                    out.classes = std::move(*here);
+                }
+            }
+            if (out.wanted) {
+                return out;
+            }
+        }
+    }
+    return out;
+}
+
+std::optional<std::vector<SymRef>> RubyLookup::called(const std::string& whole,
+                                                      std::string_view inside) {
+    std::vector<SymRef> classes;
+    for (;;) {
+        const auto cut = inside.rfind("::");
+        inside = cut == std::string_view::npos ? std::string_view{} : inside.substr(0, cut);
+        const auto qname =
+            ws_.strings.find(inside.empty() ? whole : std::string(inside) + "::" + whole);
+        for (const auto& e : qname ? ws_.names.by_qname(*qname) : std::span<const NameEntry>{}) {
+            ++ws_.candidates_examined;
+            if (e.family != self_.family) {
+                continue;
+            }
+            if (!inside.empty() || e.kind != DefKind::class_ || classes.size() > kCandidateCap) {
+                return std::nullopt;
+            }
+            classes.push_back(e.ref);
+        }
+        if (inside.empty()) {
+            return classes;
+        }
+    }
 }
 
 Outcome RubyLookup::associated(std::uint32_t ref) {

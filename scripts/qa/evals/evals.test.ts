@@ -158,9 +158,14 @@ describe('the tests-to-run questions of the sidekiq suite', () => {
     expect(words[0]).not.toMatch(/actor/i);
   });
   // The rubric's evidence has both: the `it` names of the table, and what minitest prints.
-  it('takes the name of a test with what minitest prints in front of it, and without', async () => {
+  // Another class or number in front is a test that nobody ran.
+  it('takes the name of a test, and it whole as minitest prints it, and no other', async () => {
     for (const [id, files, printed] of [
-      ['tests-delay-for', ['test/retry_test.rb'], 'Retry#test_0004_retries with a default delay'],
+      [
+        'tests-delay-for',
+        ['test/retry_test.rb'],
+        'Sidekiq::JobRetry::middleware::custom retry delay#test_0001_retries with a default delay',
+      ],
       [
         'tests-scheduled-enqueue',
         ['test/scheduled_test.rb', 'test/actors_test.rb'],
@@ -179,11 +184,20 @@ describe('the tests-to-run questions of the sidekiq suite', () => {
       expect(names.setEquals).toContain(bare);
       const graded = (tests: string[]) => exactFailures(JSON.stringify({ files, tests }), c.exact);
       expect(graded(names.setEquals.map((n) => (n === bare ? printed : n)))).toEqual([]);
-      expect(graded(names.setEquals.map((n, i) => `A::b#test_000${i + 1}_${n}`))).toEqual([]);
+      expect(graded(names.printed ?? [])).toEqual([]);
       expect(graded([...names.setEquals, printed])).toEqual([]); // one test, named twice
-      expect(graded([...names.setEquals, `${printed} twice`])).toEqual([
-        `tests unexpected "${bare} twice"`,
-      ]);
+      for (const wrong of [
+        `${printed} twice`,
+        printed.replace(/^.*#/, 'A::b#'),
+        printed.replace(/#test_\d+_/, '#test_0077_'),
+        printed.replace(/^.*#/, ''),
+      ]) {
+        expect(graded([...names.setEquals, wrong])).toEqual([`tests unexpected "${wrong}"`]);
+        expect(graded(names.setEquals.map((n) => (n === bare ? wrong : n)))).toEqual([
+          `tests missing "${bare}"`,
+          `tests unexpected "${wrong}"`,
+        ]);
+      }
       expect(graded(names.setEquals.map((n) => (n === bare ? `the ${n}` : n)))).toContain(
         `tests missing "${bare}"`,
       );

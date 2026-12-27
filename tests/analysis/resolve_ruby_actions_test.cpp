@@ -19,7 +19,8 @@ std::string called(const std::string& body, const Files& more = {}) {
          "class ApplicationMailer < ActionMailer::Base\nend\n"},
         {"app/mailers/user_mailer.rb",
          "class UserMailer < ApplicationMailer\n  def welcome(user)\n  end\n\n"
-         "  def self.digest\n  end\n\n  private\n\n  def bye\n  end\nend\n"},
+         "  def self.digest\n  end\n\n  protected\n\n  def layout\n  end\n\n"
+         "  private\n\n  def bye\n  end\nend\n"},
         {"app/models/card.rb", "class Card\n  def welcome\n  end\n  def self.with(x)\n"
                                "  end\nend\n"},
         {"app/models/cart.rb", "class Cart\n  def go(user)\n    " + body + "\n  end\nend\n"}};
@@ -57,8 +58,40 @@ TEST(RubyActions, AnotherClassHasNone) {
     // What `with` of another class gives is not told.
     const auto other = called("Card.with(1).welcome");
     EXPECT_EQ(other.find("Card::welcome "), std::string::npos) << other;
-    // Nobody can call a private one.
+    // Only a public one is an action.
     EXPECT_NE(called("UserMailer.bye"), "app/mailers/user_mailer.rb:UserMailer::bye");
+    EXPECT_NE(called("UserMailer.layout"), "app/mailers/user_mailer.rb:UserMailer::layout");
+}
+
+/// `Shop::Notice.welcome`, of a class built on what `ApplicationMailer` is there.
+std::string notice(const Files& more) {
+    Files files{{"app/mailers/shop/notice.rb", "module Shop\n  class Notice < ApplicationMailer\n"
+                                               "    def greet\n    end\n  end\nend\n"}};
+    files.insert(more.begin(), more.end());
+    return called("Shop::Notice.greet", files);
+}
+
+// `ApplicationMailer` is a name that an application gives. Where it has the class, what that is
+// built on says whether it is Rails' mailer.
+TEST(RubyActions, ABaseOfTheNameIsReadWhereItIsHere) {
+    const std::string greet = "app/mailers/shop/notice.rb:Shop::Notice::greet";
+    const std::string top = "app/mailers/application_mailer.rb";
+    const std::string near = "app/mailers/shop/application_mailer.rb";
+    const auto shops = [](const std::string& base) {
+        return "module Shop\n  class ApplicationMailer" + base + "\n  end\nend\n";
+    };
+    EXPECT_EQ(notice({}), greet);
+    EXPECT_EQ(notice({{top, ""}}), greet) << "an engine, whose application is not here";
+    EXPECT_EQ(notice({{near, shops(" < ActionMailer::Base")}}), greet);
+    EXPECT_NE(notice({{near, shops("")}}), greet);
+    EXPECT_NE(notice({{near, shops(" < Postal::Letter")}}), greet);
+    EXPECT_NE(notice({{top, "class ApplicationMailer < Postal::Letter\nend\n"}}), greet);
+    EXPECT_NE(notice({{near, "module Shop\n  ApplicationMailer = Struct.new(:to)\nend\n"}}), greet);
+    // Rails itself: the class is what the name says, whatever it is built on.
+    EXPECT_EQ(
+        notice({{"actionmailer/lib/action_mailer/base.rb",
+                 "module ActionMailer\n  class Base < AbstractController::Base\n  end\nend\n"}}),
+        greet);
 }
 
 } // namespace

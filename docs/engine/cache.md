@@ -318,7 +318,8 @@ nothing else. Code: `engine/cache/usage.hpp` (the stamp), `engine/cache/sweep.hp
 
 **Last use.** Every `WorkspaceIndex` that opens a cache (CLI verb, daemon or runner
 load, MCP) reads `last-used` once. Absent, it is written: the root's realpath, device,
-inode and birth time (where the platform keeps one). Its **mtime** is the last use —
+inode and birth time (where the platform keeps one). When it cannot be (a full disk), or a
+cleaner takes it later, the next checkpoint writes it. Its **mtime** is the last use —
 atime is useless on noatime/relatime mounts. It is touched at most once an hour: on
 open, on close (eviction, process exit) and after a checkpoint. A query never
 writes it. An overlay base's stamp is touched by whoever reads it.

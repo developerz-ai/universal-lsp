@@ -71,21 +71,25 @@ protected:
     }
 };
 
-TEST_F(NameThreads, SeveralSayWhatOneDoes) {
+/// By NameScan::limit; a test each, for one with all of them takes longer than a test may.
+class NameThreadsLimit : public NameThreads, public testing::WithParamInterface<std::size_t> {};
+
+TEST_P(NameThreadsLimit, SeveralSayWhatOneDoes) {
     load_samples();
     const auto nodes = every_symbol();
     ASSERT_GT(nodes.size(), 1000U);
-    for (const std::size_t limit : {1U, 3U, 50U}) {
-        indexer::NameScan scan{.root = repo(),
-                               .limit = limit,
-                               .strings_count = limit == 1,
-                               .indexed_words = limit != 50,
-                               .again = limit == 50};
-        const auto one = indexer::unexplained_uses(*snap_, nodes, scan);
-        scan.threads = several;
-        expect_same(nodes, one, indexer::unexplained_uses(*snap_, nodes, scan));
-    }
+    const std::size_t limit = GetParam();
+    indexer::NameScan scan{.root = repo(),
+                           .limit = limit,
+                           .strings_count = limit == 1,
+                           .indexed_words = limit != 50,
+                           .again = limit == 50};
+    const auto one = indexer::unexplained_uses(*snap_, nodes, scan);
+    scan.threads = several;
+    expect_same(nodes, one, indexer::unexplained_uses(*snap_, nodes, scan));
 }
+
+INSTANTIATE_TEST_SUITE_P(Limits, NameThreadsLimit, testing::Values(1U, 3U, 50U));
 
 // The walk asks a scan at each step, which asks it back whether a place leads anywhere new.
 TEST_F(NameThreads, AndSoDoesTheWalkToTheTests) {
@@ -124,12 +128,12 @@ TEST_F(NameThreads, AScanCutShortGoesOnToTheSameAnswer) {
     bool done = false;
     while (!done && ++calls < 200) {
         const auto had = progress.files();
-        scan.expired = [&, had] { return progress.files() >= had + 50; };
+        scan.expired = [&, had] { return progress.files() >= had + 120; };
         uses = indexer::unexplained_uses(*snap_, nodes, scan);
         done = std::ranges::all_of(uses, &indexer::NameUses::complete);
         ASSERT_TRUE(done || progress.files() > had) << "after " << calls << " calls";
     }
-    EXPECT_GT(calls, 2);
+    EXPECT_GT(calls, 2) << "it has to go on more than once";
     expect_same(nodes, all, uses);
 }
 

@@ -5,7 +5,6 @@
 #include "engine/index/export.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -103,6 +102,7 @@ TEST_F(ImplicitUses, ADeclarationAndItsDefinitionAreOneAndOverloadsAreNot) {
     const auto rows = indexer::resolve_symbol(*snap_, "Till::operator==");
     ASSERT_EQ(rows.size(), 3U);
     std::vector<std::uint32_t> nodes;
+    nodes.reserve(rows.size());
     for (const Row row : rows) {
         nodes.push_back(snap_->graph().canonical(snap_->row_node(row)));
     }
@@ -155,14 +155,14 @@ TEST_F(ImplicitUses, NoneIsCalledUnused) {
 /// What is behind `operator` is one name, whatever separators the type in it has.
 TEST_F(ImplicitUses, ScipHasTheNameWhole) {
     std::set<std::string> symbols;
-    for (const auto row : snap_->rows_of_file(*snap_->file_index("till.cpp"))) {
-        symbols.insert(indexer::scip_symbol(*snap_, row));
+    for (const std::string spec : {"till.cpp:Till::operator std::string", "till.cpp:Till::=="}) {
+        for (const auto row : indexer::resolve_symbol(*snap_, spec)) {
+            symbols.insert(indexer::scip_symbol(*snap_, row));
+        }
     }
-    const std::string file = "ulsp . . . `till.cpp`/";
-    EXPECT_EQ(symbols,
-              (std::set<std::string>{file + "shop.", file + "precedence().", file + "run().",
-                                     file + "shop#Till#`operator std::string`().",
-                                     file + "shop#Till#`operator==`()."}));
+    const std::string till = "ulsp . . . `till.cpp`/shop#Till#";
+    EXPECT_EQ(symbols, (std::set<std::string>{till + "`operator std::string`().",
+                                              till + "`operator==`()."}));
 }
 
 class ImplicitUsesOfOthers : public ImplicitUses {

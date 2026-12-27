@@ -8,7 +8,6 @@
 
 #include <algorithm>
 #include <string>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -149,10 +148,14 @@ Targets joined(const std::string& source) {
     graph::CodeGraph g{parse::LanguageRegistry::builtin()};
     test::load(g, {{"main.cpp", source}});
     const auto& r = g.resolver();
-    const auto file = *r.find("main.cpp");
-    const auto& defs = r.surface(file).defs;
+    const auto file = r.find("main.cpp");
     Targets out;
-    for (const auto& e : r.edges(file)) {
+    if (!file) {
+        ADD_FAILURE() << "main.cpp is not there";
+        return out;
+    }
+    const auto& defs = r.surface(*file).defs;
+    for (const auto& e : r.edges(*file)) {
         if (e.kind == graph::EdgeKind::defines && e.from_def != extract::kNone) {
             out.push_back(std::to_string(defs.name_range[e.to.def].start_line + 1) + "-" +
                           std::to_string(defs.name_range[e.from_def].start_line + 1));

@@ -351,6 +351,19 @@ async function devEnvironment(kind: 'windows-dev' | 'macos-dev') {
 /** The suites that must be there on Windows whatever the shard: a plan without them tests nothing. */
 const WINDOWS_ONLY = 'graph_lite_persistence_windows_test';
 
+/** Configures `tree` unless it is; whoever did it, on Windows it must have that suite. */
+export async function configureDev(
+  kind: 'windows-dev' | 'macos-dev',
+  tree: string,
+  configure: () => Promise<void>,
+): Promise<void> {
+  if (!existsSync(join(tree, 'build.ninja'))) await configure();
+  if (kind !== 'windows-dev') return;
+  const registered = await Bun.file(join(tree, 'tests/graph-lite/CTestTestfile.cmake')).text();
+  if (!registered.includes(WINDOWS_ONLY))
+    throw new Error(`tests/graph-lite/CMakeLists.txt registers no ${WINDOWS_ONLY} on Windows`);
+}
+
 /**
  * The dev build and its suite on macOS or Windows: the hosts where the FSEvents watcher, the
  * launchd pack, the named pipes and each system's linker are what the tests run against.
@@ -360,15 +373,11 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
   for (const { phase, suite, shard } of parts) {
     const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
     if (suite === 'platform') driver.push('--platform');
-    if (phase !== 'test' && !existsSync(join(REPO_ROOT, 'build/dev/build.ninja'))) {
-      const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
-      await stream(['cmake', '--preset', 'dev', ...options], env);
-      const registered = await Bun.file(
-        join(REPO_ROOT, 'build/dev/tests/graph-lite/CTestTestfile.cmake'),
-      ).text();
-      if (kind === 'windows-dev' && !registered.includes(WINDOWS_ONLY))
-        throw new Error(`tests/graph-lite/CMakeLists.txt registers no ${WINDOWS_ONLY} on Windows`);
-    }
+    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
+    if (phase !== 'test')
+      await configureDev(kind, join(REPO_ROOT, 'build/dev'), () =>
+        stream(['cmake', '--preset', 'dev', ...options], env),
+      );
     // The runner is dear: one run names every file that does not compile.
     if (phase === 'build') driver.push('--keep-going');
     await stream(driver, env);

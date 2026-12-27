@@ -1,6 +1,15 @@
 /** Report stale local branches. Branch refs and reflogs belong to Git and its users. */
 import { run } from './cmd.ts';
-import { listWorktrees, MAIN_REF, type MergedPr, mainCommit, mergedPrOf } from './worktrees.ts';
+import {
+  listWorktrees,
+  MAIN_REF,
+  type MergedPr,
+  mainCommit,
+  mergedAs,
+  mergedPrOf,
+  NO_PR,
+  type PrFacts,
+} from './worktrees.ts';
 
 export interface Branch {
   name: string;
@@ -10,9 +19,8 @@ export interface Branch {
   checkedOut: boolean;
 }
 
-export interface BranchFacts {
+export interface BranchFacts extends PrFacts {
   merged: boolean;
-  mergedPr: number | null;
 }
 
 export type BranchVerdict = { stale: false } | { stale: true; why: string };
@@ -20,8 +28,7 @@ export type BranchVerdict = { stale: false } | { stale: true; why: string };
 export function judgeBranch(b: Branch, facts: BranchFacts): BranchVerdict {
   if (b.name === 'main' || b.checkedOut) return { stale: false };
   if (facts.merged) return { stale: true, why: `${b.name} is merged into origin/main` };
-  if (facts.mergedPr !== null)
-    return { stale: true, why: `${b.name} merged as PR #${facts.mergedPr}` };
+  if (facts.mergedPr !== null) return { stale: true, why: mergedAs(b.name, facts) };
   if (b.upstreamGone)
     return { stale: true, why: `upstream of ${b.name} is gone; review its commits` };
   return { stale: false };
@@ -78,7 +85,7 @@ export async function inspectBranches(
     const merged = mergedTips.has(`${ref}\0${head}`);
     const facts = {
       merged,
-      mergedPr: merged ? null : await mergedPrOf(repoRoot, main, name, head, mergedPrs),
+      ...(merged ? NO_PR : await mergedPrOf(repoRoot, main, name, head, mergedPrs)),
     };
     branches.push({ branch, verdict: judgeBranch(branch, facts) });
   }

@@ -35,6 +35,8 @@ if (import.meta.main) {
   }
   const mine = objects.filter((_, i) => i % total === index - 1);
   console.log(`${mine.length} of ${objects.length} objects`);
+  // `--target` with no name after it builds everything, programs too.
+  if (mine.length === 0) process.exit(0);
   const build = ['cmake', '--build', '--preset', preset, '--target', ...mine];
   process.exit(await attach(build, REPO_ROOT));
 }

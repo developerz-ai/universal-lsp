@@ -193,6 +193,22 @@ describe('bin/dev worktree', () => {
     expect(existsSync(to)).toBe(true);
   });
 
+  it('rm and list refuse the option of another command before they do anything', async () => {
+    configure(`${tree}/build/dev`);
+    for (const argv of [
+      ['rm', 'feat-a', '--from', 'main'],
+      ['rm', 'feat-a', '--dry-run', '--from', 'main'],
+      ['list', '--from', 'main'],
+      ['list', '--dry-run'],
+    ]) {
+      const { code, stderr } = await worktree(root, argv);
+      expect({ argv, code }).toEqual({ argv, code: 2 });
+      expect(stderr).toContain('Nothing was done');
+    }
+    expect(existsSync(`${tree}/build/dev/CMakeCache.txt`)).toBe(true);
+    expect(existsSync(`${root}/${ASIDE}`)).toBe(false);
+  });
+
   it('rm follows no link, and leaves a tree that was configured elsewhere', async () => {
     const outside = `${base}/outside`;
     write(`${outside}/clangd/index`);

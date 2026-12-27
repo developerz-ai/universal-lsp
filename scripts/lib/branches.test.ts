@@ -11,7 +11,7 @@ setDefaultTimeout(60_000);
 
 describe('judgeBranch', () => {
   const branch = { name: 'feat/x', head: 'abc1234def', upstreamGone: false, checkedOut: false };
-  const none = { merged: false, mergedPr: null };
+  const none = { merged: false, mergedPr: null, lost: null };
 
   it('a live branch, main, and a checked-out branch are never stale', () => {
     expect(judgeBranch(branch, none)).toEqual({ stale: false });

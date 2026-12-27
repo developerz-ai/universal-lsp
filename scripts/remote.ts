@@ -2,20 +2,24 @@
 /**
  * bin/dev remote: one command on a GitHub runner, over this checkout as it is now.
  *
- * The commits and the uncommitted changes go to a branch of its own, `remote/<branch>`, as one
+ * The commits and the uncommitted changes go to a branch of its own, `remote/<branch>/<id>`, as one
  * commit on top, with the command in .remote/. That push starts .github/workflows/remote.yml; this
  * waits for it, prints the end of the log, brings back what the command wrote to $OUT, deletes the
- * branch and exits as the command did. Your branch and index stay as they were.
+ * branch and exits as the command did. Your branch and index stay as they were. The id is new each
+ * time, so nothing is ever pushed over, and what is deleted is this run's own.
  *
- * The snapshot and the log are as public as the repository. So a file git does not know is left
- * out and named: `git add` is what says it may go.
+ * WHAT GOES IS PUBLIC, AND STAYS SO: GitHub serves a commit after its branch is gone. Trying what
+ * is not committed is what this is for, so an edit of a tracked file goes, and is named before the
+ * push. A file git does not know stays here until `git add` says it may go, an ignored one always,
+ * and what looks like a secret stops the push (scripts/lib/looks-secret.ts).
  */
 import { existsSync, mkdirSync } from 'node:fs';
 
 import { cli, usageExit } from './lib/cli.ts';
-import { run, runOrThrow, stopOnSignals } from './lib/cmd.ts';
+import { run, stopOnSignals } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
+import { secretsAmong } from './lib/looks-secret.ts';
 import { scratchDir } from './lib/scratch.ts';
 
 /** The trees main fills a compiler cache for (`fill` in scripts/lib/ci-plan.ts). */
@@ -33,7 +37,10 @@ const { args, values } = cli({
   about:
     'Runs the command, ONE quoted argument, on a GitHub runner, on your commits and uncommitted changes, with the\n' +
     "tree configured and main's compiler cache there; the next run has the objects of this one.\n" +
-    'What it writes to $OUT comes back. PUBLIC, the log too: a file git does not know stays here.',
+    'What it writes to $OUT comes back.\n' +
+    'PUBLIC FOR GOOD: your commits, uncommitted changes, the command and its log. Deleting the branch, which this\n' +
+    'does at the end, takes nothing back. It names what goes before it pushes. A file git does not know stays\n' +
+    'here until you git add it, an ignored one always, and one that looks like a secret stops it.',
   valued: ['--preset'],
   args: [1, 1],
 });
@@ -54,7 +61,7 @@ const gh = async <T>(argv: string[]): Promise<T | undefined> => {
 };
 
 /** The checkout as a commit on HEAD, made in an index of its own. */
-async function snapshot(): Promise<string> {
+async function snapshot(branch: string): Promise<string> {
   using scratch = scratchDir('ulsp-remote-');
   const GIT_INDEX_FILE = `${scratch.dir}/index`;
   await Bun.write(
@@ -73,7 +80,46 @@ async function snapshot(): Promise<string> {
     await git(['update-index', '--add', '--cacheinfo', entry], { GIT_INDEX_FILE });
   }
   const tree = await git(['write-tree'], { GIT_INDEX_FILE });
-  return git(['commit-tree', tree, '-p', 'HEAD', '-m', `bin/dev remote: ${command}`]);
+  // The branch too: two runs of one second would else be one commit, and one run on GitHub.
+  const message = ['-m', `bin/dev remote: ${command}`, '-m', branch];
+  return git(['commit-tree', tree, '-p', 'HEAD', ...message]);
+}
+
+/** Says what the push of `commit` makes public, and stops at what must not be. */
+async function announce(commit: string) {
+  const since = ['--not', '--remotes=origin'];
+  const listed = await git([
+    'diff-tree',
+    '-r',
+    '-z',
+    '--name-status',
+    '--no-renames',
+    'HEAD',
+    commit,
+  ]);
+  const changes = [...listed.matchAll(/([A-Z])\0([^\0]+)\0/g)]
+    .filter(([, , path]) => !path?.startsWith('.remote/'))
+    .map(([, how, path]) => `   ${how} ${path}`);
+  const commits = await git(['rev-list', '--count', 'HEAD', ...since]);
+  step(
+    `goes public, for good: the command and its log, ${commits} commit(s) origin does not have, ` +
+      `${changes.length} uncommitted change(s)${changes.length > 0 ? ':' : ''}`,
+  );
+  if (changes.length > 0) console.log(changes.join('\n'));
+
+  // Every version of every file that origin lacks: a commit before the last goes too.
+  const blobs = await git(['rev-list', '--objects', '--filter=object:type=blob', commit, ...since]);
+  const secrets = await secretsAmong(
+    REPO_ROOT,
+    [...blobs.matchAll(/^([0-9a-f]+) (.+)$/gm)].map(([, oid = '', path = '']) => ({ oid, path })),
+  );
+  if (secrets.length === 0) return;
+  const named = secrets.map((path) => (path === '.remote/run.sh' ? 'the command itself' : path));
+  fail(
+    `looks like a secret: ${named.join(', ')}. Nothing was pushed.\n` +
+      '   Fix: take it out, of every commit origin does not have too. If it may be public: commit and push it yourself first',
+  );
+  process.exit(1);
 }
 
 const left = (await git(['ls-files', '--others', '--exclude-standard']))
@@ -86,15 +132,19 @@ if (left.length > 0)
   );
 
 const own = await git(['rev-parse', '--abbrev-ref', 'HEAD']);
-const branch = `remote/${own === 'HEAD' ? await git(['rev-parse', '--short', 'HEAD']) : own}`;
-const commit = await snapshot();
+const from = own === 'HEAD' ? await git(['rev-parse', '--short', 'HEAD']) : own;
+const branch = `remote/${from}/${crypto.randomUUID().slice(0, 8)}`;
+const commit = await snapshot(branch);
+await announce(commit);
 
 // Not by the workflow's name: GitHub knows one by name only once main has it.
 const runs = ['run', 'list', '--commit', commit];
 let over = false;
+let refused = false;
 // However this ends, Ctrl-C included, no branch stays and nothing runs for nobody.
 stopOnSignals();
 process.once('exit', () => {
+  if (refused) return;
   const quiet = { cwd: REPO_ROOT, stderr: 'ignore' } as const;
   if (!over) {
     // Asked again: it may have started since the last look.
@@ -103,13 +153,15 @@ process.once('exit', () => {
     if (id !== '') Bun.spawnSync(['gh', 'run', 'cancel', id], quiet);
   }
   const gone = ['git', 'push', '--quiet', 'origin', '--delete', branch];
-  if (Bun.spawnSync(gone, quiet).exitCode !== 0) warn(`left behind: ${gone.join(' ')}`);
+  if (Bun.spawnSync(gone, quiet).exitCode !== 0)
+    warn(`left behind, if it got there: ${gone.join(' ')}`);
 });
-// Over what a killed run may have left there: nobody works on it.
-await runOrThrow(
-  ['git', 'push', '--quiet', 'origin', `+${commit}:refs/heads/${branch}`],
-  REPO_ROOT,
-);
+const pushed = await run(['git', 'push', 'origin', `${commit}:refs/heads/${branch}`], REPO_ROOT);
+if (pushed.code !== 0) {
+  refused = true;
+  fail(`git push exited ${pushed.code}, so nothing runs: ${pushed.stderr.trim()}`);
+  process.exit(1);
+}
 
 interface Run {
   databaseId: number;
@@ -138,13 +190,27 @@ over = true;
 
 const out = `${REPO_ROOT}/tmp/remote/${id}`;
 mkdirSync(out, { recursive: true });
-const got = await run(['gh', 'run', 'download', String(id), '-n', 'out', '-D', out], REPO_ROOT);
+const download = ['gh', 'run', 'download', String(id), '-n', 'out', '-D', out];
+const got = await run(download, REPO_ROOT);
 const log = `${out}/log.txt`;
-if (got.code === 0 && existsSync(log)) {
+const back = got.code === 0 && existsSync(log);
+if (back) {
   const lines = (await Bun.file(log).text()).trimEnd().split('\n');
   console.log(lines.slice(-SHOWN_LINES).join('\n'));
   if (lines.length > SHOWN_LINES) console.log(`   the ${lines.length} lines: ${log}`);
-} else warn(`it never came to the command: gh run view ${id} --log-failed`);
-if (found.conclusion === 'success') ok(`done; what it wrote to $OUT is in ${out}`);
-else fail(`${found.conclusion}: ${found.url}`);
-process.exit(found.conclusion === 'success' ? 0 : 1);
+}
+if (found.conclusion === 'success') {
+  if (back) {
+    ok(`done; what it wrote to $OUT is in ${out}`);
+    process.exit(0);
+  }
+  fail(`it passed, but what it wrote did not come back: ${got.stderr.trim()}`);
+  console.error(`   Fix: ${download.join(' ')}`);
+  process.exit(1);
+}
+if (!back)
+  warn(`nothing came back, so it may not have come to the command: gh run view ${id} --log-failed`);
+fail(`${found.conclusion}: ${found.url}`);
+// The command's own status, unless it passed and a step after it failed.
+const status = Bun.file(`${out}/exit-code`);
+process.exit(((await status.exists()) && Number(await status.text())) || 1);

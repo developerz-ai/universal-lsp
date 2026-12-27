@@ -1,10 +1,12 @@
 // What a path costs through a module that is written many times, in steps (steps.hpp): each may be
-// meant, and whether another is of the same place was asked of all of them for each.
+// meant, and whether another is of the same place was asked of all of them for each. And through
+// one where many macros are called, each of which may write the name.
 #include "project.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <map>
 #include <string>
 
@@ -35,6 +37,66 @@ void grows_with_its_modules(bool files, const std::string& body) {
         return steps;
     };
     EXPECT_LE(ulsp::test::growth(cost, 60), ulsp::test::linear);
+}
+
+/// `one(i)` for each `i` below `n`, after `macros`, and `n` functions of a module `all`.
+void grows_with_its_items(const std::string& macros,
+                          const std::function<std::string(const std::string&)>& one) {
+    const auto cost = [&](int n) {
+        std::string all;
+        std::string items;
+        for (int i = 0; i < n; ++i) {
+            const auto number = std::to_string(i);
+            all.append("pub fn f").append(number).append("() {}\n");
+            items += one(number);
+        }
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        const auto steps = ulsp::test::steps_of([&] {
+            test::load(g, {{"Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"},
+                           {"src/lib.rs", macros + "pub mod all;\n" + items},
+                           {"src/all.rs", all}});
+        });
+        const auto last = "-calls[resolved]-> src/all.rs:f" + std::to_string(n - 1) + "\n";
+        const auto found = test::reference_edges(g);
+        EXPECT_NE(found.find(last), std::string::npos) << found.substr(0, 2000);
+        return steps;
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 60), ulsp::test::linear);
+}
+
+const std::string kInert = "macro_rules! tell { () => {} }\n";
+const std::string kNet =
+    "macro_rules! cfg_net { ($($i:item)*) => { $( #[cfg(feature = \"net\")] $i )* } }\n";
+
+TEST(RustItemCallSteps, OfManyUsesBesideManyCalls) {
+    grows_with_its_items(kInert, [](const std::string& i) {
+        return "#[cfg(unix)]\nuse all::f" + i + ";\ntell!();\nfn run" + i + "() { f" + i + "() }\n";
+    });
+}
+
+TEST(RustItemCallSteps, OfManyUsesThatAMacroIsGiven) {
+    grows_with_its_items(kNet, [](const std::string& i) {
+        return "cfg_net! { use all::f" + i + "; }\nfn run" + i + "() { f" + i + "() }\n";
+    });
+}
+
+TEST(RustItemCallSteps, OfManyModulesWithACallEach) {
+    grows_with_its_items(kInert, [](const std::string& i) {
+        return "mod m" + i + " {\n#[cfg(unix)]\nuse crate::all::f" + i +
+               ";\ntell!();\nfn run() { f" + i + "() }\n}\n";
+    });
+}
+
+// `mod a` twice, and what either has may be in the other by a glob: its uses are read once.
+TEST(RustItemCallSteps, OfManyNamesOfAModuleOfManyUses) {
+    const std::string a = "pub mod a { pub use crate::all::*; }\n";
+    grows_with_its_items("#[cfg(unix)]\n" + a + "#[cfg(windows)]\n" + a, [](const std::string& i) {
+        std::string out;
+        for (const std::string as : {"g", "h", "k", "l", "m", "n"}) {
+            out.append("use all::f").append(i).append(" as ").append(as).append(i).append(";\n");
+        }
+        return out + "fn run" + i + "() { a::f" + i + "() }\n";
+    });
 }
 
 TEST(RustModuleSteps, OfAPathThroughManyInlineOnes) {

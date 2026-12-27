@@ -194,8 +194,21 @@ private:
     std::optional<Elsewhere> elsewhere_;
     FlatMap<FileId, std::shared_ptr<const RustUses>> uses_;
     std::map<Key, Answer> answers_;
-    /// hands(), the call alone: worked out once.
+    /// hands(), the call alone: worked out once, as the next ones are, with what was read.
     std::map<std::pair<FileId, std::uint32_t>, std::pair<RustHands, RustTrace>> hands_;
+
+    /// The macro calls among the items of a module, as rows of FileRecord::rust_item_calls and of
+    /// FileFacts::given.
+    struct ItemCalls {
+        std::vector<std::size_t> written;
+        std::vector<std::uint32_t> given;
+    };
+
+    const ItemCalls& item_calls(const RustSpace& in);
+    std::map<FileId, std::map<std::string, ItemCalls>> item_calls_; // by module
+    /// Query::writes_items() and unseen_items() of a module.
+    std::map<RustSpace, std::pair<bool, RustTrace>> writers_;
+    std::map<RustSpace, std::pair<bool, RustTrace>> unseen_;
 };
 
 } // namespace ulsp::analysis::resolve

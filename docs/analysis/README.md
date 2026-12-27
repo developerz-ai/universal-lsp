@@ -326,7 +326,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   (`KotlinLookup::on_value`, `resolve/kotlin_extensions.cpp`): `"a".toUrl()` of
   `fun String.toUrl()`, at the top of a file or in an object. The library may have a member or an
   extension of the name, so it is certain only where neither can be meant: the type is one of the
-  language's own, whose members are known (`types.primitives`, `built_in_member`), the receiver is
+  language's own, whose members are known (`types.primitives`, `built_in_member`), and no import or
+  path in either file makes it another one (`import vendor.String`, `vendor.String`), the receiver is
   what it is called and no import says they are two classes, no nearer scope shows another (an
   object around the call, an import by name, the package, a star import, in that order), and it
   takes no argument as the call passes none. On a value of any other class (`fun File.delete()`: Java
@@ -740,7 +741,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Swift modules** (`resolve/imports_swift.cpp`) are SwiftPM targets: the directory that the
   package's `Package.swift` gives one, `.target(name: "Shapes", path: "Source")`, read as text and
   never run (the plugin's `@name.elsewhere` and `@name.here`), else `Sources/<Target>/` or
-  `Tests/<Target>/`. A file that `exclude:` names is in no target, nor one that `sources:` does not.
+  `Tests/<Target>/`. A file that `exclude:` names is in no target, nor one that `sources:` does not;
+  the default layout gives none back. Two targets that share a directory are two modules (`SwiftModule`).
   Of two directories the inner one is a file's; one package inside another is told
   by its `Package.swift`. A save that moves a target resolves the whole workspace again. No manifest
   is read for dependencies, so what another package declares is only a candidate, and an import of

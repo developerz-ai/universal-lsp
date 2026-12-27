@@ -345,7 +345,7 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
     Lookup there(in_.ws_, of.file, facts, in_.consulted_, in_.stems_);
     const auto written_on = there.extension_receiver(of.def);
     if (!on.cls) {
-        return !written_on && last_name(on.type.type) == name;
+        return !written_on && last_name(on.type.type) == name && may_be_one(on.type, of);
     }
     const auto& all = hierarchy(*on.cls);
     if (written_on) {

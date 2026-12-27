@@ -88,7 +88,8 @@ the behaviour changes, so that change updates it and this page.
   built on such a type (`class Box : Closeable`). What the library has is not here:
   `file.delete()` may be Java's own, a call with an argument may mean `String.startsWith()`, and that
   a `String` is a `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
-  ([the rule](README.md#kotlin-library-extensions)). A companion with a name of its own is not told
+  ([the rule](README.md#kotlin-library-extensions)). One on a `String` is taken for the language's own
+  beside `import vendor.*`, though a `String` that `vendor` had would come first. A companion with a name of its own is not told
   in an import: `shop.Url.Factory.of`.
 - **Swift: the module of a file is not told** in an Xcode project with no `Package.swift`, nor for
   a target whose manifest makes the path of anything but one string, or the list after `exclude:` or

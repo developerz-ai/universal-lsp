@@ -72,6 +72,13 @@ std::optional<std::vector<std::string>> strings_of(std::string_view text) {
     return name ? std::nullopt : std::optional(std::move(out));
 }
 
+/// `sources: nil` is as good as not written: SwiftPM finds the files.
+bool no_list(std::string_view text) {
+    constexpr std::string_view blank = " \t\r\n";
+    const auto from = std::min(text.find_first_not_of(blank), text.size());
+    return text.substr(from, text.find_last_not_of(blank) + 1 - from) == "nil";
+}
+
 /// The nearest directory around `path` with a manifest.
 std::optional<std::string_view> manifest_dir(std::string_view path, const FileSet& files) {
     auto dir = paths::dirname(path);
@@ -89,7 +96,7 @@ std::optional<std::string_view> package_of(std::string_view path, const FileSet&
     if (!files.declared(path).empty()) {
         return manifest_dir(path, files);
     }
-    const auto root = swift_module_root(path, files);
+    const auto root = swift_module_of(path, files).root;
     return root.empty() ? manifest_dir(path, files) : paths::dirname(paths::dirname(root));
 }
 
@@ -146,7 +153,7 @@ std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
     for (std::size_t i = 0; i < given.size(); ++i) {
         const auto text = facts.str(given.target[i]);
         const bool taken_out = text.starts_with(excluded);
-        if (!taken_out && !text.starts_with(alone)) {
+        if (!taken_out && (!text.starts_with(alone) || no_list(text.substr(alone.size())))) {
             continue;
         }
         // Not told which: any may be taken out, and none is alone.
@@ -175,10 +182,12 @@ std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
 
 // The outermost target of the innermost package that a manifest shows:
 // `Sources/App/Tests/` is a folder of App unless `Sources/App` is a package.
-std::string_view swift_module_root(std::string_view path, const FileSet& files) {
+SwiftModule swift_module_of(std::string_view path, const FileSet& files) {
     if (const auto targets = files.declared(path); !targets.empty()) {
-        const auto size = targets.front()->dir.size();
-        return size == 0 ? std::string_view(".") : path.substr(0, size);
+        const auto& target = *targets.front();
+        return {.root =
+                    target.dir.empty() ? std::string_view(".") : path.substr(0, target.dir.size()),
+                .name = target.name};
     }
     std::string_view root;
     if (path.ends_with(".swift")) {
@@ -191,7 +200,7 @@ std::string_view swift_module_root(std::string_view path, const FileSet& files) 
             return {};
         }
     }
-    return root;
+    return {.root = root, .name = paths::basename(root)};
 }
 
 bool swift_same_package(std::string_view a, std::string_view b, const FileSet& files) {
@@ -210,7 +219,7 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
     if (dot != std::string_view::npos) {
         out.original = r.spec.substr(r.spec.rfind('.') + 1);
     }
-    const auto own = swift_module_root(r.importer, files);
+    const auto own = swift_module_of(r.importer, files);
     std::vector<std::pair<std::string_view, FileId>> in_targets;
     std::vector<std::string_view> roots;
     const auto called_so = [&](std::string_view path, std::string_view root) {
@@ -223,8 +232,9 @@ ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files) {
     std::vector<std::string_view> in_package;
     const auto package = package_of(r.importer, files);
     for (const auto file : files.in_module(module)) {
-        const auto root = swift_module_root(files.path(file), files);
-        if (root == own || !called_so(files.path(file), root)) {
+        const auto there = swift_module_of(files.path(file), files);
+        const auto root = there.root;
+        if (there == own || !called_so(files.path(file), root)) {
             continue;
         }
         if (package && package_of(files.path(file), files) == package) {
@@ -266,8 +276,8 @@ Lookup::Reach Lookup::swift_sees(SymRef ref) const {
     if (defs.visibility[ref.def] == extract::Visibility::private_) {
         return Reach::no;
     }
-    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
-    const auto there = swift_module_root(ws_.files.path(ref.file), ws_.files);
+    const auto own = swift_module_of(ws_.files.path(file_), ws_.files);
+    const auto there = swift_module_of(ws_.files.path(ref.file), ws_.files);
     if (own == there || own.empty() || there.empty()) {
         return Reach::yes;
     }
@@ -332,10 +342,10 @@ bool Lookup::swift_imports(SymRef ref) const {
 }
 
 bool Lookup::prefer_swift_module(std::vector<SymRef>& refs) const {
-    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
+    const auto own = swift_module_of(ws_.files.path(file_), ws_.files);
     const auto in_own = [&](SymRef ref) {
         return ref.file == file_ ||
-               (!own.empty() && swift_module_root(ws_.files.path(ref.file), ws_.files) == own);
+               (!own.empty() && swift_module_of(ws_.files.path(ref.file), ws_.files) == own);
     };
     const auto in_imported = [&](SymRef ref) { return swift_imports(ref); };
     if (std::ranges::any_of(refs, in_own)) {
@@ -354,7 +364,7 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
     if (entries.size() > std::size_t{4} * kCandidateCap) {
         return {}; // global() reports it over the cap; bounded work either way
     }
-    const auto own = swift_module_root(ws_.files.path(file_), ws_.files);
+    const auto own = swift_module_of(ws_.files.path(file_), ws_.files);
     std::vector<SymRef> found;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
@@ -370,7 +380,7 @@ Outcome Lookup::swift_module(Sid name, extract::RefContext context) {
             continue;
         }
         const bool visible =
-            (!own.empty() && swift_module_root(ws_.files.path(e.ref.file), ws_.files) == own) ||
+            (!own.empty() && swift_module_of(ws_.files.path(e.ref.file), ws_.files) == own) ||
             swift_imports(e.ref);
         if (visible) {
             found.push_back(e.ref);

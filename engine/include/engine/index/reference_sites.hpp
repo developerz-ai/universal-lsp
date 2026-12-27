@@ -48,6 +48,10 @@ analysis::extract::Span identifier_in(std::string_view text, analysis::extract::
 /// (extract::kRun): `perform_later` of `perform`.
 bool run_for(const analysis::extract::FileFacts& facts, std::string_view name, std::uint32_t begin);
 
+/// Whether reference `ref` stands at the name of the method around it, which it is the call of:
+/// Ruby's `delegate :total, to: :cart`, called on what `cart` gives.
+bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+
 /// The method whose name at `begin` is as well the name of what it calls on another object:
 /// `total` of Ruby's `delegate :total, to: :cart`. kNone: none stands there.
 std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin);

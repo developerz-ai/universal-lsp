@@ -153,7 +153,7 @@ the behaviour changes, so that change updates it and this page.
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
   **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
   `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one under a
-  `class_name:`, whose name the index does not have. Both say which classes have such an
+  `class_name:`, whose own name they do not look for. Both say which classes have such an
   association. Pinned: `AssociationUsers`.
 
 - **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,

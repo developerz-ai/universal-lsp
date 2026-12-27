@@ -52,14 +52,17 @@ bool run_for(const analysis::extract::FileFacts& facts, std::string_view name,
     return false;
 }
 
+bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
+    const auto def = facts.refs.enclosing[ref];
+    return def != kNone && facts.defs.kind[def] == analysis::extract::DefKind::method &&
+           facts.defs.name_range[def].bytes.begin == facts.refs.range[ref].bytes.begin;
+}
+
 std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin) {
     const auto& refs = facts.refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto def = refs.enclosing[r];
-        if (refs.range[r].bytes.begin == begin && def != kNone &&
-            facts.defs.name_range[def].bytes.begin == begin &&
-            facts.defs.kind[def] == analysis::extract::DefKind::method) {
-            return def;
+        if (refs.range[r].bytes.begin == begin && hands_on(facts, r)) {
+            return refs.enclosing[r];
         }
     }
     return kNone;

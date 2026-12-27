@@ -58,10 +58,8 @@ std::optional<std::uint32_t> FileNames::handed_on(std::uint32_t def, std::string
         handed_on_.emplace();
         const auto& refs = facts_->refs;
         for (std::uint32_t r = 0; r < refs.size(); ++r) {
-            const auto by = refs.enclosing[r];
-            const auto at = refs.range[r].bytes.begin;
-            if (by != analysis::extract::kNone && facts_->defs.name_range[by].bytes.begin == at) {
-                handed_on_->try_emplace(at, r);
+            if (hands_on(*facts_, r)) {
+                handed_on_->try_emplace(refs.range[r].bytes.begin, r);
             }
         }
     }

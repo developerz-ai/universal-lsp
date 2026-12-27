@@ -658,7 +658,7 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 Measured against SCIP on pinned revisions (`bin/qa scip`, gated on
 `tests/corpus/scip/baseline.json`), not by a unit test. What is missing is
 whole classes of symbols ulsp does not list or resolve, not single bugs.
-TypeScript was measured 2026-12-20, C 2026-12-23, on dev builds; "before" is
+C was measured 2026-12-23, on a dev build; "before" is
 the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explain`):
 
 - **C++ (`fmt`, 2026-12-24)**: definitions 88.1% found (0.7.0: 65.6%).
@@ -688,11 +688,17 @@ the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explai
   and 99.4%.
 - **What these numbers do not see**: a certain edge to a place where SCIP defines nothing,
   such as a declaration in a header, is not judged (1 224 in `fmt`, 2 185 in Lua).
-- **TypeScript (`hono`)**: definitions 49.5% found, references 68.0%. Of the
-  2 439 definitions not listed, 1 568 are members of object and type literals
-  (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223
-  type parameters (taken out of the symbol table on purpose, #230), 282 a
-  file's module symbol. The largest go-to-definition miss (172) is a guess
-  among several same-named members where SCIP has the type. Listing literal
-  members is a plugin and resolver change (they would become member targets),
-  not a fix to a single rule.
+- **TypeScript (`hono`, 2026-12-27)**: references 93.9% found and 94.0% of the answers right (1.3:
+  75.4% and 85.8%). Of all 21 656 it is 94.5%, in zod 94.9% and in excalidraw 92.8%. What is missing
+  needs the type of an expression that Tier 3 does not infer, or a definition that is not listed:
+  - a member of a callback's parameter, `c` of `app.get("/", (c) => c.json())`: 804 of hono's
+    1 188, answered by guesses ("What has no edge", above);
+  - an entry of an object literal, at its key and where it is read (`KEYS.ENTER` of
+    `export const KEYS = { ENTER: "Enter" } as const`): some 3 800 of excalidraw's 8 642;
+  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807.
+
+  `import "./till.scss"` goes to that file, where the compiler goes to `declare module "*.scss"`.
+  **Definitions** 50.9% found. Of the 2 369 not listed, 1 568 are members of object and type literals
+  (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223 type parameters (taken
+  out of the symbol table on purpose, #230), 282 a file's module symbol. Listing literal members is a
+  plugin and resolver change (they would become member targets), not a fix to a single rule.

@@ -51,6 +51,7 @@ add_library(ulsp_analysis
     src/extract/global_paths.cpp
     src/extract/block_scopes.cpp
     src/extract/collector_snippets.cpp
+    src/extract/ruby_delegates.cpp
     src/extract/ruby_examples.cpp
     src/extract/ruby_rebinds.cpp
     src/extract/ruby_visibility.cpp
@@ -64,6 +65,7 @@ add_library(ulsp_analysis
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
+    src/extract/framework_runs.cpp
     src/extract/import_scopes.cpp
     src/extract/java_switch.cpp
     src/extract/jvm_receiver.cpp
@@ -221,6 +223,7 @@ add_library(ulsp_analysis
     src/resolve/resolver.cpp
     src/resolve/resolver_configs.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_actions.cpp
     src/resolve/ruby_ancestors.cpp
     src/resolve/ruby_associations.cpp
     src/resolve/ruby_autoload.cpp

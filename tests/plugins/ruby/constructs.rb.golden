@@ -82,6 +82,8 @@ def module Shop @13:1-153:4 name@13:8-13:12 sig="module Shop"
     def method Shop::Shape::name= @54:19-54:24 name@54:20-54:24 sig=":name"
     def method Shop::Shape::tags @54:26-54:31 name@54:27-54:31 sig=":tags"
     def method Shop::Shape::tags= @54:26-54:31 name@54:27-54:31 sig=":tags"
+    def method Shop::Shape::each @56:28-56:33 name@56:29-56:33 sig=":each"
+    def method Shop::Shape::size @56:35-56:40 name@56:36-56:40 sig=":size"
     def method Shop::Shape::length @57:5-57:32 name@57:19-57:25 sig="alias_method :length, :size"
     def method Shop::Shape::count @58:5-58:21 name@58:11-58:16 sig="alias count size"
     def field Shop::Shape::@@registry @60:5-60:20 name@60:5-60:15 sig="@@registry = {}"
@@ -161,6 +163,8 @@ ref call attr_reader @52:5-52:16 in=Shop::Shape
 ref call attr_writer @53:5-53:16 in=Shop::Shape
 ref call attr_accessor @54:5-54:18 in=Shop::Shape
 ref call def_delegators @56:5-56:19 in=Shop::Shape
+ref call each @56:29-56:33 in=Shop::Shape::each recv=@tags rpath=::Shop::Shape @tags
+ref call size @56:36-56:40 in=Shop::Shape::size recv=@tags rpath=::Shop::Shape @tags
 ref call alias_method @57:5-57:17 in=Shop::Shape::length
 ref call size @58:17-58:21 in=Shop::Shape::count
 ref call new @62:15-62:18 in=Shop::Shape::DEFAULT
@@ -259,6 +263,7 @@ constructs.rb:Shop::Shape::<=> -calls_candidate[heuristic of 3]-> constructs.rb:
 constructs.rb:Shop::Shape::[] -reads[resolved]-> constructs.rb:Shop::Shape::@tags
 constructs.rb:Shop::Shape::area -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::side
 constructs.rb:Shop::Shape::area -overrides[resolved]-> constructs.rb:Shop::Area::area
+constructs.rb:Shop::Shape::count -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::size
 constructs.rb:Shop::Shape::secret -calls_candidate[heuristic of 1]-> constructs.rb:Shop::Shape::name
 constructs.rb:Shop::Shape::secret -reads[resolved]-> constructs.rb:Shop::Shape::@@registry
 constructs.rb:Shop::Square -extends[resolved]-> constructs.rb:Shop::Shape

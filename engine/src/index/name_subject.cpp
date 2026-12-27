@@ -61,7 +61,10 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
         return {module.empty() ? receiver : module, "key",
                 module.empty() && receiver == "?" ? ref + 1 : 0};
     }
-    const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
+    // What a model calls an association (`author`) is no type.
+    const bool typed =
+        apart && facts.refs.context[ref] != analysis::extract::RefContext::association;
+    const auto type = typed ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
     return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
 }
 

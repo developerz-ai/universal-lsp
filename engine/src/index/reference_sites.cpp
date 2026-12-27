@@ -1,5 +1,7 @@
 #include "engine/index/reference_sites.hpp"
 
+#include "analysis/extract/code_words.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
 
@@ -11,6 +13,7 @@
 namespace ulsp::indexer {
 
 using analysis::extract::kNone;
+using analysis::extract::name_byte;
 using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 
@@ -19,12 +22,50 @@ analysis::extract::Span identifier_in(std::string_view text, analysis::extract::
     if (span.end > text.size() || span.begin > span.end || name.empty()) {
         return span;
     }
-    const auto at = text.substr(span.begin, span.end - span.begin).rfind(name);
+    const auto within = text.substr(span.begin, span.end - span.begin);
+    // `perform` is not what `perform_later` spells.
+    const auto part = [&](std::size_t at) {
+        const auto end = at + name.size();
+        return (at != 0 && name_byte(within[at - 1]) && name_byte(name.front())) ||
+               (end != within.size() && name_byte(within[end]) && name_byte(name.back()));
+    };
+    auto at = within.rfind(name);
+    while (at != std::string_view::npos && part(at)) {
+        at = at == 0 ? std::string_view::npos : within.rfind(name, at - 1);
+    }
     if (at == std::string_view::npos) {
         return span;
     }
     const auto begin = span.begin + static_cast<std::uint32_t>(at);
     return {begin, begin + static_cast<std::uint32_t>(name.size())};
+}
+
+bool run_for(const analysis::extract::FileFacts& facts, std::string_view name,
+             std::uint32_t begin) {
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.range[r].bytes.begin == begin && facts.str(refs.name[r]) == name &&
+            facts.str(refs.receiver[r]).starts_with(analysis::extract::kRun)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref) {
+    const auto def = facts.refs.enclosing[ref];
+    return def != kNone && facts.defs.kind[def] == analysis::extract::DefKind::method &&
+           facts.defs.name_range[def].bytes.begin == facts.refs.range[ref].bytes.begin;
+}
+
+std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin) {
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.range[r].bytes.begin == begin && hands_on(facts, r)) {
+            return refs.enclosing[r];
+        }
+    }
+    return kNone;
 }
 
 bool is_dependency(EdgeKind kind) noexcept {

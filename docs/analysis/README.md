@@ -596,6 +596,18 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   class, for nothing in the code defines the method `bars` that it makes. What goes on over proven
   edges (`impact`, `affected --sure`, `relations` over more than one hop) goes on from what calls
   `bars` in that class, not from all that names it (`engine/src/index/association_users.hpp`).
+- **A method that a framework runs** (`extract/framework_runs.cpp`, the plugin's `runs`):
+  `SyncJob.perform_later(1)` has a second reference at the same word, a call of `perform` on an
+  instance of what tells the class (`extract::kRun`). It is resolved as any call on a typed value
+  is, private methods too. Where `perform_later` itself resolves to one of the class the second is
+  dropped, and to one of a base it is a guess: the wrapper's body says what runs.
+- **Mailer actions** (`resolve/ruby_actions.cpp`, the plugin's `actions`): `UserMailer.welcome(user)`
+  and `UserMailer.with(...).welcome` call the public instance method of a class built on
+  `ActionMailer::Base`.
+- **Ruby delegates** (`extract/ruby_delegates.cpp`): `delegate :total, to: :cart` is the definition of a
+  method of its class and, at the same symbol, that method's call of `total` on what `cart` gives. The
+  type of `cart` is that of a method, an instance variable, or a `belongs_to` or `has_one` of the class
+  (`RubyLookup::associated_type`); with none of them the call is a guess.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

@@ -237,6 +237,13 @@ private:
             if (site.kind == Site::Kind::candidate) {
                 site.code = detail::line_at(*text, site.begin);
             }
+            if (detail::spells_another(snap_, site.file, site.begin, old_name_)) {
+                if (!p_.keep.covers(snap_.files()[site.file]->path, site.line)) {
+                    otherwise_.push_back({site.file, site.begin, site.begin, site.line - 1,
+                                          detail::line_at(*text, site.begin)});
+                }
+                continue;
+            }
             sites_.push_back(std::move(site));
         }
         return true;
@@ -436,11 +443,7 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         f.body = "fix: edit the path where the route is registered\n";
         return f;
     }
-    if (indexer::runs_unnamed(snap, *row)) {
-        f.status = "refused";
-        f.summary = old_name + " is run by code that does not write its name (as `a == b` does), "
-                               "and that is not looked for; nothing was written";
-        f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+    if (detail::refuse_unnamed(snap, *row, f)) {
         return f;
     }
     const auto& facts = snap.files()[snap.row_file(*row)]->extracted->surface();

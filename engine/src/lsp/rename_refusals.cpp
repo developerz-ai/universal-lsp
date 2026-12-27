@@ -63,6 +63,27 @@ void refuse_unproven(const std::string& name, const std::vector<Site>& sites) {
     }
 }
 
+void refuse_shared_words(const Symbol& symbol, const std::vector<indexer::SitePlace>& places) {
+    std::string list;
+    std::size_t count = 0;
+    for (const auto& place : places) {
+        if (!indexer::names_two(*symbol.snap, place.file, place.begin)) {
+            continue;
+        }
+        if (++count <= uses_named) {
+            list += (count == 1 ? "" : ", ") + symbol.snap->files()[place.file]->path;
+        }
+    }
+    if (count != 0) {
+        refuse(
+            "rename of `" + symbol.name + "` refused: " + std::to_string(count) +
+                " place(s) name another method by the same word, as `delegate :total, to: "
+                ":cart` does (" +
+                list + "); nothing was changed",
+            "edit those lines by hand first, or use the MCP rename tool, whose keep passes them");
+    }
+}
+
 void refuse_unexplained(const Symbol& symbol, const indexer::NameUses& uses) {
     if (!uses.again.empty()) {
         std::string list;

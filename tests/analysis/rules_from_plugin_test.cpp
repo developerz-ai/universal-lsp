@@ -202,6 +202,10 @@ void change(std::vector<ulsp::plugin::SingularEnding>& field) {
     field.push_back({.many = "xs", .one = "x"});
 }
 
+void change(std::vector<ulsp::plugin::RunRule>& field) {
+    field.push_back({.method = "work", .calls = {"later"}, .through = {}, .given = {}});
+}
+
 template <class Enum>
     requires std::is_enum_v<Enum>
 void change(Enum& field) {
@@ -217,8 +221,8 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, annotations, provider_files, names, receivers, singular, reopened, limit] =
-            rules;
+               wrappers, annotations, provider_files, names, receivers, singular, runs, reopened,
+               limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
@@ -229,7 +233,7 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         const auto all =
             std::tie(qualifier, module_qualifier, setter, keywords, wrappers, annotations, names,
                      limit, arrow, colon, type_call, literal, any_case, new_method, order, self,
-                     package, members, callable, unseen, globals, agreeing, singular);
+                     package, members, callable, unseen, globals, agreeing, singular, runs);
         static_assert(std::tuple_size_v<decltype(all)> == sizeof...(I));
         change(std::get<N>(all));
         out.insert(extract::rules_fingerprint(rules, {}));
@@ -240,10 +244,26 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
 
 // A rule left out of the key serves the facts another rule extracted.
 TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
-    constexpr std::size_t rules = 23;
+    constexpr std::size_t rules = 24;
     auto all = fingerprints(std::make_index_sequence<rules>{});
     all.insert(extract::rules_fingerprint({}, {}));
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";
+}
+
+// Each part of a `runs` says which reference a file has.
+TEST(RulesFromPlugin, EveryPartOfARunIsPartOfTheFingerprint) {
+    const auto key = [](ulsp::plugin::RunRule rule) {
+        extract::ExtractionRules rules;
+        rules.runs = {std::move(rule)};
+        return extract::rules_fingerprint(rules, {});
+    };
+    const std::set<std::string> all{
+        key({.method = "a", .calls = {"b"}, .through = {}, .given = {}}),
+        key({.method = "c", .calls = {"b"}, .through = {}, .given = {}}),
+        key({.method = "a", .calls = {}, .through = {"b"}, .given = {}}),
+        key({.method = "a", .calls = {}, .through = {}, .given = {"b"}}),
+        key({.method = "a", .calls = {"b"}, .through = {}, .given = {}, .common = true})};
+    EXPECT_EQ(all.size(), 5U);
 }
 
 // Lists that differ are keys that differ, however their entries are spelled: each

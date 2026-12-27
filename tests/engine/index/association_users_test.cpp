@@ -80,6 +80,17 @@ TEST_F(AssociationUsers, OneIsCalledByItsOwnName) {
     EXPECT_EQ(followed("Order"), (Names{"(LineItem)"})) << "`belongs_to :order` is one too";
 }
 
+// `delegate :price, to: :line_item` is `def price = line_item.price`.
+TEST_F(AssociationUsers, AMethodThatHandsOnToItCallsIt) {
+    shop("belongs_to :line_item", "  delegate :price, to: :line_item\n"
+                                  "  delegate :size, to: :line_item, prefix: :item\n"
+                                  "  delegate :weight, to: :cart\n"
+                                  "  delegate :kinds, to: :class\n");
+    EXPECT_EQ(followed("LineItem"), (Names{"price", "item_size", "(Order)"}));
+    shop("has_many :line_items", "  delegate :size, to: :line_items\n");
+    EXPECT_EQ(followed("LineItem"), (Names{"size", "(Order)"}));
+}
+
 // What it is called then no fact says, and a guess is no proof: `line_item` may be a column.
 TEST_F(AssociationUsers, AClassNameDoesNotSayWhatItIsCalled) {
     shop("has_many :parts, class_name: \"LineItem\"",

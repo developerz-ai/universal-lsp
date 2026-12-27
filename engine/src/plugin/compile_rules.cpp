@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <charconv>
 #include <limits>
+#include <map>
 #include <span>
 #include <system_error>
 
@@ -303,6 +304,46 @@ AssociationRules associations(const Table& root, std::string_view source) {
     return out;
 }
 
+std::vector<RunRule> runs(const Table& root, std::string_view source) {
+    std::vector<RunRule> out;
+    std::map<std::string, std::string> taken; // a word, and the method it runs
+    const auto tables = tables_at(root, "runs");
+    for (std::size_t i = 0; i < tables.size(); ++i) {
+        const Table& table = *tables[i];
+        const auto key = item_key("runs", i);
+        const Tree* common = table.find("common");
+        RunRule rule{.method = *string_at(table, "method"),
+                     .calls = strings_at(table, "calls"),
+                     .through = strings_at(table, "through"),
+                     .given = strings_at(table, "given"),
+                     .common = common != nullptr && std::get<bool>(common->value)};
+        if (rule.calls.empty() && rule.given.empty()) {
+            fail_at(source, key, "says no call that runs \"" + rule.method + "\"",
+                    R"(add calls = { "perform_later" } or given = { "perform_all_later" })");
+        }
+        for (const auto* words : {&rule.calls, &rule.given}) {
+            for (const auto& word : *words) {
+                const auto [at, added] = taken.try_emplace(word, rule.method);
+                if (word == rule.method || (!added && at->second != rule.method)) {
+                    fail_at(source, key,
+                            "has \"" + word + "\", which already runs \"" +
+                                (word == rule.method ? word : at->second) + "\"",
+                            "let each call run one method, of another name");
+                }
+            }
+        }
+        out.push_back(std::move(rule));
+    }
+    return out;
+}
+
+ActionRules actions(const Table& root) {
+    const Table* table = table_at(root, "actions");
+    return table == nullptr ? ActionRules{}
+                            : ActionRules{.bases = strings_at(*table, "bases"),
+                                          .through = strings_at(*table, "through")};
+}
+
 CompletionRules completion(const Table& root) {
     CompletionRules out;
     const Table* table = table_at(root, "completion");
@@ -358,6 +399,8 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.imports = imports(root, source);
     rules.autoload = autoload(root, source);
     rules.associations = associations(root, source);
+    rules.runs = runs(root, source);
+    rules.actions = actions(root);
     rules.receivers = receivers(root, source);
     rules.reopened = reopened(root, source);
     if (const Table* t = table_at(root, "entrypoints")) {

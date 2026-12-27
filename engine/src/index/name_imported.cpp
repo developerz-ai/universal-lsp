@@ -182,6 +182,9 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
                                                         : SiteMeaning::open;
             }
         }
+        if (unspelled(*ref)) {
+            return SiteMeaning::open;
+        }
     }
     if (!may_ask(begin, budget)) {
         return std::nullopt;

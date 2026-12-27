@@ -42,7 +42,7 @@ public:
         std::optional<NameUse> use; // the same for each of them
         for (const auto symbol : few ? std::span(*few) : std::span(name.symbols())) {
             if (!done_with(symbol)) {
-                judge(symbol, name.text(), begin, use);
+                judge(symbol, name.text(), begin, proven.has_value(), use);
             }
         }
     }
@@ -57,15 +57,23 @@ private:
                here->second + counted(j_.scan_, j_.symbols_.uses[symbol]) == j_.scan_.limit;
     }
 
-    void judge(std::size_t symbol, std::string_view name, std::uint32_t begin,
+    /// `proven`: an edge says what the place means.
+    void judge(std::size_t symbol, std::string_view name, std::uint32_t begin, bool proven,
                std::optional<NameUse>& use) {
         const NameSubject& subject = *j_.symbols_.subjects[symbol];
         const bool attribute = name == subject.attribute;
+        const bool run = !attribute && name != subject.name; // one of run_words()
+        if (run && (proven || !own_)) {
+            return; // the class has a method of that name itself
+        }
         if (names_->unread() ? attribute : names_->is_attribute(subject, begin) != attribute) {
             return; // its other name is found there too
         }
         const auto end = begin + static_cast<std::uint32_t>(name.size());
         const auto told = names_->in_time(std::optional(NameVerdict::open), [&] {
+            if (run) {
+                return std::optional(names_->by_run(subject, begin));
+            }
             auto by_facts = names_->by_facts(subject, begin);
             if (!by_facts && j_.scan_.imports_told && names_->told_by_a_use(subject, begin, end)) {
                 by_facts = NameVerdict::known;

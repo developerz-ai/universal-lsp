@@ -128,6 +128,9 @@ public:
     /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
     bool is_attribute(const NameSubject& subject, std::uint32_t begin);
 
+    /// The same of a place that spells one of run_words(), whatever has to be read.
+    NameVerdict by_run(const NameSubject& subject, std::uint32_t begin); // name_runs.cpp
+
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
@@ -196,6 +199,16 @@ private:
 
     const Spelled& references(const std::string& name);
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
+
+    // name_runs.cpp
+    /// The call of a method called `name` that definition `def` makes by its own name, which stands
+    /// at `begin` (delegator_at).
+    std::optional<std::uint32_t> handed_on(std::uint32_t def, std::string_view name,
+                                           std::uint32_t begin);
+    /// Reference `ref` is written as no call of the name is, so its syntax does not say what it
+    /// means: what a framework runs for another word, or whom a `delegate :total` calls.
+    bool unspelled(std::uint32_t ref) const;
+
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(std::uint32_t begin) const;
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);
@@ -339,6 +352,8 @@ private:
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
+    /// handed_on(), by where the name stands.
+    std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
     std::map<Row, bool> stand_ins_;                     // stands_for_another(), by row asked of
     std::optional<SpansAt> names_;                      // of the definitions

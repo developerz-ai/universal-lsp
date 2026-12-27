@@ -153,7 +153,7 @@ the behaviour changes, so that change updates it and this page.
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
   **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
   `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one under a
-  `class_name:`, whose name the index does not have. Both say which classes have such an
+  `class_name:`, whose own name they do not look for. Both say which classes have such an
   association. Pinned: `AssociationUsers`.
 
 - **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
@@ -257,11 +257,22 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
   is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
   Pinned: `LspImportDefinition`.
-- **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
-  `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
-  alone it would hide the use it is.
-- **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
-  `perform_async`. A plugin has no way yet to say that one method of a class runs another.
+- **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
+  proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
+  method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
+  it is a candidate of each `total`. `delegate_missing_to`, a list of names that is put together
+  (`delegate(*NAMES, to: :cart)`) and `SimpleDelegator` name no method, and have no edge. What an
+  association gives is known in the file of its model alone: `order.cart.total` elsewhere is a guess.
+- **A job that is enqueued by a value is a guess, and by its name as text nothing.**
+  `job.perform_later` with nothing to say what `job` is has an edge to each `perform`, where there are
+  up to 32, and is `unexplained` for each where there are more.
+  `Sidekiq::Client.push("class" => "SyncJob")` or a line of its settings file has none. The `enqueue` of
+  Delayed Job and Laravel's `dispatch($job)` make no guess either, for much else is called so.
+- **Frameworks whose jobs have no edge**: Laravel's listeners (`OrderPaid::dispatch()` calls no
+  `handle`: which listener hears it is a map), Celery's `.s()` and `.si()` (a use of the task, no
+  call), Oban's `new/1 |> Oban.insert()`, `GenServer.cast` and its `handle_cast`, Hangfire's lambdas.
+  Python's `Thread(target=f)` is a use of `f`. Java's `executor.submit(task)` runs the `run` or the
+  `call` of an interface that the JDK has, which is not indexed.
 
 - **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
   entry points are not read, so a parameter that no `conftest.py`, class or import explains is a

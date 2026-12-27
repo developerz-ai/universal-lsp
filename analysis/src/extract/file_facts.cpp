@@ -12,6 +12,7 @@
 #include "code_spans.hpp"
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
+#include "framework_runs.hpp"
 #include "refs_rows.hpp"
 #include "rust_attributes.hpp"
 #include "rust_given_items.hpp"
@@ -252,6 +253,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         types::annotate(*inferred, facts, root, bytes);
     }
     detail::type_subject(facts, described);
+    detail::add_framework_runs(facts, language.rules().runs, root, bytes);
     // A key of an object that nothing says the type of is no reference.
     detail::keep_named_refs(facts, [&facts](std::uint32_t r) {
         return facts.refs.receiver_type[r].length != 0 ||

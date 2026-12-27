@@ -201,10 +201,20 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             }
             asked[it->second].add(i, *subjects[i]);
         };
-        for (const auto i : members) {
-            want(subjects[i]->name, i);
+        // Its name, its name as an attribute, and the calls that run it under another one.
+        const auto words_of = [&](std::size_t i) {
+            std::vector<std::string_view> all{subjects[i]->name};
             if (!subjects[i]->attribute.empty()) {
-                want(subjects[i]->attribute, i);
+                all.push_back(subjects[i]->attribute);
+            }
+            if (!pass.abroad) {
+                std::ranges::copy(run_words(snap, *subjects[i]), std::back_inserter(all));
+            }
+            return all;
+        };
+        for (const auto i : members) {
+            for (const auto word : words_of(i)) {
+                want(word, i);
             }
         }
         std::vector<std::string_view> spelled;
@@ -274,9 +284,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             most = std::min(most * 2, helpers.threads() == 1 ? 1 : helpers.threads() * 16);
             std::set<std::size_t> shorter;
             for (const auto i : std::exchange(ended, {})) {
-                shorter.insert(words.at(subjects[i]->name));
-                if (!subjects[i]->attribute.empty()) {
-                    shorter.insert(words.at(subjects[i]->attribute));
+                for (const auto word : words_of(i)) {
+                    shorter.insert(words.at(word));
                 }
             }
             for (const auto name : shorter) {

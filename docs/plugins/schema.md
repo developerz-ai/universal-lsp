@@ -11,12 +11,14 @@ A **stable** key keeps its name and meaning until the next major version of the 
 - `entrypoints.named`: new in 1.3: which programs are started by their file's name alone is still being learned
 - `autoload`: one autoloader has it, Zeitwerk; a second may need other keys
 - `associations`: one framework has it, Rails; a second may need other keys
+- `runs`: new in 1.4: which frameworks run a method under another name is still being learned
+- `actions`: one framework has it, Action Mailer; a second may need other keys
 - `receivers`: how a receiver's type is read from its spelling still changes with each language it learns
 - `tests`: new in 1.3: what `affected` has to be told still grows with each framework it learns
 - `reopened`: what tells two packages of a repository apart may need more than the names of files
 - `types`: the type rules still grow with every language that gets them
 - the route captures (`@definition.route`, `@route.*`) in `queries.facts`: frameworks still add shapes ([authoring.md](authoring.md#routes))
-- what says the type of a variable and of a key, and what a block implements (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, `@receiver.interface`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
+- what says the type of a variable and of a key, what a block implements, and whom a method hands on to (`@binding`, `@scope.pattern`, `@reference.skip.unowned`, `reference.receiver`, `@receiver.interface`, `@definition.method.delegated`) in `queries.facts`: one language uses it so far ([authoring.md](authoring.md#tier-1-queries))
 
 ## Top level
 
@@ -33,6 +35,8 @@ A **stable** key keeps its name and meaning until the next major version of the 
 | `imports`      | table         | no       | stable      | Tier 2: how an import's spec resolves to a file. What is an import, an `@import` capture in `facts` says.                                                                                                                                                                                                                                                                      |
 | `autoload`     | table         | no       | provisional | Where a constant is found that no file requires (Ruby's Zeitwerk): in the file its name spells, `Foo::BarBaz` in `foo/bar_baz` below a root, case and `_` aside. A `@literal.autoload_root` in `queries.facts` adds a root the project sets, `@literal.autoload_ignore` takes a directory below it out, `@literal.library` names a library whose module may hold any constant. |
 | `associations` | table         | no       | provisional | The class that an `@reference.association` names by a rule of its framework: Rails' `has_many :line_items` is of a `LineItem`.                                                                                                                                                                                                                                                 |
+| `runs`         | list of table | no       | provisional | What a framework runs where another name is called: `SyncJob.perform_later(1)` runs `perform` of a new SyncJob, and is a call of it as certain as the class is. A definition of the called name in the class comes first. A rename of the method stops at such a call.                                                                                                         |
+| `actions`      | table         | no       | provisional | Classes that make an instance for a call on the class: Action Mailer's `UserMailer.welcome(user)` runs `welcome` of a new UserMailer. Read in Ruby.                                                                                                                                                                                                                            |
 | `receivers`    | table         | no       | provisional | Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.                                                                                                                                                                                                                                                                |
 | `reopened`     | table         | no       | provisional | Which definitions another file may open again: their places are one symbol, and a question by its name is about all of them. Absent: a definition is a symbol of its own, unless its keyword has the modifier `partial`.                                                                                                                                                       |
 | `entrypoints`  | table         | no       | stable      | Where execution starts: roots for dead-code and reachability answers.                                                                                                                                                                                                                                                                                                          |
@@ -134,6 +138,28 @@ The class that an `@reference.association` names by a rule of its framework: Rai
 | `associations.singular[]`      | table          | no       | provisional | One ending.                                                                                                          |
 | `associations.singular[].many` | string         | yes      | provisional | The ending, e.g. `ies`.                                                                                              |
 | `associations.singular[].one`  | string         | yes      | provisional | What takes its place, e.g. `y`.                                                                                      |
+
+## `runs`
+
+What a framework runs where another name is called: `SyncJob.perform_later(1)` runs `perform` of a new SyncJob, and is a call of it as certain as the class is. A definition of the called name in the class comes first. A rename of the method stops at such a call.
+
+| Key              | Type           | Required | Stability   | Meaning                                                                                                                                                                           |
+| ---------------- | -------------- | -------- | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runs[]`         | table          | no       | provisional | One method and the calls that run it; give `calls`, `given` or both.                                                                                                              |
+| `runs[].method`  | string         | yes      | provisional | The method of an instance that runs, e.g. `perform`.                                                                                                                              |
+| `runs[].calls`   | list of string | no       | provisional | What is called on the class, or on what holds the class or an instance of it, e.g. `perform_later`. A word runs one method.                                                       |
+| `runs[].through` | list of string | no       | provisional | What is called in between and gives the class back, e.g. `set` of `SyncJob.set(wait: 5).perform_later(1)`.                                                                        |
+| `runs[].given`   | list of string | no       | provisional | What is called with instances to run, alone, in a list or as what a block gives, e.g. `perform_all_later` of `ActiveJob.perform_all_later(SyncJob.new(1))`. Read in Ruby and PHP. |
+| `runs[].common`  | boolean        | no       | provisional | Other things have methods of these names too (`dispatch`): only a call that tells the class is one, and no other is reported as a possible use; default false.                    |
+
+## `actions`
+
+Classes that make an instance for a call on the class: Action Mailer's `UserMailer.welcome(user)` runs `welcome` of a new UserMailer. Read in Ruby.
+
+| Key               | Type           | Required | Stability   | Meaning                                                                                                   |
+| ----------------- | -------------- | -------- | ----------- | --------------------------------------------------------------------------------------------------------- |
+| `actions.bases`   | list of string | no       | provisional | The classes that these are built on, whole: `ActionMailer::Base`.                                         |
+| `actions.through` | list of string | no       | provisional | What is called in between and gives the class back, e.g. `with` of `UserMailer.with(user: user).welcome`. |
 
 ## `receivers`
 

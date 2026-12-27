@@ -51,6 +51,18 @@ return {
     },
   },
 
+  -- Laravel runs a job's `handle`: `SendInvoice::dispatch($order)`, `dispatch(new SendInvoice(1))`,
+  -- `Bus::dispatchSync(new SendInvoice(1))`. Events and messages are dispatched as well: those
+  -- have no `handle`, and what listens to them is not read.
+  runs = {
+    {
+      method = "handle",
+      calls = { "dispatch", "dispatchSync", "dispatchIf", "dispatchUnless", "dispatchAfterResponse", "dispatchNow" },
+      given = { "dispatch", "dispatchSync", "dispatchNow", "dispatchAfterResponse", "dispatch_sync", "dispatch_now" },
+      common = true,
+    },
+  },
+
   -- `$repo->find()`, `UserRepo $repo`, `$r = new UserRepo()`. No implicit
   -- receiver: a bare `find()` is a function, never `$this->find()`.
   receivers = {

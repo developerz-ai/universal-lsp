@@ -297,6 +297,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         const auto kind = of_a_type ? DefKind::method : d.kind;
 
         name_text += d.setter ? d.rules->setter_suffix : std::string{};
+        name_text.insert(0, d.lead.empty() ? std::string{} : std::string(d.lead) + "_");
         name_text = core::one_line(std::move(name_text)); // a quoted name can hold anything
         const StrRef name = intern(name_text);
         auto owner = ts_node_is_null(d.qualifier)
@@ -344,6 +345,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
         }
         if (f.language == "ruby") {
             ruby_methods.read(d.kind, d.node, d.on_class, parent == kNone, head);
+            head.visibility = d.hidden ? Visibility::private_ : head.visibility;
         }
         head.modifiers |= special || implicit_.contains(d.name.id) ? modifier::implicit : 0U;
         const bool look = d.doc.empty() && !d.positional;

@@ -16,12 +16,7 @@ using extract::Mixin;
 using extract::RefContext;
 using graph::Provenance;
 
-bool RubyLookup::is_model(SymRef cls) {
-    const auto* language = ws_.languages.find("ruby");
-    if (language == nullptr) {
-        return false;
-    }
-    const auto& models = language->spec().associations.models;
+bool RubyLookup::built_on_one(SymRef cls, const std::vector<std::string>& wanted) {
     constexpr int most = 64; // classes: far past a real chain, and a cycle ends
     for (int depth = 0; depth < most; ++depth) {
         std::optional<SymRef> above;
@@ -36,7 +31,7 @@ bool RubyLookup::is_model(SymRef cls) {
                 whole.erase(0, whole.starts_with("::") ? 2 : 0);
                 whole += whole.empty() ? "" : "::";
                 whole += base.name;
-                if (std::ranges::find(models, whole) != models.end()) {
+                if (std::ranges::find(wanted, whole) != wanted.end()) {
                     return true;
                 }
                 if (!above) {
@@ -63,8 +58,11 @@ Outcome RubyLookup::associated(std::uint32_t ref) {
     }
     // In a method, `self` is what that is called on.
     const auto& there = rec(owner->file);
-    const bool model = owner->file == lookup_.file_ && owner->def == enclosing &&
-                       there.surface().defs.kind[enclosing] == DefKind::class_ && is_model(*owner);
+    const auto* language = ws_.languages.find("ruby");
+    const bool model = language != nullptr && owner->file == lookup_.file_ &&
+                       owner->def == enclosing &&
+                       there.surface().defs.kind[enclosing] == DefKind::class_ &&
+                       built_on_one(*owner, language->spec().associations.models);
     auto path = facts.str(facts.refs.receiver[ref]);
     const bool absolute = path.starts_with("::");
     path.remove_prefix(absolute ? 2 : 0);
@@ -121,6 +119,41 @@ Outcome RubyLookup::associated(std::uint32_t ref) {
         const auto cut = around.rfind("::");
         around = cut == std::string_view::npos ? std::string_view{} : around.substr(0, cut);
     }
+}
+
+std::optional<TypeIn> RubyLookup::associated_type(const TypeIn& in, std::string_view name) {
+    const auto& refs = lookup_.facts_.refs;
+    auto proven = Provenance::resolved;
+    const auto cls = lookup_.type_named(in.type, in.enclosing, proven);
+    if (!cls || cls->file != lookup_.file_ || proven != Provenance::resolved) {
+        return std::nullopt;
+    }
+    if (!named_) {
+        named_.emplace();
+        for (std::uint32_t r = 0; r < refs.size(); ++r) {
+            if (refs.context[r] == RefContext::association && refs.receiver_type[r].length != 0) {
+                named_->push_back(r);
+            }
+        }
+    }
+    std::optional<SymRef> held;
+    for (const auto r : *named_) {
+        if (refs.enclosing[r] != cls->def || lookup_.facts_.str(refs.receiver_type[r]) != name) {
+            continue;
+        }
+        const auto o = associated(r);
+        if (!o.definition() || (held && *held != o.targets.front())) {
+            return std::nullopt; // not told, or said twice of two classes
+        }
+        held = o.definition();
+    }
+    if (!held) {
+        return std::nullopt;
+    }
+    const auto& defs = rec(held->file).surface().defs;
+    return TypeIn{.type = rec(held->file).surface().str(defs.name[held->def]),
+                  .file = held->file,
+                  .enclosing = defs.parent[held->def]};
 }
 
 } // namespace ulsp::analysis::resolve

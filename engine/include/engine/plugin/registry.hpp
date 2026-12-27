@@ -113,7 +113,7 @@ struct CheckReport {
 inline constexpr std::string_view route_captures_note = "route captures (@route.*)";
 inline constexpr std::string_view value_captures_note =
     "value captures (@binding, @scope.pattern, @reference.skip.unowned, reference.receiver, "
-    "@receiver.interface)";
+    "@receiver.interface, @definition.method.delegated)";
 
 /// The full load a daemon does — schema, rules, grammar, and pinning every
 /// callback on a fresh state — for one plugin dir. Throws `PluginError` naming

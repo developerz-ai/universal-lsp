@@ -69,6 +69,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         o.demote();
         return o;
     }
+    const bool run = receiver.starts_with(extract::kRun);
     if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
         if (auto o = cpp_typed(hint.text, name, context, enclosing);
             o.kind != Outcome::Kind::none) {
@@ -82,8 +83,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             ++ws_.typed_receivers;
             return o;
         } else if (o.kind == Outcome::Kind::external ||
-                   (o.found() &&
-                    (o.closed || self_.language == "kotlin" || self_.language == "csharp"))) {
+                   (o.found() && (o.closed || self_.language == "kotlin" ||
+                                  self_.language == "csharp" || run))) {
             return o; // one of the type's overloads, or an extension the value may take
         }
     }
@@ -92,10 +93,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         o.kind = Outcome::Kind::external;
         return o;
     }
-    if (receiver == extract::kObjectOfKey) {
-        return Outcome::park();
+    if (receiver == extract::kObjectOfKey || (run && hint.via == extract::TypeVia::type)) {
+        return Outcome::park(); // a class of ours, without that method
     }
-    if (receiver == "?") {
+    if (receiver == "?" || run) {
         return global(name_sid, context, true, false, enclosing);
     }
     if (self_.language == "ruby" && receiver.starts_with("::")) {

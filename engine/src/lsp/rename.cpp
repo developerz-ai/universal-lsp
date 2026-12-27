@@ -404,6 +404,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto along = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
     refuse_unproven(t.cursor.name, sites);
+    refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
     const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());

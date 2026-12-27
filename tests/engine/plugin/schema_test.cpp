@@ -49,11 +49,12 @@ TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
 }
 
 TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
-    EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
-              expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
-                     "description, languages, grammar, queries, extraction, imports, autoload, "
-                     "associations, receivers, reopened, entrypoints, tests, completion, "
-                     "types (docs/plugins/schema.md))"));
+    EXPECT_EQ(
+        load_error(manifest("x", "  langauges = {},\n")),
+        expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
+               "description, languages, grammar, queries, extraction, imports, autoload, "
+               "associations, runs, actions, receivers, reopened, entrypoints, tests, completion, "
+               "types (docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {
@@ -359,6 +360,30 @@ TEST(EnginePluginSchema, ASafeCallNeedsANullishType) {
         {{"plugin.lua", types("nullish = { 'null' }, ",
                               "{ node = 'navigation_expression', role = 'member', "
                               "object = 'object', property = 'property', optional = true }")}}));
+}
+
+// A call runs one method, or no edge of it would be right.
+TEST(EnginePluginSchema, ARunSaysWhichCallsRunWhat) {
+    const auto runs = [](const std::string& rows) {
+        return manifest("x", "  runs = {" + rows + "},\n");
+    };
+    const auto plugin = test::from_files(
+        {{"plugin.lua", runs("{ method = 'work', calls = { 'later' }, through = { 'set' } }, "
+                             "{ method = 'work', given = { 'later', 'all' }, common = true }")}});
+    ASSERT_EQ(plugin.rules.runs.size(), 2U);
+    EXPECT_EQ(plugin.rules.runs[0].through, (std::vector<std::string>{"set"}));
+    EXPECT_FALSE(plugin.rules.runs[0].common);
+    EXPECT_TRUE(plugin.rules.runs[1].common);
+    EXPECT_EQ(load_error(runs("{ method = 'work' }")),
+              expect("key 'runs[1]' says no call that runs \"work\" (fix: add calls = { "
+                     "\"perform_later\" } or given = { \"perform_all_later\" })"));
+    EXPECT_EQ(load_error(runs("{ method = 'work', calls = { 'work' } }")),
+              expect("key 'runs[1]' has \"work\", which already runs \"work\" (fix: let each "
+                     "call run one method, of another name)"));
+    EXPECT_EQ(load_error(runs("{ method = 'a', calls = { 'later' } }, "
+                              "{ method = 'b', given = { 'later' } }")),
+              expect("key 'runs[2]' has \"later\", which already runs \"a\" (fix: let each call "
+                     "run one method, of another name)"));
 }
 
 TEST(EnginePluginSchema, NoPluginLua) {

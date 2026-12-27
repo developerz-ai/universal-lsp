@@ -93,6 +93,7 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
         .family = rt.family,
         .elsewhere = rt.elsewhere};
     r.singular = plugin.rules.associations.singular;
+    r.runs = plugin.rules.runs;
     const auto& opened = plugin.rules.reopened;
     r.reopened.kinds = opened.kinds;
     r.reopened.apart_by_method = has(opened.apart_by, 0);
@@ -150,7 +151,7 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
                  keywords, wrappers, annotations, provider_files, name_visibility, receivers,
-                 singular, reopened, match_limit] = rules;
+                 singular, runs, reopened, match_limit] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
     static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
@@ -196,6 +197,17 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     }
     if (!annotations.empty()) { // the same
         out.list(annotations, [&out](const std::string& type) { out.add(type); });
+    }
+    if (!runs.empty()) {
+        out.add(std::string_view("runs")); // neither of the two before it
+        out.list(runs, [&out](const plugin::RunRule& rule) {
+            const auto& [method, calls, through, given, common] = rule;
+            out.add(method);
+            for (const auto* words : {&calls, &through, &given}) {
+                out.list(*words, [&out](const std::string& word) { out.add(word); });
+            }
+            out.add(common);
+        });
     }
     return std::move(out).take();
 }

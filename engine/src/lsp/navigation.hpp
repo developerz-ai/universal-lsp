@@ -85,6 +85,8 @@ struct Symbol {
     std::optional<Local> local = std::nullopt;
     // A syntax-only declaration with no named definition row.
     std::optional<analysis::extract::Span> syntax_span = std::nullopt;
+    // A file of `snap`, whole: what the module `"./till"` is. Only a jump goes there.
+    std::uint32_t module = kNone;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).

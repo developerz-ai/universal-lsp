@@ -124,3 +124,16 @@
   pattern: (identifier) @local.definition) (#set! local.member))
 (nested_type_identifier module: (identifier) @local.member)
 (index_signature name: (identifier) @local.definition) @local.scope
+
+; Type parameters, by themselves: `T` may be a value as well. Only an editor asks: extraction reads
+; them another way (extract/type_parameters.hpp).
+(type_parameter name: (type_identifier) @local.type)
+(infer_type . (type_identifier) @local.type)
+(mapped_type_clause name: (type_identifier) @local.type)
+(type_identifier) @local.type.reference
+(_ type_parameters: (type_parameters)) @local.type.scope
+(index_signature (mapped_type_clause)) @local.type.scope ; `[K in Keys]: Row[K]`
+; `Row extends List<infer Item> ? Item : never`
+(conditional_type
+  right: (_) @local.type.scope.from
+  consequence: (_) @local.type.scope.to)

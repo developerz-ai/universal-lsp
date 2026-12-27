@@ -8,6 +8,7 @@
 #include "analysis/parse/pattern_fields.hpp"
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -67,13 +68,20 @@ struct LocalCaptures {
     std::vector<Use> uses;
     std::vector<Use> labels; // `@local.label`, by position
     std::vector<Use> unsure; // `@local.unsure`, by position
-    PatternFields fields;    // `@local.field` and what is about it
+    /// Type parameters, which are no variables: `T` may be a value beside them. Only with `uses`.
+    std::vector<LocalsIndex::Scope> type_scopes;     // `@local.type.scope`
+    std::vector<LocalsIndex::Definition> type_names; // `@local.type`, by position
+    std::vector<Use> type_uses;                      // those, and `@local.type.reference`
+    PatternFields fields;                            // `@local.field` and what is about it
 };
 
 /// Throws ConfigError, naming the capture and `what` ("lua locals query"), for a
 /// `@local.` capture that means nothing here: read as another, or as none, it would
 /// give names wrong scopes and say so nowhere.
 void check_locals_captures(const CompiledQuery& query, std::string_view what);
+
+/// The captures that only an editor asks for: extraction runs none of their patterns.
+std::span<const std::string_view> editor_captures();
 
 enum class LocalUses : bool {
     left_out, // `uses`, `labels` and `unsure` stay empty: a LocalsIndex reads none

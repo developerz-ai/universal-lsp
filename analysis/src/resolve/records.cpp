@@ -316,6 +316,11 @@ std::string_view exported_name(const FileRecord& r, std::uint32_t i, Sid bound) 
                : std::string_view{};
 }
 
+bool takes_default(const extract::FileFacts& facts, std::uint32_t i, std::string_view exported) {
+    return exported == kDefaultExport ||
+           (exported.empty() && (facts.imports.conditional[i] & extract::Imports::kDefault) != 0);
+}
+
 std::uint32_t import_of(const extract::Imports& imports, std::uint32_t at) {
     // One that binds nothing starts where the next one does.
     const auto after = std::ranges::upper_bound(imports.first_bound, at);

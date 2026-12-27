@@ -269,9 +269,12 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             if (exported == extract::kWholeModule) { // no export of it, whatever one is called
                 return Outcome::park();
             }
-            const bool by_default = exported == kDefaultExport;
-            auto o = in_exports(exporters(i, exported),
-                                renamed                          ? imp.original
+            const auto from = exporters(i, exported);
+            const bool said = takes_default(self_.surface(), i, exported) && says_default(from);
+            const bool by_default = exported == kDefaultExport && !said;
+            auto o = in_exports(from,
+                                said                             ? kDefaultExport
+                                : renamed                        ? imp.original
                                 : exported.empty() || by_default ? text
                                                                  : exported,
                                 context);
@@ -416,8 +419,10 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
             continue; // `import struct Geometry.Circle` shows no `Geometry.Square`
         }
         auto item = exported_name(self_, row, receiver);
-        const bool by_default = item == kDefaultExport;
-        item = by_default                      ? ws_.strings.str(receiver)
+        const bool said = takes_default(self_.surface(), row, item) && says_default(imp.targets);
+        const bool by_default = item == kDefaultExport && !said;
+        item = said                            ? kDefaultExport
+               : by_default                    ? ws_.strings.str(receiver)
                : item == extract::kWholeModule ? std::string_view{}
                                                : item;
         auto out = item.empty() ? in_exports(imp.targets, name, context)

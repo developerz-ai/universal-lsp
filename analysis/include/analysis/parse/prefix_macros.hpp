@@ -33,6 +33,8 @@ struct MacroSpan {
         enum_,
         /// The `using` of TypeScript's `using file = open();`: it reads `const` (ts_unread.hpp).
         const_,
+        /// The blank before a member of a TypeScript type that begins with `<`: it reads `;`.
+        semicolon,
         /// Beside what is declared, a macro with its arguments, which are values: `GUARDED_BY(mu)`
         /// of `int n GUARDED_BY(mu);`.
         given,
@@ -51,7 +53,7 @@ std::vector<MacroSpan> prefix_macros(std::string_view source, bool c = false);
 
 /// What the parser of `language` is not shown of `source`, ascending: in C and C++ those and
 /// an enum's (enum_macros.hpp), in Objective-C an enum's, in Go the `new` of a value
-/// (go_new.hpp), in TypeScript and JavaScript two forms (ts_unread.hpp), in any other language
+/// (go_new.hpp), in TypeScript and JavaScript three forms (ts_unread.hpp), in any other language
 /// nothing.
 std::vector<MacroSpan> unseen_macros(const TSLanguage* language, std::string_view source);
 

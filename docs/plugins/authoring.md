@@ -403,6 +403,15 @@ plugin's query loads:
 - `@local.interpolated`: a string whose `{name}` reads `name`; `@local.interpolated.unsure`: one
   that may be such a string.
 
+**Type parameters.** `T` of `class Box<T>` is asked as a local is, in scopes of its own: a value of
+the name beside it is another thing. Only an editor reads these too.
+
+- `@local.type` on the name where it is declared, `@local.type.scope` on the declaration that has it:
+  seen in the whole of it, before its place too. `@local.type.scope.from` with
+  `@local.type.scope.to`: from the start of the first node to the end of the second, as TypeScript's
+  `infer U` is.
+- `@local.type.reference`: a name read as a type, a parameter or not.
+
 **Fields that a pattern reads.** `path` of `const { path } = route` binds a variable and names
 a field of what `route` is. Go to definition goes to the field where that type is known, and to
 the variable where it is not; a rename and the references stay the variable's.

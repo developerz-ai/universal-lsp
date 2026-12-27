@@ -74,6 +74,11 @@ protected:
             const auto index = open(pool, clock, [&](std::string_view) {
                 if (++seen == nth) {
                     ::kill(::getpid(), SIGKILL);
+                    // Another thread may be the one it reaches first (macOS): kill returns then,
+                    // and this one would take the step it is to be killed before.
+                    for (;;) {
+                        ::pause();
+                    }
                 }
             });
             index->settle();

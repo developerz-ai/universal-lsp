@@ -77,6 +77,7 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/src/index/',
     'analysis/include/analysis/index/',
     'analysis/include/analysis/extract/',
+    'analysis/src/extract/operator_names.cpp', // `operator[]` as somebody types it
     'analysis/src/rank/score.cpp',
     'analysis/include/analysis/rank/',
   ],

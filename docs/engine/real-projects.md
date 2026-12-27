@@ -69,7 +69,7 @@ below these ([how they are counted](qa.md)):
 | -------- | --------------- | ------------------- | ---------------- | ---------------- |
 | fastapi  | python          | 99.8 %              | 99.5 %           | 87.4 %           |
 | ripgrep  | rust            | 99.7 %              | 97.7 %           | 94.1 %           |
-| hono     | typescript, tsx | 99.8 %              | 85.8 %           | 75.4 %           |
+| hono     | typescript, tsx | 99.7 %              | 94.0 %           | 93.9 %           |
 | rack     | ruby            | 97.9 %              | 98.7 %           | 93.3 %           |
 | chi      | go              | 100.0 %             | 99.2 %           | 95.4 %           |
 | javapoet | java            | 99.5 %              | 96.6 %           | 95.2 %           |

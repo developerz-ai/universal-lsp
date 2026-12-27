@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string_view>
+#include <unordered_map>
 
 namespace ulsp::analysis::resolve {
 
@@ -40,22 +42,35 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
     return out;
 }
 
-/// What a Kotlin file says of where `type` is from: the import that binds its first name, or
-/// every package it opens.
-static std::uint64_t kotlin_type_source(const extract::FileFacts& facts, std::string_view type) {
-    const auto first = type.substr(0, type.find('.'));
-    const auto& imports = facts.imports;
-    std::uint64_t opened = 0;
-    for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto spec = facts.str(imports.spec[i]);
-        if (imports.bound_count[i] == 0) {
-            opened += std::hash<std::string_view>{}(spec); // in whatever order
-        } else if (facts.str(imports.bound_names[imports.first_bound[i]]) == first) {
-            return std::hash<std::string_view>{}(spec);
+namespace {
+
+/// What a Kotlin file says of where a type is from: the import that binds its first name, or
+/// every package the file opens.
+class KotlinTypeSources {
+public:
+    explicit KotlinTypeSources(const extract::FileFacts& facts) {
+        const auto& imports = facts.imports;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            const auto spec = std::hash<std::string_view>{}(facts.str(imports.spec[i]));
+            if (imports.bound_count[i] == 0) {
+                opened_ += spec; // in whatever order
+            } else {
+                named_.try_emplace(facts.str(imports.bound_names[imports.first_bound[i]]), spec);
+            }
         }
     }
-    return opened;
-}
+
+    std::uint64_t of(std::string_view type) const {
+        const auto named = named_.find(type.substr(0, type.find('.')));
+        return named == named_.end() ? opened_ : named->second;
+    }
+
+private:
+    std::unordered_map<std::string_view, std::uint64_t> named_;
+    std::uint64_t opened_ = 0;
+};
+
+} // namespace
 
 std::vector<PlacedEntry> entries(const FileRecord& r) {
     std::vector<PlacedEntry> out;
@@ -103,10 +118,14 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
                 takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
         }
     }
+    std::optional<KotlinTypeSources> sources;
     for (std::uint32_t d = 0; r.language == "kotlin" && d < defs.size(); ++d) {
         if (const auto type = r.surface().receiver_of(d); !type.empty()) {
+            if (!sources) {
+                sources.emplace(r.surface());
+            }
             // Which class that is, where none here is called so (KotlinLookup::may_be_one).
-            takes[d] = takes[d] * 31U + kotlin_type_source(r.surface(), type);
+            takes[d] = takes[d] * 31U + sources->of(type);
         }
     }
     const auto& tests = r.surface().tests;

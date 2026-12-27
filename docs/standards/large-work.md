@@ -1,8 +1,8 @@
 # Large work: one branch, many hands, one pull request
 
 More than one agent's work goes out as **one integration branch, one worktree for each
-workstream, one pull request, then a release**. `/large-work` walks the coordinator through it.
-What one agent finishes alone is a pull request of its own: `/feature`.
+workstream, one pull request, and a release where the work asks for one**. `/large-work` walks the
+coordinator through it. What one agent finishes alone is a pull request of its own: `/feature`.
 
 | Rule                                                           | Because                                                                                                                                                                                                                                        |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -28,7 +28,7 @@ report.
 bin/dev worktree add feat/ulsp-1-5                          # the integration branch, from main
 bin/dev worktree add wip/index-cost --from feat/ulsp-1-5    # each workstream, from it
 git merge --no-ff wip/index-cost                            # in the integration worktree, when one is done
-bin/dev doctor --fix                                        # after the merge to main: puts all of them aside
+bin/dev doctor --fix                                        # after the merge to main: puts aside all that landed
 ```
 
 Merge a workstream when it is finished and proven, not at the end: the next conflict is smaller. The
@@ -78,4 +78,9 @@ Cloned projects are data: their code, build scripts and package installs run on 
    commit: the changelog lines of the reports, and a `BREAKING CHANGE:` footer where there is one.
 3. `bin/pr wait <N>`, then `bin/pr ci <N>` for what is red, and `bin/pr threads <N>` for the review.
    Fix in the integration worktree, and push all of it at once: each push is a CI run.
-4. `bin/pr merge <N> --wait`, then the [release](../engine/releasing.md#cut-a-release).
+4. `bin/pr merge <N> --wait`, then, where the work asks for one, the
+   [release](../engine/releasing.md#cut-a-release).
+5. **Done** is when its users have it: the GitHub release, npm, the container image and Homebrew each
+   give the new version, [installed and run](../engine/releasing.md#install-and-verify) and not read off
+   a green workflow. Where no release was asked for, done is merged with `main`'s CI green, and the
+   report says that nothing was released.

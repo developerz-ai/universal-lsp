@@ -477,7 +477,8 @@ last is checked on Linux only).
 `bin/dev doctor` lists the stale ones: merged into `origin/main`, part of a merged pull request (as the
 branches of its workstreams are), or upstream deleted.
 `bin/dev doctor --fix` moves those that are clean **and** merged into
-`.claude/worktrees-quarantine/`, and prints why it kept the others. A locked worktree is in
+`.claude/worktrees-quarantine/`, and prints why it kept the others. A workstream that was reverted before
+its pull request landed is one it keeps: it names the files that lack its work. A locked worktree is in
 use and is never touched. Doctor lists stale local branches for manual review.
 
 ## Dependencies: fetched once, at configure

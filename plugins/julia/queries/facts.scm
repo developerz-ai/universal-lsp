@@ -39,7 +39,9 @@
     (string_literal) @literal.env_var))
 
 ; `Base.getindex(t::Till, i) = ...` and `function Base.getindex(...)` of a function of Base:
-; `till[1]` runs it. `Base.:+(a::Till, b::Till) = ...` is an operator.
+; `till[1]` runs it. `Base.:+(a::Till, b::Till) = ...` is an operator. It is every function of Base and
+; no list of them: which its own code calls, as `print` does `show`, no query knows, and by another
+; name it is none of Base's.
 (assignment
   .
   (call_expression . (field_expression (identifier) @name .))) @definition.function

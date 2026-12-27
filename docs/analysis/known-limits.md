@@ -297,6 +297,10 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.
   9 of React's 7,103 files have fewer symbols so than as plain JavaScript, and all of React has a third more.
+- **Swift: a file that declares `func ...` or `func ..<` can lose what stands around it.** The grammar
+  takes the two for a range wherever they stand, never for the name of a function: that one is no
+  definition, and the type it is in may be none either. Every other operator is one, `.+` and `√` too.
+  Pinned: `ImplicitDefinitions`.
 - **C++: the body of a macro the plugin does not know may be in any class.** `MY_TEST(Till, opens)
   { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
   refuses. Those of GoogleTest, Catch2, doctest and `BOOST_FIXTURE_TEST_CASE` are known, by the class

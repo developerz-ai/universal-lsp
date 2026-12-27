@@ -147,8 +147,9 @@ core::Result<std::optional<DirEntry>> DirReader::next() {
         }
         const std::wstring_view name(entry->FileName, entry->FileNameLength / sizeof(wchar_t));
         if (name != L"." && name != L"..") {
-            return std::optional<DirEntry>(
-                DirEntry{core::utf8::from_utf16(name), kind_of(entry->FileAttributes)});
+            return std::optional<DirEntry>(DirEntry{core::utf8::from_utf16(name),
+                                                    kind_of(entry->FileAttributes),
+                                                    !core::utf8::valid_utf16(name)});
         }
     }
 }

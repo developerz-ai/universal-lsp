@@ -100,8 +100,12 @@ inline std::string repaired(std::string_view text) {
     return out;
 }
 
-/// The character `cp`, a code point, at the end of `out`.
+/// The character `cp` at the end of `out`: U+FFFD for a number that is none, half a surrogate pair
+/// or one past U+10FFFF.
 inline void append(std::string& out, std::uint32_t cp) {
+    if ((cp >= 0xD800 && cp <= 0xDFFF) || cp > 0x10FFFF) {
+        cp = 0xFFFD;
+    }
     const auto rest = [&](std::uint32_t shift) {
         out += static_cast<char>(0x80U | ((cp >> shift) & 0x3FU));
     };
@@ -122,6 +126,20 @@ inline void append(std::string& out, std::uint32_t cp) {
     }
 }
 
+/// Whether `text` is UTF-16: no half of a surrogate pair stands alone in it.
+template <class Unit>
+bool valid_utf16(std::basic_string_view<Unit> text) {
+    bool high = false; // the unit before is the first half of a pair
+    for (const Unit unit : text) {
+        const auto half = static_cast<std::uint16_t>(unit) & 0xFC00U;
+        if (high != (half == 0xDC00U)) {
+            return false;
+        }
+        high = half == 0xD800U;
+    }
+    return !high;
+}
+
 /// UTF-16 that nobody has checked, such as the name of a file on Windows: half a surrogate pair
 /// is one U+FFFD. `std::filesystem::path::u8string` throws for one.
 template <class Unit>
@@ -135,8 +153,6 @@ std::string from_utf16(std::basic_string_view<Unit> text) {
         std::uint32_t cp = unit(i);
         if (cp >= 0xD800 && cp <= 0xDBFF && unit(i + 1) >= 0xDC00 && unit(i + 1) <= 0xDFFF) {
             cp = 0x10000 + ((cp - 0xD800) << 10U) + (unit(++i) - 0xDC00);
-        } else if (cp >= 0xD800 && cp <= 0xDFFF) {
-            cp = 0xFFFD;
         }
         append(out, cp);
     }

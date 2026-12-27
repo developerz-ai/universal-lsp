@@ -77,6 +77,10 @@ std::string encode_pack_index(const PackIndex& index);
 /// pack name that is not plain).
 PackIndex decode_pack_index(std::string_view bytes);
 
+/// Leaves out the sections that need a pack `dir` no longer holds: deleted since, or replaced by
+/// another writer's of the same name, which its size tells apart.
+void forget_lost(const std::filesystem::path& dir, PackIndex& index);
+
 /// Writes one checkpoint's packed sections. Chunks no live pack of `previous`
 /// holds are streamed into `pack-<sequence>.ulp` as they are added (nothing is
 /// buffered: the caller's views need only live through the call). Caller holds

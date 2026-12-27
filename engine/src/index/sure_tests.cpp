@@ -3,10 +3,12 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
+#include "index/association_users.hpp"
 #include "index/test_files.hpp"
 
 #include <algorithm>
 #include <deque>
+#include <set>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -33,12 +35,13 @@ std::uint32_t hops_to(const IndexSnapshot& snap, const std::vector<std::uint32_t
 
 } // namespace
 
-std::vector<std::uint32_t> proven_hops(const IndexSnapshot& snap,
-                                       std::span<const std::uint32_t> changed,
-                                       std::uint32_t depth) {
+ProvenHops proven_hops(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
+                       std::uint32_t depth) {
     const auto& g = snap.graph();
     UsesWalk uses(snap);
+    AssociationUsers associations(snap);
     std::vector<std::uint32_t> away(g.size(), kNoIndex);
+    std::set<std::uint32_t> holders;
     std::deque<std::uint32_t> queue;
     const auto reach = [&](std::uint32_t node, std::uint32_t hops) {
         if (away[node] != kNoIndex) {
@@ -65,13 +68,17 @@ std::vector<std::uint32_t> proven_hops(const IndexSnapshot& snap,
         auto edges = uses.uses_of(node);
         at_hops = away[node];
         sets.settle(node, edges);
+        for (const QueryEdge& e : associations.follow(node, edges)) {
+            holders.insert(e.node);
+        }
         for (const QueryEdge& e : edges) {
             if (is_dependency(e.kind) && certain(e)) {
                 reach(e.node, away[node] + 1);
             }
         }
     }
-    return away;
+    std::erase_if(holders, [&](std::uint32_t node) { return away[node] != kNoIndex; });
+    return {.away = std::move(away), .holders = {holders.begin(), holders.end()}};
 }
 
 void prove(const IndexSnapshot& snap, const std::vector<std::uint32_t>& hops,

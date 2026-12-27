@@ -2,6 +2,7 @@
 
 #include "analysis/index/beside_code.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/index/path_scope.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index/entrypoints.hpp"
@@ -171,8 +172,8 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         if (entrypoints.covers(t.language(r), path, t.name(r))) {
             continue;
         }
-        if (starts.decorated(r)) {
-            continue;
+        if (runs_unnamed(snap, r) || starts.decorated(r)) {
+            continue; // `a == b` names no `operator==`
         }
         out.push_back(r);
     }

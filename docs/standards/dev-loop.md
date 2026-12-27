@@ -4,16 +4,16 @@ Two different questions wear the word "check", and answering the inner-loop one
 with the outer-loop command is the largest avoidable waste of wall clock here —
 an agent pays it on **every edit**.
 
-| Question                                          | Command                     | Cost      |
-| ------------------------------------------------- | --------------------------- | --------- |
-| did my last edit format + pass the guards?        | `bin/check --files <paths>` | < 3s      |
-| do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s     |
-| is the repo green?                                | `bin/check`                 | 17-47 min |
-| can this be released?                             | `bin/check --deep`          | hours     |
+| Question                                   | Command                     | Cost      |
+| ------------------------------------------ | --------------------------- | --------- |
+| did my last edit format + pass the guards? | `bin/check --files <paths>` | < 3s      |
+| may I push?                                | `bin/check --changed`       | below     |
+| is the whole repo green here?              | `bin/check`                 | 17-47 min |
+| can this be released?                      | `bin/check --deep`          | hours     |
 
 `bin/check` configures five build trees (dev, graph-lite standalone, dev-lite, release,
-asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing,
-in the background. Alone, before the 2026-12-16 rework, it took about 17 minutes on 8 cores and 23 GB, and 40 to 47
+asan) and runs the suite twice, once under ASan and UBSan. No push needs it: before a release, or to
+reproduce a red job, in the background. Alone, before the 2026-12-16 rework, it took about 17 minutes on 8 cores and 23 GB, and 40 to 47
 on a machine shared with other builds; nobody has timed it since. An ASan suite at `-O1` and
 lighter links cut its largest parts, clang-tidy adds to it once per worktree.
 
@@ -28,8 +28,10 @@ is narrowed to them; only the repo guards read the whole tree.
 `bin/check --changed` formats and lints the changed files, and runs the script tests that can
 tell something of them: all of them when a script, a workflow, a document or the build changed,
 and for C++ and plugin rules alone the nine that read those
-(`READS_PRODUCT` in `scripts/lib/narrow.ts`). With nothing changed since `origin/main` it says so
-and stops. The full gate and CI run every step whole.
+(`READS_PRODUCT` in `scripts/lib/narrow.ts`). When the change reaches what is built, it then builds
+the dev tree and runs its **whole** suite, not a part by subsystem: 15 minutes of CPU, so two or more
+minutes on 8 cores. One suite is `bin/dev test <regex>`. With nothing changed since `origin/main` it
+says so and stops. The full gate and CI run every step whole.
 
 ## Sharing a machine, and a checkout
 
@@ -63,6 +65,20 @@ CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/dev test
 Each worktree keeps its own build tree and logs while reusing the compiler cache.
 Ctrl-C or a `timeout` ends everything the command started.
 
+**When this machine is too slow or too busy, borrow one.** `bin/dev remote` runs one command on a GitHub
+runner (4 cores, Linux), on your commits and uncommitted changes, with main's compiler cache:
+
+```bash
+bin/dev remote "bin/dev test '^engine_mcp'"        # in the background: it takes minutes
+bin/dev remote --preset release 'bin/dev build release && cp build/release/ulsp "$OUT/"'
+```
+
+It exits as the command did, and what that wrote to `$OUT` is in `tmp/remote/<run>/`. The next run from
+the branch starts with the objects of this one. **The snapshot and its log are public**, so a file git
+does not know stays here until `git add`. It takes one of the 20 jobs the org may run at once, and a
+second command from the same branch cancels the first. It proves nothing to CI: a pull request's own run
+does (`.github/workflows/remote.yml` saves no cache and reads only).
+
 ## First 5 minutes
 
 ```bash
@@ -78,7 +94,9 @@ before anything runs (`bunfig.toml`, `scripts/lib/bun-version.ts`): `bun upgrade
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
 `bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
-(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bin/dev help` lists every other command, `bin/dev <command> --help` explains one.
+(`.devcontainer/`): it builds `docker/ci.Dockerfile`, which has everything `bin/check` runs. (CI's jobs
+run on GitHub's own `ubuntu-latest`.) `bin/dev help` lists every other command, `bin/dev <command> --help`
+explains one.
 
 ## Before you push
 
@@ -135,7 +153,7 @@ over its budget is a bug to fix, not a cost to absorb.
 | ----------------------------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- |
 | Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `bun run scripts/ctest.ts --preset dev-lite -R <regex>` |
 | `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                                           |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                                    |
+| `bin/check --changed`                     | ≤ 30 s                     | of a change that builds nothing; a C++ one adds the dev build and suite                            |
 | Full `bin/check`                          | ≤ 10 min on 8 idle cores   | TSan and fuzzing stay out of it (`bin/check --deep`)                                               |
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                                                |
 | A pull request's CI                       | p50 ≤ 6 min, p95 ≤ 11 min  | see [What CI runs](#what-ci-runs-and-what-it-costs)                                                |
@@ -242,9 +260,9 @@ rounded up; nothing runs on a schedule.
 
 | The run is for                             | It runs                                                                        |
 | ------------------------------------------ | ------------------------------------------------------------------------------ |
-| a docs-only change                         | detect, the guards, the aggregate                                              |
+| a docs-only change                         | detect, the guards, the script tests, the aggregate                            |
 | a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed      |
-| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 5 ASan, 2 for macOS                       |
+| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 2 for macOS, one for objects              |
 | … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                      |
 | … naming code macOS runs differently       | + the same on macOS                                                            |
 | … touching graph-lite                      | + Windows, and graph-lite standalone on both                                   |
@@ -252,7 +270,7 @@ rounded up; nothing runs on a schedule.
 | … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes |
 | its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache  |
 | any other push to `main`                   | everything, both compilers, clang-tidy on every source                         |
-| a release PR, and its merge                | detect, the guards, the aggregate                                              |
+| a release PR, and its merge                | detect, the guards, the script tests, the aggregate                            |
 
 Where the shortcuts come from, and what holds them:
 
@@ -303,8 +321,19 @@ Where the shortcuts come from, and what holds them:
 - **`main`'s caches hold only `main`'s own work.** `handover.ts` refuses to fetch outside a
   pull request, so nothing a PR made reaches a directory `main` saves. A proven merge compiles
   its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).
-- **No lane starts before the guards are green.** They take half a minute. Waiting for the
-  build as well would start the longest lane minutes later on every green run.
+- **No lane starts before the guards and the script tests are green.** Two jobs side by side, about 40
+  seconds. Waiting for the build as well would start the longest lane minutes later on every green run.
+- **The shards of a suite do not compile the same object twice.** On a push with most of the engine to
+  compile again, five ASan shards compiled 4,758 objects for 1,713 different ones, and that was the
+  length of the run. Now each compiles its part of what several need, hands it to the others as an
+  artifact of the same run, compiles what it alone needs, and takes theirs
+  (`scripts/lib/shared-objects.ts`, `.github/actions/share-objects`). The release build, one job because
+  its smokes are, gets half of its objects from the job `Objects (release 2/2)`. A part that does not come
+  within two minutes costs its compile time and nothing else.
+- **CI's objects carry no debug info** (`ULSP_DEBUG_INFO=OFF`; ASan keeps its line tables). It was 14% of a
+  dev compile with clang, 30% with gcc and 21% of a release one, and most of the 2 GB of gcc's archive.
+  What `main` compiles for its caches has to have the same flags, or nothing hits
+  (`scripts/ci-lanes.test.ts`).
 - **Every cache a pull request reads is refreshed by every merge**, proven or not
   (`scripts/ci-lanes.test.ts`). clang-tidy's was not: main's stayed that of its last unproven
   push, five days old, and each pull request linted all 821 files again. A merge now lints what
@@ -318,8 +347,12 @@ Where the shortcuts come from, and what holds them:
 - **clang-tidy's verdicts are saved as soon as its shards are done** (`tidy-cache`), not by
   `Aggregate CI`, which waits for the whole suite. On 2026-12-25 two merges that started in
   between linted 500 files again, 60 machine minutes each.
-- **clang-tidy shards are planned from what is left to lint**, at most six, balanced by
-  `scripts/lib/tidy-costs.json`. An all-cached run used to start six jobs of 30 s each. CI
+- **What lints no C++ starts no clang-tidy.** A pull request of documents and one bench ran six jobs over
+  all 1,353 files, because a path the planner did not know reached everything. `INERT` in
+  `scripts/lib/tidy-scope.ts` names what reaches no source, and a test lists each tracked file that still
+  reaches all.
+- **clang-tidy shards are planned from what is left to lint**, balanced by `scripts/lib/tidy-costs.json`:
+  at most eight, and no more than leave the run at 18 lanes (`tidyMost` in `scripts/lib/ci-plan.ts`). An all-cached run used to start six jobs of 30 s each. CI
   passes `--enforced`: only the checks that can fail the run. When the shards drift more than
   a minute or two apart, refresh the table from two or more runs that linted much (a test fails
   once it misses a fifth of the files; a file those runs do not have keeps its cost):
@@ -351,18 +384,22 @@ Measured, from the logs of five runs of 2026-12-21 and 22, before the present la
 | later push, few objects to compile (1 run)   | 90        | 19.7        | Windows 18.7, macOS 16.4, ASan 7.3           |
 | merge to `main`, proven, no cell of its own  | 48        | 16.0        | gcc 14.8                                     |
 
-The present layout, as **arithmetic, not measured runs**: those logs' setup, seconds per object
-(5.0 ASan, 3.2 dev, 3.5 Windows, 2.0 macOS) and seconds per test, over the objects each shard
-of the plan compiles. A slow runner took 1.7 times as long. Read the next 20 runs
-(`bun run scripts/ci-minutes.ts`) before trusting it.
+The present layout. The first row and the last two are measured (runs 51959579413, 52021320637 and
+51961987348). The two between are **arithmetic, not measured runs**: what the jobs of run 51956279440
+compiled and linted, at its seconds for each, dealt out as the plan now does. Read the next wide runs
+(`bun run scripts/ci-minutes.ts`) before trusting them.
 
-| A run for                          | Minutes  | Wall, min | Bound by       |
-| ---------------------------------- | -------- | --------- | -------------- |
-| engine PR, few objects to compile  | ~35      | ~7        | the ASan tests |
-| … with macOS and Windows beside it | ~49      | ~8        | Windows        |
-| engine PR, most objects to compile | ~105     | ~9.5      | ASan compiling |
-| … with macOS and Windows beside it | ~140     | ~9.5      | ASan compiling |
-| the merge to `main`                | 30 – 130 | ~20       | Windows, whole |
+| A run for                                                | Lanes | Wall, min | Bound by                                      |
+| -------------------------------------------------------- | ----- | --------- | --------------------------------------------- |
+| engine PR, few objects to compile                        | 7     | 7         | the ASan tests                                |
+| engine PR, most objects to compile, 750 files to lint    | 16    | ~10       | clang-tidy, 8 jobs                            |
+| … with macOS and Windows beside it                       | 18    | ~13       | clang-tidy, 6 jobs                            |
+| a flag or a pin that makes every object of `dev` another | 16+   | 17        | dev shard 1, which has the vendored C as well |
+| the merge to `main`                                      | —     | 30        | gcc and Windows, whole                        |
+
+What would bring the third row under ten: clang-tidy 22, which Ubuntu 26.04 has. Over 40 files it took 410 s of
+CPU where 18 took 614. It finds 30 things in the checks we enforce that 18 does not, and has 41 new checks
+to choose from.
 
 The merge costs what it makes stale: every cache is compiled for, and clang-tidy runs, on
 objects and files the pull request changed. The pull requests after it save that.
@@ -407,14 +444,17 @@ under the present rules 32 would, and run the shorter part (replayed over the hi
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
 fires on correct code, which `-Werror` turns into a failed build.
 
-`bin/stop` removes daemon sockets left under `$XDG_RUNTIME_DIR/ulsp/`.
+A daemon of a build you replaced: `ulsp daemon stop`. A killed one leaves nothing to clean
+([daemon.md](../engine/daemon.md)).
 
 ## Worktrees
 
-A second branch in flight lives under `.claude/worktrees/` of the main checkout:
+A second branch in flight, or a workstream of a [large one](large-work.md), lives under
+`.claude/worktrees/` of the main checkout:
 
 ```bash
 bin/dev worktree add fix/utf16-surrogate   # the branch here, on origin, or new from main
+bin/dev worktree add wip/a --from feat/b   # new, from another branch than main
 bin/dev worktree list                      # each one, and whether somebody uses it
 bin/dev worktree rm fix-utf16-surrogate --dry-run
 ```
@@ -427,7 +467,8 @@ moves. Commits, and changed, untracked and other ignored files are kept. It prin
 It refuses while the worktree is locked, a build runs in it, or a process works in it (the
 last is checked on Linux only).
 
-`bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
+`bin/dev doctor` lists the stale ones: merged into `origin/main`, part of a merged pull request (as the
+branches of its workstreams are), or upstream deleted.
 `bin/dev doctor --fix` moves those that are clean **and** merged into
 `.claude/worktrees-quarantine/`, and prints why it kept the others. A locked worktree is in
 use and is never touched. Doctor lists stale local branches for manual review.
@@ -477,14 +518,9 @@ exactly the state being asked about.
 
 ## Blind spots, stated on purpose
 
-`--changed` is scoped. It will not show:
-
-- a break in a subsystem the diff did not touch or fan out to;
-- anything only the sanitizer build catches;
-- anything only an integration test covers.
-
-The first is found by the full gate before a release, the others by the pull request's CI.
-Undocumented it would be a trap.
+`--changed` will not show what only the sanitizers, clang-tidy, gcc, a release build, macOS or Windows
+catch. The pull request's CI has all of them but gcc's dev suite and, for code that names no system,
+macOS and Windows: `main` runs those. Undocumented it would be a trap.
 
 ## Fail one, fix one
 

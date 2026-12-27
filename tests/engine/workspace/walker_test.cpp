@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -241,5 +242,20 @@ TEST(EngineWalker, StartWithoutTrailingSlashIsABug) {
     Fixture fx;
     EXPECT_THROW(static_cast<void>(fx.run({"a"})), ulsp::core::InvariantError);
 }
+
+#ifdef _WIN32
+// Windows takes any 16-bit units for a name. `path::u8string` throws for half a surrogate pair,
+// and one such file was the end of every walk.
+TEST(EngineWalker, ANameThatIsNoTextIsListedAndEndsNothing) {
+    Fixture fx;
+    fx.file("a.c");
+    const std::wstring name{wchar_t{0xD83D}, L'.', L'c'};
+    std::ofstream(fx.dir.path() / name) << "int b;";
+    ASSERT_TRUE(fs::exists(fx.dir.path() / name));
+    const WalkResult result = fx.run();
+    EXPECT_EQ(paths_of(result), (std::vector<std::string>{"a.c", "\ufffd.c"}));
+    EXPECT_TRUE(result.problems.empty());
+}
+#endif
 
 } // namespace

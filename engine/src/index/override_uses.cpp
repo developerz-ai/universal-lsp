@@ -116,4 +116,9 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
     return out;
 }
 
+bool runs_unnamed(const IndexSnapshot& snap, Row row) {
+    const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    return (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::implicit) != 0;
+}
+
 } // namespace ulsp::indexer

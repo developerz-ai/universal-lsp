@@ -32,7 +32,23 @@ std::string header_bytes() {
     return h;
 }
 
+bool still_in(const fs::path& dir, const PackFile& pack) {
+    std::error_code ec;
+    return fs::file_size(dir / pack.file, ec) == pack.bytes && !ec;
+}
+
 } // namespace
+
+void forget_lost(const fs::path& dir, PackIndex& index) {
+    std::vector<bool> there;
+    there.reserve(index.packs.size());
+    for (const auto& pack : index.packs) {
+        there.push_back(still_in(dir, pack));
+    }
+    std::erase_if(index.sections, [&](const PackedSection& s) {
+        return std::ranges::any_of(s.chunks, [&](const ChunkRef& c) { return !there[c.pack]; });
+    });
+}
 
 std::string encode_pack_index(const PackIndex& index) {
     ByteWriter w;
@@ -90,11 +106,14 @@ PackWriter::PackWriter(fs::path dir, std::uint64_t sequence, PackIndex previous)
     : dir_(std::move(dir)), previous_(std::move(previous)) {
     fresh_.file = "pack-" + std::to_string(sequence) + ".ulp";
     // Chunks of packs a concurrent writer's cleanup removed are not reusable.
-    std::error_code ec;
+    std::vector<bool> there;
+    there.reserve(previous_.packs.size());
+    for (const auto& pack : previous_.packs) {
+        there.push_back(pack.file != fresh_.file && still_in(dir_, pack));
+    }
     for (const auto& s : previous_.sections) {
         for (const auto& c : s.chunks) {
-            const auto& pack = previous_.packs[c.pack];
-            if (pack.file != fresh_.file && fs::exists(dir_ / pack.file, ec)) {
+            if (there[c.pack]) {
                 known_.try_emplace(Key{c.hash, c.length}, c);
             }
         }
@@ -157,15 +176,19 @@ void PackWriter::keep(std::uint32_t id) {
                                        std::to_string(id),
                                    "ask had() first, or add the section");
     }
+    PackedSection kept{id, {}};
+    kept.chunks.reserve(it->chunks.size());
     for (const auto& c : it->chunks) {
-        if (!known_.contains(Key{c.hash, c.length})) {
+        const auto known = known_.find(Key{c.hash, c.length});
+        if (known == known_.end()) {
             throw core::IoError("cache::PackWriter::keep",
                                 "pack '" + previous_.packs[c.pack].file + "' of section " +
                                     std::to_string(id) + " is gone",
-                                "integrate a change and checkpoint again, or rebuild");
+                                "checkpoint again: the next one does without it");
         }
+        kept.chunks.push_back(known->second);
     }
-    sections_.push_back(*it);
+    sections_.push_back(std::move(kept));
 }
 
 void PackWriter::compact() {
@@ -242,7 +265,7 @@ PackIndex PackWriter::finish(const FaultHook& fault) {
         }
         fresh_.bytes = out_->size();
         written_ = out_->size();
-        out_->commit();
+        out_->commit(fault);
         out_.reset();
         renumber[fresh] = static_cast<std::uint32_t>(out.packs.size());
         out.packs.push_back(fresh_);

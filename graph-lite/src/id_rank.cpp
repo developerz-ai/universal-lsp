@@ -165,10 +165,12 @@ void IdRank::commit(uint64_t id) noexcept {
 }
 
 void IdRank::reserve_appends(std::span<const uint64_t> ids) {
+    // Consecutive ids, the usual batch, name a block once a thousand: what is
+    // sorted is about the blocks, not the ids.
     std::vector<uint64_t> numbers;
-    numbers.reserve(ids.size());
     for (const uint64_t id : ids)
-        numbers.push_back(id / kBlockBits);
+        if (const uint64_t number = id / kBlockBits; numbers.empty() || numbers.back() != number)
+            numbers.push_back(number);
     std::sort(numbers.begin(), numbers.end());
     numbers.erase(std::unique(numbers.begin(), numbers.end()), numbers.end());
     if (numbers.empty())

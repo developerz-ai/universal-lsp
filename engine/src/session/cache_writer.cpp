@@ -4,20 +4,14 @@
 #include "engine/core/error.hpp"
 
 #include <array>
-#include <cerrno>
-#include <string>
 #include <system_error>
 
-#if defined(_WIN32)
-#include <windows.h>
-#else
-#include <fcntl.h>
-#include <sys/file.h>
+#if !defined(_WIN32)
 #include <sys/stat.h>
-#include <unistd.h>
 #endif
 #if defined(__linux__)
 #include <sys/inotify.h>
+#include <unistd.h>
 #endif
 
 namespace ulsp::session {
@@ -27,70 +21,27 @@ namespace fs = std::filesystem;
 
 } // namespace
 
-#if defined(_WIN32)
-
-CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) {
-    const fs::path path = cache_dir / writer_lock_file;
-    file_ = core::own_handle(::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                           nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr));
-    if (!file_) {
-        throw core::IoError("session::CacheWriterLock", "cannot open '" + path.string() + "'",
-                            "check the cache directory's permissions");
-    }
-}
-
-CacheWriterLock::~CacheWriterLock() {
-    release(); // before the handle closes: Windows unlocks only eventually after that
-}
+CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) : file_(cache_dir / writer_lock_file) {}
 
 bool CacheWriterLock::try_acquire() {
-    if (!held_) {
-        OVERLAPPED at{};
-        held_ = ::LockFileEx(file_.get(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1,
-                             0, &at) != 0;
+    if (lost()) {
+        // First: where Windows deletes a file only once nobody has it open (FAT, a share), this
+        // handle is what keeps the name from being used again.
+        lock_.reset();
+        lost_ = true;
     }
-    return held_;
-}
-
-void CacheWriterLock::release() noexcept {
-    if (held_) {
-        OVERLAPPED at{};
-        ::UnlockFileEx(file_.get(), 0, 1, 0, &at);
-        held_ = false;
+    if (!lock_) {
+        try {
+            lock_ = core::FileLock::try_lock(file_);
+            lost_ = false;
+        } catch (const core::IoError& e) {
+            throw core::IoError("session::CacheWriterLock", e.problem(),
+                                "check the cache directory's permissions, or set XDG_CACHE_HOME "
+                                "to a directory on a local disk");
+        }
     }
+    return held();
 }
-
-#else
-
-CacheWriterLock::CacheWriterLock(const fs::path& cache_dir) {
-    const fs::path path = cache_dir / writer_lock_file;
-    file_ = core::UniqueFd(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
-    if (!file_.valid()) {
-        throw core::IoError("session::CacheWriterLock",
-                            "cannot open '" + path.string() +
-                                "': " + std::system_category().message(errno),
-                            "check the cache directory's permissions");
-    }
-}
-
-CacheWriterLock::~CacheWriterLock() = default;
-
-bool CacheWriterLock::try_acquire() {
-    if (!held_) {
-        held_ = ::flock(file_.get(), LOCK_EX | LOCK_NB) == 0;
-    }
-    return held_;
-}
-
-void CacheWriterLock::release() noexcept {
-    if (held_) {
-        ::flock(file_.get(), LOCK_UN);
-        held_ = false;
-    }
-}
-
-#endif
 
 std::optional<FileIdentity> identify(const fs::path& file) {
 #if defined(_WIN32)
@@ -122,16 +73,22 @@ CheckpointWatch::CheckpointWatch(const fs::path& cache_dir)
     : file_(cache_dir / cache::index_file), seen_(identify(file_)) {
 #if defined(__linux__)
     inotify_ = core::UniqueFd(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC));
-    if (inotify_.valid() &&
-        ::inotify_add_watch(inotify_.get(), cache_dir.c_str(),
-                            IN_MOVED_TO | IN_CLOSE_WRITE | IN_CREATE | IN_DELETE) < 0) {
-        inotify_ = core::UniqueFd(); // the stat path still answers
-    }
+    watch_directory();
 #endif
 }
 
+#if defined(__linux__)
+void CheckpointWatch::watch_directory() {
+    if (inotify_.valid() &&
+        ::inotify_add_watch(inotify_.get(), file_.parent_path().c_str(),
+                            IN_MOVED_TO | IN_CLOSE_WRITE | IN_CREATE | IN_DELETE) < 0) {
+        inotify_ = core::UniqueFd(); // the stat path still answers
+    }
+}
+#endif
+
 bool CheckpointWatch::changed() {
-#if !defined(_WIN32)
+#if defined(__linux__)
     if (inotify_.valid()) {
         std::array<char, 4096> events{};
         bool any = false;
@@ -141,6 +98,7 @@ bool CheckpointWatch::changed() {
         if (!any) {
             return false; // nothing moved in the directory: no stat needed
         }
+        watch_directory(); // it may have been deleted, and made anew: the same path, another watch
     }
 #endif
     auto now = identify(file_);

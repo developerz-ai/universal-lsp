@@ -1,5 +1,6 @@
 #include "engine/index/export.hpp"
 
+#include "analysis/extract/operator_names.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
@@ -94,6 +95,13 @@ std::string escaped(std::string_view name) {
 
 std::vector<std::string_view> name_parts(std::string_view qualified) {
     std::vector<std::string_view> parts;
+    if (const auto own = analysis::extract::operator_in(qualified);
+        own != std::string_view::npos) { // `Till::operator std::string` is of two
+        const auto around = qualified.substr(0, qualified.find_last_not_of(".:", own - 1) + 1);
+        parts = own == 0 ? parts : name_parts(around);
+        parts.push_back(qualified.substr(own));
+        return parts;
+    }
     std::size_t start = 0;
     for (std::size_t i = 0; i < qualified.size(); ++i) {
         const bool colons = qualified.substr(i, 2) == "::";

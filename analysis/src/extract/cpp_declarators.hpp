@@ -176,10 +176,36 @@ inline bool befriended(TSNode declarator, std::uint32_t outer) {
     return false;
 }
 
+/// What declares the parameters of `operator const T*() const`, behind the `*` and `&` that are
+/// its type's; null where error recovery left none.
+inline TSNode conversion_function(TSNode conversion) {
+    auto node = field_of(conversion, Field::declarator);
+    while (type_of(node) == "abstract_pointer_declarator" ||
+           type_of(node) == "abstract_reference_declarator") {
+        const auto inner = field_of(node, Field::declarator);
+        node = ts_node_is_null(inner) ? parse::last_named_child(node) : inner;
+    }
+    return type_of(node) == "abstract_function_declarator" ? node : TSNode{};
+}
+
+/// Where the name `operator const T*` ends: in front of its parameters.
+inline std::uint32_t conversion_end(TSNode conversion, std::string_view source) {
+    const auto function = conversion_function(conversion);
+    const auto parameters =
+        ts_node_is_null(function) ? function : field_of(function, Field::parameters);
+    auto end =
+        ts_node_is_null(parameters) ? ts_node_end_byte(conversion) : ts_node_start_byte(parameters);
+    const auto last = source.substr(0, end).find_last_not_of(" \t\r\n");
+    return last == std::string_view::npos ? end : static_cast<std::uint32_t>(last + 1);
+}
+
 /// The function whose body follows `declarator`, however many `*`, `&` and parentheses are
 /// between (`T* f() {}`, `int (*f())(int) {}`); any other node, or one with no body, is itself.
+/// A conversion (`Till::operator bool() {}`) is a declarator too.
 inline TSNode function_of(TSNode declarator) {
-    if (type_of(declarator) != "function_declarator") {
+    const auto kind = type_of(declarator);
+    const bool conversion = kind == "operator_cast" || kind == "qualified_identifier";
+    if (kind != "function_declarator" && !conversion) {
         return declarator;
     }
     auto up = parse::parent_of(declarator);

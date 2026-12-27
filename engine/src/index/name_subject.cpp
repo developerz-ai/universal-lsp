@@ -2,6 +2,7 @@
 
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/operator_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
@@ -19,6 +20,7 @@ std::string_view last_part(std::string_view chain) {
 }
 
 std::string_view owner_part(std::string_view qualified) {
+    qualified = qualified.substr(0, analysis::extract::operator_in(qualified));
     const auto end = qualified.find_last_of(".:\\");
     if (end == std::string_view::npos) {
         return {};

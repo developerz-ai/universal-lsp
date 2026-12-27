@@ -19,7 +19,8 @@ class ThroughBases {
 public:
     explicit ThroughBases(const IndexSnapshot& snap) : snap_(snap) {}
 
-    /// Fills in NameUses::overridden, through and overrides_unseen of `node`.
+    /// Fills in what may run `node` by another name or by none: NameUses::overridden, through,
+    /// overrides_unseen and implicit.
     void tell(std::uint32_t node, NameUses& out);
 
 private:

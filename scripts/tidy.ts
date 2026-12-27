@@ -166,7 +166,18 @@ if (plan) {
   // Whatever the change can reach: its own last run may have linted that already.
   const cached = `${REPO_ROOT}/${TIDY_CACHE_DIR}`;
   const stale = await likelyStale(cached, REPO_ROOT, files, fileHasher(), rules);
-  const shards = planShards(files, runCosts(files, costs, stale));
+  const reach = reachOf(stale);
+  // `detect` knows what else the run starts (scripts/changed.ts).
+  const name = reach === 'wide' ? 'TIDY_MOST' : 'TIDY_MOST_NARROW';
+  const most = Number(process.env[name] ?? 8);
+  // An empty one is 0: no shard, and a green check over files nobody linted.
+  if (!Number.isInteger(most) || most < 1) {
+    fail(
+      `${name}='${process.env[name]}' is no number of jobs. Fix: tidy_most in scripts/changed.ts`,
+    );
+    process.exit(1);
+  }
+  const shards = planShards(files, runCosts(files, costs, stale), most);
   step(
     `clang-tidy plan: ${files.length} file(s), ${stale.length} to lint, ` +
       `${shards.length} shard(s) ${dim(reason)}`,
@@ -176,7 +187,7 @@ if (plan) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       `tidy_shards=${JSON.stringify(shards)}\ntidy_stale=${JSON.stringify(stale)}\n` +
-        `reach=${reachOf(stale)}\n`,
+        `reach=${reach}\n`,
     );
   }
   process.exit(0);

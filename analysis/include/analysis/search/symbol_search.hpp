@@ -166,6 +166,11 @@ private:
     /// thousand. `asked`: for a question, where how a name holds it is no matter.
     void name_candidates(std::string_view token, bool whole, bool asked,
                          FlatMap<index::Row, Named>& out) const;
+    /// The rows that are the operator `asked`, those of its owner first; of a destructor or a
+    /// conversion that nothing is, what its words name.
+    void operator_candidates(const extract::AskedOperator& asked, bool whole, bool question,
+                             FlatMap<index::Row, Named>& out) const;
+    std::vector<index::Row> operators(std::string_view name) const;
     /// The routes whose path the query has, those that fit it best.
     std::vector<Joined> routes(const ParsedQuery& query, const RankedLower& lower) const;
 

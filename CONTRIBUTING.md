@@ -31,9 +31,9 @@ the ones that are missing.
 
 ```bash
 bin/setup          # prerequisites → configure build/dev (clangd reads it via .clangd)
-bin/check          # the full gate — 17 to 47 minutes
 bin/dev doctor     # one row per thing that can drift
-bun run scripts/help.ts
+bin/dev test engine_error_test
+bin/dev help       # every other command
 ```
 
 `bin/setup` names anything missing and how to install it. If a step needs
@@ -41,23 +41,13 @@ knowledge that is not in the repo, that is a bug in our DX — file it.
 
 ## The loop
 
-| After            | Run                         | Cost  |
-| ---------------- | --------------------------- | ----- |
-| each edit        | `bin/check --files <paths>` | < 3s  |
-| a slice compiles | `bin/check --changed`       | < 30s |
-| before pushing   | the same                    |       |
-
-Do **not** reflexively run the full gate — it configures five build trees (dev, dev-lite,
-graph-lite standalone, release, asan) and runs the suite twice, once under ASan +
-UBSan. Details and blind spots:
-[`docs/standards/dev-loop.md`](docs/standards/dev-loop.md).
+`bin/check --files <paths>` after an edit, `bin/check --changed` before a push. The full gate,
+`bin/check`, takes 17 to 47 minutes and is for a release: CI does that work for a pull request.
+Details and blind spots: [`docs/standards/dev-loop.md`](docs/standards/dev-loop.md).
 
 ## Tests are not optional
 
-TDD is the working method: failing test, then code. A bug fix starts with a
-reproducing test; a refactor is green before and after. There is no UI to eyeball
-and no staging to poke here — a test is the only thing that says "done".
-Conventions: [`docs/standards/testing.md`](docs/standards/testing.md).
+Failing test, then code: [`docs/standards/testing.md`](docs/standards/testing.md).
 
 ## The one rule that is enforced mechanically
 
@@ -69,7 +59,7 @@ an allowlist entry. Background:
 
 ## Pull requests
 
-- Branch `<type>/<slug>`; conventional commits (`feat:`, `fix:`, `docs:`, …).
+- Branches, commits, what never to push: [`CLAUDE.md`](CLAUDE.md#pull-requests).
 - **The PR title is a conventional commit**, checked by `pr-title.yml`. PRs are
   squash-merged, so the title becomes the commit on `main`, and those commits are
   what the release PR turns into the changelog and the next version: `feat:` a
@@ -77,19 +67,12 @@ an allowlist entry. Background:
   is the rest of that commit: a `BREAKING CHANGE:` said only in a commit of the
   branch reaches no changelog. Never edit a version number or a release section of
   `CHANGELOG.md` by hand ([releasing.md](docs/engine/releasing.md#cut-a-release)).
-- Batch related work by area into at most five PRs per day, ~110 changed files
-  max per PR — automated review skips past a limit, so an oversized PR gets the
-  _least_ review. Ship a fix, its test, its guard and its doc in the same PR.
-- One tracking issue per PR batch; `Closes #N` in the body.
+- Few pull requests, each whole: how large work is cut, and why:
+  [`docs/standards/large-work.md`](docs/standards/large-work.md).
 - **A public name is a promise.** Tools, arguments, verbs, flags, exit codes, JSON fields,
   settings and plugin keys are listed in [stability.md](docs/engine/stability.md). Changing one
   is a `!` commit with a `BREAKING CHANGE:` footer and a line in its migration table; the
   contract goldens fail until you mean it.
-- Budget and grouping policy: [`docs/standards/pr-cadence.md`](docs/standards/pr-cadence.md).
-- **Never push red.** A PR with 0 checks registered is not a passing PR; wait for
-  them to attach.
-- Ship the guard with the fix: a defect that can recur gets its test or lint rule
-  in the same PR.
 
 ## Adding a language
 

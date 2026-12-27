@@ -349,6 +349,9 @@ std::vector<Hit> SymbolSearch::search(std::string_view query, const SearchOption
             name_candidates(token, only != nullptr, question.has_value(), names);
         }
     }
+    for (const auto& asked : q.operators) {
+        operator_candidates(asked, only != nullptr, question.has_value(), names);
+    }
     // `ULSP_MAX_THREADS`, `textDocument/hover`: nothing is called that, here or in a file of
     // that path, so what is wanted is what speaks of it. Its words are a question.
     if (!question && names.empty() && joined_rows.empty() && q.terms.size() >= 2 &&

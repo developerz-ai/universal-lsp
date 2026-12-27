@@ -124,10 +124,14 @@ std::string through(const IndexSnapshot& snap, const indexer::NameUses& uses, st
 
 std::string unexplained(const IndexSnapshot& snap, const indexer::NameUses& uses,
                         std::size_t shown) {
-    const std::string base =
+    std::string base =
         uses.overrides_unseen
             ? "it overrides a method that is not indexed, and may be called through that"
             : through(snap, uses, uses.through - uses.through_guessed);
+    if (uses.implicit) {
+        base = "code runs it without its name (as `a == b` does), and that is not looked for" +
+               (base.empty() ? "" : "; " + base);
+    }
     if (base.empty()) {
         return spelled(snap, uses, shown);
     }

@@ -24,7 +24,7 @@ def module Accounts @1:1-46:4 name@1:8-1:16 sig="module Accounts"
   def function Accounts.display_name @23:1-23:54 name@23:1-23:13 sig="display_name(account::Account) = \"hi \" * account.name"
   def function Accounts.greet @25:1-27:4 name@25:10-25:15 sig="function greet(account::Account)"
   def function Accounts.region @29:1-31:4 name@29:10-29:16 sig="function region()"
-  def function Accounts.show @33:1-35:4 name@33:15-33:19 sig="function Base.show(io::IO, account::Account)"
+  def function Accounts.show @33:1-35:4 name@33:15-33:19 mods=implicit sig="function Base.show(io::IO, account::Account)"
   def macro Accounts.traced @37:1-39:4 name@37:7-37:13 sig="macro traced(expr)"
   def function Accounts.find_account @41:1-44:4 name@41:10-41:22 sig="function find_account(id::Int)"
 ref import show @4:14-4:18 in=Accounts

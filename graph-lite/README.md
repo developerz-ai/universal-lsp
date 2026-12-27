@@ -8,8 +8,8 @@ library, no server, no query language, no runtime dependencies.
 Ruby, JavaScript, Python, Rust, Go. C++ callers get a header-only ergonomics layer
 on top; nobody else has to care that the implementation is C++.
 
-> **Unreleased; the first release is 0.2.0.** No version has been tagged yet
-> (0.1.0 never was). The main line holds the node/edge model behind the C ABI:
+> **Status: 0.2.** The first release was 0.2.0. It holds the node/edge model behind
+> the C ABI:
 > stable ids that are never reused, tags and typed properties, a CSR base +
 > overlay store with contiguous forward and reverse adjacency, read-only
 > snapshots, id reservation, all-or-nothing batches, embedder-driven compaction,

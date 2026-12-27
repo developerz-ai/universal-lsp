@@ -43,8 +43,10 @@ public:
     MappedFile& operator=(const MappedFile&) = delete;
 
     // What open() learned about the file before building any image: filled
-    // through the same handle, once the file is known to be regular, and kept
-    // when open() then fails, so the caller can still say what the file is.
+    // through the same handle, once the file is known to be regular and its
+    // prefix was read, and kept when open() then fails, so the caller can still
+    // say what the file is. A read the system refuses says nothing of the file:
+    // `regular` stays false.
     struct Probe {
         std::span<unsigned char> prefix; // in: where its first bytes go
         size_t read = 0;                 // out: how many arrived

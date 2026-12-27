@@ -65,6 +65,36 @@ TEST(QueryParse, TheKindAskedForIsNoWordToFind) {
     EXPECT_EQ(search::parse_query("which function").terms, (Terms{"function"}));
 }
 
+// `operator` and a sign or a type, and `~Till`, are one name whatever is around them.
+TEST(QueryParse, AnOperatorIsAName) {
+    const auto one = search::parse_query("Till::operator []");
+    ASSERT_EQ(one.operators.size(), 1U);
+    EXPECT_EQ(one.operators.front().owner, "Till");
+    EXPECT_EQ(one.operators.front().name, "operator[]");
+    EXPECT_EQ(one.names, std::vector<std::string>{});
+    EXPECT_FALSE(one.question);
+
+    const auto placed = search::parse_query("src/till.cpp:Till::~Till");
+    ASSERT_EQ(placed.operators.size(), 1U);
+    EXPECT_EQ(placed.operators.front().name, "~Till");
+    EXPECT_EQ(placed.path, "src/till.cpp");
+
+    const auto asked = search::parse_query("what does operator const char* return in a till?");
+    ASSERT_EQ(asked.operators.size(), 1U);
+    EXPECT_EQ(asked.operators.front().name, "operator const char*");
+    EXPECT_EQ(asked.names, (std::vector<std::string>{"return", "till"}));
+    EXPECT_TRUE(asked.question);
+}
+
+TEST(QueryParse, AWordOrASignOfAnExpressionIsNoOperator) {
+    for (const std::string text :
+         {"operator precedence", "a == b", "GET /", "the operator, then"}) {
+        EXPECT_TRUE(search::parse_query(text).operators.empty()) << text;
+    }
+    EXPECT_EQ(search::parse_query("GET /").method, "GET");
+    EXPECT_EQ(search::parse_query("operator precedence").joined.front().name, "operatorprecedence");
+}
+
 TEST(QueryParse, StemmingMeetsInOneForm) {
     EXPECT_EQ(search::stem("handled"), search::stem("handle"));
     EXPECT_EQ(search::stem("parses"), search::stem("parse"));

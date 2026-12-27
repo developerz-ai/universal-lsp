@@ -52,6 +52,30 @@ describe('the compile database clang-tidy reads', () => {
   });
 });
 
+describe('debug info', () => {
+  // `-gz=zstd` came to every command, no finding could change, and main and each pull request
+  // linted all 1,353 sources again.
+  it('is in no flag that a verdict is keyed on', async () => {
+    const flags = ['-gsplit-dwarf', '-gz=zstd', '-gline-tables-only', '-g', '-g1', '-gdwarf-5'];
+    const written = async (debug: string[]) => {
+      const source = '/s/engine/src/a.cpp';
+      const argv = ['c++', '-Wall', ...debug, '--gcc-install-dir=/g', '-c', source];
+      const fx = await fixture({
+        'b/compile_commands.json': JSON.stringify([
+          { directory: '/b', file: source, arguments: argv },
+        ]),
+      });
+      await writeTidyDatabase(`${fx.root}/b`, `${fx.root}/t`, '/s', ['engine/src/a.cpp']);
+      const database = await Bun.file(`${fx.root}/t/compile_commands.json`).json();
+      fx.dispose();
+      return database;
+    };
+    const none = await written([]);
+    expect(none[0].arguments).toContain('--gcc-install-dir=/g');
+    expect(await written(flags)).toEqual(none);
+  });
+});
+
 describe('the flags of a linted file the tree does not build', () => {
   const sources = [
     'engine/src/cli/answer.cpp',

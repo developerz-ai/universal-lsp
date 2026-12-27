@@ -127,56 +127,50 @@ RustFound RustPaths::Query::declared(const RustSpace& in, std::string_view name,
 }
 
 bool RustPaths::Query::writes_items(const RustSpace& in) {
-    const auto& record = rec(in.file);
-    const auto& facts = record.surface();
-    trace_->names.insert(ws_.strings.intern(rust_uses_of(ws_.files.path(in.file)))); // its calls
-    const auto here = [&](std::uint32_t at) {
-        auto module = extract::definition_at(facts, at);
-        while (module != kNone && facts.defs.kind[module] != DefKind::module) {
-            module = facts.defs.parent[module];
-        }
-        return space_of({in.file, module}) == in;
-    };
-    // A macro of the project that writes no name beside its call, as every one of its name does.
-    const auto inert = [&](Sid name) {
-        trace_->names.insert(name);
-        bool any = false;
-        for (const auto& e : ws_.names.by_name(name)) {
-            ++ws_.candidates_examined;
-            if (e.kind == DefKind::macro) {
-                const auto how = rec(e.ref.file).surface().defs.modifiers[e.ref.def];
-                any = (how & extract::modifier::inert) != 0;
-                if (!any) {
-                    return false;
+    return once(paths_.writers_, in, [&] {
+        const auto& record = rec(in.file);
+        trace_->names.insert(
+            ws_.strings.intern(rust_uses_of(ws_.files.path(in.file)))); // its calls
+        // A macro of the project that writes no name beside its call, as every one of its name
+        // does.
+        const auto inert = [&](Sid name) {
+            trace_->names.insert(name);
+            bool any = false;
+            for (const auto& e : ws_.names.by_name(name)) {
+                ++ws_.candidates_examined;
+                if (e.kind == DefKind::macro) {
+                    const auto how = rec(e.ref.file).surface().defs.modifiers[e.ref.def];
+                    any = (how & extract::modifier::inert) != 0;
+                    if (!any) {
+                        return false;
+                    }
                 }
             }
+            return any || extract::rust_known_macro(ws_.strings.str(name));
+        };
+        const auto& calls = paths_.item_calls(in);
+        for (const auto call : calls.written) {
+            ++ws_.candidates_examined;
+            const auto& macro = record.rust_item_calls[call].macro;
+            if (!macro || !inert(*macro)) {
+                return true;
+            }
         }
-        return any || extract::rust_known_macro(ws_.strings.str(name));
-    };
-    if (std::ranges::any_of(record.rust_item_calls, [&](const auto& call) {
-            return here(call.at) && (!call.macro || !inert(*call.macro));
-        })) {
-        return true;
-    }
-    const auto& given = *facts.given;
-    for (std::uint32_t call = 0; call < given.size(); ++call) {
-        ++ws_.candidates_examined;
-        if (here(given.text[call].begin - 1) && hands(in.file, call) == RustHands::unknown) {
-            return true;
-        }
-    }
-    return false;
+        return std::ranges::any_of(calls.given, [&](std::uint32_t call) {
+            ++ws_.candidates_examined;
+            return hands(in.file, call) == RustHands::unknown;
+        });
+    });
 }
 
 bool RustPaths::Query::unseen_items(const RustSpace& in) {
-    if (writes_items(in)) {
-        return true;
-    }
-    const auto& uses = paths_.uses(in.file).all;
-    return std::ranges::any_of(uses, [&](const RustUse& use) {
-        ++ws_.candidates_examined;
-        return use.glob && !use.in_block && use.space == in.inner &&
-               used(in, use, std::nullopt).external;
+    return once(paths_.unseen_, in, [&] {
+        return writes_items(in) ||
+               std::ranges::any_of(paths_.uses(in.file).all, [&](const RustUse& use) {
+                   ++ws_.candidates_examined;
+                   return use.glob && !use.in_block && use.space == in.inner &&
+                          used(in, use, std::nullopt).external;
+               });
     });
 }
 

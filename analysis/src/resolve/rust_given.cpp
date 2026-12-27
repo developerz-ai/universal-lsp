@@ -93,35 +93,24 @@ RustHands RustPaths::Query::asked(FileId file, std::uint32_t call) {
 
 RustHands RustPaths::Query::hands_alone(FileId file, std::uint32_t call) {
     const std::pair key{file, call};
-    if (const auto known = paths_.hands_.find(key); known != paths_.hands_.end()) {
-        trace_->add(known->second.second);
-        return known->second.first;
-    }
-    // A macro may be an item of the call that asks for it, by way of a `use`; and of another
-    // call, whose macro is one of a third.
-    constexpr int max_depth = 128;
-    const auto [open, first] = calls_.insert(key);
-    if (!first || depth_ == max_depth) {
-        if (first) {
-            calls_.erase(open);
+    return once(paths_.hands_, key, [&] {
+        // A macro may be an item of the call that asks for it, by way of a `use`; and of another
+        // call, whose macro is one of a third.
+        constexpr int max_depth = 128;
+        const auto [open, first] = calls_.insert(key);
+        if (!first || depth_ == max_depth) {
+            if (first) {
+                calls_.erase(open);
+            }
+            cut_ = true;
+            return RustHands::unknown;
         }
-        cut_ = true;
-        return RustHands::unknown;
-    }
-    RustTrace trace;
-    auto* const around = std::exchange(trace_, &trace);
-    const bool cut = std::exchange(cut_, false);
-    ++depth_;
-    const auto hands = asked(file, call);
-    --depth_;
-    trace_ = around;
-    trace_->add(trace);
-    calls_.erase(open);
-    if (!cut_) {
-        paths_.hands_.emplace(key, std::pair{hands, std::move(trace)});
-    }
-    cut_ = cut_ || cut;
-    return hands;
+        ++depth_;
+        const auto hands = asked(file, call);
+        --depth_;
+        calls_.erase(open);
+        return hands;
+    });
 }
 
 RustHands RustPaths::Query::hands(FileId file, std::uint32_t call) {

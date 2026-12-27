@@ -13,6 +13,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -102,6 +103,27 @@ private:
     bool writes_items(const RustSpace& in);
     /// Or it has the glob of a crate.
     bool unseen_items(const RustSpace& in);
+
+    /// What `ask` says of `key`, asked once for all questions: `known` keeps it with what it read.
+    /// Not what a cycle or the limit cut short, which is this question's alone.
+    template <class Known, class Key, class Ask>
+    auto once(Known& known, const Key& key, const Ask& ask) {
+        if (const auto it = known.find(key); it != known.end()) {
+            trace_->add(it->second.second);
+            return it->second.first;
+        }
+        RustTrace trace;
+        auto* const around = std::exchange(trace_, &trace);
+        const bool cut = std::exchange(cut_, false);
+        const auto said = ask();
+        trace_ = around;
+        trace_->add(trace);
+        if (!cut_) {
+            known.emplace(key, std::pair{said, std::move(trace)});
+        }
+        cut_ = cut_ || cut;
+        return said;
+    }
 
     // rust_given.cpp
     /// Whether the build may leave `row` of `file` out: FileRecord::rust_conditional, with

@@ -305,9 +305,10 @@ int publish_new(Staging& staging, int directory, const char* name) noexcept {
         staging.file_published();
         return 0;
     }
-    // EINVAL: the filesystem has no such rename (NFS, many FUSE mounts).
-    // ENOSYS: the kernel or a sandbox has none. Neither has changed anything.
-    if (errno != EINVAL && errno != ENOSYS)
+    // EINVAL, EOPNOTSUPP: the filesystem has no such rename (NFS, many FUSE
+    // mounts). ENOSYS: the kernel or a sandbox has none. None of them has
+    // changed anything.
+    if (errno != EINVAL && errno != EOPNOTSUPP && errno != ENOSYS)
         return errno;
 #endif
     return ::linkat(staging.directory(), Staging::kFile, directory, name, 0) == 0 ? 0 : errno;

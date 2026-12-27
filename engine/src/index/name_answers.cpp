@@ -61,8 +61,8 @@ std::optional<std::string> NameSyntax::exported_as(std::uint32_t begin, std::uin
 
 bool NameSyntax::declares(std::string_view name) {
     return said({Question::Kind::declares, 0, 0, std::string(name)}, [&] {
-        return std::ranges::any_of(parsed().trees(), [&](const Tree& tree) {
-            const auto* index = tree.tree ? locals(tree) : nullptr;
+        return std::ranges::any_of(parsed().trees(stop_), [&](const Tree* tree) {
+            const auto* index = tree->tree ? locals(*tree) : nullptr;
             return index != nullptr &&
                    std::ranges::any_of(index->definitions(),
                                        [&](const auto& d) { return d.name == name; });

@@ -193,15 +193,7 @@ bool runs_name(TSNode string, std::string_view text, std::uint32_t at, std::size
 } // namespace
 
 const NameSyntax::Tree* NameSyntax::covering(std::uint32_t offset) {
-    const auto& trees = parsed().trees();
-    for (const Tree& tree : trees) {
-        if (std::ranges::any_of(tree.ranges, [&](const TSRange& r) {
-                return r.start_byte <= offset && offset < r.end_byte;
-            })) {
-            return &tree;
-        }
-    }
-    return trees.front().tree ? &trees.front() : nullptr;
+    return parsed().covering(offset, stop_);
 }
 
 const analysis::parse::LocalsIndex* NameSyntax::locals(const Tree& tree) {
@@ -243,14 +235,14 @@ SyntaxNode NameSyntax::read_node(std::uint32_t begin, std::uint32_t end) {
 SyntaxAttribute NameSyntax::read_attribute(std::uint32_t at) {
     const auto in = [&](const TSRange& r) { return r.start_byte <= at && at < r.end_byte; };
     // A directive's value is a script's, its name the page's.
-    for (const Tree& tree : parsed().trees()) {
-        if (!tree.tree || tree.language->id() == "php" || // `#[Route]` is another attribute
-            !analysis::extract::is_page(tree.language->id()) ||
-            (!tree.ranges.empty() && std::ranges::none_of(tree.ranges, in))) {
+    for (const Tree* tree : parsed().trees(stop_)) {
+        if (!tree->tree || tree->language->id() == "php" || // `#[Route]` is another attribute
+            !analysis::extract::is_page(tree->language->id()) ||
+            (!tree->ranges.empty() && std::ranges::none_of(tree->ranges, in))) {
             continue;
         }
         TSNode node =
-            ts_node_descendant_for_byte_range(ts_tree_root_node(tree.tree.get()), at, at + 1);
+            ts_node_descendant_for_byte_range(ts_tree_root_node(tree->tree.get()), at, at + 1);
         for (int up = 0; up < 5 && !ts_node_is_null(node); ++up) {
             const std::string_view type = ts_node_type(node);
             if (type == "attribute" || type == "directive_attribute" ||
@@ -281,9 +273,7 @@ std::optional<SyntaxScope> NameSyntax::read_scope(std::uint32_t begin, std::uint
     if (index == nullptr || index->scopes()[scope].file_scope) {
         return SyntaxScope{.file = tree->language};
     }
-    const auto& trees = parsed().trees();
-    const auto which = std::ranges::find_if(trees, [&](const Tree& t) { return &t == tree; });
-    return SyntaxScope{.tree = static_cast<std::uint32_t>(which - trees.begin()), .scope = scope};
+    return SyntaxScope{.tree = parsed().index_of(*tree), .scope = scope};
 }
 
 std::optional<std::uint32_t> NameSyntax::local(const Tree& tree, TSNode node) {

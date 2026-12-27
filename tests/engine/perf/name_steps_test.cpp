@@ -172,6 +172,36 @@ TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
     EXPECT_LE(growth(cost, 280), linear) << "past the 256 types that a walk goes";
 }
 
+// Whether a script holds a template of another language was looked for in all of it, to be asked
+// about a name beside them.
+TEST_F(NameSteps, ATemplateIsReadForWhatStandsInIt) {
+    const auto cost = [&](const std::string& beside, const std::string& within) {
+        fs::remove_all(repo());
+        spit(repo() / "web/box.js",
+             "class Box {\n  total() {\n    return 1;\n  }\n}\nnew Box();\n");
+        std::string code = "const all = { " + beside + ": 1 };\n";
+        for (int i = 0; i < 100; ++i) {
+            const auto n = std::to_string(i);
+            code +=
+                "const q" + n + " = sql`SELECT " + within + n + " FROM t" + n + " WHERE a = 1`;\n";
+        }
+        code += "const last = sql`SELECT " + within + " FROM t`;\n";
+        spit(repo() / "web/use.js", code);
+        const auto index = open(options(scratch_.path() / beside));
+        const auto snap = index->settle().snapshot;
+        const auto total =
+            snap->row_node(indexer::resolve_symbol(*snap, "web/box.js:Box.total").front());
+        std::vector<indexer::NameUses> uses;
+        const auto taken = steps_of(
+            [&] { uses = indexer::unexplained_uses(*snap, std::vector{total}, {.root = repo()}); });
+        EXPECT_TRUE(uses.front().complete);
+        return taken;
+    };
+    const auto beside = cost("total", "other");
+    const auto within = cost("other", "total");
+    EXPECT_LT(static_cast<double>(beside) * 1.5, static_cast<double>(within));
+}
+
 // The deadline ended the search, and to write down for each symbol which files were not read took
 // a minute more, and gigabytes.
 TEST_F(ManyUnused, WhatTheDeadlineLeftIsWrittenDownOnce) {

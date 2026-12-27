@@ -22,6 +22,7 @@ on:
       - analysis/src/index/**
       - analysis/include/analysis/index/**
       - analysis/src/extract/rules_from_plugin.cpp
+      - analysis/src/extract/operator_names.cpp
       - analysis/src/extract/vocabulary.cpp
       - analysis/include/analysis/extract/**
       - analysis/src/rank/score.cpp

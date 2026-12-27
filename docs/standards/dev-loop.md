@@ -73,8 +73,12 @@ bin/dev test graph_lite_store_test     # builds and runs one suite, by ctest reg
 bin/check --changed                    # the tier to run after each slice
 ```
 
-Every script needs the Bun of `.bun-version` or a newer one, and an older one is named with its fix
-before anything runs (`bunfig.toml`, `scripts/lib/bun-version.ts`): `bun upgrade`.
+Every script needs the Bun of `.bun-version` or a newer one. The preload
+(`bunfig.toml`, `scripts/lib/bun-version.ts`) rejects older versions before the
+script runs. For standalone Bun, use `bun upgrade`. On a mise-managed fleet box,
+`bin/setup` can select the installed pin for itself; follow the
+[fleet setup instructions](../../CONTRIBUTING.md#fleet-setup-with-mise) to select it
+in your shell before running the other commands.
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
 `bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer

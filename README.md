@@ -250,7 +250,9 @@ bin/dev doctor     # one row per thing that can drift
 
 Requires CMake ≥ 3.24, Ninja, a C++20 compiler, clang-format, and
 [Bun](https://bun.sh) for the repo tooling. `bin/setup` names anything missing and
-how to install it.
+how to install it. On mise-managed fleet boxes, see the
+[fleet setup instructions](CONTRIBUTING.md#fleet-setup-with-mise) for selecting Bun
+in your shell before running `bin/check`.
 
 ## graph-lite, on its own
 

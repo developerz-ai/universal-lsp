@@ -143,29 +143,42 @@ TEST_F(ExploreSteps, TheFilesOfItsUsersAreDecodedOnce) {
         index->settle();
         index->checkpoint();
     }
-    // What an answer takes when `ready` was called on the index as a checkpoint has it.
+    // What the two sections take after `ready`, on the index as a checkpoint has it.
     const auto taken = [&](const auto& ready) {
         const auto index = open(at);
         index->reconcile();
         index->load_answers();
         const auto snap = index->snapshot();
-        ready(*snap);
+        const auto rows = indexer::resolve_symbol(*snap, "core.py:hub");
         const auto env = env_of(snap);
-        return steps_of([&] { (void)answer(env); });
+        std::atomic<bool> cut{false};
+        mcp::detail::SourceCache sources(*snap, repo());
+        return steps_of([&] {
+            ready(env, rows);
+            (void)mcp::detail::blast_radius(env, rows, cut);
+            (void)mcp::detail::call_sites(env, sources, rows, 24000, cut);
+        });
     };
-    const auto decode = [](const indexer::IndexSnapshot& snap) {
-        for (const auto& record : snap.files()) {
-            (void)record->extracted->facts();
-        }
+    std::uint64_t once = 0; // each file decoded, before anything is asked
+    const auto decode = [&](const mcp::ToolEnv& env, const auto&) {
+        once = steps_of([&] {
+            for (const auto& record : env.snap->files()) {
+                (void)record->extracted->facts();
+            }
+        });
     };
-    (void)taken([](const auto&) {}); // what a process does once: the queries of a language
-    std::uint64_t once = 0;
-    const auto decoded = taken([&](const auto& snap) { once = steps_of([&] { decode(snap); }); });
-    const auto first = taken([](const auto&) {});
-    ASSERT_GT(first, decoded);
-    std::printf("%.2f decodes of each file\n",
-                static_cast<double>(first - decoded) / static_cast<double>(once));
-    EXPECT_LT(static_cast<double>(first - decoded), 1.3 * static_cast<double>(once));
+    const auto nothing = [](const auto&, const auto&) {};
+    (void)taken(nothing); // what a process does the first time
+    const auto known = taken(decode) - once;
+    const auto ahead = taken(mcp::detail::read_users) - known;
+    const auto twice = taken(nothing) - known;
+    const auto decodes = [&](std::uint64_t steps) {
+        return static_cast<double>(steps) / static_cast<double>(once);
+    };
+    std::printf("%.2f decodes of each file, %.2f without reading ahead\n", decodes(ahead),
+                decodes(twice));
+    EXPECT_LT(decodes(ahead), 1.2);
+    EXPECT_GT(decodes(twice), decodes(ahead) + 0.4) << "it saves nothing";
 }
 
 // A name that is a common word stands in megabytes of files where the syntax has to tell what it

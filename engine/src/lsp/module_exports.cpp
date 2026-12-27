@@ -105,9 +105,7 @@ public:
 
     std::vector<Symbol> find(std::string_view spec, std::string path) {
         std::vector<Symbol> targets;
-        if (const auto first = resolve(ctx_.relative, spec)) {
-            pending_.emplace_back(*first, std::move(path));
-        }
+        follow(ctx_.relative, spec, std::move(path));
         std::set<ExportStep> visited;
         while (!pending_.empty() && !stop_.stop_requested()) {
             auto step = std::move(pending_.back());
@@ -119,12 +117,20 @@ public:
         return targets;
     }
 
+    /// Whether what was asked for is exported from a module that is not of the workspace.
+    bool outside() const { return outside_; }
+
     std::optional<FileId> resolve(std::string_view importer, std::string_view spec) {
+        return module(importer, spec).file;
+    }
+
+private:
+    analysis::resolve::JsModule module(std::string_view importer, std::string_view spec) {
         if (!spec.starts_with('.') && !config_) {
             config_.emplace(ctx_.folder->root.string());
             for (const auto& record : ctx_.snap->files()) {
                 if (stop_.stop_requested()) {
-                    return std::nullopt;
+                    return {};
                 }
                 if (record->is_config()) {
                     (void)config_->set(record->path, record->config);
@@ -132,13 +138,19 @@ public:
             }
         }
         return analysis::resolve::js_module(
-                   importer, spec,
-                   [&](std::string_view path) { return ctx_.snap->file_index(path); },
-                   config_ ? &*config_ : nullptr)
-            .file;
+            importer, spec, [&](std::string_view path) { return ctx_.snap->file_index(path); },
+            config_ ? &*config_ : nullptr);
     }
 
-private:
+    /// `path` is exported from module `spec`: goes on there.
+    void follow(std::string_view importer, std::string_view spec, std::string path) {
+        const auto next = module(importer, spec);
+        if (next.file) {
+            pending_.emplace_back(*next.file, std::move(path));
+        }
+        outside_ = outside_ || next.external;
+    }
+
     void local(FileId file, const ViewPtr& view, std::string_view path,
                std::vector<Symbol>& targets) const {
         const auto& facts = view->facts(stop_);
@@ -272,17 +284,15 @@ private:
                     const auto actual = node_text(*view, field(item, "name"));
                     if (spec.empty()) {
                         local_export(file, view, root, importer, actual, tail, targets);
-                    } else if (const auto next = resolve(importer, spec)) {
-                        pending_.emplace_back(*next, std::string(actual) + std::string(tail));
+                    } else {
+                        follow(importer, spec, std::string(actual) + std::string(tail));
                     }
                 }
             } else if (!ts_node_is_null(space)) {
                 if (node_text(*view, named_child(space, "identifier")) == head ||
                     node_text(*view, named_child(space, "string")) == head) {
                     explicit_export = true;
-                    if (const auto next = resolve(importer, spec)) {
-                        pending_.emplace_back(*next, tail.substr(tail.empty() ? 0 : 1));
-                    }
+                    follow(importer, spec, std::string(tail.substr(tail.empty() ? 0 : 1)));
                 }
             } else if (!spec.empty() && head != "default") {
                 stars.push_back(spec);
@@ -323,9 +333,7 @@ private:
                 continue;
             }
             if (auto path = exported_path(view, statement, name, tail)) {
-                if (const auto next = resolve(importer, spec)) {
-                    pending_.emplace_back(*next, std::move(*path));
-                }
+                follow(importer, spec, std::move(*path));
             }
         }
     }
@@ -334,6 +342,7 @@ private:
     const Context& ctx_;
     const std::stop_token& stop_;
     bool any_;
+    bool outside_ = false;
     std::optional<ProjectConfig> config_;
     std::vector<ExportStep> pending_;
 };
@@ -350,9 +359,11 @@ std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::st
     return Exports(service, ctx, stop).find(spec, std::move(path));
 }
 
-std::vector<Symbol> exported_by(Service& service, const Context& ctx, std::string_view spec,
-                                std::string_view name, const std::stop_token& stop) {
-    return Exports(service, ctx, stop, true).find(spec, std::string(name));
+Exported exported_by(Service& service, const Context& ctx, std::string_view spec,
+                     std::string_view name, const std::stop_token& stop) {
+    Exports exports(service, ctx, stop, true);
+    auto targets = exports.find(spec, std::string(name));
+    return {.targets = std::move(targets), .outside = exports.outside()};
 }
 
 } // namespace ulsp::lsp::detail

@@ -438,9 +438,9 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
 }
 
 std::vector<Row> constructors_run(const IndexSnapshot& snap, std::uint32_t node) {
-    constexpr int most_above = 8; // broken source may extend itself
     const auto& g = snap.graph();
-    for (int hops = 0; hops < most_above; ++hops) {
+    std::set<std::uint32_t> seen; // broken source may extend itself
+    while (seen.insert(node).second) {
         const NodeRef& type = g.ref(node);
         if (type.row == kNoIndex) {
             return {};

@@ -118,18 +118,12 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
         view->facts(stop).imports.range, [&](const analysis::extract::Range& range) {
             return range.bytes.begin <= cursor.begin && cursor.begin < range.bytes.end;
         });
-    if (importing) {
-        read = imported(service, *view, cursor, stop);
-        if (!read.empty()) {
-            return read;
-        }
-    }
     auto out = resolve(service, view, cursor, stop);
-    if (!importing && !local && cursor.kind != Cursor::Kind::definition &&
-        std::ranges::none_of(out, [](const Symbol& s) { return s.certain; })) {
+    if (importing || (!local && cursor.kind != Cursor::Kind::definition &&
+                      std::ranges::none_of(out, [](const Symbol& s) { return s.certain; }))) {
         // `build()`: no edge has that name.
-        if (auto taken = imported(service, *view, cursor, stop); !taken.empty()) {
-            out = std::move(taken);
+        if (auto taken = imported(service, *view, cursor, out, stop)) {
+            out = std::move(*taken);
         }
     }
     add_constructors(service, view, cursor, out, stop);

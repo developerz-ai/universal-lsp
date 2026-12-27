@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <array>
+#include <string>
 #include <string_view>
+#include <utility>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -26,13 +28,30 @@ TSNode around(TSNode root, std::uint32_t begin, std::uint32_t end) {
     return ts_node_named_descendant_for_byte_range(root, begin, end);
 }
 
+/// Whether a variable of the document, no import, is what the name at `offset` means.
+bool is_variable(const DocView& view, std::uint32_t offset, const std::stop_token& stop) {
+    const auto* names = view.names(stop);
+    const auto* use = names == nullptr ? nullptr : names->at(offset);
+    if (use == nullptr || use->variable == analysis::parse::LocalNames::kNoVariable) {
+        return false;
+    }
+    const auto at = names->variables()[use->variable].position;
+    return std::ranges::none_of(view.facts(stop).imports.range, [&](const auto& range) {
+        return range.bytes.begin <= at && at < range.bytes.end;
+    });
+}
+
 /// Whether the string `literal` stands where a module is named.
-bool names_a_module(const DocView& view, TSNode literal) {
+bool names_a_module(const DocView& view, TSNode literal, const std::stop_token& stop) {
     const auto parent = ts_node_parent(literal);
     if (type_of(parent) == "arguments") {
         const auto callee = field(ts_node_parent(parent), "function");
-        return !ts_node_is_null(callee) && ts_node_eq(ts_node_named_child(parent, 0), literal) &&
-               (type_of(callee) == "import" || text_of(view, callee) == "require");
+        if (ts_node_is_null(callee) || !ts_node_eq(ts_node_named_child(parent, 0), literal)) {
+            return false;
+        }
+        return type_of(callee) == "import" ||
+               (text_of(view, callee) == "require" &&
+                !is_variable(view, ts_node_start_byte(callee), stop)); // `function run(require)`
     }
     static constexpr std::array<std::string_view, 4> statements{
         "import_statement", "export_statement", "import_require_clause", "module"};
@@ -57,6 +76,87 @@ std::string_view unquoted(std::string_view literal) {
     return literal.size() < 2 ? std::string_view{} : literal.substr(1, literal.size() - 2);
 }
 
+/// What a statement takes: `name` of module `spec`.
+struct Taken {
+    std::string_view spec;
+    std::string name;
+};
+
+/// Whether an import can bind the name `node`.
+bool binds(TSNode node) {
+    const auto type = type_of(node);
+    return type == "identifier" || type == "type_identifier" ||
+           type == "shorthand_property_identifier";
+}
+
+/// `fs` of the `readFile` in `fs.readFile`, or a null node.
+TSNode holder_of(TSNode name) {
+    const auto parent = ts_node_parent(name);
+    const auto type = type_of(parent);
+    const auto of = type == "member_expression"        ? field(parent, "object")
+                    : type == "nested_type_identifier" ? field(parent, "module")
+                                                       : TSNode{};
+    return ts_node_is_null(of) || ts_node_eq(of, name) ? TSNode{} : of;
+}
+
+/// What the statement around `name` takes by it: in `import { make as build } from "./till"` `make`
+/// by either name. nullopt outside of one.
+std::optional<Taken> listed(const DocView& view, TSNode name) {
+    const auto statement = statement_of(name);
+    if (ts_node_is_null(statement)) {
+        return std::nullopt;
+    }
+    const auto spec = unquoted(text_of(view, field(statement, "source")));
+    const auto item = ts_node_parent(name);
+    const auto as = type_of(item);
+    if (as == "import_specifier" || as == "export_specifier") {
+        return Taken{spec, std::string(text_of(view, field(item, "name")))};
+    }
+    if (as == "namespace_export") { // `export * as tills from`: the module
+        return Taken{spec, {}};
+    }
+    auto path = exported_path(view, statement, text_of(view, name), {});
+    return path ? std::optional(Taken{spec, std::move(*path)}) : std::nullopt;
+}
+
+/// The `import` statement that binds what `name` means where it stands.
+std::optional<TSNode> import_of(const DocView& view, TSNode root, TSNode name,
+                                const std::stop_token& stop) {
+    const FileFacts& facts = view.facts(stop);
+    const auto& im = facts.imports;
+    const auto at = ts_node_start_byte(name);
+    const auto text = text_of(view, name);
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            const auto seen = im.bound_visible[k];
+            if (im.reexport[i] != 0 || facts.str(im.bound_names[k]) != text ||
+                (!seen.empty() && (at < seen.begin || at >= seen.end))) {
+                continue;
+            }
+            const auto statement = around(root, im.range[i].bytes.begin, im.range[i].bytes.end);
+            // Not `const till = require("./till")`, a value, nor a parameter that has the name.
+            if (type_of(statement) == "import_statement" && !is_variable(view, at, stop)) {
+                return statement;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// Whether `declare module "bun" { ... }` stands around `symbol`, for module `spec`.
+bool declared_in(const Symbol& symbol, std::string_view spec, const std::stop_token& stop) {
+    const bool indexed = symbol.snap && symbol.row != kNoRow;
+    if (!indexed && (!symbol.view || symbol.def == kNone)) {
+        return false;
+    }
+    const FileFacts& facts =
+        indexed ? symbol.snap->files()[symbol.snap->row_file(symbol.row)]->extracted->surface()
+                : symbol.view->facts(stop);
+    const auto module =
+        facts.ambient_module(indexed ? symbol.snap->row_def(symbol.row) : symbol.def);
+    return module != kNone && facts.str(facts.defs.name[module]) == spec;
+}
+
 } // namespace
 
 bool script(std::string_view language) {
@@ -74,7 +174,7 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
     if (type_of(literal) == "string_fragment") {
         literal = ts_node_parent(literal);
     }
-    if (type_of(literal) != "string" || !names_a_module(view, literal)) {
+    if (type_of(literal) != "string" || !names_a_module(view, literal, stop)) {
         return std::nullopt;
     }
     std::vector<Symbol> out;
@@ -89,56 +189,44 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
     return out;
 }
 
-std::vector<Symbol> imported(Service& service, const DocView& view, const Cursor& cursor,
-                             const std::stop_token& stop) {
+std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
+                                            const Cursor& cursor, std::vector<Symbol> guesses,
+                                            const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
     const auto tree = script(facts.language) ? view.tree() : analysis::parse::TreeHandle{};
     if (!tree) {
-        return {};
+        return std::nullopt;
     }
-    const auto name = around(ts_tree_root_node(tree.get()), cursor.begin, cursor.end);
-    const auto type = type_of(name);
-    if (type != "identifier" && type != "type_identifier" &&
-        type != "shorthand_property_identifier") {
-        return {}; // a member's name, a key: no import binds those
-    }
+    const auto root = ts_tree_root_node(tree.get());
+    const auto name = around(root, cursor.begin, cursor.end);
+    const auto holder = holder_of(name);
+    const bool member = !ts_node_is_null(holder);
+    const auto bound = member ? holder : name;
     const Context ctx = context_of(service, view, stop);
-    if (!ctx.snap || !ctx.folder) {
-        return {};
+    if (!binds(bound) || !ctx.snap || !ctx.folder) {
+        return std::nullopt; // the name of a member, a key: no import binds those
     }
-    if (const auto statement = statement_of(name); !ts_node_is_null(statement)) {
-        const auto item = ts_node_parent(name);
-        const auto as = type_of(item);
-        auto taken = exported_path(view, statement, cursor.name, {});
-        if (as == "import_specifier" || as == "export_specifier") {
-            taken = text_of(view, field(item, "name"));
-        } else if (as == "namespace_export") { // `export * as tills from`: the module
-            taken.emplace();
+    auto taken = member ? std::nullopt : listed(view, name);
+    if (!taken) {
+        const auto import = import_of(view, root, bound, stop);
+        if (!import) {
+            return std::nullopt;
         }
-        return taken
-                   ? exported_by(service, ctx, unquoted(text_of(view, field(statement, "source"))),
-                                 *taken, stop)
-                   : std::vector<Symbol>{};
-    }
-    const auto& im = facts.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        for (auto k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
-            const auto seen = im.bound_visible[k];
-            if (im.reexport[i] != 0 || facts.str(im.bound_names[k]) != cursor.name ||
-                (!seen.empty() && (cursor.begin < seen.begin || cursor.begin >= seen.end))) {
-                continue;
-            }
-            const auto statement = around(ts_tree_root_node(tree.get()), im.range[i].bytes.begin,
-                                          im.range[i].bytes.end);
-            if (type_of(statement) != "import_statement") {
-                continue; // `const till = require("./till")`: a value
-            }
-            const auto taken = exported_path(view, statement, cursor.name, {});
-            return taken ? exported_by(service, ctx, facts.str(im.spec[i]), *taken, stop)
-                         : std::vector<Symbol>{};
+        auto path = exported_path(view, *import, text_of(view, bound), {});
+        if (!path) {
+            return std::nullopt;
         }
+        taken = Taken{unquoted(text_of(view, field(*import, "source"))), std::move(*path)};
     }
-    return {};
+    auto found = exported_by(service, ctx, taken->spec, taken->name, stop);
+    if (found.targets.empty() && found.outside) {
+        std::erase_if(guesses, [&](const Symbol& s) { return !declared_in(s, taken->spec, stop); });
+        return guesses;
+    }
+    if (member || found.targets.empty()) {
+        return std::nullopt;
+    }
+    return std::move(found.targets);
 }
 
 } // namespace ulsp::lsp::detail

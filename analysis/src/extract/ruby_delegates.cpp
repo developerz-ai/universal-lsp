@@ -100,6 +100,7 @@ std::optional<RubyDelegate> ruby_delegate(TSNode name, std::string_view source) 
         return std::nullopt; // `:to => :cart`
     }
     bool told = false;
+    bool after_it = false; // `prefix: true`
     for (const TSNode argument : parse::named_children(at.arguments)) {
         if (type_of(argument) != "pair") {
             continue;
@@ -112,11 +113,11 @@ std::optional<RubyDelegate> ruby_delegate(TSNode name, std::string_view source) 
         } else if (key == "private") {
             out.hidden = type_of(value) == "true";
         } else if (key == "prefix" && type_of(value) != "false" && type_of(value) != "nil") {
-            out.prefix =
-                type_of(value) == "true" ? std::string_view("true") : spelled(value, source);
+            after_it = type_of(value) == "true";
+            out.prefix = spelled(value, source);
         }
     }
-    if (out.prefix == "true") {
+    if (after_it) {
         out.prefix = out.on;
     }
     return told ? std::optional(out) : std::nullopt;

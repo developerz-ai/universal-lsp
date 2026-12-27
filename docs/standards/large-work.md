@@ -28,7 +28,8 @@ report.
 bin/dev worktree add feat/ulsp-1-5                          # the integration branch, from main
 bin/dev worktree add wip/index-cost --from feat/ulsp-1-5    # each workstream, from it
 git merge --no-ff wip/index-cost                            # in the integration worktree, when one is done
-bin/dev doctor --fix                                        # after the merge to main: puts aside all that landed
+bin/dev doctor --fix                                        # after the merge to main: puts this one aside, names the others
+bin/dev worktree rm wip/index-cost                          # each of those, when you know that its work landed
 ```
 
 Merge a workstream when it is finished and proven, not at the end: the next conflict is smaller. The

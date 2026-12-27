@@ -251,6 +251,7 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
     // An answer of a `use` an `#[cfg]` may leave out, a crate not indexed too: what it hides may
     // be meant.
     bool conditional = false;
+    bool left_out = false; // an answer is of a `use` that some build has not
     if (const auto sid = ws_.strings.find(name)) {
         uses.named.around(*sid, at, [&](const auto& entry) {
             const auto& use = uses.all[entry.row];
@@ -259,6 +260,7 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
                 missed = missed || one.refs.empty();
                 const auto stands = built(in.file, use);
                 conditional = conditional || seen == RustSees::maybe || stands != RustHands::on;
+                left_out = left_out || (stands != RustHands::on && !one.refs.empty());
                 note(stands, out);
                 out.doubt = out.doubt || seen == RustSees::maybe;
                 out.add(one);
@@ -285,13 +287,17 @@ RustFound RustPaths::Query::imported(const RustSpace& in, std::string_view name,
         out.open = out.open || one.external;
         one.external = false;
         if (!one.refs.empty()) {
-            note(built(in.file, *use), one);
+            const auto stands = built(in.file, *use);
+            note(stands, one);
+            left_out = left_out || stands != RustHands::on;
             one.doubt = one.doubt || unseen;
         }
         out.add(one);
     }
     // `#[cfg(windows)] use dep::f;` beside a glob that has an `f`: either.
     out.doubt = out.doubt || (out.external && !out.refs.empty());
+    // A `use` that is always there leaves a macro no room for the name, whatever it leads to.
+    out.open = out.open || (left_out && writes_items(in));
     return out;
 }
 
@@ -312,9 +318,7 @@ RustFound RustPaths::Query::look(const RustSpace& in, std::string_view name, Rus
     }
     out.doubt = out.doubt || (macro && out.absent); // one above it in the text may be meant
     if (out.refs.empty()) {
-        out = imported(in, name, need, from, asker.inside, true);
-        out.open = out.open || (out.absent && writes_items(in));
-        return out;
+        return imported(in, name, need, from, asker.inside, true);
     }
     if (!out.doubt) {
         open.declared = out;

@@ -140,6 +140,10 @@ TEST(RustBuilt, WhatIsNotSeenMayHaveTheName) {
         {"dep::other!();\nfn run() { #[cfg(unix)]\nfn f() {}\nf() }\n", kMaybe, {}},
         {"use dep::*;\nfn run() { #[cfg(unix)]\nfn f() {}\nf() }\n", kMaybe, {}},
         {"mod a;\nuse a::f;\ndep::other!();\nfn run() { f() }\n", kSure, {{"src/a.rs", kF}}},
+        // The `use` is in every build that compiles, though what it names is not.
+        {"mod a;\nuse a::f;\ndep::other!();\nfn run() { f() }\n",
+         kSure,
+         {{"src/a.rs", "#[cfg(unix)]\n" + kF}}},
         // One that writes none says nothing of the name.
         {"#[cfg(not(unix))]\ncompile_error!(\"unix\");\n#[cfg(unix)]\nfn f() {}\n"
          "fn run() { f() }\n",

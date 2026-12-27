@@ -1,6 +1,7 @@
 /**
  * What looks like a secret, by its name or its text, before `bin/dev remote` makes it public. A
- * net and no proof: a password in a comment has neither. It names the file, never what is in it.
+ * net and no proof: a password in a comment has neither. It names the file or the commit, never
+ * what is in it.
  */
 import { run } from './cmd.ts';
 
@@ -33,24 +34,46 @@ const TEXTS = [
 /** Windows takes 32,767 characters of command line. */
 const AT_ONCE = 500;
 
-export interface Blob {
-  oid: string;
-  path: string;
-}
-
 export class SecretScanError extends Error {}
 
-/** The paths of `blobs`, objects of the repository at `root`, that look like a secret. */
-export async function secretsAmong(root: string, blobs: readonly Blob[]): Promise<string[]> {
+/**
+ * What looks like a secret in the commits that `range` names, as `git rev-list` reads it. Each is
+ * read whole: its message, and every path it writes, whether or not an older commit has the same
+ * text under another name. Of a merge, the paths that none of its parents has so.
+ */
+export async function secretsIn(root: string, range: readonly string[]): Promise<string[]> {
+  const git = async (argv: string[], stdin?: string) => {
+    const res = await run(['git', ...argv], root, undefined, stdin);
+    // 1 is grep's "none". Anything else has looked at nothing, which is no pass.
+    if (res.code > (argv[0] === 'grep' ? 1 : 0))
+      throw new SecretScanError(`git ${argv[0]}: ${res.stderr.trim()}`);
+    return res.stdout;
+  };
+  const texts = TEXTS.map((text) => `--grep=${text}`);
+  const said = await git(['rev-list', '--abbrev-commit', '-E', ...texts, ...range]);
+  const secrets = new Set(
+    said
+      .split('\n')
+      .filter(Boolean)
+      .map((commit) => `the message of ${commit}`),
+  );
+
+  const how = ['-r', '-c', '--root', '--no-renames', '--no-commit-id', '--diff-filter=d', '-z'];
+  const written = await git(['diff-tree', '--stdin', ...how], await git(['rev-list', ...range]));
+  // `:<modes> <objects> <status>`, the last object the one the commit has.
+  const files = [...written.matchAll(/:[^\0]* ([0-9a-f]+) [A-Z]+\0([^\0]+)\0/g)].map(
+    ([, oid = '', path = '']) => ({ oid, path }),
+  );
+  const oids = [...new Set(files.map(({ oid }) => oid))];
   const patterns = TEXTS.flatMap((text) => ['-e', text]);
   const hits = new Set<string>();
-  for (let i = 0; i < blobs.length; i += AT_ONCE) {
-    const oids = blobs.slice(i, i + AT_ONCE).map(({ oid }) => oid);
-    const found = await run(['git', 'grep', '-z', '-l', '-a', '-E', ...patterns, ...oids], root);
-    // 1 is "none". Anything else has looked at nothing, which is no pass.
-    if (found.code > 1) throw new SecretScanError(`git grep: ${found.stderr.trim()}`);
-    for (const oid of found.stdout.split('\0')) hits.add(oid);
+  for (let i = 0; i < oids.length; i += AT_ONCE) {
+    const some = oids.slice(i, i + AT_ONCE);
+    for (const oid of (await git(['grep', '-z', '-l', '-a', '-E', ...patterns, ...some])).split(
+      '\0',
+    ))
+      hits.add(oid);
   }
-  const secret = blobs.filter(({ oid, path }) => hits.has(oid) || secretName(path));
-  return [...new Set(secret.map(({ path }) => path))].sort();
+  for (const { oid, path } of files) if (hits.has(oid) || secretName(path)) secrets.add(path);
+  return [...secrets].sort();
 }

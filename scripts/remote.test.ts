@@ -163,6 +163,50 @@ describe('bin/dev remote', () => {
     expect((await remote('true')).code).toBe(0);
   });
 
+  it('reads every commit that goes whole, whatever this clone believes origin has', async () => {
+    await github();
+    const token = ['ghp', 'a1B2'.repeat(9)].join('_');
+    const refused = async (what: string) => {
+      const done = await remote('true');
+      expect({ what, code: done.code }).toEqual({ what, code: 1 });
+      expect(done.stderr).toContain(`looks like a secret: ${what}. Nothing was pushed`);
+      expect(done.stdout + done.stderr).not.toContain(token);
+      expect(existsSync(`${base}/asked`)).toBe(false);
+    };
+    // A text that origin has, under a name that says what it is here.
+    cpSync(`${root}/kept`, `${root}/.env`);
+    await git(root, 'add', '.env');
+    await refused('.env');
+    await git(root, 'rm', '-q', '-f', '.env');
+
+    await git(root, 'commit', '-q', '--allow-empty', '-m', `try\n\nwith ${token}`);
+    await refused(`the message of ${await git(root, 'rev-parse', '--short', 'HEAD')}`);
+    await git(root, 'reset', '-q', '--hard', 'HEAD^');
+
+    // Somebody took a branch down for what was in it: the tracking ref here still names it.
+    await Bun.write(`${root}/changed`, token);
+    await git(root, 'commit', '-qam', 'oops');
+    await git(root, 'push', '-q', 'origin', 'feat/a');
+    await git(`${base}/origin.git`, 'update-ref', '-d', 'refs/heads/feat/a');
+    expect(await git(root, 'rev-parse', 'origin/feat/a')).toBe(
+      await git(root, 'rev-parse', 'HEAD'),
+    );
+    await refused('changed');
+  });
+
+  it('counts only what origin lacks, though its main has gone on since the last fetch', async () => {
+    await github();
+    await git(base, 'clone', '-q', 'origin.git', 'other');
+    await git(`${base}/other`, 'commit', '-q', '--allow-empty', '-m', 'of somebody else');
+    await git(`${base}/other`, 'push', '-q', 'origin', 'HEAD:main');
+    await git(root, 'commit', '-q', '--allow-empty', '-m', 'mine');
+    const refs = await git(root, 'for-each-ref');
+    const done = await remote('true');
+    expect(done.code).toBe(0);
+    expect(done.stdout).toContain('1 commit(s) origin does not have, 0 uncommitted change(s)\n');
+    expect(await git(root, 'for-each-ref')).toBe(refs);
+  });
+
   it("finds the checkout on the runner as it was here, with nothing of the script's in it", async () => {
     await Bun.write(`${root}/.remote/run.sh`, 'true');
     await Bun.write(`${root}/changed`, 'as edited');

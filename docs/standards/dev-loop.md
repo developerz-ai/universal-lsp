@@ -79,8 +79,9 @@ the branch starts with the objects of this one.
 **What goes is public, and deleting the branch, which it does at the end, takes nothing back**: your
 commits that origin does not have, your uncommitted changes to files git knows, the command and its log.
 It names them before it pushes. A file git does not know stays here until `git add`, an ignored one
-always, and one that looks like a secret by its name or its text (`scripts/lib/looks-secret.ts`) stops
-it. That check is a net: a password in a config file is yours to see in the list.
+always. It asks origin what its branches hold now and reads each other commit whole, its message and
+every path it writes: what looks like a secret by its name or its text (`scripts/lib/looks-secret.ts`)
+stops it. That check is a net: a password in a config file is yours to see in the list.
 
 Each run takes one of the 20 jobs the org may run at once, and two from the same branch run side by side;
 Ctrl-C ends one and its branch. It proves nothing to CI: a pull request's own run does

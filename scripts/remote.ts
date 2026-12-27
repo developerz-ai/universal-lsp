@@ -11,7 +11,8 @@
  * WHAT GOES IS PUBLIC, AND STAYS SO: GitHub serves a commit after its branch is gone. Trying what
  * is not committed is what this is for, so an edit of a tracked file goes, and is named before the
  * push. A file git does not know stays here until `git add` says it may go, an ignored one always,
- * and what looks like a secret stops the push (scripts/lib/looks-secret.ts).
+ * and what looks like a secret, in any commit that origin has not, stops the push
+ * (scripts/lib/looks-secret.ts).
  */
 import { existsSync, mkdirSync } from 'node:fs';
 
@@ -19,7 +20,7 @@ import { cli, usageExit } from './lib/cli.ts';
 import { run, stopOnSignals } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
-import { secretsAmong } from './lib/looks-secret.ts';
+import { secretsIn } from './lib/looks-secret.ts';
 import { scratchDir } from './lib/scratch.ts';
 
 /** The trees main fills a compiler cache for (`fill` in scripts/lib/ci-plan.ts). */
@@ -87,7 +88,12 @@ async function snapshot(branch: string): Promise<string> {
 
 /** Says what the push of `commit` makes public, and stops at what must not be. */
 async function announce(commit: string) {
-  const since = ['--not', '--remotes=origin'];
+  // Asked of origin: a tracking ref here says what a branch held once, and may still name one that
+  // was taken down for what was in it. Fetched by commit, which changes no ref of yours.
+  const heads = await git(['ls-remote', '--heads', 'origin']);
+  const theirs = heads.split('\n').map((line) => line.split('\t')[0] ?? '');
+  await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', ...theirs]);
+  const since = ['--not', ...theirs];
   const listed = await git([
     'diff-tree',
     '-r',
@@ -107,16 +113,17 @@ async function announce(commit: string) {
   );
   if (changes.length > 0) console.log(changes.join('\n'));
 
-  // Every version of every file that origin lacks: a commit before the last goes too.
-  const blobs = await git(['rev-list', '--objects', '--filter=object:type=blob', commit, ...since]);
-  const secrets = await secretsAmong(
-    REPO_ROOT,
-    [...blobs.matchAll(/^([0-9a-f]+) (.+)$/gm)].map(([, oid = '', path = '']) => ({ oid, path })),
+  // The command is in the snapshot's message too.
+  const itself = [
+    '.remote/run.sh',
+    `the message of ${await git(['rev-parse', '--short', commit])}`,
+  ];
+  const secrets = (await secretsIn(REPO_ROOT, [commit, ...since])).map((what) =>
+    itself.includes(what) ? 'the command itself' : what,
   );
   if (secrets.length === 0) return;
-  const named = secrets.map((path) => (path === '.remote/run.sh' ? 'the command itself' : path));
   fail(
-    `looks like a secret: ${named.join(', ')}. Nothing was pushed.\n` +
+    `looks like a secret: ${[...new Set(secrets)].join(', ')}. Nothing was pushed.\n` +
       '   Fix: take it out, of every commit origin does not have too. If it may be public: commit and push it yourself first',
   );
   process.exit(1);

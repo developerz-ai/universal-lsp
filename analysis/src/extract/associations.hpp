@@ -23,10 +23,10 @@ struct AssociatedClass {
 AssociatedClass associated_class(TSNode node, std::string_view source,
                                  const std::vector<plugin::SingularEnding>* many);
 
-/// What a model calls the one object that an association gives it: `author` of `belongs_to
-/// :author, class_name: "User"`, of which `node` is the symbol or that string. "" for one of
-/// several, `has_many :lines`.
-std::string_view association_name(TSNode node, std::string_view source);
+/// What a model calls an association, of which `node` is the symbol or the string that says the
+/// class: `author` of `belongs_to :author, class_name: "User"`, and with kSeveral behind it one of
+/// several, `lines[]` of `has_many :lines`.
+std::string association_name(TSNode node, std::string_view source);
 
 } // namespace ulsp::analysis::extract::detail
 

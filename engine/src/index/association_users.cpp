@@ -1,11 +1,12 @@
 #include "index/association_users.hpp"
 
-#include "analysis/extract/association_class.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 
 namespace ulsp::indexer {
 namespace {
@@ -13,6 +14,7 @@ namespace {
 using analysis::extract::DefKind;
 using analysis::extract::FileFacts;
 using analysis::extract::kNone;
+using analysis::extract::kSeveral;
 using analysis::extract::RefContext;
 using analysis::graph::EdgeKind;
 
@@ -20,6 +22,12 @@ using analysis::graph::EdgeKind;
 bool same_class(std::string_view a, std::string_view b) {
     return std::ranges::equal(
         a, b, [](unsigned char x, unsigned char y) { return std::tolower(x) == std::tolower(y); });
+}
+
+/// Whether call `ref` is a `super`: of `def lines`, the `lines` behind that.
+bool runs_overridden(const FileFacts& facts, std::uint32_t ref) {
+    return facts.refs.context[ref] == RefContext::call &&
+           facts.str(facts.refs.receiver[ref]) == "super";
 }
 
 /// What the method that call `ref` is written in calls on its own object there: `lines` of
@@ -62,49 +70,43 @@ std::optional<std::vector<std::uint32_t>> AssociationUsers::callers(Row holder, 
     const FileFacts& in = facts(file);
     const auto& defs = in.defs;
     const auto& refs = in.refs;
-    std::vector<std::uint32_t> by; // the associations
+    std::set<std::string_view> by; // what the model calls the associations
+    bool other =
+        false; // an `Admin::User`, which may be beside a `User`: `held` is not told from it
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.context[r] == RefContext::association && refs.enclosing[r] == def &&
             same_class(in.str(refs.name[r]), name)) {
-            by.push_back(r);
+            auto called = in.str(refs.receiver_type[r]);
+            called.remove_suffix(called.ends_with(kSeveral) ? kSeveral.size() : 0);
+            by.insert(called);
+            other = other || !in.str(refs.receiver[r]).empty();
         }
     }
     if (by.empty()) {
         return std::nullopt;
     }
     std::vector<std::uint32_t> out;
-    if (std::ranges::any_of(by, [&](auto r) { return !in.str(refs.receiver[r]).empty(); })) {
-        return out; // `Admin::User` beside a `User`: which of them has which name is not told
+    if (other) {
+        return out;
     }
-    const auto* language = snap_.languages().find_by_name(in.language);
-    const auto& singular = language->spec().associations.singular;
-    // `:line_items` is as long as the call of it and its colon. A `class_name: "LineItem"` says
-    // nothing of what the association is called.
-    const auto names_it = [&](std::string_view call) {
-        return std::ranges::any_of(by, [&](std::uint32_t r) {
-            const auto& written = refs.range[r].bytes;
-            return written.end - written.begin == call.size() + 1 &&
-                   (same_class(analysis::extract::association_class(call, nullptr), name) ||
-                    same_class(analysis::extract::association_class(call, &singular), name));
-        });
-    };
     const auto method_of_it = [&](std::uint32_t d) {
         return d != kNone && defs.parent[d] == def && defs.kind[d] == DefKind::method &&
                (defs.modifiers[d] & analysis::extract::modifier::static_) == 0;
     };
+    std::set<std::string_view> own; // `def lines`, which is called then
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (method_of_it(d)) {
+            own.insert(in.str(defs.name[d]));
+        }
+    }
+    std::set<std::uint32_t> found; // their methods
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         const auto around = refs.enclosing[r];
-        const auto call = called_on_itself(in, r);
-        if (call.empty() || !method_of_it(around) || !names_it(call)) {
-            continue;
-        }
-        bool its_own = false; // `def lines`, which is called then
-        for (std::uint32_t d = 0; d < defs.size() && !its_own; ++d) {
-            its_own = method_of_it(d) && in.str(defs.name[d]) == call;
-        }
-        const auto node = snap_.row_node(snap_.rows_of_file(file)[around]);
-        if (!its_own && std::ranges::find(out, node) == out.end()) {
-            out.push_back(node);
+        const bool overridden = runs_overridden(in, r);
+        const auto call = overridden ? in.str(refs.name[r]) : called_on_itself(in, r);
+        if (!call.empty() && method_of_it(around) && by.contains(call) &&
+            (overridden || !own.contains(call)) && found.insert(around).second) {
+            out.push_back(snap_.row_node(snap_.rows_of_file(file)[around]));
         }
     }
     return out;

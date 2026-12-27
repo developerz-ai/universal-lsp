@@ -1,6 +1,6 @@
 #include "associations.hpp"
 
-#include "analysis/extract/association_class.hpp"
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
@@ -9,7 +9,7 @@
 #include <algorithm>
 #include <cctype>
 
-namespace ulsp::analysis::extract {
+namespace ulsp::analysis::extract::detail {
 namespace {
 
 bool word(char c) {
@@ -39,22 +39,7 @@ std::string_view type_of(TSNode node) {
 
 } // namespace
 
-std::string association_class(std::string_view member,
-                              const std::vector<plugin::SingularEnding>* many) {
-    std::string one(member);
-    if (many != nullptr) {
-        const auto ending = std::ranges::find_if(
-            *many, [&](const plugin::SingularEnding& e) { return member.ends_with(e.many); });
-        if (ending != many->end()) {
-            one.replace(one.size() - ending->many.size(), std::string::npos, ending->one);
-        }
-    }
-    return camel(one);
-}
-
-namespace detail {
-
-std::string_view association_name(TSNode node, std::string_view source) {
+std::string association_name(TSNode node, std::string_view source) {
     auto call = node;
     while (!ts_node_is_null(call) && type_of(call) != "call") {
         call = parse::parent_of(call);
@@ -65,8 +50,11 @@ std::string_view association_name(TSNode node, std::string_view source) {
     const auto method = parse::node_text(ts_node_child_by_field_name(call, "method", 6), source);
     const auto first = ts_node_named_child(ts_node_child_by_field_name(call, "arguments", 9), 0);
     const auto text = parse::node_text(first, source);
+    if (type_of(first) != "simple_symbol") {
+        return {};
+    }
     const bool one = method == "belongs_to" || method == "has_one";
-    return one && type_of(first) == "simple_symbol" ? text.substr(1) : std::string_view{};
+    return std::string(text.substr(1)).append(one ? std::string_view{} : kSeveral);
 }
 
 AssociatedClass associated_class(TSNode node, std::string_view source,
@@ -79,7 +67,15 @@ AssociatedClass associated_class(TSNode node, std::string_view source,
         if (text.empty() || !std::ranges::all_of(text, word)) {
             return {};
         }
-        return {.name = association_class(text, many), .path = {}};
+        std::string one(text);
+        if (many != nullptr) {
+            const auto ending = std::ranges::find_if(
+                *many, [&](const plugin::SingularEnding& e) { return text.ends_with(e.many); });
+            if (ending != many->end()) {
+                one.replace(one.size() - ending->many.size(), std::string::npos, ending->one);
+            }
+        }
+        return {.name = camel(one), .path = {}};
     }
     const auto colon = text.rfind(':'); // the last of the joint
     if (colon == std::string_view::npos) {
@@ -90,5 +86,4 @@ AssociatedClass associated_class(TSNode node, std::string_view source,
             .path = std::string(before.empty() ? joint : before)};
 }
 
-} // namespace detail
-} // namespace ulsp::analysis::extract
+} // namespace ulsp::analysis::extract::detail

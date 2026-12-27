@@ -85,6 +85,10 @@ constexpr bool runs_constructor(std::string_view receiver) noexcept {
     return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);
 }
 
+/// Behind what a model calls an association of several, which the reference to its class has as its
+/// receiver type: `lines[]` of `has_many :lines`. One of a single object is `cart`.
+inline constexpr std::string_view kSeveral = "[]";
+
 /// The receiver type of a member whose owner the type does not decide: a C++ `#if`
 /// gives the value two, a Kotlin `T?` may take an extension instead.
 inline constexpr std::string_view kUndecided = "?";

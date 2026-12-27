@@ -37,3 +37,22 @@
     (identifier) @_e (#eq? @_e "ENV")
     .
     (string_literal) @literal.env_var))
+
+; `Base.getindex(t::Till, i) = ...` and `function Base.getindex(...)` of a function of Base:
+; `till[1]` runs it. `Base.:+(a::Till, b::Till) = ...` is an operator.
+(assignment
+  .
+  (call_expression . (field_expression (identifier) @name .))) @definition.function
+(assignment
+  .
+  (call_expression
+    . (field_expression (quote_expression (operator) @name @definition.implicit) .)))
+  @definition.function
+(function_definition
+  (signature
+    (call_expression
+      . (field_expression (quote_expression (operator) @name @definition.implicit) .))))
+  @definition.function
+(call_expression
+  . (field_expression value: (identifier) @_base (identifier) @definition.implicit .)
+  (#eq? @_base "Base"))

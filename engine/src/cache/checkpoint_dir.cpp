@@ -4,14 +4,10 @@
 #include "engine/cache/location.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <limits>
 #include <string>
 #include <system_error>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/file.h>
-#endif
 
 namespace ulsp::cache::detail {
 namespace {
@@ -30,19 +26,37 @@ std::uint64_t newest_sequence(const fs::path& dir) {
     }
 }
 
+fs::path facts_file(const fs::path& dir, std::uint64_t sequence) {
+    return dir / ("facts-" + std::to_string(sequence) + ".ulf");
+}
+
+fs::path pack_file(const fs::path& dir, std::uint64_t sequence) {
+    return dir / ("pack-" + std::to_string(sequence) + ".ulp");
+}
+
 } // namespace
+
+NewParts::~NewParts() {
+    if (kept_) {
+        return;
+    }
+    try {
+        // A rename can have happened and be reported as failed: a file server's answer got lost.
+        if (newest_sequence(dir_) != sequence_) {
+            std::error_code ignored;
+            fs::remove(facts_file(dir_, sequence_), ignored);
+            fs::remove(pack_file(dir_, sequence_), ignored);
+        }
+    } catch (const std::exception&) {
+        return; // the next checkpoint removes what no index names
+    }
+}
 
 WriterLock lock_writer(const fs::path& dir) {
 #if defined(_WIN32)
     return {dir, true};
 #else
-    const fs::path path = dir / "lock";
-    core::UniqueFd fd(::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
-    if (!fd.valid() || ::flock(fd.get(), LOCK_EX) != 0) {
-        throw core::IoError("cache::lock_writer", "cannot lock '" + path.string() + "'",
-                            "check permissions of the cache directory");
-    }
-    return fd;
+    return core::FileLock::lock(dir / "lock");
 #endif
 }
 
@@ -54,9 +68,9 @@ std::uint64_t next_sequence(const fs::path& dir, std::uint64_t requested) {
             throw core::IoError("cache::write_checkpoint", "checkpoint sequence exhausted",
                                 "remove the cache directory and rebuild the index");
         }
-        const auto suffix = std::to_string(++sequence);
-        if (!fs::exists(fs::symlink_status(dir / ("facts-" + suffix + ".ulf"))) &&
-            !fs::exists(fs::symlink_status(dir / ("pack-" + suffix + ".ulp")))) {
+        ++sequence;
+        if (!fs::exists(fs::symlink_status(facts_file(dir, sequence))) &&
+            !fs::exists(fs::symlink_status(pack_file(dir, sequence)))) {
             return sequence;
         }
     }

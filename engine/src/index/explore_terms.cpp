@@ -2,6 +2,7 @@
 // name, without the English around them.
 #include "index/explore_terms.hpp"
 
+#include "analysis/extract/operator_names.hpp"
 #include "engine/index/explore_rank.hpp"
 
 #include <algorithm>
@@ -133,7 +134,9 @@ std::string_view path_part(std::string_view t) {
 }
 
 bool written_as_code(std::string_view term) {
-    return std::any_of(term.begin() + 1, term.end(),
+    const auto asked = analysis::extract::asked_operator(term);
+    return (asked && !asked->maybe_words) ||
+           std::any_of(term.begin() + 1, term.end(),
                        [](char c) { return std::isupper(static_cast<unsigned char>(c)) != 0; }) ||
            std::any_of(term.begin(), term.end(), [](char c) {
                return c == '_' || c == '$' || std::isdigit(static_cast<unsigned char>(c)) != 0;
@@ -144,19 +147,28 @@ std::vector<QueryTerm> query_terms(std::string_view query) {
     std::vector<QueryTerm> raw;
     std::size_t i = 0;
     while (i < query.size()) {
-        while (i < query.size() && !term_char(query[i])) {
-            ++i;
-        }
         const std::size_t start = i;
+        if (const auto asked = analysis::extract::asked_operator(query.substr(start));
+            asked && (!asked->bare || start == 0)) {
+            const bool alone = asked->owner.empty() && asked->file.empty();
+            raw.push_back(alone ? QueryTerm{QueryTerm::Kind::name, asked->name}
+                                : QueryTerm{QueryTerm::Kind::qualified,
+                                            std::string(query.substr(start, asked->size))});
+            i += asked->size;
+            continue;
+        }
         while (i < query.size() && term_char(query[i])) {
             ++i;
         }
         if (i > start) {
             classify(query.substr(start, i - start), raw);
+        } else {
+            ++i;
         }
     }
     // Of a query of one word, `let!` or `empty?`, the mark is part of the name.
-    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name) {
+    if (raw.size() == 1 && raw.front().kind == QueryTerm::Kind::name &&
+        !analysis::extract::asked_operator(raw.front().text)) {
         std::string& name = raw.front().text;
         const auto begin = query.find_first_not_of(" `");
         const auto mark = begin + name.size();
@@ -179,6 +191,13 @@ std::vector<QueryTerm> query_terms(std::string_view query) {
 std::vector<QueryTerm> methods_or_words(const IndexSnapshot& snap, std::vector<QueryTerm> terms) {
     std::vector<QueryTerm> out;
     for (auto& term : terms) {
+        if (const auto asked = analysis::extract::asked_operator(term.text);
+            asked && asked->maybe_words && resolve_symbol(snap, term.text).empty()) {
+            const std::string_view words = term.text; // `operator precedence`
+            classify(words.substr(0, words.find(' ')), out);
+            classify(words.substr(words.rfind(' ') + 1), out);
+            continue;
+        }
         if (term.kind != QueryTerm::Kind::qualified || !names_a_method(term.text) ||
             !resolve_symbol(snap, term.text).empty()) {
             out.push_back(std::move(term));

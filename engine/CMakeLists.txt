@@ -408,6 +408,7 @@ add_library(ulsp_index
     src/index/sure_tests.cpp
     src/index/symbol_diff.cpp
     src/index/symbol_parts.cpp
+    src/index/spec_fit.cpp
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
@@ -505,6 +506,7 @@ add_library(ulsp_index
     src/session/federation.cpp
     src/session/host_publish.cpp
     src/session/host_requests.cpp
+    src/session/host_cache.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp

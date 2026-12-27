@@ -227,6 +227,12 @@ and takes the lock over when the writer exits — however it exits. A draining o
 daemon beside its replacement is not this case: another version, or another cache format,
 has a cache directory and a `writer.lock` of its own ([cache.md](cache.md)).
 
+A lock on a file that was deleted keeps nobody out. So a writer whose cache directory is gone
+(`rm -rf ~/.cache`) takes the lock on the file that is there now and saves its index at once,
+or is a reader from then on when another process was first (`deleted_cache_test.cpp`). And a
+lock is only given out on the file its name still leads to (`core::FileLock`), so the sweep and
+a process that opens the same cache in that moment never both have it.
+
 A checkpoint the reader refuses all the same (damaged, or not what its number says) is not
 waited for: the reader indexes on its own, does not reopen the ones that follow, and writes
 from the index it built when the writer leaves (`unreadable_writer_test.cpp`). Before, it

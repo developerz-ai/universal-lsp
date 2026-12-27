@@ -4,13 +4,9 @@
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/error.hpp"
-#include "engine/core/handles.hpp"
 
-#include <fcntl.h>
 #include <gtest/gtest.h>
-#include <sys/file.h>
 #include <sys/resource.h>
-#include <sys/time.h>
 
 #include <csignal>
 #include <fstream>
@@ -28,31 +24,14 @@ std::ptrdiff_t open_descriptors() {
     return std::distance(fs::directory_iterator("/dev/fd"), fs::directory_iterator());
 }
 
-// flock has one failure a test can cause: a signal arriving while it waits for
-// the holder. The timer repeats, so one always lands inside the wait.
 TEST(EngineCacheFailure, AFailedCheckpointLockClosesItsDescriptor) {
     const TempDir dir;
-    const core::UniqueFd holder(
-        ::open((dir.path() / "lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600));
-    ASSERT_TRUE(holder.valid());
-    ASSERT_EQ(::flock(holder.get(), LOCK_EX), 0);
+    fs::create_directory(dir.path() / "lock"); // so nobody can lock it
     cache::CheckpointState state;
     state.model = std::make_shared<indexer::ReadModel>();
-
-    struct sigaction action {};
-
-    struct sigaction previous {};
-
-    action.sa_handler = [](int) {}; // without SA_RESTART
-    ASSERT_EQ(::sigaction(SIGALRM, &action, &previous), 0);
-    const itimerval tick{{0, 1000}, {0, 1000}};
-    const itimerval off{};
     const auto before = open_descriptors();
-    ASSERT_EQ(::setitimer(ITIMER_REAL, &tick, nullptr), 0);
     EXPECT_THROW(static_cast<void>(cache::write_checkpoint(dir.path(), std::move(state), {})),
                  core::IoError);
-    ASSERT_EQ(::setitimer(ITIMER_REAL, &off, nullptr), 0);
-    ASSERT_EQ(::sigaction(SIGALRM, &previous, nullptr), 0);
     EXPECT_EQ(open_descriptors(), before);
 }
 

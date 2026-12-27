@@ -249,3 +249,9 @@
 (infix_expression (_) . (_) . (simple_identifier) @name @reference.read @reference.local .)
 ; A local of the name is what is called, not a function elsewhere.
 (call_expression . (simple_identifier) @reference.local)
+
+; `operator fun get(i: Int)`: `till[0]` runs it.
+((function_declaration
+  (modifiers (function_modifier) @_operator)
+  (simple_identifier) @definition.implicit)
+  (#eq? @_operator "operator"))

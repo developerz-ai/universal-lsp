@@ -179,7 +179,7 @@ What the runs found was fixed in 1.3 itself, each with a test made from the plac
 | godot, flutter, aspnetcore             | a C++ object that takes arguments (`Lock lock(mutex);`) was listed as a function              | an object                                          |
 
 **What 1.3 finds less of** was looked through in each project where a file has fewer symbols. Nearly all
-of it is C++ objects and calls that 1.2.0 took for functions. The rest are known limits:
-[C++ operators, and destructors written in their class](../analysis/known-limits.md#answers-that-are-right-with-a-definition-too-many),
-and [JavaScript with Flow types that TypeScript does not have](../analysis/known-limits.md#what-has-no-edge),
+of it is C++ objects and calls that 1.2.0 took for functions. The rest are C++ operators and
+destructors written in their class, which are definitions again after 1.3.0, and a known limit,
+[JavaScript with Flow types that TypeScript does not have](../analysis/known-limits.md#what-has-no-edge),
 which TypeScript's own tests for wrong programs look like too.

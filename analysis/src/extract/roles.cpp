@@ -40,6 +40,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r = {.kind = RoleKind::def, .def_kind = DefKind::section, .label = ".title"};
         } else if (name == "definition.skip") {
             r.kind = RoleKind::def_skip;
+        } else if (name == "definition.implicit") {
+            r.kind = RoleKind::def_implicit;
         } else if (name == "definition.until") {
             r.kind = RoleKind::def_until;
         } else if (name == "definition.route" || name.starts_with("route.")) {

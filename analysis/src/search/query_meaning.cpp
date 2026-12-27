@@ -8,11 +8,14 @@
 #include "search_part.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -49,7 +52,54 @@ bool begins_at_a_word(std::string_view name, std::string_view asked) {
     return false;
 }
 
+/// Whether the definition `name`, `qualified` with what is around it, is in the owner that was
+/// asked for: `shop::Till::operator[]` in `Till`, whatever separator either is written with.
+bool in_owner(std::string_view qualified, std::string_view name,
+              const extract::AskedOperator& asked) {
+    const auto segments = [](std::string_view path) {
+        std::vector<std::string_view> out;
+        while (!path.empty()) {
+            const auto end = std::min(path.find_first_of(".:#\\"), path.size());
+            if (end != 0) {
+                out.push_back(path.substr(0, end));
+            }
+            path.remove_prefix(std::min(end + 1, path.size()));
+        }
+        return out;
+    };
+    const auto wanted = segments(asked.owner);
+    const auto around = segments(qualified.substr(0, qualified.size() - name.size()));
+    return wanted.size() <= around.size() && (!asked.rooted || wanted.size() == around.size()) &&
+           std::equal(wanted.rbegin(), wanted.rend(), around.rbegin());
+}
+
 } // namespace
+
+std::vector<index::Row> SymbolSearch::operators(std::string_view name) const {
+    const auto key = extract::operator_key(name);
+    std::vector<index::Row> out;
+    for (const auto& lookup : extract::operator_lookups(name)) {
+        std::ranges::copy_if(exact(lookup), std::back_inserter(out), [&](index::Row r) {
+            return extract::operator_key(table_.name(r)) == key;
+        });
+    }
+    return out;
+}
+
+void SymbolSearch::operator_candidates(const extract::AskedOperator& asked, bool whole,
+                                       bool question, FlatMap<index::Row, Named>& out) const {
+    const auto rows = operators(asked.name);
+    for (const auto r : rows) {
+        const auto name = table_.name(r);
+        const auto how = !in_owner(table_.qualified_name(r), name, asked) ? Match::start
+                         : name == asked.name                             ? Match::typed
+                                                                          : Match::same;
+        out.try_emplace(r, Named{1.0F, question ? Match::letters : how});
+    }
+    if (rows.empty() && extract::operator_lookups(asked.name).size() == 1) {
+        name_candidates(asked.name, whole, question, out);
+    }
+}
 
 bool SymbolSearch::names_code(std::string_view name) const {
     return std::ranges::any_of(exact(name), [&](index::Row r) {
@@ -207,7 +257,12 @@ SymbolSearch::Unknown SymbolSearch::unknown(const ParsedQuery& query) const {
             out.words.push_back(token);
         }
     }
-    out.all = out.words.size() == query.names.size() &&
+    for (const auto& asked : query.operators) {
+        if (operators(asked.name).empty()) {
+            out.words.push_back(asked.name);
+        }
+    }
+    out.all = out.words.size() == query.names.size() + query.operators.size() &&
               std::ranges::none_of(query.terms, [&](const auto& t) { return mentions(t); });
     return out;
 }

@@ -366,6 +366,8 @@ private:
     void open_index();
     /// Queues an unload that happens if `still` holds when its turn comes.
     std::future<void> post_eviction(std::function<bool(const WorkspaceHost&)> still);
+    /// Writes the cache anew once it was deleted, or follows who was there first.
+    void keep_cache();
     /// Drops the index, checkpointed first when this process writes.
     void close_index();
     void unload();

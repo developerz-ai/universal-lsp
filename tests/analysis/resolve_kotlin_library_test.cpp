@@ -185,6 +185,9 @@ TEST(KotlinLibraryExtension, ATypeNamedLikeTheLanguagesOwnIsALibrarys) {
         // Written whole in one file, and imported in the other.
         {"fun java.io.File.hash() = 1\n",
          kFile + "import shop.hash\nfun go(f: File) = f.apply { hash() }\n", kOnly},
+        // What a library's block runs on is written nowhere: no import is missing.
+        {"import kotlinx.coroutines.CoroutineScope\nfun CoroutineScope.work() {}\n",
+         "import shop.work\nfun go() = runBlocking { work() }\n", kOnly},
         // An object of a library around the call may show an extension of its own.
         {"fun Int.pad() {}\n",
          vendor + "import shop.*\nfun go(s: String, n: Int) = s.apply { n.pad() }\n", kOnly},

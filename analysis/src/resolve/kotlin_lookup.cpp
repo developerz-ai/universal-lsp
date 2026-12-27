@@ -186,7 +186,8 @@ KotlinLookup::Receiver KotlinLookup::taken_by(std::uint32_t callee) {
             return type->empty()
                        ? Receiver{.kind = Receiver::Kind::unknown}
                        : Receiver{.kind = Receiver::Kind::type,
-                                  .type = {.type = *type, .file = in_.file_, .at = callee}};
+                                  .type = {.type = *type, .file = in_.file_, .at = callee},
+                                  .spelled = false};
         }
     }
     Receiver all;
@@ -345,7 +346,8 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
     Lookup there(in_.ws_, of.file, facts, in_.consulted_, in_.stems_);
     const auto written_on = there.extension_receiver(of.def);
     if (!on.cls) {
-        return !written_on && last_name(on.type.type) == name && may_be_one(on.type, of);
+        return !written_on && last_name(on.type.type) == name &&
+               (!on.spelled || may_be_one(on.type, of));
     }
     const auto& all = hierarchy(*on.cls);
     if (written_on) {

@@ -68,6 +68,7 @@ private:
         TypeIn type{};
         std::optional<SymRef> cls{}; // `type`, where a file here declares it
         bool sure = true;            // false: what is given the block may be another function
+        bool spelled = true;         // false: no file writes `type`, a function of a library has it
     };
 
     /// The classes of a hierarchy, and the names of the bases that are not here.

@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -36,7 +37,7 @@
 extern "C" void graph_lite_test_kill_at_step(long target);
 extern "C" void graph_lite_test_fail_at_step(long target);
 extern "C" void graph_lite_test_interrupt_at_step(long target);
-extern "C" void graph_lite_test_plain_renames_only(int on);
+extern "C" void graph_lite_test_refuse_renames(int error);
 extern "C" const char* graph_lite_test_faulted_call();
 
 namespace {
@@ -199,7 +200,7 @@ TEST(GraphLitePersistenceCrash, KilledSaveChild) {
         GTEST_SKIP() << "runs only as the crash sweep's child";
     GraphPtr graph = new_graph();
     const char* plain = std::getenv("GRAPH_LITE_TEST_CRASH_PLAIN");
-    graph_lite_test_plain_renames_only(plain != nullptr && *plain == '1' ? 1 : 0);
+    graph_lite_test_refuse_renames(plain != nullptr && *plain == '1' ? EINVAL : 0);
     graph_lite_test_kill_at_step(std::atol(step));
     const graph_lite_status status = graph_lite_save(graph.get(), path, nullptr);
     graph_lite_test_kill_at_step(0);
@@ -255,12 +256,12 @@ TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
                 old_bytes = read_file(path);
             }
             const size_t descriptors = names_in("/proc/self/fd").size();
-            graph_lite_test_plain_renames_only(publication.plain ? 1 : 0);
+            graph_lite_test_refuse_renames(publication.plain ? EINVAL : 0);
             graph_lite_test_fail_at_step(step);
             const graph_lite_status status = graph_lite_save(fresh.get(), path.c_str(), nullptr);
             const char* hit = graph_lite_test_faulted_call();
             graph_lite_test_fail_at_step(0);
-            graph_lite_test_plain_renames_only(0);
+            graph_lite_test_refuse_renames(0);
             const std::string call = hit == nullptr ? "" : hit;
             const int nth = ++hits[call];
             SCOPED_TRACE(std::string(publication.call) + ", step " + std::to_string(step) + " " +
@@ -299,6 +300,22 @@ TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
             EXPECT_GE(hits[call], 1) << publication.call << ": " << call;
         EXPECT_EQ(hits["fstatat"], 2);
         EXPECT_EQ(hits[publication.call], 1);
+    }
+}
+
+// A filesystem says in more than one way that it has no such rename. Any other
+// error is the save's.
+TEST(GraphLitePersistenceCrash, WhateverSaysThereIsNoSuchRenameALinkStandsIn) {
+    const GraphPtr graph = new_graph();
+    for (const int error : {EINVAL, ENOSYS, EOPNOTSUPP, EACCES}) {
+        SCOPED_TRACE(error);
+        TempDirectory directory;
+        const std::string path = directory.path + "/snapshot.bin";
+        graph_lite_test_refuse_renames(error);
+        const graph_lite_status status = graph_lite_save(graph.get(), path.c_str(), nullptr);
+        graph_lite_test_refuse_renames(0);
+        EXPECT_EQ(status, error == EACCES ? GRAPH_LITE_ERR_IO : GRAPH_LITE_OK);
+        EXPECT_EQ(std::filesystem::exists(path), error != EACCES);
     }
 }
 

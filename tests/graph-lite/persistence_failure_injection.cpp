@@ -46,8 +46,8 @@ std::atomic<const char*> faulted{nullptr};
     return true;
 }
 
-// A filesystem without renameat2's RENAME_NOREPLACE, while set.
-std::atomic<bool> plain_renames_only{false};
+// How a filesystem without renameat2's RENAME_NOREPLACE refuses it; 0: it has it.
+std::atomic<int> rename_refusal{0};
 } // namespace
 
 extern "C" void graph_lite_test_enable_interposition() {}
@@ -72,8 +72,8 @@ extern "C" void graph_lite_test_interrupt_at_step(long target) {
     fail_with.store(EINTR);
 }
 
-extern "C" void graph_lite_test_plain_renames_only(int on) {
-    plain_renames_only.store(on != 0);
+extern "C" void graph_lite_test_refuse_renames(int error) {
+    rename_refusal.store(error);
 }
 
 // The call the armed fault hit, or null when the sweep ran past the last one.
@@ -270,8 +270,8 @@ extern "C" int close(int fd) {
 extern "C" long syscall(long number, ...) {
     if (step("syscall"))
         return -1;
-    if (number == SYS_renameat2 && plain_renames_only.load()) {
-        errno = EINVAL;
+    if (const int error = rename_refusal.load(); number == SYS_renameat2 && error != 0) {
+        errno = error;
         return -1;
     }
     va_list args;

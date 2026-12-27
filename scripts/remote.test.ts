@@ -18,8 +18,24 @@ const git = async (cwd: string, ...args: string[]) => {
   return res.stdout.trim();
 };
 
-/** What GitHub would do: it notes what was pushed, runs `conclusion`, and hands the log back. */
-const github = async (conclusion: string) => {
+/** The script of a step of remote.yml. */
+const stepOf = async (wanted: string) => {
+  const { jobs } = Bun.YAML.parse(
+    await Bun.file(`${REPO_ROOT}/.github/workflows/remote.yml`).text(),
+  ) as { jobs: { run: { steps: { name?: string; run?: string }[] } } };
+  const script = jobs.run.steps.find(({ name }) => name === wanted)?.run;
+  if (script === undefined) throw new Error(`remote.yml has no step '${wanted}'`);
+  return script;
+};
+
+/**
+ * What GitHub would do: it notes what was pushed, runs the command as remote.yml does, and hands
+ * back what that left. `over` false: it never says that the run ended. `lost`: no download works.
+ */
+const github = async ({ over = true, lost = false } = {}) => {
+  await Bun.write(`${base}/step.sh`, await stepOf('Run the command'));
+  const answer = (status: string, conclusion: string) =>
+    `echo '[{"databaseId":7,"status":"${status}","conclusion":"'${conclusion}'","url":"https://run/7"}]'`;
   await Bun.write(
     `${base}/bin/gh`,
     `#!/bin/sh
@@ -28,13 +44,19 @@ case "$*" in *--jq*) echo 7; exit ;; esac
 case "$2" in
   list)
     if [ ! -e ${base}/pushed ]; then
-      git -C ${base}/origin.git for-each-ref --format='%(refname)' refs/heads/remote > ${base}/pushed
-      git -C ${base}/origin.git archive "$(cat ${base}/pushed)" | tar -x -C ${base}/there
-      echo '[{"databaseId":7,"status":"in_progress","conclusion":"","url":"https://run/7"}]'
-    else
-      echo '[{"databaseId":7,"status":"completed","conclusion":"${conclusion}","url":"https://run/7"}]'
+      git -C ${base}/origin.git for-each-ref --points-at "$4" --format='%(refname)' refs/heads/remote > ${base}/pushed
+      git -C ${base}/origin.git archive "$4" | tar -x -C ${base}/there
+      cp -r ${base}/there/.remote ${base}/remote
+      ${answer('in_progress', '')}
+    elif ${over}; then
+      cd ${base}/there
+      RUNNER_TEMP=${base} OUT=${base}/remote/out bash -e ${base}/step.sh > /dev/null 2>&1 && end=success || end=failure
+      ${answer('completed', '$end')}
+    else ${answer('queued', '')}
     fi ;;
-  download) for last; do :; done; seq 100 > "$last/log.txt" ;;
+  download)
+    ${lost ? 'echo "no route to host" >&2; exit 1' : ''}
+    for last; do :; done; cp -r ${base}/remote/out/. "$last" ;;
 esac
 `,
   );
@@ -73,7 +95,7 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 
 describe('bin/dev remote', () => {
   it('runs over the checkout as it is, touches nothing here and leaves no branch there', async () => {
-    await github('success');
+    await github();
     await Bun.write(`${root}/changed`, 'as edited');
     rmSync(`${root}/gone`);
     await Bun.write(`${root}/new`, 'known to git');
@@ -81,63 +103,113 @@ describe('bin/dev remote', () => {
     await Bun.write(`${root}/notes`, 'mine alone');
     await Bun.write(`${root}/secret`, 'ignored');
     const before = [await git(root, 'status', '--porcelain'), await git(root, 'rev-parse', 'HEAD')];
+    // A second run from the same branch, on its way: not this one's to push over or to delete.
+    await git(root, 'push', '-q', 'origin', 'HEAD:refs/heads/remote/feat/a/0ther');
 
-    const done = await remote('--preset', 'asan', 'bin/dev asan \'^x\'; echo "$OUT"');
+    const command = 'seq 100; echo \'it"s\' > "$OUT/given"';
+    const done = await remote('--preset', 'asan', command);
     expect(done).toMatchObject({ code: 0 });
     expect(await there('changed')).toBe('as edited');
     expect(await there('new')).toBe('known to git');
     for (const path of ['gone', 'notes', 'secret'])
       expect({ path, there: existsSync(`${base}/there/${path}`) }).toEqual({ path, there: false });
-    // A run is public: what git does not know is asked for by name.
-    expect(done.stderr + done.stdout).toContain('1 file(s) git does not know stay here: notes');
-    expect(await there('.remote/run.sh')).toBe('bin/dev asan \'^x\'; echo "$OUT"\n');
+    expect(await there('.remote/run.sh')).toBe(`${command}\n`);
     expect(await there('.remote/preset')).toBe('asan\n');
+    // A run is public: it says what goes, all of it, and what git does not know is asked for by name.
+    expect(done.stdout).toContain(
+      '0 commit(s) origin does not have, 3 uncommitted change(s):\n   M changed\n   D gone\n   A new\n▸',
+    );
+    expect(done.stderr).toContain('1 file(s) git does not know stay here: notes');
 
-    expect(await Bun.file(`${base}/pushed`).text()).toBe('refs/heads/remote/feat/a\n');
-    expect(await branches()).toBe('main');
+    expect(await Bun.file(`${base}/pushed`).text()).toMatch(
+      /^refs\/heads\/remote\/feat\/a\/[0-9a-f]{8}\n$/,
+    );
+    expect(await branches()).toBe('main\nremote/feat/a/0ther');
     expect([
       await git(root, 'status', '--porcelain'),
       await git(root, 'rev-parse', 'HEAD'),
     ]).toEqual(before);
-    // The end of the log, and where all of it is.
+    // The end of the log, where all of it is, and what the command left.
     expect(done.stdout).toContain('\n100\n');
     expect(done.stdout).not.toContain('\n40\n');
     expect(done.stdout).toContain(`${root}/tmp/remote/7/log.txt`);
+    expect(await Bun.file(`${root}/tmp/remote/7/given`).text()).toBe('it"s\n');
   });
 
-  it('is red on the runner when the command is, though its log goes through a pipe', async () => {
-    const { jobs } = Bun.YAML.parse(
-      await Bun.file(`${REPO_ROOT}/.github/workflows/remote.yml`).text(),
-    ) as { jobs: { run: { steps: { name?: string; run?: string }[] } } };
-    const step = jobs.run.steps.find(({ name }) => name === 'Run the command');
-    await Bun.write(`${base}/step.sh`, step?.run ?? '');
-    const env = { ...process.env, RUNNER_TEMP: base, OUT: `${base}/out` };
-    for (const [command, code] of [
-      ['echo said; false; echo never', 1],
-      ['echo said', 0],
-    ] as const) {
-      await Bun.write(`${base}/remote/run.sh`, `${command}\n`);
-      // As GitHub starts a step that names no shell.
-      const done = await run(['bash', '-e', `${base}/step.sh`], base, env);
-      expect({ command, code: done.code }).toEqual({ command, code });
-      expect(await Bun.file(`${base}/out/log.txt`).text()).toBe('said\n');
-    }
+  it('pushes nothing when something that would go looks like a secret', async () => {
+    await github();
+    const token = ['ghp', 'a1B2'.repeat(9)].join('_');
+    const refused = async (what: string, command = 'true') => {
+      const done = await remote(command);
+      expect({ what, code: done.code }).toEqual({ what, code: 1 });
+      expect(done.stderr).toContain(`looks like a secret: ${what}. Nothing was pushed`);
+      expect(done.stdout + done.stderr).not.toContain(token);
+    };
+    await refused('the command itself', `TOKEN=${token} ./run`);
+    await Bun.write(`${root}/changed`, `token = ${token}`);
+    await refused('changed');
+    await git(root, 'checkout', '-q', 'changed');
+    // Taken out again, and in a commit that would go along all the same.
+    await Bun.write(`${root}/.env`, 'A=1');
+    await git(root, 'add', '.env');
+    await git(root, 'commit', '-qm', 'oops');
+    await git(root, 'rm', '-q', '.env');
+    await git(root, 'commit', '-qm', 'gone');
+    await refused('.env');
+    expect(await branches()).toBe('main');
+    expect(existsSync(`${base}/asked`)).toBe(false);
+    // Known to origin, it is public already.
+    await git(root, 'push', '-q', 'origin', 'feat/a');
+    expect((await remote('true')).code).toBe(0);
   });
 
-  it('fails as the command did, and leaves no branch then either', async () => {
-    await github('failure');
-    const done = await remote('false');
-    expect(done.code).toBe(1);
+  it("finds the checkout on the runner as it was here, with nothing of the script's in it", async () => {
+    await Bun.write(`${root}/.remote/run.sh`, 'true');
+    await Bun.write(`${root}/changed`, 'as edited');
+    await git(root, 'add', '.remote', 'changed');
+    await git(root, 'commit', '-qm', 'the snapshot');
+    const env = { ...process.env, RUNNER_TEMP: base };
+    expect(await run(['bash', '-ec', await stepOf('Undo the snapshot')], root, env)).toMatchObject({
+      code: 0,
+    });
+    expect(await git(root, 'status', '--porcelain')).toBe('M  changed');
+    expect(existsSync(`${base}/remote/run.sh`)).toBe(true);
+  });
+
+  it('exits as the command did, though its log goes through a pipe, and leaves no branch', async () => {
+    await github();
+    const done = await remote('echo said; (exit 7); echo never');
+    expect(done.code).toBe(7);
     expect(done.stderr).toContain('failure: https://run/7');
+    expect(await Bun.file(`${root}/tmp/remote/7/log.txt`).text()).toBe('said\n');
     expect(await branches()).toBe('main');
     expect(await Bun.file(`${base}/asked`).text()).not.toContain('cancel');
   });
 
+  it('is no success when what the command wrote does not come back', async () => {
+    await github({ lost: true });
+    const done = await remote('true');
+    expect(done.code).toBe(1);
+    expect(done.stderr).toContain(
+      'it passed, but what it wrote did not come back: no route to host',
+    );
+    expect(done.stderr).toContain(`gh run download 7 -n out -D ${root}/tmp/remote/7`);
+    expect(done.stdout).not.toContain('done;');
+  });
+
+  it('says so when origin takes no push, and has nothing to delete', async () => {
+    await github();
+    await Bun.write(`${base}/origin.git/hooks/pre-receive`, '#!/bin/sh\necho not today; exit 1\n');
+    chmodSync(`${base}/origin.git/hooks/pre-receive`, 0o755);
+    const done = await remote('true');
+    expect(done.code).toBe(1);
+    expect(done.stderr).toContain('not today');
+    expect(done.stderr).not.toContain('left behind');
+    expect(existsSync(`${base}/asked`)).toBe(false);
+  });
+
   it('cancels the run and deletes the branch when it is stopped', async () => {
-    await github('success');
-    // GitHub never says that it is over.
-    const gh = await Bun.file(`${base}/bin/gh`).text();
-    await Bun.write(`${base}/bin/gh`, gh.replace('"status":"completed"', '"status":"queued"'));
+    await github({ over: false });
     const running = remote('sleep 999');
     while (!existsSync(`${base}/pushed`)) await Bun.sleep(5);
     await run(['pkill', '-INT', '-f', `${root}/scripts/remote.ts`]);
@@ -147,7 +219,7 @@ describe('bin/dev remote', () => {
   });
 
   it('refuses a tree main fills no cache for, and pushes nothing', async () => {
-    await github('success');
+    await github();
     expect((await remote('--preset', 'tsan', 'true')).code).toBe(2);
     expect((await remote(' ')).code).toBe(2);
     expect(existsSync(`${base}/asked`)).toBe(false);

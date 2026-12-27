@@ -417,7 +417,8 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/dev remote [--preset dev|asan|release] <command>',
     about:
-      'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. Public',
+      'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. ' +
+      'All of it is public for good',
     raw: true,
     run: (_, argv) => script('remote', argv),
   },

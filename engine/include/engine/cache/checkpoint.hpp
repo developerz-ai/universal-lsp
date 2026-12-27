@@ -106,7 +106,8 @@ struct Written {
 /// lock). The sequence is one past the newest on disk, so a concurrent
 /// writer's files are never overwritten. `base` (may be empty) answers which
 /// facts need not be stored. `fault` is called before each step: facts, pack,
-/// write, write-half, fsync, rename, cleanup.
+/// cleanup, and write, write-half, fsync, rename of each file. What one that
+/// throws has written is removed again.
 Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state,
                          const indexer::FactsLookup& base, const FaultHook& fault = {});
 

@@ -102,6 +102,12 @@ ulsp_add_test(engine_daemon_unreadable_writer_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# A cache directory that is deleted while a daemon uses it.
+ulsp_add_test(engine_daemon_deleted_cache_test
+    SOURCES deleted_cache_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+
 # What an answer the deadline cut short says, and what no request waits for.
 ulsp_add_test(engine_daemon_stale_answers_test
     SOURCES stale_answers_test.cpp

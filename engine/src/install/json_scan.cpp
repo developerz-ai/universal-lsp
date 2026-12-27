@@ -1,5 +1,7 @@
 #include "install/json_scan.hpp"
 
+#include "engine/core/utf8.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <utility>
@@ -85,24 +87,6 @@ private:
         return v;
     }
 
-    static void append_utf8(std::string& out, std::uint32_t cp) {
-        if (cp < 0x80) {
-            out += static_cast<char>(cp);
-        } else if (cp < 0x800) {
-            out += static_cast<char>(0xC0 | (cp >> 6U));
-            out += static_cast<char>(0x80 | (cp & 0x3FU));
-        } else if (cp < 0x10000) {
-            out += static_cast<char>(0xE0 | (cp >> 12U));
-            out += static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU));
-            out += static_cast<char>(0x80 | (cp & 0x3FU));
-        } else {
-            out += static_cast<char>(0xF0 | (cp >> 18U));
-            out += static_cast<char>(0x80 | ((cp >> 12U) & 0x3FU));
-            out += static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU));
-            out += static_cast<char>(0x80 | (cp & 0x3FU));
-        }
-    }
-
     core::Result<std::string> parse_string() {
         std::string out;
         ++pos_; // opening quote
@@ -131,7 +115,7 @@ private:
                         }
                         cp = 0x10000 + ((cp - 0xD800) << 10U) + (low.value() - 0xDC00);
                     }
-                    append_utf8(out, cp);
+                    core::utf8::append(out, cp);
                     continue;
                 }
                 switch (escaped) {

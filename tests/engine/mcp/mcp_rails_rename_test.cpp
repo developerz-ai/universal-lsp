@@ -65,22 +65,28 @@ TEST_F(EngineMcpRailsRename, AnAssociationStopsItUntilItIsKept) {
     }
 }
 
-TEST_F(EngineMcpRailsRename, AnEnqueueTokenIsNeverAnEdit) {
-    const std::string job = "class Job\n  def perform = 1\nend\n";
-    const std::string use = "require_relative 'job'\nJob.perform_later\n";
+// `perform_later` runs `perform`, and no edit makes it run a method of another name.
+TEST_F(EngineMcpRailsRename, AnEnqueueStopsTheMethodUntilItIsKept) {
+    const std::string job = "class Job\n  def perform\n  end\nend\n";
+    const std::string use = "Job.set(wait: 5).perform_later\n";
     write_file("lib/job.rb", job);
     write_file("lib/run.rb", use);
     warm();
+    const std::string args = R"({"handle":"lib/job.rb:Job#perform","new_name":"work")";
     for (const std::string more :
          {"", R"(,"apply":true)", R"(,"apply":true,"allow_heuristic":true)"}) {
-        const auto r =
-            call("rename", R"({"handle":"lib/job.rb:Job#perform","new_name":"work")" + more + "}");
+        const auto r = call("rename", args + more + "}");
         EXPECT_TRUE(r.text.starts_with(more.empty() ? "status: preview\n" : "status: refused\n"))
             << r.text;
-        EXPECT_NE(r.text.find("another spelling"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("1 use names it in another spelling"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("lib/run.rb:1  Job.set(wait: 5).perform_later"), std::string::npos)
+            << r.text;
         EXPECT_EQ(slurp(repo() / "lib/job.rb"), job);
-        EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
     }
+    const auto kept = call("rename", args + R"(,"apply":true,"keep":["lib/run.rb:1"]})");
+    EXPECT_FALSE(kept.text.starts_with("status: refused\n")) << kept.text;
+    EXPECT_NE(slurp(repo() / "lib/job.rb").find("def work"), std::string::npos) << kept.text;
+    EXPECT_EQ(slurp(repo() / "lib/run.rb"), use);
 }
 
 // The call it offers goes on: allow_heuristic, which it offered, is refused all the same.

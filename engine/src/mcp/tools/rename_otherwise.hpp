@@ -1,5 +1,6 @@
 // The uses that name a renamed symbol by a rule of its framework and not by its name: Rails'
-// `belongs_to :customer` of `Customer`, whose file an autoloader finds by the name as well. An
+// `belongs_to :customer` of `Customer`, whose file an autoloader finds by the name as well, and
+// `SyncJob.perform_later(1)` of its `perform`. An
 // edge proves them, and a rename cannot write them: it stops until `keep` says that they are edited
 // in the same change.
 #ifndef ULSP_ENGINE_SRC_MCP_TOOLS_RENAME_OTHERWISE_HPP
@@ -9,11 +10,17 @@
 #include "engine/index/name_uses.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::mcp::detail {
+
+/// Whether the word at `begin` of `file` is another one that runs `name` (indexer::run_for): no
+/// edit of it does what the rename means.
+bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
+                    std::string_view name);
 
 /// Where they are, and what to do with them; "" for none.
 std::string otherwise_lines(const indexer::IndexSnapshot& snap,

@@ -552,6 +552,42 @@ a member. `@reference.association.many` captures a name of several (`has_many :b
 `singular` turns into that of one. A word that `@literal.acronym` has is looked up in its spelling
 too: `has_one :http_log` finds `HTTPLog` where a file says `inflect.acronym "HTTP"`.
 
+### `runs` and `actions`
+
+**Provisional**: which frameworks run a method under another name is still being learned.
+
+```lua
+runs = {
+  { method = "perform",                      -- of a new instance
+    calls = { "perform_later", "perform_in" }, -- on the class: `SyncJob.perform_later(1)`
+    through = { "set" },                     -- `SyncJob.set(wait: 5).perform_later(1)`
+    given = { "perform_all_later" } },       -- with instances: `perform_all_later(SyncJob.new(1))`
+  { method = "perform", calls = { "enqueue" }, common = true },
+},
+```
+
+A framework that defines `perform_later` is no part of the workspace, so without this nobody calls
+`perform`. With it each such call is one of `perform` too, at the same place, and its edge is as
+good as what tells the class: proven for `SyncJob.perform_later` and for a variable that holds a
+`SyncJob`, a guess for `job.perform_later` where nothing says what `job` is. `common = true` is for
+a word that other things have a method for (`dispatch`, `enqueue`): then only a call that tells the
+class counts, and no guess is made. A class that defines `perform_later` itself runs its own, and
+its body says what that calls. A rename of `perform` stops at these calls: they do not spell it.
+
+Use it only where the name of the method is fixed. Ruby has it for Active Job, Sidekiq (with
+`push_bulk` of sidekiq-bulk) and Delayed Job, PHP for Laravel's `dispatch` (`handle`), Python for a
+Celery task that is a class (`delay` runs `run`).
+
+```lua
+actions = {
+  bases = { "ActionMailer::Base" },          -- whose subclasses take the call
+  through = { "with" },                      -- `UserMailer.with(user: 1).welcome`
+},
+```
+
+A class that is built on one of `bases` makes an instance for a call on the class:
+`UserMailer.welcome(user)` is a call of the public `UserMailer#welcome`. Read in Ruby.
+
 ### `receivers`
 
 **Provisional**: names and meanings may change in a minor release. How `x.m()` finds the type of `x` without Tier 3 (P1.5): the spellings

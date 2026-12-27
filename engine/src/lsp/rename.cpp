@@ -390,16 +390,8 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto files = files_by_uri(service, t.symbol);
     std::vector<Site> sites =
         family_references(service, places, files, t.symbol, own, family, context.stop());
-    const auto* language =
-        t.symbol.snap && t.symbol.row != kNoRow
-            ? t.symbol.snap->languages().find(t.symbol.snap->symbols().language(t.symbol.row))
-            : nullptr;
     for (Site& site : sites) { // the name in `class_name: "Shop::Customer"`
-        const auto text = site.text.locator->text();
-        const auto written = text.substr(site.span.begin, site.span.end - site.span.begin);
-        if (language == nullptr || language->rules().run_target(written) != t.cursor.name) {
-            site.span = indexer::identifier_in(text, site.span, t.cursor.name);
-        }
+        site.span = indexer::identifier_in(site.text.locator->text(), site.span, t.cursor.name);
     }
     auto uses = text_uses(service, t.symbol, own, family, context.stop());
     add_along(places, t.symbol, uses, sites);

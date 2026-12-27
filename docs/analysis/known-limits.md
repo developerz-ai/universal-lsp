@@ -239,11 +239,6 @@ A use of such a container is proven where something says that its places are of 
 project file, a gem, a Rails application, a `require` of the one by the other. In a bare directory of
 Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 
-When Ruby can resolve the receiver to a class, Active Job's `perform_later` and `perform_now` and
-Sidekiq's `perform_async`, `perform_in` and `perform_at` count as calls of that class's instance
-`perform`. An unresolved receiver gives no proven call. Rename does not rewrite these framework
-method names.
-
 ## What has no edge
 
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
@@ -256,6 +251,16 @@ method names.
 - **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
   `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
   alone it would hide the use it is.
+- **A job that is enqueued by a value is a guess, and by its name as text nothing.**
+  `job.perform_later` with nothing to say what `job` is has an edge to each `perform`, where there are
+  up to 32, and is `unexplained` for each where there are more.
+  `Sidekiq::Client.push("class" => "SyncJob")` or a line of its settings file has none. The `enqueue` of
+  Delayed Job and Laravel's `dispatch($job)` make no guess either, for much else is called so.
+- **Frameworks whose jobs have no edge**: Laravel's listeners (`OrderPaid::dispatch()` calls no
+  `handle`: which listener hears it is a map), Celery's `.s()` and `.si()` (a use of the task, no
+  call), Oban's `new/1 |> Oban.insert()`, `GenServer.cast` and its `handle_cast`, Hangfire's lambdas.
+  Python's `Thread(target=f)` is a use of `f`. Java's `executor.submit(task)` runs the `run` or the
+  `call` of an interface that the JDK has, which is not indexed.
 
 - **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
   entry points are not read, so a parameter that no `conftest.py`, class or import explains is a

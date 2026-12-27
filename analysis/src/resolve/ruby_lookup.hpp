@@ -72,9 +72,9 @@ public:
     /// A bare call in `owner`; `on_class`: in a `def self.f`.
     Outcome self_call(SymRef owner, std::string_view name, extract::RefContext context,
                       bool on_class);
-    /// `o`, what `receiver.name` gave: an instance method is no answer on a class.
-    void class_call(std::string_view receiver, Outcome& o);
-    Outcome registered_call(std::uint32_t ref, std::string_view target);
+    /// `o`, what reference `ref`, `receiver.name`, gave: an instance method is no answer on a
+    /// class, but on one that makes an instance for it (plugin.lua `actions`).
+    void class_call(std::uint32_t ref, std::string_view receiver, Outcome& o);
     /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
     bool extended(SymRef cls, int depth = 0);
 
@@ -182,8 +182,20 @@ private:
     std::optional<SymRef> home_of(std::string_view constant, std::span<const SymRef> found,
                                   Autoload::Home least);
     // ruby_associations.cpp
-    /// Whether `cls` is built on a class that has associations (plugin.lua `associations`).
-    bool is_model(SymRef cls);
+    /// Whether `cls` is built on one of `bases`, spelled whole: `ActiveRecord::Base`.
+    bool built_on_one(SymRef cls, const std::vector<std::string>& bases);
+
+    // ruby_methods.cpp
+    /// class_call() for a class by its name: `o` may be one of its instances'.
+    void of_the_class(Outcome& o);
+
+    // ruby_actions.cpp
+    /// `UserMailer.welcome(user)`, and behind `UserMailer.with(...)`: the instance's method, where
+    /// the class is one of the plugin's `actions`.
+    void action_call(std::uint32_t ref, std::string_view receiver, Outcome& o);
+    /// The class that is called there, by its name; "" for what no name says.
+    std::string_view called_class(std::uint32_t ref, std::string_view receiver,
+                                  const std::vector<std::string>& through) const;
 
     /// What asking ancestors for a method gives.
     struct Answer {

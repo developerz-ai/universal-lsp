@@ -56,25 +56,36 @@ TEST_F(SpelledUses, ASetterIsCalledByItsAttribute) {
     EXPECT_EQ(quoted("Note::body="), (Places{"use.rb:5"}));
 }
 
-TEST_F(SpelledUses, RegisteredCallsAreUsesOnlyOfTheirReceiver) {
-    load({{"one.rb", "class One\n  def perform = 1\nend\n"},
-          {"two.rb", "class Two\n  def perform = 2\nend\n"},
+// `perform_later` spells no `perform`: each is a use of the job it names alone, and one that may be
+// of this job is told as such. A mock and a comment name the word and run nothing.
+TEST_F(SpelledUses, AnEnqueueIsAUseOfItsJob) {
+    load({{"one.rb", "class One\n  def perform\n  end\nend\n"},
+          {"two.rb", "class Two\n  def perform\n  end\nend\n"},
+          {"held.rb", "Chosen = pick(One, Two)\n"},
           {"use.rb", "require_relative 'one'\nrequire_relative 'two'\n"
-                     "def go(job)\n  One.perform_later\n  Two.perform_async\n"
-                     "  One.new.perform\n  job.perform_now\n  # One.perform_in(2)\n"
-                     "  perform_async = nil\nend\n"}});
-    EXPECT_EQ(listed("One#perform"), (Places{"use.rb:4", "use.rb:6"}));
-    EXPECT_EQ(listed("Two#perform"), (Places{"use.rb:5"}));
-    EXPECT_EQ(unexplained("One#perform"), (Places{"use.rb:7"}));
-    const auto sites = indexer::reference_sites(*snap_, node("One#perform"));
-    ASSERT_EQ(sites.size(), 2U);
-    EXPECT_EQ(sites.front().as, "perform_later");
-    EXPECT_EQ(sites.front().end - sites.front().begin, 13U);
-    const auto text = slurp(repo() / "use.rb");
-    auto changed = text;
-    changed.replace(changed.find("One.perform_later"), 3, "two");
-    spit(repo() / "use.rb", changed);
-    EXPECT_EQ(unexplained("One#perform"), (Places{"use.rb:4", "use.rb:6", "use.rb:7"}));
+                     "class Use\n  def go\n    One.perform_later; Two.perform_later\n"
+                     "    Two.set(wait: 5).perform_async\n    # One.perform_in(2)\n"
+                     "    expect(One).to receive(:perform_later)\n    One.perform_now\n"
+                     "  end\nend\n"},
+          {"any.rb", "class Any\n  def held(job)\n    job.perform_now\n  end\n\n"
+                     "  def chosen\n    Chosen.perform_later\n  end\nend\n"}});
+    EXPECT_EQ(listed("One#perform"), (Places{"any.rb:3", "use.rb:5", "use.rb:9"}));
+    EXPECT_EQ(listed("Two#perform"), (Places{"any.rb:3", "use.rb:5", "use.rb:6"}));
+    EXPECT_EQ(unexplained("One#perform"), (Places{"any.rb:7"}));
+    EXPECT_EQ(unexplained("Two#perform"), (Places{"any.rb:7"}));
+    for (const auto& site : indexer::settled_sites(*snap_, node("One#perform"), {.root = repo()})) {
+        EXPECT_EQ(site.certain, at(site.file, site.line) != "any.rb:3");
+    }
+}
+
+// The class of the call has a method of that name: its body says what it runs.
+TEST_F(SpelledUses, AClassWithItsOwnEnqueueHidesNothing) {
+    load({{"own.rb", "class Own\n  def self.perform_later(id)\n    new.perform(id)\n  end\n\n"
+                     "  def perform(id)\n  end\nend\n"},
+          {"use.rb", "class Use\n  def go\n    Own.perform_later(1)\n  end\nend\n"}});
+    EXPECT_EQ(listed("Own#perform"), (Places{"own.rb:3"}));
+    EXPECT_EQ(unexplained("Own#perform"), Places{});
+    EXPECT_EQ(listed("Own.perform_later"), (Places{"use.rb:3"}));
 }
 
 const Files kPage{{"app/javascript/controllers/chat_controller.js",

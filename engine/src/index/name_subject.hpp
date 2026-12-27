@@ -216,6 +216,9 @@ private:
     mutable std::optional<std::vector<std::uint32_t>> used_in_;
 };
 
+/// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
+std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
+
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);
 /// `a.b::c` -> `c`, `App\Cart` -> `Cart`.

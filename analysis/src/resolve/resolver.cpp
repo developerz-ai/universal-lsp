@@ -8,7 +8,6 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
-#include <tuple>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -60,9 +59,6 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     // Of a file that changed, until resolve() tells anew: a header removed before that still
     // finds who included it through this file (dependents_of_includes).
     static_cast<Resolved&>(next) = std::move(static_cast<Resolved&>(ws.records[id]));
-    if (!shifted) {
-        next.registered_calls.clear(); // reference rows belong to the old source
-    }
     ws.records[id] = std::move(next);
     ws.names.add(id, ws.records[id]);
     ws.cpp_names.add(ws.strings, id, ws.records[id]);
@@ -118,7 +114,6 @@ FileResolution Resolver::resolution(FileId file) const {
     FileResolution out;
     out.imports = rec.imports;
     out.edges = rec.edges.edges();
-    out.registered_calls = rec.registered_calls;
     out.consulted.reserve(rec.consulted.size());
     for (const auto sid : rec.consulted) {
         out.consulted.emplace_back(ws_->strings.str(sid));
@@ -192,11 +187,6 @@ void Resolver::move_rows(FileId file, const MovedRows& moved) {
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
-        std::erase_if(rec.registered_calls,
-                      [&](RegisteredCallSite& s) { return !follow(s.target); });
-        std::ranges::sort(rec.registered_calls, {}, [](const RegisteredCallSite& s) {
-            return std::tuple{s.reference, s.target.file, s.target.def};
-        });
         std::ranges::sort(edges, {}, edge_order);
         rec.edges = PackedEdges(edges);
         rec.anew = true;
@@ -340,13 +330,6 @@ std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {
         throw not_live("resolve::Resolver::keyword_targets", file);
     }
     return ws_->records[file].keyword_targets;
-}
-
-std::span<const RegisteredCallSite> Resolver::registered_calls(FileId file) const {
-    if (!live(file)) {
-        throw not_live("resolve::Resolver::registered_calls", file);
-    }
-    return ws_->records[file].registered_calls;
 }
 
 } // namespace ulsp::analysis::resolve

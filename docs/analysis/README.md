@@ -593,6 +593,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   does, from the model's whole name outward. Certain in a class built on `ActiveRecord::Base`; in a
   module, which any class may include, and in any other class a guess. An association `through:`
   another and a `polymorphic:` one say no class by their name, and have no edge.
+- **A method that a framework runs** (`extract/framework_runs.cpp`, the plugin's `runs`):
+  `SyncJob.perform_later(1)` has a second reference at the same word, a call of `perform` on an
+  instance of what tells the class (`extract::kRun`). It is resolved as any call on a typed value
+  is, private methods too. Where `perform_later` itself resolves to one of the class the second is
+  dropped, and to one of a base it is a guess: the wrapper's body says what runs.
+- **Mailer actions** (`resolve/ruby_actions.cpp`, the plugin's `actions`): `UserMailer.welcome(user)`
+  and `UserMailer.with(...).welcome` call the public instance method of a class built on
+  `ActionMailer::Base`.
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

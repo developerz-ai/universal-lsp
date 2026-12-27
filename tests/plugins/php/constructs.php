@@ -194,3 +194,16 @@ if (!function_exists('Example\Shop\polyfill')) {
 }
 
 echo total([Square::unit()]), PHP_EOL;
+
+class SendInvoice
+{
+    public function handle(): void {}
+}
+
+function pay($job): void
+{
+    SendInvoice::dispatch(1)->onQueue('low');
+    dispatch(new SendInvoice(1));
+    Bus::dispatchSync(new SendInvoice(1));
+    $job->dispatch(1);
+}

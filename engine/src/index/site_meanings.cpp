@@ -211,7 +211,6 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         return out;
     }
     const std::string name(snap.symbols().name(row));
-    const auto* lang = snap.languages().find(snap.symbols().language(row));
     const bool crowded = crowded_name(snap, name);
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
     for (std::size_t i = 0; i < sites.size();) {
@@ -221,9 +220,6 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
         const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
-            if (!site.as.empty() && lang != nullptr && lang->rules().run_target(site.as) == name) {
-                continue; // the written token and its certainty are already known
-            }
             if ((site.import && !shadowed) || (!site.certain && !site.shared && !guesses)) {
                 continue;
             }

@@ -117,11 +117,6 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
     // An edge says that a function uses `total`, not where: `o.total` beside it is read apart.
     const auto sites = indexer::settled_sites(snap, snap.row_node(symbol.row),
                                               name_scan(service, symbol, 0, stop), false);
-    const auto* language = snap.languages().find(snap.symbols().language(symbol.row));
-    const bool exact_calls =
-        language != nullptr && std::ranges::any_of(language->rules().runs, [&](const auto& rule) {
-            return rule.target == symbol.name;
-        });
     // Per file: the sources (scopes) that reference the symbol, with certainty.
     std::map<std::uint32_t, std::map<std::uint32_t, bool>>
         by_file; // file -> source node -> certain
@@ -134,9 +129,6 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         const ViewPtr open = open_view(service, *symbol.folder, path);
         if (open && open->language() != nullptr &&
             core::hash128(open->text()) != snap.files()[file]->content) {
-            if (exact_calls) {
-                continue; // no per-reference resolution for the edited text
-            }
             const FileFacts& live = open->facts(stop);
             std::map<std::uint32_t, bool> scopes;
             for (const auto& [source, certain] : sources) {
@@ -155,16 +147,8 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (!text) {
             continue;
         }
-        if (exact_calls && core::hash128(text->locator->text()) != snap.files()[file]->content) {
-            continue;
-        }
         const FileFacts& facts = snap.files()[file]->extracted->facts();
         for (const auto& site : sites) {
-            if (site.file == file && !site.as.empty() && exact_calls &&
-                language->rules().run_target(site.as) == symbol.name) {
-                out.push_back({*text, {site.begin, site.end}, site.certain, false, false});
-                continue;
-            }
             const auto at = site.file == file
                                 ? std::ranges::find(facts.refs.range, site.begin,
                                                     [](const analysis::extract::Range& r) {
@@ -300,20 +284,8 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
             }
         }
     }
-    const auto* language =
-        symbol.snap && symbol.row != kNoRow
-            ? symbol.snap->languages().find(symbol.snap->symbols().language(symbol.row))
-            : nullptr;
     for (Site& site : out) {
-        const auto text = site.text.locator->text();
-        if (language != nullptr && site.span.begin <= site.span.end &&
-            site.span.end <= text.size()) {
-            const auto written = text.substr(site.span.begin, site.span.end - site.span.begin);
-            if (language->rules().run_target(written) == symbol.name) {
-                continue; // rename must see the whole framework spelling
-            }
-        }
-        site.span = identifier_in(text, site.span, symbol.name);
+        site.span = identifier_in(site.text.locator->text(), site.span, symbol.name);
     }
     if (own) {
         if (own->shared) {

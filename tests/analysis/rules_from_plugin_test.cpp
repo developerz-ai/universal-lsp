@@ -203,7 +203,7 @@ void change(std::vector<ulsp::plugin::SingularEnding>& field) {
 }
 
 void change(std::vector<ulsp::plugin::RunRule>& field) {
-    field.push_back({.target = "work", .spellings = {"later"}});
+    field.push_back({.method = "work", .calls = {"later"}, .through = {}, .given = {}});
 }
 
 template <class Enum>
@@ -221,8 +221,8 @@ std::set<std::string> fingerprints(std::index_sequence<I...>) {
         // The bindings name every field: a new one stops this compiling. The queries are
         // hashed as texts, beside the rules.
         auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter, keywords,
-               wrappers, annotations, provider_files, names, receivers, singular, reopened, limit,
-               runs] = rules;
+               wrappers, annotations, provider_files, names, receivers, singular, runs, reopened,
+               limit] = rules;
         static_cast<void>(std::tie(tags, facts, locals, injections));
         static_cast<void>(provider_files); // the resolver's
         auto& [arrow, colon, type_call, literal, any_case, new_method, constructors, separator,
@@ -250,6 +250,22 @@ TEST(RulesFromPlugin, EveryRuleIsPartOfTheFingerprint) {
     EXPECT_EQ(all.size(), rules + 1) << "two different rule sets have one fingerprint";
 }
 
+// Each part of a `runs` says which reference a file has.
+TEST(RulesFromPlugin, EveryPartOfARunIsPartOfTheFingerprint) {
+    const auto key = [](ulsp::plugin::RunRule rule) {
+        extract::ExtractionRules rules;
+        rules.runs = {std::move(rule)};
+        return extract::rules_fingerprint(rules, {});
+    };
+    const std::set<std::string> all{
+        key({.method = "a", .calls = {"b"}, .through = {}, .given = {}}),
+        key({.method = "c", .calls = {"b"}, .through = {}, .given = {}}),
+        key({.method = "a", .calls = {}, .through = {"b"}, .given = {}}),
+        key({.method = "a", .calls = {}, .through = {}, .given = {"b"}}),
+        key({.method = "a", .calls = {"b"}, .through = {}, .given = {}, .common = true})};
+    EXPECT_EQ(all.size(), 5U);
+}
+
 // Lists that differ are keys that differ, however their entries are spelled: each
 // list is framed by its length.
 TEST(RulesFromPlugin, NoTwoListsOfRulesShareAFingerprint) {
@@ -274,28 +290,6 @@ TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     EXPECT_EQ(registry.detect(".busted", {}), registry.find("lua"));
     EXPECT_EQ(registry.find("ruby")->spec().imports.resolvers.size(), 2U);
     EXPECT_TRUE(registry.find("ruby")->spec().imports.wildcard);
-    const auto& ruby = registry.find("ruby")->rules();
-    for (const auto word :
-         {"perform_later", "perform_now", "perform_async", "perform_in", "perform_at"}) {
-        EXPECT_EQ(ruby.run_target(word), "perform");
-    }
-    EXPECT_TRUE(ruby.run_target("perform_later!").empty());
-    EXPECT_TRUE(registry.find("lua")->rules().run_target("perform_later").empty());
-}
-
-TEST(RulesFromPlugin, RunsOrderIsCanonicalAndTheTargetIsFingerprinted) {
-    const auto lower = [](const std::string& runs) {
-        return extract::rules_from_plugin(plugin_from({{"plugin.lua", R"lua(return {
-  name = "x", version = "0.1.0", engine = ">=1.0",
-  languages = { { id = "x", extensions = { ".x" } } },
-  grammar = { official = "ruby" }, runs = )lua" + runs + "}"}}));
-    };
-    const auto a = lower("{ work = { 'now', 'later' }, check = { 'check_now' } }");
-    const auto b = lower("{ check = { 'check_now' }, work = { 'later', 'now' } }");
-    const auto c = lower("{ check = { 'check_now' }, run = { 'later', 'now' } }");
-    EXPECT_EQ(a.run_target("later"), "work");
-    EXPECT_EQ(extract::rules_fingerprint(a, {}), extract::rules_fingerprint(b, {}));
-    EXPECT_NE(extract::rules_fingerprint(b, {}), extract::rules_fingerprint(c, {}));
 }
 
 // Every process holds the registry: it must not copy what the binary holds.

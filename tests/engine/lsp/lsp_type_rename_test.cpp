@@ -320,16 +320,21 @@ TEST_F(LspFamilyRename, AnAssociationStopsItAndABareSuperDoesNot) {
     EXPECT_EQ(edited(along, uri("lib/port.rb"), port), with(port, "pace", "Fresh"));
 }
 
-TEST_F(LspFamilyRename, AnEnqueueRefusesTheMethodRename) {
-    const std::string job = "class Job\n  def perform = 1\nend\n";
+// `perform_later` runs `perform` and does not spell it: it is a reference, and no rename writes it.
+TEST_F(LspFamilyRename, AnEnqueueStopsTheMethods) {
+    const std::string job = "class Job\n  def perform\n  end\nend\n";
     spit(repo() / "lib/job.rb", job);
-    spit(repo() / "lib/run.rb", "require_relative 'job'\nJob.perform_later\n");
+    spit(repo() / "lib/run.rb", "Job.perform_later\n");
     settle_index();
-    const auto here = uri("lib/job.rb");
-    open(here, job, "ruby");
-    const auto refs = request("textDocument/references",
-                              R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
-                                  position(1, 7) + R"(,"context":{"includeDeclaration":false}})");
+    const auto refused = rename("lib/job.rb", job, "ruby", "perform");
+    EXPECT_NE(refused.error(), 0);
+    const std::string why(refused.message());
+    EXPECT_NE(why.find("1 place(s) name it in another spelling"), std::string::npos) << why;
+    EXPECT_NE(why.find("lib/run.rb:1"), std::string::npos) << why;
+    const auto refs =
+        request("textDocument/references", R"({"textDocument":{"uri":")" + uri("lib/job.rb") +
+                                               R"("},"position":)" + position(1, 7) +
+                                               R"(,"context":{"includeDeclaration":false}})");
     ASSERT_EQ(refs.error(), 0) << refs.message();
     const auto locations = refs.result().elements();
     ASSERT_EQ(locations.size(), 1U);
@@ -337,13 +342,6 @@ TEST_F(LspFamilyRename, AnEnqueueRefusesTheMethodRename) {
     const auto range = locations.front().require("range");
     EXPECT_EQ(range.require("start").require("character").as_uint32(), 4U);
     EXPECT_EQ(range.require("end").require("character").as_uint32(), 17U);
-    const auto reply =
-        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
-                                           position(1, 7) + R"(,"newName":"work"})");
-    EXPECT_NE(reply.error(), 0);
-    EXPECT_FALSE(reply.result().present());
-    EXPECT_NE(std::string(reply.message()).find("another spelling"), std::string::npos)
-        << reply.message();
 }
 
 // A base that only may declare the method stops the MCP tool, which can be told to go on.

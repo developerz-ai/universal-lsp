@@ -118,13 +118,14 @@ public:
     std::optional<ProvenPlace> proven(const AskedName& name, std::uint32_t begin);
     /// The same by what is indexed of the file; nothing where only its syntax tells.
     std::optional<NameVerdict> by_facts(const NameSubject& subject, std::uint32_t begin);
-    NameVerdict registered(const NameSubject& subject, const std::string& written,
-                           std::uint32_t begin);
     /// The same for a place by_facts() says nothing of. Parses the file, once.
     NameVerdict by_syntax(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
 
     /// Whether the place at `begin` spells NameSubject::attribute, not the whole name.
     bool is_attribute(const NameSubject& subject, std::uint32_t begin);
+
+    /// The same of a place that spells one of run_words(), whatever has to be read.
+    NameVerdict by_run(const NameSubject& subject, std::uint32_t begin); // name_runs.cpp
 
     /// NameScan::imports_told of the place at `begin`.
     bool told_by_a_use(const NameSubject& subject, std::uint32_t begin, std::uint32_t end);
@@ -194,6 +195,12 @@ private:
 
     const Spelled& references(const std::string& name);
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
+
+    // name_runs.cpp
+    /// Reference `ref` is written as no call of the name is, so its syntax does not say what it
+    /// means: what a framework runs for another word.
+    bool unspelled(std::uint32_t ref) const;
+
     std::optional<NameVerdict> by_definition(const NameSubject& subject, std::uint32_t begin);
     bool may_take_a_member(std::uint32_t begin) const;
     bool of_unnamed_object(const NameSubject& subject, std::uint32_t def);

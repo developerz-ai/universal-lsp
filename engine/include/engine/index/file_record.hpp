@@ -18,7 +18,6 @@
 #include <mutex>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -202,22 +201,11 @@ struct KeywordTarget {
     friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
 };
 
-struct RegisteredCallSite {
-    std::uint32_t reference;
-    std::uint64_t target_node;
-    bool certain;
-
-    auto order() const { return std::pair{reference, target_node}; }
-
-    friend bool operator==(const RegisteredCallSite&, const RegisteredCallSite&) = default;
-};
-
 /// What only resolving a file tells of it, and no definition or edge of the graph holds. A
 /// saved file whose text only moved is not resolved again: it keeps the one it had
 /// (LiveIndex::apply), so whatever is added here is never lost to such a save.
 struct ResolvedTables {
-    std::vector<KeywordTarget> keyword_targets;       // sorted by reference row
-    std::vector<RegisteredCallSite> registered_calls; // sorted by (reference, target_node)
+    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
 
     friend bool operator==(const ResolvedTables&, const ResolvedTables&) = default;
 };

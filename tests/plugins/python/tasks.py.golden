@@ -1,0 +1,34 @@
+## outline
+L4 class Resize
+L5 def run
+L10 def sweep
+L14 def send
+
+## facts
+language python
+def class Resize @4:1-6:21 name@4:7-4:13 sig="class Resize(Task):"
+  def method Resize.run @5:5-6:21 name@5:9-5:12 sig="def run(self, width):"
+def function sweep @10:1-11:17 name@10:5-10:10 sig="def sweep(limit):"
+def function send @14:1-17:18 name@14:5-14:9 sig="def send(task):"
+param Resize.run self @71-75 keyword
+param Resize.run width @77-82 keyword
+param sweep limit @131-136 keyword
+param send task @167-171 keyword
+ref import Task @1:20-1:24
+ref import shared_task @1:26-1:37
+ref inherit Task @4:14-4:18 in=Resize
+ref read width @6:16-6:21 in=Resize.run
+ref decorate shared_task @9:2-9:13
+ref read limit @11:12-11:17 in=sweep
+ref call Resize @15:5-15:11 in=send
+ref call delay @15:14-15:19 in=send recv=Resize
+ref call run @15:14-15:19 in=send recv=?run:Resize rtype=Resize
+ref read sweep @16:5-16:10 in=send
+ref call delay @16:11-16:16 in=send recv=sweep
+ref call delay @17:10-17:15 in=send recv=task
+import "celery" @1:1-1:37 names=Task,shared_task
+
+## edges
+tasks.py:send -calls[resolved]-> tasks.py:Resize
+tasks.py:send -calls[resolved]-> tasks.py:Resize.run
+tasks.py:send -reads[resolved]-> tasks.py:sweep

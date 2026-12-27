@@ -33,6 +33,7 @@ LanguageSpec language_spec(const plugin::Plugin& plugin, const plugin::LanguageS
         .imports = plugin.rules.imports,
         .autoload = plugin.rules.autoload,
         .associations = plugin.rules.associations,
+        .actions = plugin.rules.actions,
         .entrypoints = plugin.rules.entrypoints,
         .tests = plugin.rules.tests,
         .types = nullptr,

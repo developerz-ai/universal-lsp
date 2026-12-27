@@ -111,7 +111,7 @@ From the change, and from everything that depends on it, `affected` follows
 
 - every edge, a guessed one too;
 - every place that spells the name and that no edge explains ([mcp.md](mcp.md#what-a-zero-says));
-- from a method to who has its class: `SyncJob.perform_later` runs `perform`, and a
+- from a method to who has its class: `retry_with(SyncJob)` may run its `perform`, and a
   `Port` runs the `step` of what implements it, without writing the name;
 - from what nothing proven uses to who loads its file;
 - from a C or C++ function to one of its name that may be it, where the syntax does not say what

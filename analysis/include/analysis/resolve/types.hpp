@@ -86,17 +86,10 @@ struct ImportResolution {
 /// One file's last resolution, in a form a cache can persist and hand back
 /// to Resolver::restore — so a warm start re-resolves only what changed.
 /// FileIds are the resolver's own; a cache that renumbers files maps them.
-struct RegisteredCallSite {
-    std::uint32_t reference;
-    SymRef target;
-    bool certain;
-};
-
 struct FileResolution {
     /// One per import statement of the facts.
     std::vector<ImportResolution> imports;
     std::vector<ResolvedEdge> edges;
-    std::vector<RegisteredCallSite> registered_calls;
     /// Names the resolution consulted (the reverse index's input), sorted.
     std::vector<std::string> consulted;
     std::vector<std::string> import_stems;

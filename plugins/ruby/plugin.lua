@@ -34,10 +34,6 @@ return {
   -- `private def area`, `attr_reader :side`: a call that is there for the definition in it.
   extraction = { qualifier = "::", setter_suffix = "=", wrappers = { "call" } },
 
-  runs = {
-    perform = { "perform_later", "perform_now", "perform_async", "perform_in", "perform_at" },
-  },
-
   -- require_relative from the file's dir first, then the load path roots
   -- Bundler and Rails set up. A `require` brings every top-level name in.
   imports = {
@@ -101,6 +97,33 @@ return {
       { many = "ta", one = "tum" }, { many = "ia", one = "ium" }, { many = "news", one = "news" },
       { many = "ss", one = "ss" }, { many = "s", one = "" },
     },
+  },
+
+  -- Active Job and Sidekiq run a job's `perform`, whoever is told to: `SyncJob.perform_later(1)`,
+  -- `SyncJob.set(wait: 5).perform_later(1)`, `ActiveJob.perform_all_later(SyncJob.new(1))`. Of
+  -- `enqueue` (`SyncJob.new(1).enqueue`, Delayed Job) and `push_bulk` (sidekiq-bulk) others have
+  -- one too.
+  runs = {
+    {
+      method = "perform",
+      calls = {
+        "perform_later", "perform_now", "perform_async", "perform_in", "perform_at", "perform_bulk",
+        "perform_sync", "perform_inline",
+      },
+      through = { "set" },
+      given = { "perform_all_later" },
+    },
+    {
+      method = "perform", calls = { "enqueue", "push_bulk" }, through = { "set" }, given = { "enqueue" },
+      common = true,
+    },
+  },
+
+  -- `UserMailer.with(user: user).welcome`: a mailer's action is a method of its instances.
+  -- `Devise::Mailer` is one of a gem that applications build theirs on.
+  actions = {
+    bases = { "ActionMailer::Base", "ApplicationMailer", "Devise::Mailer" },
+    through = { "with" },
   },
 
   receivers = {

@@ -156,7 +156,9 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
             resolve_ruby_examples_test.cpp resolve_ruby_sides_test.cpp
             resolve_ruby_autoload_test.cpp resolve_ruby_rooted_test.cpp
-            resolve_ruby_associations_test.cpp resolve_test_names_test.cpp
+            resolve_ruby_associations_test.cpp resolve_ruby_actions_test.cpp
+            resolve_framework_runs_test.cpp
+            resolve_test_names_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp

@@ -74,6 +74,12 @@ inline constexpr std::string_view kProvided = "?provided";
 /// before it, whose type nothing here reads.
 inline constexpr std::string_view kLeftOperand = "?infix";
 
+/// In front of the receiver of what a framework runs for the call written there (plugin.lua
+/// `runs`): `?run:SyncJob` is that of `perform`, for `SyncJob.perform_later(1)`. It is an instance
+/// of the class, as the receiver type says; without one, of what class is not told. The call has
+/// the same place under its own name.
+inline constexpr std::string_view kRun = "?run:";
+
 /// Whether `receiver` is one of the two that run a constructor.
 constexpr bool runs_constructor(std::string_view receiver) noexcept {
     return receiver.starts_with(kBaseConstructor) || receiver.starts_with(kOwnConstructor);

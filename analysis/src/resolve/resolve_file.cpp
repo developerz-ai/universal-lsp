@@ -1,5 +1,6 @@
 // One file's references as edges: each looked up, and what it finds kept with how sure it
 // is. Also the edges no reference spells: what contains what, what a test is of, routes.
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/resolve/resolver.hpp"
 #include "constructors.hpp"
 #include "cpp_entities.hpp"
@@ -13,8 +14,9 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
-#include <tuple>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -57,6 +59,48 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
         return rust_edge(edge, kind);
     }
     return extract::names_type(kind) ? EdgeKind::references : edge;
+}
+
+/// The call that has a framework run what `run` calls, a reference of extract::kRun: at the same
+/// word, or in front of it and given the instance (plugin.lua `runs`).
+std::optional<std::uint32_t> run_by(const extract::FileFacts& facts,
+                                    const std::vector<plugin::RunRule>& runs, std::uint32_t run) {
+    const auto& refs = facts.refs;
+    const auto has = [](const std::vector<std::string>& words, std::string_view word) {
+        return std::ranges::find(words, word) != words.end();
+    };
+    for (auto r = run; r-- > 0;) {
+        const auto word = facts.str(refs.name[r]);
+        const bool here = refs.range[r].bytes == refs.range[run].bytes;
+        const auto does = [&](const plugin::RunRule& rule) {
+            return rule.method == facts.str(refs.name[run]) &&
+                   (has(rule.given, word) || (here && has(rule.calls, word)));
+        };
+        if (refs.context[r] == extract::RefContext::call && std::ranges::any_of(runs, does)) {
+            return r;
+        }
+    }
+    return std::nullopt;
+}
+
+/// `run`, what a framework runs where `called` is what the word there names: nothing where the
+/// class has a method of that name itself, whose body says what it runs; and no more than a guess
+/// where another has it, what the class is built on or who is given the instance.
+void leave_to_its_own(Workspace& ws, const Outcome& called, Outcome& run) {
+    const auto own = called.definition();
+    if (!own) {
+        return;
+    }
+    const auto owner = [&](SymRef method) {
+        const auto& there = ws.records[method.file];
+        const auto parent = there.surface().defs.parent[method.def];
+        return parent == kNone ? std::nullopt : std::optional(there.def_qname[parent]);
+    };
+    if (owner(*own) && owner(*own) == owner(run.targets.front())) {
+        run = Outcome{};
+    } else {
+        run.demote();
+    }
 }
 
 void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
@@ -105,8 +149,6 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     ws.asking = ws.speaker = file;
     rec.parked = rec.over_cap = rec.external = 0;
     rec.keyword_targets.clear();
-    rec.registered_calls.clear();
-    const auto& rules = rules_of(ws, facts.language);
     const auto take = [&](std::uint32_t from, EdgeKind edge, const Outcome& o,
                           std::string_view name = {}) {
         switch (o.kind) {
@@ -163,29 +205,13 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
-            const auto name = facts.str(facts.refs.name[r]);
-            const auto ordinary = lookup.resolve(r);
-            const auto added = lookup.registered_call(r, ordinary);
-            take(facts.refs.enclosing[r], *kind, ordinary, name);
-            if (added.found() || added.kind == Outcome::Kind::over_cap) {
-                take(facts.refs.enclosing[r], EdgeKind::calls, added, rules.run_target(name));
-            }
-            // Keep exact ordinary calls to the same method names too: scope edges conflate
-            // their evidence with that of the DSL calls, including calls to namesakes.
-            const bool written_directly =
-                *kind == EdgeKind::calls && std::ranges::any_of(rules.runs, [&](const auto& rule) {
-                    return rule.target == name;
-                });
-            const auto& sites = added.found() ? added : ordinary;
-            if ((added.found() || written_directly ||
-                 (ordinary.certain() && ordinary.provenance == Provenance::resolved &&
-                  !rules.run_target(name).empty())) &&
-                sites.found()) {
-                const bool certain = sites.certain() && sites.provenance != Provenance::heuristic;
-                for (const auto target : sites.targets) {
-                    rec.registered_calls.push_back({r, target, certain});
+            auto o = lookup.resolve(r);
+            if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
+                if (const auto by = run_by(facts, rules_of(ws, rec.language).runs, r)) {
+                    leave_to_its_own(ws, lookup.resolve(*by), o);
                 }
             }
+            take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {
@@ -206,9 +232,6 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
     cpp_definition_edges(ws, file, consulted, edges);
 
     std::ranges::sort(edges, {}, edge_order);
-    std::ranges::sort(rec.registered_calls, {}, [](const RegisteredCallSite& site) {
-        return std::tuple{site.reference, site.target.file, site.target.def};
-    });
     const auto dup = std::ranges::unique(edges);
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());

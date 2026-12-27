@@ -558,7 +558,8 @@ as uses left behind, and `textDocument/rename` refuses.
 
 A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
 `Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has
-them. `class_name: "Customer"` spells the name and is written. Where Rails finds the class by its
+them. `class_name: "Customer"` spells the name and is written. `SyncJob.perform_later(1)` runs
+`perform`, and stops a rename so too. Where Rails finds the class by its
 file's name (`app/models/customer.rb`) the answer says that the file has to be renamed too.
 
 #### An edit changes one definition

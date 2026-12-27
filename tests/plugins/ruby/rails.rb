@@ -61,3 +61,27 @@ end
 
 gem "twilio-ruby", "~> 7"
 gem 'ruby-openai'
+
+# A framework runs `perform` for other words, and an action of a mailer on its class.
+class SyncJob < ApplicationJob
+  def perform(id)
+    self.class.set(wait: 5).perform_later(id)
+  end
+end
+
+class OrderMailer < ApplicationMailer
+  def paid(order)
+  end
+end
+
+class Checkout < ApplicationRecord
+  belongs_to :order
+
+  def pay(job, ids)
+    SyncJob.perform_async(id)
+    SyncJob.set(queue: :low).perform_in(5, id)
+    ActiveJob.perform_all_later(ids.map { |i| SyncJob.new(i) })
+    job.perform_later
+    OrderMailer.with(order: order).paid(order).deliver_later
+  end
+end

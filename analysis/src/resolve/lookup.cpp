@@ -209,7 +209,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                         setter ? RefContext::call : context, enclosing,
                         {.via = refs.receiver_via[ref], .text = told ? type : extract::kUndecided});
         if (self_.language == "ruby") {
-            ruby().class_call(receiver, o);
+            ruby().class_call(ref, receiver, o);
             ruby().instance_call(o); // `self.f`
         }
         if (self_.language == "python" && receiver == "super") {

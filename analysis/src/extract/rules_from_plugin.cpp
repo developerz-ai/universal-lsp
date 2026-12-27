@@ -2,7 +2,6 @@
 
 #include "engine/plugin/official.hpp"
 
-#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <type_traits>
@@ -104,15 +103,6 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     return r;
 }
 
-std::string_view ExtractionRules::run_target(std::string_view spelling) const {
-    for (const auto& rule : runs) {
-        if (std::ranges::binary_search(rule.spellings, spelling)) {
-            return rule.target;
-        }
-    }
-    return {};
-}
-
 void append_framed(std::string& out, std::string_view part) {
     out += std::to_string(part.size());
     out += ':';
@@ -161,7 +151,7 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
     // it is said where it goes.
     const auto& [tags, facts, locals, injections, qualifier, module_qualifier, setter_suffix,
                  keywords, wrappers, annotations, provider_files, name_visibility, receivers,
-                 singular, reopened, match_limit, runs] = rules;
+                 singular, runs, reopened, match_limit] = rules;
     static_cast<void>(provider_files); // no fact of a file depends on them
     static_cast<void>(tags);           // the queries are hashed as texts (parse::extractor_version)
     static_cast<void>(facts);
@@ -209,10 +199,14 @@ std::string rules_fingerprint(const ExtractionRules& rules, std::string_view typ
         out.list(annotations, [&out](const std::string& type) { out.add(type); });
     }
     if (!runs.empty()) {
-        out.add(std::string_view("runs"));
+        out.add(std::string_view("runs")); // neither of the two before it
         out.list(runs, [&out](const plugin::RunRule& rule) {
-            out.add(rule.target);
-            out.list(rule.spellings, [&out](const std::string& word) { out.add(word); });
+            const auto& [method, calls, through, given, common] = rule;
+            out.add(method);
+            for (const auto* words : {&calls, &through, &given}) {
+                out.list(*words, [&out](const std::string& word) { out.add(word); });
+            }
+            out.add(common);
         });
     }
     return std::move(out).take();

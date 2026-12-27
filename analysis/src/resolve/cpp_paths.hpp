@@ -2,8 +2,6 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_CPP_PATHS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_CPP_PATHS_HPP
 
-#include "analysis/extract/operator_names.hpp"
-
 #include <algorithm>
 #include <string>
 #include <string_view>
@@ -20,9 +18,8 @@ inline std::string cpp_join(std::string_view scope, std::string_view name) {
     return out;
 }
 
-/// `a::b` -> `a`; `a` -> ""; `a::operator b::c` -> `a`.
+/// `a::b` -> `a`; `a` -> "".
 inline std::string_view cpp_parent(std::string_view path) {
-    path = path.substr(0, extract::operator_in(path));
     const auto cut = path.rfind("::");
     return cut == std::string_view::npos ? std::string_view{} : path.substr(0, cut);
 }

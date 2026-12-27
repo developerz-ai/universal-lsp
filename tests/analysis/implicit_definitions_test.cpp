@@ -144,6 +144,60 @@ TEST(CppImplicitDefinitions, HasTheModifiersOfAMethod) {
     EXPECT_EQ(f.defs.visibility[3], extract::Visibility::private_);
 }
 
+/// The definition of each declaration, by line.
+Targets joined(const std::string& source) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(g, {{"main.cpp", source}});
+    const auto& r = g.resolver();
+    const auto file = *r.find("main.cpp");
+    const auto& defs = r.surface(file).defs;
+    Targets out;
+    for (const auto& e : r.edges(file)) {
+        if (e.kind == graph::EdgeKind::defines && e.from_def != extract::kNone) {
+            out.push_back(std::to_string(defs.name_range[e.to.def].start_line + 1) + "-" +
+                          std::to_string(defs.name_range[e.from_def].start_line + 1));
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+/// The same where the type it makes has a path of its own, which is no path to an owner.
+TEST(CppImplicitDefinitions, AConversionToAPathIsJoinedToo) {
+    EXPECT_EQ(joined("namespace shop {\nstruct Till {\n"
+                     "  operator std::string() const;\n"        // 3
+                     "  operator ::shop::Row() const;\n};\n}\n" // 4
+                     "namespace shop {\n"
+                     "Till::operator std::string() const { return {}; }\n}\n"      // 8
+                     "shop::Till::operator ::shop::Row() const { return {}; }\n"), // 10
+              (Targets{"3-8", "4-10"}));
+}
+
+/// In a template and a class written out for one type, as any other member.
+TEST(CppImplicitDefinitions, ASpecializationsAreJoinedAsOtherMembersAre) {
+    const auto of = [](const std::string& before, const std::string& name) {
+        const std::string member = "  " + before + name + "() const;\n};\n";
+        const std::string body = name + "() const { return {}; }\n";
+        return joined("template <class T> struct Box {\n" + member +
+                      "template <> struct Box<int> {\n" + member + before + "Box<int>::" + body +
+                      "template <class T> " + before + "Box<T>::" + body);
+    };
+    const auto ordinary = of("int ", "look");
+    EXPECT_EQ(ordinary, Targets{"5-7"});
+    EXPECT_EQ(of("", "operator std::string"), ordinary);
+    EXPECT_EQ(of("int ", "operator<"), ordinary);
+}
+
+/// `operator==(3)` in a condition is a read of `operator` to the grammar, and no operator is
+/// called that.
+TEST(CppImplicitDefinitions, NoneIsCalledOperatorAlone) {
+    EXPECT_EQ(targets_in("struct Till {\n  bool operator<(int) const;\n  void run();\n};\n"
+                         "bool Till::operator<(int) const { return true; }\n"
+                         "void Till::run() { if (operator==(3)) { return; } }\n",
+                         "main.cpp:Till::run"),
+              Targets{"main.cpp:1"});
+}
+
 /// What the body uses is the operator's, not the class's around it.
 TEST(CppImplicitDefinitions, OwnsWhatItsBodyUses) {
     const std::string source = "int look();\nint shut();\nstruct Till {\n"
@@ -184,22 +238,17 @@ TEST(CppImplicitDefinitions, SeesTheMembersOfItsClassFromOutside) {
     }
 }
 
-/// The definition of each declaration, by line.
-Targets joined(const std::string& source) {
-    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
-    test::load(g, {{"main.cpp", source}});
-    const auto& r = g.resolver();
-    const auto file = *r.find("main.cpp");
-    const auto& defs = r.surface(file).defs;
-    Targets out;
-    for (const auto& e : r.edges(file)) {
-        if (e.kind == graph::EdgeKind::defines && e.from_def != extract::kNone) {
-            out.push_back(std::to_string(defs.name_range[e.to.def].start_line + 1) + "-" +
-                          std::to_string(defs.name_range[e.from_def].start_line + 1));
-        }
+TEST(CppImplicitDefinitions, KnowsWhatThisIsFromOutside) {
+    const std::string source = "struct Other {\n  int look() const;\n};\n"
+                               "struct Till {\n  int look() const;\n"
+                               "  operator shop::Row() const;\n  int operator->*(int) const;\n};\n"
+                               "Till::operator shop::Row() const { return this->look(); }\n"
+                               "int Till::operator->*(int) const { return this->look(); }\n";
+    for (const std::string name : {"operator shop::Row", "operator->*"}) {
+        EXPECT_EQ(targets_in(source, "main.cpp:Till::" + name),
+                  (Targets{"main.cpp:4", "main.cpp:5"}))
+            << name;
     }
-    std::ranges::sort(out);
-    return out;
 }
 
 TEST(CppImplicitDefinitions, ADeclarationAndItsDefinitionAreOne) {

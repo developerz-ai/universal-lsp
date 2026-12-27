@@ -1,6 +1,5 @@
 #include "analysis/graph/owner_kinds.hpp"
 
-#include "analysis/extract/operator_names.hpp"
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
@@ -17,7 +16,7 @@ std::optional<std::uint64_t> out_of_line_owner(const extract::FileFacts& facts, 
         return std::nullopt;
     }
     const auto name = facts.str(facts.defs.qualified_name[def]);
-    const auto cut = name.substr(0, extract::operator_in(name)).rfind("::");
+    const auto cut = name.rfind("::");
     return cut == std::string_view::npos ? std::nullopt
                                          : std::optional(core::hash64(name.substr(0, cut)));
 }

@@ -2,12 +2,14 @@
 // what it uses, by who uses it, and whether nothing does.
 #include "engine/index/architecture.hpp"
 #include "engine/index/explore_rank.hpp"
+#include "engine/index/export.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -148,6 +150,19 @@ TEST_F(ImplicitUses, NoneIsCalledUnused) {
     indexer::through_bases(*snap_, snap_->row_node(row), uses);
     EXPECT_TRUE(uses.implicit);
     EXPECT_FALSE(uses.none());
+}
+
+/// What is behind `operator` is one name, whatever separators the type in it has.
+TEST_F(ImplicitUses, ScipHasTheNameWhole) {
+    std::set<std::string> symbols;
+    for (const auto row : snap_->rows_of_file(*snap_->file_index("till.cpp"))) {
+        symbols.insert(indexer::scip_symbol(*snap_, row));
+    }
+    const std::string file = "ulsp . . . `till.cpp`/";
+    EXPECT_EQ(symbols,
+              (std::set<std::string>{file + "shop.", file + "precedence().", file + "run().",
+                                     file + "shop#Till#`operator std::string`().",
+                                     file + "shop#Till#`operator==`()."}));
 }
 
 class ImplicitUsesOfOthers : public ImplicitUses {

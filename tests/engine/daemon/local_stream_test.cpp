@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #if !defined(_WIN32)
+#include <asio/detail/socket_ops.hpp>
 #include <sys/resource.h>
 #include <unistd.h>
 
@@ -149,6 +150,18 @@ TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
     daemon::Listener listener(io, path);
     const auto client = daemon::connect_local(path);
     ASSERT_TRUE(client);
+    // LLVM's UBSan can need a pipe on its first vptr check. Exercise Asio's
+    // actual accept error-code comparisons with EBADF before forcing EMFILE.
+    namespace socket_ops = asio::detail::socket_ops;
+    asio::error_code warmup_error;
+    auto unused_socket = asio::detail::invalid_socket;
+    ASSERT_TRUE(socket_ops::non_blocking_accept(asio::detail::invalid_socket, 0, nullptr, nullptr,
+                                                warmup_error, unused_socket));
+    ASSERT_EQ(warmup_error, asio::error::bad_descriptor);
+    // Let the reactor run its scheduler task once with descriptors available too.
+    asio::post(io, [] {});
+    io.run();
+    io.restart();
     bool accepted = false;
     {
         const NoDescriptorsLeft exhausted(client->get());
@@ -177,9 +190,11 @@ TEST(LocalStream, AFailedAcceptIsRetriedAndTheWaitingClientServed) {
 TEST(LocalStream, TheDescriptorLimitComesBackWhateverLeavesTheScope) {
     rlimit before{};
     ASSERT_EQ(::getrlimit(RLIMIT_NOFILE, &before), 0);
-    const auto fails = [] {
+    // Construct while UBSan can still use descriptors. Throw while exhausted.
+    const std::system_error failure(EMFILE, std::system_category(), "in the middle of it");
+    const auto fails = [&failure] {
         const NoDescriptorsLeft exhausted(STDERR_FILENO);
-        throw std::system_error(EMFILE, std::system_category(), "in the middle of it");
+        throw failure;
     };
     EXPECT_THROW(fails(), std::system_error);
     rlimit after{};

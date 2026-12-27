@@ -25,7 +25,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl git unzip xz-utils \
-      clang-18 clang-format-18 clang-tidy-18 gcc-13 g++-13 \
+      clang-18 clang-format-18 clang-tidy-18 llvm-18 gcc-13 g++-13 \
       cmake ninja-build ccache mold valgrind \
  && rm -rf /var/lib/apt/lists/* \
  && for tool in clang clang++ clang-format clang-tidy; do \

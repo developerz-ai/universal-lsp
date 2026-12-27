@@ -341,7 +341,7 @@ describe('release + image workflows', () => {
     const [guard, checkout] = (release.verify as Job).steps;
     expect(checkout?.uses).toStartWith('actions/checkout@');
     expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
-    expect(guard?.run).toContain('"refs/tags/${TAG}" != "$REF"');
+    expect(guard?.run).toContain(`"refs/tags/\${TAG}" != "$REF"`);
     expect(guard?.env).toEqual({
       REF: '$' + '{{ github.ref }}',
       TAG: '$' + '{{ inputs.tag }}',

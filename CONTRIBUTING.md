@@ -20,12 +20,14 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 | g++                        | the C++20 compiler: GCC 13+; Clang 18+ builds it too  |
 | clang and clang++          | the `asan` and `fuzz` presets                         |
 | clang-format-18            | the format gate; no other major is accepted           |
+| llvm-symbolizer-18         | Linux symbolization tests; Ubuntu package `llvm-18`   |
 | valgrind _(Linux)_         | the query-cost step of `bin/check`; `bin/dev profile` |
 | clang-tidy-18 _(optional)_ | a step of `bin/check`; CI runs it regardless          |
 | ccache, mold _(optional)_  | faster rebuilds and links                             |
 
 `bin/setup` checks each of them; where `sudo` asks for no password and there is `apt`, it installs
-the ones that are missing.
+the ones that are missing. For symbolization, it accepts `llvm-symbolizer` or a versioned
+`llvm-symbolizer-18` through `llvm-symbolizer-22` already on `PATH`.
 
 ## Getting started
 

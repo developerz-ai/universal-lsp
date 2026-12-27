@@ -21,6 +21,7 @@ import { cli } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail } from './lib/log.ts';
+import { resolveSymbolizer } from './lib/prereqs.ts';
 import { scratchDir } from './lib/scratch.ts';
 import { buildId, findSymbols } from './lib/symbols.ts';
 import { TARGETS } from './release/package.ts';
@@ -159,12 +160,6 @@ async function released(version: string, platform: string): Promise<string> {
   return dir;
 }
 
-async function symbolizer(): Promise<string> {
-  const names = ['llvm-symbolizer', ...[22, 21, 20, 19, 18].map((v) => `llvm-symbolizer-${v}`)];
-  for (const name of names) if (Bun.which(name)) return name;
-  throw new Error('no llvm-symbolizer on PATH: install LLVM (apt install llvm, brew install llvm)');
-}
-
 interface Place {
   FunctionName: string;
   FileName: string;
@@ -175,7 +170,12 @@ interface Place {
 async function stack(crash: Crash, symbols: string): Promise<string[]> {
   const known = crash.frames.filter((f): f is string => f !== null);
   const relative = symbols.endsWith('.exe') ? ['--relative-address'] : [];
-  const tool = await symbolizer();
+  const tool = resolveSymbolizer();
+  if (!tool) {
+    throw new Error(
+      'no llvm-symbolizer on PATH: install LLVM (apt install llvm, brew install llvm)',
+    );
+  }
   const argv = [tool, `--obj=${symbols}`, ...relative, '--output-style=JSON', ...known];
   // Ubuntu points LLVM at a debuginfod server; our symbols are not there to be asked for.
   const result = await run(argv, REPO_ROOT, { ...process.env, DEBUGINFOD_URLS: '' });

@@ -9,6 +9,7 @@ import {
   PINNED_CLANG_FORMAT,
   prereqs,
   resolveClangFormat,
+  resolveSymbolizer,
   type Shell,
 } from './prereqs.ts';
 
@@ -16,12 +17,14 @@ import {
  * A box with exactly `bins` on PATH, where `sudo -n true` exits `sudoCode` and
  * `apt-get update` exits `updateCode`.
  */
-function box(bins: string[], sudoCode = 0, updateCode = 0): Shell & { ran: string[][] } {
+function box(bins: string[], sudoCode = 0, updateCode = 0) {
   const ran: string[][] = [];
   const ok: RunResult = { code: 0, stdout: '', stderr: '' };
+  const which = (bin: string) => (bins.includes(bin) ? `/fake/bin/${bin}` : null);
   return {
     ran,
-    has: async (bin) => bins.includes(bin),
+    which,
+    has: async (bin) => which(bin) !== null,
     run: async (argv) => {
       ran.push(argv);
       const cmd = argv.join(' ');
@@ -35,7 +38,7 @@ function box(bins: string[], sudoCode = 0, updateCode = 0): Shell & { ran: strin
       // The real runOrThrow exits setup on a non-zero code.
       if (argv.includes('update') && updateCode !== 0) throw new Error(`exited ${updateCode}`);
     },
-  };
+  } satisfies Shell & { ran: string[][]; which: typeof which };
 }
 
 const installs = (sh: { ran: string[][] }) => sh.ran.filter((a) => a.includes('apt-get'));
@@ -133,14 +136,18 @@ describe('the clang prerequisite', () => {
   it('makes setup install clang when clang++ is absent', async () => {
     // The asan preset pins CMAKE_CXX_COMPILER=clang++; setup must not leave a box
     // without it, or cmake configure fails with 'compiler not found in the PATH'.
-    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'valgrind', 'clang'];
+    const present = prereqs()
+      .map((p) => p.bin)
+      .filter((bin) => bin !== 'clang++');
     const missing = await missingRequired(prereqs(), box(present));
     expect(missing.map((p) => p.bin)).toEqual(['clang++']);
     expect(await installMissing(missing, box(['apt-get', 'sudo']))).toEqual(['clang']);
   });
 
   it('requires clang when only clang++ is present', async () => {
-    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'valgrind', 'clang++'];
+    const present = prereqs()
+      .map((p) => p.bin)
+      .filter((bin) => bin !== 'clang');
     const missing = await missingRequired(prereqs(), box(present));
     expect(missing.map((p) => p.bin)).toEqual(['clang']);
     expect(await installMissing(missing, box(['apt-get', 'sudo']))).toEqual(['clang']);
@@ -151,6 +158,52 @@ describe('the clang prerequisite', () => {
     expect(
       (await installMissing(missing, box(['apt-get', 'sudo']))).filter((p) => p === 'clang'),
     ).toEqual(['clang']);
+  });
+});
+
+describe('the LLVM symbolizer prerequisite', () => {
+  const candidates = [
+    'llvm-symbolizer',
+    'llvm-symbolizer-22',
+    'llvm-symbolizer-21',
+    'llvm-symbolizer-20',
+    'llvm-symbolizer-19',
+    'llvm-symbolizer-18',
+  ];
+  const linux = (symbolizer?: string) => prereqs(PINNED_CLANG_FORMAT, symbolizer, 'linux');
+  const otherTools = linux()
+    .map((p) => p.bin)
+    .filter((bin) => bin !== 'llvm-symbolizer-18');
+
+  it('checks the supported names in order and stops at the first match', async () => {
+    for (const [index, bin] of candidates.entries()) {
+      const sh = box([...otherTools, ...candidates.slice(index), 'apt-get', 'sudo']);
+      const probed: string[] = [];
+      const resolved = resolveSymbolizer((name) => {
+        probed.push(name);
+        return sh.which(name);
+      });
+      expect(resolved).toBe(bin);
+      expect(probed).toEqual(candidates.slice(0, index + 1));
+      expect(await installMissing(await missingRequired(linux(resolved), sh), sh)).toEqual([]);
+      expect(sh.ran).toEqual([]);
+    }
+  });
+
+  it('requires the Ubuntu fallback only on Linux', async () => {
+    const sh = box([...otherTools, 'llvm-symbolizer-17', 'apt-get', 'sudo']);
+    const resolved = resolveSymbolizer(sh.which);
+    expect(resolved).toBeUndefined();
+    expect(await missingRequired(prereqs(PINNED_CLANG_FORMAT, resolved, 'darwin'), sh)).toEqual([]);
+
+    const missing = await missingRequired(linux(resolved), sh);
+    expect(missing).toEqual([
+      expect.objectContaining({ bin: 'llvm-symbolizer-18', apt: 'llvm-18', required: true }),
+    ]);
+    expect(await installMissing(missing, sh)).toEqual(['llvm-18']);
+    const commands = installs(sh).filter((argv) => argv.includes('install'));
+    expect(commands).toHaveLength(1);
+    expect(commands[0]?.filter((arg) => arg === 'llvm-18')).toEqual(['llvm-18']);
   });
 });
 

@@ -15,6 +15,7 @@ import {
   PINNED_CLANG_TIDY,
   prereqs,
   resolveClangFormat,
+  resolveSymbolizer,
 } from './lib/prereqs.ts';
 import { lockTree } from './lib/tree-lock.ts';
 
@@ -27,7 +28,7 @@ const shell = { has, run, runOrThrow };
 // The binary the format gate will run; when the box has none, the pinned one is missing.
 const CLANG_FORMAT =
   (await resolveClangFormat(process.env.CLANG_FORMAT, shell)).bin ?? PINNED_CLANG_FORMAT;
-const PREREQS = prereqs(CLANG_FORMAT);
+const PREREQS = prereqs(CLANG_FORMAT, resolveSymbolizer());
 
 const installed = await installMissing(await missingRequired(PREREQS, shell), shell);
 if (installed.length > 0) ok(`installed (apt, passwordless sudo): ${installed.join(' ')}`);

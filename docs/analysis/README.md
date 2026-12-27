@@ -317,17 +317,21 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   function given the lambda says (`fun box(block: Box.() -> Unit)`, or an alias of such a type),
   and with `x.apply { }` and `x.run { }` the type of `x`. An extension called bare
   (`append("x")` of `fun Headers.append()`) is certain where one of those objects, the receiver of
-  the function around it or a class around it is of its type; anywhere else it is a candidate, and
+  the function around it or a class around it is of its type, and all that has is known; it is
+  `name_unique` where that is a library's class or built on one, which may have a member of the name
+  ([below](#kotlin-library-extensions)); anywhere else it is a candidate, and
   so it is behind a block that runs on an object not known (`with(x) { }`, `types.library_self`),
   which may have one of the name. A `val` is written by its own class alone.
 - <a id="kotlin-library-extensions"></a>**An extension on a type that is not here**
   (`KotlinLookup::on_value`, `resolve/kotlin_extensions.cpp`): `"a".toUrl()` of
   `fun String.toUrl()`, at the top of a file or in an object. The library may have a member or an
-  extension of the name, so it is certain only where neither can be meant: the receiver is what the
-  value's type is called and no import says they are two classes, no nearer scope shows another (an
+  extension of the name, so it is certain only where neither can be meant: the type is one of the
+  language's own, whose members are known (`types.primitives`, `built_in_member`), the receiver is
+  what it is called and no import says they are two classes, no nearer scope shows another (an
   object around the call, an import by name, the package, a star import, in that order), and it
-  takes no argument as the call passes none. With arguments (`String.startsWith` has other ones), or
-  for some values of the type alone (`fun List<Id>.sum()`, `modifier::narrowed`), or where it is
+  takes no argument as the call passes none. On a value of any other class (`fun File.delete()`: Java
+  has a member of that name, which comes first), with arguments (`String.startsWith` has other ones),
+  or for some values of the type alone (`fun List<Id>.sum()`, `modifier::narrowed`), or where it is
   `internal` in another module, it is `name_unique`: the one that is in scope. So is one that an
   import names where the value's type is not told, or another, as a `String` is a `CharSequence`.
   One seen in another way is a candidate there. `fun Url.Companion.of()` is called on the class,

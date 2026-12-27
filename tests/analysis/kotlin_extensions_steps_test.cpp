@@ -61,11 +61,12 @@ TEST(KotlinExtensionSteps, OfAFileOfManyImportsAndManyExtensions) {
         std::string lib = "package shop\n";
         for (int i = 0; i < n; ++i) {
             const auto number = std::to_string(i);
-            lib += "import lib" + number + ".T" + number + "\nimport star" + number + ".*\n";
+            lib.append("import lib").append(number).append(".T").append(number);
+            lib.append("\nimport star").append(number).append(".*\n");
         }
         for (int i = 0; i < n; ++i) {
             const auto number = std::to_string(i);
-            lib += "fun T" + number + ".to" + number + "() {}\n";
+            lib.append("fun T").append(number).append(".to").append(number).append("() {}\n");
         }
         graph::CodeGraph g{parse::LanguageRegistry::builtin()};
         return ulsp::test::steps_of([&] { test::load(g, {{"lib/Lib.kt", lib}}); });

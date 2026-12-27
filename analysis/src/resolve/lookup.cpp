@@ -88,7 +88,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language);
     Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
-    call_ = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
+    Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
+    call_ = own;
     passed_ = counted ? std::nullopt : passed;
     miscounted_.clear();
     QuotedPrograms quoted(*this);
@@ -137,7 +138,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         limit_to_seen(o);
     }
     if (self_.language == "kotlin") {
-        kotlin().limit(o, ref);
+        kotlin().limit(o, ref, own);
     }
     return o;
 }

@@ -84,9 +84,10 @@ the behaviour changes, so that change updates it and this page.
   is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
   of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
   `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
-- **Kotlin: an extension on a library's type is rarely certain.** What the library has is not here:
-  a call with an argument may mean its own `String.startsWith()`, and that a `String` is a
-  `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
+- **Kotlin: an extension on a library's type is rarely certain**, nor is one on a class here that is
+  built on such a type (`class Box : Closeable`). What the library has is not here:
+  `file.delete()` may be Java's own, a call with an argument may mean `String.startsWith()`, and that
+  a `String` is a `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
   ([the rule](README.md#kotlin-library-extensions)). A companion with a name of its own is not told
   in an import: `shop.Url.Factory.of`.
 - **Swift: the module of a file is not told** in an Xcode project with no `Package.swift`, nor for

@@ -264,6 +264,34 @@ TEST(KotlinReceivers, AnExtensionOfAGenericOrNestedTypeKeepsItsReceiver) {
     }
 }
 
+// A member comes before an extension. What a class has is known where all it is built on is here,
+// and of the language's own types.
+TEST(KotlinReceivers, WhatIsNotHereMayHaveAMemberOfTheName) {
+    const Files files{{"a.kt", "import java.io.File\n"
+                               "fun File.delete() {}\n"
+                               "fun File.wipe() { delete() }\n"
+                               "fun wipe(f: File) = f.apply { delete() }\n"
+                               "class Box : Closeable { fun own() { shut() } }\n"
+                               "fun Box.shut() {}\n"
+                               "fun Box.twice() { shut() }\n"
+                               "open class Base\n"
+                               "class Closed : Base() { fun own() { fold() } }\n"
+                               "fun Closed.fold() {}\n"
+                               "fun String.shout() {}\n"
+                               "fun String.twice() { shout() }\n"
+                               "fun String.hashCode() = 1\n"
+                               "fun String.hashed() = hashCode()\n"}};
+    for (const std::string from : {"File.wipe", "wipe"}) {
+        EXPECT_TRUE(has(uses(files, "a.kt:" + from), "-calls[name_unique]-> a.kt:File.delete\n"))
+            << from << uses(files, "a.kt:" + from);
+    }
+    EXPECT_EQ(uses(files, "a.kt:Box.own"), "-calls[name_unique]-> a.kt:Box.shut\n");
+    EXPECT_EQ(uses(files, "a.kt:Box.twice"), "-calls[name_unique]-> a.kt:Box.shut\n");
+    EXPECT_EQ(uses(files, "a.kt:Closed.own"), "-calls[resolved]-> a.kt:Closed.fold\n");
+    EXPECT_EQ(uses(files, "a.kt:String.twice"), "-calls[resolved]-> a.kt:String.shout\n");
+    EXPECT_EQ(uses(files, "a.kt:String.hashed"), "-calls[name_unique]-> a.kt:String.hashCode\n");
+}
+
 // An import names an extension without its receiver, which may be a library's type.
 TEST(KotlinReceivers, AnExtensionIsImportedByItsName) {
     const Files files{{"kb/lib/V.kt", "package kb.lib\n"
@@ -275,9 +303,10 @@ TEST(KotlinReceivers, AnExtensionIsImportedByItsName) {
                                       "import kb.lib.setup\n"
                                       "fun Project.go() { setup(); println(libs) }\n"
                                       "fun away() { setup(); println(libs) }\n"}};
+    // The library's `Project` may have a `setup()` of its own.
     EXPECT_EQ(uses(files, "kb/use/J.kt:Project.go"),
-              "-calls[resolved]-> kb/lib/V.kt:Project.setup\n"
-              "-reads[resolved]-> kb/lib/V.kt:Project.libs\n");
+              "-calls[name_unique]-> kb/lib/V.kt:Project.setup\n"
+              "-reads[name_unique]-> kb/lib/V.kt:Project.libs\n");
     const auto away = uses(files, "kb/use/J.kt:away");
     EXPECT_FALSE(has(away, "[resolved]")) << away;
 }

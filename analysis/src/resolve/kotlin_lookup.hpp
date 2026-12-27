@@ -23,6 +23,7 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Call;
 class Lookup;
 
 /// Whether file `from` can name `ref` at all, of Kotlin: not what is private to another file, nor
@@ -52,8 +53,8 @@ public:
                          std::uint32_t enclosing);
 
     /// `o`, what reference `ref` means, without what its file cannot mean; a candidate where
-    /// that is not sure.
-    void limit(Outcome& o, std::uint32_t ref);
+    /// that is not sure. `call`: the arguments, where it is a call.
+    void limit(Outcome& o, std::uint32_t ref, Call* call);
 
 private:
     /// What a block runs on.
@@ -108,8 +109,12 @@ private:
     const Hierarchy& hierarchy(SymRef cls);
     /// Whether `on` is of the type that extension `of` is written for.
     bool fits(const Receiver& on, SymRef of);
-    /// Whether an object that `extension` can be called on is around `enclosing`.
-    bool called_bare(SymRef extension, std::uint32_t enclosing);
+    /// The object around `enclosing` that `extension` is called on where nothing is written before
+    /// it; none where that is not told.
+    std::optional<Receiver> called_bare(SymRef extension, std::uint32_t enclosing);
+    /// `name` on `on` may mean something that is not here: a member, which comes before any
+    /// extension, of a library's class or of one that is built on it; or a library's extension.
+    bool may_have_other(const Receiver& on, SymRef extension, std::string_view name);
 
     Around around(std::uint32_t enclosing);
     std::optional<Shown> shown(SymRef extension, std::string_view name, const Around& around);

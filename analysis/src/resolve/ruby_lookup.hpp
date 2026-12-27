@@ -185,8 +185,20 @@ private:
     std::optional<SymRef> home_of(std::string_view constant, std::span<const SymRef> found,
                                   Autoload::Home least);
     // ruby_associations.cpp
-    /// Whether `cls` is built on one of `bases`, spelled whole: `ActiveRecord::Base`.
-    bool built_on_one(SymRef cls, const std::vector<std::string>& bases);
+    /// Whether `cls` is built on one of `wanted`, spelled whole: `ActiveRecord::Base`. One that is
+    /// not here is known by its name alone.
+    bool built_on_one(SymRef cls, const std::vector<std::string>& wanted);
+
+    /// The superclass of a class: one of those `wanted`, or the classes here that it may be.
+    struct Above {
+        bool wanted = false;
+        std::vector<SymRef> classes;
+    };
+
+    Above superclass(SymRef cls, const std::vector<std::string>& wanted);
+    /// The classes `whole` of the top level, where none is proven to be what a class called
+    /// `inside` says by it. Nothing: a nearer one, or one that is no class, may be.
+    std::optional<std::vector<SymRef>> called(const std::string& whole, std::string_view inside);
 
     // ruby_methods.cpp
     /// class_call() for a class by its name: `o` may be one of its instances'.

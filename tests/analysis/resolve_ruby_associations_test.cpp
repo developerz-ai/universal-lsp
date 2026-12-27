@@ -128,6 +128,16 @@ TEST(RubyAssociations, TheClassIsLookedForFromTheModelsNameOutward) {
     expect(edges(files), of + "app/models/shop/order/line.rb:Shop::Order::Line");
 }
 
+// A class of the name that Rails gives it, and another library's.
+TEST(RubyAssociations, AnApplicationRecordOfAnotherLibraryIsNoModel) {
+    const Files line{{"app/models/line.rb", model("Line")}};
+    auto files = shop("has_many :lines", line);
+    files["app/models/application_record.rb"] = "class ApplicationRecord < Sequel::Model\nend\n";
+    expect_none(edges(files), kOf);
+    files["app/models/application_record.rb"] = ""; // not here: what it is called says it
+    expect(edges(files), kOf + "app/models/line.rb:Line");
+}
+
 // `has_many` is a word of others too: a serializer's, of what the object it is given returns.
 TEST(RubyAssociations, InNoModelItIsAGuess) {
     const std::string line = "  has_many :lines\nend\n";
@@ -187,7 +197,9 @@ TEST(RubyAssociations, AnAnswerFollowsTheModelsAndTheSettings) {
     step("config/initializers/inflections.rb", "inflect.acronym 'HTTP'\n", true);
     step("config/initializers/inflections.rb", "inflect.acronym 'HTML'\n", false);
     step("app/models/http_request.rb", model("HttpRequest"), true);
-    step("app/models/application_record.rb", "class ApplicationRecord < Hash\nend\n", true);
+    step("app/models/application_record.rb", "class ApplicationRecord < Hash\nend\n", false);
+    step("app/models/application_record.rb", "class ApplicationRecord < ActiveRecord::Base\nend\n",
+         true);
     step("app/models/order.rb", "class Order < Base\n  has_many :http_requests\nend\n", false);
     step("app/models/base.rb", "class Base < ApplicationRecord\nend\n", true);
     step("app/models/base.rb", "class Base < Hash\nend\n", false);

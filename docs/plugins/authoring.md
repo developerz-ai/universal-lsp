@@ -607,6 +607,10 @@ actions = {
 A class that is built on one of `bases` makes an instance for a call on the class:
 `UserMailer.welcome(user)` is a call of the public `UserMailer#welcome`. Read in Ruby.
 
+A name with a namespace in `bases`, or in `models` of `associations`, is the library's class wherever
+it stands. One without (`ApplicationMailer`) is a name that applications give theirs: it counts where
+no class here has it, and else what that class is built on decides.
+
 ### `receivers`
 
 **Provisional**: names and meanings may change in a minor release. How `x.m()` finds the type of `x` without Tier 3 (P1.5): the spellings

@@ -24,7 +24,8 @@ std::vector<MacroSpan> ts_import_arrays(std::string_view source);
 /// `(handler: H): App` and then `<E>(handler: H<E>): App` on a line of its own, with no `;` between
 /// them: the grammar ends a member at the line's end, but not where the next one begins with `<`,
 /// and loses the type and what stands behind it. The blank before each such `<`, ascending, which
-/// is read as `;`. One at the very start of its line is left.
+/// is read as `;`. One at the very start of its line is left, and one in a type that stands outside
+/// of an `interface` and a `type`, as in `const on: { ... }`.
 std::vector<MacroSpan> ts_generic_signatures(std::string_view source);
 
 /// All three, ascending. For JavaScript too: its grammar has a `using` declaration, and so

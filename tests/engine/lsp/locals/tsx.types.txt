@@ -4,3 +4,11 @@ export function List<‹u›T extends object>(props: Props<‹u›T>) {
   const all: ‹u›T[] = [props.of];
   return <ul onClick={() => all.forEach((x: ‹u›T) => props.each(x))} />;
 }
+
+namespace Shop {
+  export type T = number;
+}
+type Held<‹x›T> = [‹x›T, Shop.T, Array<Shop.T>];
+class Own<‹y›Own> {
+  held?: ‹y›Own;
+}

@@ -131,6 +131,8 @@
 (infer_type . (type_identifier) @local.type)
 (mapped_type_clause name: (type_identifier) @local.type)
 (type_identifier) @local.type.reference
+(nested_type_identifier name: (type_identifier) @local.member) ; `Till` of `shop.Till`
+(_ name: (type_identifier) @local.member type_parameters: (_)) ; what has them: `class Box<T>`
 (_ type_parameters: (type_parameters)) @local.type.scope
 (index_signature (mapped_type_clause)) @local.type.scope ; `[K in Keys]: Row[K]`
 ; `Row extends List<infer Item> ? Item : never`

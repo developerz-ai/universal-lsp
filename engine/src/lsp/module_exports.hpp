@@ -25,10 +25,15 @@ std::vector<Symbol> exported_types(Service& service, const Context& ctx, std::st
 std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
                                          std::string_view spec, const std::stop_token& stop);
 
+struct Exported {
+    std::vector<Symbol> targets;
+    bool outside = false; // it is of a module that is not of the workspace: `node:fs`
+};
+
 /// What module `spec` exports as `name`, `default` too, whatever it is: a definition, or a module
 /// it hands on whole. Through what it exports from others.
-std::vector<Symbol> exported_by(Service& service, const Context& ctx, std::string_view spec,
-                                std::string_view name, const std::stop_token& stop);
+Exported exported_by(Service& service, const Context& ctx, std::string_view spec,
+                     std::string_view name, const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

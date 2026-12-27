@@ -103,7 +103,9 @@ TEST(TsGenericSignatures, EndTheMemberBeforeThem) {
              first + "\n  /* a, b */\n  <\n    E extends Env = Pick<Env, 'a' | 'b'>,\n    F = E\n"
                      "  >(\n    ...h: [H<E>, (c: C) => void] // don't\n  ): App\n",
              "  <E>(h: H<E>): App\n  <F>(h: H<F>): App\n  <G>(h: H<G>): App\n",
-             "  url: 'http://x'\n  <const E>(h: E): App\n", "  all: App[]\n  <E>(h: E): App\n"}) {
+             "  url: 'http://x'\n  <const E>(h: E): App\n", "  all: App[]\n  <E>(h: E): App\n",
+             "  all: Map<string, App>\n  <E>(h: E): App\n",
+             "  in: {\n    a: App\n    <E>(h: E): App\n  }\n"}) {
         for (const std::string around : {"interface On ", "type On = "}) {
             const auto source = around + "{\n" + given + "}\nexport type After = 1\n";
             EXPECT_GE(parse::ts_generic_signatures(source).size(), 1U) << source;
@@ -119,7 +121,13 @@ TEST(TsGenericSignatures, NothingElseIsMadeOne) {
           "interface On {\n  a: App,\n  <E>(h: E): App\n}",
           "const f = (a: A) =>\n  <T>(x: T): T => x;", "const f =\n  <T>(x: T): T => x;",
           "g(\n  <T>(x: T): T => x,\n  <T>(x: T): T => x,\n);", "const less = a\n  < b;",
-          "type F =\n  | A\n  | (\n  <T>(x: T) => T);"}) {
+          "type F =\n  | A\n  | (\n  <T>(x: T) => T);",
+          // A call with a type, of the value on the line before.
+          "const y = ok ? f\n  <T>(x) : z;", "const o = { a: ok ? f\n  <T>(x) : z };",
+          "type F = A\nconst y = ok ? f\n  <T>(x) : z;",
+          // The name of a method, and `new`, on a line of their own.
+          "interface On {\n  a: App\n  open\n  <T>(x: T): T\n}",
+          "interface On {\n  a: App\n  new\n  <T>(x: T): T\n}"}) {
         EXPECT_EQ(parse::ts_generic_signatures(given).size(), 0U) << given;
         EXPECT_TRUE(parses(given)) << given;
     }
@@ -128,6 +136,27 @@ TEST(TsGenericSignatures, NothingElseIsMadeOne) {
                              "    <Row<Item> key=\"a\">(all): some</Row>\n  </p>\n);\n";
     EXPECT_EQ(parse::ts_generic_signatures(page).size(), 0U);
     EXPECT_TRUE(parses(page, "tsx"));
+}
+
+// The same text where it is no code, and where what looks like the start of that is none.
+TEST(TsGenericSignatures, ATextThatIsQuotedStaysAsItIs) {
+    const std::string on = "interface On {\n  (h: H): App\n  <E>(h: E): App\n}";
+    for (const std::string& given : std::vector<std::string>{
+             "const t = `hello\n  <T>(x: T): T`;", "const code = `\n" + on + "\n`;",
+             "const code = `${of(`a`, { b: '`' })} \\`\n" + on + "\n`;", "/*\n" + on + "\n*/"}) {
+        EXPECT_EQ(parse::ts_generic_signatures(given).size(), 0U) << given;
+        EXPECT_TRUE(parses(given)) << given;
+        auto and_code = given;
+        and_code.append("\n").append(on);
+        EXPECT_EQ(parse::ts_generic_signatures(and_code).size(), 1U) << and_code;
+    }
+    for (const std::string given :
+         {"const quote = /[`/]/;\n", "const half = a / b;\n", "// don't `\n", "type = 3;\n",
+          "const f = () => /`/.test(a);\n", "import type A from './a';\n"}) {
+        EXPECT_EQ(parse::ts_generic_signatures(given + on).size(), 1U) << given;
+    }
+    // A template without an end: which text is code, nobody knows.
+    EXPECT_EQ(parse::ts_generic_signatures(on + "\nconst t = `").size(), 0U);
 }
 
 // What stood behind such a type was no definition, and a use of it a guess.
@@ -154,7 +183,15 @@ TEST(TsGenericSignatures, ATextOfOpenBracketsEnds) {
     for (int i = 0; i < 200'000; ++i) {
         open += "*/\n <T>(x: T): T";
     }
-    EXPECT_LT(parse::ts_generic_signatures(open).size(), 200'000U);
+    EXPECT_EQ(parse::ts_generic_signatures(open).size(), 0U);
+    // What opens and never ends, each time anew.
+    for (const std::string part : {"interface a {", "type a<", "type a = {", "`${", "=/[", "'"}) {
+        open = "\n <T>(";
+        for (int i = 0; i < 200'000; ++i) {
+            open += part;
+        }
+        EXPECT_EQ(parse::ts_generic_signatures(open).size(), 0U) << part;
+    }
 }
 
 } // namespace

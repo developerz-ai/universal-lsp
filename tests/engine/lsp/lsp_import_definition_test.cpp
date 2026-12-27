@@ -30,9 +30,41 @@ protected:
              "  new Drawer(3); new all.Till(1);\n"
              "  return [all, tills, { open: 1 }, import('./till'), require('./barrel')];\n"
              "}\n");
+        // What other modules have, and what definitions of this workspace are called as well.
+        spit(repo() / "src/names.ts", "export function readFile() {}\nexport function load() {}\n"
+                                      "export function lost() {}\nexport class Server {}\n");
+        spit(repo() / "types/bun.d.ts", "declare module \"bun\" {\n  class Server {}\n}\n");
+        spit(repo() / "src/handed.ts", "export { load } from 'loader';\n");
+        spit(repo() / "src/far.ts", "import { readFile } from 'node:fs';\n"
+                                    "import * as fs from 'node:fs';\n"
+                                    "import { load } from './handed';\n"
+                                    "import { lost } from './till';\n"
+                                    "import { Server } from 'bun';\n"
+                                    "export function far(server: Server) {\n"
+                                    "  readFile(); fs.readFile(); load(); lost();\n"
+                                    "}\n"
+                                    "export function near(fs: Disk) { fs.readFile(); }\n");
+        spit(repo() / "src/given.ts", "export function run(require: Load) {\n"
+                                      "  require('./till');\n"
+                                      "}\n"
+                                      "export function make() {\n"
+                                      "  const require = run;\n"
+                                      "  require('./till');\n"
+                                      "}\n"
+                                      "export function real() { require('./till'); }\n");
+        std::string chain = "export class C0 {\n  constructor(n: number) {}\n}\n";
+        for (int i = 1; i <= 12; ++i) {
+            chain += "export class C" + std::to_string(i) + " extends C" + std::to_string(i - 1) +
+                     " {}\n";
+        }
+        chain += "class A extends B {}\nclass B extends A {}\n"
+                 "export const made = [new C12(1), new A()];\n";
+        spit(repo() / "src/chain.ts", chain);
         LspNavigation::SetUp();
         open(uri("src/use.ts"), slurp(repo() / "src/use.ts"), "typescript");
-        open(uri("src/barrel.ts"), slurp(repo() / "src/barrel.ts"), "typescript");
+        for (const std::string file : {"barrel", "far", "given", "chain"}) {
+            open(uri("src/" + file + ".ts"), slurp(repo() / ("src/" + file + ".ts")), "typescript");
+        }
     }
 
     /// Where a jump from `word`, the `nth` of it on `line`, goes; `into` bytes behind its start.
@@ -78,6 +110,31 @@ TEST_F(LspImportDefinition, AnImportedNameIsWhatTheModuleExports) {
     EXPECT_EQ(jump(1, "begin", 1, 0, "src/barrel.ts"), start);
 }
 
+// A function that is called `require` loads no module.
+TEST_F(LspImportDefinition, ARequireThatIsNoneOpensNoModule) {
+    const Loc till{"src/till.ts", 0, 0};
+    for (const std::uint32_t line : {1U, 5U}) {
+        const auto found = jump(line, "'./till'", 1, 4, "src/given.ts");
+        EXPECT_EQ(std::ranges::find(found, till), found.end()) << line;
+    }
+    EXPECT_EQ(jump(7, "'./till'", 1, 4, "src/given.ts"), Locs{till});
+}
+
+// What is imported from outside of the workspace is none of its definitions, however called.
+TEST_F(LspImportDefinition, ANameOfAModuleFromOutsideIsNothingHere) {
+    const std::string far = "src/far.ts";
+    EXPECT_EQ(jump(0, "readFile", 1, 0, far), Locs{});
+    EXPECT_EQ(jump(6, "readFile", 1, 0, far), Locs{});
+    EXPECT_EQ(jump(6, "readFile", 2, 0, far), Locs{}); // `fs.readFile`
+    EXPECT_EQ(jump(2, "load", 1, 0, far), Locs{});     // handed on by a module that is here
+    EXPECT_EQ(jump(6, "load", 1, 0, far), Locs{});
+    // `declare module "bun"` says what that has.
+    EXPECT_EQ(jump(4, "Server", 1, 0, far), (Locs{{"types/bun.d.ts", 1, 8}}));
+    // A module that is here and does not say it, and a value of the name: a guess, as before.
+    EXPECT_EQ(jump(6, "lost", 1, 0, far), (Locs{{"src/names.ts", 2, 16}}));
+    EXPECT_EQ(jump(8, "readFile", 1, 0, far), (Locs{{"src/names.ts", 0, 16}}));
+}
+
 TEST_F(LspImportDefinition, ANameForAModuleIsItsFile) {
     const Locs till{{"src/till.ts", 0, 0}};
     EXPECT_EQ(jump(2, "all"), till);
@@ -93,6 +150,10 @@ TEST_F(LspImportDefinition, AnInstanceIsOfAClassAndRunsItsConstructor) {
     // `new all.Till()`: the index reads a member there.
     EXPECT_EQ(jump(6, "Till"), (Locs{{"src/till.ts", 0, 13}}));
     EXPECT_EQ(jump(1, "Drawer"), (Locs{{"src/till.ts", 3, 13}}));
+    // The nearest constructor, however far above, and none of a class that extends itself.
+    EXPECT_EQ(jump(17, "C12", 1, 0, "src/chain.ts"),
+              (Locs{{"src/chain.ts", 1, 2}, {"src/chain.ts", 14, 13}}));
+    EXPECT_EQ(jump(17, "A()", 1, 0, "src/chain.ts"), (Locs{{"src/chain.ts", 15, 6}}));
 }
 
 } // namespace

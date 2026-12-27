@@ -579,7 +579,8 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   what the `declare module "bun" { }` blocks declare, in as many files as have one. Nobody else sees
   those names bare, and such a block makes no module of its file: a `.d.ts` that has nothing beside
   it which imports or exports is a script, whose `interface Done {}` is every file's. `import A = B.C`
-  is `B.C` where it stands.
+  is `B.C` where it stands. `import Server from "bun"` is a guess, the one that is called so: which
+  one a block has for its default is no fact of its file (an editor's jump reads it off the text).
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting

@@ -54,6 +54,22 @@ describe('what looks like a secret', () => {
     return { git, commit };
   };
 
+  it('is read in what is pushed, not in what `git replace` shows here in its place', async () => {
+    using scratch = scratchDir('ulsp-secret-');
+    const { git, commit } = await repository(scratch.dir);
+    await commit({ a: 'clean' });
+    await commit({ b: 'clean' });
+    const clean = await git('rev-parse', 'HEAD');
+    await git('reset', '-q', '--hard', 'HEAD^');
+    await commit({ b: TOKENS.github }, TOKENS.aws);
+    const secret = await git('rev-parse', 'HEAD');
+    await git('replace', secret, clean);
+    expect(await git('show', `${secret}:b`)).toBe('clean');
+    const short = await git('rev-parse', '--short', secret);
+    const found = await secretsIn(scratch.dir, ['HEAD', '--not', 'HEAD^']);
+    expect(found).toEqual(['b', `the message of ${short}`]);
+  });
+
   it('is a text with a key or a token in it, whatever the file is called', async () => {
     using scratch = scratchDir('ulsp-secret-');
     const { dir } = scratch;

@@ -63,6 +63,13 @@ INSTANTIATE_TEST_SUITE_P(
         bun("and what a value of it has",
             "import type { Server } from \"bun\";\nexport function run(s: Server) { s.stop(); }\n",
             "use.ts:run", "serve.d.ts:bun.Server.stop"),
+        // Its default may be another one, whatever the import calls it.
+        bun("a default that is called so, most likely",
+            "import Server from \"bun\";\nexport function run(s: Server) {}\n", "use.ts:run",
+            "serve.d.ts:bun.Server", "candidate"),
+        bun("and what a value of that has",
+            "import Server from \"bun\";\nexport function run(s: Server) { s.stop(); }\n",
+            "use.ts:run", "serve.d.ts:bun.Server.stop", "candidate"),
         bun("nothing that is not imported", "export function run(s: Server) {}\n", "use.ts:run",
             "serve.d.ts:bun.Server", "none"),
         bun("nothing of another module",

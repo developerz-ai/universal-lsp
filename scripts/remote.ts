@@ -51,7 +51,8 @@ if (!PRESETS.includes(preset)) usageExit(`no preset '${preset}': ${PRESETS.join(
 if (command.trim() === '') usageExit('the command is empty', USAGE);
 
 const git = async (argv: string[], env: Record<string, string> = {}) => {
-  const res = await run(['git', ...argv], REPO_ROOT, { ...process.env, ...env });
+  const all = { ...process.env, ...env, GIT_NO_REPLACE_OBJECTS: '1' }; // what is pushed is not replaced
+  const res = await run(['git', ...argv], REPO_ROOT, all);
   if (res.code !== 0) throw new Error(`git ${argv[0]} exited ${res.code}: ${res.stderr.trim()}`);
   return res.stdout.trim();
 };

@@ -125,6 +125,7 @@ add_library(ulsp_analysis
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
     src/parse/time_limit.cpp
+    src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
     src/parse/unseen_macros.cpp
     src/rank/pagerank_job.cpp
@@ -373,6 +374,7 @@ add_executable(ulsp_analyze_queries
     src/parse/route_patterns.cpp
     src/parse/siblings.cpp
     src/parse/time_limit.cpp
+    src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
     src/parse/unseen_macros.cpp
     "${_generated}/grammar_table.inc"

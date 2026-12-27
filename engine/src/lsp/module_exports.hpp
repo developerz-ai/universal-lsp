@@ -42,6 +42,13 @@ struct Exported {
 Exported exported_by(Service& service, const Context& ctx, std::string_view spec,
                      std::string_view name, const std::stop_token& stop);
 
+/// What a `declare module` of the workspace that is module `spec` calls its default export:
+/// `Server` of `export { Server as default }`, of `export default Server` and of `export = Server`.
+/// nullopt where none says.
+std::optional<std::string> ambient_default(Service& service, const Context& ctx,
+                                           std::string_view spec, std::string_view language,
+                                           const std::stop_token& stop);
+
 } // namespace ulsp::lsp::detail
 
 #endif // ULSP_ENGINE_SRC_LSP_MODULE_EXPORTS_HPP

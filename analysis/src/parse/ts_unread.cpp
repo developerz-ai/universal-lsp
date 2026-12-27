@@ -1,7 +1,8 @@
 #include "analysis/parse/ts_unread.hpp"
 
+#include "ts_tokens.hpp"
+
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <optional>
 
@@ -10,19 +11,6 @@ namespace {
 
 constexpr std::string_view kUsing = "using";
 constexpr std::string_view kAwait = "await";
-
-bool word_byte(char c) {
-    return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' ||
-           c == '$' || static_cast<unsigned char>(c) >= 0x80U;
-}
-
-/// Where the word at `at` ends; `at` for none.
-std::size_t word_end(std::string_view text, std::size_t at) {
-    while (at < text.size() && word_byte(text[at])) {
-        ++at;
-    }
-    return at;
-}
 
 /// Past the blanks before `at`, on its line.
 std::size_t before_blanks(std::string_view text, std::size_t at) {
@@ -84,124 +72,6 @@ std::optional<std::size_t> after_import_type(std::string_view text, std::size_t 
     return end;
 }
 
-constexpr auto kNowhere = std::string_view::npos;
-
-bool one_of(std::string_view all, char c) {
-    return all.find(c) != std::string_view::npos;
-}
-
-/// Past the string that the quote at `at` opens. It ends with its line: `don't` in the text of an
-/// element opens one that no quote closes.
-std::size_t past_string(std::string_view text, std::size_t at) {
-    const char quote = text[at];
-    for (++at; at < text.size() && text[at] != '\n'; ++at) {
-        if (text[at] == quote) {
-            return at + 1;
-        }
-        at += text[at] == '\\' ? 1U : 0U;
-    }
-    return std::min(at, text.size());
-}
-
-/// Past the comment that begins at `at`: `at` where none does, npos where it has no end.
-std::size_t past_comment(std::string_view text, std::size_t at) {
-    const auto opened = text.substr(at, 2);
-    if (opened == "//") {
-        return std::min(text.find('\n', at), text.size());
-    }
-    if (opened != "/*") {
-        return at;
-    }
-    const auto end = text.find("*/", at + 2);
-    return end == kNowhere ? end : end + 2;
-}
-
-/// Past the regular expression that the `/` at `at` opens; `at + 1` where its line has no end of
-/// one near: a line of nothing but `/[` is not read once for each.
-std::size_t past_expression(std::string_view text, std::size_t at) {
-    constexpr std::size_t most = 1024;
-    text = text.substr(0, at + most);
-    bool listed = false; // in `[/]`
-    for (auto end = at + 1; end < text.size() && text[end] != '\n'; ++end) {
-        const char c = text[end];
-        if (c == '/' && !listed) {
-            return end + 1;
-        }
-        listed = c == '[' || (listed && c != ']');
-        end += c == '\\' ? 1U : 0U;
-    }
-    return at + 1;
-}
-
-/// Whether a value stands behind the token from `begin` to `end`, so that a `/` there opens a
-/// regular expression: not behind a value, nor in `</p>`.
-bool wants_value(std::string_view text, std::size_t begin, std::size_t end) {
-    constexpr std::array<std::string_view, 9> words{"return", "typeof", "case",  "in",   "of",
-                                                    "delete", "void",   "throw", "await"};
-    const auto token = text.substr(begin, end - begin);
-    if (token.size() != 1) {
-        return token.empty() || std::ranges::find(words, token) != words.end();
-    }
-    const char c = token.front();
-    const char by = begin > 0 ? text[begin - 1] : '\0';
-    if ((one_of("+-", c) && by == c) || (c == '!' && (word_byte(by) || one_of(")]", by)))) {
-        return false; // `i++ / 2`, `width! / 2`
-    }
-    return one_of("(,=:[!&|?{;+-*%~^", c) || (c == '>' && by == '=');
-}
-
-/// Past the template that the backtick at `at` opens, with the code in its `${}` and the templates
-/// in that; npos where it has no end.
-std::size_t past_template(std::string_view text, std::size_t at) {
-    std::vector<std::size_t> code; // of each `${` around, the braces that are open in it
-    bool written = true;           // in the text of a template, not in the code of a `${`
-    std::size_t begin = 0;         // of the token before, in that code
-    std::size_t end = 0;
-    for (++at; at < text.size();) {
-        const char c = text[at];
-        if (written) {
-            if (c == '`' && code.empty()) {
-                return at + 1;
-            }
-            const bool opens = text.substr(at, 2) == "${";
-            if (opens) {
-                code.push_back(0);
-            }
-            written = c != '`' && !opens;
-            begin = at; // a template is a value, behind `${` stands one
-            at += opens || c == '\\' ? 2U : 1U;
-            end = opens ? begin : at;
-            continue;
-        }
-        const auto comment = past_comment(text, at);
-        if (comment != at || one_of(" \t\r\n", c)) {
-            if (comment == kNowhere) {
-                break;
-            }
-            at = std::max(comment, at + 1);
-            continue;
-        }
-        const bool expression = c == '/' && wants_value(text, begin, end);
-        begin = at;
-        at = word_byte(c)       ? word_end(text, at)
-             : one_of("'\"", c) ? past_string(text, at)
-             : expression       ? past_expression(text, at)
-                                : at + 1;
-        end = at;
-        if (c == '`') {
-            written = true;
-        } else if (c == '{') {
-            ++code.back();
-        } else if (c == '}' && code.back() > 0) {
-            --code.back();
-        } else if (c == '}') {
-            code.pop_back();
-            written = true;
-        }
-    }
-    return kNowhere;
-}
-
 /// Finds the members `<T>(x: T): T` that only the end of a line divides from the member before
 /// them. It reads the code of a file once, from its start: nothing less tells a template from what
 /// it quotes. A `{` holds members in the types of an `interface` or a `type`. Anywhere else such a
@@ -252,17 +122,17 @@ private:
             return false;
         }
         token_ = text_.substr(begin_, at_ - begin_);
+        behind_.took(text_, begin_, at_);
         return true;
     }
 
     std::size_t past_token() const {
         const char c = text_[at_];
-        return word_byte(c)       ? word_end(text_, at_)
-               : one_of("'\"", c) ? past_string(text_, at_)
-               : c == '`'         ? past_template(text_, at_)
-               : c == '/' && wants_value(text_, last_ - before_.size(), last_)
-                   ? past_expression(text_, at_)
-                   : at_ + 1;
+        return word_byte(c)                        ? word_end(text_, at_)
+               : one_of("'\"", c)                  ? past_string(text_, at_)
+               : c == '`'                          ? past_template(text_, at_)
+               : c == '/' && behind_.wants_value() ? past_expression(text_, at_)
+                                                   : at_ + 1;
     }
 
     bool after_arrow() const { return before_ == ">" && last_ > 1 && text_[last_ - 2] == '='; }
@@ -375,6 +245,7 @@ private:
     std::string_view text_;
     std::string_view token_;  // empty: at the end
     std::string_view before_; // the token before it
+    Behind behind_;           // of the tokens so far
     std::size_t begin_ = 0;   // of the token
     std::size_t at_ = 0;      // behind it
     std::size_t last_ = 0;    // behind the token before it

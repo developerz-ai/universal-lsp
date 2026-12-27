@@ -87,6 +87,37 @@ TEST(RustItemCallSteps, OfManyModulesWithACallEach) {
     });
 }
 
+// Whether a module that is written twice may have a name by a glob is asked of its own uses: what
+// one more such module adds does not grow with those of another in the file.
+TEST(RustItemCallSteps, AModuleIsNotAskedOfTheUsesOfAnother) {
+    const auto cost = [](int uses, int modules) {
+        std::string lib = "mod other {\n";
+        for (int i = 0; i < uses; ++i) {
+            lib.append("use std::n").append(std::to_string(i)).append(";\n");
+        }
+        lib += "}\n";
+        for (int i = 0; i < modules; ++i) {
+            const auto m = "m" + std::to_string(i);
+            for (const std::string os : {"unix", "windows"}) {
+                lib.append("#[cfg(").append(os).append(")]\nmod ").append(m);
+                lib.append(" { pub fn f() {} }\n");
+            }
+            lib.append("fn run_").append(m).append("() { ").append(m).append("::gone(); }\n");
+        }
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        return ulsp::test::steps_of([&] {
+            test::load(g, {{"Cargo.toml", "[package]\nname = \"app\"\nedition = \"2021\"\n"},
+                           {"src/lib.rs", lib}});
+        });
+    };
+    const auto added = [&](int uses) { return cost(uses, 200) - cost(uses, 100); };
+    const auto alone = added(0);
+    const auto beside_many = added(4000);
+    EXPECT_GT(alone, 0U);
+    EXPECT_LE(2 * beside_many, 3 * alone)
+        << "100 more modules: " << alone << " steps alone, " << beside_many << " beside 4000 uses";
+}
+
 // `mod a` twice, and what either has may be in the other by a glob: its uses are read once.
 TEST(RustItemCallSteps, OfManyNamesOfAModuleOfManyUses) {
     const std::string a = "pub mod a { pub use crate::all::*; }\n";

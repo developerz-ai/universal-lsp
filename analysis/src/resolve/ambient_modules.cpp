@@ -67,8 +67,12 @@ Outcome AmbientModules::named(std::uint32_t row, Sid bound, RefContext context,
     if (item == extract::kWholeModule) {
         return {};
     }
-    return declared(lookup_.facts_.str(lookup_.facts_.imports.spec[row]),
-                    item.empty() ? lookup_.ws_.strings.str(bound) : item, context);
+    auto o = declared(lookup_.facts_.str(lookup_.facts_.imports.spec[row]),
+                      item.empty() ? lookup_.ws_.strings.str(bound) : item, context);
+    if (takes_default(lookup_.facts_, row, item)) {
+        o.demote(); // which one the block exports is not told: one called so, most likely
+    }
+    return o;
 }
 
 Outcome AmbientModules::member(std::uint32_t row, Sid bound, std::string_view name,
@@ -94,6 +98,9 @@ Outcome AmbientModules::member(std::uint32_t row, Sid bound, std::string_view na
     }
     auto o = Outcome::of(std::move(members), Provenance::resolved);
     ClosedSets(lookup_).of_path(o);
+    if (!owner.certain()) {
+        o.demote();
+    }
     return o;
 }
 

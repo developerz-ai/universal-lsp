@@ -169,6 +169,9 @@ RustUses::RustUses(StringPool& strings, const extract::FileFacts& facts) {
             const auto index = static_cast<std::uint32_t>(all.size());
             if (use.glob) {
                 globs.add(0, seen.begin, end, index);
+                if (!use.in_block) {
+                    item_globs[use.space].push_back(index);
+                }
             } else if (!use.bound.empty()) {
                 named.add(strings.intern(use.bound), seen.begin, end, index);
             }

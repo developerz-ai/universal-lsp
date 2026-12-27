@@ -2,6 +2,9 @@
 // `new` runs. The index has no reference at the first two.
 #include "lsp_navigation_fixture.hpp"
 
+#include <map>
+#include <string>
+
 namespace ulsp::test {
 namespace {
 
@@ -35,6 +38,20 @@ protected:
                                       "export function lost() {}\nexport class Server {}\n");
         spit(repo() / "types/bun.d.ts",
              "declare module \"bun\" {\n  class Server {}\n  class Host {}\n}\n");
+        // Each has a `Host` too, which is not its default.
+        const std::string both = "  class Server {}\n  class Host {}\n";
+        for (const auto& [module, body] : std::map<std::string, std::string>{
+                 {"listed", both + "  export { Host as Other, Server as default };\n"},
+                 {"said", "  export default class Server {}\n  class Host {}\n"},
+                 {"named", both + "  export default Server;\n"},
+                 {"whole", both + "  export = Server;\n"},
+                 {"none", both},
+                 {"onward", both + "  export { default } from 'elsewhere';\n"}}) {
+            spit(repo() / ("types/" + module + ".d.ts"),
+                 "declare module \"" + module + "\" {\n" + body + "}\n");
+            spit(repo() / ("src/by_" + module + ".ts"),
+                 "import Host from '" + module + "';\nexport let host: Host;\n");
+        }
         spit(repo() / "src/handed.ts", "export { load } from 'loader';\n"
                                        "export { Server, Server as Host } from 'bun';\n");
         spit(repo() / "src/bar.ts", "import { Server, Host } from './handed';\n"
@@ -67,7 +84,8 @@ protected:
         spit(repo() / "src/chain.ts", chain);
         LspNavigation::SetUp();
         open(uri("src/use.ts"), slurp(repo() / "src/use.ts"), "typescript");
-        for (const std::string file : {"barrel", "far", "given", "chain", "bar"}) {
+        for (const std::string file : {"barrel", "far", "given", "chain", "bar", "by_listed",
+                                       "by_said", "by_named", "by_whole", "by_none", "by_onward"}) {
             open(uri("src/" + file + ".ts"), slurp(repo() / ("src/" + file + ".ts")), "typescript");
         }
     }
@@ -147,6 +165,21 @@ TEST_F(LspImportDefinition, ANameOfAModuleFromOutsideIsNothingHere) {
     // A module that is here and does not say it, and a value of the name: a guess, as before.
     EXPECT_EQ(jump(6, "lost", 1, 0, far), (Locs{{"src/names.ts", 2, 16}}));
     EXPECT_EQ(jump(8, "readFile", 1, 0, far), (Locs{{"src/names.ts", 0, 16}}));
+}
+
+// `import Host from "listed"` takes the default, whatever else of the module is called `Host`.
+TEST_F(LspImportDefinition, ADefaultFromOutsideIsWhatTheModuleSaysItIs) {
+    for (const auto& [module, column] : std::map<std::string, std::uint32_t>{
+             {"listed", 8}, {"said", 23}, {"named", 8}, {"whole", 8}}) {
+        const Locs server{{"types/" + module + ".d.ts", 1, column}};
+        EXPECT_EQ(jump(0, "Host", 1, 0, "src/by_" + module + ".ts"), server) << module;
+        EXPECT_EQ(jump(1, "Host", 1, 0, "src/by_" + module + ".ts"), server) << module;
+    }
+    // It says none, or one of a module that is not here.
+    for (const std::string module : {"none", "onward"}) {
+        EXPECT_EQ(jump(0, "Host", 1, 0, "src/by_" + module + ".ts"), Locs{}) << module;
+        EXPECT_EQ(jump(1, "Host", 1, 0, "src/by_" + module + ".ts"), Locs{}) << module;
+    }
 }
 
 TEST_F(LspImportDefinition, ANameForAModuleIsItsFile) {

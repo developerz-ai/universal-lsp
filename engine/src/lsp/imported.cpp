@@ -221,10 +221,16 @@ std::optional<std::vector<Symbol>> imported(Service& service, const DocView& vie
     }
     auto found = exported_by(service, ctx, taken->spec, taken->name, stop);
     if (found.targets.empty() && found.outside) {
-        // `import Till from "till"`: a default is most likely called so there too.
-        const auto& there = found.outside->name;
-        return declared(service, ctx, found.outside->spec,
-                        member || there == "default" ? cursor.name : there, facts.language, stop);
+        const auto& [spec, there] = *found.outside;
+        if (member) {
+            return declared(service, ctx, spec, cursor.name, facts.language, stop);
+        }
+        // `import Host from "bun"`: what it is there, which may have another `Host`.
+        const auto own = there == "default"
+                             ? ambient_default(service, ctx, spec, facts.language, stop)
+                             : std::optional(there);
+        return own ? declared(service, ctx, spec, *own, facts.language, stop)
+                   : std::vector<Symbol>{};
     }
     if (member || found.targets.empty()) {
         return std::nullopt;

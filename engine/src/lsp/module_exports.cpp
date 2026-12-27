@@ -63,6 +63,34 @@ bool exported_inside_namespace(const analysis::extract::Defs& defs, std::uint32_
     return true;
 }
 
+/// The name that `statement` gives as the default export: empty for none.
+std::string_view default_in(const DocView& view, TSNode statement) {
+    if (std::string_view(ts_node_type(statement)) != "export_statement" ||
+        !module_spec(view, statement).empty()) {
+        return {};
+    }
+    if (has_token(statement, "default")) {
+        const auto declaration = field(statement, "declaration");
+        const auto value = field(statement, "value");
+        return !ts_node_is_null(declaration) ? node_text(view, field(declaration, "name"))
+               : !ts_node_is_null(value) && std::string_view(ts_node_type(value)) == "identifier"
+                   ? node_text(view, value)
+                   : std::string_view{};
+    }
+    if (has_token(statement, "=")) {
+        return node_text(view, named_child(statement, "identifier"));
+    }
+    const auto clause = named_child(statement, "export_clause");
+    if (!ts_node_is_null(clause)) {
+        for (const TSNode item : analysis::parse::named_children(clause)) {
+            if (node_text(view, renamed(item)) == "default") {
+                return node_text(view, field(item, "name"));
+            }
+        }
+    }
+    return {};
+}
+
 } // namespace
 
 std::optional<std::string> exported_path(const DocView& view, TSNode statement,
@@ -365,6 +393,41 @@ Exported exported_by(Service& service, const Context& ctx, std::string_view spec
     Exports exports(service, ctx, stop, true);
     auto targets = exports.find(spec, std::string(name));
     return {.targets = std::move(targets), .outside = exports.outside()};
+}
+
+std::optional<std::string> ambient_default(Service& service, const Context& ctx,
+                                           std::string_view spec, std::string_view language,
+                                           const std::stop_token& stop) {
+    std::optional<std::string> out;
+    for_same_name_rows(*ctx.snap, spec, language, [&](Row row) {
+        const auto& record = *ctx.snap->files()[ctx.snap->row_file(row)];
+        const auto def = ctx.snap->row_def(row);
+        const auto& defs = record.extracted->surface().defs;
+        if (defs.kind[def] != analysis::extract::DefKind::module || defs.parent[def] != kNone) {
+            return true;
+        }
+        const auto view = source_view(service, ctx, record.path);
+        const auto tree = view ? view->tree() : analysis::parse::TreeHandle{};
+        if (!tree) {
+            return true;
+        }
+        for (const TSNode statement :
+             analysis::parse::named_children(ts_tree_root_node(tree.get()))) {
+            const auto module = named_child(statement, "module"); // of `declare`
+            const auto name = ts_node_is_null(module) ? std::string_view{}
+                                                      : node_text(*view, field(module, "name"));
+            if (name.size() < 2 || name.substr(1, name.size() - 2) != spec) {
+                continue;
+            }
+            for (const TSNode each : analysis::parse::named_children(field(module, "body"))) {
+                if (const auto found = default_in(*view, each); !out && !found.empty()) {
+                    out = found;
+                }
+            }
+        }
+        return !out && !stop.stop_requested();
+    });
+    return out;
 }
 
 } // namespace ulsp::lsp::detail

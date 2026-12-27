@@ -165,11 +165,15 @@ bool RustPaths::Query::writes_items(const RustSpace& in) {
 
 bool RustPaths::Query::unseen_items(const RustSpace& in) {
     return once(paths_.unseen_, in, [&] {
-        return writes_items(in) ||
-               std::ranges::any_of(paths_.uses(in.file).all, [&](const RustUse& use) {
+        if (writes_items(in)) {
+            return true;
+        }
+        const auto& uses = paths_.uses(in.file);
+        const auto globs = uses.item_globs.find(in.inner);
+        return globs != uses.item_globs.end() &&
+               std::ranges::any_of(globs->second, [&](std::uint32_t row) {
                    ++ws_.candidates_examined;
-                   return use.glob && !use.in_block && use.space == in.inner &&
-                          used(in, use, std::nullopt).external;
+                   return used(in, uses.all[row], std::nullopt).external;
                });
     });
 }

@@ -173,7 +173,13 @@ TEST(TsGenericSignatures, ATextThatIsQuotedStaysAsItIs) {
           "const s = `${x.replace(/[`]/g, '')}`;\n", "const s = `${x.replace(/}/g, '`')}`;\n",
           "const s = `${of(() => /`/)} ${`${/`/.source}`}`;\n", "const s = `${a / b} / ${c}`;\n",
           "const s = `${wide! / 2} / ${i++ / 2} / ${c}`;\n", "const n = i++ / 2, s = `/`;\n",
-          "const n = wide! / 2, s = `/`;\n"}) {
+          "const n = wide! / 2, s = `/`;\n",
+          // The `!` before one, a name that is a keyword elsewhere, the bracket of a condition.
+          "function f(x) { return!/`/.test(x); }\n", "const no = !/`/.test(a), s = `/`;\n",
+          "const n = box.return / 2, s = `/`;\n", "const n = box.return! / 2, s = `/`;\n",
+          "const s = `${box.return / 2} / ${c}`;\n", "const s = `${box?.in / 2} / ${c}`;\n",
+          "if (a(b)) /`/.test(c); else /`/.test(d);\n", "const n = of(a) / 2, s = `/`;\n",
+          "const all = [.../`/[Symbol.split](a)];\n", "const n = box.if(a) / 2, s = `/`;\n"}) {
         EXPECT_EQ(parse::ts_generic_signatures(given + on).size(), 1U) << given;
     }
     // A template without an end: which text is code, nobody knows.

@@ -43,7 +43,8 @@ export class SecretScanError extends Error {}
  */
 export async function secretsIn(root: string, range: readonly string[]): Promise<string[]> {
   const git = async (argv: string[], stdin?: string) => {
-    const res = await run(['git', ...argv], root, undefined, stdin);
+    // As they are pushed: `git replace` shows another object here in the place of one.
+    const res = await run(['git', '--no-replace-objects', ...argv], root, undefined, stdin);
     // 1 is grep's "none". Anything else has looked at nothing, which is no pass.
     if (res.code > (argv[0] === 'grep' ? 1 : 0))
       throw new SecretScanError(`git ${argv[0]}: ${res.stderr.trim()}`);

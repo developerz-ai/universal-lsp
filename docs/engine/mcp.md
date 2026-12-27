@@ -753,7 +753,12 @@ tests call reads `0 callers proven outside tests, unexplained: …`. A type has 
 its callers, who make one: `1 caller in `pathA`, 2 references in `pathB``, and `0 references proven`
 where it has neither. What the deadline cuts
 makes the answer `partial` and is named where it is missing: in the tests segment
-([what it says](#what-is-known-of-the-tests)), and a line in place of the uses that were not read.
+([what it says](#what-is-known-of-the-tests)), and after `unexplained:` at the end of the uses. It
+never costs the source, nor a use that an edge proves: each search for more (who depends on these,
+what else writes their names) may take half of the time that is left when it begins, so the next one
+has its turn, and the files to show are read before the first. `impact` and `symbol` share their
+time the same way. The summary's `source for 5` counts the symbols of which the answer has at least
+the first line; the others are under `Not shown above`.
 
 A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
 certain edge, from a scope that writes the name in more than one way, and stands in a file

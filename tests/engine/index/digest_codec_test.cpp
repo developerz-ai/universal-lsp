@@ -122,8 +122,8 @@ std::string rewritten(const std::string& bytes, Change&& change) {
     (void)in.str(); // summary: language, defs, flags
     (void)in.u32();
     (void)in.u8();
-    for (int i = 0; i < 3; ++i) {
-        (void)in.str(); // failure, words, docs
+    for (int i = 0; i < 4; ++i) {
+        (void)in.str(); // failure, words, docs, prose
     }
     const std::string_view stored = in.str();
     std::string scratch;

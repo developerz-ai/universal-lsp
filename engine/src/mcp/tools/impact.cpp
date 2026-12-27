@@ -372,7 +372,7 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
         return f;
     }
     const auto im = indexer::impact(snap, indexer::with_every_place(snap, seeds), p.depth,
-                                    p.allow_heuristic, [&] { return env.deadline.passed(); });
+                                    p.allow_heuristic, detail::half_the_time(env));
     const auto changed = indexer::by_symbol(snap, im.seeds);
     if (im.cut) {
         f.status = "partial";

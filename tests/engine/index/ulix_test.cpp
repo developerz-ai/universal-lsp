@@ -157,8 +157,13 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         "/** Doc. */\nexport class A { run(x: number) { return helper(x); } }\n"
         "import { helper } from './h';\n";
     const core::ArenaScope scope;
-    auto facts = analysis::extract::extract_file_facts(
-        *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    std::string prose;
+    auto facts = analysis::extract::extract_file_facts(*ts, text,
+                                                       {.registry = &registry,
+                                                        .stop = {},
+                                                        .scratch = scope.resource(),
+                                                        .skip = {},
+                                                        .prose = &prose});
     std::vector<indexer::DefDigest> digests;
     std::vector<std::string> heads;
     for (std::size_t i = 0; i < facts.value().defs.size(); ++i) {
@@ -168,7 +173,8 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     }
     const std::string docs = indexer::encode_docs(heads);
     const indexer::Extracted ex(analysis::extract::facts_key(*ts, text), std::move(facts).value(),
-                                std::move(digests), {}, {.words = "words", .docs = docs});
+                                std::move(digests), {},
+                                {.words = "words", .docs = docs, .prose = prose});
     EXPECT_EQ(ex.doc_heads(), heads);
     cache::ByteWriter w;
     cache::encode_extracted(w, ex);
@@ -190,6 +196,8 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         EXPECT_EQ(again.take(), *bytes);
         EXPECT_EQ(back->beside().words, "words");
         EXPECT_EQ(back->doc_heads(), heads);
+        EXPECT_EQ(back->prose().at(4, 7), analysis::extract::ProseKind::comment) << "Doc";
+        EXPECT_EQ(back->prose().at(12, 18), std::nullopt) << "export";
         EXPECT_EQ(back->decoded(), !lazy) << "what is beside the facts needs none of them";
         EXPECT_EQ(back->digests(), ex.digests());
         EXPECT_TRUE(back->decoded());
@@ -211,6 +219,21 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     for (std::size_t cut = 0; cut < bytes->size(); cut += 7) {
         cache::ByteReader t(std::string_view(*bytes).substr(0, cut), "EXTRACTED");
         EXPECT_THROW(static_cast<void>(cache::decode_extracted(t)), cache::CacheRejected) << cut;
+    }
+}
+
+// A map of a file's comments that is damaged is a damaged entry, whose index is built anew: read
+// all the same, it would say of code that it is a comment.
+TEST(EngineFactsCodec, ADamagedMapOfTheCommentsIsADamagedEntry) {
+    for (const std::string prose : {"\x02", "\x01\x05"}) {
+        const indexer::Extracted ex({}, analysis::extract::FileFacts{}, {}, {},
+                                    {.words = {}, .docs = {}, .prose = prose});
+        cache::ByteWriter w;
+        cache::encode_extracted(w, ex);
+        const auto bytes = std::make_shared<const std::string>(w.take());
+        cache::ByteReader r(*bytes, "EXTRACTED");
+        const auto back = cache::decode_extracted(r, bytes);
+        EXPECT_THROW((void)back->prose(), cache::CacheRejected);
     }
 }
 

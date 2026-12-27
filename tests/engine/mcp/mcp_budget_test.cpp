@@ -80,8 +80,7 @@ TEST(EngineMcpBudget, UsesKeepTheirLastLineAndItStaysTrue) {
     const std::string shut = "**Uses of `shut`** at lib/a.py (2; 1 in tests)\n\n- lib/b.py:3,9\n"
                              "- tests: tests/b_test.py:4\n- that is all 2; unexplained: none\n\n";
     const std::string plain = "**Uses of `lift`** (1)\n\n- lib/c.py:3 in `up`: `lift()`\n\n";
-    const std::string late = "The deadline stopped the uses of the symbols that follow.\n\n";
-    const std::string all = till + shut + plain + late;
+    const std::string all = till + shut + plain;
     EXPECT_EQ(fit_uses(all, all.size()), all);
     for (std::size_t room = 0; room < all.size(); ++room) {
         SCOPED_TRACE(room);
@@ -89,7 +88,6 @@ TEST(EngineMcpBudget, UsesKeepTheirLastLineAndItStaysTrue) {
         const auto has = [&](std::string_view text) { return cut.find(text) != std::string::npos; };
         EXPECT_TRUE(cut.starts_with("**Uses of `open_till`** (20)\n\n- ")) << cut;
         EXPECT_TRUE(has("; unexplained: 1 use of the name: app/x.py:3\n\n")) << cut;
-        EXPECT_TRUE(cut.ends_with(late)) << cut;
         EXPECT_EQ(has("- that is all 20;"), has("- app/desk.py:29 in")) << cut;
         EXPECT_NE(has("- that is all 20;"),
                   has("- cut to the budget: `relations` with direction references has all 20;"))
@@ -98,12 +96,11 @@ TEST(EngineMcpBudget, UsesKeepTheirLastLineAndItStaysTrue) {
         EXPECT_TRUE(has("**Uses of `shut`**") || has("The budget leaves out the uses of `shut`"))
             << cut;
         EXPECT_TRUE(has("`lift`")) << cut;
-        if (room > 600) { // the two lines of the first, the names of the others, the last line
+        if (room > 600) { // the two lines of the first, the names of the others
             EXPECT_LE(cut.size(), room + 200) << cut;
         }
     }
     EXPECT_EQ(fit_uses("", 0), "");
-    EXPECT_EQ(fit_uses(late, 0), late);
 }
 
 TEST(EngineMcpBudget, TheBlastRadiusKeepsItsFirstLineAndCountsTheRest) {

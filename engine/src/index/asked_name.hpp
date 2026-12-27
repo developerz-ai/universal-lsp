@@ -12,7 +12,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,16 +42,19 @@ public:
     /// Those asked about, ascending. The scan takes out what it is done with.
     std::vector<std::size_t>& symbols() noexcept { return symbols_; }
 
+    std::span<const std::size_t> symbols() const noexcept { return symbols_; }
+
     /// Those that `place` may be something to but somebody else's, ascending, whether they are
     /// still in symbols() or not. Null: any.
-    std::optional<std::vector<std::size_t>> concerned(const ProvenPlace& place);
+    /// Several files may ask at once.
+    std::optional<std::vector<std::size_t>> concerned(const ProvenPlace& place) const;
 
 private:
     using Symbols = std::vector<std::size_t>;
 
     /// Those whose own type inherits from one called `type`, or it from theirs
     /// (FileNames::related). Null: too many types to tell.
-    const std::optional<Symbols>& relatives(const std::string& type);
+    const std::optional<Symbols>& relatives(const std::string& type) const;
 
     const IndexSnapshot& snap_;
     std::string_view text_;
@@ -63,7 +68,9 @@ private:
     analysis::FlatMap<std::uint32_t, Symbols> by_node_;
     analysis::FlatMap<std::uint32_t, Symbols> by_qualified_; // SymbolTable::qname_sid
     analysis::StringMap<Symbols> by_type_;                   // members, by the type's name
-    std::map<std::string, std::optional<Symbols>> relatives_;
+    /// Of each type asked about, worked out once for all the files.
+    mutable std::mutex relatives_mutex_;
+    mutable std::map<std::string, std::optional<Symbols>> relatives_;
 };
 
 } // namespace ulsp::indexer

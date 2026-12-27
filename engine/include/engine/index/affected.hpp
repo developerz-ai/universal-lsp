@@ -77,6 +77,8 @@ struct AffectedAsk {
     /// The test files that start the program from outside (outside_tests()): those are added where
     /// a Doubt is `from_outside`, and it bounds the list then. nullopt: nobody said which.
     std::optional<std::vector<std::uint32_t>> outside{};
+    /// NameScan::threads. `expired` is then called from each of them.
+    std::size_t threads = 1;
     /// Polled where files are read; true ends the walk, with every test file for its answer. Null:
     /// to the end, however long it takes.
     std::function<bool()> expired{};

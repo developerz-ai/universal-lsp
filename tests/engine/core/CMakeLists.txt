@@ -49,6 +49,11 @@ ulsp_add_test(engine_pool_test
     LINK    ulsp::engine
     LABELS  concurrency)
 
+ulsp_add_test(engine_helpers_test
+    SOURCES helpers_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
 ulsp_add_test(engine_fair_queue_test
     SOURCES fair_queue_test.cpp
     LINK    ulsp::engine)

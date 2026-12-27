@@ -18,13 +18,11 @@ constexpr std::size_t most_uses = 200;
 } // namespace
 
 AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
-                           const TestFiles& tests, std::uint32_t depth,
-                           std::function<bool()> expired)
-    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), depth_(depth),
-      expired_(std::move(expired)), uses_(snap), names_(snap), seen_(g_.size(), kNoIndex),
-      guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
-      touched_(snap.files().size(), false), left_(snap.files().size(), false),
-      paired_(snap.files().size(), false) {}
+                           const TestFiles& tests, const AffectedAsk& ask)
+    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), ask_(ask),
+      uses_(snap), names_(snap), seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex),
+      used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
+      left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
 void AffectedWalk::start(std::uint32_t node) {
     reach(node, 0);
@@ -74,7 +72,7 @@ void AffectedWalk::used_by(std::uint32_t node, std::uint32_t user, std::uint32_t
     if (seen_[user] != kNoIndex) {
         return;
     }
-    if (depth >= depth_) {
+    if (depth >= ask_.depth) {
         deeper_ = true;
         return;
     }
@@ -198,7 +196,8 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
                         const std::function<bool(std::uint32_t, std::uint32_t)>& settled) {
     const NameScan scan{.root = root_,
                         .limit = most_uses,
-                        .expired = expired_,
+                        .threads = ask_.threads,
+                        .expired = ask_.expired,
                         .indexed_words = true,
                         .settled = settled};
     const auto uses = unexplained_uses(snap_, asked, scan);
@@ -235,7 +234,10 @@ void AffectedWalk::used_at(std::uint32_t node, std::uint32_t file, std::uint32_t
 
 /// What the code at `begin` is in.
 std::uint32_t AffectedWalk::around(std::uint32_t file, std::uint32_t begin) {
-    const auto row = rows_in_.try_emplace(file, snap_, file).first->second.at(begin);
+    const auto row = [&] {
+        const std::scoped_lock lock(rows_mutex_);
+        return rows_in_.try_emplace(file, snap_, file).first->second.at(begin);
+    }();
     return row ? snap_.row_node(*row) : snap_.file_node(file);
 }
 
@@ -247,9 +249,12 @@ bool AffectedWalk::leaves(std::uint32_t file) const {
             members.push_back(node);
         }
     }
-    const auto uses = unexplained_uses(
-        snap_, members,
-        {.root = root_, .limit = most_uses, .expired = expired_, .indexed_words = true});
+    const auto uses = unexplained_uses(snap_, members,
+                                       {.root = root_,
+                                        .limit = most_uses,
+                                        .threads = ask_.threads,
+                                        .expired = ask_.expired,
+                                        .indexed_words = true});
     return std::ranges::any_of(uses, [&](const NameUses& each) {
         return std::ranges::any_of(each.unexplained,
                                    [&](const NameUse& use) { return use.file != file; });

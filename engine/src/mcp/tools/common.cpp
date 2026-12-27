@@ -58,12 +58,29 @@ bool is_test_path(std::string_view path) {
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
     return {.root = env.root,
             .limit = limit,
+            .threads = env.threads,
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,
             .imports_told = true,
             .progress = env.session == nullptr ? nullptr : &env.session->scanned(),
             .reading = env.reading};
+}
+
+std::function<bool()> half_the_time(const ToolEnv& env) {
+    return [step = env.deadline.half()] { return step.passed(); };
+}
+
+indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::atomic<bool>& cut) {
+    auto scan = name_scan(env, limit);
+    scan.expired = [&cut, passed = half_the_time(env)] {
+        const bool over = passed();
+        if (over) {
+            cut = true;
+        }
+        return over;
+    };
+    return scan;
 }
 
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {

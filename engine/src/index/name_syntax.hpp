@@ -7,6 +7,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/locals.hpp"
 #include "engine/index/read_places.hpp"
@@ -29,6 +30,10 @@ using analysis::extract::name_byte;
 
 /// Whether text[begin, end) is a word by itself, no part of a longer name.
 bool whole_word(std::string_view text, std::size_t begin, std::size_t end) noexcept;
+
+/// Whether something that is written `x.`, `x->` or `x::` is before `at`, spaces between or not.
+bool behind_an_accessor(std::string_view text, std::size_t at,
+                        const analysis::extract::ReceiverRules& rules);
 
 /// Whether `word` is one somewhere in `text`, whatever longer name has it before.
 bool has_word(std::string_view text, std::string_view word) noexcept;
@@ -66,11 +71,12 @@ struct HandOut {
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
 public:
-    /// `path` holds `text`, `content` is its hash, and `facts` are the text's.
+    /// `path` holds `text`, `content` is its hash, and `facts` are the text's, as is `prose`,
+    /// where something is known of that.
     NameSyntax(ReadPlaces& places, std::string_view path, const analysis::parse::Language& language,
                const analysis::parse::LanguageRegistry& languages, std::string_view text,
                const core::Hash128& content, const analysis::extract::FileFacts& facts,
-               std::stop_token stop);
+               std::stop_token stop, analysis::extract::ProseMap prose = {});
     ~NameSyntax() = default;
     NameSyntax(const NameSyntax&) = delete;
     NameSyntax& operator=(const NameSyntax&) = delete;
@@ -84,6 +90,14 @@ public:
     NamePlace at(std::uint32_t begin, std::uint32_t end);
 
     SyntaxNode node(std::uint32_t begin, std::uint32_t end);
+
+    /// Whether the page around the program says what is at bytes [begin, end): PHP outside its
+    /// tags.
+    bool in_page(std::uint32_t begin, std::uint32_t end);
+
+    /// What at() says where the index knows enough of the place to tell without the tree: it is in
+    /// a comment or in a string, or a variable of PHP.
+    std::optional<NamePlace> told(std::uint32_t begin, std::uint32_t end);
 
     SyntaxAttribute attribute(std::uint32_t at);
 
@@ -112,6 +126,11 @@ private:
 
     /// The text parsed, once for each of these.
     const SyntaxText& parsed();
+
+    /// Whether `prose_` can say anything of the place at bytes [begin, end).
+    bool of_words(std::uint32_t begin, std::uint32_t end) const;
+    /// Whether a string of the file may be one of Python's `__all__ = ["run"]`, which names things.
+    bool lists_names();
 
     NamePlace read_place(std::uint32_t begin, std::uint32_t end);
     SyntaxNode read_node(std::uint32_t begin, std::uint32_t end);
@@ -142,6 +161,8 @@ private:
     core::Hash128 content_;
     const analysis::extract::FileFacts& facts_;
     std::stop_token stop_;
+    analysis::extract::ProseMap prose_;
+    std::optional<bool> lists_names_; // Python's `__all__`, once asked
     std::shared_ptr<SyntaxAnswers> answers_;
     std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
     std::map<const Tree*, syntax::ModuleVariables> modules_;

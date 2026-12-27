@@ -51,9 +51,11 @@ FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_
 
 NameSyntax& FileNames::syntax() {
     if (!syntax_) {
-        syntax_ = std::make_unique<NameSyntax>(snap_.read_places(), snap_.files()[file_]->path,
-                                               *language_, snap_.languages(), text_, content_,
-                                               *facts_, stop_);
+        const auto& record = *snap_.files()[file_];
+        syntax_ = std::make_unique<NameSyntax>(
+            snap_.read_places(), record.path, *language_, snap_.languages(), text_, content_,
+            *facts_, stop_,
+            content_ == record.content ? record.extracted->prose() : analysis::extract::ProseMap{});
     }
     return *syntax_;
 }

@@ -222,9 +222,19 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (given) {
         given->into(facts, bytes, context.scratch);
     }
-    if (context.words != nullptr) {
+    if (context.words != nullptr || context.prose != nullptr) {
         std::ranges::sort(guests, {}, &Span::begin);
-        *context.words = code_words(facts, root, bytes, guests);
+        const bool page = is_page(facts.language);
+        const bool walked = !page || facts.language == "php"; // of a page nothing is prose alone
+        const auto prose = walked ? find_prose(root, bytes, page) : std::vector<Prose>{};
+        if (context.words != nullptr) {
+            *context.words = code_words(facts, bytes, prose, guests);
+        }
+        // Rust's strings name what is in scope (`"{run}"`), so a map of it would be of comments
+        // alone: too little for what it adds to an index, which ripgrep's has no room for.
+        if (context.prose != nullptr && walked && facts.language != "rust") {
+            *context.prose = encode_prose(prose, bytes, guests);
+        }
     }
     if (facts.language == kDocument &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {

@@ -17,6 +17,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <set>
 #include <vector>
 
@@ -32,10 +33,10 @@ class AffectedWalk {
 public:
     using Row = analysis::index::Row;
 
-    /// At most `depth` hops from the change. `tests` has to outlive it. Once `expired`, no more
-    /// names are read, and that is `unread`.
+    /// `tests` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are read,
+    /// and that is `unread`.
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 const TestFiles& tests, std::uint32_t depth, std::function<bool()> expired);
+                 const TestFiles& tests, const AffectedAsk& ask);
 
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
@@ -109,8 +110,7 @@ private:
     const analysis::index::SymbolTable& t_;
     const std::filesystem::path& root_;
     const TestFiles& tests_;
-    std::uint32_t depth_;
-    std::function<bool()> expired_;
+    const AffectedAsk& ask_;
     UsesWalk uses_;
     SameNames names_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
@@ -120,6 +120,7 @@ private:
     std::vector<bool> touched_;          // by file: something of it was reached
     std::vector<bool> left_;             // by file: something of another file uses it
     std::vector<bool> paired_;           // by file: its `tests` edges were followed
+    std::mutex rows_mutex_;              // around() is asked from each thread of a scan
     std::map<std::uint32_t, InnermostRows> rows_in_; // by file asked of
     std::deque<std::uint32_t> queue_;
     std::vector<std::uint32_t> reached_;

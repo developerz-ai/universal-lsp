@@ -93,7 +93,6 @@ void WorkspaceWords::read_config(const FileRecord& record) {
 }
 
 void WorkspaceWords::read() {
-    ready_ = true;
     for (const auto& record : snap_.files()) {
         if (record->is_config()) {
             read_config(*record);
@@ -152,9 +151,7 @@ bool WorkspaceWords::outside(std::string_view spec, std::string_view language) {
     if (spec.empty() || spec.starts_with('.') || spec.starts_with('/')) {
         return false;
     }
-    if (!ready_) {
-        read();
-    }
+    read_.call([this] { read(); });
     if (language == "go" && !go_modules_.empty()) {
         return std::ranges::none_of(go_modules_, [&](const std::string& module) {
             return spec == module || (spec.starts_with(module) && spec[module.size()] == '/');

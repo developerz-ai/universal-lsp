@@ -205,7 +205,7 @@ std::vector<indexer::TestEvidence> tests_of(const IndexSnapshot& snap,
 
 } // namespace
 
-std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool& cut) {
+std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, std::atomic<bool>& cut) {
     const IndexSnapshot& snap = *env.snap;
     auto symbols = symbols_of(snap, rows);
     symbols.resize(std::min(symbols.size(), symbols_shown));
@@ -215,7 +215,7 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
         nodes.push_back(symbol.nodes.front());
         users.push_back(users_of(snap, symbol));
     }
-    auto scan = name_scan(env, unexplained_wanted);
+    auto scan = name_scan_step(env, unexplained_wanted, cut);
     scan.most_parsed = indexer::named_parses;
     // One pass, and one budget, for all of them.
     auto uses = indexer::unexplained_uses(snap, nodes, scan);
@@ -228,7 +228,6 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, bool&
         }
         out += blast_line(snap, symbols[i].row, users[i], uses[i], tests[i],
                           symbols.size() == 1 ? tests_shown_alone : tests_shown);
-        cut = cut || tests[i].cut;
     }
     return out;
 }

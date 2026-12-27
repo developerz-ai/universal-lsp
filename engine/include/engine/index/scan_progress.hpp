@@ -60,23 +60,22 @@ public:
         std::vector<std::size_t> ended;
     };
 
-    /// The same of `reading`, when the file still holds what was judged and the scan was done with
-    /// the same symbols before it (`done`): no place was judged for those.
-    std::optional<Judged> of(const Question& question, const Reading& reading,
-                             std::string_view text, std::uint64_t done) const;
-    void add(const Question& question, const Reading& reading, std::string_view text,
-             std::uint64_t done, Judged judged);
+    struct Kept {
+        core::Hash128 text; // that was judged
+        /// The symbols the scan was done with before it: no place was judged for those.
+        std::uint64_t done = 0;
+        Judged judged;
+    };
+
+    /// What is kept of `reading`, when `text`, the hash of what the file holds, is what was judged.
+    std::optional<Kept> of(const Question& question, const Reading& reading,
+                           const core::Hash128& text) const;
+    void add(const Question& question, const Reading& reading, Kept judged);
 
     /// How often a file was read for the question asked last.
     std::size_t files() const;
 
 private:
-    struct Kept {
-        core::Hash128 text;
-        std::uint64_t done = 0;
-        Judged judged;
-    };
-
     mutable std::mutex mutex_;
     Question last_;
     std::map<Reading, Kept> files_;
@@ -96,10 +95,20 @@ public:
     /// Whether `use` is one of those NameScan::limit is for.
     bool counts(const FoundUse& use) const;
 
-    /// What `file` is known to add; nothing when it has to be judged, which this begins.
-    /// `so_far`: how many places that count a symbol has from the files before it.
+    /// Whether anything is kept of what is judged.
+    bool goes_on() const noexcept { return progress_ != nullptr; }
+
+    /// What an earlier scan judged of `file`, which holds the text with the hash `text`: enter()
+    /// says whether that is the answer here. From any thread.
+    std::optional<ScanProgress::Kept> kept(std::uint32_t file, const core::Hash128& text) const {
+        return goes_on() ? progress_->of(question_, {file, group_}, text) : std::nullopt;
+    }
+
+    /// The next file, in their order: what it adds as `kept` says, or nothing when it has to be
+    /// judged, which this begins. `so_far`: how many places that count a symbol has from the
+    /// files before it.
     std::optional<std::vector<FoundUse>>
-    enter(std::uint32_t file, std::string_view text,
+    enter(std::optional<ScanProgress::Kept> kept,
           const std::function<std::size_t(std::size_t symbol)>& so_far);
 
     /// The file entered last adds `use`.
@@ -108,8 +117,8 @@ public:
     /// Nothing more is looked for of `symbol`, which reached the limit.
     void done_with(std::size_t symbol);
 
-    /// The file entered last was judged to its end.
-    void leave(std::uint32_t file, std::string_view text);
+    /// The file entered last, `file` with a text of that hash, was judged to its end.
+    void leave(std::uint32_t file, const core::Hash128& text);
 
 private:
     ScanProgress* progress_;

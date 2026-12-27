@@ -25,11 +25,6 @@ struct UseSection {
     std::string cut;        // the same of a list that is not
 };
 
-struct UseSections {
-    std::vector<UseSection> sections;
-    std::string rest; // what is no section: the deadline ended them
-};
-
 /// `whole`, of a list of which some was left out: "- that is all 20; unexplained: none" is not
 /// so any more, but what it says of the unexplained is.
 std::string cut_line(std::string_view heading, std::string_view whole) {
@@ -41,18 +36,13 @@ std::string cut_line(std::string_view heading, std::string_view whole) {
            (unexplained == whole.npos ? "\n" : std::string(whole.substr(unexplained)));
 }
 
-UseSections sections_of(std::string_view uses) {
+std::vector<UseSection> sections_of(std::string_view uses) {
     constexpr std::string_view opens = "**Uses of ";
-    UseSections out;
+    std::vector<UseSection> out;
     while (!uses.empty()) {
-        const auto next =
-            uses.starts_with(opens) ? uses.find("\n\n", uses.find("\n\n") + 2) : uses.find("\n\n");
+        const auto next = uses.find("\n\n", uses.find("\n\n") + 2);
         const auto text = uses.substr(0, next == uses.npos ? next : next + 1);
         uses.remove_prefix(std::min(uses.size(), text.size() + 1));
-        if (!text.starts_with(opens)) {
-            out.rest.append(text).append("\n");
-            continue;
-        }
         UseSection section;
         section.heading = text.substr(0, text.find("\n\n") + 2);
         section.name = text.substr(opens.size(), text.find("**", opens.size()) - opens.size());
@@ -64,7 +54,7 @@ UseSections sections_of(std::string_view uses) {
             (last ? section.whole : section.places.emplace_back()) = line;
         }
         section.cut = cut_line(section.heading, section.whole);
-        out.sections.push_back(std::move(section));
+        out.push_back(std::move(section));
     }
     return out;
 }
@@ -130,11 +120,11 @@ std::string fit_uses(const std::string& uses, std::size_t room) {
     if (uses.size() <= room) {
         return uses;
     }
-    const UseSections of = sections_of(uses);
+    const auto sections = sections_of(uses);
     // Later sections take half of the room at most from the first one's places.
     std::size_t frames = 0;
     std::size_t framed = 0;
-    for (const UseSection& section : of.sections) {
+    for (const UseSection& section : sections) {
         const std::size_t frame =
             section.heading.size() + std::max(section.whole.size(), section.cut.size()) + 1;
         if (framed != 0 && frames + frame > room / 2) {
@@ -145,7 +135,7 @@ std::string fit_uses(const std::string& uses, std::size_t room) {
     }
     std::size_t spare = room > frames ? room - frames : 0;
     std::string out;
-    for (const UseSection& section : of.sections | std::views::take(framed)) {
+    for (const UseSection& section : sections | std::views::take(framed)) {
         out += section.heading;
         std::size_t listed = 0;
         for (; listed < section.places.size() && section.places[listed].size() <= spare; ++listed) {
@@ -154,14 +144,14 @@ std::string fit_uses(const std::string& uses, std::size_t room) {
         }
         out.append(listed == section.places.size() ? section.whole : section.cut).append("\n");
     }
-    for (std::size_t i = framed; i < of.sections.size() && i < framed + named; ++i) {
+    for (std::size_t i = framed; i < sections.size() && i < framed + named; ++i) {
         out += i == framed ? "The budget leaves out the uses of " : ", ";
-        out += of.sections[i].name;
+        out += sections[i].name;
     }
-    if (of.sections.size() > framed + named) {
-        out += " +" + std::to_string(of.sections.size() - framed - named) + " more";
+    if (sections.size() > framed + named) {
+        out += " +" + std::to_string(sections.size() - framed - named) + " more";
     }
-    return out + (of.sections.size() > framed ? ": `relations` has them.\n\n" : "") + of.rest;
+    return out + (sections.size() > framed ? ": `relations` has them.\n\n" : "");
 }
 
 std::string fit_lines(const std::string& text, std::size_t room) {
@@ -238,7 +228,6 @@ void SourceChoice::take(const Pool& pool, const std::vector<std::size_t>& chosen
         if (pool.candidates[c].chars != 0) {
             const auto& [file, rank] = pool.owner[c];
             shown_[file].push_back(rank);
-            shown_rank_.insert(rank);
             filled_ += pool.candidates[c].chars;
         }
     }

@@ -148,6 +148,9 @@ struct NameScan {
     /// A string that spells the name counts towards `limit` as a use does: who asks only whether
     /// there is any looks no further.
     bool strings_count = false;
+    /// How many threads judge the files, whoever asks among them. With more than one, `expired`,
+    /// `buffer` and `settled` are called from each of them. One where `most_parsed` is a limit.
+    std::size_t threads = 1;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};
     std::stop_token stop{};

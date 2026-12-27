@@ -1,5 +1,6 @@
 #include "engine/index/callers.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
@@ -130,7 +131,12 @@ private:
     }
 
     bool binds_anew(std::uint32_t file, std::string_view name, int hops) {
-        const auto& facts = snap_.files()[file]->extracted->surface();
+        const Extracted& held = *snap_.files()[file]->extracted;
+        // The last one hands nothing on: it binds the name itself, and most have no such word.
+        if (hops == 1 && !analysis::extract::may_have(held.beside().words, name)) {
+            return false;
+        }
+        const auto& facts = held.surface();
         const auto& imports = facts.imports;
         bool passes = false; // `export * from './till'`
         for (std::uint32_t i = 0; i < imports.size(); ++i) {

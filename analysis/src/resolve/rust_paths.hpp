@@ -85,8 +85,12 @@ public:
     /// What `name` is among the items of `in`, as `from` sees them.
     RustFound item(const RustSpace& in, std::string_view name, RustNeed need, const RustSpace& from,
                    RustTrace& trace);
-    /// The same of `modules[at]`, where a path may mean any of `modules`.
-    RustFound item_of(std::span<const SymRef> modules, std::size_t at, std::string_view name,
+    /// The same beside another answer that a build may leave out: `open` too where something in
+    /// `in` that is not seen here may have the name.
+    RustFound one_of(const RustSpace& in, std::string_view name, RustNeed need,
+                     const RustSpace& from, RustTrace& trace);
+    /// That of all of `modules`, any of which a path may mean; `others`: and more than one thing.
+    RustFound in_each(std::span<const SymRef> modules, bool others, std::string_view name,
                       RustNeed need, const RustSpace& from, RustTrace& trace);
     /// What `path`, in `from`, leads to. `binds`: the name a `use` binds by the whole
     /// path, which is not its start (`use log;`); empty for any other path.
@@ -109,9 +113,10 @@ public:
     /// The root of crate `name`, as the code of `from` names crates: its package's library,
     /// a dependency, an `extern crate` of its crate's root. `external`: one that is not here.
     RustFound crate_named(const RustSpace& from, std::string_view name, RustTrace& trace);
-    /// A path that starts at `name` in `from` may start at a crate, where no module has the
-    /// name: one of the manifest, `std` and its like, or any where no manifest says.
-    bool may_be_crate(const RustSpace& from, std::string_view name, RustTrace& trace);
+    /// `start`, what `name` is in `from`, and what a path from there may start at where a build
+    /// leaves that out: a crate of the manifest, `std` and its like, or any where no manifest says.
+    RustFound or_crate(RustFound start, const RustSpace& from, std::string_view name,
+                       RustTrace& trace);
     /// The files `use` goes through: the last module it names.
     RustFound files(FileId file, const RustUse& use, RustTrace& trace);
     /// What becomes of the items of `call`, a row of FileFacts::given of `file`, where that
@@ -152,6 +157,15 @@ private:
     /// more than one when `#[cfg]`s keep several. None where a `#[path]` on an inline
     /// module `in` is in moves them all, or is not told.
     std::vector<FileId> module_files(const RustSpace& in, std::string_view name);
+
+    /// One of them, and the row of the `mod` that names it: again for each that does. kNone:
+    /// it lies there, and there is no `mod`.
+    struct ModuleFile {
+        FileId file = kNoFile;
+        std::uint32_t row = extract::kNone;
+    };
+
+    std::vector<ModuleFile> module_rows(const RustSpace& in, std::string_view name);
     /// Where the `#[path]` of the module at `row` of `in` leads, there or not.
     std::optional<std::string> path_of(const RustSpace& in, std::uint32_t row);
     /// RustLayout::Elsewhere: worked out once for all files of the workspace.

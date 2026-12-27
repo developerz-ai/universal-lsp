@@ -400,7 +400,7 @@ if(ULSP_COUNT_STEPS)
 
     ulsp_add_test(analysis_resolve_steps_test
         SOURCES barrel_steps_test.cpp change_steps_test.cpp csharp_projects_steps_test.cpp
-                kotlin_extensions_steps_test.cpp
+                kotlin_extensions_steps_test.cpp rust_modules_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
@@ -412,8 +412,9 @@ if(ULSP_COUNT_STEPS)
         src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
         src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp
         src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
-        src/resolve/reverse_names.cpp src/resolve/saved_files.cpp src/resolve/type_names.cpp
-        src/resolve/typed_receivers.cpp)
+        src/resolve/reverse_names.cpp src/resolve/rust_items.cpp src/resolve/rust_modules.cpp
+        src/resolve/rust_moved.cpp src/resolve/rust_names.cpp src/resolve/rust_paths.cpp
+        src/resolve/saved_files.cpp src/resolve/type_names.cpp src/resolve/typed_receivers.cpp)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp

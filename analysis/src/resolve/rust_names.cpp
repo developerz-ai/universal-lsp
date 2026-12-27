@@ -233,7 +233,9 @@ RustFound Lookup::rust_visible(std::string_view text, RustNeed need, std::uint32
     if (settled) {
         return done(std::move(local));
     }
-    auto found = ws_.rust.item(here, text, need, here, trace);
+    const bool nearer = !local.refs.empty() || !kept.refs.empty();
+    auto found = nearer ? ws_.rust.one_of(here, text, need, here, trace)
+                        : ws_.rust.item(here, text, need, here, trace);
     if (!need && ws_.rust.undeclared(here, text)) {
         found.doubt = true;
     }
@@ -299,7 +301,7 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
                 start = std::move(crate);
             }
         }
-        start.doubt = start.doubt || (start.absent && ws_.rust.may_be_crate(here, first, trace));
+        start = ws_.rust.or_crate(std::move(start), here, first, trace);
         at = ws_.rust.walk(start, std::span(segments).subspan(1), std::nullopt, here, trace);
         at.external = at.external || start.external;
     }
@@ -307,8 +309,9 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
     found.external = at.external;
     found.doubt = at.doubt;
     const bool of_value = std::exchange(rust_value_, false); // `Shape::Square` is no value
-    for (std::size_t i = 0; i < at.refs.size(); ++i) {
-        const auto ref = rust_unaliased(at.refs[i]);
+    std::vector<SymRef> modules;
+    for (const auto start : at.refs) {
+        const auto ref = rust_unaliased(start);
         const auto& facts = rec(ref.file).surface();
         if (ref.def != kNone && facts.defs.kind[ref.def] != DefKind::module) {
             RustFound members;
@@ -318,8 +321,9 @@ Outcome Lookup::rust_path(std::string_view path, std::string_view name, RefConte
             found.add(members);
             continue;
         }
-        found.add(ws_.rust.item_of(at.refs, i, name, context, here, trace));
+        modules.push_back(ref);
     }
+    found.add(ws_.rust.in_each(modules, at.refs.size() > 1, name, context, here, trace));
     found.follow(at);
     rust_value_ = of_value;
     rust_depend(trace);

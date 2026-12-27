@@ -671,8 +671,9 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   candidate where that build may mean what is not seen here: beside the glob of a crate, beside a
   macro called among the items that may write one (`include!`, a crate's, one of the workspace that
   is not `inert`), where the path starts with the name of a crate, and where std's prelude has the
-  bare name. Of a module that several `mod name;` declare, each under its own `#[cfg]`, whoever
-  sees one of them sees it.
+  bare name; the crate's item is a candidate beside it. Of a file that several `mod name;` declare,
+  each under its own `#[cfg]`, whoever sees one of them sees it; of two files, by `#[path]`, each is
+  seen as its own `mod` says.
 - **`#[path = "x.rs"] mod a;`** (`resolve/rust_moved.cpp`) is that file, read from the directory of
   the file it stands in, or of the inline module around it. The file is the module that names it,
   so `super::*` of a `x_tests.rs` is the code it tests, and its own `mod`s lie beside it, as beside a

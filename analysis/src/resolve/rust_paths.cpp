@@ -107,9 +107,8 @@ RustFound RustPaths::Query::path(const RustSpace& from, std::span<const std::str
         RustFound here;
         // `use a;` is no `a` of this module, which it binds; `use a as b;` is.
         if ((path.size() > 1 || first != binds) && !first.empty()) {
-            here = item(from, first, std::nullopt, from);
-            here.doubt = here.doubt || paths_.undeclared(from, first) ||
-                         (here.absent && may_be_crate(from, first));
+            here = or_crate(item(from, first, std::nullopt, from), from, first);
+            here.doubt = here.doubt || paths_.undeclared(from, first);
             out = walk(here, rest, need, from);
         }
         // A module of the name hides the crate, and a file no `mod` declares is none.
@@ -156,11 +155,8 @@ RustFound RustPaths::Query::walk(RustFound start, std::span<const std::string> r
     now.external = false; // what it may be beside `refs` is the caller's to say
     now.doubt = now.doubt && !now.refs.empty();
     for (std::size_t i = 0; i < rest.size() && !now.refs.empty(); ++i) {
-        RustFound next;
         const auto last = i + 1 == rest.size() ? need : std::nullopt;
-        for (std::size_t m = 0; m < now.refs.size(); ++m) {
-            next.add(item_of(now.refs, m, rest[i], last, from, false));
-        }
+        auto next = in_each(now.refs, now.refs.size() > 1, rest[i], last, from, false);
         next.follow(now);
         now = std::move(next);
     }
@@ -211,9 +207,15 @@ RustFound RustPaths::item(const RustSpace& in, std::string_view name, RustNeed n
     return asked(trace, [&](Query& q) { return q.item(in, name, need, from); });
 }
 
-RustFound RustPaths::item_of(std::span<const SymRef> modules, std::size_t at, std::string_view name,
+RustFound RustPaths::one_of(const RustSpace& in, std::string_view name, RustNeed need,
+                            const RustSpace& from, RustTrace& trace) {
+    return asked(trace, [&](Query& q) { return q.one_of(in, name, need, from, false, false); });
+}
+
+RustFound RustPaths::in_each(std::span<const SymRef> modules, bool others, std::string_view name,
                              RustNeed need, const RustSpace& from, RustTrace& trace) {
-    return asked(trace, [&](Query& q) { return q.item_of(modules, at, name, need, from, false); });
+    return asked(trace,
+                 [&](Query& q) { return q.in_each(modules, others, name, need, from, false); });
 }
 
 RustFound RustPaths::path(const RustSpace& from, std::span<const std::string> path, RustNeed need,
@@ -253,8 +255,9 @@ RustFound RustPaths::crate_named(const RustSpace& from, std::string_view name, R
     return asked(trace, [&](Query& q) { return q.crate_named(from, name); });
 }
 
-bool RustPaths::may_be_crate(const RustSpace& from, std::string_view name, RustTrace& trace) {
-    return asked(trace, [&](Query& q) { return q.may_be_crate(from, name); });
+RustFound RustPaths::or_crate(RustFound start, const RustSpace& from, std::string_view name,
+                              RustTrace& trace) {
+    return asked(trace, [&](Query& q) { return q.or_crate(std::move(start), from, name); });
 }
 
 RustFound RustPaths::files(FileId file, const RustUse& use, RustTrace& trace) {

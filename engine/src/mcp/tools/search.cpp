@@ -39,7 +39,10 @@ render::Frame search(const ToolEnv& env, const SearchParams& p) {
     render::Frame f;
     if (hits.empty()) {
         const bool filtered = !p.kind.empty() || !p.lang.empty() || !p.path.empty();
-        f = detail::not_found(snap, p.query, {"symbol", {}});
+        const bool unread = !snap.status().whole() && // then this is asked again, filters and all
+                            indexer::nearest_symbols(snap, p.query, 1).empty();
+        f = unread ? detail::not_found(snap, p.query, env.call, "query")
+                   : detail::not_found(snap, p.query, {"symbol", {}});
         f.summary =
             "no symbols match \"" + p.query + "\"" + (filtered ? " with these filters" : "");
         return f;

@@ -17,7 +17,10 @@ namespace ulsp::mcp::detail {
 
 /// Decodes the facts of every file with a use of `rows`, on several threads: call_sites() lists
 /// the uses from them, one file after the other. Called before the searches for who else has the
-/// names, which come to most of these files too and would decode each for themselves.
+/// names, which come to most of these files too and would decode each for themselves. The deadline
+/// does not stop it: call_sites() lists what edges say however late it is, and would decode the
+/// rest on one thread. An answer past it took 0.35 s for a hub used in 8,000 files of 1,000 lines
+/// with four threads, and 0.7 s with one.
 void read_users(const ToolEnv& env, const std::vector<indexer::Row>& rows);
 
 /// "**Uses of `name`** (N; M in tests)" and every place, up to files_shown files of a hub:

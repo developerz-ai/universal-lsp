@@ -1,5 +1,6 @@
 #include "mcp/tools/common.hpp"
 
+#include "analysis/extract/operator_names.hpp"
 #include "analysis/index/symbol_table.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
@@ -92,10 +93,18 @@ indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
 
 namespace {
 
-/// A spec as an agent copies it out of prose or code: "`run()`".
+/// A spec as an agent copies it out of prose or code: "`run()`". The brackets of `operator()` are
+/// its name.
 std::string_view bare(std::string_view spec) {
     while (!spec.empty() && (spec.front() == ' ' || spec.front() == '`')) {
         spec.remove_prefix(1);
+    }
+    while (!spec.empty() && (spec.back() == ' ' || spec.back() == '`')) {
+        spec.remove_suffix(1);
+    }
+    if (const auto asked = analysis::extract::asked_operator(spec);
+        asked && asked->size == spec.size()) {
+        return spec;
     }
     while (!spec.empty() && (spec.back() == ' ' || spec.back() == '`' || spec.back() == ')')) {
         spec.remove_suffix(1);

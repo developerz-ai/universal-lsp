@@ -311,6 +311,21 @@ TEST(ImplicitDefinitions, OfTheOtherLanguages) {
                        "func +++ (a: Till, b: Till) -> Till { a }\n"),
               (Names{"method Till.==", "method Till.-", "method Till.subscript",
                      "method Till.deinit", "method Till.<", "method Same.~=", "function +++"}));
+    // A dot, or a sign that is no ASCII: `计` begins a name.
+    EXPECT_EQ(implicit("swift",
+                       "struct Till {\n  static func .+ (a: Till, b: Till) -> Till { a }\n"
+                       "  static prefix func √ (a: Till) -> Till { a }\n"
+                       "  func 计() {}\n  func open() {}\n}\n"
+                       "enum Kind { static func .== (a: Kind, b: Kind) -> Bool { true } }\n"
+                       "extension Till { static func .&= (a: inout Till, b: Till) {} }\n"
+                       "protocol Same { static func ∘ (a: Self, b: Self) -> Self }\n"
+                       "func ...< (a: Till, b: Till) -> Till { a }\n"),
+              (Names{"method Till..+", "method Till.√",
+                     "method Kind..==", "method Till..&=", "method Same.∘", "function ...<"}));
+    // The grammar knows the two of a range as nothing else (docs/analysis/known-limits.md).
+    EXPECT_EQ(implicit("swift", "func ... (a: Till, b: Till) -> Till { a }\n"
+                                "func ..< (a: Till, b: Till) -> Till { a }\n"),
+              Names{});
     EXPECT_EQ(
         implicit("scala", "class Till {\n  def +(o: Till): Till = o\n  def ::(i: Int): Till\n"
                           "  def apply(i: Int): Int = i\n  def unary_- : Till = this\n"
@@ -347,9 +362,32 @@ TEST(ImplicitDefinitions, OfTheOtherLanguages) {
                        "  defp a +++ b when is_list(a) do\n    a\n  end\n"
                        "  defmacro a ~> b, do: a\n  def open(x \\\\ 1), do: x + 1\nend\n"),
               (Names{"function Till.<~>", "function Till.+++", "macro Till.~>"}));
+    // `gcd` too: Base's own code may call it, and by another name it is no method of Base's.
     EXPECT_EQ(implicit("julia", "module Shop\nBase.getindex(t, i) = i\nBase.:+(a, b) = a\n"
-                                "Other.open(t) = 1\nend\n"),
-              (Names{"function Shop.getindex", "function Shop.+"}));
+                                "Base.gcd(a, b) = a\nOther.open(t) = 1\nend\n"),
+              (Names{"function Shop.getindex", "function Shop.+", "function Shop.gcd"}));
+}
+
+/// All of the top level is one node of the grammar: an operator is its own equation, and holds
+/// nothing of what follows it.
+TEST(ImplicitDefinitions, HaskellsOperatorEndsWhereItsEquationDoes) {
+    const auto f = test::extract("haskell", "module A where\na <+> b = a\nlook x = x\n"
+                                            "(|>) a f = f a\n(<|) = look\nshut x = x\n"
+                                            "class Same t where\n  (<=>) :: t -> t -> t\n"
+                                            "  same :: t -> t\n"
+                                            "instance Same Int where\n  a <=> b = a\n"
+                                            "  same x = x\n");
+    Names out;
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        const auto parent = f.defs.parent[d];
+        const auto& range = f.defs.range[d];
+        out.push_back(
+            (parent == extract::kNone ? "" : std::string(f.str(f.defs.name[parent])) + ">") +
+            std::string(f.str(f.defs.name[d])) + " " + std::to_string(range.start_line + 1) + "-" +
+            std::to_string(range.end_line + 1));
+    }
+    EXPECT_EQ(out, (Names{"A 1-1", "<+> 2-2", "look 3-3", "|> 4-4", "<| 5-5", "shut 6-6",
+                          "Same 7-9", "Same><=> 8-8", "Same>same 9-9", "<=> 11-11", "same 12-12"}));
 }
 
 } // namespace

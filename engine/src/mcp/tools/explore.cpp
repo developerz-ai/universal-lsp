@@ -100,6 +100,18 @@ std::string unknown_words(const indexer::ExploreRanking& ranking) {
     return out;
 }
 
+/// The call that asks `params`: a `next:` that asks the same again keeps its bounds.
+render::Call call_of(const ExploreParams& params) {
+    render::Call out{"explore", {{"query", render::quote(params.query)}}};
+    if (params.max_files) {
+        out = out.with("max_files", std::to_string(*params.max_files));
+    }
+    if (params.budget_chars) {
+        out = out.with("budget_chars", std::to_string(*params.budget_chars));
+    }
+    return params.dedup ? out.with("dedup", "true") : out;
+}
+
 } // namespace
 
 render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
@@ -112,7 +124,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     f.cap = budget;
     const auto ranking = indexer::rank_for_explore(snap, params.query, ranked_limit);
     if (ranking.symbols.empty() || !ranking.found) {
-        f = detail::not_found(snap, params.query, {"explore", {}}, "query");
+        f = detail::not_found(snap, params.query, call_of(params), "query");
         f.cap = budget;
         return f;
     }

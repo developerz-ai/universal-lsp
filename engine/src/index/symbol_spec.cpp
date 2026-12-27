@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <functional>
 #include <iterator>
 #include <map>
@@ -57,10 +58,23 @@ bool named_by_signs(std::string_view name) {
     return asked && asked->size == name.size() && !asked->maybe_words;
 }
 
+/// A name without its case and separators; "" for one of signs. What is no ASCII is neither:
+/// `größe` is not `grüße`.
+std::string loose(std::string_view name) {
+    std::string out;
+    for (const char c : named_by_signs(name) ? std::string_view() : name) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80U || std::isalnum(byte) != 0) {
+            out += static_cast<char>(std::tolower(byte));
+        }
+    }
+    return out;
+}
+
 /// `orderTotal` where `order_total` is asked: the same but for case and separators.
 bool loosely_named(std::string_view name, std::string_view asked) {
-    return analysis::search::normalize(name) == analysis::search::normalize(asked) &&
-           !named_by_signs(name) && !named_by_signs(asked);
+    const auto want = loose(asked);
+    return !want.empty() && loose(name) == want;
 }
 
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
@@ -130,11 +144,11 @@ std::vector<Row> rows_named(const analysis::index::SymbolTable& t, std::string_v
             rows.push_back(r);
         }
     }
-    if (rows.empty() && !named_by_signs(name)) {
+    if (rows.empty()) {
         const auto want = analysis::search::normalize(name);
         for (Row r = 0; r < t.size(); ++r) {
             if (t.live(r) && analysis::search::normalize(t.name(r)) == want &&
-                !named_by_signs(t.name(r))) {
+                loosely_named(t.name(r), name)) {
                 rows.push_back(r);
             }
         }
@@ -162,11 +176,11 @@ std::vector<Row> resolve_operator(const IndexSnapshot& snap,
     }
     std::vector<Row> rows;
     for (const bool document : {false, true}) {
+        if (!rows.empty()) {
+            break;
+        }
         Fit best = Fit::none;
         for (const Row r : called) {
-            if (!rows.empty() && document) {
-                break;
-            }
             auto owner = t.qualified_name(r);
             owner.remove_suffix(t.name(r).size());
             auto segments = split(dotted(owner), '.');

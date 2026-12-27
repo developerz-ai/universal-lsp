@@ -146,6 +146,22 @@ TEST_F(EngineMcpUnfinished, ANameThatIsNotFoundYetMayBeInAFileStillToBeRead) {
               std::string::npos);
 }
 
+// The same question is the same call: asked without its bounds it has another answer.
+TEST_F(EngineMcpUnfinished, TheCallToMakeAgainKeepsItsOptions) {
+    start_cold();
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"explore", R"({"query":"zzqqxx","max_files":1,"budget_chars":2500,"dedup":true})"},
+             {"symbol", R"({"handle":"zzqqxx"})"},
+             {"search", R"({"query":"zzqqxx","kind":"class","lang":"go","path":"go","limit":3})"},
+         }) {
+        const auto r = call(tool, arguments);
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 2U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool + next[1].arguments, tool + " " + arguments) << r.text;
+    }
+}
+
 // The first ten of thousands by path are dotfiles: they tell nobody whether his file is among them.
 TEST_F(EngineMcpUnfinished, FilesNotReadAreNamedOnlyWhenAllOfThemAre) {
     for (int i = 0; i < 20; ++i) {

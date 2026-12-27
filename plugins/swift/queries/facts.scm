@@ -167,6 +167,22 @@
   body: (class_body
     (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
   (#match? @name "^[-+*/%=<>!&|^~?]"))
+; `func .+ (a: Till, b: Till)`, `func √ (a: Till)`: a dot begins no name either, and beyond ASCII only
+; the grammar tells a sign from a letter.
+(source_file
+  (function_declaration name: (custom_operator) @name @definition.implicit) @definition.function)
+([(class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method)
+  (enum_class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method)
+  (protocol_body
+    (protocol_function_declaration name: (custom_operator) @name @definition.implicit)
+    @definition.method)])
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method))
 ; `till[0]`, and the end of a till.
 (subscript_declaration "subscript" @definition.implicit)
 (deinit_declaration "deinit" @definition.implicit)

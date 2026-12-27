@@ -14,7 +14,7 @@ constexpr bool space(char c) noexcept {
     return c == ' ' || c == '\t' || c == '\n' || c == '\r';
 }
 
-/// What an operator is made of, in any language that has them. No `.`, which ends a sentence.
+/// What an operator is made of, in any language that has them. No `.`: see sign_alone().
 constexpr bool sign(char c) noexcept {
     return std::string_view("!%&*+-/:<=>?@[]^|~()").find(c) != std::string_view::npos;
 }
@@ -132,6 +132,16 @@ std::size_t known_sign(std::string_view text) {
     return out;
 }
 
+/// How long the `[]` or `()` is that `text` starts with, with or without a space in it; 0 for none.
+std::size_t brackets(std::string_view text) {
+    if (!text.starts_with('[') && !text.starts_with('(')) {
+        return 0;
+    }
+    const auto inside = skip_space(text.substr(1));
+    const bool closed = inside.starts_with(text.front() == '[' ? ']' : ')');
+    return closed ? text.size() - inside.size() + 1 : 0;
+}
+
 struct Leaf {
     std::size_t size = 0;
     bool maybe_words = false;
@@ -148,8 +158,9 @@ Leaf leaf(std::string_view text) {
     }
     const auto rest = skip_space(text.substr(kOperator.size()));
     const auto at = text.size() - rest.size();
-    if (const auto size = known_sign(rest); size != 0) {
-        const bool pause = rest.front() == ',' && size != rest.size(); // `the operator, which`
+    if (const auto size = std::max(known_sign(rest), brackets(rest)); size != 0) {
+        // `the operator, which`, and not `operator,(int)`.
+        const bool pause = rest.front() == ',' && size != rest.size() && space(rest[size]);
         return {.size = pause ? 0 : at + size};
     }
     if (rest.starts_with("\"\"")) {
@@ -158,17 +169,21 @@ Leaf leaf(std::string_view text) {
         return {.size = name.empty() ? 0 : text.size() - suffix.size() + name.size()};
     }
     if (const auto name = word(rest); name == "new" || name == "delete" || name == "co_await") {
-        const bool array = rest.substr(name.size()).starts_with("[]");
-        return {.size = at + name.size() + (array ? 2 : 0)};
+        const auto behind = skip_space(rest.substr(name.size()));
+        const auto array = behind.starts_with('[') ? brackets(behind) : 0;
+        return {.size = array == 0 ? at + name.size() : text.size() - behind.size() + array};
     }
     const auto [size, words] = type(rest);
     return size == 0 ? Leaf{} : Leaf{.size = at + size, .maybe_words = words};
 }
 
-/// How long the first word of `text` is when it is a sign: `==`, `[]=`.
+/// How long the first word of `text` is when it is a sign: `==`, `[]=`, and Haskell's `<.>`. A dot
+/// at its end is the sentence's, unless one is at its front too: `.&.`.
 std::size_t sign_alone(std::string_view text) {
-    const auto end = std::ranges::find_if_not(text, sign);
-    const auto size = static_cast<std::size_t>(end - text.begin());
+    const auto end = std::ranges::find_if_not(text, [](char c) { return sign(c) || c == '.'; });
+    const auto all = text.substr(0, static_cast<std::size_t>(end - text.begin()));
+    const auto signs = all.find_last_not_of('.') + 1; // 0: there are dots alone
+    const auto size = signs != 0 && all.starts_with('.') ? all.size() : signs;
     return ends(text.substr(size)) ? size : 0;
 }
 

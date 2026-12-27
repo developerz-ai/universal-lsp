@@ -22,7 +22,10 @@ const NOTHING = {
   portability: [],
   tidy: undefined,
   fill: [],
+  share: false,
 };
+/** Jobs that compile a cache's objects whole. */
+const filled = (...caches: string[]) => caches.map((cache) => ({ cache, shard: '1/1' }));
 const WINDOWS_WHOLE = { runner: 'windows-2025', suite: 'whole', shard: '1/1', graph_lite: false };
 /** `macos-15 platform 1/2`, `+` for a cell that also builds graph-lite on its own. */
 const cells = ({ portability }: Plan) =>
@@ -48,7 +51,8 @@ describe('which lanes a CI run needs', () => {
       { compiler: 'clang', shard: '1/2' },
       { compiler: 'clang', shard: '2/2' },
     ]);
-    expect(wide.asan).toEqual(['1/5', '2/5', '3/5', '4/5', '5/5']);
+    // Sharing, four are as long as clang-tidy's jobs, which get the fifth's place.
+    expect(wide.asan).toEqual(['1/4', '2/4', '3/4', '4/4']);
     // graph-lite's own build rides with the shard that builds less.
     expect(cells(wide)).toEqual([
       'macos-15 platform 1/2',
@@ -56,8 +60,17 @@ describe('which lanes a CI run needs', () => {
       'windows-2025 platform 1/2',
       'windows-2025 platform 2/2 +',
     ]);
-    for (const lane of ['dev', 'asan', 'macos-15'] as const)
+    for (const lane of ['dev', 'macos-15'] as const)
       expect(SHARDS.wide[lane]).toBeGreaterThan(SHARDS.narrow[lane]);
+  });
+
+  it('shares out the objects then, on a pull request alone: main keeps what one job compiled', () => {
+    const wide = { reach: 'wide' } as const;
+    const pull = plan('pull_request', ENGINE, wide);
+    expect(pull).toMatchObject({ share: true, fill: [{ cache: 'release', shard: '2/2' }] });
+    for (const event of ['push', 'merge_group', 'workflow_dispatch'] as const)
+      expect({ event, share: plan(event, ENGINE, wide).share }).toEqual({ event, share: false });
+    expect(plan('pull_request', ['docs/spec.md'], wide)).toMatchObject({ share: false, fill: [] });
   });
 
   it('splits Windows, the slowest at the tests themselves, when little is to compile too', () => {
@@ -92,7 +105,7 @@ describe('which lanes a CI run needs', () => {
       portability: [WINDOWS_WHOLE],
       // What is not replayed: the files the merge brought. The next pull request starts there.
       tidy: '--all',
-      fill: ['dev-clang', 'asan', 'release'],
+      fill: filled('dev-clang', 'asan', 'release'),
     });
     // The pull request's own cells left out the suites that say the same on every system.
     const mac = plan('push', ['engine/src/watch/fsevents.cpp'], { proven: true });
@@ -116,7 +129,8 @@ describe('which lanes a CI run needs', () => {
         portability: [WINDOWS_WHOLE as Plan['portability'][number]],
         tidy: '--all',
         // No ASan shard compiles every object; only a push saves what it compiled.
-        fill: event === 'push' ? ['asan'] : [],
+        fill: event === 'push' ? filled('asan') : [],
+        share: false,
       });
   });
 
@@ -129,7 +143,7 @@ describe('which lanes a CI run needs', () => {
     const all = plan('push', [UNKNOWN_BASE]);
     expect(all.dev.map(({ compiler }) => compiler)).toEqual(['clang', 'gcc']);
     expect(cells(all)).toEqual(['macos-15 whole 1/1 +', 'windows-2025 whole 1/1 +']);
-    expect(all).toMatchObject({ build: true, tidy: '--all', fill: ['asan'] });
+    expect(all).toMatchObject({ build: true, tidy: '--all', fill: filled('asan') });
   });
 
   it('asks a cell only of the files one can see, and every other lane of all of them', () => {

@@ -1,7 +1,6 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { planCi } from './lib/ci-plan.ts';
+import { lanes, planCi, tidyMost } from './lib/ci-plan.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
-import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
 import { LANE_JOBS } from './suite-costs.ts';
 
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
@@ -44,7 +43,7 @@ describe('a suite split across jobs', () => {
       expect(job.strategy?.['fail-fast']).toBe(false);
       const order = [
         job.steps.findIndex((s) => s.uses?.startsWith('oven-sh/setup-bun@')),
-        job.steps.findIndex((s) => s.run === `cmake --preset ${tree}`),
+        job.steps.findIndex((s) => s.run?.startsWith(`cmake --preset ${tree}`)),
         job.steps.findIndex((s) => s.run?.includes(`suite-shard.ts build ${tree} "$SHARD"`)),
         job.steps.findIndex((s) => s.run?.includes(`suite-shard.ts test ${tree} "$SHARD"`)),
       ];
@@ -97,9 +96,9 @@ describe('a suite split across jobs', () => {
 });
 
 describe('the job budget', () => {
-  /** The jobs of a pull request's run, and how many run at once: detect and guards, then the lanes. */
-  const prJobs = (changed: string[], reach: 'narrow' | 'wide', tidy: number) => {
-    const { dev, asan, build, portability } = planCi({
+  /** The lanes of a pull request's run, with as many clang-tidy jobs as it asks for or gets. */
+  const prLanes = (changed: string[], reach: 'narrow' | 'wide', tidy: number) => {
+    const plan = planCi({
       event: 'pull_request',
       changed,
       portable: changed,
@@ -107,24 +106,22 @@ describe('the job budget', () => {
       proven: false,
       reach,
     });
-    const lanes = dev.length + asan.length + Number(build) + portability.length + tidy;
-    return { lanes, all: lanes + ['detect', 'guards', 'ci'].length };
+    return { lanes: lanes(plan) + Math.min(tidy, tidyMost(plan)), tidy: tidyMost(plan) };
   };
 
-  it('an ordinary pull request is 10 jobs, and the widest leaves 2 of the 20 the org may run', () => {
+  it('an ordinary pull request is 7 lanes, and the widest leaves 2 of the 20 the org may run', () => {
     // Every job is one of these: a lane added to ci.yml is counted here too.
-    const lanes = ['build', 'sanitizers', 'release', 'portability', 'tidy'];
-    // The last two run on main alone.
-    const rest = ['detect', 'guards', 'ci', 'fill', 'tidy-cache'];
-    expect(Object.keys(jobs).sort()).toEqual([...lanes, ...rest].sort());
-    // The org's free plan runs 20 jobs at once, 5 of them on macOS, across every pull request
-    // and release. An ordinary change lints one or two shards and brings no portability cell.
+    const all = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'fill'];
+    // The last one runs on main alone. The others are over before a lane starts, or start after.
+    const rest = ['detect', 'guards', 'scripts', 'ci', 'tidy-cache'];
+    expect(Object.keys(jobs).sort()).toEqual([...all, ...rest].sort());
+    // An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
-    expect(prJobs(engine, 'narrow', 1).all).toBeLessThanOrEqual(10);
-    expect(prJobs(engine, 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(14);
-    // Everything to compile and lint again, on all three systems: a change of the build itself.
-    // At 19 jobs of 10 minutes another pull request waited for the whole run.
-    expect(prJobs(['CMakePresets.json'], 'wide', MAX_TIDY_SHARDS).lanes).toBeLessThanOrEqual(18);
+    expect(prLanes(engine, 'narrow', 1).lanes).toBe(7);
+    // Most of the engine to compile and lint again.
+    expect(prLanes(engine, 'wide', 99)).toEqual({ lanes: 16, tidy: 8 });
+    // On all three systems too: a change of the build itself.
+    expect(prLanes(['CMakePresets.json'], 'wide', 99)).toEqual({ lanes: 18, tidy: 6 });
   });
 });
 

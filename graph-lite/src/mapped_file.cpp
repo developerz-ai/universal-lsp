@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include <cerrno>
+#include <optional>
 #endif
 
 namespace graph_lite::internal {
@@ -71,9 +72,10 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
     if (!regular)
         return false;
     DWORD read = 0;
-    if (ReadFile(file.get(), probe->prefix.data(), static_cast<DWORD>(probe->prefix.size()), &read,
-                 nullptr))
-        probe->read = read;
+    if (!ReadFile(file.get(), probe->prefix.data(), static_cast<DWORD>(probe->prefix.size()), &read,
+                  nullptr))
+        return false; // unread, not short: nothing is known of what the file holds
+    probe->read = read;
     probe->regular = true;
     probe->size = static_cast<uint64_t>(size.QuadPart);
     if (!admit(probe->prefix.first(probe->read), probe->size) ||
@@ -111,24 +113,27 @@ void MappedFile::release() noexcept {
 
 namespace {
 
-// All of [0, size) through pread into `into`; false on any error or early end.
-bool read_all(int fd, unsigned char* into, size_t size) noexcept {
+// The file's first `size` bytes, or as many as it has, through pread into
+// `into`. How many arrived; nullopt when a read fails.
+std::optional<size_t> read_first(int fd, unsigned char* into, size_t size) noexcept {
     size_t done = 0;
     while (done < size) {
         const ssize_t n = ::pread(fd, into + done, size - done, static_cast<off_t>(done));
         if (n < 0 && errno == EINTR)
             continue;
-        if (n <= 0)
-            return false;
+        if (n < 0)
+            return std::nullopt;
+        if (n == 0)
+            break;
         done += static_cast<size_t>(n);
     }
-    return true;
+    return done;
 }
 
 // Turns an anonymous mapping into a private, read-only copy of the file: bytes
 // nobody else can change, released by the same munmap as a file mapping.
 bool copy_privately(int fd, void* into, size_t size) noexcept {
-    return read_all(fd, static_cast<unsigned char*>(into), size) &&
+    return read_first(fd, static_cast<unsigned char*>(into), size) == size &&
            ::mprotect(into, size, PROT_READ) == 0;
 }
 
@@ -159,8 +164,11 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
 
     if (::fstat(fd.get(), &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0)
         return false;
-    const ssize_t n = ::pread(fd.get(), probe->prefix.data(), probe->prefix.size(), 0);
-    probe->read = n > 0 ? static_cast<size_t>(n) : 0;
+    const std::optional<size_t> read =
+        read_first(fd.get(), probe->prefix.data(), probe->prefix.size());
+    if (!read) // not a short file: nothing is known of what it holds
+        return false;
+    probe->read = *read;
     probe->regular = true;
     probe->size = static_cast<uint64_t>(info.st_size);
     if (!admit(probe->prefix.first(probe->read), probe->size) ||

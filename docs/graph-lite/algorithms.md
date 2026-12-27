@@ -1,6 +1,6 @@
 # Algorithms
 
-> New in 0.2.0 (unreleased) through `graph-lite/algo.h` (included by `graph-lite.h`) and the
+> Shipped in 0.2.0 through `graph-lite/algo.h` (included by `graph-lite.h`) and the
 > C++ helpers in `graph-lite/algorithms.hpp` (included by `graph-lite.hpp`).
 
 Whole-graph computations over the subgraph a filter admits. They are generic graph

@@ -75,9 +75,10 @@ export async function inspectBranches(
       // A symbolic branch is an alias of another: never a cleanup candidate.
       checkedOut: checkedOut.has(name) || symref !== '',
     };
+    const merged = mergedTips.has(`${ref}\0${head}`);
     const facts = {
-      merged: mergedTips.has(`${ref}\0${head}`),
-      mergedPr: await mergedPrOf(repoRoot, main, name, head, mergedPrs),
+      merged,
+      mergedPr: merged ? null : await mergedPrOf(repoRoot, main, name, head, mergedPrs),
     };
     branches.push({ branch, verdict: judgeBranch(branch, facts) });
   }

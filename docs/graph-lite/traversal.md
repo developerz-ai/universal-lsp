@@ -1,7 +1,6 @@
 # Traversal
 
-> Shipped in 0.1.0 (tag-set filters and bidirectional paths in unreleased 0.2.0) through the C
-> ABI in `graph-lite.h` and the C++
+> Shipped in 0.2.0 through the C ABI in `graph-lite.h` and the C++
 > `graph_lite::Graph::traverse` convenience method. Direction-aware filtered
 > any-path and unweighted-shortest-path queries ship through the same C ABI.
 
@@ -82,9 +81,9 @@ exclude it.
 
 Both run one bidirectional breadth-first search: one side grows from `start`
 along the direction, the other from `target` against it, a level at a time from
-the smaller frontier. The first level that meets is scanned whole and the
-shortest meet kept, so the path has the fewest edges. Which of several shortest
-paths is returned is unspecified.
+the smaller frontier. The first node both sides have seen is on a path with the
+fewest edges, so the search ends at it and reads nothing more of that level. Which
+of several shortest paths is returned is unspecified.
 
 The caller owns the output buffer. Pass `NULL` and zero capacity to obtain the
 required node-id count; a too-small buffer returns `GRAPH_LITE_ERR_BUFFER_TOO_SMALL`

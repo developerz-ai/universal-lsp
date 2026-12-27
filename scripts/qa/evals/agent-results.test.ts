@@ -11,7 +11,14 @@ import { join } from 'node:path';
 
 import { REPO_ROOT } from '../../lib/git.ts';
 import { loadSuites } from './run.ts';
-import { exactFailures, resultTotals, validateSuite } from './suite.ts';
+import {
+  type EvalCase,
+  exactFailures,
+  gradeExact,
+  isNonblankAnswer,
+  resultTotals,
+  validateSuite,
+} from './suite.ts';
 
 const RESULTS = join(REPO_ROOT, 'evals/results/sidekiq-agent.json');
 const SUITE = 'sidekiq';
@@ -71,8 +78,16 @@ describe('sidekiq answer contracts', () => {
       { field: 'tests', includes: 'x' },
       { field: 'tests', setEquals: [] },
       { field: 'tests', setEquals: ['x'] },
+      { field: 'tests', setEquals: ['x'], strip: '^.*#' },
     ])
       expect(errors(check)).toEqual([]);
+    for (const check of [
+      { field: 'tests', setEquals: ['x'], strip: '(' },
+      { field: 'tests', setEquals: ['x'], strip: 1 },
+      { field: 'tests', includes: 'x', strip: '^.*#' },
+      { contains: 'x', strip: '^.*#' },
+    ])
+      expect(errors(check).join(' ')).toContain('strip needs a regex, beside setEquals');
   });
   it('rejects malformed structured answers and validates structured checks at load time', async () => {
     const checks = [{ field: 'tests', includes: 'retrieves' }];
@@ -261,6 +276,8 @@ interface ResultRow {
   verdict?: string;
   right?: boolean;
   missed?: string[];
+  diagnostics?: string[];
+  exactFailures?: string[];
   toolCalls?: number;
   tokens?: number;
   record?: {
@@ -282,6 +299,131 @@ interface Results {
   provenance?: { outcome?: string };
   rows: ResultRow[];
 }
+
+function checkMeasuredRow(r: ResultRow, c: EvalCase, repo: string, revision: string): void {
+  const where = `${c.id}/${r.arm}`;
+  expect(r.record?.isError, `${where}: a failed model call is not an answer`).not.toBe(true);
+  const answer = r.record?.answer;
+  if (!isNonblankAnswer(answer)) throw new Error(`${where}: no nonblank recorded answer`);
+  const grading = gradeExact(answer, c.exact);
+  expect(r.right, `${where}: exact verdict`).toBe(grading.exactFailures.length === 0);
+  expect(r.missed, `${where}: missing truths`).toEqual(grading.missed);
+  expect(r.diagnostics, `${where}: diagnostics`).toEqual(grading.diagnostics);
+  expect(r.exactFailures, `${where}: combined failures`).toEqual(grading.exactFailures);
+  expect(['right', 'wrong'], `${where}: verdict`).toContain(r.verdict);
+  expect(r.verdict === 'right', `${where}: verdict contradicts right`).toBe(r.right);
+  const { toolCalls, tokens } = resultTotals(r);
+  expect(Number.isFinite(toolCalls), `${where}: toolCalls`).toBe(true);
+  expect(toolCalls, `${where}: toolCalls`).toBeGreaterThan(0);
+  expect(Number.isFinite(tokens), `${where}: tokens`).toBe(true);
+  expect(tokens, `${where}: tokens`).toBeGreaterThan(0);
+  expect(r.repo, `${where}: repo`).toBe(repo);
+  expect(r.revision, `${where}: revision`).toBe(revision);
+}
+
+describe('measured-row validation', () => {
+  it('rejects blank answers even with positive counts and a derived wrong verdict', async () => {
+    const { suites } = await loadSuites();
+    const c = suites.find((s) => s.name === SUITE)?.cases[0];
+    if (!c) throw new Error('missing sidekiq');
+    for (const answer of ['', ' \t\r\n']) {
+      const r = {
+        suite: SUITE,
+        case: c.id,
+        arm: 'ulsp',
+        repo: 'repo',
+        revision: 'pin',
+        record: { answer, isError: false },
+        toolCalls: 3,
+        tokens: 100,
+        ...gradeExact(answer, c.exact),
+        right: false,
+        verdict: 'wrong',
+      };
+      expect(() => checkMeasuredRow(r, c, 'repo', 'pin')).toThrow('nonblank recorded answer');
+    }
+  });
+
+  it('misses four caller truths independently of malformed answers and invented extras', async () => {
+    const { suites } = await loadSuites();
+    const c = suites
+      .find((s) => s.name === SUITE)
+      ?.cases.find((c) => c.id === 'callers-retrieve-work');
+    if (!c) throw new Error('missing callers task');
+    const expected = [
+      'lib/sidekiq/processor.rb:93',
+      'test/fetch_test.rb:21',
+      'test/fetch_test.rb:52',
+      'test/fetch_test.rb:66',
+    ];
+    const missing = expected.map((location) => `callers missing ${JSON.stringify(location)}`);
+    const parseError = 'answer must be a JSON object';
+    const typeError = 'callers must be a string array';
+    const unexpected = 'callers unexpected "invented.rb:1"';
+    for (const [answer, diagnostics, failures] of [
+      ...['', ' \t\r\n', 'not JSON', 'null', '[]'].map(
+        (answer) => [answer, [parseError], [parseError]] as const,
+      ),
+      ...['{}', '{"callers":"wrong"}', '{"callers":["test/fetch_test.rb:21",1]}'].map(
+        (answer) => [answer, [typeError], [typeError]] as const,
+      ),
+      ['{"callers":[]}', [], missing] as const,
+      ['{"callers":["invented.rb:1"]}', [unexpected], [...missing, unexpected]] as const,
+    ]) {
+      const grading = gradeExact(answer, c.exact);
+      expect(grading).toEqual({ missed: missing, diagnostics, exactFailures: failures });
+      expect(exactFailures(answer, c.exact)).toEqual(failures);
+      if (!isNonblankAnswer(answer)) continue;
+      const row = {
+        suite: SUITE,
+        case: c.id,
+        arm: 'ulsp',
+        repo: 'repo',
+        revision: 'pin',
+        record: { answer, isError: false },
+        toolCalls: 3,
+        tokens: 100,
+        ...grading,
+        right: false,
+        verdict: 'wrong',
+      };
+      checkMeasuredRow(row, c, 'repo', 'pin');
+      if (diagnostics.length > 0) {
+        expect(() =>
+          checkMeasuredRow({ ...row, missed: grading.exactFailures }, c, 'repo', 'pin'),
+        ).toThrow('missing truths');
+      }
+    }
+    const partial = gradeExact(JSON.stringify({ callers: expected.slice(0, 1) }), c.exact);
+    expect(partial.missed).toEqual(
+      expected.slice(1).map((location) => `callers missing ${JSON.stringify(location)}`),
+    );
+    expect(partial.diagnostics).toEqual([]);
+    expect(partial.exactFailures).toEqual(partial.missed);
+    expect(gradeExact(JSON.stringify({ callers: expected }), c.exact)).toEqual({
+      missed: [],
+      diagnostics: [],
+      exactFailures: [],
+    });
+    const extras = gradeExact(JSON.stringify({ callers: [...expected, 'invented.rb:1'] }), c.exact);
+    expect(extras.missed).toEqual([]);
+    expect(extras.diagnostics).toEqual(['callers unexpected "invented.rb:1"']);
+    expect(extras.exactFailures).toEqual(extras.diagnostics);
+  });
+
+  it('separates forbidden text from missing truths without changing legacy failures', () => {
+    expect(
+      gradeExact('{"callers":[],"note":"invented"}', [
+        { notContains: 'invented' },
+        { field: 'callers', setEquals: ['site', 'site'] },
+      ]),
+    ).toEqual({
+      missed: ['callers missing "site"'],
+      diagnostics: ['contains "invented"'],
+      exactFailures: ['contains "invented"', 'callers missing "site"'],
+    });
+  });
+});
 
 describe('the checked-in sidekiq agent run', () => {
   it('exists as a tracked result, not only a gitignored tmp/qa artifact', () => {
@@ -331,28 +473,7 @@ describe('the checked-in sidekiq agent run', () => {
           1,
         );
         const r = found[0] as ResultRow;
-        const where = `${c.id}/${arm}`;
-        expect(r.record?.isError, `${where}: a failed model call is not an answer`).not.toBe(true);
-        expect(typeof r.record?.answer, `${where}: no recorded answer`).toBe('string');
-        const answer = r.record?.answer ?? '';
-        const failures = exactFailures(answer, c.exact);
-        expect(
-          r.right,
-          `${where}: verdict disagrees with its exact checks: ${failures.join(', ')}`,
-        ).toBe(failures.length === 0);
-        expect(r.missed, `${where}: missed must list the failed exact checks`).toEqual(failures);
-        expect(['right', 'wrong'], `${where}: verdict`).toContain(r.verdict);
-        expect((r.verdict === 'right') === r.right, `${where}: verdict contradicts right`).toBe(
-          true,
-        );
-        expect(Array.isArray(r.missed), `${where}: missed`).toBe(true);
-        const { toolCalls, tokens } = resultTotals(r);
-        expect(Number.isFinite(toolCalls), `${where}: toolCalls`).toBe(true);
-        expect(toolCalls, `${where}: toolCalls must show that the arm did work`).toBeGreaterThan(0);
-        expect(Number.isFinite(tokens), `${where}: tokens`).toBe(true);
-        expect(tokens, `${where}: tokens`).toBeGreaterThan(0);
-        expect(r.repo, `${where}: repo`).toBe(suite.repo);
-        expect(r.revision, `${where}: revision`).toBe(revision);
+        checkMeasuredRow(r, c, suite.repo, revision);
       }
     }
     const expected = suite.cases.length * ARMS.length;

@@ -407,12 +407,19 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('doctor', argv),
   },
   {
-    usage: 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]',
+    usage: 'bin/dev worktree add <branch> [--from <branch>] | list | rm <name> [--dry-run]',
     about:
-      'a second branch in flight, under .claude/worktrees. rm deletes its build trees, ' +
+      'a second branch in flight, or a workstream of a large one, under .claude/worktrees. rm deletes its build trees, ' +
       'node_modules/ and .cache/clangd/, EVERYTHING in them included, and puts the rest aside',
     raw: true,
     run: (_, argv) => script('worktree', argv),
+  },
+  {
+    usage: 'bin/dev remote [--preset dev|asan|release] <command>',
+    about:
+      'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. Public',
+    raw: true,
+    run: (_, argv) => script('remote', argv),
   },
   {
     usage: 'bin/dev help',

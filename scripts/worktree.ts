@@ -22,17 +22,19 @@ import {
 } from './lib/worktree-rm.ts';
 import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE } from './lib/worktrees.ts';
 
-const USAGE = 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]';
-const { args, switches } = cli({
+const USAGE = 'bin/dev worktree add <branch> [--from <branch>] | list | rm <name> [--dry-run]';
+const { args, switches, values } = cli({
   usage: USAGE,
   about:
-    `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main\n` +
+    `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main.\n` +
+    '      --from <branch> starts a new one there: a workstream, from the branch it goes into\n' +
     'list  every worktree there or put aside, and which are in use\n' +
     'rm    delete its build trees, node_modules/ and .cache/clangd/, EVERYTHING in them included, and\n' +
     `      move the rest to ${QUARANTINE}/. No other file and no commit is deleted,\n` +
     '      and nothing at all while a tracked file has changes.\n' +
     '      Refused while somebody uses it. --dry-run changes nothing',
   switches: ['--dry-run'],
+  valued: ['--from'],
   args: [1, 2],
 });
 const [command, name] = args;
@@ -43,7 +45,7 @@ function stop(message: string): never {
   process.exit(1);
 }
 
-async function add(branch: string) {
+async function add(branch: string, start?: string) {
   const git = (...argv: string[]) => run(['git', ...argv], REPO_ROOT);
   const exists = async (ref: string) =>
     (await git('show-ref', '--verify', '--quiet', ref)).code === 0;
@@ -58,8 +60,20 @@ async function add(branch: string) {
   // From today's main, not the one fetched last week.
   const fetched = await git('fetch', '--quiet', 'origin');
   if (fetched.code !== 0) warn(`using the last fetch: ${fetched.stderr.trim().split('\n')[0]}`);
+  /** The branch as this clone has it, else as origin does. */
+  const refOf = async (of: string) => {
+    for (const ref of [`refs/heads/${of}`, `refs/remotes/origin/${of}`])
+      if (await exists(ref)) return ref;
+    return undefined;
+  };
   let from: string[];
-  if (await exists(`refs/heads/${branch}`)) from = [dir, branch];
+  if (start !== undefined) {
+    if ((await refOf(branch)) !== undefined)
+      stop(`${branch} exists already, so it cannot start from ${start}`);
+    const ref = await refOf(start);
+    if (ref === undefined) stop(`no branch '${start}', here or on origin, to start ${branch} from`);
+    from = ['--no-track', '-b', branch, dir, ref];
+  } else if (await exists(`refs/heads/${branch}`)) from = [dir, branch];
   else if (await exists(`refs/remotes/origin/${branch}`))
     from = ['--track', '-b', branch, dir, `refs/remotes/origin/${branch}`];
   else if ((await mainCommit(REPO_ROOT)) === null)
@@ -143,6 +157,7 @@ function hold(path: string) {
 const dry = switches.has('--dry-run');
 if (command === 'rm' && name !== undefined) await rm(name, dry);
 else if (dry) usageExit('--dry-run is for rm', USAGE);
+else if (values['--from'] !== undefined && command !== 'add') usageExit('--from is for add', USAGE);
 else if (command === 'list' && name === undefined) list();
-else if (command === 'add' && name !== undefined) await add(name);
+else if (command === 'add' && name !== undefined) await add(name, values['--from']);
 else usageExit(`cannot read '${args.join(' ')}'`, USAGE);

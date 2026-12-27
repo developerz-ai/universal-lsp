@@ -10,6 +10,7 @@
 #include "cli/verbs.hpp"
 #include "engine/core/count.hpp"
 #include "engine/index/affected.hpp"
+#include "engine/index/queries.hpp"
 #include "engine/render/affected.hpp"
 #include "engine/render/answers.hpp"
 #include "engine/workspace/config.hpp"
@@ -53,6 +54,15 @@ std::string others(const std::vector<std::string>& paths, std::string_view what)
            (paths.size() == 1 ? "" : " or " + core::counted(paths.size() - 1, what));
 }
 
+/// What `--sure` leaves out on purpose, by AffectedTests::holders.
+std::string left_out(const IndexSnapshot& snap, const std::vector<std::uint32_t>& holders) {
+    const bool one = holders.size() == 1;
+    return "only an association ties " + indexer::view(snap, holders.front()).name +
+           (one ? ""
+                : " and " + core::counted(holders.size() - 1, "other class", "other classes")) +
+           " to the change: a test that names " + (one ? "it" : "one") + " is not listed for that";
+}
+
 rpc::MutVal strings(rpc::MutDoc& d, const std::vector<std::string>& all) {
     const auto arr = d.array();
     for (const auto& each : all) {
@@ -68,6 +78,11 @@ void set_fields(Session& s, const IndexSnapshot& snap, const indexer::AffectedTe
     auto& d = s.doc();
     d.set(s.data(), "all", d.boolean(tests.all));
     d.set(s.data(), "sure", strings(d, tests.sure));
+    const auto holders = d.array();
+    for (const auto node : tests.holders) {
+        d.push(holders, render::node_json(d, snap, node));
+    }
+    d.set(s.data(), "by_association", holders);
     d.set(s.data(), "deeper", d.boolean(tests.deeper));
     d.set(s.data(), "not_indexed", strings(d, unknown));
     d.set(s.data(), "tests_not_indexed", strings(d, unseen));
@@ -133,6 +148,9 @@ Answer verb_affected(Session& s) {
         err << "ulsp: a test may break that no proven edge ties to the change: the list without "
                "--sure has "
             << whole << '\n';
+        if (!tests.holders.empty()) {
+            err << "ulsp: " << left_out(*snap, tests.holders) << '\n';
+        }
     } else {
         if (tests.all) {
             const auto because =

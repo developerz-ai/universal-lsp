@@ -7,7 +7,7 @@
 import { appendFileSync } from 'node:fs';
 
 import { computeAffected } from './lib/affected.ts';
-import { type CiEvent, planCi } from './lib/ci-plan.ts';
+import { type CiEvent, planCi, tidyMost } from './lib/ci-plan.ts';
 import { cli } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { type DonorRun, donorRuns } from './lib/donor-runs.ts';
@@ -77,8 +77,13 @@ if (GITHUB_OUTPUT) {
       `portability=${JSON.stringify(plan.portability)}`,
       `portability_narrow=${JSON.stringify(narrow.portability)}`,
       `tidy_scope=${plan.tidy ?? ''}`,
+      `tidy_most=${tidyMost(plan)}`,
+      `tidy_most_narrow=${tidyMost(narrow)}`,
       `donor_runs=${JSON.stringify(earlier.map(({ id }) => id))}`,
       `fill=${JSON.stringify(plan.fill)}`,
+      `fill_narrow=${JSON.stringify(narrow.fill)}`,
+      `share=${plan.share}`,
+      `share_narrow=${narrow.share}`,
     ].join('\n')}\n`,
   );
 }

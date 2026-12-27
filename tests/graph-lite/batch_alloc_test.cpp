@@ -87,7 +87,8 @@ BatchPtr make_batch(graph_lite_graph* g) {
 }
 
 // Refuses the k-th allocation of `call` on a fresh graph from `setup`, for
-// every k until the call succeeds; refused calls must leave `dump` as it was.
+// every k until the call succeeds; refused calls must leave `dump` as it was,
+// and the graph able to do the same call again with the same result.
 void sweep(const char* what, const std::function<GraphPtr()>& setup,
            const std::function<graph_lite_status(graph_lite_graph*)>& call) {
     std::string want;
@@ -111,6 +112,8 @@ void sweep(const char* what, const std::function<GraphPtr()>& setup,
         }
         ASSERT_EQ(status, GRAPH_LITE_ERR_OUT_OF_MEMORY) << what << " threshold " << k;
         ASSERT_EQ(dump(g.get(), kKeys), before) << what << " threshold " << k;
+        ASSERT_EQ(call(g.get()), GRAPH_LITE_OK) << what << " made again after " << k;
+        ASSERT_EQ(dump(g.get(), kKeys), want) << what << " made again after " << k;
     }
     FAIL() << what << " never succeeded within " << kMaxThreshold << " allocations";
 }

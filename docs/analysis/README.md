@@ -614,7 +614,10 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   of `belongs_to :bar`, `has_many :bars` and `class_name: "Foo::Bar"`, looked for as Active Record
   does, from the model's whole name outward. Certain in a class built on `ActiveRecord::Base`; in a
   module, which any class may include, and in any other class a guess. An association `through:`
-  another and a `polymorphic:` one say no class by their name, and have no edge.
+  another and a `polymorphic:` one say no class by their name, and have no edge. The edge is from the
+  class, for nothing in the code defines the method `bars` that it makes. What goes on over proven
+  edges (`impact`, `affected --sure`, `relations` over more than one hop) goes on from what calls
+  `bars` in that class, not from all that names it (`engine/src/index/association_users.hpp`).
 - **Where an import is in view** (`Imports::visible`, `extract/import_scopes.cpp`): in the block,
   function body, class or inline module it is written in, for Python, ECMAScript's `require`, Lua,
   Zig, GDScript, Elixir and Rust; in its namespace for C# and PHP. The innermost scope that has the

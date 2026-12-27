@@ -24,7 +24,7 @@ protected:
 
     /// A repository nobody has indexed, and nobody is about to.
     void start_cold() {
-        start(false, std::chrono::minutes{1}); // time is not what cuts these answers
+        start(false);
         while (auto slot = registry_->options().host.slots->try_take()) {
             held_.push_back(std::move(*slot));
         }
@@ -159,6 +159,23 @@ TEST_F(EngineMcpUnfinished, TheCallToMakeAgainKeepsItsOptions) {
         ASSERT_EQ(next.size(), 2U) << r.text;
         EXPECT_EQ(next[0].tool, "settle") << r.text;
         EXPECT_EQ(next[1].tool + next[1].arguments, tool + " " + arguments) << r.text;
+    }
+}
+
+// What is near the name so far is no answer yet: the question comes first, and then the near one.
+TEST_F(EngineMcpUnfinished, AskingAgainComesBeforeTheNearestName) {
+    start_cold();
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"search", R"({"query":"parseConfig","kind":"class","limit":3})"},
+             {"symbol", R"({"handle":"parseConfg"})"},
+         }) {
+        const auto r = call(tool, arguments);
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 3U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool + next[1].arguments, tool + " " + arguments) << r.text;
+        EXPECT_EQ(next[2].tool, "symbol") << r.text;
+        EXPECT_NE(next[2].arguments.find('#'), std::string::npos) << r.text;
     }
 }
 

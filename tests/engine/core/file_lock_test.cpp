@@ -9,6 +9,7 @@
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <sys/file.h>
+#include <sys/syscall.h>
 #include <sys/time.h>
 #include <unistd.h>
 
@@ -93,20 +94,38 @@ TEST(EngineFileLock, OneThatWaitedForADeletedFileHasTheNewOne) {
     EXPECT_TRUE(std::filesystem::exists(path));
 }
 
-// TSan runs a handler at the next call it knows, and flock is none: the one below would never
-// give the lock back.
-#if defined(__SANITIZE_THREAD__)
-#define ULSP_TEST_SIGNALS_WAIT
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define ULSP_TEST_SIGNALS_WAIT
-#endif
-#endif
-#if !defined(ULSP_TEST_SIGNALS_WAIT)
+// Nor does a signal end the wait, as it does flock(2)'s.
+#if defined(__linux__)
+std::atomic<int> interruptions = 0;
+
+} // namespace
+
+/// In front of the C library's: the first `interruptions` calls end as a signal ends them. A real
+/// one is no way to test it under ThreadSanitizer, which holds a handler back until the thread
+/// makes a call that it knows, and flock is none.
+extern "C" int flock(int file, int how) noexcept {
+    if (interruptions > 0) {
+        --interruptions;
+        errno = EINTR;
+        return -1;
+    }
+    return static_cast<int>(::syscall(SYS_flock, file, how));
+}
+
+namespace {
+
+TEST(EngineFileLock, ASignalDoesNotEndTheWait) {
+    const ulsp::test::TempDir scratch;
+    const auto path = scratch.path() / "one.lock";
+    interruptions = 3;
+    const auto held = FileLock::lock(path);
+    EXPECT_EQ(interruptions, 0);
+    EXPECT_FALSE(FileLock::try_lock(path)) << "it has the lock, and not only stopped waiting";
+}
+#else
 int holder = -1;
 std::atomic<int> interruptions = 0;
 
-// Nor does a signal end the wait, as it does flock(2)'s.
 TEST(EngineFileLock, ASignalDoesNotEndTheWait) {
     const ulsp::test::TempDir scratch;
     const auto path = scratch.path() / "one.lock";

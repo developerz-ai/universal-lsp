@@ -63,6 +63,21 @@ TEST(RubyActions, AnotherClassHasNone) {
     EXPECT_NE(called("UserMailer.layout"), "app/mailers/user_mailer.rb:UserMailer::layout");
 }
 
+// `protected(*NAMES)` may name any method, and makes none public; `public(*NAMES)` may.
+TEST(RubyActions, AListOfNamesThatIsNotReadHidesWhatWasHidden) {
+    const auto asks = [](const std::string& list) {
+        return called(
+            "CardMailer.secret(user)",
+            {{"app/mailers/card_mailer.rb",
+              "class CardMailer < ApplicationMailer\n  private def secret(user)\n  end\n  " + list +
+                  "\nend\n"}});
+    };
+    const std::string secret = "app/mailers/card_mailer.rb:CardMailer::secret";
+    EXPECT_NE(asks("private(*NAMES)"), secret);
+    EXPECT_NE(asks("protected(*NAMES)"), secret);
+    EXPECT_EQ(asks("public(*NAMES)"), secret);
+}
+
 /// `Shop::Notice.welcome`, of a class built on what `ApplicationMailer` is there.
 std::string notice(const Files& more) {
     Files files{{"app/mailers/shop/notice.rb", "module Shop\n  class Notice < ApplicationMailer\n"

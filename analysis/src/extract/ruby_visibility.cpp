@@ -101,8 +101,12 @@ private:
         } else if (type == "call" &&
                    parse::node_text(field(argument, "method"), source_).starts_with("attr_")) {
             attributes(argument, access);
-        } else if (access != Visibility::private_) {
+        } else if (access == Visibility::unspecified) {
             hidden_.clear(); // `public(*NAMES)`: it may be any of them
+        } else if (access == Visibility::protected_) {
+            for (auto& [start, hidden] : hidden_) {
+                hidden = access; // the same, but none of them is public by it
+            }
         }
     }
 

@@ -271,23 +271,6 @@ void WorkspaceHost::follow_lockfile() {
     publish_status();
 }
 
-void WorkspaceHost::close_index() {
-    if (!loaded_->index) {
-        return;
-    }
-    auto& index = *loaded_->index;
-    try {
-        index.checkpoint();
-    } catch (const std::exception& e) {
-        log(core::LogLevel::error, std::string("checkpoint failed: ") + e.what());
-    }
-    // Sessions hold this epoch. What the cache did not get is lost with the
-    // index: the next one may not give the same number to another state.
-    min_epoch_ = index.epoch() + (index.dirty() ? 1 : 0);
-    loaded_->index.reset();
-    loaded_->returned.reset();
-}
-
 void WorkspaceHost::return_memory() {
     const std::uint64_t replaced = loaded_->index->replaced();
     if (const auto& last = loaded_->returned; last && replaced - *last < return_memory_after) {
@@ -410,10 +393,14 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
 }
 
 bool WorkspaceHost::background_step() {
-    if (!loaded_ || background_failed_) {
+    if (!loaded_) {
         return false;
     }
     try {
+        keep_cache();
+        if (background_failed_) {
+            return false;
+        }
         follow_lockfile();
         return_memory();
         auto& index = *loaded_->index;

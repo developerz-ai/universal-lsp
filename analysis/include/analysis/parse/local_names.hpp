@@ -25,7 +25,7 @@ public:
     static LocalNames build(const CompiledQuery& names_query, TSNode root, std::string_view source,
                             const RunOptions& options, RunResult& result);
 
-    /// A name read, written or declared as a value.
+    /// A name read, written or declared as a value, or as a type that may be a parameter.
     struct Use {
         std::string_view name;
         std::uint32_t position = 0;
@@ -41,6 +41,7 @@ public:
         }
     };
 
+    /// A type parameter is one too: of the types, whatever value has its name.
     struct Variable {
         std::string_view name;
         /// Where it is declared: its first definition.

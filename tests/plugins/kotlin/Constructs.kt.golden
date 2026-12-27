@@ -115,7 +115,7 @@ def class Square @84:1-92:2 name@84:7-84:13 sig="class Square(override val name:
   def field Square.side @84:41-84:65 name@84:53-84:57 vis=private mods=readonly sig="private val side: Double"
   def method Square.area @85:5-85:38 name@85:18-85:22 mods=override sig="override fun area() = side * side"
   def method Square.compareTo @87:5-87:76 name@87:18-87:27 mods=override sig="override fun compareTo(other: Square): Int = side.compareTo(..."
-  def method Square.plus @89:5-89:71 name@89:18-89:22 type=Square sig="operator fun plus(other: Square) = Square(name, side + other..."
+  def method Square.plus @89:5-89:71 name@89:18-89:22 mods=implicit type=Square sig="operator fun plus(other: Square) = Square(name, side + other..."
   def method Square.fits @91:5-91:64 name@91:15-91:19 sig="infix fun fits(other: Square): Boolean = side <= other.side"
 def class Registry @94:1-100:2 name@94:8-94:16 sig="object Registry : Iterable<Shape> {"
   def constant Registry.shapes @95:5-95:48 name@95:17-95:23 vis=private mods=readonly sig="private val shapes = mutableListOf<Shape>()"

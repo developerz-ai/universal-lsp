@@ -190,6 +190,18 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     return o;
 }
 
+/// Each of `files` says which definition its default export is, or which one of another module.
+bool Lookup::says_default(std::span<const FileId> files) {
+    const auto sid = consult(kDefaultExport);
+    return !files.empty() && std::ranges::all_of(files, [&](FileId file) {
+        const auto& r = rec(file);
+        return r.live && (!r.exported_as.find(sid).empty() ||
+                          std::ranges::any_of(r.bound.find(sid), [&](std::uint32_t k) {
+                              return exports_import(r.surface(), import_of(r.surface().imports, k));
+                          }));
+    });
+}
+
 void Lookup::follow(std::uint64_t statement) {
     if (stemmed_.insert(statement).second) {
         const auto& facts = rec(static_cast<FileId>(statement >> 32U)).surface();
@@ -234,8 +246,8 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             if (it->second.empty()) {
                 out.missing.push_back(key);
             }
-            // `export { f as run } from`: there it is `f`. `export { default as run }`:
-            // the default is most likely called `run` there too, unproven.
+            // `export { f as run } from`: there it is `f`. `export { default as run }`: where that
+            // module does not say what its default is, most likely one called `run`, unproven.
             auto there = exported_name(r, i, as);
             // A copy: the recursion may rehash the map.
             const auto targets = module_exporters(ws_.files, r.language,
@@ -244,9 +256,11 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 out.modules.insert(out.modules.end(), targets.begin(), targets.end());
                 return;
             }
-            if (there == kDefaultExport) {
-                out.guessed = true;
-                there = called;
+            if (takes_default(r.surface(), i, there)) {
+                const bool said = says_default(targets);
+                out.guessed = out.guessed || !said;
+                out.names.push_back(ws_.strings.intern(kDefaultExport));
+                there = said ? kDefaultExport : called;
             }
             there = there.empty() ? called : there;
             const auto next = ws_.strings.intern(there);
@@ -270,9 +284,10 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                 continue;
             }
             for (const auto k : r.bound.find(own)) {
-                // Not the default, nor a module by `require`: neither has a name there.
+                // Not a module by `require`, which has no name there.
                 if (const auto i = import_of(im, k);
-                    !exports_import(r.surface(), i) && im.exported_names[k].length != 0) {
+                    !exports_import(r.surface(), i) &&
+                    (im.exported_names[k].length != 0 || takes_default(r.surface(), i, {}))) {
                     pass_on(i, called, own);
                 }
             }

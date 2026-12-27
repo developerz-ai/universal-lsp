@@ -406,8 +406,11 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {
     Modifiers out = 0;
+    const auto declares = [](TSNode node) { // `virtual operator bool() const`
+        return type_of(node).ends_with("_declarator") || type_of(node) == "operator_cast";
+    };
     auto holder = method;
-    while (type_of(holder).ends_with("_declarator")) {
+    while (declares(holder)) {
         holder = parse::parent_of(holder);
     }
     if (ts_node_is_null(holder)) {
@@ -418,12 +421,11 @@ Modifiers cpp_virtual(TSNode method, std::string_view source) {
             out |= modifier::virtual_;
         }
     }
-    auto function =
-        type_of(method).ends_with("_declarator") ? method : field_of(method, Field::declarator);
-    while (!ts_node_is_null(function) && type_of(function) != "function_declarator") {
+    auto function = declares(method) ? method : field_of(method, Field::declarator);
+    while (!ts_node_is_null(function) && !type_of(function).ends_with("function_declarator")) {
         const auto inner = field_of(function, Field::declarator);
         // The one of `int& at() override` has no name in the grammar.
-        function = ts_node_is_null(inner) && type_of(function) == "reference_declarator"
+        function = ts_node_is_null(inner) && type_of(function).ends_with("reference_declarator")
                        ? ts_node_named_child(function, 0)
                        : inner;
     }

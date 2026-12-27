@@ -66,6 +66,8 @@ protected:
                                       "  return n;\n}\n");
         spit(repo() / "web/boot.js", "import make from './store';\n"
                                      "export function boot() {\n  return make(1);\n}\n");
+        spit(repo() / "web/crate.js", "export default function openCrate(n) {\n  return n;\n}\n");
+        spit(repo() / "web/idle.js", "import crate from './crate';\n");
         spit(repo() / "web/desk.js", "module.exports = function openDesk(n) {\n  return n;\n};\n");
         spit(repo() / "web/shop.js", "const desk = require('./desk');\n"
                                      "function _shop() {\n  return desk(1);\n}\n");
@@ -284,19 +286,27 @@ TEST_F(EngineMcpZero, WhatMakesAnInstanceIsACallerInEveryAnswer) {
 }
 
 // `export default`: who imports it calls it something else, so the text has no use of the
-// name and the graph no edge. Every answer names the import; a delete is refused for it.
+// name, and the graph none where nothing uses it. Every answer names the import; a delete is
+// refused for it.
 TEST_F(EngineMcpZero, AnImportUnderAnotherNameIsNoZeroInAnyAnswer) {
-    constexpr std::string_view imported = "1 import under another name: web/boot.js:1";
-    const std::string handle = R"("handle":"createStore")";
-    const auto relations = call("relations", "{" + handle + "}");
+    constexpr std::string_view imported = "1 import under another name: web/idle.js:1";
+    const std::string idle = R"({"handle":"openCrate"})";
+    const auto relations = call("relations", idle);
     EXPECT_TRUE(has(relations, "summary: 0 callers proven within 1 hop; 1 import under another "
                                "name\n"))
         << relations.text;
-    for (const auto& r : {relations, call("symbol", "{" + handle + "}"),
-                          call("explore", R"({"query":"createStore"})"),
-                          call("impact", R"({"handles":["createStore"]})")}) {
+    for (const auto& r :
+         {relations, call("symbol", idle), call("explore", R"({"query":"openCrate"})"),
+          call("impact", R"({"handles":["openCrate"]})")}) {
         EXPECT_TRUE(has(r, imported)) << r.text;
     }
+    // A call of what it imports is one of the definition that the module names.
+    const std::string handle = R"("handle":"createStore")";
+    const auto called = call("relations", "{" + handle + "}");
+    EXPECT_TRUE(has(called, "summary: 1 callers within 1 hop (1 certain, 0 uncertain); "
+                            "1 import under another name\n"))
+        << called.text;
+    EXPECT_TRUE(has(called, "calls  function boot (web/boot.js:2)")) << called.text;
     const auto unreferenced = call("map", R"({"mode":"unreferenced","focus":["web/"]})");
     EXPECT_TRUE(has(unreferenced, "_shop (web/shop.js:2)")) << unreferenced.text;
     // `module.exports = function openDesk() {}` is two definitions: `exports`, and it.

@@ -1,5 +1,5 @@
-// What the parser is given for a `using file = open();` of TypeScript, and for the `[]` of an
-// imported type (parse/ts_unread.hpp).
+// What the parser is given for a `using file = open();` of TypeScript, for the `[]` of an imported
+// type and for a member that begins with `<` (parse/ts_unread.hpp).
 #include "analysis/grammars.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/ts_unread.hpp"
@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -91,6 +92,69 @@ TEST(TsImportArrays, AreReadAsTheTypeOfOne) {
           "let a: Array<import('./a').Item>;", "reimport('./a').b[c];"}) {
         EXPECT_EQ(parse::ts_import_arrays(given).size(), 0U) << given;
     }
+}
+
+TEST(TsGenericSignatures, EndTheMemberBeforeThem) {
+    const std::string first = "  (handler: H): App";
+    for (const std::string& given : std::vector<std::string>{
+             first + "\n  <E>(handler: H<E>): App\n",
+             first + " // app.get(handler)\n  <E>(h: H<E>): App\n",
+             first + "\n\n  // it's app.get(path)\n  <E>(h: H<E>): App\n",
+             first + "\n  /* a, b */\n  <\n    E extends Env = Pick<Env, 'a' | 'b'>,\n    F = E\n"
+                     "  >(\n    ...h: [H<E>, (c: C) => void] // don't\n  ): App\n",
+             "  <E>(h: H<E>): App\n  <F>(h: H<F>): App\n  <G>(h: H<G>): App\n",
+             "  url: 'http://x'\n  <const E>(h: E): App\n", "  all: App[]\n  <E>(h: E): App\n"}) {
+        for (const std::string around : {"interface On ", "type On = "}) {
+            const auto source = around + "{\n" + given + "}\nexport type After = 1\n";
+            EXPECT_GE(parse::ts_generic_signatures(source).size(), 1U) << source;
+            EXPECT_TRUE(parses(source)) << source;
+            EXPECT_TRUE(parses(source, "tsx")) << source;
+        }
+    }
+}
+
+TEST(TsGenericSignatures, NothingElseIsMadeOne) {
+    for (const std::string given :
+         {"interface On {\n  <E>(h: E): App\n}", "interface On {\n  a: App;\n  <E>(h: E): App\n}",
+          "interface On {\n  a: App,\n  <E>(h: E): App\n}",
+          "const f = (a: A) =>\n  <T>(x: T): T => x;", "const f =\n  <T>(x: T): T => x;",
+          "g(\n  <T>(x: T): T => x,\n  <T>(x: T): T => x,\n);", "const less = a\n  < b;",
+          "type F =\n  | A\n  | (\n  <T>(x: T) => T);"}) {
+        EXPECT_EQ(parse::ts_generic_signatures(given).size(), 0U) << given;
+        EXPECT_TRUE(parses(given)) << given;
+    }
+    // An element is no signature, whatever stands in it.
+    const std::string page = "const page = (\n  <p>\n    hello\n    <b>(world)</b>\n"
+                             "    <Row<Item> key=\"a\">(all): some</Row>\n  </p>\n);\n";
+    EXPECT_EQ(parse::ts_generic_signatures(page).size(), 0U);
+    EXPECT_TRUE(parses(page, "tsx"));
+}
+
+// What stood behind such a type was no definition, and a use of it a guess.
+TEST(TsGenericSignatures, TheTypesBehindOneAreDefinitions) {
+    graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+    test::load(
+        g, {{"types.ts", "export interface On {\n  (h: string): Env\n\n  // twice\n"
+                         "  <E extends Env>(...h: [E, E]): Env\n  <E>(p: string, h: E): Env\n}\n"
+                         "export type Env = { bindings: string }\n"},
+            {"use.ts", "import type { Env } from './types'\nexport let env: Env\n"}});
+    EXPECT_NE(test::reference_edges(g).find("-> types.ts:Env\n"), std::string::npos)
+        << test::reference_edges(g);
+}
+
+// Every `<` of a hostile text asks how it closes: the whole file is not read for each.
+TEST(TsGenericSignatures, ATextOfOpenBracketsEnds) {
+    std::string open;
+    for (int i = 0; i < 200'000; ++i) {
+        open += "a\n <T,";
+    }
+    EXPECT_EQ(parse::ts_generic_signatures(open).size(), 0U);
+    // The end of a comment that never began: what is before it is not searched for each.
+    open.clear();
+    for (int i = 0; i < 200'000; ++i) {
+        open += "*/\n <T>(x: T): T";
+    }
+    EXPECT_LT(parse::ts_generic_signatures(open).size(), 200'000U);
 }
 
 } // namespace

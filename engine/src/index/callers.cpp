@@ -431,6 +431,32 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
     return out;
 }
 
+std::vector<Row> constructors_run(const IndexSnapshot& snap, std::uint32_t node) {
+    constexpr int most_above = 8; // broken source may extend itself
+    const auto& g = snap.graph();
+    for (int hops = 0; hops < most_above; ++hops) {
+        const NodeRef& type = g.ref(node);
+        if (type.row == kNoIndex) {
+            return {};
+        }
+        std::vector<Row> own;
+        std::ranges::copy_if(snap.rows_of_file(type.file), std::back_inserter(own),
+                             [&](Row row) { return constructed(snap, row) == type.row; });
+        if (!own.empty()) {
+            return own;
+        }
+        std::vector<QueryEdge> above;
+        std::ranges::copy_if(g.out(node), std::back_inserter(above), [](const QueryEdge& e) {
+            return e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate;
+        });
+        if (above.size() != 1 || !certain(above.front())) {
+            return {};
+        }
+        node = above.front().node;
+    }
+    return {};
+}
+
 std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node) {
     std::vector<ReferenceSite> out;
     const Row row = snap.graph().ref(node).row;

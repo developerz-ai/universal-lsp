@@ -52,6 +52,7 @@ WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
         usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());
+        log_stamp();
         try {
             History::carry_over(*options_.cache_dir, root_);
         } catch (const std::exception& e) {
@@ -72,12 +73,9 @@ WorkspaceIndex::~WorkspaceIndex() {
     } catch (const std::exception& e) {
         log(core::LogLevel::error, std::string("shutdown checkpoint failed: ") + e.what());
     }
-    try {
-        if (usage_) {
-            usage_->note_use(options_.clock->wall_now()); // a long session is a use too
-        }
-    } catch (const std::exception& e) {
-        log(core::LogLevel::warn, std::string("cannot stamp the cache's last use: ") + e.what());
+    if (usage_) {
+        usage_->note_use(options_.clock->wall_now()); // a long session is a use too
+        log_stamp();
     }
 }
 

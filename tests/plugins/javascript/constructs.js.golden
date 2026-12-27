@@ -148,6 +148,7 @@ import "./legacy" @10:1-10:36 names=legacy
 import "node:path" @11:1-11:53 names=join,res=resolve
 import "./lazy.js" @90:20-90:39
 export help = helper @291-317
+export default = Square @992-1085
 
 ## edges
 constructs.js -reads[resolved]-> constructs.js:Legacy

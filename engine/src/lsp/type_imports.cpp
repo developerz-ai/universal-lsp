@@ -1,11 +1,6 @@
 #include "lsp/type_imports.hpp"
 
-#include "analysis/parse/children.hpp"
-#include "analysis/resolve/js_modules.hpp"
-#include "analysis/resolve/project_config.hpp"
-
-#include <algorithm>
-#include <set>
+#include "lsp/module_exports.hpp"
 
 namespace ulsp::lsp::detail {
 
@@ -23,9 +18,6 @@ ViewPtr source_view(Service& service, const Context& ctx, std::string_view path)
 
 namespace {
 
-using analysis::resolve::FileId;
-using analysis::resolve::ProjectConfig;
-
 bool names_binding(const FileFacts& facts, std::size_t i, std::string_view name) {
     const auto& im = facts.imports;
     for (std::size_t k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
@@ -35,296 +27,6 @@ bool names_binding(const FileFacts& facts, std::size_t i, std::string_view name)
     }
     return false;
 }
-
-TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
-}
-
-TSNode named_child(TSNode node, std::string_view kind) {
-    for (const TSNode child : analysis::parse::named_children(node)) {
-        if (ts_node_type(child) == kind) {
-            return child;
-        }
-    }
-    return {};
-}
-
-std::string_view node_text(const DocView& view, TSNode node) {
-    if (ts_node_is_null(node)) {
-        return {};
-    }
-    const auto start = ts_node_start_byte(node);
-    return std::string_view(view.text()).substr(start, ts_node_end_byte(node) - start);
-}
-
-std::string_view module_spec(const DocView& view, TSNode statement) {
-    const auto source = node_text(view, field(statement, "source"));
-    return source.size() >= 2 ? source.substr(1, source.size() - 2) : std::string_view{};
-}
-
-TSNode renamed(TSNode specifier) {
-    const auto alias = field(specifier, "alias");
-    return ts_node_is_null(alias) ? field(specifier, "name") : alias;
-}
-
-bool has_token(TSNode node, std::string_view token) {
-    for (const TSNode child : analysis::parse::children(node)) {
-        if (ts_node_type(child) == token) {
-            return true;
-        }
-    }
-    return false;
-}
-
-bool exported_inside_namespace(const analysis::extract::Defs& defs, std::uint32_t def) {
-    for (; defs.parent[def] != kNone; def = defs.parent[def]) {
-        if ((defs.modifiers[def] & analysis::extract::modifier::exported) == 0) {
-            return false;
-        }
-    }
-    return true;
-}
-
-/// A namespace import consumes its binding. A named import substitutes the
-/// module's exported name for the local alias.
-std::optional<std::string> exported_type_path(const DocView& view, TSNode statement,
-                                              std::string_view bound, std::string_view tail) {
-    const auto clause = named_child(statement, "import_clause");
-    for (const TSNode child : analysis::parse::named_children(clause)) {
-        const std::string_view kind = ts_node_type(child);
-        if (kind == "namespace_import" &&
-            node_text(view, named_child(child, "identifier")) == bound) {
-            return tail.empty() ? std::nullopt : std::optional(std::string(tail));
-        }
-        if (kind == "identifier" && node_text(view, child) == bound) {
-            return tail.empty() ? std::string("default") : "default." + std::string(tail);
-        }
-        if (kind == "named_imports") {
-            for (const TSNode specifier : analysis::parse::named_children(child)) {
-                if (node_text(view, renamed(specifier)) == bound) {
-                    std::string path(node_text(view, field(specifier, "name")));
-                    if (!tail.empty()) {
-                        path += '.';
-                        path += tail;
-                    }
-                    return path;
-                }
-            }
-        }
-    }
-    return std::nullopt;
-}
-
-using ExportStep = std::pair<FileId, std::string>;
-
-class ModuleTypes {
-public:
-    ModuleTypes(Service& service, const Context& ctx, const std::stop_token& stop)
-        : service_(service), ctx_(ctx), stop_(stop) {}
-
-    std::vector<Symbol> find(std::string_view spec, std::string path) {
-        std::vector<Symbol> targets;
-        if (const auto first = resolve(ctx_.relative, spec)) {
-            pending_.emplace_back(*first, std::move(path));
-        }
-        std::set<ExportStep> visited;
-        while (!pending_.empty() && !stop_.stop_requested()) {
-            auto step = std::move(pending_.back());
-            pending_.pop_back();
-            if (visited.insert(step).second) {
-                visit(step.first, step.second, targets);
-            }
-        }
-        return targets;
-    }
-
-private:
-    std::optional<FileId> resolve(std::string_view importer, std::string_view spec) {
-        if (!spec.starts_with('.') && !config_) {
-            config_.emplace(ctx_.folder->root.string());
-            for (const auto& record : ctx_.snap->files()) {
-                if (stop_.stop_requested()) {
-                    return std::nullopt;
-                }
-                if (record->is_config()) {
-                    (void)config_->set(record->path, record->config);
-                }
-            }
-        }
-        return analysis::resolve::js_module(
-                   importer, spec,
-                   [&](std::string_view path) { return ctx_.snap->file_index(path); },
-                   config_ ? &*config_ : nullptr)
-            .file;
-    }
-
-    void local(FileId file, const ViewPtr& view, std::string_view path,
-               std::vector<Symbol>& targets) const {
-        const auto& facts = view->facts(stop_);
-        const auto& defs = facts.defs;
-        for (std::uint32_t def = 0; def < defs.size(); ++def) {
-            if (facts.str(defs.qualified_name[def]) != path) {
-                continue;
-            }
-            if (!analysis::extract::names_type(defs.kind[def])) {
-                continue;
-            }
-            if (!exported_inside_namespace(defs, def)) {
-                continue;
-            }
-            const auto row = indexed_row(*ctx_.snap, file, facts, def);
-            targets.push_back({ctx_.folder, ctx_.snap, row, view, def, true,
-                               std::string(facts.str(defs.name[def]))});
-        }
-    }
-
-    static void anonymous_class(const ViewPtr& view, TSNode node, std::vector<Symbol>& targets) {
-        const std::string_view kind = ts_node_type(node);
-        if ((kind != "class" && kind != "class_declaration") ||
-            !ts_node_is_null(field(node, "name")) || ts_node_has_error(node)) {
-            return;
-        }
-        for (const TSNode token : analysis::parse::children(node)) {
-            if (!ts_node_is_named(token) && std::string_view(ts_node_type(token)) == "class") {
-                const analysis::extract::Span span{ts_node_start_byte(token),
-                                                   ts_node_end_byte(token)};
-                targets.push_back({.folder = {},
-                                   .snap = {},
-                                   .view = view,
-                                   .name = "default",
-                                   .syntax_span = span});
-                return;
-            }
-        }
-    }
-
-    void visit(FileId file, std::string_view path, std::vector<Symbol>& targets) {
-        const auto& importer = ctx_.snap->files()[file]->path;
-        const auto view = source_view(service_, ctx_, importer);
-        if (!view) {
-            return;
-        }
-        const auto syntax = view->tree();
-        if (!syntax) {
-            return;
-        }
-        const auto root = ts_tree_root_node(syntax.get());
-        const auto dot = path.find('.');
-        const auto head = path.substr(0, dot);
-        const auto tail = dot == std::string_view::npos ? std::string_view{} : path.substr(dot);
-        bool explicit_export = false;
-        std::vector<std::string_view> stars;
-
-        for (const TSNode statement : analysis::parse::named_children(root)) {
-            if (stop_.stop_requested()) {
-                break;
-            }
-            if (std::string_view(ts_node_type(statement)) != "export_statement") {
-                continue;
-            }
-            const auto spec = module_spec(*view, statement);
-            const auto declaration = field(statement, "declaration");
-            if (!ts_node_is_null(declaration)) {
-                const auto name = node_text(*view, field(declaration, "name"));
-                const auto exported = has_token(statement, "default") ? "default" : name;
-                if (!exported.empty() && exported == head) {
-                    explicit_export = true;
-                    if (!name.empty()) {
-                        local(file, view, std::string(name) + std::string(tail), targets);
-                    } else if (tail.empty()) {
-                        anonymous_class(view, declaration, targets);
-                    }
-                }
-                continue;
-            }
-
-            const auto value = field(statement, "value");
-            if (head == "default" && !ts_node_is_null(value) && has_token(statement, "default")) {
-                explicit_export = true;
-                if (std::string_view(ts_node_type(value)) == "identifier") {
-                    local_export(file, view, root, importer, node_text(*view, value), tail,
-                                 targets);
-                } else if (tail.empty()) {
-                    anonymous_class(view, value, targets);
-                }
-                continue;
-            }
-
-            const auto clause = named_child(statement, "export_clause");
-            const auto space = named_child(statement, "namespace_export");
-            if (!ts_node_is_null(clause)) {
-                for (const TSNode item : analysis::parse::named_children(clause)) {
-                    if (node_text(*view, renamed(item)) != head) {
-                        continue;
-                    }
-                    explicit_export = true;
-                    const auto actual = node_text(*view, field(item, "name"));
-                    if (spec.empty()) {
-                        local_export(file, view, root, importer, actual, tail, targets);
-                    } else if (const auto next = resolve(importer, spec)) {
-                        pending_.emplace_back(*next, std::string(actual) + std::string(tail));
-                    }
-                }
-            } else if (!ts_node_is_null(space)) {
-                if (node_text(*view, named_child(space, "identifier")) == head ||
-                    node_text(*view, named_child(space, "string")) == head) {
-                    explicit_export = true;
-                    if (const auto next = resolve(importer, spec); next && !tail.empty()) {
-                        pending_.emplace_back(*next, tail.substr(1));
-                    }
-                }
-            } else if (!spec.empty() && head != "default") {
-                stars.push_back(spec);
-            }
-        }
-        if (!explicit_export) {
-            for (const auto spec : stars) {
-                if (const auto next = resolve(importer, spec)) {
-                    pending_.emplace_back(*next, path);
-                }
-            }
-        }
-    }
-
-    void local_export(FileId file, const ViewPtr& view, TSNode root, std::string_view importer,
-                      std::string_view name, std::string_view tail, std::vector<Symbol>& targets) {
-        const auto count = targets.size();
-        local(file, view, std::string(name) + std::string(tail), targets);
-        if (targets.size() == count) {
-            follow_import(*view, root, importer, name, tail);
-        }
-    }
-
-    void follow_import(const DocView& view, TSNode root, std::string_view importer,
-                       std::string_view name, std::string_view tail) {
-        if (!tail.empty()) {
-            tail.remove_prefix(1);
-        }
-        for (const TSNode statement : analysis::parse::named_children(root)) {
-            if (stop_.stop_requested()) {
-                break;
-            }
-            if (std::string_view(ts_node_type(statement)) != "import_statement") {
-                continue;
-            }
-            const auto spec = module_spec(view, statement);
-            if (spec.empty()) {
-                continue;
-            }
-            if (auto path = exported_type_path(view, statement, name, tail)) {
-                if (const auto next = resolve(importer, spec)) {
-                    pending_.emplace_back(*next, std::move(*path));
-                }
-            }
-        }
-    }
-
-    Service& service_;
-    const Context& ctx_;
-    const std::stop_token& stop_;
-    std::optional<ProjectConfig> config_;
-    std::vector<ExportStep> pending_;
-};
 
 std::uint32_t scope_at(const FileFacts& facts, std::uint32_t scope, std::uint32_t byte) {
     for (; scope != kNone; scope = facts.defs.parent[scope]) {
@@ -403,7 +105,7 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
             import_scope = scope_at(facts, cursor.enclosing, range.begin);
         } else if (kind == "import_statement") {
             result = TypeImport{};
-            path = exported_type_path(view, stmt, bound, tail);
+            path = exported_path(view, stmt, bound, tail);
             spec = written;
             nearest = width;
             import_scope = scope_at(facts, cursor.enclosing, range.begin);
@@ -421,7 +123,7 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
         }
     }
     if (result && path && ctx.snap && ctx.folder) {
-        result->targets = ModuleTypes(service, ctx, stop).find(spec, std::move(*path));
+        result->targets = exported_types(service, ctx, spec, std::move(*path), stop);
     }
     return result;
 }

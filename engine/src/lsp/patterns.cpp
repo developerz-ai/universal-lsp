@@ -1,5 +1,7 @@
 #include "lsp/patterns.hpp"
 
+#include "engine/index/callers.hpp"
+#include "lsp/imported.hpp"
 #include "lsp/members.hpp"
 
 #include <algorithm>
@@ -36,6 +38,25 @@ std::vector<Symbol> unwrapped(Service& service, const ViewPtr& view, const Curso
     auto out = resolve_past_locals(service, view, cursor, stop);
     std::erase_if(out, [](const Symbol& s) { return !s.certain; });
     return out;
+}
+
+/// `new Till(3)` says the class, and runs what makes one: its constructor, behind it.
+void add_constructors(Service& service, const ViewPtr& view, const Cursor& cursor,
+                      std::vector<Symbol>& found, const std::stop_token& stop) {
+    const FileFacts& facts = view->facts(stop);
+    if (!script(facts.language) || cursor.kind != Cursor::Kind::reference ||
+        facts.refs.context[cursor.index] != analysis::extract::RefContext::instantiate) {
+        return;
+    }
+    for (std::size_t i = 0, types = found.size(); i < types; ++i) {
+        const Symbol type = found[i];
+        if (!type.certain || !type.snap || type.row == kNoRow) {
+            continue;
+        }
+        for (const Row row : indexer::constructors_run(*type.snap, type.snap->row_node(type.row))) {
+            found.push_back(symbol_for_row(service, type.folder, type.snap, row, true, stop));
+        }
+    }
 }
 
 } // namespace
@@ -92,7 +113,26 @@ std::vector<Symbol> goes_to(Service& service, const ViewPtr& view, const Cursor&
     if (!read.empty()) {
         return read;
     }
+    // What `import { make as build }` names is the module's, whatever is called so here.
+    const bool importing = std::ranges::any_of(
+        view->facts(stop).imports.range, [&](const analysis::extract::Range& range) {
+            return range.bytes.begin <= cursor.begin && cursor.begin < range.bytes.end;
+        });
+    if (importing) {
+        read = imported(service, *view, cursor, stop);
+        if (!read.empty()) {
+            return read;
+        }
+    }
     auto out = resolve(service, view, cursor, stop);
+    if (!importing && !local && cursor.kind != Cursor::Kind::definition &&
+        std::ranges::none_of(out, [](const Symbol& s) { return s.certain; })) {
+        // `build()`: no edge has that name.
+        if (auto taken = imported(service, *view, cursor, stop); !taken.empty()) {
+            out = std::move(taken);
+        }
+    }
+    add_constructors(service, view, cursor, out, stop);
     // A key alone, `path` of `{ path: where }`, is no variable, whatever has its name.
     if (field && !local && cursor.kind != Cursor::Kind::reference) {
         std::erase_if(out, [&](const Symbol& s) { return !names_a_member(s, stop); });

@@ -18,9 +18,12 @@
 
 (method_declaration name: (identifier) @name) @definition.method
 (constructor_declaration name: (identifier) @name) @definition.method
-; `public T this[long id]` and `operator +`: named by the keyword and the operator.
-(indexer_declaration "this" @name) @definition.method
-(operator_declaration operator: _ @name) @definition.method
+; `public T this[long id]` and `operator +`: named by the keyword and the operator. A
+; destructor is `~Till`, a conversion `operator bool` (extract/implicit_names.hpp).
+(indexer_declaration "this" @name @definition.implicit) @definition.method
+(operator_declaration operator: _ @name @definition.implicit) @definition.method
+(destructor_declaration name: (identifier) @name) @definition.method
+(conversion_operator_declaration type: (_) @name) @definition.method
 (property_declaration name: (identifier) @name) @definition.field
 (field_declaration
   (variable_declaration

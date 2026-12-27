@@ -10,13 +10,8 @@
 import { readFileSync } from 'node:fs';
 import { extname, join } from 'node:path';
 
-import {
-  askable,
-  filesOf,
-  mostCalled,
-  type Question,
-  readCode,
-} from '../../bench/codegraph_bench.ts';
+import { askable, filesOf, mostCalled, type Question } from '../../bench/codegraph_bench.ts';
+import { readCode } from '../../bench/questions.ts';
 import { ok, step } from '../lib/log.ts';
 import { resolveTarget, type Target } from './corpus.ts';
 import { intFlag, parseArgs } from './lib/args.ts';

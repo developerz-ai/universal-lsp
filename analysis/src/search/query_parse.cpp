@@ -178,6 +178,14 @@ std::vector<ParsedQuery::Joined> joined_names(const std::vector<std::vector<std:
     return out;
 }
 
+/// The operator that `query` has at `start`. None for two plain words, `operator Money`:
+/// joined_names() has the conversion they may be.
+std::optional<extract::AskedOperator> operator_at(std::string_view query, std::size_t start) {
+    auto out = extract::asked_operator(query.substr(start));
+    const bool other = out && (out->maybe_words || (out->bare && start != 0));
+    return other ? std::nullopt : out;
+}
+
 } // namespace
 
 std::vector<std::string> split_identifier(std::string_view s) {
@@ -250,6 +258,11 @@ ParsedQuery parse_query(std::string_view query) {
             ++i;
         }
         const auto start = i;
+        if (const auto op = operator_at(query, start)) { // `operator const char*`, `operator,`
+            tokens.push_back(query.substr(start, op->size));
+            i += op->size;
+            continue;
+        }
         while (i < query.size() && query[i] != ' ' && query[i] != '\t' && query[i] != '\n' &&
                query[i] != ',' && query[i] != '?' && query[i] != '"' && query[i] != '`' &&
                query[i] != '\'') {
@@ -267,10 +280,14 @@ ParsedQuery parse_query(std::string_view query) {
     // `empty?`, `save!`: one word is a name, and the mark is part of it. After others it ends
     // the sentence.
     const bool one_word = tokens.size() == 1;
+    const auto begins = [&](std::string_view token) {
+        return static_cast<std::size_t>(token.data() - query.data());
+    };
     if (one_word) {
         auto& token = tokens.front();
-        const auto after = static_cast<std::size_t>(token.data() - query.data()) + token.size();
-        if (token.back() != '.' && query.substr(after).starts_with('?')) {
+        const auto after = begins(token) + token.size();
+        if (token.back() != '.' && query.substr(after).starts_with('?') &&
+            !operator_at(query, begins(token))) {
             token = query.substr(after - token.size(), token.size() + 1);
         }
     }
@@ -280,6 +297,14 @@ ParsedQuery parse_query(std::string_view query) {
     bool words_only = true;
     for (std::size_t at = 0; at < tokens.size(); ++at) {
         auto token = tokens[at];
+        if (auto op = operator_at(query, begins(token))) {
+            words_only = false;
+            runs.emplace_back();
+            q.path = op->file.empty() ? q.path : op->file;
+            add_terms(token, q.terms);
+            q.operators.push_back(*std::move(op));
+            continue;
+        }
         if (http_method(token) && at + 1 < tokens.size() && tokens[at + 1].starts_with('/')) {
             q.method = std::string(token);
             continue;

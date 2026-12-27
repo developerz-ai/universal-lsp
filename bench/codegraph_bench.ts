@@ -15,7 +15,7 @@
 // writes only into the copy.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { realpathSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg } from 'node:os';
 import { join } from 'node:path';
 
@@ -23,8 +23,8 @@ import { cli } from '../scripts/lib/cli.ts';
 import { scratchDir } from '../scripts/lib/scratch.ts';
 import { median } from '../scripts/qa/lib/stats.ts';
 import { markdownTable } from '../scripts/qa/lib/table.ts';
-import { codeOnly } from './code_only.ts';
-import { type Call, readTypeScript } from './typescript_code.ts';
+import { copyProject, envFor, freshHome, killAll } from './apart.ts';
+import { DEFINITION, readCode, readSources, WORDS } from './questions.ts';
 
 /** CodeGraph's benchmark table, smallest first, and the language of each. */
 export const REPOS = [
@@ -35,14 +35,12 @@ export const REPOS = [
   { dir: 'tokio', ext: /\.rs$/ },
   { dir: 'django', ext: /\.py$/ },
 ] as const;
-const ARMS = ['ulsp', 'codegraph'] as const;
-type Arm = (typeof ARMS)[number];
+export const ARMS = ['ulsp', 'codegraph'] as const;
+export type Arm = (typeof ARMS)[number];
 const TIMEOUT_MS = 10 * 60_000;
 /** A function that starts its line and has no receiver. */
 const FREE =
   /^(?:(?:pub(?:\([^)]*\))?|public|internal|private|export|default|async|unsafe|const)\s+)*(?:func|function|fun|fn|def)\s+(\w+)\s*[(<]/gm;
-/** Any function or method. */
-const DEFINED = /\b(?:func|function|fun|fn|def)\s+(?:\([^)]*\)\s*)?(\w+)/g;
 /** `fun <K, V> Map<K, V>.merge(`, `fun Box?.put(`: type parameters and the receiver come first. */
 const DEFINED_KOTLIN = /\bfun\s+(?:<[^(){}=]*>\s*)?(?:[^(){}=\n]*\.)?(\w+)(?=\s*\()/g;
 /** A name used for something else: declared, given a value or a type, or read as a member. */
@@ -50,20 +48,6 @@ const ELSE =
   /\b(?:let|var|val|const|static|case)\s+(\w+)|\b(\w+)\??\s*(?::(?!:)|=(?!=))|\.(\w+)\b(?!!?\s*(?:\(|<|::|\?\.\s*[(<]))/g;
 /** A name worth asking about. */
 const LONG = /^[A-Za-z]\w{5,}$/;
-/** A call. Where a line break ends the statement, the parenthesis is on the name's line. */
-const CALL = /(\.?)\b([A-Za-z]\w{5,})(?:<[^()]*>)?[ \t]*\(/g;
-const CALL_RUST = /(\.?)\b([A-Za-z]\w{5,})\s*(?:::\s*<[^()]*>\s*)?\(/g;
-
-/** A file's code, and every call in it. */
-export function readCode(text: string, path: string): { code: string; calls: Call[] } {
-  if (/\.tsx?$/.test(path)) return readTypeScript(text, path);
-  const code = codeOnly(text, path);
-  const found = code.matchAll(path.endsWith('.rs') ? CALL_RUST : CALL);
-  const calls = [...found].map(({ 1: dot = '', 2: name = '', index }) => {
-    return { name, at: index + dot.length, dot: dot !== '' };
-  });
-  return { code, calls };
-}
 /** A question whose list of files a reader can still check by eye. */
 const MOST_FILES = 20;
 
@@ -95,7 +79,7 @@ export function askable(sources: ReadonlyMap<string, string>): Question[] {
   for (const [path, text] of sources) {
     const { code, calls } = readCode(text, path);
     const names = new Set<number>();
-    for (const m of code.matchAll(path.endsWith('.kt') ? DEFINED_KOTLIN : DEFINED)) {
+    for (const m of code.matchAll(path.endsWith('.kt') ? DEFINED_KOTLIN : DEFINITION)) {
       const name = m[1] ?? '';
       defined.set(name, [...(defined.get(name) ?? []), path]);
       names.add(m.index + m[0].length - name.length);
@@ -113,7 +97,7 @@ export function askable(sources: ReadonlyMap<string, string>): Question[] {
   }
   return [...called]
     .filter(([name]) => defined.get(name)?.length === 1 && !taken.has(name))
-    .filter(([name]) => /[a-z][A-Z]|[a-z]_[a-z]/.test(name))
+    .filter(([name]) => WORDS.test(name))
     .map(([name, files]) => ({
       ...{ name, home: defined.get(name)?.[0] ?? '', files: [...files].sort() },
       free: free.has(name) && !member.has(name),
@@ -168,29 +152,9 @@ export function indexed(arm: Arm, text: string): { files: number; symbols: numbe
   return got;
 }
 
-/** Stops what one run left behind. `mark` is that run's alone, so another bench is never touched. */
-function killAll(mark: string) {
-  const running = () =>
-    readdirSync('/proc').filter((pid) => {
-      try {
-        return (
-          /^\d+$/.test(pid) &&
-          readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`BENCH_RUN=${mark}`)
-        );
-      } catch {
-        return false; // gone, or another user's
-      }
-    });
-  const first = running().length;
-  for (let pids = running(); pids.length > 0; pids = running()) {
-    for (const pid of pids)
-      try {
-        process.kill(Number(pid), 'SIGKILL');
-      } catch {} // it went by itself
-    Bun.sleepSync(20);
-  }
-  return first;
-}
+/** The version a tool says it is. */
+export const versionOf = (bin: string) =>
+  /\d+\.\d+\.\d+/.exec(spawnSync(bin, ['--version'], { encoding: 'utf8' }).stdout)?.[0];
 
 interface Sample extends ReturnType<typeof indexed> {
   repo: string;
@@ -256,16 +220,7 @@ if (import.meta.main) {
     const started = performance.now();
     const r = spawnSync(bin[arm], argv, {
       cwd,
-      env: {
-        PATH: process.env['PATH'] ?? '',
-        HOME: home,
-        XDG_RUNTIME_DIR: join(home, 'run'),
-        LANG: 'C.UTF-8',
-        BENCH_RUN: mark,
-        DO_NOT_TRACK: '1',
-        CODEGRAPH_TELEMETRY: '0',
-        CODEGRAPH_NO_UPDATE_CHECK: '1',
-      },
+      env: envFor(home, mark),
       encoding: 'utf8',
       timeout: TIMEOUT_MS,
       maxBuffer: 1 << 28,
@@ -282,22 +237,13 @@ if (import.meta.main) {
     const from = realpathSync(join(args[0] ?? '', dir));
     const git = (...argv: string[]) =>
       spawnSync('git', ['-C', from, ...argv], { encoding: 'utf8', maxBuffer: 1 << 26 }).stdout;
-    const paths = git('ls-files')
-      .split('\n')
-      .filter((p) => ext.test(p));
-    const question = pickQuestion(
-      new Map(paths.map((p) => [p, readFileSync(join(from, p), 'utf8')])),
-    );
+    const question = pickQuestion(readSources(from, ext));
     const commit = git('rev-parse', 'HEAD').trim();
     for (let round = 1; round <= rounds; round++) {
       for (const arm of order(round)) {
         using scratch = scratchDir('codegraph-bench-');
-        const [copy, home] = [join(scratch.dir, dir), join(scratch.dir, 'home')];
-        mkdirSync(join(home, 'run'), { recursive: true, mode: 0o700 });
-        cpSync(from, copy, {
-          recursive: true,
-          filter: (src) => !/\/\.(codegraph|ulsp|serena)$/.test(src),
-        });
+        const home = freshHome(join(scratch.dir, 'home'));
+        const copy = copyProject(from, join(scratch.dir, dir));
         const mark = randomUUID();
         const load = loadavg()[0] ?? 0;
         const ask =
@@ -329,9 +275,7 @@ if (import.meta.main) {
   }
 
   if (values['--json']) {
-    const version = (arm: Arm) =>
-      /\d+\.\d+\.\d+/.exec(spawnSync(bin[arm], ['--version'], { encoding: 'utf8' }).stdout)?.[0];
-    const versions = { ulsp: version('ulsp'), codegraph: version('codegraph') };
+    const versions = { ulsp: versionOf(bin.ulsp), codegraph: versionOf(bin.codegraph) };
     const machine = { cpus: cpus().length, model: cpus()[0]?.model };
     const report = {
       started,

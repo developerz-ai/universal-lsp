@@ -27,7 +27,7 @@ void validate_vocabulary(const CompiledQuery& q) {
                 "that loads a module is @import with @import.source");
         }
         if (name.starts_with("definition.") && name != "definition.until" &&
-            name != "definition.skip") {
+            name != "definition.skip" && name != "definition.implicit") {
             if (!extract::def_kind_from_capture(name.substr(11))) {
                 std::string kinds;
                 for (const auto kind : plugin::definition_kind_names) {

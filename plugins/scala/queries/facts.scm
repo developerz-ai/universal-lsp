@@ -41,3 +41,10 @@
     value: (identifier) @_s (#eq? @_s "System")
     field: (identifier) @_g (#eq? @_g "getenv"))
   arguments: (arguments . (string) @literal.env_var))
+
+; `a + b`, `till(0)`, `till(0) = 1`, `case Till(n)` and `-till` name none of these.
+([(function_definition name: (operator_identifier) @definition.implicit)
+  (function_declaration name: (operator_identifier) @definition.implicit)])
+([(function_definition name: (identifier) @definition.implicit)
+  (function_declaration name: (identifier) @definition.implicit)]
+  (#match? @definition.implicit "^(apply|unapply|unapplySeq|update|unary_.*)$"))

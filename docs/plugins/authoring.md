@@ -279,6 +279,11 @@ These captures say what a shape alone does not:
 - `@definition.skip`: the node has no definition, whatever else captures one at it. For a case told
   by what stands after the names: JavaScript's `const { a, b } = load()` defines them,
   `const { a, b } = require("x")` imports them.
+- `@definition.implicit`, on the name of a definition that another pattern has: code runs it without
+  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`. It is left out of the
+  list of what nothing uses, an answer about its uses says that such a run is not looked for, and
+  `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
+  their own.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.
@@ -392,6 +397,15 @@ plugin's query loads:
   key of Go's `sizes{total: 1}`. A rename of such a local refuses and names the place.
 - `@local.interpolated`: a string whose `{name}` reads `name`; `@local.interpolated.unsure`: one
   that may be such a string.
+
+**Type parameters.** `T` of `class Box<T>` is asked as a local is, in scopes of its own: a value of
+the name beside it is another thing. Only an editor reads these too.
+
+- `@local.type` on the name where it is declared, `@local.type.scope` on the declaration that has it:
+  seen in the whole of it, before its place too. `@local.type.scope.from` with
+  `@local.type.scope.to`: from the start of the first node to the end of the second, as TypeScript's
+  `infer U` is.
+- `@local.type.reference`: a name read as a type, a parameter or not.
 
 **Fields that a pattern reads.** `path` of `const { path } = route` binds a variable and names
 a field of what `route` is. Go to definition goes to the field where that type is known, and to

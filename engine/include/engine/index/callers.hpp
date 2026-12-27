@@ -112,6 +112,10 @@ private:
 /// rename of the constructor must.
 std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::uint32_t node);
 
+/// What making an instance of type `node` runs, each overload of it: a constructor of its own, or
+/// of the nearest type above it that has one. Empty where that is not proven.
+std::vector<analysis::index::Row> constructors_run(const IndexSnapshot& snap, std::uint32_t node);
+
 /// Where code uses `node` by the name an import gives it: `start()` after `from till import
 /// open_till as start`, through a file that hands it on too; or by the accessor another
 /// language of its family has for it (accessor_uses.cpp). Sorted by file then offset; left

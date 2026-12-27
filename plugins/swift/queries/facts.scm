@@ -150,3 +150,23 @@
        suffix: (navigation_suffix suffix: (simple_identifier) @name))
    . (call_suffix (value_arguments "[")) .) @reference.write
   (#has-ancestor-through? @reference.write call_expression directly_assignable_expression))
+
+; `static func == (a: Till, b: Till)`, `prefix func - (a: Till)`: an operator, named by its sign.
+(source_file
+  (function_declaration "func" . name: _ @name @definition.implicit) @definition.function
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+([(class_body (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (enum_class_body
+    (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (protocol_body
+    (protocol_function_declaration "func" . name: _ @name @definition.implicit) @definition.method)]
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+; `till[0]`, and the end of a till.
+(subscript_declaration "subscript" @definition.implicit)
+(deinit_declaration "deinit" @definition.implicit)

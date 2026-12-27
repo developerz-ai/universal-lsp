@@ -5,6 +5,8 @@
 #ifndef ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
 #define ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
 
+#include "analysis/extract/operator_names.hpp"
+
 #include <string>
 #include <string_view>
 #include <vector>
@@ -20,6 +22,8 @@ struct ParsedQuery {
     std::vector<std::string> words;
     /// Qualified tokens with their separator normalized to `.`: `App.run`.
     std::vector<std::string> qualified;
+    /// `Till::operator[]`, `~Till`, `==`: names of their own, in none of the lists above.
+    std::vector<extract::AskedOperator> operators;
     /// A path or file name: `src/app.ts`, `app.ts`.
     std::string path;
     /// `POST` of `POST /queues/:name`: `path` is a route's, and this its method.

@@ -165,8 +165,7 @@ private:
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
     /// Java, Kotlin, Scala: what `packages` have of the name here; `imported`: in any module.
-    Outcome jvm_package(Sid name, extract::RefContext context, std::span<const Sid> packages,
-                        bool imported = false);
+    Outcome jvm_package(Sid, extract::RefContext, std::span<const Sid> packages, bool imported);
     /// PHP: what `Curl\Util` stands for at `enclosing`, whole, and the definition of it.
     std::string php_whole(std::string_view text, std::uint32_t enclosing);
     Outcome php_named(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
@@ -204,6 +203,7 @@ private:
     /// `name` in the export tables of `files`, following re-exports where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
+    bool says_default(std::span<const FileId> files); // `export default Till`, in each of them
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<std::pair<FileId, Sid>>& visited,
                       Workspace::ExportWalk& out);

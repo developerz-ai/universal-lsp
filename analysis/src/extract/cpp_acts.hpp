@@ -66,6 +66,7 @@ inline constexpr std::pair<std::string_view, Act> kActs[]{
     {"catch_clause", Act::callable},
     {"function_definition", Act::function},
     {"function_declarator", Act::declarator},
+    {"operator_cast", Act::declarator}, // `operator bool() const`
     {"parameter_list", Act::parameters},
     {"declaration", Act::declaration},
     {"field_declaration", Act::declaration},

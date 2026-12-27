@@ -167,6 +167,9 @@ put the right one first. So is `affected` on vscode (13.7 seconds, 7.5 before) a
 Since then django is back at the time of 1.2.0 and others are part of the way
 ([performance.md](performance.md#measured-a-first-explore-2026-12-27)).
 
+**What nothing refers to** is searched for on all cores in 1.4: on one runner VS Code went from 50 to 19
+seconds, Spark from 32 to 15 ([what took the time](performance.md#measured-all-that-nothing-uses-in-a-large-repository-2026-12-27)).
+
 What the runs found was fixed in 1.3 itself, each with a test made from the place that showed it:
 
 | Where                                  | What was wrong                                                                                | Now                                                |

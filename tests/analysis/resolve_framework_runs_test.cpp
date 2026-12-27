@@ -112,6 +112,30 @@ INSTANTIATE_TEST_SUITE_P(
                     RunCase{"job.send(:perform_later, id)", ""},
                     RunCase{"expect(SyncJob).to receive(:perform_later)", ""}));
 
+// Each job of a list is run by the call around it. `Batch` has a `perform_all_later` of its own.
+TEST(FrameworkRuns, EachListIsOfItsCall) {
+    const Files batch{
+        {"lib/batch.rb", "class Batch\n  def self.perform_all_later(jobs)\n  end\nend\n"}};
+    const std::string own = "Batch.perform_all_later([MailJob.new(1), MailJob.new(2)])";
+    const std::string rails = "ActiveJob.perform_all_later([SyncJob.new(3), SyncJob.new(4)])";
+    const std::string called = "lib/batch.rb:Batch::perform_all_later";
+    // The last is of `ActiveJob`, which is not here and may be what `Batch` is.
+    const std::string found = kSync + " " + called + " " + kMail + "? " + called + "?";
+    EXPECT_EQ(edges_from(shop(own + "\n    " + rails, batch), "Cart::go"), found);
+    EXPECT_EQ(edges_from(shop(rails + "\n    " + own, batch), "Cart::go"), found);
+}
+
+// Work that grew with the square of the list would blow the per-test budget.
+TEST(FrameworkRuns, AListOfJobsCostsItsLength) {
+    std::string jobs;
+    for (int i = 0; i < 20'000; ++i) {
+        jobs += "SyncJob.new(" + std::to_string(i) + "),\n";
+    }
+    EXPECT_EQ(
+        edges_from(shop("ActiveJob.perform_all_later([\n" + jobs + "MailJob.new(1)])"), "Cart::go"),
+        kMail + " " + kSync);
+}
+
 TEST(FrameworkRuns, AnInheritedPerformIsTheBases) {
     const Files base{{"app/jobs/base_job.rb", "class BaseJob < ApplicationJob\n  def perform\n"
                                               "  end\nend\n"},

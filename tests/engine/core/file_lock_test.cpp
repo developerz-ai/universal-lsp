@@ -93,6 +93,16 @@ TEST(EngineFileLock, OneThatWaitedForADeletedFileHasTheNewOne) {
     EXPECT_TRUE(std::filesystem::exists(path));
 }
 
+// TSan runs a handler at the next call it knows, and flock is none: the one below would never
+// give the lock back.
+#if defined(__SANITIZE_THREAD__)
+#define ULSP_TEST_SIGNALS_WAIT
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define ULSP_TEST_SIGNALS_WAIT
+#endif
+#endif
+#if !defined(ULSP_TEST_SIGNALS_WAIT)
 int holder = -1;
 std::atomic<int> interruptions = 0;
 
@@ -122,6 +132,7 @@ TEST(EngineFileLock, ASignalDoesNotEndTheWait) {
     EXPECT_GE(interruptions, 3);
     ::close(holder);
 }
+#endif
 #endif
 
 TEST(EngineFileLock, AFileThatCannotBeOpenedIsAnErrorAndNotABusyLock) {

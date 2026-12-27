@@ -56,8 +56,32 @@ describe('the CodeGraph bench', () => {
       'fun <K, V> Map<K, V>.mergeAll() = 1',
       'fun <reified T : Comparable<T>> Box<T>?.mergeAll() = 1',
       'suspend fun a.b.Box.mergeAll() = 1',
+      'fun (() -> Unit).mergeAll() = 1',
+      'fun <T> (suspend (T.() -> Unit) -> T)?.mergeAll() = 1',
+      'fun Map<String, (Int) -> Unit>.mergeAll() = 1',
     ])
       expect(files(other)).toEqual([]);
+    for (const none of ['fun other(x: Int): a.mergeAll', 'val f = fun (x: Int): Int = x.mergeAll'])
+      expect(files(none)).toEqual([]); // read as a member, which is another use of the name
+  });
+  it.each([
+    ['fun mergeAll(x: Int) = 1', true],
+    ['fun <T> mergeAll(x: T) = 1', true],
+    ['@Tested internal suspend inline fun <reified T : Any> mergeAll(x: T) = 1', true],
+    ['actual fun mergeAll( |   x: Int, | ) = 1', true],
+    ['fun Box.mergeAll() = 1', false],
+    ['fun <T> Box<T>.mergeAll() = 1', false],
+    ['fun (() -> Unit).mergeAll() = 1', false],
+    ['class Box { |   fun <T> mergeAll(x: T) = 1 | }', false],
+    ['class Box { fun mergeAll() = 1 }', false],
+  ])('knows a Kotlin function that no class has: %s', (source, free) => {
+    const [one] = askable(
+      new Map([
+        ['a.kt', source.replaceAll(' | ', '\n')],
+        ['b.kt', 'mergeAll(1)'],
+      ]),
+    );
+    expect(one).toMatchObject({ name: 'mergeAll', free });
   });
   it('keeps code when it drops comments and strings', () => {
     const rust = '#[test]\nfn a() { get("http://x"); } // b\n/* c */ d';

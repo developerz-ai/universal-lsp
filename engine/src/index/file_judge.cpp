@@ -1,6 +1,5 @@
 #include "index/file_judge.hpp"
 
-#include "analysis/extract/code_words.hpp"
 #include "engine/core/hash.hpp"
 #include "index/file_text.hpp"
 #include "index/text_lines.hpp"
@@ -25,17 +24,11 @@ class FileJudge::Reading {
 public:
     Reading(const FileJudge& judge, std::string_view text, JudgedFile& out)
         : j_(judge), text_(text), lines_(text), out_(out),
-          own_(speech(judge.snap_.files()[out.file]->language()) == judge.pass_.group) {
-        const auto& record = *judge.snap_.files()[out.file];
-        if (judge.scan_.indexed_words && words_tell(judge.snap_, out.file, judge.pass_) &&
-            core::hash128(text) == record.content) {
-            words_ = record.extracted->beside().words;
-        }
-    }
+          own_(speech(judge.snap_.files()[out.file]->language()) == judge.pass_.group) {}
 
     /// The place at `begin` writes `name`.
     void place(const AskedName& name, std::uint32_t begin) {
-        if (name.symbols().empty() || prose(name) || j_.time_.over() ||
+        if (name.symbols().empty() || j_.time_.over() ||
             (j_.scan_.settled && j_.scan_.settled(out_.file, begin))) {
             return;
         }
@@ -55,19 +48,6 @@ public:
     }
 
 private:
-    /// Whether the file has the name in comments and sentences alone, as its indexed words say: no
-    /// place there means anything, and nothing has to be read to tell.
-    bool prose(const AskedName& name) {
-        if (words_.empty()) {
-            return false; // nothing is known of it
-        }
-        const auto [known, fresh] = prose_.try_emplace(&name, false);
-        if (fresh) {
-            known->second = !analysis::extract::may_have(words_, name.text());
-        }
-        return known->second;
-    }
-
     bool done_with(std::size_t symbol) const {
         if (j_.symbols_.uses[symbol].more || j_.ended_before(symbol, out_.file)) {
             return true;
@@ -134,9 +114,7 @@ private:
     std::string_view text_;
     Lines lines_;
     JudgedFile& out_;
-    bool own_;               // a file of the languages asked about
-    std::string_view words_; // of its code, where they are those of this text
-    analysis::FlatMap<const AskedName*, bool> prose_;
+    bool own_; // a file of the languages asked about
     std::optional<FileNames> names_;
     analysis::FlatMap<std::size_t, std::size_t> counted_; // by symbol: those of FileJudge::counted
 };

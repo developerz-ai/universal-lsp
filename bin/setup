@@ -2,4 +2,11 @@
 # Fresh clone → configured build tree. Thin shim; the automation is Bun TS.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+# Fleet PATH may point at an older Bun, which the preload rejects before setup runs.
+if command -v mise >/dev/null 2>&1 &&
+   bun_home=$(mise where "bun@$(<.bun-version)" 2>/dev/null) &&
+   [[ -n "$bun_home" && -f "$bun_home/bin/bun" && -x "$bun_home/bin/bun" ]]; then
+    export PATH="$bun_home/bin:$PATH"
+fi
 exec bun run scripts/setup.ts "$@"

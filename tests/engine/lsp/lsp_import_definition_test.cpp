@@ -33,8 +33,13 @@ protected:
         // What other modules have, and what definitions of this workspace are called as well.
         spit(repo() / "src/names.ts", "export function readFile() {}\nexport function load() {}\n"
                                       "export function lost() {}\nexport class Server {}\n");
-        spit(repo() / "types/bun.d.ts", "declare module \"bun\" {\n  class Server {}\n}\n");
-        spit(repo() / "src/handed.ts", "export { load } from 'loader';\n");
+        spit(repo() / "types/bun.d.ts",
+             "declare module \"bun\" {\n  class Server {}\n  class Host {}\n}\n");
+        spit(repo() / "src/handed.ts", "export { load } from 'loader';\n"
+                                       "export { Server, Server as Host } from 'bun';\n");
+        spit(repo() / "src/bar.ts", "import { Server, Host } from './handed';\n"
+                                    "import { Server as Own } from 'bun';\n"
+                                    "export function bar(a: Server, b: Host, c: Own) {}\n");
         spit(repo() / "src/far.ts", "import { readFile } from 'node:fs';\n"
                                     "import * as fs from 'node:fs';\n"
                                     "import { load } from './handed';\n"
@@ -62,7 +67,7 @@ protected:
         spit(repo() / "src/chain.ts", chain);
         LspNavigation::SetUp();
         open(uri("src/use.ts"), slurp(repo() / "src/use.ts"), "typescript");
-        for (const std::string file : {"barrel", "far", "given", "chain"}) {
+        for (const std::string file : {"barrel", "far", "given", "chain", "bar"}) {
             open(uri("src/" + file + ".ts"), slurp(repo() / ("src/" + file + ".ts")), "typescript");
         }
     }
@@ -126,10 +131,19 @@ TEST_F(LspImportDefinition, ANameOfAModuleFromOutsideIsNothingHere) {
     EXPECT_EQ(jump(0, "readFile", 1, 0, far), Locs{});
     EXPECT_EQ(jump(6, "readFile", 1, 0, far), Locs{});
     EXPECT_EQ(jump(6, "readFile", 2, 0, far), Locs{}); // `fs.readFile`
+    EXPECT_EQ(jump(1, "fs", 1, 0, far), Locs{});       // the module, whole
     EXPECT_EQ(jump(2, "load", 1, 0, far), Locs{});     // handed on by a module that is here
     EXPECT_EQ(jump(6, "load", 1, 0, far), Locs{});
     // `declare module "bun"` says what that has.
     EXPECT_EQ(jump(4, "Server", 1, 0, far), (Locs{{"types/bun.d.ts", 1, 8}}));
+    // Through a module that is here, and by the name it has there: `Host` is another class of it.
+    const Locs server{{"types/bun.d.ts", 1, 8}};
+    for (const std::string name : {"Server", "Host"}) {
+        EXPECT_EQ(jump(0, name, 1, 0, "src/bar.ts"), server) << name;
+        EXPECT_EQ(jump(2, name, 1, 0, "src/bar.ts"), server) << name;
+    }
+    EXPECT_EQ(jump(1, "Own", 1, 0, "src/bar.ts"), server);
+    EXPECT_EQ(jump(2, "Own", 1, 0, "src/bar.ts"), server);
     // A module that is here and does not say it, and a value of the name: a guess, as before.
     EXPECT_EQ(jump(6, "lost", 1, 0, far), (Locs{{"src/names.ts", 2, 16}}));
     EXPECT_EQ(jump(8, "readFile", 1, 0, far), (Locs{{"src/names.ts", 0, 16}}));

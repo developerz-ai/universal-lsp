@@ -23,12 +23,11 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
 
 /// What the import that binds the cursor's name takes: in its statement (`make` and `build` of
 /// `import { make as build }`), and where the name is used alone. Of a module that is not of the
-/// workspace, and of a member of one (`fs.readFile`), only those of `guesses` that a `declare
-/// module` has, often none: what else is called so is another thing. nullopt where no import has
-/// the name, or its module does not say what it exports so.
+/// workspace, and of a member of one (`fs.readFile`), what a `declare module` here has, often
+/// nothing: what else is called so is another thing. nullopt where no import has the name, or its
+/// module does not say what it exports so.
 std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
-                                            const Cursor& cursor, std::vector<Symbol> guesses,
-                                            const std::stop_token& stop);
+                                            const Cursor& cursor, const std::stop_token& stop);
 
 } // namespace ulsp::lsp::detail
 

@@ -117,8 +117,8 @@ public:
         return targets;
     }
 
-    /// Whether what was asked for is exported from a module that is not of the workspace.
-    bool outside() const { return outside_; }
+    /// Where what was asked for is from, when that is no module of the workspace.
+    const std::optional<Exported::Outside>& outside() const { return outside_; }
 
     std::optional<FileId> resolve(std::string_view importer, std::string_view spec) {
         return module(importer, spec).file;
@@ -147,8 +147,9 @@ private:
         const auto next = module(importer, spec);
         if (next.file) {
             pending_.emplace_back(*next.file, std::move(path));
+        } else if (next.external) {
+            outside_ = {.spec = std::string(spec), .name = std::move(path)};
         }
-        outside_ = outside_ || next.external;
     }
 
     void local(FileId file, const ViewPtr& view, std::string_view path,
@@ -342,7 +343,7 @@ private:
     const Context& ctx_;
     const std::stop_token& stop_;
     bool any_;
-    bool outside_ = false;
+    std::optional<Exported::Outside> outside_;
     std::optional<ProjectConfig> config_;
     std::vector<ExportStep> pending_;
 };

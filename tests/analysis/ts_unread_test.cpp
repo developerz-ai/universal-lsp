@@ -105,7 +105,7 @@ TEST(TsGenericSignatures, EndTheMemberBeforeThem) {
              "  <E>(h: H<E>): App\n  <F>(h: H<F>): App\n  <G>(h: H<G>): App\n",
              "  url: 'http://x'\n  <const E>(h: E): App\n", "  all: App[]\n  <E>(h: E): App\n",
              "  all: Map<string, App>\n  <E>(h: E): App\n",
-             "  in: {\n    a: App\n    <E>(h: E): App\n  }\n"}) {
+             "  in: {\n    a: App\n    <E>(h: E): App\n  }\n", "  a: App\n  <E>(h: E)\n"}) {
         for (const std::string around : {"interface On ", "type On = "}) {
             const auto source = around + "{\n" + given + "}\nexport type After = 1\n";
             EXPECT_GE(parse::ts_generic_signatures(source).size(), 1U) << source;
@@ -127,7 +127,12 @@ TEST(TsGenericSignatures, NothingElseIsMadeOne) {
           "type F = A\nconst y = ok ? f\n  <T>(x) : z;",
           // The name of a method, and `new`, on a line of their own.
           "interface On {\n  a: App\n  open\n  <T>(x: T): T\n}",
-          "interface On {\n  a: App\n  new\n  <T>(x: T): T\n}"}) {
+          "interface On {\n  a: App\n  new\n  <T>(x: T): T\n}",
+          // The type of a function, which the member before goes on with.
+          "interface On {\n  a: App extends\n  <T>(x: T) => T ? A : B\n}",
+          "interface On {\n  a: new\n  <T>(x: T) => T\n}",
+          // No code to a compiler: arguments of a type stand on its line. The grammar reads them.
+          "interface On { a: Map\n  <string, number> }"}) {
         EXPECT_EQ(parse::ts_generic_signatures(given).size(), 0U) << given;
         EXPECT_TRUE(parses(given)) << given;
     }
@@ -136,6 +141,17 @@ TEST(TsGenericSignatures, NothingElseIsMadeOne) {
                              "    <Row<Item> key=\"a\">(all): some</Row>\n  </p>\n);\n";
     EXPECT_EQ(parse::ts_generic_signatures(page).size(), 0U);
     EXPECT_TRUE(parses(page, "tsx"));
+}
+
+// One in the parameters of another: each before its own `<`, in the order of the text.
+TEST(TsGenericSignatures, OneMayStandInAnother) {
+    const std::string given = "interface On {\n  a: A\n  <T extends {\n    b: B\n"
+                              "    <E>(h: E): B\n  }>(x: T): T\n}";
+    const auto found = parse::ts_generic_signatures(given);
+    ASSERT_EQ(found.size(), 2U);
+    EXPECT_EQ(found[0].end, given.find("<T"));
+    EXPECT_EQ(found[1].end, given.find("<E"));
+    EXPECT_TRUE(parses(given));
 }
 
 // The same text where it is no code, and where what looks like the start of that is none.
@@ -152,7 +168,12 @@ TEST(TsGenericSignatures, ATextThatIsQuotedStaysAsItIs) {
     }
     for (const std::string given :
          {"const quote = /[`/]/;\n", "const half = a / b;\n", "// don't `\n", "type = 3;\n",
-          "const f = () => /`/.test(a);\n", "import type A from './a';\n"}) {
+          "const f = () => /`/.test(a);\n", "import type A from './a';\n",
+          // A regular expression in the code of a template, and what only looks like one.
+          "const s = `${x.replace(/[`]/g, '')}`;\n", "const s = `${x.replace(/}/g, '`')}`;\n",
+          "const s = `${of(() => /`/)} ${`${/`/.source}`}`;\n", "const s = `${a / b} / ${c}`;\n",
+          "const s = `${wide! / 2} / ${i++ / 2} / ${c}`;\n", "const n = i++ / 2, s = `/`;\n",
+          "const n = wide! / 2, s = `/`;\n"}) {
         EXPECT_EQ(parse::ts_generic_signatures(given + on).size(), 1U) << given;
     }
     // A template without an end: which text is code, nobody knows.
@@ -185,9 +206,12 @@ TEST(TsGenericSignatures, ATextOfOpenBracketsEnds) {
     }
     EXPECT_EQ(parse::ts_generic_signatures(open).size(), 0U);
     // What opens and never ends, each time anew.
-    for (const std::string part : {"interface a {", "type a<", "type a = {", "`${", "=/[", "'"}) {
+    for (const std::string part :
+         {"interface a {", "type a<", "type a = {", "`${", "=/[", "'", "`${/["}) {
         open = "\n <T>(";
-        for (int i = 0; i < 200'000; ++i) {
+        // Each `/` is asked for its end over a thousand bytes, and no more.
+        const int times = part.ends_with("/[") ? 20'000 : 200'000;
+        for (int i = 0; i < times; ++i) {
             open += part;
         }
         EXPECT_EQ(parse::ts_generic_signatures(open).size(), 0U) << part;

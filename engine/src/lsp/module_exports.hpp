@@ -27,7 +27,14 @@ std::optional<std::uint32_t> module_file(Service& service, const Context& ctx,
 
 struct Exported {
     std::vector<Symbol> targets;
-    bool outside = false; // it is of a module that is not of the workspace: `node:fs`
+
+    /// Of a module that is not of the workspace, `node:fs`, what it is called there.
+    struct Outside {
+        std::string spec;
+        std::string name; // empty: the module, whole
+    };
+
+    std::optional<Outside> outside;
 };
 
 /// What module `spec` exports as `name`, `default` too, whatever it is: a definition, or a module

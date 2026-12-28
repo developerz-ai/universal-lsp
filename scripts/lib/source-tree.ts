@@ -4,7 +4,8 @@
  *
  * FROM THE FILESYSTEM, never from git: a file that was just written is not in the index, and a
  * guard has to see it. Left out is what no guard is about: names that begin with a dot, links, and
- * what was built or fetched into the checkout.
+ * what was built or fetched into the checkout. A directory is read when a pattern leads into it, so
+ * one that cannot be read stops the guards that are about it and no other.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { Glob } from 'bun';
@@ -14,8 +15,24 @@ import { REPO_ROOT } from './git.ts';
 /** Directories of the checkout's root that hold output. */
 const OUTPUT = new Set(['build', 'tmp']);
 
+interface Entry {
+  name: string;
+  directory: boolean;
+}
+
+/** `pattern` once for each combination of what its braces list. */
+function spelledOut(pattern: string): string[] {
+  const group = /\{([^{}]*)\}/.exec(pattern);
+  if (group === null) return [pattern];
+  const [braces, list = ''] = group;
+  const behind = pattern.slice(group.index + braces.length);
+  return list
+    .split(',')
+    .flatMap((one) => spelledOut(`${pattern.slice(0, group.index)}${one}${behind}`));
+}
+
 export class SourceTree {
-  private listed: string[] | undefined;
+  private readonly listed = new Map<string, Entry[]>();
   private readonly matched = new Map<string, readonly string[]>();
   private readonly texts = new Map<string, string>();
 
@@ -26,8 +43,7 @@ export class SourceTree {
     const key = patterns.join('\0');
     let files = this.matched.get(key);
     if (files === undefined) {
-      const globs = patterns.map((pattern) => new Glob(pattern));
-      files = this.all().filter((file) => globs.some((glob) => glob.match(file)));
+      files = this.find(patterns);
       this.matched.set(key, files);
     }
     return files;
@@ -48,20 +64,48 @@ export class SourceTree {
     return this.text(file).split(/\r?\n/);
   }
 
-  private all(): string[] {
-    if (this.listed !== undefined) return this.listed;
-    const files: string[] = [];
-    const walk = (dir: string) => {
-      for (const entry of readdirSync(`${this.root}/${dir}`, { withFileTypes: true })) {
-        const { name } = entry;
-        if (name.startsWith('.') || name === 'node_modules') continue;
-        if (entry.isFile()) files.push(`${dir}${name}`);
-        else if (entry.isDirectory() && !(dir === '' && OUTPUT.has(name))) walk(`${dir}${name}/`);
+  private find(patterns: string[]): string[] {
+    const globs = patterns.map((pattern) => new Glob(pattern));
+    const found: string[] = [];
+    /** `ways`: what each pattern still asks for from `dir` on, a name each; `**` is any number. */
+    const walk = (dir: string, ways: string[][]) => {
+      for (const { name, directory } of this.entries(dir)) {
+        const path = `${dir}${name}`;
+        if (!directory) {
+          if (globs.some((glob) => glob.match(path))) found.push(path);
+          continue;
+        }
+        const on = ways.flatMap((way) => {
+          const [step = '', ...rest] = way;
+          if (step === '**') return [way];
+          return new Glob(step).match(name) ? [rest] : [];
+        });
+        if (on.length > 0) walk(`${path}/`, on);
       }
     };
-    walk('');
-    this.listed = files.sort();
-    return this.listed;
+    walk(
+      '',
+      patterns.flatMap(spelledOut).map((one) => one.split('/')),
+    );
+    return found.sort();
+  }
+
+  /** What is in `dir`, `''` or a path that ends in `/`. */
+  private entries(dir: string): Entry[] {
+    let entries = this.listed.get(dir);
+    if (entries === undefined) {
+      entries = readdirSync(`${this.root}/${dir}`, { withFileTypes: true })
+        .filter((entry) => entry.isFile() || entry.isDirectory())
+        .map((entry) => ({ name: entry.name, directory: entry.isDirectory() }))
+        .filter(
+          ({ name, directory }) =>
+            !name.startsWith('.') &&
+            name !== 'node_modules' &&
+            !(directory && dir === '' && OUTPUT.has(name)),
+        );
+      this.listed.set(dir, entries);
+    }
+    return entries;
   }
 }
 

@@ -291,6 +291,10 @@ const std::map<std::string, Linked> kLinked{
 
 class SavedLanguages : public testing::TestWithParam<std::string> {};
 
+/// Those whose import above binds a name: whoever else asked for that name resolves again
+/// (dependents_of_bindings), here the one other file that has it.
+const std::set<std::string> kBinding{"kotlin", "php", "rust", "scala"};
+
 // A package, a crate's root, an extension's receiver: each leads from the file that asks to those
 // it means, and nobody else is read.
 TEST_P(SavedLanguages, AChangeReadsWhatItMeansAndNoOther) {
@@ -310,8 +314,11 @@ TEST_P(SavedLanguages, AChangeReadsWhatItMeansAndNoOther) {
     EXPECT_EQ(opened.saved->read(), std::set<std::string>{});
     const auto [path, text] = linked("7", "20");
     const auto read = opened.read_by(path, text);
-    const std::set<std::string> expected{path, linked("8", "9").first, linked("20", "21").first,
-                                         linked("6", "7").first, "src/main.rs"};
+    std::set<std::string> expected{path, linked("8", "9").first, linked("20", "21").first,
+                                   linked("6", "7").first, "src/main.rs"};
+    if (kBinding.contains(GetParam())) {
+        expected.insert(linked("19", "20").first);
+    }
     for (const auto& each : read) {
         EXPECT_TRUE(expected.contains(each)) << each;
     }

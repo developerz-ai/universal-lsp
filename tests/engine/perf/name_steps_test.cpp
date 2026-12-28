@@ -147,7 +147,8 @@ TEST_F(FileSteps, ALanguageIsComparedOnceForAllOfItsFiles) {
     const auto few = cost(20);
     const auto many = cost(220);
     EXPECT_GT(many, few);
-    EXPECT_LE((many - few) / 200, 200U) << "steps of a file that stays closed";
+    // 153 with clang and 305 with gcc; 3,120 and 8,411 when each file's language was compared.
+    EXPECT_LE((many - few) / 200, 600U) << "steps of a file that stays closed";
 }
 
 /// `map` asks for all that nothing uses at once. Each of `classes` classes in a file of its own

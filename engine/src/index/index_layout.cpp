@@ -47,7 +47,8 @@ void read_config(const FileRecord& record, PathWords& out) {
     } else if (record.path.ends_with("Cargo.toml")) {
         quoted_after(text, "name", declare);
     } else if (const auto paths = text.find("\"paths\""); paths != std::string_view::npos) {
-        // tsconfig.json: each alias is a key of `paths`.
+        // tsconfig.json: each alias is a key of `paths`. Not parsed, for one that somebody is in
+        // the middle of writing has them too, and a word too many hides no use of a name.
         for (const auto part : spec_components(text.substr(paths))) {
             if (part.starts_with('"')) {
                 out.declared.insert(PathWords::key(normalize(part)));
@@ -92,7 +93,7 @@ std::vector<std::string_view> spec_components(std::string_view spec) {
     std::size_t begin = 0;
     for (std::size_t i = 0; i <= spec.size(); ++i) {
         if (i == spec.size() ||
-            std::string_view("./\\: {,*").find(spec[i]) != std::string_view::npos) {
+            std::string_view("./\\: \t\r\n{,*").find(spec[i]) != std::string_view::npos) {
             if (i > begin) {
                 out.push_back(spec.substr(begin, i - begin));
             }

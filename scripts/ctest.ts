@@ -29,6 +29,7 @@ import { batchesOf, type Times } from './lib/test-batches.ts';
 import { runProcess, TestRecordError } from './lib/test-process.ts';
 import { failedOf, finishRun, startRun, TestRunError, testTimes } from './lib/test-run.ts';
 import { runBatches, type Verdict } from './lib/test-runner.ts';
+import { alternativesOf } from './lib/test-targets.ts';
 
 const USAGE =
   'bun run scripts/ctest.ts --preset <name> [-R|-E|-L|-LE <regex>]… [-j <workers>] ' +
@@ -98,6 +99,19 @@ function reporter(tests: readonly Test[], note = '') {
   };
 }
 
+/** The first branch of `regex`, where it has several, that none of `tests` is there for. */
+function deadBranch(regex: string, tests: readonly Test[]): string | undefined {
+  try {
+    const branches = alternativesOf(regex);
+    return branches.find((branch) => {
+      const one = new RegExp(branch);
+      return branches.length > 1 && !tests.some(({ name }) => one.test(name));
+    });
+  } catch {
+    return undefined; // CMake's own syntax: it has listed what it matched.
+  }
+}
+
 async function main(): Promise<number> {
   const { values, switches } = cli({
     usage: USAGE,
@@ -134,6 +148,15 @@ async function main(): Promise<number> {
   if (tests.length === 0) {
     fail(`ctest lists no test of ${['--preset', name, ...select].join(' ')}. Built? bin/dev build`);
     return 1;
+  }
+  if (values['-R'] !== undefined && select.length === 2) {
+    const dead = deadBranch(values['-R'], tests);
+    if (dead !== undefined) {
+      fail(
+        `no test matches '${dead}', a part of '${values['-R']}': what it names would not have run`,
+      );
+      return 1;
+    }
   }
   const times = await expected(build, preset.tree, tests);
 

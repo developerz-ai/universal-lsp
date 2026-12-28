@@ -15,7 +15,9 @@ export interface Suite {
 }
 
 export type Selection =
-  { kind: 'targets'; targets: string[] } | { kind: 'all'; reason: string } | { kind: 'none' };
+  | { kind: 'targets'; targets: string[] }
+  | { kind: 'all'; reason: string }
+  | { kind: 'none'; regex: string };
 
 /** What a value-parameterised test may be called after its last slash. */
 export interface Params {
@@ -121,6 +123,38 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
 /** CMake's regex and JavaScript's agree on these; anything else is not evaluated here. */
 const SHARED_SYNTAX = /^(?:[^\\({[]|\\[.+*?^$|()[\]\\]|\((?!\?)|\[(?!:)[^\\[]*\])*$/;
 
+/**
+ * `regex` once for each branch of its first alternation, at the top or in a group: `^(a|b)\\.` is
+ * `^(a)\\.` and `^(b)\\.`. Of a regex with none, itself. A branch that matches nothing is a suite
+ * somebody named and never ran, and its absence among the failures reads as a pass.
+ */
+export function alternativesOf(regex: string): string[] {
+  interface Group {
+    from: number;
+    bars: number[];
+    to: number;
+  }
+  const whole: Group = { from: 0, bars: [], to: regex.length };
+  const open = [whole];
+  const groups = [whole];
+  for (let i = 0; i < regex.length; i++) {
+    const c = regex[i];
+    if (c === '\\') i++;
+    else if (c === '[') i = Math.max(i, regex.indexOf(']', i + 2));
+    else if (c === '(') {
+      open.push({ from: i + 1, bars: [], to: regex.length });
+      groups.push(open.at(-1) as Group);
+    } else if (c === '|') open.at(-1)?.bars.push(i);
+    else if (c === ')' && open.length > 1) (open.pop() as Group).to = i;
+  }
+  const first = groups.find(({ bars }) => bars.length > 0);
+  if (first === undefined) return [regex];
+  const { from, bars, to } = first;
+  return [from - 1, ...bars].map(
+    (bar, i) => regex.slice(0, from) + regex.slice(bar + 1, bars[i] ?? to) + regex.slice(to),
+  );
+}
+
 export function selectTargets(
   regex: string,
   suites: Suite[],
@@ -136,9 +170,14 @@ export function selectTargets(
   }
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
-  const targets = suites
-    .filter((suite) => testNames(suite, params)?.some((name) => pattern.test(name)) ?? true)
-    .map((suite) => suite.target)
-    .sort();
-  return targets.length > 0 ? { kind: 'targets', targets } : { kind: 'none' };
+  const chosen = new Set<string>();
+  for (const branch of alternativesOf(regex)) {
+    const one = new RegExp(branch);
+    const holds = (suite: Suite) =>
+      testNames(suite, params)?.some((name) => one.test(name)) ?? true;
+    const targets = suites.filter(holds).map((suite) => suite.target);
+    if (targets.length === 0) return { kind: 'none', regex: branch };
+    for (const target of targets) chosen.add(target);
+  }
+  return { kind: 'targets', targets: [...chosen].sort() };
 }

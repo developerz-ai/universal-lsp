@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { Glob } from 'bun';
 import { REPO_ROOT } from './git.ts';
 import { languageParams } from './suites.ts';
-import { type Suite, selectTargets, testNames } from './test-targets.ts';
+import { alternativesOf, type Suite, selectTargets, testNames } from './test-targets.ts';
 
 const params = { generators: ['builtin_ids'], names: ['python', 'c_sharp'] };
 const suite = (target: string, ...sources: string[]): Suite => ({ target, sources, golden: false });
@@ -25,7 +25,35 @@ const targets = (...suites: Suite[]) => ({
   targets: suites.map((s) => s.target).sort(),
 });
 
+describe('alternativesOf', () => {
+  it('reads each branch of a regex as a regex of its own', () => {
+    for (const [regex, branches] of [
+      ['Pool', ['Pool']],
+      ['Pool|PrivateDir', ['Pool', 'PrivateDir']],
+      ['^(engine_a|engine_b)\\.', ['^(engine_a)\\.', '^(engine_b)\\.']],
+      // The first group that has any: what is behind it is the same for each.
+      ['^(a|b)(\\.|_NOT_BUILT$)', ['^(a)(\\.|_NOT_BUILT$)', '^(b)(\\.|_NOT_BUILT$)']],
+      ['a(b(c|d)|e)', ['a(b(c|d))', 'a(e)']],
+      ['a[|(]b\\|c|d', ['a[|(]b\\|c', 'd']],
+      ['^engine_', ['^engine_']],
+    ] as const)
+      expect({ regex, branches: alternativesOf(regex) }).toEqual({
+        regex,
+        branches: [...branches],
+      });
+  });
+});
+
 describe('selectTargets', () => {
+  it('names the branch that selects nothing, though the others do', () => {
+    expect(pick('Pool|PrivatDir')).toEqual({ kind: 'none', regex: 'PrivatDir' });
+    expect(pick('^(engine_pool_test|engine_pol_test)\\.')).toEqual({
+      kind: 'none',
+      regex: '^(engine_pol_test)\\.',
+    });
+    expect(pick('Pool|PrivateDir')).toEqual(targets(DIR, POOL));
+  });
+
   it('builds the suites whose target, suite or test name matches', () => {
     expect(pick('private_dir')).toEqual(targets(DIR));
     expect(pick('^engine_pool_test\\.')).toEqual(targets(POOL));
@@ -114,7 +142,7 @@ describe('selectTargets', () => {
   });
 
   it('says so when nothing matches, rather than building the tree for a typo', () => {
-    expect(pick('privte_dir')).toEqual({ kind: 'none' });
+    expect(pick('privte_dir')).toEqual({ kind: 'none', regex: 'privte_dir' });
   });
 });
 

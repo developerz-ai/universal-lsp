@@ -73,18 +73,27 @@ async function ensureConfigured(preset: string, held: TreeLock) {
 }
 
 /**
+ * Twenty failures a round, not one: each fix that waits for the next error costs a build. Where
+ * nobody watches, only what fails is printed: a line for each of 785 objects is 84 KB to read.
+ *
  * No load limit (`-l`): it counts the load of every other process too, and starved the build
  * without a word. The memory budget (planWorkers) and `heavy` bound what a build takes.
  */
-const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) =>
-  runOrThrow(
-    [
-      ...['cmake', '--build', '--preset', preset, ...targets],
-      ...(ninja.length > 0 ? ['--', ...ninja] : []),
-    ],
+async function compile(preset: string, held: TreeLock, targets: string[] = []) {
+  const ninja = [...(process.stdout.isTTY ? [] : ['--quiet']), '-k', '20'];
+  const began = Date.now();
+  // Else a long build looks hung.
+  const alive = setInterval(
+    () => step(`still building, ${Math.round((Date.now() - began) / 1000)} s`),
+    60_000,
+  );
+  await runOrThrow(
+    ['cmake', '--build', '--preset', preset, ...targets, '--', ...ninja],
     REPO_ROOT,
     held.fds,
   );
+  clearInterval(alive);
+}
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
@@ -130,7 +139,7 @@ async function test(
     const selected = selectTargets(pattern, suites, plainTests(tree), languageParams());
     if (selected.kind === 'none') {
       fail(
-        `no test in tests/ matches '${pattern}'. A name is <target>.<Suite>.<Test>, and case ` +
+        `no test in tests/ matches '${selected.regex}'. A name is <target>.<Suite>.<Test>, and case ` +
           `counts. Find it: grep -rnE 'TEST(_F|_P)?\\(.*<word>' tests/`,
       );
       process.exit(1);
@@ -288,6 +297,7 @@ export const COMMANDS: Command[] = [
       using held = await lock(preset);
       await configure(preset, held);
       await compile(preset, held);
+      ok(`build/${preset} is up to date`);
     },
   },
   {
@@ -382,7 +392,7 @@ export const COMMANDS: Command[] = [
     async run(_, argv) {
       using held = await lock('dev');
       await configure('dev', held);
-      await compile('dev', held, ['--target', 'ulsp_generated'], ['--quiet']);
+      await compile('dev', held, ['--target', 'ulsp_generated']);
       await script('tidy', argv);
     },
   },

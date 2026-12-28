@@ -103,7 +103,7 @@ describe('a fresh checkout', () => {
 
   it('gives ninja only what a command asks for: a load limit starves it on a busy machine', async () => {
     for (const [argv, ninja] of [
-      [['tidy'], ' --target ulsp_generated -- --quiet'],
+      [['tidy'], ' --target ulsp_generated'],
       [['build'], ''],
       [['test', 'Store'], ' --target a_test'],
     ] as const) {
@@ -112,7 +112,7 @@ describe('a fresh checkout', () => {
       );
       expect({ argv, last: builds.at(-1) }).toEqual({
         argv,
-        last: `cmake --build --preset dev${ninja}`,
+        last: `cmake --build --preset dev${ninja} -- --quiet -k 20`,
       });
     }
   });
@@ -123,13 +123,13 @@ describe('a fresh checkout', () => {
     expect(first.calls).toEqual([
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev --target a_test',
+      'cmake --build --preset dev --target a_test -- --quiet -k 20',
       'ctest --preset dev -R Store --show-only=json-v1',
       'suite ',
     ]);
     const second = await command(['bin/dev', 'test']);
     expect(second.calls).toEqual([
-      'cmake --build --preset dev',
+      'cmake --build --preset dev -- --quiet -k 20',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -156,7 +156,7 @@ describe('a fresh checkout', () => {
     const again = await command(['bin/dev', 'test', '--rerun-failed']);
     expect(again.calls).toEqual([
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev',
+      'cmake --build --preset dev -- --quiet -k 20',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -177,7 +177,7 @@ describe('a fresh checkout', () => {
     const golden = await command(['bin/dev', 'golden']);
     expect(golden).toMatchObject({ code: 0, stderr: '' });
     expect(golden.calls.slice(-3)).toEqual([
-      'cmake --build --preset dev --target a_test',
+      'cmake --build --preset dev --target a_test -- --quiet -k 20',
       'ctest --preset dev -R ^(a_test)\\. --show-only=json-v1',
       'suite ',
     ]);

@@ -97,6 +97,42 @@ INSTANTIATE_TEST_SUITE_P(
             "api.js:Tree.load",
             "none"}));
 
+// `const { load } = api`: what `api.load` is, of what another file made.
+EdgeCase imported(const char* what, const std::string& text, const std::string& to,
+                  const std::string& expected = "certain") {
+    return {what,
+            {{"store.ts", "export class Store { find(id: string) { return id; } }\n"},
+             {"api.ts", "import { Store } from './store';\n"
+                        "export const kept = new Store();\n"
+                        "export function load() {}\n"
+                        "export class Repo { static make(): Store { throw 0; } }\n"},
+             {"use.ts", "import * as api from './api';\nimport { Repo } from './api';\n"
+                        "import outside from 'outside';\n" +
+                            text}},
+            "use.ts:run",
+            to,
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Imported, Destructured,
+    ::testing::Values(
+        imported("a function of a module",
+                 "export function run() { const { load } = api; load(); }\n", "api.ts:load"),
+        imported("what a value of a module holds",
+                 "export function run() { const { kept } = api; kept.find('x'); }\n", kFind),
+        imported("under another name",
+                 "export function run() { const { kept: k } = api; k.find('x'); }\n", kFind),
+        imported("a static of a class", "export function run() { const { make } = Repo; }\n",
+                 "api.ts:Repo.make"),
+        imported("nothing of a package", "export function run() { const { load } = outside; }\n",
+                 "api.ts:load", "none"),
+        imported("nothing of a global", "export function run() { const { load } = process; }\n",
+                 "api.ts:load", "none"),
+        imported("nothing of a parameter",
+                 "export function run(api: any) { const { load } = api; }\n", "api.ts:load",
+                 "none")));
+
 // `const real: Deps = { size: 1, load }`: a key fills the member of the type it is written for.
 class Filled : public ::testing::TestWithParam<EdgeCase> {};
 

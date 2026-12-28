@@ -48,4 +48,4 @@ src/page.ts:Page.open -reads[resolved]-> src/page.ts:Page.item
 src/page.ts:Page.open -references[name_unique]-> src/globals.ts:ShopWindow
 src/page.ts:Page.open -references[resolved]-> src/lib/counter.ts:Counter
 src/page.ts:Page.open -references[resolved]-> src/lib/store.ts:Store
-src/page.ts:Page.open -writes[name_unique]-> src/globals.ts:ShopWindow.shop
+src/page.ts:Page.open -writes[resolved]-> src/globals.ts:ShopWindow.shop

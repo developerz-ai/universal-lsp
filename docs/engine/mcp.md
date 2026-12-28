@@ -1030,6 +1030,11 @@ nearly the same ones. By row, 916 more symbols on django moved a hub into the 20
 `impact` from 0.6 to 2.3 ms, while the same calls had become faster. Each line ends with the slowest
 call, which says whose change it is.
 
+`engine_mcp_replay <root> <calls> <answers> [passes]` (same build) puts the calls of a file to the
+tools, one a line, and writes down what each answers and what it took. Two builds over one index: `diff`
+of their answers is what a change did to them, and under callgrind, whose counts no load moves, what it
+saved. `bench/replay_calls.ts` makes such a file for a project.
+
 `engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
 build) times `structural_search`'s scan with and without the literal prefilter, and a
 rule with one parse per pattern against one parse for all. On this repository,

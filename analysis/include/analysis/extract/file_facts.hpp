@@ -63,8 +63,8 @@ struct Defs {
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
     /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
-    /// same of a callback's, which no definition is around. Empty for an item in no block but
-    /// the function's body; absent when every one is.
+    /// same of a callback's, which no definition is around, or one of several in a value. Empty
+    /// for an item in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's

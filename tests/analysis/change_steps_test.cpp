@@ -201,6 +201,22 @@ TEST(ChangeSteps, OfManyClassesAmongManySavedFiles) {
         60, true);
 }
 
+// What the extensions of a saved file are written on is told by its imports: they are read once for
+// all that have the name, not for each.
+TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
+    grows_with_its_size(
+        [](int n) {
+            const std::string use = "package shop\nclass Store\nfun f(s: Store) {\n";
+            Change change{{{"Use.kt", use + "}\n"}}, {{"Use.kt", use + "  s.put()\n}\n"}}};
+            change.before["Lib.kt"] =
+                "package shop\n" +
+                each(n, [](const std::string& i) { return "import lib" + i + ".T" + i + "\n"; }) +
+                each(n, [](const std::string& i) { return "fun T" + i + ".put() {}\n"; });
+            return change;
+        },
+        60, true, true);
+}
+
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
     grows_with_its_size(
         [](int n) {

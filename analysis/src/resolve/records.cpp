@@ -224,6 +224,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (r.language == "csharp" || r.language == "php") {
         // Not once it is resolved: a file that comes in the same batch asks for it before.
         r.import_scopes = import_namespaces(r.surface());
+        r.only_namespace = only_namespace(r.surface());
     }
     if (r.language == "cpp" || r.language == "c") {
         r.cpp_owners.edit() = cpp_owners(ws.strings, r.surface());

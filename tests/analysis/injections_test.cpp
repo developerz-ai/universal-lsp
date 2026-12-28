@@ -145,6 +145,28 @@ TEST(Injections, ANodeThatNoNodeIsIsRefused) {
     EXPECT_NO_THROW((void)nodes("ERROR"));
 }
 
+// A pattern that says no node has every file searched, and excuses no other pattern.
+TEST(Injections, ANodeThatNoNodeIsIsRefusedBesideAPatternThatSaysNone) {
+    const auto* typescript = test::language("typescript").ts_language();
+    const std::string silent = "((string) @injection.content (#set! injection.language \"sql\"))\n";
+    const auto saying = [](const std::string& node) {
+        return "((template_string) @injection.content (#set! injection.language \"sql\")"
+               " (#set! injection.node \"" +
+               node + "\"))\n";
+    };
+    const auto nodes = [&](const std::string& text) {
+        const parse::CompiledQuery query(typescript, text, "injections.scm");
+        return parse::InjectionNodes(query, typescript);
+    };
+    EXPECT_THROW((void)nodes(silent + saying("template")), ulsp::core::ConfigError);
+    EXPECT_THROW((void)nodes(saying("template") + silent), ulsp::core::ConfigError);
+    for (const auto& text :
+         {silent + saying("template_string"), saying("template_string") + silent}) {
+        EXPECT_TRUE(nodes(text).may_hold()) << text;
+    }
+    EXPECT_FALSE(nodes(saying("template_string")).may_hold()) << "no node was shown";
+}
+
 TEST(Injections, ATemplateInASigilIsFound) {
     const auto facts = test::extract("elixir", "defmodule A do\n  def a(x), do: ~H\"<.b />\"\n"
                                                "  def c(x), do: ~s\"<.d />\"\nend\n");

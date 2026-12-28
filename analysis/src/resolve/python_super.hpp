@@ -27,6 +27,10 @@ public:
     /// one method. Nothing, where none of its bases has it.
     Outcome next(SymRef owner, std::string_view name, extract::RefContext context);
 
+    /// `cls` and its ancestors, in the order Python asks them; of one that is not here no
+    /// definition.
+    const std::vector<SymRef>& classes(SymRef cls) { return order(cls).classes; }
+
 private:
     using Key = std::pair<FileId, std::uint32_t>;
 

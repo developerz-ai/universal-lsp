@@ -396,10 +396,11 @@ count as changed.
   other name does, by the scopes and imports around it, in every deep language. A parameter or a
   local of the name in a function around it is what is read there, and no reference then
   (`parse/locals.hpp`: Python's comprehensions, class bodies, `global` and `nonlocal` included).
-  What can name nothing here is no reference at all: a builtin of Python, the name of a module
-  itself (`fmt` in `fmt.Println`), and `self.side` in a Python class that has no base and assigns
-  it, which is the instance's own and no other class's `side`. In a class that has a base, it is
-  the `side` a base declares here, or nothing: never a guess on an unrelated class.
+  What can name nothing here is no reference at all: a builtin of Python, and the name of a module
+  itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
+  class or of a base here declares, the nearest one's. Where no body does, it is the one that the
+  class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
+  here: never a guess on an unrelated class.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -603,8 +604,12 @@ count as changed.
   one a block has for its default is no fact of its file (an editor's jump reads it off the text).
 - **A function, class or type of a TypeScript or JavaScript block** (`extract/script_blocks.cpp`,
   `Defs::block`) is seen in that block, and there before what is outside: `make()` in one callback of
-  `describe` is not the `make` that another callback declares. No other file imports it; of
-  JavaScript that is not said, where a function around the whole file may hand it on.
+  `describe` is not the `make` that another callback declares, nor is one in a list of functions
+  that of the next (`const all = [() => { ... }, () => { ... }]`). No other file imports it; of
+  JavaScript that is not said, where a function around the whole file may hand it on, nor of what is
+  in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
+  which another file may call by a guess. An interface and an alias hide no value: `Api.load()`
+  beside a function's `interface Api {}` is of the imported class.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting

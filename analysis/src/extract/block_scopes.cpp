@@ -90,7 +90,9 @@ std::vector<std::uint32_t> confined(const FileFacts& facts) {
 }
 
 bool of_a_block(const FileFacts& facts, std::uint32_t def) {
-    return !facts.block_of(def).empty() && detail::holds_scripts(facts.language) &&
+    const auto around = facts.defs.parent[def];
+    const bool of_a_value = around != kNone && holds_value(facts.defs.kind[around]);
+    return !facts.block_of(def).empty() && !of_a_value && detail::holds_scripts(facts.language) &&
            facts.language != "javascript";
 }
 

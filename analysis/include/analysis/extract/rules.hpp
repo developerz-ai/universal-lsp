@@ -304,7 +304,8 @@ inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
 inline constexpr Modifiers typedef_ = Modifiers{1} << (count + 5U);
 /// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
-/// macro's to say. The resolver asks its rules.
+/// macro's to say. The resolver asks its rules. In Python a class that a decorator is given, which
+/// may make its constructor: `@dataclass`.
 inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
 /// A Ruby method that runs a block it is given on another object than the block is written in
 /// (extract/ruby_rebinds.hpp): `draw` of `routes.draw do ... end`.

@@ -131,9 +131,13 @@ const Extensions* QualifiedNames::extensions(Sid family, Sid name, FileRecords& 
         return nullptr;
     }
     auto& found = it->second;
-    for (const auto e : std::exchange(found.unread, {})) {
-        ExtensionReceivers receivers(records[e.file].surface());
-        bucket_of(strings_, found, receivers.of(e.def)).push_back(e);
+    const auto unread = std::exchange(found.unread, {});
+    for (auto next = unread.begin(); next != unread.end();) {
+        const auto file = next->file; // they come by file, whose imports are read once
+        ExtensionReceivers receivers(records[file].surface());
+        for (; next != unread.end() && next->file == file; ++next) {
+            bucket_of(strings_, found, receivers.of(next->def)).push_back(*next);
+        }
     }
     return &found;
 }

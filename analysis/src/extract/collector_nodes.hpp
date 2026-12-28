@@ -3,6 +3,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_NODES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/parent_cache.hpp"
 
 #include <memory_resource>
 #include <string_view>
@@ -26,6 +27,13 @@ inline bool contains(Span outer, TSNode inner) {
 inline bool is_bare(TSNode name, std::string_view source) {
     const auto at = ts_node_start_byte(name);
     return at == 0 || std::string_view(".:>").find(source[at - 1]) == std::string_view::npos;
+}
+
+/// Python: `definition` is what a decorator is given.
+inline bool under_a_decorator(TSNode definition) {
+    const auto around = parse::parent_of(definition);
+    return !ts_node_is_null(around) &&
+           std::string_view(ts_node_type(around)) == "decorated_definition";
 }
 
 /// What one file's definitions are numbered by (Defs::ordinal).

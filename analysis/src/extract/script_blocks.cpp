@@ -84,18 +84,11 @@ Span ScriptBlocks::seen_in(TSNode block, TSNode owner) {
     if (is_open(type_of(holder))) {
         return {};
     }
-    if (!ts_node_is_null(owner)) {
-        if (ts_node_eq(holder, owner)) {
-            return {};
-        }
-        // The body of `const run = () => { }`, of a test: one function, and nothing that holds
-        // statements between it and the definition.
-        bool body = is_function(type_of(holder));
-        for (auto up = parse::parent_of(holder);
-             body && !ts_node_is_null(up) && !ts_node_eq(up, owner); up = parse::parent_of(up)) {
-            body = !is_function(type_of(up)) && !is_block(type_of(up));
-        }
-        if (body) {
+    // The definition's own body: `function run() { }`, `const run = () => { }`. A function further
+    // in may be one of several: `const all = [() => { }, () => { }]`, `load().then(() => { })`.
+    const auto body_of = is_function(type_of(holder)) ? parse::parent_of(holder) : TSNode{};
+    for (const TSNode node : {holder, body_of}) {
+        if (!ts_node_is_null(owner) && !ts_node_is_null(node) && ts_node_eq(node, owner)) {
             return {};
         }
     }

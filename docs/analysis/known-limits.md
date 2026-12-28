@@ -170,9 +170,10 @@ the behaviour changes, so that change updates it and this page.
   package's, Tier 3 has one type for both, and a member of a value of either is a guess. It is certain
   where every place in the file that writes the name means one type by it
   ([the rule](README.md#where-a-type-is-written)). Of a name written in more than sixteen classes with
-  bases, the places are not listed: it is a guess where another class of the workspace has a type of
-  that name. In a file of no Swift package the types of a class that another file declares are
-  guesses, in its extension too. Pinned: `TypesWhereWritten`, `NestedTypes`.
+  bases, or namespaces of C#, the places are not listed: it is a guess where the workspace has another
+  type of that name and one of them is in a class, and in a C# file of several namespaces. In a file
+  of no Swift package the types of a class that another file declares are guesses, in its extension
+  too. Pinned: `TypesWhereWritten`, `NestedTypes`.
 - **Java, Kotlin: a type that an object without a class takes from its base is not seen.** In the body
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
@@ -503,7 +504,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   another object is given (`box.side = 1`) declare none.
 - **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
   `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
-  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. An edge
+  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is
+  taken to be made where a class's body declares `limit` and that class, or one below it, has a
+  decorator or a base that is not here, before the class whose `__init__` it would be. An edge
   is of a function and a name: beside one, an `x.limit` of no known type in the same function would
   count as proven.
 - **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`

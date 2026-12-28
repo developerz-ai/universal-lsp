@@ -132,14 +132,8 @@ ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& impor
 
 bool csharp_outside_namespace(const extract::FileFacts& facts, std::uint32_t def,
                               std::uint32_t enclosing) {
-    const auto block = [&](std::uint32_t row) {
-        while (row != extract::kNone && facts.defs.kind[row] != DefKind::module) {
-            row = facts.defs.parent[row];
-        }
-        return row;
-    };
-    const auto here = block(enclosing);
-    return here != extract::kNone && block(facts.defs.parent[def]) != here &&
+    const auto here = namespace_around(facts, enclosing);
+    return here != extract::kNone && namespace_around(facts, facts.defs.parent[def]) != here &&
            facts.defs.visibility[def] != extract::Visibility::file;
 }
 

@@ -419,6 +419,9 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             if (d.handed) {
                 defs.modifiers.back() |= modifier::handed;
             }
+            if (f.language == "python" && names_type(kind) && under_a_decorator(d.node)) {
+                defs.modifiers.back() |= modifier::given;
+            }
             if (script && kind == DefKind::module &&
                 std::string_view(ts_node_type(d.name)) == "string_fragment") {
                 defs.modifiers.back() |= modifier::partial; // `declare module "bun" { }`

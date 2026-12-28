@@ -112,10 +112,14 @@ start at 0, never decrease and end at E, and a node's slice lists the edges it
 owns in strictly ascending order with the matching neighbor. The posting lists
 have the same shape keyed by tag code. The writer always stores the canonical
 compacted base — a graph with pending overlay work is compacted aside, read-only,
-for the save — so one logical graph has exactly one byte image. To keep it so, a
+for the save — so one logical graph is always saved as the same bytes. To keep it so, a
 load refuses any other numbering of tag codes: codes are numbered in order of
 first use, node by node and edge by edge in dense order, and every code is used.
 A key offset must name the first byte of a string in the strings section.
+
+A load accepts a little more than a save writes: sections in another order, records
+that share a string, a string no record names, optional sections. What it accepts it
+holds exactly, and saves back as the one image.
 
 A property record is owner id `u64`, value `u64`, key offset `u64`, owner kind `u8`
 (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), then six zero
@@ -142,6 +146,12 @@ value, if any, to the strings section in record order.
   section without the block table); a load does not check it, so a row whose
   section hash alone is wrong, under a valid table hash, loads
   (`BlockHashesAloneVouchForSectionBytes`).
+- **Nothing is left for later.** No check waits for the first read of a section: a
+  load answers for the whole file or refuses it. What it does not do is look again.
+  The arrays stay in the file mapping, so the system may drop a page under memory
+  pressure and read it from the disk again. A disk that then gives other bytes is not
+  noticed, and one that gives none is a fault (`SIGBUS` on POSIX) in the reading
+  thread. A file that is copied instead of mapped (below) has neither risk.
 - **Then structure.** Checksums prove the bytes are the bytes the writer hashed, not
   that the writer was honest. Every count, index, order and cross-array relation
   above is checked before the arrays are used, so a crafted file with valid
@@ -162,9 +172,20 @@ the declared total size must equal the real one before any section is read.
 loaded graph's base arrays live in that mapping, which stays alive as long as the
 graph's base does; the file's pages count toward resident memory only once read.
 On POSIX, sections the graph never reads again (tag value tables, properties,
-strings, the block table and skipped optional sections) are released from the
-process with `madvise(MADV_DONTNEED)` after the load — advice, best effort. On
+strings, the block table, ids that follow each other and skipped optional sections)
+are released from the process with `madvise(MADV_DONTNEED)` after the load — advice, best effort. On
 Windows the call is a no-op and the cache manager decides what stays resident.
+
+**Asked before read.** A page of a mapping that the system cannot supply, because the
+disk refuses it or somebody cut the file short meanwhile, is a signal and not an error
+code. So on Linux 5.14 and later a load asks for each mebibyte
+(`madvise(MADV_POPULATE_READ)`) before it reads it, and a refusal is `IO` like any
+other refused read. It costs no extra pass: the call maps the pages the check would
+have faulted in. The block table is copied at once (8 bytes for each 64 KiB of file),
+since its hashes are read until the last section is verified. Two gaps remain, where it
+is still a signal: an older kernel and macOS, which have no such question, and a page
+lost after it was asked for. That is the mebibyte being verified, and then, while the
+checks of its structure read the file a second time, all of it.
 
 **One scratch array while checking.** Proving a direction's lists against the
 edge rows reads, for every listed edge, both of that edge's ends — at an edge
@@ -309,18 +330,22 @@ wrong answer has not, and the caller will build on it. So:
 Disproportionate, deliberately, relative to the traversal algorithms — the
 algorithms fail visibly, this fails invisibly.
 
-| Test                   | Asserts                                                                                            | Where                           |
-| ---------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Golden bytes           | A fixed graph saves to `persistence_v2.bin` exactly; an independent test-side writer reproduces it | `persistence_test.cpp`          |
-| Version refusal        | v1 and newer files are refused at offset 8 before anything else is read                            | `persistence_test.cpp`          |
-| Truncation sweep       | Every prefix of a file is refused at its first missing byte                                        | `persistence_test.cpp`          |
-| Bit-flip sweep         | Flipping any byte is refused at that byte or at the start of its hashed block, never a crash       | `persistence_load_test.cpp`     |
-| Structural refusal     | Checksum-valid files with a bad count, index, order or record are refused at the element           | `persistence_load_test.cpp`     |
-| Reader fuzzing         | No input crashes, hangs or reads out of bounds; inputs are also tried with resealed checksums      | `fuzz/fuzz_load.cpp`            |
-| Round-trip fuzzing     | Any graph the API can build saves and loads back equal, to the same bytes                          | `fuzz/fuzz_roundtrip.cpp`       |
-| Crash consistency      | A save killed before any of its filesystem calls leaves the old file or the new one                | `persistence_crash_test.cpp`    |
-| Mapped graph behaviour | A loaded graph mutates, compacts and saves exactly like one built in memory                        | `persistence_mapping_test.cpp`  |
-| Big file               | A file over 256 MiB loads with near-zero resident growth (label `integration`)                     | `persistence_big_file_test.cpp` |
+| Test                    | Asserts                                                                                                      | Where                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------- |
+| Golden bytes            | A fixed graph saves to `persistence_v2.bin` exactly; an independent test-side writer reproduces it           | `persistence_test.cpp`            |
+| Version refusal         | v1 and newer files are refused at offset 8 before anything else is read                                      | `persistence_test.cpp`            |
+| Truncation sweep        | Every prefix of a file is refused at its first missing byte                                                  | `persistence_test.cpp`            |
+| Bit-flip sweep          | Flipping any byte is refused at that byte or at the start of its hashed block, never a crash                 | `persistence_load_test.cpp`       |
+| Exhaustive damage       | Every bit of every byte flipped and every length cut is refused, on files that fill every section            | `persistence_exhaustive_test.cpp` |
+| Damage, right checksums | Every byte changed to six other values and resealed is refused, or is another graph's own file, read exactly | `persistence_exhaustive_test.cpp` |
+| Refused reads           | A refused `pread` or page, and a file cut short before a part of it is asked for, is `IO` and not a signal   | `persistence_read_fault_test.cpp` |
+| Full disk               | A disk that fills up after any number of bytes keeps the old file and leaves nothing staged                  | `persistence_crash_test.cpp`      |
+| Structural refusal      | Checksum-valid files with a bad count, index, order or record are refused at the element                     | `persistence_load_test.cpp`       |
+| Reader fuzzing          | No input crashes, hangs or reads out of bounds; inputs are also tried with resealed checksums                | `fuzz/fuzz_load.cpp`              |
+| Round-trip fuzzing      | Any graph the API can build saves and loads back equal, to the same bytes                                    | `fuzz/fuzz_roundtrip.cpp`         |
+| Crash consistency       | A save killed before any of its filesystem calls leaves the old file or the new one                          | `persistence_crash_test.cpp`      |
+| Mapped graph behaviour  | A loaded graph mutates, compacts and saves exactly like one built in memory                                  | `persistence_mapping_test.cpp`    |
+| Big file                | A file over 256 MiB loads with near-zero resident growth (label `integration`)                               | `persistence_big_file_test.cpp`   |
 
 The fuzz targets build only with `-DULSP_BUILD_FUZZ=ON` and Clang; see
 `tests/graph-lite/fuzz/CMakeLists.txt` for the configure line. Their seed corpora

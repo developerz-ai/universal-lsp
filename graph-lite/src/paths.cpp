@@ -7,10 +7,12 @@
 // hops of the start and b of the target was seen and none by both, so no path
 // has a + b edges or fewer; the one just closed has a + 1 + b.
 //
-// Admission is the walks' rule seen from both ends: an edge must pass the
-// edge filter, and the node it leads to (in the requested direction) the node
-// filter. The forward search checks the node it reaches; the backward search
-// checks the node it leaves, except the start, which is always admitted.
+// Admission is the walks' rule: an edge must pass the edge filter, and the node
+// it leads to (in the requested direction) the node filter. Each node is checked
+// as it enters either search, the target before either begins. The start is
+// admitted whatever its tag, and needs no exception here: the forward search
+// goes first, so all that the start leads to is seen before the backward search
+// takes a step, and that one meets there instead of coming to the start.
 #include "graph-lite.h"
 
 #include "filter.hpp"
@@ -68,15 +70,15 @@ class PathSearch {
 public:
     PathSearch(const Store& store, const CompiledFilter& filter, bool reverse, uint32_t origin,
                uint32_t goal)
-        : store_(store), filter_(filter), reverse_(reverse), origin_(origin),
-          forward_(store.node_slots(), origin), backward_(store.node_slots(), goal) {}
+        : store_(store), filter_(filter), reverse_(reverse), forward_(store.node_slots(), origin),
+          backward_(store.node_slots(), goal) {}
 
     // Node ids start..target, or empty when no admissible route exists.
     std::vector<graph_lite_id> run() {
         std::vector<graph_lite_id> path;
         std::optional<Meet> meet;
         while (!meet && forward_.frontier() > 0 && backward_.frontier() > 0)
-            meet = expand(forward_.frontier() <= backward_.frontier());
+            meet = expand(forward_.frontier() <= backward_.frontier()); // forward first: see above
         if (!meet)
             return path;
         for (uint32_t at = meet->forward; at != kNoIndex; at = forward_.steps[at].parent)
@@ -98,15 +100,7 @@ private:
         for (size_t i = side.level_begin; i < side.level_end && !meet; ++i) {
             const uint32_t from = side.steps[i].node;
             const auto visit = [&](uint32_t next, uint32_t edge) {
-                if (!filter_.admits_edge(store_, edge))
-                    return true;
-                // The node the edge leads to in the requested direction: the
-                // one reached going forward, the one left going backward.
-                const uint32_t head = forward ? next : from;
-                if (head != origin_ && !filter_.admits_node(store_, head))
-                    return true;
-                // Going backward, `next` heads the edge it will be left by.
-                if (!forward && next != origin_ && !filter_.admits_node(store_, next))
+                if (!filter_.admits_edge(store_, edge) || !filter_.admits_node(store_, next))
                     return true;
                 const auto index = static_cast<uint32_t>(side.steps.size());
                 if (!side.seen.insert(next, index))
@@ -131,7 +125,6 @@ private:
     const Store& store_;
     const CompiledFilter& filter_;
     bool reverse_;
-    uint32_t origin_;
     Side forward_;
     Side backward_;
 };

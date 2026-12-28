@@ -90,8 +90,11 @@ here is ABI: persistence chooses its own format ([persistence.md](persistence.md
 
 Footprint, both directions materialized, properties excluded:
 
-- **Compacted base:** 32 B per node and 40 B per edge, plus a bit per slot for
-  tombstones and the rank bitmap. That is the exact, structural cost.
+- **Compacted base:** 24 B per node and 32 B per edge while ids follow each other,
+  as they do in a graph nothing was removed from: they are known from the first.
+  Once a removal leaves a gap, 8 B more for each node, or each edge, whose kind has
+  it. Plus a bit per slot for tombstones and the rank bitmap. That is the exact,
+  structural cost.
 - **Overlay, until the next compaction:** 16 B per added node and 32 B per added
   edge (one row each, with growth slack), plus a 24 B record for every node an
   overlay edge or a removal touched. Records sit in a hash index (~65 B each)
@@ -100,7 +103,7 @@ Footprint, both directions materialized, properties excluded:
 - **Target, not bound:** 32 B/node + 48 B/edge for the whole store with an
   overlay pending. The fixed-seed workload in
   `tests/graph-lite/store_csr_test.cpp` and in the benchmark stays inside it
-  (about 95%), but a small graph with a few overlay edges can exceed it, since a
+  (69% after one batch, 95% after removals), but a small graph with a few overlay edges can exceed it, since a
   record and table growth slack are not proportional to the edge count. The
   bound that holds is the one above: the overlay grows to at most the size of
   the base (or 1024 entities, whichever is larger) before compaction folds it.

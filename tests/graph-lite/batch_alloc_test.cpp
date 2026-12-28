@@ -100,6 +100,7 @@ void sweep(const char* what, const std::function<GraphPtr()>& setup,
     for (int k = 1; k < kMaxThreshold; ++k) {
         GraphPtr g = setup();
         const std::string before = dump(g.get(), kKeys);
+        const uint64_t texts = g->properties.text_references();
         graph_lite_status status = GRAPH_LITE_OK;
         {
             AllocProbe::Scope scope(k);
@@ -112,6 +113,7 @@ void sweep(const char* what, const std::function<GraphPtr()>& setup,
         }
         ASSERT_EQ(status, GRAPH_LITE_ERR_OUT_OF_MEMORY) << what << " threshold " << k;
         ASSERT_EQ(dump(g.get(), kKeys), before) << what << " threshold " << k;
+        ASSERT_EQ(g->properties.text_references(), texts) << what << " keeps a text, " << k;
         ASSERT_EQ(call(g.get()), GRAPH_LITE_OK) << what << " made again after " << k;
         ASSERT_EQ(dump(g.get(), kKeys), want) << what << " made again after " << k;
     }

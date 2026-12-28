@@ -101,6 +101,14 @@ public:
         return entries_[handle].text.get();
     }
 
+    // References held in all, for tests: one for each cell with a string.
+    [[nodiscard]] uint64_t references() const noexcept {
+        uint64_t held = 0;
+        for (const Entry& entry : entries_)
+            held += entry.refs;
+        return held;
+    }
+
     [[nodiscard]] uint64_t memory_bytes() const noexcept;
 
 private:

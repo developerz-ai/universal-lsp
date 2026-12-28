@@ -164,6 +164,9 @@ public:
 
     void retain_text(uint64_t handle) noexcept { strings_.retain(handle); }
 
+    // References to string values held in all, for tests: as many as cells hold one.
+    [[nodiscard]] uint64_t text_references() const noexcept { return strings_.references(); }
+
     void set_prepared(unsigned kind, uint32_t key_id, uint32_t owner, Cell cell) noexcept;
 
     // False when no owner of this kind ever carried a cell since the last

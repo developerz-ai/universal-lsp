@@ -286,7 +286,7 @@ graph_lite_status Decoder::tag_table(Kind kind, TagTable* table) {
 
 graph_lite_status Decoder::build(std::shared_ptr<const void> keepalive, Compaction* out) {
     BaseSegment base;
-    base.node_ids = array<uint64_t>(Kind::NodeIds);
+    base.node_ids = IdColumn(array<uint64_t>(Kind::NodeIds)); // check_base saw them ascend
     base.node_tags = array<uint32_t>(Kind::NodeTags);
     base.out_off = array<uint64_t>(Kind::OutOff);
     base.in_off = array<uint64_t>(Kind::InOff);
@@ -294,7 +294,7 @@ graph_lite_status Decoder::build(std::shared_ptr<const void> keepalive, Compacti
     base.out_edge = array<uint32_t>(Kind::OutEdge);
     base.in_nbr = array<uint32_t>(Kind::InNbr);
     base.in_edge = array<uint32_t>(Kind::InEdge);
-    base.edge_ids = array<uint64_t>(Kind::EdgeIds);
+    base.edge_ids = IdColumn(array<uint64_t>(Kind::EdgeIds));
     base.edge_from = array<uint32_t>(Kind::EdgeFrom);
     base.edge_to = array<uint32_t>(Kind::EdgeTo);
     base.edge_tags = array<uint32_t>(Kind::EdgeTags);
@@ -305,8 +305,8 @@ graph_lite_status Decoder::build(std::shared_ptr<const void> keepalive, Compacti
     base.storage = std::move(keepalive);
     GRAPH_LITE_CHECK(tag_table(Kind::NodeTagValues, &out->node_tags));
     GRAPH_LITE_CHECK(tag_table(Kind::EdgeTagValues, &out->edge_tags));
-    out->node_rank = IdRank::build(base.node_ids);
-    out->edge_rank = IdRank::build(base.edge_ids);
+    out->node_rank = IdRank::build(array<uint64_t>(Kind::NodeIds));
+    out->edge_rank = IdRank::build(array<uint64_t>(Kind::EdgeIds));
     out->node_live = LiveBits::all_set(base.node_count());
     out->edge_live = LiveBits::all_set(base.edge_count());
     out->base = std::make_shared<const BaseSegment>(std::move(base));
@@ -384,11 +384,11 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
 
 } // namespace
 
-graph_lite_status decode(std::span<const unsigned char> bytes,
+graph_lite_status decode(std::span<const unsigned char> bytes, const MappedFile* file,
                          std::shared_ptr<const void> keepalive, graph_lite_graph** out,
                          uint64_t* error_offset, std::vector<Section>* unused) {
     Layout layout;
-    GRAPH_LITE_CHECK(verify_layout(bytes, &layout, error_offset));
+    GRAPH_LITE_CHECK(verify_layout(bytes, file, &layout, error_offset));
     Decoder decoder(bytes, layout, error_offset);
     GRAPH_LITE_CHECK(decoder.check_base());
     Compaction loaded;
@@ -411,6 +411,10 @@ graph_lite_status decode(std::span<const unsigned char> bytes,
         for (const Kind kind : {Kind::NodeTagValues, Kind::EdgeTagValues, Kind::Properties,
                                 Kind::Strings, Kind::Blocks})
             unused->push_back(layout.known[static_cast<uint32_t>(kind)]);
+        if (graph->store.base().node_ids.listed().empty())
+            unused->push_back(layout.known[static_cast<uint32_t>(Kind::NodeIds)]);
+        if (graph->store.base().edge_ids.listed().empty())
+            unused->push_back(layout.known[static_cast<uint32_t>(Kind::EdgeIds)]);
         unused->insert(unused->end(), layout.skipped.begin(), layout.skipped.end());
     }
     if (error_offset)

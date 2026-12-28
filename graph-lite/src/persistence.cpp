@@ -89,7 +89,7 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
         mapping->advise(0, bytes.size(), MappedFile::Advice::Sequential);
         std::vector<graph_lite::internal::Section> unused;
         const graph_lite_status status =
-            graph_lite::internal::decode(bytes, mapping, out, error_offset, &unused);
+            graph_lite::internal::decode(bytes, mapping.get(), mapping, out, error_offset, &unused);
         mapping->advise(0, bytes.size(), MappedFile::Advice::Normal);
         // Sections copied into the heap or skipped are never read again.
         for (const auto& section : unused)

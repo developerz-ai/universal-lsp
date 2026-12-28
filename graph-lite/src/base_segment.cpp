@@ -149,6 +149,14 @@ struct OwnedArrays {
     std::vector<uint32_t> node_members, edge_members;
 };
 
+// The column of `ids`, which are released when it has no need of them.
+IdColumn keep_ids(std::vector<uint64_t>& ids) noexcept {
+    const IdColumn column(ids);
+    if (column.listed().empty())
+        std::vector<uint64_t>().swap(ids);
+    return column;
+}
+
 } // namespace
 
 BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
@@ -172,7 +180,7 @@ BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
     // Nothing below can throw: the row vectors move in.
     a.rows = std::move(rows);
     BaseSegment segment;
-    segment.node_ids = a.rows.node_ids;
+    segment.node_ids = keep_ids(a.rows.node_ids);
     segment.node_tags = a.rows.node_tags;
     segment.out_off = a.out_off;
     segment.in_off = a.in_off;
@@ -180,7 +188,7 @@ BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
     segment.out_edge = a.out_edge.view();
     segment.in_nbr = a.in_nbr.view();
     segment.in_edge = a.in_edge.view();
-    segment.edge_ids = a.rows.edge_ids;
+    segment.edge_ids = keep_ids(a.rows.edge_ids);
     segment.edge_from = a.rows.edge_from;
     segment.edge_to = a.rows.edge_to;
     segment.edge_tags = a.rows.edge_tags;
@@ -191,9 +199,9 @@ BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
 }
 
 uint64_t BaseSegment::memory_bytes() const noexcept {
-    return node_ids.size_bytes() + node_tags.size_bytes() + out_off.size_bytes() +
+    return node_ids.listed().size_bytes() + node_tags.size_bytes() + out_off.size_bytes() +
            in_off.size_bytes() + out_nbr.size_bytes() + out_edge.size_bytes() +
-           in_nbr.size_bytes() + in_edge.size_bytes() + edge_ids.size_bytes() +
+           in_nbr.size_bytes() + in_edge.size_bytes() + edge_ids.listed().size_bytes() +
            edge_from.size_bytes() + edge_to.size_bytes() + edge_tags.size_bytes() +
            node_postings.offsets.size_bytes() + node_postings.members.size_bytes() +
            edge_postings.offsets.size_bytes() + edge_postings.members.size_bytes();

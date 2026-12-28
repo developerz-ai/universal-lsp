@@ -98,6 +98,10 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
     return true;
 }
 
+bool MappedFile::readable(uint64_t, uint64_t) const noexcept {
+    return true;
+}
+
 void MappedFile::advise(uint64_t, uint64_t, Advice) const noexcept {
     // A read-only view has no portable discard; the cache manager decides.
 }
@@ -189,6 +193,29 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
             return false;
     }
     *out = std::move(mapped);
+    return true;
+}
+
+bool MappedFile::readable(uint64_t offset, uint64_t length) const noexcept {
+#ifdef __linux__
+    if (length == 0 || offset > size_ || length > size_ - offset)
+        return true;                  // nothing of the mapping: the caller's bounds are its own
+    constexpr int kPopulateRead = 22; // MADV_POPULATE_READ, which older C libraries do not name
+    const auto page = static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
+    const uint64_t begin = offset / page * page; // outward: every page that is read
+    const uint64_t end = offset + length;
+    while (::madvise(const_cast<unsigned char*>(data_) + begin, static_cast<size_t>(end - begin),
+                     kPopulateRead) != 0) {
+        if (errno == EINTR)
+            continue;
+        // The two ways it says that reading a page would raise a signal. Any
+        // other error (EINVAL: a kernel without the call) says nothing.
+        return errno != EFAULT && errno != EHWPOISON;
+    }
+#else
+    (void)offset;
+    (void)length;
+#endif
     return true;
 }
 

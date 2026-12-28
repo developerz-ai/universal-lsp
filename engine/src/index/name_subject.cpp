@@ -54,6 +54,10 @@ bool holds_anything(std::string_view language) {
            language == "ruby" || language == "php";
 }
 
+bool files_are_modules(std::string_view language) {
+    return language == "python" || speech(language) == speech("typescript");
+}
+
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     if (elixir_key(facts, ref)) {

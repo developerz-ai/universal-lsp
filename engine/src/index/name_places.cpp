@@ -90,9 +90,12 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         const auto count = imports.bound_count[i];
         bool binds = imports.reexport[i] == 0 && count == 0 && language_->id() == "go" &&
                      spec_names(facts_->str(imports.spec[i]), std::string(name) + ".go");
+        // `Till` of `import Till as Base` is a name in the statement, and none of the file.
+        const auto range = imports.range[i].bytes;
+        const bool stated = !at || (range.begin <= *at && *at < range.end);
         for (std::uint32_t k = first; k < first + count; ++k) {
             const auto bound = facts_->str(imports.bound_names[k]);
-            const auto exported = k < imports.exported_names.size()
+            const auto exported = stated && k < imports.exported_names.size()
                                       ? facts_->str(imports.exported_names[k])
                                       : std::string_view{};
             binds = binds || bound == name || exported == name || first_part(bound) == name;

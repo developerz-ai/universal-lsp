@@ -1,12 +1,16 @@
 // The import statements that are proven to take a symbol, by the name it has, from the file that
-// declares it or from one that hands it on: `export { open } from './a'`, `from .a import open` in
-// a package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where the file does nothing
-// else with the name, and the statement is a use all the same: a rename has to write it.
+// declares it or from one that hands it on: `export { open } from './a'`, `from .a import open` or
+// `from .a import *` in a package's __init__.py, `pub use a::{Open, Shut}`. No edge says so where
+// the file does nothing else with the name, and the statement is a use all the same: a rename has
+// to write it.
 #include "index/name_verdict.hpp"
 
 #include <algorithm>
+#include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -47,94 +51,166 @@ std::string_view taken_name(const FileFacts& facts, std::uint32_t import, std::u
                : exported;
 }
 
-/// Whether the files that `import` of `file` names all give the subject by its name.
+/// What a file has at its top level under the subject's name.
+enum class Has : std::uint8_t {
+    untold, // nothing, or one of several
+    subject,
+    another, // a definition of the name that is not the subject's
+};
+
+/// What two that have a say both say; `first`: nothing where it has none yet.
+Has both(std::optional<Has> first, Has second) {
+    return !first || *first == second ? second : Has::untold;
+}
+
+/// What the files that import statements name give by the subject's name.
 class HandedOn {
 public:
     HandedOn(const IndexSnapshot& snap, const NameSubject& subject)
-        : snap_(snap), subject_(subject) {}
+        : snap_(snap), subject_(subject) {
+        for (const Namesake& other : subject.namesakes()) {
+            if (snap.symbols().parent[other.first] == kNoIndex) {
+                others_.push_back(snap.row_file(other.first));
+            }
+        }
+        std::ranges::sort(others_);
+    }
 
-    bool taken(const FileFacts& facts, std::uint32_t file, std::uint32_t import,
-               int hops = most_hops) const {
+    /// What `import` of `file` takes by the name, whatever it calls that.
+    Has taken(const FileFacts& facts, std::uint32_t file, std::uint32_t import) {
         const auto names = facts.imports.bound_count[import];
         for (std::uint32_t k = 0; k < names; ++k) {
             if (taken_name(facts, import, k) == subject_.name) {
-                return from(facts, file, import, hops);
+                return from(facts, file, import, most_hops);
             }
         }
-        return false;
+        return Has::untold;
+    }
+
+    /// What `file`, whose facts those are, calls by the name at its top level.
+    Has at_top(const FileFacts& facts, std::uint32_t file, int hops = most_hops) {
+        const bool ours = subject_.in_file(file);
+        const bool other = std::ranges::binary_search(others_, file);
+        const auto& imports = facts.imports;
+        std::optional<Has> by_name; // before any `*`
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
+                const auto at = imports.first_bound[i] + k;
+                if (facts.str(imports.bound_names[at]) == subject_.name &&
+                    imports.bound_visible[at].empty()) { // else a function's own
+                    const bool same = hops != 0 && taken_name(facts, i, k) == subject_.name;
+                    by_name = both(by_name, same ? from(facts, file, i, hops - 1) : Has::untold);
+                }
+            }
+        }
+        if (by_name) {
+            // `try: from other import Open`, `except ImportError: class Open`: either.
+            return ours || other ? Has::untold : *by_name;
+        }
+        if (ours || other) {
+            return ours && other ? Has::untold : ours ? Has::subject : Has::another;
+        }
+        return hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
     }
 
 private:
-    bool from(const FileFacts& facts, std::uint32_t file, std::uint32_t import, int hops) const {
+    Has gives(std::uint32_t file, int hops) {
+        // Once: of a hundred barrels each may hand on all the others.
+        const auto [known, fresh] = known_.try_emplace({file, hops}, Has::untold);
+        if (const auto& record = snap_.files()[file]; fresh && !record->is_config()) {
+            known->second = at_top(record->extracted->surface(), file, hops);
+        }
+        return known->second;
+    }
+
+    /// The same of what `file` hands on whole: `export * from './a'`, Python's `from .a import *`.
+    Has by_star(const FileFacts& facts, std::uint32_t file, int hops) {
+        const auto& imports = facts.imports;
+        const bool python = facts.language == "python";
+        std::vector<std::uint32_t> stars;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            if (python ? imports.bound_count[i] == 1 &&
+                             facts.str(imports.bound_names[imports.first_bound[i]]) == "*"
+                       : imports.reexport[i] != 0 && imports.bound_count[i] == 0) {
+                stars.push_back(i);
+            }
+        }
+        if (stars.empty() || (python && subject_.name.starts_with('_'))) {
+            return Has::untold; // `_name` not without an `__all__` that says so
+        }
+        // The files that have the name first: a barrel has a line for each of its thousand files.
+        std::vector<std::string_view> having;
+        for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file))) {
+            const NodeRef& to = snap_.graph().ref(e.node);
+            if (e.kind == EdgeKind::imports && to.row == kNoIndex &&
+                gives(to.file, hops) != Has::untold) {
+                having.push_back(snap_.files()[to.file]->path);
+            }
+        }
+        std::optional<Has> all;
+        for (const auto i : stars) {
+            const auto names = [spec = facts.str(imports.spec[i])](std::string_view path) {
+                return spec_names(spec, path);
+            };
+            if (std::ranges::any_of(having, names)) {
+                const auto has = from(facts, file, i, hops);
+                all = has == Has::untold ? all : both(all, has);
+            }
+        }
+        return all.value_or(Has::untold);
+    }
+
+    /// What the files that `import` of `file` names all give.
+    Has from(const FileFacts& facts, std::uint32_t file, std::uint32_t import, int hops) {
         const auto spec =
             module_of(facts.str(facts.imports.spec[import]), subject_.name, facts.language);
-        std::vector<std::uint32_t> files;
+        std::optional<Has> all;
         for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file))) {
             const NodeRef& to = snap_.graph().ref(e.node);
             if (e.kind == EdgeKind::imports && to.row == kNoIndex &&
                 spec_names(spec, snap_.files()[to.file]->path)) {
-                files.push_back(to.file);
+                all = both(all, gives(to.file, hops));
             }
         }
-        return !files.empty() &&
-               std::ranges::all_of(files, [&](std::uint32_t f) { return gives(f, hops); });
-    }
-
-    /// Whether what `file` calls by the subject's name at its top level is the subject.
-    bool gives(std::uint32_t file, int hops) const {
-        const bool ours = subject_.in_file(file);
-        const bool another = std::ranges::any_of(subject_.namesakes(), [&](const Namesake& other) {
-            return snap_.row_file(other.first) == file && other.second.empty();
-        });
-        if (another || snap_.files()[file]->is_config()) {
-            return false;
-        }
-        const auto& facts = snap_.files()[file]->extracted->surface();
-        const auto& imports = facts.imports;
-        bool all = false; // `export * from './a'`
-        for (std::uint32_t i = 0; i < imports.size(); ++i) {
-            for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
-                const auto bound = facts.str(imports.bound_names[imports.first_bound[i] + k]);
-                if (bound == subject_.name) { // by name before any `*`
-                    // `try: from other import Open`, `except ImportError: class Open`: either.
-                    return !ours && hops != 0 && taken_name(facts, i, k) == subject_.name &&
-                           from(facts, file, i, hops - 1);
-                }
-            }
-            all = all || (!ours && hops != 0 && imports.reexport[i] != 0 &&
-                          imports.bound_count[i] == 0 && from(facts, file, i, hops - 1));
-        }
-        return ours || all;
+        return all.value_or(Has::untold);
     }
 
     const IndexSnapshot& snap_;
     const NameSubject& subject_;
+    std::vector<std::uint32_t> others_; // the files with another definition of the name, sorted
+    std::map<std::pair<std::uint32_t, int>, Has> known_;
 };
 
 } // namespace
 
-bool FileNames::takes(const NameSubject& subject, const NamePlace& place, std::uint32_t begin,
-                      std::uint32_t end) {
+NameVerdict FileNames::handed(const NameSubject& subject, const NamePlace& place,
+                              std::uint32_t begin, std::uint32_t end) {
     if (subject.member || subject.nested || subject.lexical) {
-        return false;
+        return NameVerdict::open;
     }
+    const auto told = [](Has has) {
+        return has == Has::subject   ? NameVerdict::taken
+               : has == Has::another ? NameVerdict::explained
+                                     : NameVerdict::open;
+    };
     const auto before = text_.substr(0, begin).find_last_not_of(" \t\r\n");
-    const HandedOn handed(snap_, subject);
     if (const auto import = import_at(begin, end)) {
         const auto head =
             before == std::string_view::npos ? std::string_view{} : text_.substr(0, before + 1);
         const bool alias = head.ends_with("as") && before + 1 != begin &&
                            (head.size() == 2 || !name_byte(head[head.size() - 3]));
-        return !alias && handed.taken(*facts_, file_, *import);
+        return alias ? NameVerdict::open
+                     : told(HandedOn(snap_, subject).taken(*facts_, file_, *import));
     }
     // `__all__ = ["open"]`: what this file calls by the name.
     if (language_->id() != "python" || before == std::string_view::npos ||
         (text_[before] != '"' && text_[before] != '\'')) {
-        return false;
+        return NameVerdict::open;
     }
-    const auto rows = binding(subject.name, begin);
-    return rows.size() == 1 ? handed.taken(*facts_, file_, rows.front())
-                            : rows.empty() && proves(subject, place, begin);
+    if (subject.in_file(file_)) {
+        return proves(subject, place, begin) ? NameVerdict::taken : NameVerdict::open;
+    }
+    return told(HandedOn(snap_, subject).at_top(*facts_, file_));
 }
 
 } // namespace ulsp::indexer

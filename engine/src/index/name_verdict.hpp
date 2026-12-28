@@ -285,10 +285,14 @@ private:
     std::optional<std::uint32_t> import_at(std::uint32_t begin, std::uint32_t end) const;
     /// What the subject's name in import statement `import` means, where it stands for itself.
     NameVerdict by_import(const NameSubject& subject, std::uint32_t import);
-    /// Whether the place at bytes [begin, end) is in an import statement proven to take the
-    /// subject, or in the `__all__` that hands it on (name_handed_on.cpp).
-    bool takes(const NameSubject& subject, const Place& place, std::uint32_t begin,
-               std::uint32_t end);
+    /// What the name at `begin` in an import statement means, in a file that is known to use the
+    /// subject: by whatever way, so the statement may still take another of the name.
+    SiteMeaning listed_import(const NameSubject& subject, std::uint32_t begin);
+    /// What an open place at bytes [begin, end) is in an import statement, or in the `__all__`
+    /// that hands names on: `taken`, `explained` where that is proven to be another definition of
+    /// the name, else `open` (name_handed_on.cpp).
+    NameVerdict handed(const NameSubject& subject, const Place& place, std::uint32_t begin,
+                       std::uint32_t end);
     /// Whether import statement `import` may bring `subject` in.
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its

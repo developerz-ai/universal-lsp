@@ -416,7 +416,9 @@ An import of the name is no line of its own where a proven edge from the same fi
 tells of it. One that takes the symbol from the file that declares it, or from one that hands it on,
 is no unexplained use and is told as `1 import or export of it`: `export { open } from './a'`,
 `from .a import open` in an `__init__.py` and the name in its `__all__`, `pub use a::{Open, Shut}`.
-An import that may take it from somewhere else is listed as unexplained.
+What a file hands on whole counts too (`export * from './a'`, `from .a import *`, but for a
+`_name`, which Python hands on for an `__all__` alone). An import that may take it from somewhere
+else is listed as unexplained, one that takes another of the name is no use and not told of.
 `rename` and `edit_symbol` go by every import.
 
 Asked again in the session, the search goes on where the deadline stopped it: the files judged

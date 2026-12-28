@@ -233,6 +233,8 @@ std::string_view template_part(std::string_view qualified);
 std::string_view owner_part(std::string_view qualified);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
+/// Languages in which a file is a module: what an import takes is another file's.
+bool files_are_modules(std::string_view language);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

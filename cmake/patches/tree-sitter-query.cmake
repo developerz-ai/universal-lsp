@@ -17,8 +17,7 @@
 #    calls that was every link for each node.
 #
 # All decide the same: query_analysis_test compares them with upstream's file, for shipped,
-# generated and rejected queries. But for a tree deeper than 65,535 nodes, where upstream's
-# 16 bits of a depth begin again and it matches nothing.
+# generated and rejected queries.
 #
 # Runs at configure time, or alone: cmake -DTREE_SITTER_SRC=… -DTREE_SITTER_PATCHED=… -P <this file>
 set(_query_c_sha256 "b2a0f2204cfa050b072b510a8299f919c2ec38ae1495c76174990ee2cafae707")

@@ -1,15 +1,6 @@
 # The third change to tree-sitter's query.c: how a run walks over a tree. Included by
 # tree-sitter-query.cmake, which says what it is for.
 
-# The depth a match began at takes the 32 bits of its list of captures, whose
-# number is one of 16.
-_ulsp_replace_query([=[
-  uint32_t capture_list_id;
-  uint16_t start_depth;
-]=] [=[
-  uint32_t start_depth;
-  uint16_t capture_list_id;
-]=])
 _ulsp_replace_query([=[
   Array(PatternEntry) pattern_map;
 ]=] [=[
@@ -25,6 +16,7 @@ _ulsp_replace_query([=[
   // The least depth a state began at that went since the states were compared with each other:
   // another of its pattern may be finished now. UINT32_MAX: none did.
   uint32_t changed_depth;
+  bool states_out_of_order; // see ts_query_cursor__check_order
   bool on_visible_node;
   bool ascending;
 ]=])
@@ -117,6 +109,7 @@ _ulsp_replace_query([=[
 ]=] [=[
   self->on_visible_node = true;
   self->changed_depth = UINT32_MAX;
+  self->states_out_of_order = false;
   self->next_state_id = 0;
 ]=])
 _ulsp_replace_query([=[
@@ -295,15 +288,15 @@ static void ts_query_cursor__state_goes(TSQueryCursor *self, const QueryState *s
   if (state->start_depth < self->changed_depth) self->changed_depth = state->start_depth;
 }
 
-// The states of a node are looked for from the last one back (`first_concerned`): behind one out
-// of this order a match would be lost, and nothing would say so.
-static void ts_query_cursor__check_order(const TSQueryCursor *self, uint32_t index) {
+// The states of a node are looked for from the last one back (`first_concerned`), which relies on
+// the order of the depths they began at. `start_depth` has 16 bits, and may be put in out of order
+// where a tree has more levels: from then on this run looks at all of them, as upstream does.
+static void ts_query_cursor__check_order(TSQueryCursor *self, uint32_t index) {
   uint32_t start_depth = array_get(&self->states, index)->start_depth;
-  ts_assert(index == 0 || array_get(&self->states, index - 1)->start_depth <= start_depth);
-  ts_assert(
-    index + 1 == self->states.size ||
-    start_depth <= array_get(&self->states, index + 1)->start_depth
-  );
+  if (
+    (index > 0 && array_get(&self->states, index - 1)->start_depth > start_depth) ||
+    (index + 1 < self->states.size && array_get(&self->states, index + 1)->start_depth < start_depth)
+  ) self->states_out_of_order = true;
 }
 
 static void ts_query_cursor__add_state(
@@ -317,12 +310,6 @@ _ulsp_replace_query([=[
     .dead = false,
   }));
   ts_query_cursor__check_order(self, index);
-]=])
-_ulsp_replace_query([=[
-  array_insert(&self->states, state_index + 1, copy);
-]=] [=[
-  array_insert(&self->states, state_index + 1, copy);
-  ts_query_cursor__check_order(self, state_index + 1);
 ]=])
 # A list of captures is looked for behind those that are known to be in use, and not from the first.
 _ulsp_replace_query([=[

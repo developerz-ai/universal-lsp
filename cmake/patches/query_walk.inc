@@ -10,6 +10,7 @@
 // `a.b().c().d()` each call waits for its arguments, but those further out for nodes further up.
 // From where one went on (`changed_depth`), all are to be compared with each other again.
 static uint32_t ts_query_cursor__first_concerned(const TSQueryCursor *self) {
+  if (self->states_out_of_order) return 0;
   uint32_t deepest = self->query->deepest_step;
   uint32_t start_depth = self->depth > deepest ? self->depth - deepest : 0;
   if (self->changed_depth < start_depth) start_depth = self->changed_depth;
@@ -26,7 +27,7 @@ static bool ts_query_cursor__awaits_node(const TSQueryCursor *self) {
   for (unsigned i = ts_query_cursor__first_concerned(self); i < self->states.size; i++) {
     const QueryState *state = array_get(&self->states, i);
     const QueryStep *step = array_get(&self->query->steps, state->step_index);
-    if (state->start_depth + step->depth == self->depth) return true;
+    if ((uint32_t)state->start_depth + (uint32_t)step->depth == self->depth) return true;
   }
   return false;
 }

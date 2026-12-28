@@ -122,6 +122,12 @@ ulsp_add_test(engine_watch_health_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# The kernel's own feed, whichever it is here.
+ulsp_add_test(engine_native_watcher_test
+    SOURCES native_watcher_test.cpp
+    LINK    ulsp::engine
+    LABELS  integration concurrency)
+
 # A write under `.git/` that means "rescan" (watch/vcs_state.hpp), kernel faked.
 ulsp_add_test(engine_vcs_state_test
     SOURCES vcs_state_test.cpp

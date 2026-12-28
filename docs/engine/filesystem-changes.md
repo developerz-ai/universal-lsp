@@ -70,7 +70,11 @@ While files are still pending, one of those may have what it did not find, or us
 answer is `partial`, not `ok` or `not_found`, and offers `settle` (`ulsp settle` on the shell) first
 (`render::qualify`, which every tool's answer passes).
 
-"Queued" is a fact on Linux: inotify queues an event inside the writing syscall. FSEvents
+"Queued" is a fact on Linux: inotify queues an event inside the writing syscall. Windows
+completes a request of `ReadDirectoryChangesW` with the first change and gives all that follow to
+the next request, so `RdcwWatcher::poll` reads two: up to 1.4.0 it read one, and a `settle` whose
+first request held what was left of the save before missed the last save
+(`EngineNativeWatcher.EachSettleHasEverySaveBeforeIt`). FSEvents
 delivers later, and `FSEventStreamFlushSync` only hands over what the system's daemon
 has already passed on. So `Watcher::flush` on macOS writes a marker into a private
 temporary directory the same stream watches, and waits for its event; after 2 s without

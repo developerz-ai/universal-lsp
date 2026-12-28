@@ -16,6 +16,7 @@ session and subagent: nothing here repeats it. `AGENTS.md` is a link to it, for 
 | `/feature`    | one agent's work, from idea to merged                                    |
 | `/large-work` | more than that: one branch, a worktree per workstream, one PR, a release |
 | `/release`    | a version, until each of its users can have it                           |
+| `/dogfood`    | ulsp on real repositories, as an agent uses it                           |
 | `/planx`      | a plan another agent executes                                            |
 | `/check`      | the right gate tier                                                      |
 | `/fix-ci`     | a red job                                                                |

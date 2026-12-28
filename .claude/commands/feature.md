@@ -19,7 +19,7 @@ Goal: $ARGUMENTS
 4. **Test first.** Bug → reproducing test. Feature → that assertion. A new suite: the `build-and-test` skill.
 5. **Build the smallest correct thing**, with its first real caller.
 6. **Attack it** with CLAUDE.md's "See it before it happens". Search for siblings of every bug you meet.
-7. **Verify by tier**: `/check`. Fail one, fix one.
+7. **Verify by tier**: `/check`. Whether an agent is served by it: `/dogfood`.
 8. **PR**: CLAUDE.md, "Pull requests". `bin/pr wait <N>` until CI and the review spoke, `bin/pr ci <N>` for what is
    red, `bin/pr threads <N>` for the review; fix it all, push once. `bin/pr merge <N> --wait`.
 

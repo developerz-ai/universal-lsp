@@ -153,6 +153,8 @@ public:
 
     /// Ruby: the example groups so far that describe a class. Before finalize().
     std::vector<Described> described() const; // ruby_examples.cpp
+    /// Ruby: what names a factory so far, for an instance. Before finalize().
+    FactoryNames factory_names() const; // ruby_factories.cpp
 
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).

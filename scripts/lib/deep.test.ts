@@ -107,6 +107,59 @@ describe('the deep run', () => {
     ).toEqual(['fuzz_a', 'fuzz_b', 'fuzz_d']);
   });
 
+  it('sorts mixed declarations with an indented multiline loop', () => {
+    const cmake = [
+      '\tforeach(target fuzz_z',
+      '    fuzz_a\t fuzz_c',
+      '  )',
+      '\tadd_executable(fuzz_b b.cpp)',
+    ].join('\r\n');
+    expect(fuzzTargetsIn(cmake)).toEqual(['fuzz_a', 'fuzz_b', 'fuzz_c', 'fuzz_z']);
+  });
+
+  it('discards incomplete and invalid loops without hiding later declarations', () => {
+    const cmake = [
+      'foreach(target fuzz_incomplete',
+      '  foreach(target fuzz_invalid not_a_fuzz_target)',
+      '  add_executable(fuzz_b b.cpp)',
+      '  foreach(target fuzz_a)',
+      'foreach(target fuzz_unclosed',
+    ].join('\n');
+    expect(fuzzTargetsIn(cmake)).toEqual(['fuzz_a', 'fuzz_b']);
+  });
+
+  it('does not report a partial target name', () => {
+    expect(fuzzTargetsIn('add_executable(fuzz_prefix-extra a.cpp)')).toEqual([]);
+  });
+
+  it('publishes executable targets only after their commands close', () => {
+    const cmake = [
+      'add_executable(fuzz_unclosed a.cpp',
+      '  add_executable(fuzz_valid',
+      '    b.cpp)',
+      'add_executable(fuzz_unclosed_at_eof c.cpp # )',
+    ].join('\n');
+    expect(fuzzTargetsIn(cmake)).toEqual(['fuzz_valid']);
+  });
+
+  it('ignores bracket comments until the matching delimiter', () => {
+    const cmake = [
+      '  #== not a bracket comment',
+      '  #[[',
+      '    add_executable(fuzz_hidden a.cpp)',
+      '  ]]',
+      'message(STATUS "example") #[==[',
+      '  foreach(target fuzz_hidden_too)',
+      '  ]=]',
+      '  add_executable(fuzz_still_hidden b.cpp)',
+      ']==]',
+      'add_executable(fuzz_valid c.cpp)',
+      '#[=[',
+      'add_executable(fuzz_hidden_at_eof d.cpp)',
+    ].join('\n');
+    expect(fuzzTargetsIn(cmake)).toEqual(['fuzz_valid']);
+  });
+
   it('says why a step does not run here: left out on purpose, or its program is missing', () => {
     const step = { id: 'x', label: 'a check', argv: ['x'], scope: 'full' as const };
     const missing = () => null;

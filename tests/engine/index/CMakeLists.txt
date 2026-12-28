@@ -107,6 +107,12 @@ target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engin
 add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
+# What is found in each file of a project, as a hash: two builds compared, and what cachegrind
+# counts (docs/engine/performance.md, "a cold index").
+#   engine_extract_bench <root> [<ending>...]
+add_executable(engine_extract_bench extract_bench.cpp)
+target_link_libraries(engine_extract_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
 ulsp_add_test(engine_path_test
     SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp test_evidence_test.cpp
     LINK    ulsp::index)

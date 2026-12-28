@@ -378,7 +378,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (own && types.certain()) {
         return Outcome::park(); // no other class of the name has it for this one
     }
-    if (!rust) {
+    // Kotlin's `import shop.Till as Desk`: a `Desk` that shop has too is not what is meant.
+    const bool renamed =
+        self_.unseen_names == extract::UnseenNames::package &&
+        std::ranges::any_of(self_.imports_by_name.find(receiver_sid), [&](std::uint32_t row) {
+            const auto& imp = self_.imports[row];
+            return imp.declaring_only && imp.original != receiver;
+        });
+    if (!rust && !renamed) {
         auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
             o = members(std::move(o));

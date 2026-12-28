@@ -33,6 +33,10 @@ const std::map<std::string, std::string>& attributes() {
          "    room = 1\n\n\n@dataclass\nclass Sold(Item):\n    price: int = 2\n    room = 2\n\n"
          "    def total(self):\n        return self.price + self.room\n\n\n"
          "def make():\n    return Item(price=1).price + Sold(price=3).price\n"},
+        {"shared/gauge.py",
+         "class Gauge:\n    def __init__(self):\n        self._level = 0\n\n    @property\n"
+         "    def depth(self):\n        return self._level\n\n    @depth.setter\n"
+         "    def depth(self, value):\n        self._level = value\n"},
         {"shared/several.py",
          "class Left:\n    def __init__(self):\n        self.width = 1\n\n\n"
          "class Right:\n    def __init__(self):\n        self.width = 2\n\n\n"
@@ -190,11 +194,11 @@ TEST_F(LspInstanceVariable, IsNotRenamed) {
 INSTANTIATE_TEST_SUITE_P(
     Languages, LspRenameSymmetry,
     testing::Values(
-        // `area`, a property with a setter: from the setter `@area.setter` is left as it is.
+        // A property with a setter: from the setter `@depth.setter` is left as it is, in 1.4.0 too.
         Fixtures{"python",
                  ".py",
                  {"plugins/python", "analysis/fixtures/python/resolve"},
-                 {"constructs.py:46", "constructs.py:50"}},
+                 {"shared/gauge.py:10", "shared/gauge.py:6"}},
         Fixtures{"ruby", ".rb", {"plugins/ruby", "analysis/fixtures/ruby/resolve"}, {}}),
     [](const auto& test) { return test.param.language; });
 

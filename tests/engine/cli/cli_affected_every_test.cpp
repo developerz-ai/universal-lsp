@@ -222,7 +222,9 @@ TEST_F(CliAffectedEvery, TheNearestProvenPlaceIsTheReason) {
 // framework loads, but not where only a guess leads to it.
 TEST_F(CliAffectedEvery, WhatTheTestsLoadComesBeforeAGuessedStart) {
     Files files = leaf();
-    files.emplace_back("pkg/gate.py", "class Gate:\n    def is_open(self):\n        return 1\n\n\n"
+    // Built on something, or no guess would lead on from it: who has one of these wrote its name.
+    files.emplace_back("pkg/gate.py", "class Gate(Hatch):\n    def is_open(self):\n"
+                                      "        return 1\n\n\n"
                                       "def gate():\n    return 1\n");
     files.emplace_back("pkg/door.py", "class Door:\n    def is_open(self):\n        return 1\n");
     files.emplace_back("bin/run.py", "import sys\n\n\ndef main():\n    sys.argv[0].is_open()\n");

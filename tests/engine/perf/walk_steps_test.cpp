@@ -3,6 +3,7 @@
 #include "../index/index_fixture.hpp"
 #include "engine/index/affected.hpp"
 #include "engine/index/callers.hpp"
+#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "index/made_by_name.hpp"
@@ -178,6 +179,44 @@ TEST_F(WalkSteps, CallersOfManyOverriddenMethodsArePutBackOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 2), 2) << "the callers are the work, and there are as many";
+}
+
+// Where the callers of one file write a name they guess at was looked for in all references of the
+// file, once for each caller.
+TEST_F(WalkSteps, TheGuessesOfOneFileAreFoundInOnePass) {
+    const auto cost = [&](int guesses, bool evidence) {
+        fs::remove_all(repo());
+        spit(repo() / "a.py", "class A:\n    def go(self):\n        return 1\n");
+        spit(repo() / "b.py", "class B:\n    def go(self):\n        return 1\n");
+        std::string text;
+        for (int i = 0; i < guesses; ++i) {
+            text += "def test_c" + std::to_string(i) + "(x):\n    return x.go()\n\n\n";
+        }
+        // No edge says what this one means: the places of the others are left out beside it.
+        text += "def test_last(x):\n    match x:\n        case A(go=y):\n            return y\n";
+        spit(repo() / "tests/test_use.py", text);
+        const auto snap = reopened("guesses" + std::to_string(guesses) + (evidence ? "tests" : ""));
+        const auto seeds = nodes(*snap, "A.go");
+        const indexer::NameScan scan{.root = repo()};
+        if (evidence) {
+            const auto reached = indexer::impact(*snap, seeds, 1, false, {});
+            indexer::TestEvidence tests;
+            const auto taken =
+                steps_of([&] { tests = indexer::test_evidence(*snap, reached, scan); });
+            EXPECT_EQ(tests.possible.size(), 1U);
+            EXPECT_GE(tests.possible.front().lines.size(), static_cast<std::size_t>(guesses));
+            return taken;
+        }
+        std::vector<indexer::Unproven> open;
+        const auto taken =
+            steps_of([&] { open = indexer::unproven_zeroes(*snap, seeds, false, scan); });
+        EXPECT_EQ(open.size(), 1U);
+        EXPECT_EQ(open.front().uses.unexplained.size(), 1U);
+        EXPECT_EQ(open.front().guesses.size(), static_cast<std::size_t>(guesses));
+        return taken;
+    };
+    EXPECT_LE(growth([&](int n) { return cost(n, false); }, 100), linear) << "a zero";
+    EXPECT_LE(growth([&](int n) { return cost(n, true); }, 100), linear) << "the tests";
 }
 
 // `export * from './part7'`, once for each file of a package: whether one of them hands a name

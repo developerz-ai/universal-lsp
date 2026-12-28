@@ -40,6 +40,11 @@ the behaviour changes, so that change updates it and this page.
   both assign it below no class that does, or for a mixin that only reads it. Of these the first
   refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
   `LspRenameSymmetry`.
+- **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
+  `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
+  93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
+  follow proven edges first: asked of 60 symbols that both versions have, each gave as many lines as
+  before to within 1% (2026-12-28).
 - **Python: a rename from the setter of a property leaves `@depth.setter` as it is**, and one from the
   property writes both. Pinned as wrong: `LspRenameSymmetry`.
 - **Ruby: an instance variable is not renamed.** `attr_reader :side` and its like read `@side` by

@@ -188,6 +188,22 @@ const test::Project kPythonUses{
      "from p.cube import Cube\nfrom p.base import Box\nimport p.kinds as kinds\n"
      "def run(c: Cube, x, k: kinds.Size, t: 'Box'):\n    Box(side=1)\n    Cube(side=2)\n"
      "    return c.side, c.deep, c.edge, Cube.tint, x.low\n"}};
+// What a factory makes, and by it what each test calls, is said in a file of its own.
+const test::Project kFactories{
+    {"app/till.rb", "class Till\n  def close\n  end\nend\n"},
+    {"app/door.rb", "class Door\n  def close\n  end\nend\n"},
+    {"spec/factories.rb", "FactoryBot.define do\n  factory :till, aliases: [:box] do\n"
+                          "    door\n    factory :late_till\n  end\n"
+                          "  factory :door, class: 'Door'\nend\n"},
+    {"spec/more.rb", "Fabricator(:shelf, from: 'Door')\nFabricator(:rack, from: :shelf)\n"
+                     "Fabricator(:kid, from: :late_till)\n"},
+    {"spec/a_spec.rb", "describe Till do\n  let(:t) { create(:till) }\n"
+                       "  let(:many) { create_list(:door, 2) }\n  it(\"goes\") { t.close }\n"
+                       "  it(\"ends\") do\n    d = build(:door)\n    d.close\n"
+                       "    Fabricate(:rack).close\n  end\nend\n"},
+    {"spec/b_spec.rb", "describe Door do\n  let(:kid) { create(:kid) }\n"
+                       "  it(\"shuts\") { kid.close }\n  it(\"is\") { build(:box).close }\n"
+                       "end\n"}};
 const test::Project kScopedPhp{
     {"composer.json", "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}"},
     {"lib/text.php", "<?php\nnamespace App;\nfunction format() {}\nfunction area() {}\n"},
@@ -342,6 +358,7 @@ const std::map<std::string, const test::Project*> kProjects{
     {"autoloads", &test::kAutoloads},
     {"confined", &test::kConfined},
     {"crates", &kRustCrates},
+    {"factories", &kFactories},
     {"given_items", &kGivenRust},
     {"frameworks", &test::kFrameworks},
     {"headers", &kHeaders},
@@ -403,13 +420,14 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
 
 // What joins files that do not name each other: an autoloader, a test framework, a package, a
 // module between them; and what looks as if it did.
-INSTANTIATE_TEST_SUITE_P(
-    Joined, RandomSavesOfProjects,
-    testing::Combine(testing::Values("ambient_modules", "autoloads", "confined", "frameworks",
-                                     "modules", "shared_packages", "shown", "type_places"),
-                     testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
-                     testing::Values("extracted", "restored")),
-    name_seed_start);
+INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
+                         testing::Combine(testing::Values("ambient_modules", "autoloads",
+                                                          "confined", "factories", "frameworks",
+                                                          "modules", "shared_packages", "shown",
+                                                          "type_places"),
+                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                                          testing::Values("extracted", "restored")),
+                         name_seed_start);
 
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
@@ -444,8 +462,8 @@ INSTANTIATE_TEST_SUITE_P(Languages, RandomBatches,
 INSTANTIATE_TEST_SUITE_P(
     Projects, RandomBatches,
     testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
-                                     "confined", "crates", "frameworks", "given_items", "headers",
-                                     "macros", "modules", "overrides", "php_scopes",
+                                     "confined", "crates", "factories", "frameworks", "given_items",
+                                     "headers", "macros", "modules", "overrides", "php_scopes",
                                      "python_scopes", "python_uses", "routes", "shared_packages",
                                      "shown", "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),

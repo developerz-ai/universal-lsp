@@ -185,6 +185,38 @@ TEST_F(CliAffectedRails, AModelThatUsesWhatItHasIsTiedAsAnyOtherClass) {
     EXPECT_EQ(r.err.find("association"), std::string::npos) << r.err;
 }
 
+// The specs name no class: a factory makes the model for them, and others with it.
+TEST_F(CliAffectedRails, ASpecIsTiedToWhatItsFactoriesMake) {
+    const auto spec = [](const std::string& make) {
+        return "describe \"it\" do\n  let(:made) { " + make +
+               " }\n\n  it(\"is\") { expect(made).to be_valid }\nend\n";
+    };
+    spit(repo() / "spec/factories.rb",
+         "FactoryBot.define do\n  factory :invoice, aliases: [:bill] do\n    total { 6 }\n"
+         "    factory :late_invoice\n  end\n  factory :customer do\n    bill\n  end\n"
+         "  factory :order\nend\n");
+    spit(repo() / "spec/bill_spec.rb", spec("create(:bill)"));
+    spit(repo() / "spec/customer_spec.rb", spec("create(:customer)"));
+    spit(repo() / "spec/late_spec.rb", spec("build_list(:late_invoice, 2)"));
+    spit(repo() / "spec/order_spec.rb", spec("create(:order)"));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto sure = run({"affected", "app/models/invoice.rb", "--sure"}).out;
+    for (const std::string of : {"bill", "customer", "late"}) {
+        EXPECT_NE(sure.find("spec/" + of + "_spec.rb\n"), std::string::npos) << sure;
+    }
+    EXPECT_EQ(sure.find("spec/order_spec.rb"), std::string::npos) << sure;
+    // Who only has the word is a test of nothing here, and code of the program names no factory.
+    spit(repo() / "app/services/greeting.rb",
+         "class Greeting\n  def self.for(params)\n    params[:invoice]\n  end\nend\n");
+    spit(repo() / "test/services/greeting_test.rb", unit("Greeting", "Greeting.for({})"));
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto whole = run({"affected", "app/models/invoice.rb"});
+    EXPECT_EQ(whole.err, "");
+    for (const std::string other : {"spec/order_spec.rb", "test/services/greeting_test.rb"}) {
+        EXPECT_EQ(whole.out.find(other), std::string::npos) << whole.out;
+    }
+}
+
 // With a second class of that name, in a pack of the application, nobody can say which of them the
 // route is for.
 TEST_F(CliAffectedRails, ARouteThatMayNameEitherOfTwoActionsIsAGuess) {

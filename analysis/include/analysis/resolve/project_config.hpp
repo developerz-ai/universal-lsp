@@ -42,16 +42,19 @@ struct TsConfig {
 /// A file that a name of a package may stand for: which of them is meant, the conditions around
 /// it say (`"exports": {".": {"@acme/source": "./src/index.ts", "import": "./dist/index.js"}}`).
 struct PackageTarget {
-    /// Workspace-relative.
+    /// Workspace-relative; empty when `external`.
     std::string path;
-    /// The outermost condition around it that neither Node nor TypeScript knows by itself
-    /// (`@acme/source`, `browser`); empty: none is.
-    std::string condition;
+    /// The conditions around it that neither Node nor TypeScript knows by itself (`@acme/source`,
+    /// `browser`), the outermost first. It is meant where every one of them is met.
+    std::vector<std::string> conditions;
+    /// Another package, which only a name of `imports` may stand for.
+    bool external = false;
 
     bool operator==(const PackageTarget&) const = default;
 };
 
-/// A name of a package, with at most one `*`, and its targets in the order they are tried.
+/// A name of a package, with at most one `*`, and its targets, one at least: `choices` puts them in
+/// order.
 struct PackageName {
     std::string name;
     std::vector<PackageTarget> targets;
@@ -59,13 +62,23 @@ struct PackageName {
     bool operator==(const PackageName&) const = default;
 };
 
+/// A target of a name, and how many of its conditions the importing project does not name.
+struct Choice {
+    const PackageTarget* target;
+    std::ptrdiff_t unmet;
+};
+
+/// The targets of `name`, never none, in the order in which a file of `project` tries them: under
+/// conditions its tsconfig names, under what Node and TypeScript know, then under others
+/// (`browser`, a bundler's), the fewest unmet first. They point into `name`.
+std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
+
 struct PackageJson {
     std::string dir;
     std::string name;
     /// `exports`: "." or "./sub", the most specific first.
     std::vector<PackageName> exports;
-    /// `imports`, what the package's own files call `#sub`, the most specific first; none for
-    /// another package.
+    /// `imports`, what the package's own files call `#sub`, the most specific first.
     std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;

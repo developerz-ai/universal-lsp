@@ -268,10 +268,14 @@ count as changed.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
-  checkout does not hold maps to the `src/` file it was built from; of the targets of one name
-  those under a `customConditions` of the importer's tsconfig come first, those under what Node
-  and TypeScript know next, any other (`browser`) where nothing else names a file; an exact name
-  before a pattern, the longest pattern first), and
+  checkout does not hold maps to the `src/` file it was built from; an exact name before a
+  pattern, the longest pattern first; of the targets of one name those whose own conditions the
+  importer's tsconfig all names in `customConditions` come first, in the order of the file, those
+  under nothing but what Node and TypeScript know next, any other (`browser`) where nothing else
+  names a file, the fewest unmet conditions first; which of Node's and TypeScript's is met is not
+  known, so they are tried as `source`, `import`, `default`, `require`, `types`, `node`, until one
+  has a file; another condition written after a `default` is not read), its `imports` (`#db`: the
+  most specific name alone, which may be another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
   re-exports) and through a clause with no source (`export { f as run }`, of the module's own

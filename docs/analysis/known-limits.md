@@ -146,6 +146,9 @@ the behaviour changes, so that change updates it and this page.
   of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
   the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
   a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Swift: an extension does not know the type parameters of its type.** With `struct Box<T>`, the `T` in
+  `extension Box { func run(s: T) }` is taken for a class `T` of the module where there is one, and a
+  call on `s` is certain and wrong. Pinned: `TypesWhereWritten`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as

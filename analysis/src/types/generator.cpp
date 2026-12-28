@@ -181,18 +181,16 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
     std::erase_if(parameters, [this](TSNode p) { return no_type(p); });
     for (const auto p : parameters) {
         // The names: the `name` field (Go holds several: `[K, V any]`), else
-        // the first child that is a name (Java `T extends Shape`, Kotlin
-        // `reified T : Shape`, Swift `T: Shape`), else one the rules know, else the node.
+        // the first named child the rules know (Java `T extends Shape`, Kotlin
+        // `reified T`), else the node.
         const auto children = named(p);
         auto names = fields(p, "name");
+        std::erase_if(names, [](TSNode c) { // Swift calls the bound of `T: Shape` a name too
+            return !std::string_view(ts_node_type(c)).ends_with("identifier");
+        });
         if (names.empty()) {
-            const auto name = std::ranges::find_if(children, [](TSNode c) {
-                return std::string_view(ts_node_type(c)).ends_with("identifier");
-            });
             const auto known =
-                name != children.end() ? name : std::ranges::find_if(children, [this](TSNode c) {
-                    return rule(c) != nullptr;
-                });
+                std::ranges::find_if(children, [this](TSNode c) { return rule(c) != nullptr; });
             names.push_back(known != children.end() ? *known : children.empty() ? p : children[0]);
         }
         // A default still permits explicit substitution. Preserve the

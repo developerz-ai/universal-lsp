@@ -1,0 +1,57 @@
+name: Published
+
+# What users get, after a release: on each of the five systems the newest ulsp from the install
+# script, `ulsp update`, npm and, on Linux, the image (scripts/release/published.ts). release.yml
+# calls it last. It holds no right and changes nothing: red means that something public is wrong,
+# and docs/engine/releasing.md § "A bad release" says what to do then. By hand, at any time:
+#
+#   gh workflow run published.yml -f version=X.Y.Z
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: 'The version that every place has to give'
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'The version that every place has to give, e.g. 1.5.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  get:
+    name: Get it on ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: windows-x64
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+      - name: Get it as its users do
+        env:
+          VERSION: ${{ inputs.version }}
+        shell: bash
+        run: bun run scripts/release/published.ts "$VERSION"

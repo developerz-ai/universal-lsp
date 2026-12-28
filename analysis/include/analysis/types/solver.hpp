@@ -304,6 +304,8 @@ private:
     // members.cpp
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
+    /// Python's `Low.far`: what an instance of the class would read, but for a method.
+    bool read_class_attribute(Sym klass, const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
     bool decide_agree(const Constraint& c, std::uint32_t index);
     /// The member is another file's to know: the path to it, with what it is

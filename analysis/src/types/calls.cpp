@@ -199,8 +199,8 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     case ConstraintKind::call:
         if (term.kind == TermKind::statics) {
             if (builtins_.python_mro) {
-                if (made_by_metaclass(term.name)) {
-                    return true; // its `__call__` decides: unknown
+                if (is_self(term.name) || made_by_metaclass(term.name)) {
+                    return true; // `cls()` makes what the class below is; a `__call__` decides
                 }
                 bool local = false;
                 Sym owner = kNoId;

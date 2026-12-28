@@ -98,6 +98,10 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
     return true;
 }
 
+bool MappedFile::Probe::cut_short() const noexcept {
+    return false;
+}
+
 bool MappedFile::readable(uint64_t, uint64_t) const noexcept {
     return true;
 }
@@ -159,8 +163,9 @@ bool writable_only_by_caller(int fd, const struct stat& info) noexcept {
 
 bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit admit) noexcept {
     // O_NONBLOCK: opening a FIFO must not wait for a writer.
-    // The descriptor may close once mapped: a mapping keeps its own reference.
-    const Fd fd(::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+    // The descriptor closes with the probe: a mapping keeps its own reference.
+    Fd& fd = probe->file;
+    fd.reset(::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC));
     if (!fd)
         return false;
 
@@ -189,11 +194,20 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
             return false;
         mapped.data_ = static_cast<const unsigned char*>(address); // owned from here on
         mapped.size_ = size;
-        if (!in_place && !copy_privately(fd.get(), address, size))
-            return false;
+        if (!in_place) {
+            if (!copy_privately(fd.get(), address, size))
+                return false;
+            fd.reset(); // whatever becomes of the file now, these are its bytes
+        }
     }
     *out = std::move(mapped);
     return true;
+}
+
+bool MappedFile::Probe::cut_short() const noexcept {
+    struct stat now {};
+
+    return file && ::fstat(file.get(), &now) == 0 && static_cast<uint64_t>(now.st_size) < size;
 }
 
 bool MappedFile::readable(uint64_t offset, uint64_t length) const noexcept {

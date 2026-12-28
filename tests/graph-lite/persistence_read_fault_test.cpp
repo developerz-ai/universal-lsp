@@ -245,6 +245,14 @@ TEST(GraphLitePersistenceReads, AFileCutShortBeforeItsHeaderIsReadIsARefusedRead
         }
 }
 
+// A file others may write is copied, and the copy is whole: a cut after that
+// takes nothing from the graph.
+TEST(GraphLitePersistenceReads, AFileCutShortAfterItWasCopiedLoads) {
+    CutFile file;
+    EXPECT_EQ(file.cut_at("madvise_populate", 1, 0, std::filesystem::perms::group_write),
+              (std::pair{int{GRAPH_LITE_OK}, true}));
+}
+
 // The system is asked for pages, and a file of a few megabytes can hold tens of
 // thousands of sections, each with a gap before it.
 TEST(GraphLitePersistenceReads, AGapBetweenSectionsIsNotACallOfItsOwn) {

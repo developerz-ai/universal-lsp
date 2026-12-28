@@ -52,6 +52,15 @@ public:
         size_t read = 0;                 // out: how many arrived
         bool regular = false;            // out: a regular file, size and prefix valid
         uint64_t size = 0;               // out: its size
+#ifndef _WIN32
+        Fd file; // out: the file itself, unless the image is a copy that has all of it
+#endif
+
+        // Whether the file is shorter now than `size`, asked again. A verdict on
+        // its bytes is void then: a read ends early, and a mapping shows zeros
+        // from the cut to the end of that page, which is no signal. Never on
+        // Windows, where the open handle keeps writers out.
+        [[nodiscard]] bool cut_short() const noexcept;
     };
 
     // The caller's verdict on the prefix and size: false refuses the file

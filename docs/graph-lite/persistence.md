@@ -181,11 +181,18 @@ disk refuses it or somebody cut the file short meanwhile, is a signal and not an
 code. So on Linux 5.14 and later a load asks for each mebibyte
 (`madvise(MADV_POPULATE_READ)`) before it reads it, and a refusal is `IO` like any
 other refused read. It costs no extra pass: the call maps the pages the check would
-have faulted in. The block table is copied at once (8 bytes for each 64 KiB of file),
-since its hashes are read until the last section is verified. Two gaps remain, where it
-is still a signal: an older kernel and macOS, which have no such question, and a page
-lost after it was asked for. That is the mebibyte being verified, and then, while the
-checks of its structure read the file a second time, all of it.
+have faulted in. The block table is copied at once, since its hashes are read until the
+last section is verified: 8 bytes a block, under a sixteenth of the file however small
+its sections are, as each has a row of 64 bytes and starts on a 64-byte boundary. Two
+gaps remain, where it is still a signal: an older kernel and macOS, which have no such
+question, and a page lost after it was asked for. That is the mebibyte being verified,
+and then, while the checks of its structure read the file a second time, all of it.
+
+**Asked again at the end.** What a cut leaves of the last page is no signal: it reads as
+zeros from the cut on. So a load keeps the file open until it has an answer, and then
+asks for its size once more. A file shorter than it was when it was opened is `IO`,
+whatever the checks said, on every POSIX system. A file that is copied is not asked
+about once the copy has all of it: its verdict stands.
 
 **One scratch array while checking.** Proving a direction's lists against the
 edge rows reads, for every listed edge, both of that edge's ends — at an edge
@@ -338,7 +345,7 @@ algorithms fail visibly, this fails invisibly.
 | Bit-flip sweep          | Flipping any byte is refused at that byte or at the start of its hashed block, never a crash                 | `persistence_load_test.cpp`       |
 | Exhaustive damage       | Every bit of every byte flipped and every length cut is refused, on files that fill every section            | `persistence_exhaustive_test.cpp` |
 | Damage, right checksums | Every byte changed to six other values and resealed is refused, or is another graph's own file, read exactly | `persistence_exhaustive_test.cpp` |
-| Refused reads           | A refused `pread` or page, and a file cut short before a part of it is asked for, is `IO` and not a signal   | `persistence_read_fault_test.cpp` |
+| Refused reads           | A refused `pread` or page, and a file cut before a part of it is asked for or inside its last page, is `IO`  | `persistence_read_fault_test.cpp` |
 | Full disk               | A disk that fills up after any number of bytes keeps the old file and leaves nothing staged                  | `persistence_crash_test.cpp`      |
 | Structural refusal      | Checksum-valid files with a bad count, index, order or record are refused at the element                     | `persistence_load_test.cpp`       |
 | Reader fuzzing          | No input crashes, hangs or reads out of bounds; inputs are also tried with resealed checksums                | `fuzz/fuzz_load.cpp`              |

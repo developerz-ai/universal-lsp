@@ -66,14 +66,15 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
         // say) still gets the header's verdict — VERSION_MISMATCH for another
         // format version — instead of IO.
         std::array<unsigned char, graph_lite::internal::kHeaderBytes> header{};
-        MappedFile::Probe probe{header};
+        MappedFile::Probe probe;
+        probe.prefix = header;
         MappedFile file;
         const MappedFile::Admit admit = [](std::span<const unsigned char> prefix,
                                            uint64_t size) noexcept {
             return graph_lite::internal::verify_header(prefix, size, nullptr) == GRAPH_LITE_OK;
         };
         if (!MappedFile::open(path, &file, &probe, admit)) {
-            if (probe.regular) {
+            if (probe.regular && !probe.cut_short()) {
                 const graph_lite_status verdict = graph_lite::internal::verify_header(
                     probe.prefix.first(probe.read), probe.size, error_offset);
                 if (verdict != GRAPH_LITE_OK)
@@ -94,6 +95,12 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
         // Sections copied into the heap or skipped are never read again.
         for (const auto& section : unused)
             mapping->advise(section.offset, section.length, MappedFile::Advice::DontNeed);
+        // Whatever the checks said: they may have read zeros where the file was
+        // cut, or have been done with a page the graph has just lost.
+        if (probe.cut_short()) {
+            graph_lite_graph_destroy(std::exchange(*out, nullptr));
+            return report(GRAPH_LITE_ERR_IO, 0, error_offset);
+        }
         return status;
     } catch (...) {
         if (*out) {

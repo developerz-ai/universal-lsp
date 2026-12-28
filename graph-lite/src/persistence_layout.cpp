@@ -44,6 +44,19 @@ private:
         return true;
     }
 
+    // Whether the padding [begin, end) may be read. It is at the end of what
+    // precedes it, a section not yet read, so it is asked for alone. Gaps come in
+    // file order, and one in a page asked for already needs no call: at most one
+    // for each page of the file, however many sections it has.
+    [[nodiscard]] bool padding_readable(uint64_t begin, uint64_t end) noexcept {
+        if (file_ == nullptr || begin == end || end <= std::max(readable_, padding_))
+            return true;
+        if (!file_->readable(begin, end - begin))
+            return false;
+        padding_ = (end + kPageAlign - 1) / kPageAlign * kPageAlign; // no page is smaller
+        return true;
+    }
+
     // No verdict on the file, so no offset in it.
     graph_lite_status unreadable() { return fail(GRAPH_LITE_ERR_IO, 0); }
 
@@ -65,6 +78,7 @@ private:
     const MappedFile* file_;
     uint64_t* error_offset_;
     uint64_t readable_ = 0; // every byte below may be read
+    uint64_t padding_ = 0;  // the end of the last page asked for because of a gap in it
 };
 
 static_assert((uint64_t{1} << 20) % kBlockBytes == 0, "a part is checked by whole blocks");
@@ -133,8 +147,7 @@ graph_lite_status Checker::row(uint32_t index, uint32_t count, uint64_t* cursor,
         return corrupt(at + kRowOffset);
     if (length > size_ - offset)
         return corrupt(at + kRowLength);
-    // The padding is at the end of what precedes it, a section not yet read.
-    if (file_ != nullptr && !file_->readable(*cursor, offset - *cursor))
+    if (!padding_readable(*cursor, offset))
         return unreadable();
     if (const uint64_t bad = first_nonzero(*cursor, offset); bad != offset)
         return corrupt(bad);
@@ -151,8 +164,10 @@ graph_lite_status Checker::row(uint32_t index, uint32_t count, uint64_t* cursor,
 graph_lite_status Checker::checksums(const Section& blocks) {
     if (file_ != nullptr && !file_->readable(blocks.offset, blocks.length))
         return unreadable();
-    // Copied, 8 bytes for 64 KiB of file: its hashes are read through all that
-    // follows, and lie in pages that can be lost again after they were asked for.
+    // Copied: its hashes are read through all that follows, and lie in pages that
+    // can be lost again after they were asked for. 8 bytes a block, which is under
+    // a sixteenth of the file: a section of one block takes a row of 64 bytes and,
+    // aligned as it and the next one are, 64 more; any other block is 64 KiB.
     const std::span<const unsigned char> table =
         bytes_.subspan(static_cast<size_t>(blocks.offset), static_cast<size_t>(blocks.length));
     const std::vector<unsigned char> hashes(table.begin(), table.end());

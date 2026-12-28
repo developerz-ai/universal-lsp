@@ -106,6 +106,43 @@ What this does not cover:
 
 Tests: `fresh_answers_test.cpp` (the platform's watcher, a clock that stands still).
 
+### A file that is saved while it is read
+
+An editor or a formatter that saves in place cuts the file to nothing and writes it again. So no file
+of a repository is mapped: a page past the end of what is left is a `SIGBUS`, and the daemon that dies
+of it served every session. 1.4.0 did, for files of 64 KiB and more. `core::MappedFile` reads them, and
+looks at size, `mtime` and `ctime` before and after. When one of them changed, the bytes may be half of
+the old text and half of the new, and the file is read again, three times at most. One that is written
+without a pause is taken as it stands then: the write that goes on is an event of its own, and
+[a stat that young is not trusted](#when-a-stat-shows-that-a-file-did-not-change) either.
+
+Files of the cache are mapped, for each is written once, under a name of its own, and removed whole.
+Guard: `scripts/lint/mapped-files.ts`. Test: `EngineMappedFile`.
+
+### Another tree at the place of the root
+
+`git worktree remove` and `add` at one path, or `rm -rf` and a clone some seconds later, are daily work
+for an agent. inotify watches a directory and not a path, so the new tree is not watched, and up to
+1.4.0 a place that was still empty when it was scanned was not looked at again: every question was
+answered `not_found` from then on, with nothing pending (#519).
+
+Two things tell that the root went, and each sees what the other cannot:
+
+- **Its number.** With each poll one `lstat` asks whether the directory at the path is the one that is
+  watched. The kernel says `IN_DELETE_SELF` once nobody is in a directory any more, and `ulsp serve
+  --mcp` is started in it, as is the shell beside it: with a session open that event does not come.
+- **The event**, where nobody was in it. The number is given out again at once then, and the next
+  directory at the path mostly has the same.
+
+After that the place is looked at with each poll until a directory is there that can be read, and all
+of it is scanned. While it is gone, tools answer that the workspace is not a directory, and `status`
+has it as its `problem:`. Tests: `EngineInotify`, `RootReturnsTest`.
+
+Read in the code and not tried: the stream of macOS goes by the path, and reports a changed root as an
+overflow. The watch of Windows is on a handle of the old directory and fails with it, so `status` and
+each answer say `the root was removed or unmounted; reopen the workspace`: most likely only a new
+daemon finds the tree that came after.
+
 ### When a stat shows that a file did not change
 
 A sync that finds nothing changed, a rescan and a scan for a name leave a file closed when its

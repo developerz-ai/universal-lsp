@@ -292,7 +292,7 @@ and with `runWithRenderContext`, and its summary names the words nothing here ha
 
 `bin/qa affected` asks for the tests of a function and holds the answer to the test files that ran it.
 Those were recorded once, by a run of each suite under a tracer (`evals/ran/*.json`, `scripts/qa/ran/`):
-479 functions of rack, 400 of hono, 6,800 of django, of which 60 were asked.
+479 functions of rack, 400 of hono, 6,800 of django, of which 300 were asked.
 
 - **Recall**: of the test files that run the function, how many are listed.
 - **Precision**: of those listed, how many run it. Running a function is less than failing when it
@@ -308,33 +308,36 @@ Those were recorded once, by a run of each suite under a tracer (`evals/ran/*.js
 |         | `affected`                      |   100% |      8.3% |          64.3 of 105 |
 |         | `affected --sure`, `impact`     |  48.2% |     49.2% |                  5.2 |
 |         | `impact`, its possible ones too |  87.9% |     40.7% |                 11.5 |
-| django  | `affected`                      |  99.9% |      3.2% |           724 of 749 |
-|         | `affected --sure`, `impact`     |  14.1% |     22.2% |                 14.7 |
-|         | `impact`, its possible ones too |  48.6% |      9.1% |                  124 |
+| django  | `affected`                      |  99.9% |      5.5% |           739 of 749 |
+|         | `affected --sure`, `impact`     |   8.8% |     18.8% |                 19.1 |
+|         | `impact`, its possible ones too |  41.7% |     14.5% |                  117 |
 
 What that says to somebody who asks:
 
-- **`impact` is where to start, and no list to rely on.** It names 14 to 48 of 100 test files that run
-  the change, and of those it names 22 to 78 of 100 do. So it says at the end how to get every one.
+- **`impact` is where to start, and no list to rely on.** It names 9 to 48 of 100 test files that run
+  the change, and of those it names 19 to 78 of 100 do. So it says at the end how to get every one.
 - **`affected` misses no test in rack and hono, and is short where the code is.** For 121 of the 479
   functions of rack it lists five files or fewer, mostly one, where 1.4.0 listed all 40. For a function
   that everything goes through (`Rack::Request`, `Rack::Utils`) it still lists them all.
-- **For django it is the whole suite**, for 58 of the 60, and the answer says so with the reason. The
-  walk to the tests is not at fault. 56 of them reach the same component of 588 places where a
-  program or a request starts, and in 54 of the 58 no proven way leads to any such place, only
-  guesses: `register`, `handle` or `execute` on a value that nothing types. To leave out the rule that a framework may
-  start what is reached is no way out: by an estimate on the exported graph the lists would still have
-  some 615 files, and lack 9 of 100 tests. **What would shorten them is fewer guesses at those
-  names**, which is a matter of types (what `self.handle()` and `site.register()` are called on), not
-  of `affected`. A function there is run by 23 files on average; `--sure` lists 15 and misses six of
-  seven.
+- **For django it is the whole suite, nearly always**, and the answer says so with the reason. The walk
+  to the tests is not at fault. Of 60 functions looked into, 56 reach the same component of 588 places
+  where a program or a request starts, and for 54 of the 58 with every test on the list no proven way
+  leads to any such place, only guesses: `register`, `handle` or `execute` on a value that nothing
+  types. To leave out the rule that a framework may start what is reached is no way out: by an estimate
+  on the exported graph the lists would still have some 615 files, and lack 9 of 100 tests. **What
+  would shorten them is fewer guesses at those names**, which is a matter of types (what
+  `self.handle()` and `site.register()` are called on), not of `affected`. `--sure` lists 19 files
+  there, and misses nine of ten.
 
 What was tried and is not worth it: to treat a class with its bases and subclasses, all in the project,
 like one that stands alone ([known-limits.md](../analysis/known-limits.md)). On the exported graph of
 rack that gives 26.9 files where the rule as it is gives 26.6.
 
-Two functions of django miss one test each, both tags that a template calls by name. `localize_tag` is
-listed since (`CliAffectedEvery`, not measured again); `querystring` stands in a file that only a list in django's own engine names.
+Two functions of django miss a test, `querystring` and `ifchanged`. Both are tags that a template calls
+by name, in a file that only a list in django's own engine names. Two more had a short list and no word
+about it, for a test of their own hid who else starts them: a check behind a registry, and the test
+runner that a setting names, which missed hundreds. They are whole since 1.5
+(`CliAffectedEvery.ATestOfItsOwnDoesNotBoundWhatAFrameworkStarts`).
 
 ## Model-in-the-loop: sidekiq (defined, not yet run)
 

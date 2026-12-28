@@ -192,7 +192,7 @@ void PackWriter::compact() {
     const auto open = [&](std::uint32_t pack) -> std::string_view {
         auto it = mapped.find(pack);
         if (it == mapped.end()) {
-            auto file = core::MappedFile::open(dir_ / previous_.packs[pack].file);
+            auto file = core::MappedFile::map(dir_ / previous_.packs[pack].file);
             if (!file) {
                 // It existed when this writer started, under the writer lock.
                 throw core::IoError("cache::PackWriter::compact", file.error().problem(),
@@ -298,7 +298,7 @@ std::shared_ptr<const CheckpointFile> CheckpointFile::open_once(const fs::path& 
     std::vector<core::MappedFile> mapped;
     for (auto& p : packs.packs) {
         p.identity = core::identify(dir / p.file); // first: one put there since is not the one read
-        auto file = core::MappedFile::open(dir / p.file);
+        auto file = core::MappedFile::map(dir / p.file);
         if (!file) {
             throw PackGone("cache::CheckpointFile::open", file.error().problem());
         }

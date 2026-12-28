@@ -5,6 +5,8 @@
 #include "engine/session/workspace_host.hpp"
 
 #include <atomic>
+#include <filesystem>
+#include <system_error>
 
 namespace ulsp::session {
 namespace {
@@ -98,12 +100,18 @@ std::uint64_t WorkspaceHost::memory_bytes() const {
 
 HostStatus WorkspaceHost::status() const {
     const std::uint64_t memory = memory_bytes(); // it locks too
+    std::error_code ec;
+    const bool is_there = std::filesystem::is_directory(root_, ec); // a dead mount takes its time
     const std::scoped_lock lock(status_mutex_);
     HostStatus out = status_;
     out.state = state_.load();
     out.sessions = sessions_.load();
     out.memory_bytes = memory;
     out.last_used = last_used();
+    if (out.problem.empty() && !is_there) {
+        out.problem = "the directory is not there: it was deleted or moved "
+                      "(fix: pass where it is now as projectPath)";
+    }
     return out;
 }
 

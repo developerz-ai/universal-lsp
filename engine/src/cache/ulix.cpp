@@ -101,7 +101,7 @@ core::Hash128 ulix_fingerprint(std::string_view bytes) {
 }
 
 UlixFile UlixFile::open(const fs::path& path) {
-    auto mapped = core::MappedFile::open(path);
+    auto mapped = core::MappedFile::map(path);
     if (!mapped) {
         throw CacheRejected("cache::UlixFile::open", mapped.error().problem());
     }

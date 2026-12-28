@@ -83,6 +83,19 @@ TEST_F(HostLogTest, SaysHowLongAnIndexTookAndHowLargeItIs) {
         << whole[0];
 }
 
+// `status` had "complete: true, files_pending: 0" for a repository that was deleted.
+TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryIsNotThere) {
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(repo());
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    EXPECT_EQ(lease.host().status().problem, "");
+    fs::rename(repo(), scratch_.path() / "b");
+    EXPECT_EQ(lease.host().status().problem, "the directory is not there: it was deleted or moved "
+                                             "(fix: pass where it is now as projectPath)");
+    fs::rename(scratch_.path() / "b", repo());
+    EXPECT_EQ(lease.host().status().problem, "");
+}
+
 TEST_F(HostLogTest, SaysThatItCaughtUpWithMuchAndNothingOfASave) {
     session::WorkspaceRegistry registry(options());
     const session::Lease lease = registry.acquire(repo());

@@ -188,7 +188,8 @@ was deleted, so another process may have given the same name to a file as long.
 
 Not covered: a file of the cache that another program cuts short in place, or that a file
 server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
-ulsp does neither: it writes a file once, under a name of its own, and removes it.
+ulsp does neither: it writes a file once, under a name of its own, and removes it. Not so the files
+of a repository, which are [read and never mapped](filesystem-changes.md#a-file-that-is-saved-while-it-is-read).
 
 ### Before the first checkpoint
 
@@ -259,6 +260,8 @@ agent opened there: it is [no project](cli.md#which-repository) until it says so
 The other version's cache is not read, for each of its files would have to be proven the same
 ([ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)), and not
 deleted: a rollback within the day finds it as it was, then the sweep takes it as `superseded`.
+Nor would it save much to take over the facts of files that did not change: 9 of the 12 releases up to
+1.4.0 changed what is extracted, a grammar, a query, a plugin or the extractor, and all of 1.2 to 1.4.
 Only piped-in history is copied. Tests: `engine_cli_update_test`, `engine_mcp_update_test`.
 
 ## The read model

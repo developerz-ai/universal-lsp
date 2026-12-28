@@ -22,7 +22,7 @@ session and subagent: nothing here repeats it. `AGENTS.md` is a link to it, for 
 
 ## Budgets
 
-`CLAUDE.md` ≤ 12,000 characters · `SKILL.md` ≤ 50 lines · agent ≤ 35 · command ≤ 30. Compress prose; never compress a
+`CLAUDE.md` ≤ 10,000 characters · `SKILL.md` ≤ 50 lines · agent ≤ 35 · command ≤ 30. Compress prose; never compress a
 command, path, or version. `scripts/lint/agent-docs.ts` holds the budgets, and that each frontmatter is YAML with
 what its reader needs.
 

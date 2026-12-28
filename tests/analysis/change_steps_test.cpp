@@ -272,4 +272,31 @@ TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
         60, true);
 }
 
+// Read, resolved, and resolved again in the specs that ask for one.
+TEST(ChangeSteps, OfAFileOfManyFactoriesThatManyAskFor) {
+    grows_with_its_size(
+        [](int n) {
+            const auto all = [n](const std::function<std::string(const std::string&)>& one) {
+                return "FactoryBot.define do\n" + each(n, one) + "end\n";
+            };
+            Change change;
+            change.before["app/rows.rb"] = each(n, [](const std::string& i) {
+                return "class Row" + i + "\n  def held" + i + "\n  end\nend\n";
+            });
+            change.before["spec/a_spec.rb"] = each(n, [](const std::string& i) {
+                return "describe \"" + i + "\" do\n  let(:row) { create(:late" + i +
+                       ") }\n  it(\"is held\") { row.held" + i + " }\nend\n";
+            });
+            change.before["spec/factories.rb"] = all([](const std::string& i) {
+                return "  factory :late" + i + ", class: \"Row" + i + "\"\n";
+            });
+            change.written["spec/factories.rb"] = all([](const std::string& i) {
+                return "  factory :row" + i + ", aliases: [:line" + i + "] do\n    line" + i +
+                       "\n    factory :late" + i + "\n  end\n";
+            });
+            return change;
+        },
+        60, false, true);
+}
+
 } // namespace

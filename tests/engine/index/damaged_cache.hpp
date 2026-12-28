@@ -8,6 +8,7 @@
 
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/ulix.hpp"
+#include "stored_body.hpp"
 
 #include <cstddef>
 #include <filesystem>
@@ -32,17 +33,7 @@ inline std::size_t damage_facts(const std::filesystem::path& cache_dir) {
             cache::ByteReader in(stored, "FACTS entries");
             const auto n = in.u32();
             for (std::uint32_t i = 0; i < n; ++i) {
-                (void)in.u64(); // FactsKey: content hash, extractor version
-                (void)in.u64();
-                (void)in.u64();
-                (void)in.str(); // summary: language, defs, flags
-                (void)in.u32();
-                (void)in.u8();
-                (void)in.str(); // failure
-                (void)in.str(); // the words of its code
-                (void)in.str(); // the docs of its definitions
-                (void)in.str(); // where its comments and strings are
-                const std::string_view body = in.str();
+                const std::string_view body = stored_body(in);
                 section.replace(static_cast<std::size_t>(body.data() - stored.data()), body.size(),
                                 std::string(body.size(), '\xff'));
                 ++damaged;

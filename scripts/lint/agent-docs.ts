@@ -3,8 +3,9 @@
  *
  * The primary developer is an agent: it runs the command the doc prints. A doc
  * that says `bin/dev fuzz` or `--preset msan` costs a turn per reader and teaches
- * the agent to distrust every other line. Scanned: `.claude/**`, AGENTS.md and
- * `docs/**` (not docs/plans — plans are dated snapshots — nor CHANGELOG).
+ * the agent to distrust every other line. Scanned: `.claude/**`, CLAUDE.md,
+ * AGENTS.md where it says something else, and `docs/**` (not docs/plans — plans
+ * are dated snapshots — nor CHANGELOG).
  *
  * Checked, inside backticks and fenced blocks:
  *   `bin/dev <sub>`          <sub> is in scripts/dev.ts's COMMANDS
@@ -38,6 +39,7 @@ export const describe =
 const SCAN = [
   '.claude/*.md',
   '.claude/{agents,commands,skills}/**/*.md',
+  'CLAUDE.md',
   'AGENTS.md',
   'docs/**/*.md',
 ];
@@ -161,19 +163,20 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   const r = await readReality(root);
 
-  const main = Bun.file(`${root}/CLAUDE.md`);
-  const chars = (await main.exists()) ? (await main.text()).length : 0;
-  if (chars > ROOT_CHARS) {
+  const textOf = (rel: string) =>
+    existsSync(`${root}/${rel}`) ? readFileSync(`${root}/${rel}`, 'utf8') : '';
+  const main = textOf('CLAUDE.md');
+  const agents = textOf('AGENTS.md');
+  if (main.length > ROOT_CHARS) {
     findings.push({
       file: 'CLAUDE.md',
       line: 1,
-      message: `${chars} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
+      message: `${main.length} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
     });
   }
 
   // A checkout without links (Windows) has a file that holds the name of the other.
-  const agents = existsSync(`${root}/AGENTS.md`) ? readFileSync(`${root}/AGENTS.md`, 'utf8') : '';
-  if (chars > 0 && agents.trim() !== 'CLAUDE.md' && agents !== (await main.text())) {
+  if (main !== '' && agents.trim() !== 'CLAUDE.md' && agents !== main) {
     findings.push({
       file: 'AGENTS.md',
       line: 1,
@@ -185,7 +188,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
 
   for (const pattern of SCAN) {
     for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {
-      if (SKIP.test(rel)) continue;
+      if (SKIP.test(rel) || (rel === 'AGENTS.md' && agents === main)) continue;
       const external = EXTERNAL_PATHS.has(rel);
       for (const problem of readerProblems(rel, await Bun.file(`${root}/${rel}`).text()))
         findings.push({

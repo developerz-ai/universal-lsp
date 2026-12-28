@@ -1,5 +1,7 @@
 #include "keyword_args.hpp"
 
+#include "python_uses.hpp"
+
 #include <string_view>
 
 namespace ulsp::analysis::resolve {
@@ -19,9 +21,18 @@ std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref)
     if (!callee.certain() || callee.provenance != graph::Provenance::resolved) {
         return std::nullopt;
     }
-    const auto target = callee.targets.front();
-    if (target.file >= lookup.ws_.records.size()) {
+    auto target = callee.targets.front();
+    if (target.file >= lookup.ws_.records.size() || target.def == extract::kNone) {
         return std::nullopt;
+    }
+    if (const auto& called = lookup.ws_.records[target.file];
+        called.language == "python" &&
+        extract::names_type(called.surface().defs.kind[target.def])) {
+        const auto made = PythonUses(lookup).constructor(target, text);
+        if (!made) {
+            return std::nullopt;
+        }
+        target = *made;
     }
     const auto& there = lookup.ws_.records[target.file].surface();
     const auto parameter = there.parameter(target.def, text);

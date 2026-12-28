@@ -4,6 +4,7 @@
 #include "quoted_programs.hpp"
 
 #include <algorithm>
+#include <optional>
 
 namespace ulsp::analysis::resolve {
 
@@ -53,6 +54,21 @@ Outcome PythonUses::value(std::uint32_t ref) {
     return o.certain() && o.provenance == graph::Provenance::resolved && variable(o.targets.front())
                ? o
                : Outcome{};
+}
+
+std::optional<SymRef> PythonUses::constructor(SymRef cls, std::string_view keyword) {
+    constexpr std::string_view init = "__init__";
+    in_.consult(init);
+    const auto found = in_.find_member(cls, init, RefContext::call, 0);
+    if (!found || found->size() != 1) {
+        return std::nullopt;
+    }
+    const auto made = found->front();
+    const SymRef owner{made.file, in_.rec(made.file).surface().defs.parent[made.def]};
+    const auto fields = in_.direct_members(cls, keyword, RefContext::write, false);
+    const bool generated =
+        owner != cls && std::ranges::any_of(fields, [&](SymRef f) { return !of_instances(f); });
+    return generated ? std::nullopt : std::optional(made);
 }
 
 } // namespace ulsp::analysis::resolve

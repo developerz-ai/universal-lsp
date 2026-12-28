@@ -433,6 +433,11 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
   first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
   another object is given (`box.side = 1`) declare none.
+- **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
+  `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
+  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. An edge
+  is of a function and a name: beside one, an `x.limit` of no known type in the same function would
+  count as proven.
 - **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`
   in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
   is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.

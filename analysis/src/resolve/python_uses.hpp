@@ -1,5 +1,5 @@
 // What a name means in Python where the class of it does not say: an attribute that an instance is
-// given beside a base, a value written where a type stands.
+// given beside a base, a value written where a type stands, a class called.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
 
@@ -7,6 +7,7 @@
 #include "outcome.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -32,6 +33,10 @@ public:
     /// The variable that reference `ref` names where a type or a base is written: `a: IncEx` of
     /// `IncEx = Union[int, str]`, `class Till(Base)` of `Base = declarative_base()`.
     Outcome value(std::uint32_t ref);
+
+    /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
+    /// a field `keyword` of the class says that a decorator makes its constructor of those.
+    std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
 
 private:
     Lookup& in_;

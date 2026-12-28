@@ -153,9 +153,6 @@ public:
 
     /// Ruby: the example groups so far that describe a class. Before finalize().
     std::vector<Described> described() const; // ruby_examples.cpp
-    /// Ruby: what names a factory so far, for an instance. Before finalize().
-    FactoryNames factory_names() const; // ruby_factories.cpp
-
     /// `receivers`: the host language's, for receivers and bindings.
     /// `macros`: C, C++: those the tree has not (parse/prefix_macros.hpp).
     /// `extents`: ExtractContext's; may be null.
@@ -188,6 +185,11 @@ private:
     void keep_provided();
     /// The definition whose decorator `node` stands in, or null.
     static TSNode decorated_by(TSNode node);
+    // ruby_factories.cpp
+    /// Ruby: what the calls say of factories: the names each has, who names one, and which class.
+    void find_factories(const FileFacts& f);
+    /// What names a factory for an instance.
+    FactoryNames factory_names() const;
     // collector_defs.cpp
     void keep_defs(Rows& rows, bool c_family);
     // collector_routes.cpp

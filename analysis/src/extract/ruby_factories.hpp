@@ -1,5 +1,7 @@
 // FactoryBot and Fabrication: which class a factory makes, `factory :till` a Till, and which of a
-// file's calls are given what one makes (`@provider` and `@reference.provided` of the plugin).
+// file's calls are given what one makes. Read of the calls that are references already
+// (Collector::find_factories): a pattern for each spelling starts at every call of every file, and
+// all of them were a tenth of what it takes to match one, in projects without a factory too.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_RUBY_FACTORIES_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUBY_FACTORIES_HPP
 
@@ -19,10 +21,6 @@ using FactoryNames = std::unordered_set<const void*>;
 /// one it is written in), kProvidedType and the name of that. "" for any other call, and where
 /// nothing here says it: never a guess by its name.
 std::string factory_makes(TSNode call, std::string_view source);
-
-/// Whether `name`, of an `@reference.association`, says the class: false for the `:open_till` of a
-/// factory that says it otherwise.
-bool says_class(TSNode name, std::string_view source);
 
 /// What `create(:till)` has the type of, where its name is one of `names`: extract::kProvidedType
 /// and the factory's name. "" for any other call.

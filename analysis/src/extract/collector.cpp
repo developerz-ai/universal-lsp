@@ -399,9 +399,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             }
         }
     }
-    // `factory :open_till` in another names a factory, and no class.
-    const bool said = ref_role.context != RefContext::association || says_class(name, source_);
-    if (!ts_node_is_null(ref) && said && !zero_width(ts_node_is_null(name) ? ref : name)) {
+    if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         const bool key = ref_role.label == ".key";
         refs_.push_back(
             {ref_role.context, ts_node_is_null(name) ? ref : name, qualifier, qualifier_more,

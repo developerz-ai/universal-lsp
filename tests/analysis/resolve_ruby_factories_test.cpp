@@ -142,7 +142,9 @@ TEST(RubyFactories, OneThatIsMadeForAnotherIsNamedByIt) {
             << line;
     }
     const std::string trait = "  factory :door, class: 'Shop::Door' do\n    trait(:open) { side "
-                              "{ 1 } }\n    open\n    association :till, factory: :box\n  end\n";
+                              "{ 1 } }\n    open\n    association :till, factory: :box\n"
+                              "    association :till, factory: kind\n"
+                              "    association :till, factory: [kind, :till]\n  end\n";
     EXPECT_EQ(test::edges_from(shop(kTill + trait), "door"), "");
 }
 
@@ -168,6 +170,7 @@ TEST(RubyFactories, WithoutOneItIsAsBefore) {
     EXPECT_NE(two.find(kEither), std::string::npos) << two;
     EXPECT_EQ(of_test("shop.create(:till).close"), kEither) << "a method of the shop's";
     EXPECT_EQ(of_test("till"), "") << "a method or a variable is no factory";
+    EXPECT_EQ(of_test("write(<<~RUBY)\n      create(:till)\n    RUBY"), "") << "another program";
     // Code of the program has no factories: what is called so there is most likely its own.
     const auto job = test::edges_from(
         shop(kTill, {{"app/jobs/job.rb", "class Job\n  def run\n    build(:till).close\n  end\n"

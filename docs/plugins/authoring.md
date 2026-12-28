@@ -777,7 +777,7 @@ Tests and the strings that name something outside the code are captures in `fact
 | `@test.named`, with `@name`                   | only the name of this definition says that it is a test: it is one in a file whose path says so too. It wins over a `@test` on the same node. `def test_connection` in a class of the program is none |
 | `@test.title`, once or more, with `@test`     | the words the test is known by, instead of `@name`: `TEST_F(Till, Opens)` is `Till.Opens`, `("opens", "[till]")` is `opens`                                                                           |
 | `@test.fixture`, with `@test`                 | the class whose members the body of the test has with nothing in front of them                                                                                                                        |
-| `@provider`, `@provider.name`                 | this function is run by a framework, which hands its result to who names it: by the function's name, or by that string, or each of several. `@provider.everywhere`: to every test that sees it, too   |
+| `@provider`, `@provider.name`                 | this function is run by a framework, which hands its result to who names it: by the function's name, or by that string. `@provider.everywhere`: to every test that sees it, too                       |
 | `@reference.provided`, with `@name`           | names such a function: a parameter, a string. What `@reference.provided.not` holds, names with commas between, something else hands to the function under that decorator                              |
 | `@literal.env_var`, `@literal.sql_table`, ... | this string is the name of an environment variable, a table: searchable, and its users linked                                                                                                         |
 
@@ -785,9 +785,8 @@ A `@test` whose `@name` is no definition is one itself, a `function` called by i
 finds `test "closes the till" do`, and what the test calls is called by it. No code uses a title,
 so a rename of one is refused. The files whose providers every file below them is handed are named
 in `extraction.provider_files` (`conftest.py`). In Ruby a provider is a factory, which every test of
-the project is given: `create(:till)` has the type of what `factory :till` makes. A use that is given
-something else than the provider's result is a `@reference.call` with
-`(#set! reference.receiver "?provided[]")`: `create_list(:till, 3)`.
+the project is given: `create(:till)` has the type of what `factory :till` makes. No capture says
+so: the engine reads the calls that are references already (`analysis/src/extract/ruby_factories.cpp`).
 
 ## Routes
 

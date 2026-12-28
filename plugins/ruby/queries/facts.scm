@@ -479,12 +479,19 @@
   block: (_)) @definition.method
 
 ; Titled parts, which no name in code leads to: shared examples, tasks of Rake (`task :sweep,
-; [:days] => :environment do`).
+; [:days] => :environment do`); and factories of FactoryBot and Fabrication. What one makes, and who
+; asks for it, is read of the calls that are references already (extract/ruby_factories.cpp).
 ((call
   method: (identifier) @_m
     (#any-of? @_m "shared_examples" "shared_examples_for" "shared_context")
   arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)])
   block: (_)) @definition.section.title
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (_) @_m (#any-of? @_m "factory" "Fabricator")
+  arguments: (argument_list . [(simple_symbol) @name (string . (string_content) @name .)]))
+  @definition.section.title
   (#strip! @name "^:"))
 ((call
   !receiver
@@ -499,91 +506,6 @@
     ])
   ])
   block: (_)) @definition.section.title
-  (#strip! @name "^:"))
-
-; FactoryBot and Fabrication: `factory :till` is a titled part too, and makes a Till, or what `class:`
-; says (extract/ruby_factories.hpp). Who asks for one by its name has an edge to it, and
-; `create(:till)` has the type of what it makes. Each pattern here starts at every call of a Ruby
-; file, so what can share one does.
-((call
-  !receiver
-  method: (_) @_m (#any-of? @_m "factory" "Fabricator")
-  arguments: (argument_list . [
-    (simple_symbol) @name @provider.name
-    (string . (string_content) @name @provider.name .)
-  ])) @definition.section.title @provider @reference.association
-  (#strip! @name "^:"))
-(call
-  !receiver
-  method: (_) @_m (#any-of? @_m "factory" "Fabricator")
-  arguments: (argument_list
-    (pair
-      key: (_) @_k (#any-of? @_k "aliases" ":aliases")
-      value: [
-        (array (simple_symbol) @provider.name)
-        (symbol_array (bare_symbol) @provider.name)
-        (simple_symbol) @provider.name
-      ]))) @provider
-(call
-  !receiver
-  method: (_) @_m (#any-of? @_m "factory" "Fabricator")
-  arguments: (argument_list
-    (pair
-      key: (_) @_k (#any-of? @_k "class" ":class" "class_name" ":class_name" "from" ":from")
-      value: (string . (string_content) @name .
-        (#match? @name "^(::)?[A-Z][A-Za-z0-9_]*(::[A-Z][A-Za-z0-9_]*)*$"))))) @reference.association
-; `factory :kid, parent: :till`, `association :drawer, factory: [:till, :open]`.
-((call
-  !receiver
-  method: (_) @_m (#any-of? @_m "factory" "Fabricator" "association")
-  arguments: (argument_list
-    (pair
-      key: (_) @_k
-        (#any-of? @_k "parent" ":parent" "from" ":from" "factory" ":factory")
-      value: [
-        (simple_symbol) @name
-        (array . (simple_symbol) @name)
-        (symbol_array . (bare_symbol) @name)
-      ]))) @reference.call
-  (#set! reference.receiver "?provided[]")
-  (#strip! @name "^:"))
-(call
-  !receiver
-  method: (identifier) @_m (#eq? @_m "association")
-  arguments: (argument_list
-    . (simple_symbol) @reference.skip
-    (pair key: (_) @_k (#any-of? @_k "factory" ":factory"))))
-; A name alone in the body of one is what the factory of that name makes, where there is one.
-(call
-  !receiver
-  method: (_) @_m (#any-of? @_m "factory" "trait" "Fabricator")
-  block: (_ body: (_ (identifier) @name @reference.provided)))
-((call
-  !receiver
-  method: (_) @_m (#any-of? @_m "create" "build" "build_stubbed" "Fabricate")
-  arguments: (argument_list . (simple_symbol) @name)) @reference.provided
-  (#strip! @name "^:"))
-((call
-  receiver: (constant) @_on (#any-of? @_on "FactoryBot" "FactoryGirl" "Fabricate")
-  method: (identifier) @_m (#any-of? @_m "create" "build" "build_stubbed")
-  arguments: (argument_list . (simple_symbol) @name @reference.provided))
-  (#strip! @name "^:"))
-; A list of them, a hash, or what is made with another: it names the factory, and is no Till.
-((call
-  !receiver
-  method: (identifier) @_m
-    (#any-of? @_m "create_list" "build_list" "build_stubbed_list" "create_pair" "build_pair"
-      "attributes_for" "association")
-  arguments: (argument_list . (simple_symbol) @name)) @reference.call
-  (#set! reference.receiver "?provided[]")
-  (#strip! @name "^:"))
-((call
-  receiver: (constant) @_on (#any-of? @_on "FactoryBot" "FactoryGirl" "Fabricate")
-  method: (identifier) @_m
-    (#any-of? @_m "create_list" "build_list" "build_stubbed_list" "create_pair" "build_pair"
-      "attributes_for")
-  arguments: (argument_list . (simple_symbol) @name @reference.call))
-  (#set! reference.receiver "?provided[]")
   (#strip! @name "^:"))
 
 ; `till[0]`, `a <=> b`; and what Ruby itself runs by its name.

@@ -118,6 +118,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
     type_parameters_.index();
     drop_free_receivers();
+    if (f.language == "ruby") {
+        find_factories(f);
+    }
     title_tests();
     keep_provided();
     keep_defs(rows, f.language == "c" || f.language == "cpp");

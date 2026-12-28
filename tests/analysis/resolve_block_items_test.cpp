@@ -30,6 +30,10 @@ EdgeCase use(const char* what, const std::string& text, const std::string& to,
 const std::string kBeside =
     "suite('one', () => {\n  function make() { return 2; }\n  make();\n});\n";
 
+const std::string kTwoFakes = "suite('one', () => {\n  class Fake { shut() {} }\n});\n"
+                              "suite('two', () => {\n  class Base { shut() {} }\n"
+                              "  class Fake extends Base {}\n";
+
 INSTANTIATE_TEST_SUITE_P(
     TypeScript, BlockItems,
     ::testing::Values(
@@ -72,11 +76,22 @@ INSTANTIATE_TEST_SUITE_P(
             "suite('one', () => {\n  class Till { open() {} }\n});\n"
             "suite('two', () => {\n  function run(t: Till) { t.open(); }\n});\n",
             "shop.ts:Till.open"),
+        // Through a variable such a class is a guess (known-limits.md), of the right one.
         use("each callback's own class",
             "suite('one', () => {\n  class Fake { open() {} }\n});\n"
             "suite('two', () => {\n  class Fake { shut() {} }\n"
             "  function run(t: Fake) { t.shut(); }\n});\n",
-            "use.ts:Fake.shut"),
+            "use.ts:Fake.shut", "candidate"),
+        use("what the class of a callback inherits, whatever the one beside it has",
+            kTwoFakes + "  function run() { new Fake().shut(); }\n});\n", "use.ts:Base.shut"),
+        use("nothing of the class of the callback beside it",
+            kTwoFakes + "  function run() { new Fake().shut(); }\n});\n", "use.ts:Fake.shut",
+            "none"),
+        use("what a function's class inherits, whatever the file's has",
+            "class Fake { static shut() {} }\nexport function run() {\n"
+            "  class Base { static shut() {} }\n  class Fake extends Base {}\n"
+            "  Fake.shut();\n}\n",
+            "use.ts:run.Base.shut"),
         use("the block of a function",
             "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
             "shop.ts:make"),

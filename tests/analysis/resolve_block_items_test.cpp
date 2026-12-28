@@ -114,6 +114,35 @@ INSTANTIATE_TEST_SUITE_P(
             "class Fake { static shut() {} }\nexport function run() {\n"
             "  interface Fake { shut(): void }\n  Fake.shut();\n}\n",
             "use.ts:run.Fake.shut", "none"),
+        use("what is made beside an interface of the function",
+            "export function run() {\n  interface Till { size: number }\n  return new Till();\n}\n",
+            "shop.ts:Till"),
+        use("and not the interface",
+            "export function run() {\n  interface Till { size: number }\n  return new Till();\n}\n",
+            "use.ts:run.Till", "none"),
+        use("what is made beside an alias of the callback",
+            "suite('one', () => {\n  type Till = { size: number };\n"
+            "  function run() { return new Till(); }\n});\n",
+            "shop.ts:Till"),
+        use("the file's class that is made, beside an interface of the function",
+            "class Fake {}\nexport function run() {\n  interface Fake { size: number }\n"
+            "  return new Fake();\n}\n",
+            "use.ts:Fake"),
+        use("what is called beside an alias",
+            "export function run() {\n  type make = () => number;\n  return make();\n}\n",
+            "shop.ts:make"),
+        use("what is handed on beside an interface",
+            "export function run() {\n  interface make { size: number }\n  return "
+            "[1].map(make);\n}\n",
+            "shop.ts:make"),
+        use("the interface where a type is written",
+            "export function run(x: unknown) {\n  interface Till { size: number }\n"
+            "  const till: Till = x;\n  return till;\n}\n",
+            "use.ts:run.Till"),
+        use("the interface that declares what a constant of its name makes",
+            "interface Row { size: number }\ndeclare const Row: { new (): Row };\n"
+            "export function run() { return new Row(); }\n",
+            "use.ts:Row"),
         use("the block of a function",
             "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
             "shop.ts:make"),

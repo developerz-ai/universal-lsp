@@ -377,11 +377,26 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    usage: 'bin/dev tidy [--changed|--all]',
-    about: 'clang-tidy in parallel: what the change reaches (default), or everything',
+    usage: 'bin/dev parse [files...]',
+    about:
+      'does the compiler read them? The given C++ files or the changed ones, seconds each and ' +
+      'no build; without a build tree, with the flags of another worktree',
+    raw: true,
+    run: (_, argv) => script('parse', argv),
+  },
+  {
+    usage: 'bin/dev tidy [--changed | --all | --files <paths>]',
+    about:
+      'clang-tidy in parallel: what the change reaches (default), everything, or, without a ' +
+      'build, those files',
     raw: true,
     builds: true,
     async run(_, argv) {
+      if (argv.includes('--files')) {
+        // Its database and its cache are of this tree. No turn: it reads as parse does.
+        using _held = await lockTree('dev', asked());
+        await script('tidy', argv);
+      }
       using held = await lock('dev');
       await configure('dev', held);
       await compile('dev', held, ['--target', 'ulsp_generated']);

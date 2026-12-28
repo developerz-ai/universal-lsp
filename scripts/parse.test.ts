@@ -13,7 +13,8 @@ const SOURCES = {
   'engine/include/engine/one.hpp': '#pragma once\n#include "engine/two.hpp"\n',
   'engine/include/engine/two.hpp': '#pragma once\ninline int two() { return 2; }\n',
   'engine/src/a.cpp': '#include "engine/one.hpp"\nint a() { return two(); }\n',
-  'engine/src/b.cpp': '#include <dep.hpp>\nint b() { return dep(DEP); }\n',
+  'engine/include/engine/b.hpp': '#pragma once\nint b();\n',
+  'engine/src/b.cpp': '#include <dep.hpp>\n#include "engine/b.hpp"\nint b() { return dep(DEP); }\n',
   'engine/src/c_win.cpp': '#error "another system\'s"\n',
   'tests/fixtures/sample.cpp': 'int broken(\n',
 };
@@ -56,7 +57,10 @@ describe.skipIf(Bun.which('c++') === null || process.platform === 'win32')('bin/
     });
     const database = [
       entry('engine/src/a.cpp', `-I${fx.root}/engine/include`),
-      entry('engine/src/b.cpp', `-DDEP=1 -isystem ${fx.root}/build/deps`),
+      entry(
+        'engine/src/b.cpp',
+        `-DDEP=1 -I${fx.root}/engine/include -isystem ${fx.root}/build/deps`,
+      ),
     ];
     await Bun.write(`${fx.root}/build/dev/compile_commands.json`, JSON.stringify(database));
     await git('init', '-q', '-b', 'main');
@@ -84,6 +88,15 @@ describe.skipIf(Bun.which('c++') === null || process.platform === 'win32')('bin/
     const status = await run(['git', 'status', '--porcelain', '--ignored'], here);
     expect(status.stdout).toBe(' M engine/include/engine/two.hpp\n');
     expect((await run(['ls', `${fx.root}/build/dev`])).stdout).toBe('compile_commands.json\n');
+  });
+
+  it('reads the source of a changed header, also when another changed one includes it', async () => {
+    await write('engine/include/engine/b.hpp', '#pragma once\nlong b();\n');
+    await write('engine/src/c.cpp', '#include "engine/b.hpp"\nlong c() { return b(); }\n');
+    const done = await parse();
+    expect(done).toMatchObject({ code: 1 });
+    expect(done.said).toContain('\nengine/src/b.cpp:3:');
+    expect(done.said).toMatch(/✖ {2}engine\/include\/engine\/b\.hpp through engine\/src\/b\.cpp/);
   });
 
   it('reads a new source with what its neighbours include and define', async () => {

@@ -4,13 +4,15 @@
  *
  *   bun run scripts/tidy.ts [--changed] [-j N] [-- <clang-tidy args>]
  *   bun run scripts/tidy.ts --all       [-j N] [-- <clang-tidy args>]
+ *   bun run scripts/tidy.ts --files <paths> [-j N] [-- <clang-tidy args>]
  *   bun run scripts/tidy.ts [--changed | --all] --plan
  *   bun run scripts/tidy.ts [--changed | --all] --shard I/N
  *
  * `--changed` (the default) diffs against $BASE_REF (default origin/main) and
  * lints what scripts/lib/tidy-scope.ts selects; it widens to everything by
  * itself when the change could reach anything. `--all` is what CI runs outside
- * a pull request.
+ * a pull request. `--files` lints those, also in a worktree that never built: with
+ * the flags of one that did (scripts/lib/dev-database.ts).
  *
  * `--plan` lints nothing: it prints the selection and writes `tidy_shards`, the
  * job matrix CI splits it across, to $GITHUB_OUTPUT, with `tidy_stale`, the files
@@ -31,19 +33,23 @@
  * (scripts/lib/tidy-cache.ts). CI restores that cache from the last push to
  * main, so a pull request lints what it changed, not what it can reach.
  *
- * Needs build/dev configured and its generated sources built; `bin/dev tidy`
- * does both first.
+ * Needs build/dev configured and its generated sources built, here or, for `--files`,
+ * in another checkout; `bin/dev tidy` does both first, but for `--files`.
  */
 import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
+import { relative } from 'node:path';
 
 import { usageExit, wantsHelp } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
+import type { CompileCommand } from './lib/compile-commands.ts';
+import { DEV_DATABASE, DevDatabaseError, devDatabase } from './lib/dev-database.ts';
 import { fileChangedAt, standingAbove, startAfter } from './lib/file-changed.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
-import { dim, fail, ok, step } from './lib/log.ts';
+import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { planWorkers } from './lib/mem-budget.ts';
 import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import { repoPaths } from './lib/repo-paths.ts';
 import {
   cacheConfig,
   compileDirectory,
@@ -81,10 +87,10 @@ import {
 } from './lib/tidy-scope.ts';
 
 const USAGE =
-  'bin/dev tidy [--changed | --all] [-j N] [--plan | --shard I/N] [--enforced] [-- <clang-tidy args>]';
+  'bin/dev tidy [--changed | --all | --files <paths>] [-j N] [--plan | --shard I/N] [--enforced] [-- <clang-tidy args>]';
 if (wantsHelp(process.argv.slice(2))) {
   console.log(
-    `usage: ${USAGE}\n\nclang-tidy over what the change reaches (default), or --all.\n--enforced  only the checks that can fail the run, as CI does: a third less time`,
+    `usage: ${USAGE}\n\nclang-tidy over what the change reaches (default), or --all.\n--files  those, without a build: a worktree that has none takes the flags of one that has\n--enforced  only the checks that can fail the run, as CI does: a third less time`,
   );
   process.exit(0);
 }
@@ -98,13 +104,23 @@ try {
 const { mode, jobs, shard, plan, enforced, extra } = args;
 const checks = enforced ? [enforcedChecks(await Bun.file(`${REPO_ROOT}/.clang-tidy`).text())] : [];
 
-const built = `${TIDY_BUILD_DIR}/compile_commands.json`;
-if (!plan && !existsSync(`${REPO_ROOT}/${built}`)) {
-  fail(
-    `${built} is missing, so clang-tidy has no compile flags to parse with.\n` +
-      `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
-  );
-  process.exit(1);
+let commands: CompileCommand[] = [];
+if (!plan) {
+  try {
+    const { commands: found, from } = await devDatabase(REPO_ROOT);
+    // What the change reaches is judged by its own build, and only what is named by another's.
+    if (from !== REPO_ROOT && mode !== '--files')
+      throw new DevDatabaseError(
+        `${DEV_DATABASE} is missing, so clang-tidy has no compile flags to parse with. ` +
+          `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
+      );
+    commands = found;
+    if (from !== REPO_ROOT) step(`with the flags of ${relative(REPO_ROOT, from)}/build/dev`);
+  } catch (error) {
+    if (!(error instanceof DevDatabaseError)) throw error;
+    fail(error.message);
+    process.exit(1);
+  }
 }
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
 const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
@@ -113,13 +129,7 @@ const all = lintSources(tree);
 // What clang-tidy reads: the build's flags without precompiled headers, and an entry for each
 // linted header. Written before the run begins, like the cache directory below.
 const database = `${TIDY_DB_DIR}/compile_commands.json`;
-if (!plan)
-  await writeTidyDatabase(
-    `${REPO_ROOT}/${TIDY_BUILD_DIR}`,
-    `${REPO_ROOT}/${TIDY_DB_DIR}`,
-    REPO_ROOT,
-    all,
-  );
+if (!plan) await writeTidyDatabase(commands, `${REPO_ROOT}/${TIDY_DB_DIR}`, REPO_ROOT, all);
 // Made before the run begins: creating it moves its parent's change time, and a
 // header under that parent would then never be cached.
 if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
@@ -149,6 +159,17 @@ const scope = tidyScope({ changed, files: all });
 if (mode === '--changed') {
   files = scope.files;
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
+}
+if (args.files !== undefined) {
+  // bin/dev goes to the checkout's root; BIN_DEV_CWD is where it was typed.
+  const named = repoPaths(args.files, REPO_ROOT, process.env.BIN_DEV_CWD ?? REPO_ROOT);
+  const gone = named.find((file) => !existsSync(`${REPO_ROOT}/${file}`));
+  if (gone !== undefined) usageExit(`${gone} is not there`, USAGE);
+  files = all.filter((file) => named.includes(file));
+  reason = 'by name (--files)';
+  const others = named.filter((file) => !files.includes(file));
+  if (others.length > 0)
+    warn(`not linted, as no test, vendored file or graph-lite fragment is: ${others.join(' ')}`);
 }
 
 // Plan and shards read the same table from the same checkout, so they split alike.
@@ -233,15 +254,15 @@ if (extra.length === 0) {
     configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
   }
   linksAtStart = await treeLinks(REPO_ROOT, tree);
-  const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
-  const standing = await standingAbove([REPO_ROOT, ...includeDirs(commands)]);
+  const written = await Bun.file(`${REPO_ROOT}/${database}`).json();
+  const standing = await standingAbove([REPO_ROOT, ...includeDirs(written)]);
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
     config: cacheConfig([version.stdout, ...gcc, ...checks].join('\n'), configFiles, linksAtStart),
     rules,
-    flags: compileFlags(commands, database),
-    directory: compileDirectory(commands),
+    flags: compileFlags(written, database),
+    directory: compileDirectory(written),
     hash: fileHasher(),
     tree,
     since: began,

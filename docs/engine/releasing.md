@@ -88,6 +88,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`. No run at
    all: close and reopen the PR, which starts one. Never `gh workflow run
    ci.yml`: that run's `Aggregate CI` does not count for the PR.
+   **A grey or waiting CodeQL there means nothing**: it is GitHub's own workflow, which the `approve`
+   job does not know, and no check of it is required. The diff is versions and prose. Do not wait for
+   it: `Aggregate CI` and `Title is a conventional commit` are what to read.
 5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
    title untouched: `gh pr merge <N> --squash --match-head-commit <sha>`, once you have read its
    diff. `bin/pr merge` refuses it, and `--wait` would wait for good: it takes a review that
@@ -306,40 +309,71 @@ done.
 
 ## What a release run does
 
-| Job                   | Does                                                                                                                                                                     | Token                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
-| `verify`              | tag == version in the tree, then waits for CI's required `Aggregate CI` on the tagged commit (`scripts/release/ci-passed.ts`); a red or absent verdict stops the release | read, `checks: read`       |
-| `build`               | `release-build.yml`, the eight jobs indented here                                                                                                                        | read                       |
-| · `linux`             | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                             | read                       |
-| · `native`            | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                               | read                       |
-| · `sbom`              | CycloneDX from `third_party/manifest.json`                                                                                                                               | read                       |
-| · `windows-zip`       | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                         | read                       |
-| · `linux-packages`    | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                  | read                       |
-| · `installers`        | `install.sh`, `install.ps1` as release assets                                                                                                                            | read                       |
-| · `image`             | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                                                          | read                       |
-| · `install`           | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                                                      | read                       |
-| `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux))                                                                                                              | read                       |
-| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                | `id-token`, `attestations` |
-| `manifests`           | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                                                         | read                       |
-| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                      | read                       |
-| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                              | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                          | `id-token` (`npm` only)    |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                                                  | read                       |
-| `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                                                       | `packages: write`          |
+| Job                   | Does                                                                                                                                       | Token                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| `tag`                 | refuses any ref but a release tag, then: tag == version in the tree. Every other job waits for it                                          | read                       |
+| `verify`              | waits for CI's required `Aggregate CI` on the tagged commit and those under it, and the Rust ground truth (`scripts/release/ci-passed.ts`) | read, `checks: read`       |
+| `build`               | `release-build.yml`, the eight jobs indented here                                                                                          | read                       |
+| · `linux`             | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                               | read                       |
+| · `native`            | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                 | read                       |
+| · `sbom`              | CycloneDX from `third_party/manifest.json`                                                                                                 | read                       |
+| · `windows-zip`       | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                           | read                       |
+| · `linux-packages`    | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                    | read                       |
+| · `installers`        | `install.sh`, `install.ps1` as release assets                                                                                              | read                       |
+| · `image`             | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                            | read                       |
+| · `install`           | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                        | read                       |
+| `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                     | read                       |
+| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                  | `id-token`, `attestations` |
+| `manifests`           | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                           | read                       |
+| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                        | read                       |
+| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                | `contents: write`          |
+| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))            | `id-token` (`npm` only)    |
+| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                    | read                       |
+| `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                         | `packages: write`          |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
-with the tree's version, which `verify` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
+with the tree's version, which `tag` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
 questions to it (`scripts/binary-smoke.ts`). **Five targets or none:** `sign` refuses to continue
 if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
+
+**Everything is built beside `verify`, and nothing leaves before it.** `sign` wants `success` of
+each job a tag of its kind asks for (`verify`, `build` and `macos`; for graph-lite `verify` and
+`graph-lite`), and all that signs, writes or publishes waits for `sign`. So:
+
+| What happens                         | Then                                                                                                      |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| a ref that is no release tag         | `tag` fails in its first step; nothing else starts                                                        |
+| a tag that does not name the version | the same, in its last step                                                                                |
+| CI or the Rust ground truth is red   | `verify` fails; the builds go on for nothing, and the release stays a draft                               |
+| that was a flake, green after re-run | `gh run rerun <id> --failed` runs `verify`, then goes on with the files the first attempt built           |
+| a build fails, hangs or is cancelled | `sign` is skipped; the same command builds that one again                                                 |
+| one job is run again after the end   | what follows it runs again too; `publish` refuses other files than the public ones and accepts those same |
+
+**A red `verify` while the builds are green** is a failed run, not a finished one. Its page is red, with
+`CI passed on what is tagged` the one red job, and says "Nothing is released" with the check, the commit
+and the next command. The builds show green, and
+everything from `Checksums, signature, provenance` on is grey, `skipped`. The release is still a draft:
+`gh release view <tag> --json isDraft` says `true`. Nobody gets a mail, because a bot started the run, so
+look: `gh run watch <id> --exit-status` ends with the run and fails with it. Then:
+
+1. Open the run that is red: `Aggregate CI` of the commit that is named, or `Rust ground truth`.
+2. A flake: `gh run rerun <that run> --failed`, and wait until it is green.
+3. Wait until the release run is over, up to 25 minutes after `verify`: GitHub runs nothing again in a
+   run that goes on, and one that is cancelled ends as `cancelled`, also with a red job in it, so it
+   does not cancel itself. Then `gh run rerun <release run> --failed`. It asks for the verdict again and signs what is
+   built already.
+4. A defect: `gh release delete <tag> --yes` deletes the draft and leaves the tag. Fix it on `main`, and
+   merge the next release PR.
 
 ### The rehearsal
 
 The release preset (LTO, musl, a static CRT, a deployment target) is
 compiled by no other lane, and a tag that does not build is a version nobody gets. So the build is
 a workflow of its own, `release-build.yml`: `release.yml` calls it, and a pull request that changes
-the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, and the
-two CMake files that are the release's (`scripts/release-build.test.ts` holds that list). Not a
+the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, the
+CMake files that are the release's and the Windows build's last check (`scripts/release-build.test.ts`
+holds that list). Not a
 required check, since a path filter leaves it absent elsewhere: read it before you merge.
 
 A pull request rehearses each recipe once. A green run leaves a cache entry named after the content
@@ -352,8 +386,12 @@ gh workflow run release-build.yml --ref main     # before the release PR, after 
 ```
 
 It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
-clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105. No compiler cache, as
-at the tag.
+clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105.
+
+**No cache, here or at the tag**, for anything that ships: not the compiler's, not the dependencies',
+not Bun's. An entry is what an earlier run of main left, and a release cannot tell what that was.
+It would save the builds little anyway: a fifth of the Linux one is the link, which no cache holds.
+The `macos` suite ships nothing and starts from main's objects (`scripts/release-parity.test.ts`).
 
 `install` runs on all five systems: `install.sh` or `install.ps1` from a local server over the
 built files, then `ulsp update` out of what that installed to a published release, and on Linux
@@ -385,6 +423,12 @@ differently (`MACOS_SOURCES` in `scripts/lib/affected.ts`). The pull request ran
 on the suites that can differ there, for a diff that names that system's code, and builds
 graph-lite standalone for a graph-lite change.
 
+The Windows build has a precompiled header from 1.5.0 on, as the Linux ones do: 789 s and not 1,364,
+on a runner. clang loses the copy constructor of an exception thrown in one there, and
+`std::exception_ptr` then frees twice what it owns. `cmake/windows_pch_exceptions.hpp` names each such type, and
+the build fails when an object that the linker made holds one without it, with its name
+(`scripts/lib/windows-throws.ts`): add that name to the header.
+
 Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
 found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older
 than the one it shipped with (`STL1000: Unexpected compiler version`); the v0.1.0
@@ -397,7 +441,7 @@ script from the tree and restores no cache; its only inputs are the artifacts
 uploaded earlier in the same run. `scripts/release-parity.test.ts` asserts that shape,
 along with SHA-pinned actions, per-job permissions, timeouts and the runner set.
 
-A `graph-lite-v*` tag runs `verify`, packages the library's sources, and goes
+A `graph-lite-v*` tag runs `tag` and `verify`, packages the library's sources, and goes
 through the same `sign`, `notes` and `publish`. It builds no engine binary.
 
 ### The release body
@@ -432,6 +476,7 @@ Build the Linux binary locally exactly as the release does:
 
 ```bash
 docker build -f docker/release.Dockerfile -o out/amd64 .   # out/amd64/ulsp, ulsp.debug (arm64 on ARM)
+mkdir -p out/root && mkdir -m 1777 out/root/cache          # where the image keeps its index
 docker build -f docker/image.Dockerfile -t ulsp out && docker/smoke.sh ulsp
 ```
 
@@ -505,7 +550,18 @@ docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz
 `scratch` plus the static binary, for `linux/amd64` and `linux/arm64`. Without
 arguments it is `ulsp serve --mcp --no-daemon`: MCP over stdio, the workspace is
 the working directory, the process exits on stdin EOF. It needs no network, so
-run it with `--network none`. There is no shell in the image; what stands after it
+run it with `--network none`. It keeps its index in `/cache`, where any user may write, so it runs
+under any `--user` who can read the repository, and with a root file system that is read-only:
+
+```bash
+docker run --rm -i --network none --user "$(id -u)" --cap-drop ALL --read-only --tmpfs /cache \
+  -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:vX.Y.Z
+```
+
+Up to 1.4.0 another user than root got an error to each tool call, unless told
+`-v <volume>:/cache -e XDG_CACHE_HOME=/cache` with a volume that is theirs.
+
+There is no shell in the image; what stands after it
 is a command line of ulsp's
 ([with a cache to keep](distribution.md#channels)). Up to 1.2.0 the whole of `serve` was the
 entry point, and a command needs `--entrypoint /ulsp`, which works with every version:
@@ -531,7 +587,8 @@ tags `sha-<commit>` and `src-<hash>`; they stay where they are, and no new ones 
 - **By one script, `scripts/release/image.ts`.** It pushes the image under its digest alone, reads it
   back from the registry, compares the binary of each platform with the tarball's by SHA-256 and
   starts it (`docker/smoke.sh`, the network removed: `--version`, an MCP `initialize` and a `status`
-  call, then `init` and `search` on a read-only checkout). Only then does it get a name.
+  call, then `init` and `search` on a read-only checkout, also as a user it does not know). Only
+  then does it get a name.
 - **`vX.Y.Z` and `latest` follow the published release.** `release.yml`'s `image` job needs
   `publish`, so a release that stays a draft has neither. `latest` is the newest published stable
   release, never "this run's": run an old release's job again and it gets its version, and `latest`
@@ -636,7 +693,7 @@ differs from it (it reads through `gh api` and writes nothing).
 
 ```json
 {
-  "description": "Code intelligence for AI agents (MCP) and editors (LSP) in one static binary: definitions, callers, call paths and the impact of a change, in 53 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
+  "description": "ulsp: code intelligence for AI agents (MCP) and editors (LSP) in one static binary. Definitions, callers, call paths, and what a change breaks, in 53 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
   "homepage": "https://www.developerz.ai",
   "topics": [
     "ai-agents",
@@ -662,7 +719,15 @@ differs from it (it reads through `gh api` and writes nothing).
   ],
   "has_discussions": true,
   "allow_squash_merge": true,
-  "squash_merge_commit_title": "PR_TITLE"
+  "squash_merge_commit_title": "PR_TITLE",
+  "security": {
+    "vulnerability_alerts": true,
+    "automated_security_fixes": true,
+    "private_vulnerability_reporting": true,
+    "secret_scanning": true,
+    "secret_scanning_push_protection": true,
+    "code_scanning": ["actions", "javascript-typescript"]
+  }
 }
 ```
 
@@ -672,6 +737,15 @@ differs from it (it reads through `gh api` and writes nothing).
   which `pr-title.yml` never saw.
 - `has_discussions`: questions and plugin show-and-tell belong there, not in
   issues; `.github/ISSUE_TEMPLATE/config.yml` links it.
+- `security` is what GitHub does for a public repository for nothing. Alerts cover the packages of
+  `bun.lock` and the bindings. **Two things they do not cover.** An action pinned by its hash, as
+  each of ours is, brings no alert, only the weekly pull request of a newer version. And no database
+  watches the C libraries of `third_party/manifest.json`: before a release, look at the advisories
+  of those that read what others wrote, mbedTLS, zstd, tree-sitter and Lua.
+- `code_scanning` is CodeQL's default setup. GitHub runs it on pull requests, on `main` and once a
+  week, in no workflow of ours. It reads the workflows, which hold the signing key, and the scripts
+  that run beside it. Not C++: sanitizers, fuzzing and clang-tidy read that, and each language is
+  one more of the 20 jobs the organisation may run at once.
 
 To apply:
 
@@ -679,7 +753,13 @@ To apply:
 gh repo edit developerz-ai/universal-lsp --description "<description>" --homepage "<homepage>" \
   --enable-discussions --enable-squash-merge --add-topic <topic>,<topic>
 gh api -X PATCH repos/developerz-ai/universal-lsp -f squash_merge_commit_title=PR_TITLE
+gh api -X PUT repos/developerz-ai/universal-lsp/vulnerability-alerts
+gh api -X PUT repos/developerz-ai/universal-lsp/automated-security-fixes
+gh api -X PATCH repos/developerz-ai/universal-lsp/code-scanning/default-setup \
+  -f state=configured -f query_suite=default -f 'languages[]=actions' -f 'languages[]=javascript-typescript'
 ```
+
+`--check` prints the command of each security setting that is off.
 
 Labels the automation expects: `autorelease: pending` and `autorelease: tagged`
 (created by release-please on its first run), and `type:perf` beside the existing

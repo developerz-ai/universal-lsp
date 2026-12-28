@@ -3,8 +3,8 @@ import { describe, expect, it } from 'bun:test';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
-import { expectWholeThrows } from './lib/windows-throws.ts';
-import { canConfigureWindows, configureWindows, must } from './lib/windows-tree.ts';
+import { expectWholeThrows, LINKED_OBJECTS } from './lib/windows-throws.ts';
+import { CLANG, canConfigureWindows, configureWindows, must } from './lib/windows-tree.ts';
 
 const NAMED = `${REPO_ROOT}/cmake/windows_pch_exceptions.hpp`;
 const named = await Bun.file(NAMED).text();
@@ -80,6 +80,38 @@ void use(int i) { struct Local {}; if (i == 1) fail(); if (i == 2) throw Mine();
       expect(problem).not.toContain('use.cpp');
       await build(scratch.dir, ['ulsp::Error', 'ulsp::Coded<3>']);
       expect(await expectWholeThrows(tree)).toBe(2);
+    }, 60_000);
+
+    it('is seen in what the linker of the published binary makes of a bitcode object', async () => {
+      // Its `.obj` files are for the link-time optimisation, and hold no table. Compiled here as
+      // the linker does it, and under the names it gives them (cmake/ReleaseStatic.cmake).
+      using scratch = scratchDir('ulsp-pch-exceptions-');
+      const at = (name: string) => `${scratch.dir}/${name}`;
+      await Bun.write(
+        at('error.hpp'),
+        `namespace ulsp { struct Error { Error(); Error(const Error&); }; }
+inline void fail() { throw ulsp::Error(); }
+`,
+      );
+      await Bun.write(at('bare.cpp'), 'void bare() { fail(); }\n');
+      await Bun.write(
+        at('whole.cpp'),
+        'void whole() { (void)sizeof([](const ulsp::Error& e) { throw e; }); fail(); }\n',
+      );
+      const clang = [CLANG, '--target=x86_64-pc-windows-msvc', '-std=c++20', '-O2', '-c'];
+      const bitcode = [...clang, '-flto=thin'];
+      await must([...bitcode, '-x', 'c++-header', at('error.hpp'), '-o', at('error.pch')]);
+      for (const name of ['bare', 'whole']) {
+        const using = ['-include-pch', at('error.pch'), at(`${name}.cpp`)];
+        await must([...bitcode, ...using, '-o', at(`${name}.obj`)]);
+        const linked = at(`lto-${name}/llvmcache-1`);
+        await Bun.write(linked, '');
+        await must([...clang, '-x', 'ir', at(`${name}.obj`), '-o', linked]);
+      }
+      expect(await expectWholeThrows(at('lto-whole'), LINKED_OBJECTS)).toBe(1);
+      await expect(expectWholeThrows(at('lto-bare'), LINKED_OBJECTS)).rejects.toThrow(
+        '  Error@ulsp@@ (llvmcache-1)',
+      );
     }, 60_000);
   },
 );

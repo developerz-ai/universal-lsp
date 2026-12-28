@@ -254,8 +254,9 @@ static Debug tree.
 (`cmake/BuildSpeed.cmake`) parses the ones nearly every file includes once: `file_facts.hpp`
 for the analysis, `index_snapshot.hpp` for the index, and per layer for the test suites
 (`ulsp_test_pch`, `tests/CMakeLists.txt`). It takes 25-43% off a file. Add a header there only
-when most files of the target include it: an edit to it rebuilds the target. The release build
-and clang-tidy compile without any of it, so a file still has to include what it uses. On
+when most files of the target include it: an edit to it rebuilds the target. The `release` preset,
+the published macOS binaries and clang-tidy compile without any of it, so a file still has to include
+what it uses. On
 Windows a file compiled so takes half the time, and one thing more is needed: clang loses the
 copy constructor of an exception thrown in a precompiled header there, and an error handed
 between threads was freed twice. `cmake/windows_pch_exceptions.hpp` names each type our headers

@@ -103,6 +103,31 @@ describe('the lanes of a CI run', () => {
     expect(ciJobs.fill?.env?.DEBUG_INFO).toBe('$' + `{{ ${chosen} }}`);
   });
 
+  it('every other workflow that starts from those caches compiles with the same flags', async () => {
+    // The Rust ground truth did not: at 1.4.0 it compiled all 1,053 files beside a cache that held
+    // them, 17 of the 18 minutes that release waited for it.
+    const starting: Record<string, string[]> = {};
+    for (const file of new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)) {
+      if (file === 'ci.yml') continue;
+      const text = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
+      for (const { steps = [] } of Object.values(
+        (Bun.YAML.parse(text) as { jobs: Record<string, Job> }).jobs,
+      ))
+        if (steps.some(({ with: input }) => String(input?.key).startsWith('ccache-')))
+          starting[file] = steps.flatMap(
+            ({ run = '' }) => run.match(/cmake --preset .*?(?= && cmake|$)/gm) ?? [],
+          );
+    }
+    expect(starting).toEqual({
+      // The macOS suite, by the script that ci.yml's cell runs: its flags are the same ones.
+      'release.yml': [],
+      'remote.yml': [
+        'cmake --preset "$preset" -DULSP_DEBUG_INFO="$([ "$preset" = asan ] && echo ON || echo OFF)"',
+      ],
+      'rust-truth.yml': ['cmake --preset release -DULSP_DEBUG_INFO=OFF'],
+    });
+  });
+
   it('splits the suites as the clang-tidy plan finds the push, and widely when it says nothing', () => {
     const outputs = ciJobs.detect?.outputs ?? {};
     const step = 'steps.detect.outputs.';
@@ -140,25 +165,30 @@ describe('the lanes of a CI run', () => {
       reach: 'narrow',
     });
     const saved: string[] = [];
-    for (const { compiler } of push.dev) saved.push(`ccache-dev-${compiler}`);
+    for (const { cache } of push.dev) saved.push(`ccache-${cache}`);
     for (const { cache, shard } of push.fill) if (shard === '1/1') saved.push(`ccache-${cache}`);
-    for (const { suite, runner } of push.portability)
-      if (suite === 'whole') saved.push(`${runner} ccache-dev-clang`);
+    for (const { suite, runner, cache } of push.portability)
+      if (suite === 'whole') saved.push(`${runner} ccache-${cache}`);
     if (push.tidy === '--all' && ciJobs['tidy-cache']) saved.push('tidy');
     expect(saved.sort()).toEqual([
       'ccache-asan',
       'ccache-dev-clang',
-      'ccache-dev-gcc',
+      'ccache-dev-gcc-1',
+      'ccache-dev-gcc-2',
       'ccache-release',
-      'macos-15 ccache-dev-clang',
+      'macos-15 ccache-dev-clang-1',
       'tidy',
-      'windows-2025 ccache-dev-clang',
+      'windows-2025 ccache-dev-clang-1',
+      'windows-2025 ccache-dev-clang-2',
     ]);
-    // The families the jobs restore, by key: no other one.
-    const families = [...ci.matchAll(/restore-keys: (\S.*)$/gm)].map(([, key = '']) =>
-      key.replaceAll('$' + '{{ runner.os }}-', ''),
+    // The families the jobs restore, by key: no other one. Which of them a job names is the
+    // plan's (ci-plan.test.ts). The last of a split suite's is for the run after its split changed.
+    const families = Object.values(ciJobs).flatMap(({ steps }) =>
+      steps.flatMap(({ with: input }) => String(input?.['restore-keys'] ?? '').split('\n')),
     );
-    expect([...new Set(families)].sort()).toEqual([
+    const named = families.map((key) => key.replaceAll('$' + '{{ runner.os }}-', ''));
+    expect([...new Set(named)].filter(Boolean).sort()).toEqual([
+      'ccache-$' + '{{ matrix.beside }}-',
       'ccache-$' + '{{ matrix.cache }}-',
       'ccache-asan-',
       'ccache-dev-$' + '{{ matrix.compiler }}-',

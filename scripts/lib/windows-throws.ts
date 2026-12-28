@@ -27,16 +27,19 @@ export function bareThrows(object: Buffer): string[] {
   return [...found].sort();
 }
 
+/** What lld leaves of a link with link-time optimisation, in the directory of `/lldltocache`. */
+export const LINKED_OBJECTS = 'llvmcache-*';
+
 /** Throws when an object under `tree` has such a throw; returns how many it read. */
-export async function expectWholeThrows(tree: string): Promise<number> {
+export async function expectWholeThrows(tree: string, objects = '**/*.obj'): Promise<number> {
   const where = new Map<string, string>();
   let read = 0;
-  for (const path of new Glob('**/*.obj').scanSync({ cwd: tree })) {
+  for (const path of new Glob(objects).scanSync({ cwd: tree })) {
     read++;
     const object = Buffer.from(await Bun.file(`${tree}/${path}`).arrayBuffer());
     for (const type of bareThrows(object)) if (!where.has(type)) where.set(type, path);
   }
-  if (read === 0) throw new Error(`${tree}: no .obj to look at; build it first`);
+  if (read === 0) throw new Error(`${tree}: no ${objects} to look at; build it first`);
   if (where.size > 0) {
     const types = [...where].map(([type, path]) => `  ${type} (${path})`).join('\n');
     throw new Error(

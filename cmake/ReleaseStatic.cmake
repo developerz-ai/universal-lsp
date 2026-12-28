@@ -40,6 +40,9 @@ if(ULSP_RELEASE_STATIC)
         add_link_options("LINKER:--build-id=sha1")
     elseif(WIN32)
         set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+        # The objects the link-time optimisation makes stay here, for the look into them that
+        # follows (scripts/lib/windows-throws.ts): what the compiler left is bitcode.
+        add_link_options("LINKER:/lldltocache:${CMAKE_BINARY_DIR}/lto")
     endif()
     # macOS has no static libSystem: the binary links the system libraries every
     # Mac ships, and nothing else.

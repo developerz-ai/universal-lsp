@@ -16,8 +16,11 @@
 FROM alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 AS build
 
 # clang + lld + llvm (llvm-ar, for LTO archives); g++ supplies libstdc++ and the
-# static libgcc the link needs; binutils supplies objcopy/strip.
-RUN apk add --no-cache binutils clang cmake g++ linux-headers lld llvm musl-dev samurai
+# static libgcc the link needs; binutils supplies objcopy/strip. mimalloc is for the compiler
+# and the linker themselves, below ("insecure": without the guard pages, in a container that is
+# thrown away): musl's has one lock for all threads, and the link runs one on every core.
+RUN apk add --no-cache binutils clang cmake g++ linux-headers lld llvm mimalloc2-insecure \
+    musl-dev samurai
 
 # Functions that came out the same, the copies of templates above all, are in the binary once;
 # `safe`: not those whose address somebody takes.
@@ -42,10 +45,11 @@ COPY packaging/launchd packaging/launchd
 # The commit a crash file names (docs/engine/crash-reports.md).
 ARG ULSP_COMMIT=unknown
 
-# The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds.
+# The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds. Nothing of the
+# preloaded allocator is in what comes out: the binary is the same bytes without it.
 RUN --mount=type=cache,target=/root/.cache/CPM \
     CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static "-DULSP_COMMIT=$ULSP_COMMIT" \
- && cmake --build --preset release-static
+ && LD_PRELOAD=/usr/lib/libmimalloc-insecure.so.2 cmake --build --preset release-static
 
 # Split the symbols out, strip the binary, and leave a debuglink so gdb finds
 # ulsp.debug beside it. Then prove the stripped binary still runs and is static.

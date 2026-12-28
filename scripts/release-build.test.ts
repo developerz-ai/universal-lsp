@@ -43,7 +43,7 @@ const cellsOf = (job: Job | undefined) => job?.strategy?.matrix.include ?? [];
 describe('release-build.yml', () => {
   it('is the one recipe: a release calls it, and builds nothing itself', () => {
     expect(release.build?.uses).toBe(`./${FILE}`);
-    expect(release.build?.needs).toBe('verify');
+    expect(release.build?.needs).toBe('tag');
     for (const made of ['buildx build', 'native-build.ts --target', 'package.ts', 'nfpm'])
       expect({ made, here: text.includes(made), there: releaseText.includes(made) }).toEqual({
         made,
@@ -71,10 +71,11 @@ describe('release-build.yml', () => {
     const uploaded = jobs.installers?.steps?.at(-1)?.with?.path?.trim().split('\n') ?? [];
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
-    // And what image.ts reads.
+    // And what image.ts reads, and what keeps the exceptions of the Windows binary whole.
     const read =
       '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
-      'docker/image.Dockerfile docker/smoke.sh';
+      'cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
+      'scripts/lib/windows-throws.ts';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );
@@ -108,9 +109,9 @@ describe('release-build.yml', () => {
     expect(rehearsed?.steps?.at(-1)?.with?.key).toBe('$' + '{{ needs.plan.outputs.mark }}');
   });
 
-  it('takes its version from the tree, which `verify` has compared with the tag', () => {
+  it('takes its version from the tree, which `tag` has compared with the tag', () => {
     expect(text).not.toContain('github.ref_name');
-    expect(runsOf(release.verify).join('\n')).toContain('version-check.ts --tag "$REF_NAME"');
+    expect(runsOf(release.tag).join('\n')).toContain('version-check.ts --tag "$REF_NAME"');
     // Each binary says it itself. The native ones: in native-build.ts, before the smoke.
     expect(runsOf(jobs.linux)).toContain(
       'bun run scripts/release/version-check.ts --binary out/ulsp',

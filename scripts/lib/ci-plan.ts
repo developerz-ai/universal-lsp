@@ -11,10 +11,10 @@
  *                (verified-tree.ts): only what a pull request does not run is left
  * Both shortcuts must be established; the default is to run.
  *
- * A PULL REQUEST WAITS, main does not. So a pull request's suites are split when there is much
- * to compile (suite-shards.ts), and its macOS and Windows cells run the suites that can answer
- * differently there. Main runs each whole, in one job: what the pull request left out, and the
- * objects its caches hold.
+ * A PULL REQUEST WAITS, so its suites are split (suite-shards.ts), further when there is much to
+ * compile, and its macOS and Windows cells run the suites that can answer differently there. Main
+ * runs every suite, what the pull request left out, and compiles the objects its caches hold. A
+ * release waits for that verdict, so its two longest, gcc's and Windows's, are split as well.
  */
 import {
   computeAffected,
@@ -38,14 +38,26 @@ export interface PlanInput {
   reach: Reach;
 }
 
+/**
+ * Which of main's compiler caches a job starts from. A suite main splits leaves one archive for
+ * each of its jobs, of what that one compiled: no job has every object. So a job restores its own,
+ * which it also saves, and the one `beside` it, or a suite that moved to the other shard, and on a
+ * pull request, which splits otherwise, half of what it needs, would be compiled again.
+ */
+interface Archives {
+  cache: string;
+  /** '' where main compiles all of it in one job. */
+  beside: string;
+}
+
 /** One job of the dev suite. */
-export interface DevCell {
+export interface DevCell extends Archives {
   compiler: 'clang' | 'gcc';
   shard: string;
 }
 
 /** One job on macOS or Windows. */
-export interface PortabilityCell {
+export interface PortabilityCell extends Archives {
   runner: (typeof PORTABILITY_RUNNERS)[number];
   /** The engine's suites it runs: those that can answer differently there, all, or none. */
   suite: 'platform' | 'whole' | 'none';
@@ -84,16 +96,26 @@ export interface Plan {
 /**
  * How many jobs share a pull request's suites. `wide` is a push that has most of the engine to
  * compile again: its jobs share that out (`share`). A push that compiles little is bound by its
- * tests, and spends no more jobs than keep it under eight. Windows takes 1.7 times Linux's time for the same tests: in one
- * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/ci.md has the
- * arithmetic.
+ * tests, and spends no more jobs than keep it under eight minutes. Windows takes 1.7 times Linux's
+ * time for the same tests: in one job it was that push's longest lane, 7.5 and 9.9 minutes, and
+ * then the dev suite was. docs/standards/ci.md has the arithmetic.
+ *
+ * `main` is every other event's, whatever there is to compile. Two at most: a job restores its own
+ * archive and one more (Archives).
  */
 export const SHARDS = {
-  narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 2 },
+  narrow: { dev: 2, asan: 4, 'macos-15': 1, 'windows-2025': 2 },
   wide: { dev: 2, asan: 4, 'macos-15': 2, 'windows-2025': 2 },
+  main: { gcc: 2, 'macos-15': 1, 'windows-2025': 2 },
 } as const;
 
 const shards = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);
+
+/** The archives of the job that is `at` among its suite's, of a suite main runs in `total`. */
+const archives = (name: string, total: 1 | 2, at: number): Archives => ({
+  cache: `${name}-${(at % total) + 1}`,
+  beside: total === 1 ? '' : `${name}-${((at + 1) % total) + 1}`,
+});
 
 function portabilityCells(
   portable: readonly string[],
@@ -102,11 +124,12 @@ function portabilityCells(
 ): PortabilityCell[] {
   const graphLite = graphLiteOffLinux(portable);
   const engine = (runner: PortabilityCell['runner']): PortabilityCell[] => {
-    const split = shards(pull ? SHARDS[reach][runner] : 1);
-    return split.map((shard) => ({
+    const split = shards(SHARDS[pull ? reach : 'main'][runner]);
+    return split.map((shard, at) => ({
       runner,
       suite: pull ? 'platform' : 'whole',
       shard,
+      ...archives('dev-clang', SHARDS.main[runner], at),
       // The last shard: the first one builds more.
       graph_lite: graphLite && shard === split.at(-1),
     }));
@@ -114,7 +137,13 @@ function portabilityCells(
   const cells: PortabilityCell[] = [];
   if (macosEngine(portable)) cells.push(...engine('macos-15'));
   else if (graphLite)
-    cells.push({ runner: 'macos-15', suite: 'none', shard: '1/1', graph_lite: true });
+    cells.push({
+      runner: 'macos-15',
+      suite: 'none',
+      shard: '1/1',
+      ...archives('dev-clang', SHARDS.main['macos-15'], 0),
+      graph_lite: true,
+    });
   // Main runs it for every build: that is where a break in shared code shows.
   if (!pull || windowsEngine(portable)) cells.push(...engine('windows-2025'));
   return cells;
@@ -155,15 +184,24 @@ export function planCi(input: PlanInput): Plan {
     const tidy = skip ? undefined : pull ? '--changed' : '--all';
     return { ...NOTHING, subsystems, tidy };
   }
-  const whole = (compiler: DevCell['compiler']): DevCell => ({ compiler, shard: '1/1' });
+  // `fill` compiles all of clang's in one job.
+  const clang = (shard: string): DevCell => ({
+    compiler: 'clang',
+    shard,
+    cache: 'dev-clang',
+    beside: '',
+  });
+  const gcc = shards(SHARDS.main.gcc).map(
+    (shard, at): DevCell => ({
+      compiler: 'gcc',
+      shard,
+      ...archives('dev-gcc', SHARDS.main.gcc, at),
+    }),
+  );
   const share = pull && reach === 'wide';
   const filled = (...caches: ObjectsCell['cache'][]) =>
     caches.map((cache): ObjectsCell => ({ cache, shard: '1/1' }));
-  const dev = pull
-    ? shards(SHARDS[reach].dev).map((shard): DevCell => ({ compiler: 'clang', shard }))
-    : skip
-      ? [whole('gcc')]
-      : [whole('clang'), whole('gcc')];
+  const dev = pull ? shards(SHARDS[reach].dev).map(clang) : skip ? gcc : [clang('1/1'), ...gcc];
   return {
     subsystems,
     dev,

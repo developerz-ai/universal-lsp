@@ -223,7 +223,7 @@ scripts and procedural macros of ripgrep and of every crate its lockfile pins, s
 marked `runsProjectBuild` and `bin/qa scip` refuses it. `bin/check --deep` leaves it out and
 says so at the end. `rust-truth.yml`, a machine thrown away after the job, is the one place that
 passes `--allow-project-build`; `release-please.yml` starts it at each engine tag and
-`release.yml` builds nothing until it is green. The other six only read the project:
+`release.yml` signs nothing until it is green. The other six only read the project:
 `scripts/qa/project-build.ts` lists the commands that do and the options that keep them so
 (`javac -proc:none`, `GOPROXY=off`), and a manifest row with any other command must be marked.
 `scripts/project-build.test.ts` holds all of it.

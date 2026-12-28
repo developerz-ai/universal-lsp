@@ -197,6 +197,31 @@ std::vector<std::string> renamed_spellings(const IndexSnapshot& snap, std::uint3
 
 namespace {
 
+/// Whether something else than `node` is called `name` in its languages.
+bool has_namesakes(const IndexSnapshot& snap, std::uint32_t node, std::string_view name) {
+    const auto& t = snap.symbols();
+    const auto own = snap.graph().entity(node);
+    const auto group = speech(t.language(snap.graph().ref(node).row));
+    return std::ranges::any_of(snap.exact(name), [&](analysis::index::Row row) {
+        return t.name(row) == name && speech(t.language(row)) == group &&
+               std::ranges::find(own, snap.row_node(row)) == own.end();
+    });
+}
+
+/// Whether the import statement at `begin` names the file at `path`.
+bool imports_file(const analysis::extract::FileFacts& facts, std::uint32_t begin,
+                  std::string_view path) {
+    const auto& imports = facts.imports;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto range = imports.range[i].bytes;
+        if (range.begin <= begin && begin < range.end &&
+            spec_names(facts.str(imports.spec[i]), path)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// The sites of a symbol whose edge does not say what they mean.
 struct InDoubt {
     std::vector<SitePlace> places;
@@ -207,26 +232,33 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
                  const std::vector<ReferenceSite>& sites, const NameScan& scan, bool guesses) {
     InDoubt out;
     const auto row = snap.graph().ref(node).row;
-    if (row == kNoIndex) {
+    if (row == kNoIndex || sites.empty()) {
         return out;
     }
     const std::string name(snap.symbols().name(row));
     const bool crowded = crowded_name(snap, name);
+    const bool namesakes = has_namesakes(snap, node, name);
+    const std::string_view path = snap.files()[snap.row_file(row)]->path;
     WorkspaceWords words(snap, scan.root, snap.symbols().language(row));
     for (std::size_t i = 0; i < sites.size();) {
         const std::uint32_t file = sites[i].file;
         std::optional<FileText> text; // read for the first site in doubt
         const bool shadowed = brought_from_outside(snap, file, name, words);
-        const auto apart = written_apart(snap.files()[file]->extracted->facts(), name, crowded);
+        const auto& facts = snap.files()[file]->extracted->facts();
+        const auto apart = written_apart(facts, name, crowded);
         for (; i < sites.size() && sites[i].file == file; ++i) {
             const ReferenceSite& site = sites[i];
-            if ((site.import && !shadowed) || (!site.certain && !site.shared && !guesses)) {
+            // The file uses the symbol, and may take another of its name all the same: `import a`
+            // and `from b import Till`.
+            const bool taken = site.import && namesakes && !imports_file(facts, site.begin, path);
+            if ((site.import && !shadowed && !taken) ||
+                (!site.certain && !site.shared && !guesses)) {
                 continue;
             }
             const NodeRef& source = snap.graph().ref(site.source);
             const auto scope =
                 source.row == kNoIndex ? analysis::extract::kNone : snap.row_def(source.row);
-            if (site.certain && !apart.contains(scope) && !shadowed) {
+            if (site.certain && !apart.contains(scope) && !shadowed && !taken) {
                 continue;
             }
             if (!text) {

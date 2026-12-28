@@ -440,9 +440,13 @@ NameVerdict FileNames::by_syntax(const NameSubject& subject, std::uint32_t begin
         proves(subject, {.kind = Place::Kind::member, .receiver = place.receiver}, begin)) {
         return NameVerdict::taken;
     }
-    const auto verdict = by_place(subject, place, begin, end);
-    if (verdict == NameVerdict::open && takes(subject, place, begin, end)) {
-        return NameVerdict::taken;
+    auto verdict = by_place(subject, place, begin, end);
+    if (verdict == NameVerdict::open) {
+        verdict = handed(subject, place, begin, end);
+        // A path may name a module that is no file: `use shop::till::Open`.
+        if (verdict == NameVerdict::explained && !files_are_modules(language_->id())) {
+            verdict = NameVerdict::open;
+        }
     }
     return verdict == NameVerdict::open && place.kind == Place::Kind::plain &&
                    in_own_body(subject, begin)

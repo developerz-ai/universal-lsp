@@ -379,7 +379,7 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         out.push_back(std::move(symbol));
         return out;
     }
-    return resolve_past_locals(service, view, cursor, stop);
+    return resolve_imported(service, view, cursor, stop);
 }
 
 std::vector<Symbol> twins(Service& service, const Symbol& symbol, const std::stop_token& stop) {

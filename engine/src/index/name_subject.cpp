@@ -54,6 +54,10 @@ bool holds_anything(std::string_view language) {
            language == "ruby" || language == "php";
 }
 
+bool files_are_modules(std::string_view language) {
+    return language == "python" || speech(language) == speech("typescript");
+}
+
 WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t ref, bool apart) {
     const auto receiver = facts.str(facts.refs.receiver[ref]);
     if (elixir_key(facts, ref)) {
@@ -242,10 +246,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
 
 const Namesake* NameSubject::namesake(Row row) const {
     const auto found = std::ranges::lower_bound(*family_.others, row, {}, &Namesake::first);
-    return found == family_.others->end() || found->first != row ||
-                   std::ranges::binary_search(rows_, row)
-               ? nullptr
-               : &*found;
+    return found == family_.others->end() || found->first != row || own(row) ? nullptr : &*found;
 }
 
 bool NameSubject::namesake_in(std::string_view name_of_type) const {

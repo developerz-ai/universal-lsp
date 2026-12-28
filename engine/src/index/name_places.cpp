@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <iterator>
 #include <set>
 #include <span>
 
@@ -77,7 +78,14 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
                                               std::optional<std::uint32_t> at) const {
     std::vector<std::uint32_t> out;
     const auto reaches = [&](std::uint32_t import) {
-        const auto scope = at ? enclosing(facts_->imports.range[import].bytes.begin) : kNone;
+        if (!at) {
+            return true;
+        }
+        const auto [known, fresh] = import_scopes_.try_emplace(import, kNone); // each call asks
+        if (fresh) {
+            known->second = enclosing(facts_->imports.range[import].bytes.begin);
+        }
+        const auto scope = known->second;
         if (scope == kNone) {
             return true;
         }
@@ -90,9 +98,12 @@ std::vector<std::uint32_t> FileNames::binding(std::string_view name,
         const auto count = imports.bound_count[i];
         bool binds = imports.reexport[i] == 0 && count == 0 && language_->id() == "go" &&
                      spec_names(facts_->str(imports.spec[i]), std::string(name) + ".go");
+        // `Till` of `import Till as Base` is a name in the statement, and none of the file.
+        const auto range = imports.range[i].bytes;
+        const bool stated = !at || (range.begin <= *at && *at < range.end);
         for (std::uint32_t k = first; k < first + count; ++k) {
             const auto bound = facts_->str(imports.bound_names[k]);
-            const auto exported = k < imports.exported_names.size()
+            const auto exported = stated && k < imports.exported_names.size()
                                       ? facts_->str(imports.exported_names[k])
                                       : std::string_view{};
             binds = binds || bound == name || exported == name || first_part(bound) == name;
@@ -108,37 +119,40 @@ bool FileNames::outside(std::string_view spec) {
     return words_.outside(spec, language_->id());
 }
 
-std::vector<std::uint32_t> FileNames::targets(std::uint32_t import, bool sure) const {
-    std::vector<std::uint32_t> all;
-    std::vector<std::uint32_t> named;
-    const auto& imports = facts_->imports;
-    const auto spec = facts_->str(imports.spec[import]);
-    // `from app import io` names the file by what it binds.
-    const auto names = [&](std::string_view path) {
-        const auto bound = std::span(imports.bound_names)
-                               .subspan(imports.first_bound[import], imports.bound_count[import]);
-        return spec_names(spec, path) || std::ranges::any_of(bound, [&](auto name) {
-                   return spec_names(std::string(spec) + "." + std::string(facts_->str(name)),
-                                     path);
-               });
-    };
-    for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file_))) {
-        const NodeRef& to = snap_.graph().ref(e.node);
-        if (e.kind == EdgeKind::imports && to.row == kNoIndex) {
-            all.push_back(to.file);
-            if (names(snap_.files()[to.file]->path)) {
-                named.push_back(to.file);
+const std::vector<std::uint32_t>& FileNames::targets(std::uint32_t import, bool sure) {
+    if (!imported_files_) { // among the edges of a file are those to all that it defines
+        imported_files_.emplace();
+        for (const QueryEdge& e : snap_.graph().out(snap_.file_node(file_))) {
+            const NodeRef& to = snap_.graph().ref(e.node);
+            if (e.kind == EdgeKind::imports && to.row == kNoIndex) {
+                imported_files_->push_back(to.file);
             }
         }
     }
-    return named.empty() && !sure ? all : named;
+    const auto [known, fresh] = named_files_.try_emplace(import);
+    auto& named = known->second;
+    if (fresh) {
+        const auto& imports = facts_->imports;
+        const auto spec = facts_->str(imports.spec[import]);
+        const auto bound = std::span(imports.bound_names)
+                               .subspan(imports.first_bound[import], imports.bound_count[import]);
+        // `from app import io` names the file by what it binds.
+        std::ranges::copy_if(*imported_files_, std::back_inserter(named), [&](std::uint32_t file) {
+            const std::string_view path = snap_.files()[file]->path;
+            return spec_names(spec, path) || std::ranges::any_of(bound, [&](auto name) {
+                       return spec_names(std::string(spec) + "." + std::string(facts_->str(name)),
+                                         path);
+                   });
+        });
+    }
+    return named.empty() && !sure ? *imported_files_ : named;
 }
 
 bool FileNames::brings(const NameSubject& subject, std::uint32_t import) {
     if (outside(facts_->str(facts_->imports.spec[import]))) {
         return false;
     }
-    const auto files = targets(import);
+    const auto& files = targets(import);
     if (files.empty() ||
         std::ranges::any_of(files, [&](std::uint32_t f) { return subject.in_file(f); })) {
         return true;
@@ -444,7 +458,7 @@ bool FileNames::proves(const NameSubject& subject, const Place& place, std::uint
         if (rows.size() != 1) {
             return false;
         }
-        const auto files = targets(rows.front(), true);
+        const auto& files = targets(rows.front(), true);
         return files.size() == 1 && subject.in_file(files.front());
     };
     if (place.kind == Place::Kind::plain) {

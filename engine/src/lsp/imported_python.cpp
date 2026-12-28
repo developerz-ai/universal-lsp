@@ -3,6 +3,8 @@
 #include "analysis/parse/children.hpp"
 
 #include <algorithm>
+#include <iterator>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -85,6 +87,19 @@ std::vector<Taken> brought(const FileFacts& facts, std::string_view name, const 
     return out;
 }
 
+/// The modules that a file hands on whole: `.tills` of `from .tills import *`.
+std::vector<std::string_view> starred(const FileFacts& facts) {
+    const auto& imports = facts.imports;
+    std::vector<std::string_view> out;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        if (imports.bound_count[i] == 1 &&
+            facts.str(imports.bound_names[imports.first_bound[i]]) == "*") {
+            out.push_back(facts.str(imports.spec[i]));
+        }
+    }
+    return out;
+}
+
 /// The modules that the files of a snapshot import, by the words of the statement.
 class Modules {
 public:
@@ -126,43 +141,12 @@ public:
         return found;
     }
 
-    /// What `from` gets by `what`, as Python looks: what the module defines, what it imports
-    /// itself, and then the file beside it that is called so.
+    /// What `from` gets by `what`, as Python looks: what the module has of the name, and then the
+    /// file beside it that is called so.
     std::vector<Symbol> taken(Service& service, const Context& ctx, std::uint32_t from,
-                              const Taken& what, int depth = 0) const {
-        constexpr int most = 8; // packages that hand it on
-        const auto module = named(from, what.spec);
-        if (what.item.empty() || depth == most) {
-            return module && what.item.empty() ? std::vector{whole(ctx, *module)}
-                                               : std::vector<Symbol>{};
-        }
-        if (module && !snap_.files()[*module]->is_config()) {
-            const FileFacts& facts = snap_.files()[*module]->extracted->surface();
-            std::vector<Symbol> out;
-            for (const Row row : snap_.rows_of_file(*module)) {
-                const auto def = snap_.row_def(row);
-                if (facts.defs.parent[def] == kNone &&
-                    facts.str(facts.defs.name[def]) == what.item) {
-                    out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop_));
-                }
-            }
-            if (!out.empty()) {
-                return out;
-            }
-            // What a function or a class of it imports is no name of the module.
-            const auto handed = brought(facts, what.item,
-                                        [](analysis::extract::Span seen) { return seen.empty(); });
-            // `from . import coins`, of the package that `coins` is in: the file.
-            const bool itself = handed.size() == 1 && handed.front().item == what.item &&
-                                named(*module, handed.front().spec) == module;
-            if (!handed.empty() && !itself) {
-                return handed.size() == 1 ? taken(service, ctx, *module, handed.front(), depth + 1)
-                                          : std::vector<Symbol>{};
-            }
-        }
-        const auto beside =
-            named(from, what.spec + (what.spec.ends_with('.') ? "" : ".") + what.item);
-        return beside ? std::vector{whole(ctx, *beside)} : std::vector<Symbol>{};
+                              const Taken& what) const {
+        Asked asked;
+        return taken(service, ctx, from, what, asked, 0);
     }
 
     Symbol whole(const Context& ctx, std::uint32_t file) const {
@@ -174,6 +158,76 @@ public:
     }
 
 private:
+    /// The names that modules were asked for: two packages may hand on each other.
+    using Asked = std::set<std::pair<std::uint32_t, std::string>>;
+
+    static constexpr int most = 8; // packages that hand it on
+
+    std::vector<Symbol> taken(Service& service, const Context& ctx, std::uint32_t from,
+                              const Taken& what, Asked& asked, int depth) const {
+        const auto module = named(from, what.spec);
+        if (what.item.empty()) {
+            return module ? std::vector{whole(ctx, *module)} : std::vector<Symbol>{};
+        }
+        if (module) {
+            if (auto has = held(service, ctx, *module, what.item, asked, depth)) {
+                return std::move(*has);
+            }
+        }
+        const auto beside =
+            named(from, what.spec + (what.spec.ends_with('.') ? "" : ".") + what.item);
+        return beside ? std::vector{whole(ctx, *beside)} : std::vector<Symbol>{};
+    }
+
+    /// What `module` calls `item`: what it defines, what it imports by the name, and then what it
+    /// takes whole from others. nullopt: nothing that it says.
+    std::optional<std::vector<Symbol>> held(Service& service, const Context& ctx,
+                                            std::uint32_t module, const std::string& item,
+                                            Asked& asked, int depth) const {
+        if (snap_.files()[module]->is_config() || depth == most ||
+            !asked.emplace(module, item).second) {
+            return std::nullopt;
+        }
+        const FileFacts& facts = snap_.files()[module]->extracted->surface();
+        std::vector<Symbol> out;
+        for (const Row row : snap_.rows_of_file(module)) {
+            const auto def = snap_.row_def(row);
+            if (facts.defs.parent[def] == kNone && facts.str(facts.defs.name[def]) == item) {
+                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop_));
+            }
+        }
+        if (!out.empty()) {
+            return out;
+        }
+        // What a function or a class of it imports is no name of the module.
+        const auto handed =
+            brought(facts, item, [](analysis::extract::Span seen) { return seen.empty(); });
+        // `from . import coins`, of the package that `coins` is in: the file.
+        const bool itself = handed.size() == 1 && handed.front().item == item &&
+                            named(module, handed.front().spec) == module;
+        if (!handed.empty() && !itself) {
+            return handed.size() == 1
+                       ? taken(service, ctx, module, handed.front(), asked, depth + 1)
+                       : std::vector<Symbol>{};
+        }
+        if (item.starts_with('_')) {
+            return std::nullopt; // `*` has it only where an `__all__` says so
+        }
+        std::size_t told = 0;
+        for (const auto spec : starred(facts)) {
+            const auto there = named(module, spec);
+            if (auto some =
+                    there ? held(service, ctx, *there, item, asked, depth + 1) : std::nullopt) {
+                std::ranges::move(*some, std::back_inserter(out));
+                ++told;
+            }
+        }
+        if (told > 1) { // the statement that runs last has it: `try` and `except` do not tell
+            std::ranges::for_each(out, [](Symbol& each) { each.certain = false; });
+        }
+        return told == 0 ? std::nullopt : std::optional(std::move(out));
+    }
+
     /// Where `..parts` leads from `file`; nullopt above the workspace, as the index has it.
     std::optional<std::string> from_here(std::uint32_t file, std::string_view spec) const {
         const auto rest = std::min(spec.find_first_not_of('.'), spec.size());

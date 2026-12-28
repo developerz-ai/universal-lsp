@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -106,6 +107,15 @@ bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
 /// The definition whose body shows `def` by its bare name: its parent; the one around
 /// its type for a constructor of Haskell, OCaml or Elm. `kNone` is the whole file.
 std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
+
+/// How near a definition is that a bare name finds: how many are around it, then where the block
+/// begins that alone sees it (Defs::block).
+using Nearness = std::pair<int, std::uint32_t>;
+
+/// Of `def`, for a name at `at`. Nothing where it is of a TypeScript or JavaScript block that is
+/// not around `at`; the blocks of Rust and C are their own lookups'.
+std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
+                                 std::uint32_t at);
 
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;

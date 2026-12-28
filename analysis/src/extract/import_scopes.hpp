@@ -12,6 +12,9 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// JavaScript, TypeScript, and the pages that hold either.
+bool holds_scripts(std::string_view language);
+
 /// Python's `global` and `nonlocal` names of each function or class body, read
 /// once per body however many imports ask (one file's; `source` is its text).
 class PythonDeclarations {

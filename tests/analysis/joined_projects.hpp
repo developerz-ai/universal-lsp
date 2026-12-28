@@ -84,7 +84,7 @@ inline const Project kModules{
                     "  held.boot(1);\n  new held.Item().go();\n  d.load();\n};\n"}};
 
 /// Names that their file alone has: a method of an example group, a test by its title, a
-/// program in a string. What another file calls so is another's.
+/// function of a callback, a program in a string. What another file calls so is another's.
 inline const Project kConfined{
     {"app/till.rb", "class Till\n  def total\n    store\n  end\n  def store\n  end\nend\n"},
     {"app/use.rb", "class Use\n  def go(x)\n    x.till\n    x.total\n    store\n    Till.new\n"
@@ -99,6 +99,12 @@ inline const Project kConfined{
                          "    end\n    Till.new.total\n  RUBY\nend\n"},
     {"web/till.test.ts", "import { total } from './total';\ndescribe('till', () => {\n"
                          "  it('total', () => {\n    total();\n  });\n});\n"},
+    {"web/stub.test.ts", "import { total } from './total';\ndescribe('a stub', () => {\n"
+                         "  function total() { return 1; }\n"
+                         "  class Till { saves() { total(); } }\n"
+                         "  it('stubs', () => {\n    total();\n    new Till().saves();\n  });\n"
+                         "});\ndescribe('another', () => {\n  it('has', () => {\n    total();\n"
+                         "  });\n});\n"},
     {"web/total.ts", "export function total() {\n  return db.saves();\n}\n"
                      "export const till = { total };\n"}};
 

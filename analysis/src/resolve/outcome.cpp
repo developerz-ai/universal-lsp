@@ -59,6 +59,20 @@ std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def) {
     return constructor && parent != extract::kNone ? facts.defs.parent[parent] : parent;
 }
 
+std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
+                                 std::uint32_t at) {
+    const bool elsewhere = facts.language == "rust" || c_family(facts.language);
+    const auto block = elsewhere ? extract::Span{} : facts.block_of(def);
+    if (!block.empty() && (at < block.begin || at >= block.end)) {
+        return std::nullopt;
+    }
+    int depth = 0;
+    for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {
+        ++depth;
+    }
+    return Nearness{depth, block.begin};
+}
+
 bool accepts(RefContext context, DefKind kind) noexcept {
     switch (context) {
     case RefContext::call:

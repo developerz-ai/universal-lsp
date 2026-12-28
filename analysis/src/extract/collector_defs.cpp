@@ -18,6 +18,7 @@
 #include "ruby_visibility.hpp"
 #include "rust_attributes.hpp"
 #include "rust_macro_items.hpp"
+#include "script_blocks.hpp"
 #include "signatures.hpp"
 
 #include <algorithm>
@@ -229,6 +230,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
     CppAccess access(source_);
     const bool counted = counts_arguments(f.language);
     ItemBlocks item_blocks;
+    ScriptBlocks script_blocks(f.language);
     const auto groups = f.language == "ruby" ? described() : std::vector<Described>{};
     DescribedClasses classes(groups);
     // Per `kept`: its name was too long to give, or it is inside one whose was.
@@ -446,7 +448,7 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
             defs.block.push_back(f.language == "rust" ? rust_item_block(d.node, outer)
                                  : c_family && parent != kNone
                                      ? c_item_block(d.node, outer, item_blocks)
-                                     : Span{});
+                                     : script_blocks.around(d.node, outer));
             const bool kotlin =
                 f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
             auto called = kind == DefKind::method || script || kotlin

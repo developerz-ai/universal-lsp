@@ -154,7 +154,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             continue;
         }
         by_name.emplace_back(name, d);
-        if (defs.parent[d] == kNone && !rust_associated(r, d)) {
+        if (defs.parent[d] == kNone && !rust_associated(r, d) &&
+            !extract::of_a_block(r.surface(), d)) {
             exports.emplace_back(name, d);
         }
         if (r.language == "php" && defs.kind[d] == extract::DefKind::function) {

@@ -1,0 +1,162 @@
+// A function or a class of TypeScript and JavaScript is seen in the block it is written in, and
+// nowhere else: not in the callback beside it, not by an import, and there before what is outside.
+#include "edge_cases.hpp"
+
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::EdgeCase;
+
+class BlockItems : public ::testing::TestWithParam<EdgeCase> {};
+
+TEST_P(BlockItems, AreSeenInTheirBlock) {
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+}
+
+/// `text` is `use.ts`, which imports `make` and `Till` of `shop.ts`; what `run` in it leads to.
+EdgeCase use(const char* what, const std::string& text, const std::string& to,
+             const std::string& expected = "certain") {
+    return {what,
+            {{"shop.ts", "export function make() { return 1; }\n"
+                         "export class Till { open() {} }\n"},
+             {"use.ts", "import { make, Till } from './shop';\n" + text}},
+            "use.ts:run",
+            to,
+            expected};
+}
+
+const std::string kBeside =
+    "suite('one', () => {\n  function make() { return 2; }\n  make();\n});\n";
+
+const std::string kTwoFakes = "suite('one', () => {\n  class Fake { shut() {} }\n});\n"
+                              "suite('two', () => {\n  class Base { shut() {} }\n"
+                              "  class Fake extends Base {}\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    TypeScript, BlockItems,
+    ::testing::Values(
+        use("the import, beside a callback that has its own",
+            kBeside + "export function run() { return make(); }\n", "shop.ts:make"),
+        use("not the callback's own", kBeside + "export function run() { return make(); }\n",
+            "use.ts:make", "none"),
+        use("in another callback",
+            kBeside + "suite('two', () => {\n  function run() { return make(); }\n});\n",
+            "shop.ts:make"),
+        use("the callback's own, in it",
+            "suite('one', () => {\n  const make = () => 2;\n"
+            "  function run() { return make(); }\n});\n",
+            "use.ts:make"),
+        use("the nearest of two",
+            "suite('one', () => {\n  function make() { return 2; }\n  suite('in it', () => {\n"
+            "    class make {}\n    function run() { return new make(); }\n  });\n});\n",
+            "use.ts:make"),
+        use("of a class in a callback",
+            "suite('one', () => {\n  class Base { count() {} }\n"
+            "  class Till extends Base { open() {} }\n"
+            "  function run() { new Till().count(); }\n});\n",
+            "use.ts:Base.count"),
+        use("a call on the callback's class",
+            "suite('one', () => {\n  class Till { static make() {} }\n"
+            "  function run() { Till.make(); }\n});\n",
+            "use.ts:Till.make"),
+        use("what the callback's class inherits, whatever the imported one has",
+            "suite('one', () => {\n  class Base { static open() {} }\n"
+            "  class Till extends Base {}\n  function run() { Till.open(); }\n});\n",
+            "use.ts:Base.open"),
+        use("a call on a function's class",
+            "export function run() {\n  class Till { static make() {} }\n  Till.make();\n}\n",
+            "use.ts:run.Till.make"),
+        use("the imported class, beside it",
+            "suite('one', () => {\n  class Till { static open() {} }\n});\n"
+            "export function run() { Till.open(); }\n",
+            "shop.ts:Till.open"),
+        use("the class of another callback",
+            "suite('one', () => {\n  class Till { open() {} }\n});\n"
+            "suite('two', () => {\n  function run(t: Till) { t.open(); }\n});\n",
+            "shop.ts:Till.open"),
+        // Through a variable such a class is a guess (known-limits.md), of the right one.
+        use("each callback's own class",
+            "suite('one', () => {\n  class Fake { open() {} }\n});\n"
+            "suite('two', () => {\n  class Fake { shut() {} }\n"
+            "  function run(t: Fake) { t.shut(); }\n});\n",
+            "use.ts:Fake.shut", "candidate"),
+        use("what the class of a callback inherits, whatever the one beside it has",
+            kTwoFakes + "  function run() { new Fake().shut(); }\n});\n", "use.ts:Base.shut"),
+        use("nothing of the class of the callback beside it",
+            kTwoFakes + "  function run() { new Fake().shut(); }\n});\n", "use.ts:Fake.shut",
+            "none"),
+        use("what a function's class inherits, whatever the file's has",
+            "class Fake { static shut() {} }\nexport function run() {\n"
+            "  class Base { static shut() {} }\n  class Fake extends Base {}\n"
+            "  Fake.shut();\n}\n",
+            "use.ts:run.Base.shut"),
+        use("the block of a function",
+            "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
+            "shop.ts:make"),
+        use("a `var` of a block is the function's",
+            "export function run() {\n  if (Till) { var make = () => 2; }\n  return make();\n}\n",
+            "use.ts:run.make"),
+        use("what is assigned in a callback is the variable outside of it",
+            "let load: () => number;\nbefore(() => { load = () => 2; });\n"
+            "export function run() { return load(); }\n",
+            "use.ts:load")));
+
+INSTANTIATE_TEST_SUITE_P(
+    Languages, BlockItems,
+    ::testing::Values(EdgeCase{"tsx",
+                               {{"shop.ts", "export function make() { return 1; }\n"},
+                                {"use.tsx", "import { make } from './shop';\n" + kBeside +
+                                                "export const run = () => <p>{make()}</p>;\n"}},
+                               "use.tsx:run",
+                               "shop.ts:make",
+                               "certain"},
+                      EdgeCase{"javascript",
+                               {{"shop.js", "export function make() { return 1; }\n"},
+                                {"use.js", "import { make } from './shop';\n" + kBeside +
+                                               "export function run() { return make(); }\n"}},
+                               "use.js:run",
+                               "shop.js:make",
+                               "certain"},
+                      EdgeCase{"javascript, where a function of a block is the script's",
+                               {{"a.js", "if (!window.trim) { function trim() {} }\n"
+                                         "function run() { trim(); }\n"}},
+                               "a.js:run",
+                               "a.js:trim",
+                               "certain"},
+                      EdgeCase{"javascript, what a wrapper around the file hands on",
+                               {{"a.js", "(function () {\n  function make() { return 1; }\n"
+                                         "  module.exports = { make: make };\n})();\n"},
+                                {"use.js", "const { make } = require('./a');\n"
+                                           "function run() { return make(); }\n"}},
+                               "use.js:run",
+                               "a.js:make",
+                               "certain"}));
+
+// Nobody imports it, and what a namespace or `declare global` declares is no block's.
+INSTANTIATE_TEST_SUITE_P(
+    OtherFiles, BlockItems,
+    ::testing::Values(
+        EdgeCase{
+            "an import of a callback's",
+            {{"a.ts", "export const all = 1;\n" + kBeside},
+             {"use.ts", "import { make } from './a';\nexport function run() { return make(); }\n"}},
+            "use.ts:run",
+            "a.ts:make",
+            "none"},
+        EdgeCase{"a namespace",
+                 {{"a.ts", "export namespace shop { export function make() { return 1; } }\n"},
+                  {"use.ts", "import { shop } from './a';\n"
+                             "export function run() { return shop.make(); }\n"}},
+                 "use.ts:run",
+                 "a.ts:shop.make",
+                 "certain"},
+        EdgeCase{"a global",
+                 {{"a.ts", "export {};\ndeclare global { function make(): number }\n"},
+                  {"use.ts", "export function run() { return make(); }\n"}},
+                 "use.ts:run",
+                 "a.ts:make",
+                 "certain"}));
+
+} // namespace

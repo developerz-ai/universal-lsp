@@ -106,6 +106,14 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./evals/truth.ts')).truthMain(args),
   },
   {
+    usage: 'bin/qa affected [set...] [--methods N] [--list] [--record]',
+    about: 'the tests `affected` and `impact` list for a change, held to those that run the code',
+    switches: ['--list', '--record'],
+    valued: ['--methods'],
+    args: MANY,
+    run: async (args) => (await import('./ran/affected.ts')).affectedMain(args),
+  },
+  {
     usage: 'bin/qa judge [evals.json] [--model m]',
     about: 'score recorded eval answers against their rubrics (blind)',
     valued: ['--model'],

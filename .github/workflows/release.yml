@@ -9,7 +9,16 @@ name: Release
 # Engine releases are tagged v0.1.0. graph-lite is versioned independently and
 # tagged graph-lite-v0.2.0, so an embedder tracking the library is never forced
 # to reason about engine version numbers. Each tag kind releases only its own
-# product. A run from anything but such a tag is refused by `verify`'s first step.
+# product. A run from anything but such a tag is refused by the first step of `tag`.
+#
+#   tag ─┬─ verify                 CI's verdict on what is tagged
+#        ├─ build, macos           an engine tag
+#        └─ graph-lite             a graph-lite tag
+#   sign, once all of those of its kind are green, and only then what writes and publishes
+#
+# They run side by side: waiting for the verdict before the first build made 1.4.0 take 48
+# minutes, 18 of them with nothing compiled. A red verdict then costs machine minutes that a
+# public repository has for nothing, and no release: `sign` is the one way out of here.
 on:
   workflow_dispatch:
     inputs:
@@ -41,13 +50,10 @@ env:
 # scripts/release-parity.test.ts; docs/engine/releasing.md is the runbook.
 
 jobs:
-  verify:
-    name: Verify the tag builds clean
+  tag:
+    name: The tag names this tree
     runs-on: ubuntu-latest
-    timeout-minutes: 110
-    permissions:
-      contents: read
-      checks: read
+    timeout-minutes: 5
     steps:
       # First, before checkout: a dispatch accepts any ref, and `github.ref` is
       # the only thing that says which one this is. Every job below reads the
@@ -73,19 +79,34 @@ jobs:
           echo "releasing ${TAG}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      # Before anything is built: a tag that does not name the version in the tree
+      # can never become a correct release.
+      - name: Tag matches the version in the tree
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
+
+  verify:
+    name: CI passed on what is tagged
+    needs: tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
           # ci-passed.ts reads the commits under the tag.
           fetch-depth: 0
           persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
-      - run: bun install --frozen-lockfile
-      # First, because it is the cheapest way to be wrong: a tag that does not
-      # name the version in the tree can never become a correct release.
-      - name: Tag matches the version in the tree
-        env:
-          REF_NAME: ${{ github.ref_name }}
-        run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
       # The tagged commit is a release PR's squash on main: a version bump, for which ci.yml
       # runs the guards alone. So this asks for the required "Aggregate CI" check of that
       # commit and of every one under it down to the last that CI built and tested, ASan
@@ -108,7 +129,7 @@ jobs:
   # pull request that changes the recipe.
   build:
     name: Build
-    needs: verify
+    needs: tag
     if: startsWith(github.ref_name, 'v')
     uses: ./.github/workflows/release-build.yml
 
@@ -117,7 +138,7 @@ jobs:
   # the FSEvents watcher and Apple's linker.
   macos:
     name: Engine tests (macOS)
-    needs: verify
+    needs: tag
     if: startsWith(github.ref_name, 'v')
     runs-on: macos-15
     timeout-minutes: 60
@@ -139,7 +160,7 @@ jobs:
   # be an ABI promise we are not making before 1.0.
   graph-lite:
     name: Package graph-lite
-    needs: verify
+    needs: tag
     if: startsWith(github.ref_name, 'graph-lite-v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -180,13 +201,14 @@ jobs:
   sign:
     name: Checksums, signature, provenance
     needs: [verify, build, macos, graph-lite]
-    # Skipped needs are expected (each tag kind skips the other's jobs); a failed or
-    # cancelled one stops the release, and the gate must have passed itself. By their
-    # results: a job that ran out of time ends `cancelled`, for which `failure()` is false,
-    # and so is `cancelled()`, which asks about the run.
+    # The gate of the whole release. It names what a tag of its kind asks for and wants each
+    # green, not "nothing failed": a job that ran out of time ends `cancelled`, one whose own
+    # `needs` failed is `skipped`, and `failure()` is false for both. `cancelled()` asks about
+    # the run.
     if: >-
       ${{ !cancelled() && needs.verify.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      ((startsWith(github.ref_name, 'v') && needs.build.result == 'success' && needs.macos.result == 'success') ||
+      (startsWith(github.ref_name, 'graph-lite-v') && needs.graph-lite.result == 'success')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

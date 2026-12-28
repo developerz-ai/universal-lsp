@@ -11,7 +11,7 @@ name: Release build
 # may, on any branch: `gh workflow run release-build.yml --ref <branch>`. It needs no secret,
 # writes nothing and publishes nothing. No schedule: a run is about 70 machine minutes.
 #
-# The version is the tree's. At a tag, release.yml's `verify` has compared the two.
+# The version is the tree's. At a tag, release.yml's `tag` job has compared the two.
 on:
   workflow_call:
   workflow_dispatch:

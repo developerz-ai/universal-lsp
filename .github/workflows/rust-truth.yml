@@ -11,7 +11,7 @@ name: Rust ground truth
 # runs in a release could replace the artifacts that release is about to sign.
 #
 # release-please.yml starts it at each engine tag, beside release.yml, whose `verify` job waits
-# for it before anything is built. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
+# for it: nothing is signed before. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
 on:
   workflow_dispatch:
 

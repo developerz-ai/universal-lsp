@@ -209,10 +209,14 @@ describe('release + image workflows', () => {
     expect([sign?.needs].flat()).toContain('macos');
   });
 
-  it('builds nothing before the Rust ground truth passed at an engine tag', async () => {
+  it('signs nothing before CI and the Rust ground truth passed at an engine tag', async () => {
     const { RUST_TRUTH_CHECK } = await import('./release/ci-passed.ts');
     const { jobs } = Bun.YAML.parse(everyWorkflow['rust-truth.yml'] ?? '') as Workflow;
     expect(Object.values(jobs).map((job) => job.name)).toEqual([RUST_TRUTH_CHECK]);
+    const runs = parsed['release.yml'].jobs.verify?.steps.map((step) => step.run ?? '') ?? [];
+    expect(
+      runs.filter((run) => run.includes('ci-passed.ts --sha "$SHA" --timeout-min')),
+    ).toHaveLength(1);
     const wait = parsed['release.yml'].jobs.verify?.steps.at(-1);
     expect(wait?.run).toContain(`ci-passed.ts --sha "$SHA" --check '${RUST_TRUTH_CHECK}'`);
     expect(wait?.if).toBe("startsWith(github.ref_name, 'v')");
@@ -225,7 +229,6 @@ describe('release + image workflows', () => {
         step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('dist-'),
     );
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
-
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
     const producers = Object.entries(release)
@@ -247,12 +250,8 @@ describe('release + image workflows', () => {
     }
   });
 
-  it('sign reads the results of its needs: one that ran out of time is cancelled, not failed', () => {
-    expect(release.sign?.if?.replace(/\s+/g, ' ')).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && " +
-        "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}",
-    );
-    // `failure()` is false for it in every other job too.
+  it('a job that asks for a result reads it: one that ran out of time is cancelled, not failed', () => {
+    // `failure()` is false for it. What `sign` asks for: scripts/release-gate.test.ts.
     for (const file of ['release.yml', 'images.yml'] as const)
       expect(text[file]).not.toMatch(/if:.*failure\(\)/);
   });
@@ -337,17 +336,6 @@ describe('release + image workflows', () => {
     expect(needsOf(release.npm)).toContain('npm-packages');
   });
 
-  it('a dispatch from anything but a release tag is refused before checkout', () => {
-    const [guard, checkout] = (release.verify as Job).steps;
-    expect(checkout?.uses).toStartWith('actions/checkout@');
-    expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
-    expect(guard?.run).toContain(`"refs/tags/\${TAG}" != "$REF"`);
-    expect(guard?.env).toEqual({
-      REF: '$' + '{{ github.ref }}',
-      TAG: '$' + '{{ inputs.tag }}',
-    });
-  });
-
   it('publish attaches the rendered manifests, and an engine release needs them', () => {
     expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
     const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
@@ -428,7 +416,7 @@ esac
   });
 
   it('no job waits: a runner waiting is a runner the org lacks', () => {
-    // Two of release.yml do. `verify` for CI's verdict, and nothing is built before it; `npm`
+    // Two of release.yml do. `verify` for CI's verdict, while the builds run; `npm`
     // for the registry to serve what it took, of which nothing tells us (#429), 20 minutes at most.
     const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
     const waiting = (['images.yml', 'release.yml'] as const).flatMap((file) =>

@@ -281,7 +281,7 @@ esac
   });
 
   it('checks every tag, engine or graph-lite, against the version in the tree', () => {
-    const check = (release.jobs.verify as Job).steps.find((s) =>
+    const check = (release.jobs.tag as Job).steps.find((s) =>
       s.run?.includes('scripts/release/version-check.ts --tag "$REF_NAME"'),
     ) as Step & { if?: string };
     expect(check).toBeDefined();

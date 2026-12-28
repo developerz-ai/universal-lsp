@@ -289,7 +289,7 @@ private:
         bool path = false;      // a segment of @name.path: nested in the one before
         bool setter = false;    // @definition.method.setter: the name gets `setter_suffix`
         bool extension = false; // @receiver[.unnamed]: called on a value
-        bool handed = false;    // a C# record parameter: modifier::handed
+        bool handed = false;    // a base may have it: modifier::handed
         bool positional = false; // a C# record parameter: its public property
         bool until = false;      // @definition.<kind>.until: none after `until_`
         bool assigned = false;   // keep_attributes(): its name is a write of it too

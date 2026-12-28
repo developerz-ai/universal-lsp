@@ -92,6 +92,16 @@ std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::ui
     return ParameterRef{callee, it->parameter};
 }
 
+/// The node that owns the references in definition `def` of `file`: kNone, the file's.
+static std::uint32_t source_of(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t def) {
+    for (const auto row : snap.rows_of_file(file)) {
+        if (def != kNone && snap.row_def(row) == def) {
+            return snap.row_node(row);
+        }
+    }
+    return snap.file_node(file);
+}
+
 std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterRef parameter) {
     std::vector<ReferenceSite> out;
     const auto& facts = snap.files()[parameter.file]->extracted->facts();
@@ -105,22 +115,23 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
         }
     }
     if (owner_row != kNoIndex) {
-        const auto callee = snap.row_node(owner_row);
-        const auto callee_id = snap.graph().id(callee);
-        std::set<std::uint32_t> callers;
-        for (const QueryEdge& e : snap.graph().in(callee)) {
-            const NodeRef& caller = snap.graph().ref(e.node);
-            if (!callers.insert(caller.file).second || snap.files()[caller.file]->is_config()) {
+        // By the labels, not by who has an edge to it: `Till(limit=3)` has one to the class, or to
+        // one below that has this constructor.
+        const auto callee = snap.graph().id(snap.row_node(owner_row));
+        for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+            const auto& there = snap.files()[file];
+            if (there->is_config()) {
                 continue;
             }
-            const auto& there = snap.files()[caller.file];
-            const auto& refs = there->extracted->facts().refs;
             for (const auto& t : there->resolved.keyword_targets) {
-                if (t.callee_node == callee_id && t.parameter == parameter.parameter) {
-                    const auto& range = refs.range[t.reference];
-                    out.push_back({caller.file, range.bytes.begin, range.bytes.end, true, e.node,
-                                   range.start_line, false, true, false});
+                if (t.callee_node != callee || t.parameter != parameter.parameter) {
+                    continue;
                 }
+                const auto& refs = there->extracted->facts().refs;
+                const auto& range = refs.range[t.reference];
+                out.push_back({file, range.bytes.begin, range.bytes.end, true,
+                               source_of(snap, file, refs.enclosing[t.reference]), range.start_line,
+                               false, true, false});
             }
         }
     }

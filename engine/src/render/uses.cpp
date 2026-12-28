@@ -146,9 +146,12 @@ std::string guessed_through(const IndexSnapshot& snap, const indexer::NameUses& 
 
 std::string overrides(const IndexSnapshot& snap, std::uint32_t node) {
     const auto overridden = indexer::overridden_by(snap, node);
-    return overridden.empty()
-               ? ""
-               : "  overrides " + named(snap, overridden) + ": a call of that may run this one\n";
+    return overridden.empty() ? ""
+                              : "  overrides " + named(snap, overridden) +
+                                    (snap.symbols().kind[snap.graph().ref(node).row] ==
+                                             analysis::graph::NodeKind::field
+                                         ? ": a use of that may mean this one\n"
+                                         : ": a call of that may run this one\n");
 }
 
 std::string not_looked_for(std::size_t names, bool other) {

@@ -52,8 +52,20 @@ std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_
 std::vector<std::uint32_t> types_made_by(const IndexSnapshot& snap, std::uint32_t node,
                                          Constructors& constructors);
 
-/// The methods `node` overrides or implements, and what those override, the nearest first.
-/// Empty: none that the index has.
+/// Python: the attributes of the bases of its class that `node` is, where `self.x = 1` makes it in
+/// a class with a base (modifier::handed): each class that assigns it has a definition, and the
+/// object one attribute. The nearest of each line of bases. No edge says it, as none is a use.
+std::vector<QueryEdge> attribute_above(const IndexSnapshot& snap, std::uint32_t node);
+
+/// The other way: those of the classes built on that of `node`, a Python attribute.
+std::vector<QueryEdge> attribute_below(const IndexSnapshot& snap, std::uint32_t node);
+
+/// The definition that `node`, one of attribute_above()'s kind, sets where a base's body declares
+/// it (`scheme: str`): the assignment is a use of that one and `node` has none. Else kNoIndex.
+std::uint32_t declared_above(const IndexSnapshot& snap, std::uint32_t node);
+
+/// The methods `node` overrides or implements, and what those override, the nearest first; of an
+/// attribute attribute_above(). Empty: none that the index has.
 std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The methods that `node`, one of a class other classes are built on, may run instead of without
@@ -61,9 +73,10 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
 /// Page alone ties the two, and may be in any file: no edge says it.
 std::vector<std::uint32_t> overridden_beside(const IndexSnapshot& snap, std::uint32_t node);
 
-/// What overrides or implements `node`, and what overrides that, the nearest first: a change of
-/// the method is one of them all. Of a method that only runs the change none is: `Sub.run` has
-/// no part in what `Base.run` calls. An edge is certain where every step to it is.
+/// What overrides or implements `node`, and what overrides that, the nearest first; of an attribute
+/// attribute_below(). A change of the method is one of them all. Of a method that only runs the
+/// change none is: `Sub.run` has no part in what `Base.run` calls. An edge is certain where every
+/// step to it is.
 std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t node);
 
 /// The edges to `node` (QueryGraph::entity_in), and for a constructor those that make an

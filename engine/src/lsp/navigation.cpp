@@ -3,6 +3,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
+#include "engine/index/callers.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/patterns.hpp"
 
@@ -346,6 +347,15 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
     const auto local = local_at(view, facts, cursor.begin, stop);
     if (cursor.kind == Cursor::Kind::definition && !local) {
         live(cursor.index, true);
+        // `self.scheme = 1`, of the `scheme: str` of a base.
+        const auto& own = out.back();
+        if (const auto of_base =
+                own.snap ? indexer::declared_above(*own.snap, own.snap->row_node(own.row))
+                         : indexer::kNoIndex;
+            of_base != indexer::kNoIndex) {
+            out = {symbol_for_row(service, ctx.folder, ctx.snap, ctx.snap->graph().ref(of_base).row,
+                                  true, stop)};
+        }
         return out;
     }
     const bool indexed_text = ctx.snap && ctx.file &&

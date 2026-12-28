@@ -442,6 +442,7 @@ add_library(ulsp_index
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
     src/lsp/imported.cpp
+    src/lsp/imported_python.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
     src/lsp/links.cpp

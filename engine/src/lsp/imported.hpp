@@ -1,6 +1,7 @@
 // Where a jump from an import goes: from the module it names to the file, from a name it takes to
 // what the module exports so. No reference of the index says either, and the name alone would
-// guess at any definition of it. TypeScript and JavaScript.
+// guess at any definition of it. TypeScript and JavaScript; Python's are in imported_python.hpp,
+// which both functions below ask.
 #ifndef ULSP_ENGINE_SRC_LSP_IMPORTED_HPP
 #define ULSP_ENGINE_SRC_LSP_IMPORTED_HPP
 

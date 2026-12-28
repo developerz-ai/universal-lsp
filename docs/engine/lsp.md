@@ -195,6 +195,13 @@ nowhere. `new Till(3)` has two answers, the class and then the constructor it ru
 nearest base's, as TypeScript's own server gives them; `new shop.Till(3)` has the class alone, for
 the index reads a member there and no construction.
 
+In Python it goes to the file from each name of `store.tills` in an import (`store` is the package's
+`__init__.py`) and from a name that an import binds to a module (`tills.open()`), and from
+`from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
+the imports of the packages between. A renamed name of a library leads nowhere, whatever is called
+so here. Of two modules that an import may mean, and of a name that `try` and `except ImportError`
+both import, none is taken.
+
 **Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
 references, rename.
 

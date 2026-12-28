@@ -2,6 +2,7 @@ language python
 def constant MAX_SIZE @6:1-6:14 name@6:1-6:9 sig="MAX_SIZE = 10"
 def class Shape @9:1-20:19 name@9:7-9:12 sig="class Shape(Base):" doc="\"\"\"A shape.\"\"\""
   def method Shape.__init__ @12:5-13:25 name@12:9-12:17 sig="def __init__(self, name: str):"
+  def field Shape.name @13:9-13:25 name@13:14-13:18 mods=handed sig="self.name = name"
   def method Shape.unit @16:5-17:29 name@16:9-16:13 mods=static type=Shape sig="def unit() -> \"Shape\":"
   def method Shape._area @19:5-20:19 name@19:9-19:14 vis=private sig="def _area(self) -> float:"
 def function load @23:1-25:25 name@23:11-23:15 mods=async type=Coroutine<List<Shape>> sig="async def load(path: str) -> List[Shape]:"
@@ -20,8 +21,9 @@ ref import Opt @3:38-3:41
 ref import Base @4:21-4:25
 ref inherit Base @9:13-9:17 in=Shape
 ref type str @12:30-12:33 in=Shape.__init__
-ref write name @13:14-13:18 in=Shape.__init__ recv=?own rtype=Shape
+ref write name @13:14-13:18 in=Shape.__init__ recv=self rtype=Shape
 ref decorate staticmethod @15:6-15:18 in=Shape
+ref type Shape @16:20-16:25 in=Shape.unit
 ref call Shape @17:16-17:21 in=Shape.unit
 ref type float @19:24-19:29 in=Shape._area
 ref type str @23:22-23:25 in=load

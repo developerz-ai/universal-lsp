@@ -5,6 +5,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "package_paths.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 
 #include <algorithm>
@@ -116,7 +117,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 ++ws_.candidates_examined;
                 if (e.family == self_.family && e.global && reachable(e) &&
                     accepts(context, e.kind) &&
-                    !constructor_unmeant(rec(e.ref.file), e.ref.def, context)) {
+                    !constructor_unmeant(rec(e.ref.file), e.ref.def, context) &&
+                    !PythonUses(*this).of_instances(e.ref)) {
                     found.push_back(e.ref);
                 }
             }

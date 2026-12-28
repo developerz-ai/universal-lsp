@@ -398,7 +398,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
         });
     }
-    // An attribute that a Python class assigns is its own where no base here is known to have it.
+    // An attribute that a Python class assigns is its own where no base here declares it.
     const bool assigned = handed && o.language == "python";
     for (const auto r : parents) {
         const auto base = there.proven_base(r).value_or(owner);
@@ -406,8 +406,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return find_member(base, name, context, depth + 1, static_only, asked);
         };
         auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
-        if (assigned &&
-            (!inherited || !PythonUses(*this).holds_attribute(base, name, *inherited, depth + 1))) {
+        if (assigned && (!inherited || !PythonUses(*this).declared(*inherited))) {
             continue;
         }
         if (!inherited) {

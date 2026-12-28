@@ -17,19 +17,21 @@ bool PythonUses::of_instances(SymRef member) const {
            (there.surface().defs.modifiers[member.def] & extract::modifier::handed) != 0;
 }
 
-bool PythonUses::holds_attribute(SymRef base, std::string_view name, std::span<const SymRef> found,
-                                 int depth) {
-    const auto method = [&](SymRef member) {
-        const auto& defs = in_.rec(member.file).surface().defs;
-        return extract::callable(defs.kind[member.def]) &&
-               (defs.modifiers[member.def] & extract::modifier::getter) == 0;
-    };
-    if (std::ranges::none_of(found, method)) {
-        return !found.empty();
+bool PythonUses::declared(std::span<const SymRef> found) const {
+    return std::ranges::any_of(found, [&](SymRef member) { return !assigned(member); });
+}
+
+bool PythonUses::assigned(SymRef member) const {
+    const auto& defs = in_.rec(member.file).surface().defs;
+    const auto cls = defs.parent[member.def];
+    const auto at = defs.name_range[member.def].bytes.begin;
+    // In document order: the method it is written in is the last of the class before it.
+    for (auto d = member.def; d-- > 0 && d != cls;) {
+        if (defs.parent[d] == cls && extract::callable(defs.kind[d])) {
+            return at < defs.range[d].bytes.end;
+        }
     }
-    // A write finds the setter, which says nothing of the getter beside it.
-    const auto read = in_.find_member(base, name, RefContext::read, depth);
-    return read && !read->empty() && std::ranges::none_of(*read, method);
+    return false;
 }
 
 Outcome PythonUses::value(std::uint32_t ref) {

@@ -105,7 +105,7 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         if (member && e.ref.file != file_ && out_of_reach(there, e.ref.def, facts_, enclosing)) {
             continue;
         }
-        if (PythonUses(*this).of_instances(e.ref)) { // where a base has it, that one is among them
+        if (PythonUses(*this).of_instances(e.ref)) { // a base that declares it is among them
             const auto one = find_member({e.ref.file, there.defs.parent[e.ref.def]},
                                          ws_.strings.str(name), context, 0);
             if (one && std::ranges::find(*one, e.ref) == one->end()) {

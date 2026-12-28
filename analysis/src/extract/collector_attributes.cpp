@@ -1,8 +1,8 @@
 // Python declares an instance's attributes by assigning them: `self.side = 1`. Which of those
 // assignments is the definition, for a class has one `side` however often it is assigned.
 // One with a type, `self.side: int`, declares it whatever a base has. One without, in a class
-// with a base, is that base's where it has one, and it may be in another file: modifier::handed
-// leaves that to the resolver (Lookup::find_member).
+// with a base, is that base's where its body declares it, and that may be in another file:
+// modifier::handed leaves it to the resolver (Lookup::find_member).
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"

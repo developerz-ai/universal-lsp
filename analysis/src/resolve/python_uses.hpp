@@ -24,11 +24,10 @@ public:
     /// (modifier::handed): of its instances, and never of the class.
     bool of_instances(SymRef member) const;
 
-    /// Whether `found`, the members `name` of `base`, are the attribute that a class below assigns.
-    /// Over a method `self.run = run` puts another thing on that object; over a property it calls
-    /// the setter.
-    bool holds_attribute(SymRef base, std::string_view name, std::span<const SymRef> found,
-                         int depth);
+    /// Whether the body of a class says what one of `found`, its members or a base's, is: a value,
+    /// a type, a property, a method. What a class below assigns is that one then. Where a method
+    /// assigns it too and nothing says more, each class has its own, as in Ruby.
+    bool declared(std::span<const SymRef> found) const;
 
     /// The variable that reference `ref` names where a type or a base is written: `a: IncEx` of
     /// `IncEx = Union[int, str]`, `class Till(Base)` of `Base = declarative_base()`.
@@ -39,6 +38,9 @@ public:
     std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
 
 private:
+    /// `self.x = 1` in a method of its class makes `member`.
+    bool assigned(SymRef member) const;
+
     Lookup& in_;
 };
 

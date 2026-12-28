@@ -25,13 +25,17 @@ the behaviour changes, so that change updates it and this page.
   `resolve_csharp_records_test.cpp`.
 
 - **Python: an attribute that a class with a base assigns is a definition of that class even when
-  the base has it.** `self.side = 1` in `class Cube(Box)` keeps `Cube.side`, marked `handed`
+  the base declares it.** `self.side = 1` in `class Cube(Box)` keeps `Cube.side`, marked `handed`
   (`extract/collector_attributes.cpp`), for the same reason: `Box` may be in another file. The
-  resolver asks `Box` first (`Lookup::find_member`), so every use goes to `Box.side` where that has
-  one, a property or a value of its body too, and to `Cube.side` otherwise; the outline and `search`
-  list both. With a type (`self.side: int = 1`) it is `Cube`'s own, and so is one that Python renames
-  (`self.__side`). A base that is not indexed is not asked: it may have the attribute as well, and it
-  is one attribute of the object all the same. Pinned: `PythonAttributes`.
+  resolver asks `Box` first (`Lookup::find_member`): where its body has `side`, as a value, a type, a
+  property or a method, every use goes there, and the outline and `search` list `Cube.side` beside
+  it, which has none. 15 of the 803 definitions of fastapi are such. With a type
+  (`self.side: int = 1`) it is `Cube`'s own, and so is one that Python renames (`self.__side`).
+- **Python and Ruby: an attribute that a class and its base both assign is two.** `self.side = 1` in
+  `Box` and in `Cube(Box)` is `Box.side` and `Cube.side`, as `@side` is, though an object has one: who
+  asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
+  one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed.
+  Pinned: `PythonAttributes`.
 
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what

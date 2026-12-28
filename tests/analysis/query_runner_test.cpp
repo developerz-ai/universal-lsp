@@ -118,6 +118,21 @@ TEST_F(QueryRunner, HasFieldAsksForAChildInAField) {
         ulsp::core::ConfigError);
 }
 
+// What one climb found out is what the next ones say, each by its own predicate's types.
+TEST_F(QueryRunner, HasAncestorIsAnsweredForEachNodeAndPredicate) {
+    using V = std::vector<std::string>;
+    constexpr std::string_view text = "def f():\n    a(b)\n    class C:\n        c(d)\ne(g)\n";
+    EXPECT_EQ(names("((identifier) @name (#has-ancestor? @name class_definition))", text),
+              (V{"C", "c", "d"}));
+    EXPECT_EQ(names("((identifier) @name (#not-has-ancestor? @name class_definition))", text),
+              (V{"f", "a", "b", "e", "g"}));
+    EXPECT_EQ(names("((identifier) @name (#has-ancestor? @name class_definition))\n"
+                    "((identifier) @name"
+                    " (#not-has-ancestor? @name argument_list function_definition))",
+                    text),
+              (V{"C", "c", "d", "e"}));
+}
+
 TEST_F(QueryRunner, HasAncestorThroughSkipsOneNodeTypeOnly) {
     // The first ancestor not of the first type is of one of the rest: `a()()`
     // and `b()` stand in their statements, `c()` in an assignment, `e()` in an

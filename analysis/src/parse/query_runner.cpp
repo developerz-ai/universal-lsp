@@ -420,9 +420,10 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     TSQueryCursorOptions cursor_options{};
     cursor_options.payload = &token;
     cursor_options.progress_callback = &progress_stop;
-    // tree-sitter keeps the depth a match started at in 16 bits. One started deeper is
+    // Upstream keeps the depth a match started at in 16 bits. One started deeper is
     // never found or dropped: each node of a path of 230 000 segments left one behind,
-    // and every later node looked at them all.
+    // and every later node looked at them all. Ours has 32 (cmake/patches/query_walk.cmake),
+    // and the limit stays: no file that somebody wrote is this deep.
     constexpr std::uint32_t deepest = std::numeric_limits<std::uint16_t>::max();
     ts_query_cursor_set_byte_range(cursor, options.from, options.to); // it outlives the run
     ts_query_cursor_set_max_start_depth(cursor, std::min(options.max_start_depth, deepest));
@@ -431,6 +432,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     RunResult result;
     std::vector<Capture> captures;
     std::optional<LeadingRunIndex> leads; // built by the first match that needs it
+    detail::Ancestors ancestors;
     TSQueryMatch match{};
     while (ts_query_cursor_next_match(cursor, &match)) {
         if (token.stop_requested() || TimeLimit::reached()) {
@@ -448,7 +450,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         }
         const auto predicates = query.predicates(match.pattern_index);
         const bool ok = std::ranges::all_of(predicates, [&](const Predicate& p) {
-            return detail::satisfies(p, captures, source, options.locals);
+            return detail::satisfies(p, captures, source, options.locals, ancestors);
         });
         if (!ok) {
             continue;

@@ -146,10 +146,26 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     expect_no_zero(open);
 }
 
+// Of the tests that run a function, proven edges find under half in the projects where that was
+// recorded (docs/engine/evals.md), and "1 proven" was read as "that is the one to run".
+TEST_F(EngineMcpImpactTests, TheProvenTestsSayWhereTheOthersAre) {
+    index({{"tests/test_crew.py", "from pkg.crew import Crew\n\n\ndef test_it():\n"
+                                  "    assert Crew()._aid()\n"}});
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact,
+                    "tests (1 proven):\n- tests/test_crew.py\n- every test that may run it: "
+                    "the same call with \"list\":\"tests\"\n"))
+        << impact.text;
+    // One that says it anyway says it once.
+    const auto listed = call("impact", R"({"handles":["Crew._aid"],"list":"tests"})");
+    EXPECT_FALSE(has(listed, "every test that may run it")) << listed.text;
+}
+
 TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
     index({});
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
     EXPECT_TRUE(has(impact, "; tests: none in the index")) << impact.text;
+    EXPECT_FALSE(has(impact, "every test that may run it")) << impact.text;
     const auto open = call("explore", R"({"query":"Crew._aid"})");
     EXPECT_TRUE(has(open, "; no test file in the index  #")) << open.text;
 }
@@ -235,6 +251,7 @@ TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
     EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
                                                                             << r.text;
     EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has every one)")) << r.text;
+    EXPECT_FALSE(has(r, "every test that may run it")) << "said once\n" << r.text;
     EXPECT_TRUE(has(r, "files (")) << r.text;
 }
 

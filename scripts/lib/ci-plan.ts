@@ -98,7 +98,7 @@ export interface Plan {
  * compile again: its jobs share that out (`share`). A push that compiles little is bound by its
  * tests, and spends no more jobs than keep it under eight minutes. Windows takes 1.7 times Linux's
  * time for the same tests: in one job it was that push's longest lane, 7.5 and 9.9 minutes, and
- * then the dev suite was. docs/standards/dev-loop.md has the arithmetic.
+ * then the dev suite was. docs/standards/ci.md has the arithmetic.
  *
  * `main` is every other event's, whatever there is to compile. Two at most: a job restores its own
  * archive and one more (Archives).

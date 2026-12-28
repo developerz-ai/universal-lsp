@@ -78,7 +78,8 @@ function tryLock(fd: number, shared = false): boolean {
   throw new TreeLockError(`flock failed with errno ${errno}: is tmp/ on a network filesystem?`);
 }
 
-const held = (): string[] => JSON.parse(process.env[HELD_ENV] || '[]');
+/** The lock files that this process, or one that started it, holds. */
+export const held = (): string[] => JSON.parse(process.env[HELD_ENV] || '[]');
 const setHeld = (paths: string[]) => {
   process.env[HELD_ENV] = JSON.stringify(paths);
 };
@@ -109,7 +110,7 @@ export function isLockFile(path: string): boolean {
 
 /** Open `tmp/locks/<name>`, never through a link. */
 function open(root: string, name: string): { path: string; fd: number } {
-  const dir = join(root, 'tmp', 'locks');
+  const dir = lockPath(root, '');
   mkdirSync(dir, { recursive: true });
   for (const part of [join(root, 'tmp'), dir])
     if (!lstatSync(part).isDirectory())
@@ -124,17 +125,55 @@ function open(root: string, name: string): { path: string; fd: number } {
   }
 }
 
-async function wait(taken: () => boolean, what: () => string) {
+/** `instead`: what somebody who does not want to wait can do. */
+async function wait(taken: () => boolean, what: () => string, instead = '') {
   const started = Date.now();
   let told = Number.NEGATIVE_INFINITY;
   while (!taken()) {
     if (Date.now() - told >= REMIND_MS) {
       const waited = Number.isFinite(told) ? `, ${clock(Date.now() - started)} so far` : '';
-      warn(`${what()}. Waiting${waited}; Ctrl-C to stop`);
+      warn(`${what()}. Waiting${waited}; Ctrl-C to stop${instead}`);
       told = Date.now();
     }
     await Bun.sleep(POLL_MS);
   }
+}
+
+/** Nothing to give back: this process has it already, or the system has no such lock. */
+export const NOTHING: TreeLock = { fds: [], [Symbol.dispose]() {} };
+
+/** Where the lock `name` of the checkout at `root` lives. */
+export const lockPath = (root: string, name: string) => join(root, 'tmp', 'locks', name);
+
+/**
+ * Wait for the lock file `name` of `root` and hold it. `busy` words the wait for its holder,
+ * `instead` what else there is to do.
+ */
+export async function hold(
+  root: string,
+  name: string,
+  what: string,
+  busy: (holder: string) => string,
+  instead?: string,
+): Promise<TreeLock> {
+  const { path, fd } = open(root, name);
+  await wait(
+    () => tryLock(fd),
+    () => busy(holder(path)),
+    instead,
+  );
+  // Only its holder writes it, so it is read while held.
+  if (!isLockFile(path)) throw new TreeLockError(`${path} is no lock file. Fix: move it away`);
+  ftruncateSync(fd);
+  writeSync(fd, `${process.pid} ${Date.now()} ${what}\n`);
+  setHeld([...held(), path]);
+  return {
+    fds: [fd],
+    [Symbol.dispose]() {
+      setHeld(held().filter((other) => other !== path));
+      closeSync(fd);
+    },
+  };
 }
 
 /**
@@ -150,11 +189,10 @@ export async function lockTree(
 ): Promise<TreeLock> {
   if (process.platform === 'win32') {
     warn(`build/${tree} is not locked on Windows: run one build in it at a time`);
-    return { fds: [], [Symbol.dispose]() {} };
+    return NOTHING;
   }
   if (basename(tree) !== tree) throw new TreeLockError(`"${tree}" is not the name of a build tree`);
-  if (held().includes(join(root, 'tmp', 'locks', `${tree}.lock`)))
-    return { fds: [], [Symbol.dispose]() {} };
+  if (held().includes(lockPath(root, `${tree}.lock`))) return NOTHING;
   const checkout = open(root, CHECKOUT);
   await wait(
     () => tryLock(checkout.fd, true),
@@ -162,21 +200,11 @@ export async function lockTree(
   );
   if (lstatSync(checkout.path, { throwIfNoEntry: false })?.ino !== fstatSync(checkout.fd).ino)
     throw new TreeLockError(`${root} was removed while this waited for it`);
-  const { path, fd } = open(root, `${tree}.lock`);
-  await wait(
-    () => tryLock(fd),
-    () => busy(holder(path)),
-  );
-  // Only its holder writes it, so it is read while held.
-  if (!isLockFile(path)) throw new TreeLockError(`${path} is no lock file. Fix: move it away`);
-  ftruncateSync(fd);
-  writeSync(fd, `${process.pid} ${Date.now()} ${what}\n`);
-  setHeld([...held(), path]);
+  const lock = await hold(root, `${tree}.lock`, what, busy);
   return {
-    fds: [fd, checkout.fd],
+    fds: [...lock.fds, checkout.fd],
     [Symbol.dispose]() {
-      setHeld(held().filter((other) => other !== path));
-      closeSync(fd);
+      lock[Symbol.dispose]();
       closeSync(checkout.fd);
     },
   };

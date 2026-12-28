@@ -11,6 +11,7 @@
 //     its `perform` through `perform_now`, a `Port` runs the `step` of what implements it:
 //     nobody there writes the name of the method;
 //   - who loads the file, for what nothing proven uses;
+//   - each file with JSX in it, for the runtime the compiler has it call (index/implied_uses.hpp);
 //   - the C or C++ function of its name that may be the same one (index/same_name.hpp);
 //   - the test file called after the file (`tests`).
 // What a test file defines leads to other tests alone, and the method of a class in it to who names

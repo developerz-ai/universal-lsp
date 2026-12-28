@@ -31,7 +31,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # COST: what a run does is decided once, in `detect` (scripts/lib/ci-plan.ts), from the
-# commit's content. docs/standards/dev-loop.md has the measurements.
+# commit's content. docs/standards/ci.md has the measurements.
 #   a pull request       what its diff reaches: clang, ASan, the release build, clang-tidy, and
 #                        on macOS and Windows the suites that can answer differently there
 #   its next push        the same, on the objects and lint verdicts the last one made

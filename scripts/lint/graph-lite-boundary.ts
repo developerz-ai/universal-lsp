@@ -6,9 +6,9 @@
  * This guard reads the include lines and the library's own CMakeLists, which is
  * where a `target_link_libraries(graph-lite PUBLIC ulsp::engine)` would hide.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import { type Finding, lines } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const FORBIDDEN_INCLUDES = [
   /#\s*include\s*[<"](engine|analysis|daemon|cli)\//,
@@ -22,10 +22,11 @@ export const name = 'graph-lite-boundary';
 export const describe = 'graph-lite depends on nothing in this repo';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
 
-  for await (const rel of new Glob('graph-lite/**/*.{h,hpp,cpp,c}').scan({ cwd: root })) {
-    (await lines(`${root}/${rel}`)).forEach((text, i) => {
+  for (const rel of tree.files('graph-lite/**/*.{h,hpp,cpp,c}')) {
+    tree.lines(rel).forEach((text, i) => {
       for (const re of FORBIDDEN_INCLUDES) {
         if (!re.test(text)) continue;
         findings.push({

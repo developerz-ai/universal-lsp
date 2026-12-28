@@ -9,9 +9,9 @@
  * Fix: `using scratch = scratchDir('name-')`, or `scratchDir('name-').dir` where a scope does
  * not fit.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{scripts,bench}/**/*.ts';
@@ -26,10 +26,11 @@ export const name = 'scratch-dirs';
 export const describe = 'a temporary directory comes from scratchDir, which removes it';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (rel in ALLOWLIST) continue;
-    stripComments(await Bun.file(`${root}/${rel}`).text()).forEach((line, index) => {
+    stripComments(tree.text(rel)).forEach((line, index) => {
       if (!/\bmkdtemp(?:Sync)?\(/.test(line)) return;
       findings.push({
         file: rel,

@@ -396,6 +396,10 @@ private:
     indexer::SnapshotPtr integrate_for(const Demand& demand, const std::stop_token& stop);
     const std::vector<std::string>& live_paths();
     void publish_status(std::string problem = {});
+
+    /// Logs that the index is whole, and later that it caught up with much, with what that took.
+    /// A save is no news.
+    void log_progress(const HostStatus& next, std::size_t symbols);
     void estimate_memory(const indexer::IndexSnapshot& snap);
     /// The loaded workspace's health now; host thread only.
     WatchHealth watch_health() const;

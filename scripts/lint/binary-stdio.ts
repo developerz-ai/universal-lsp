@@ -9,9 +9,9 @@
  * SCANNED: cli/ and daemon/ C++ sources defining `main`. Fix: make
  * `ulsp::core::use_binary_stdio();` the first statement of `main`.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{cli,daemon}/**/*.{cc,cpp}';
 const MAIN = /\bint\s+main\s*\([^)]*\)\s*\{/;
@@ -33,9 +33,10 @@ export function firstStatement(source: string): string | null {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const first = firstStatement(await Bun.file(`${root}/${rel}`).text());
+  for (const rel of tree.files(SCAN)) {
+    const first = firstStatement(tree.text(rel));
     if (first === null || first === CALL) continue;
     findings.push({
       file: rel,

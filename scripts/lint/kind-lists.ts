@@ -13,10 +13,11 @@
  * SCANNED: C++ under engine/, analysis/, daemon/, cli/, comments stripped. Comparing
  * with one kind (`k != DefKind::module`) passes.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{cpp,hpp}';
 const KIND = '(?:DefKind|NodeKind|DefinitionKind)';
@@ -48,9 +49,10 @@ function block(code: string, from: number): string {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const code = cppCode(tree.text(rel));
     const line = (at: number) => code.slice(0, at).split('\n').length;
     let at = 0;
     for (const statement of code.split(/[;{}]/)) {

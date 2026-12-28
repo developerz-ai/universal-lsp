@@ -9,9 +9,9 @@
  *
  * Fix: `core::move_file` (engine/include/engine/core/move_file.hpp).
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{engine,daemon,cli}/**/*.{cpp,hpp}';
@@ -31,10 +31,11 @@ export const name = 'file-moves';
 export const describe = 'a file is renamed by core::move_file, which waits for a reader on Windows';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (rel in ALLOWED) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+    const code = stripComments(tree.text(rel));
     code.forEach((line, index) => {
       if (!BARE.test(line)) return;
       findings.push({

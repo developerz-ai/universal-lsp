@@ -786,7 +786,14 @@ again:
 ```
 
 A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
-`(uncertain, the only fit)` where no type proves the one definition it can mean.
+`(uncertain, the only fit)` where no type proves the one definition it can mean. Where four guesses
+or more of a symbol all say the same, the heading says it for them, `(301; 300 uncertain, each 1 of 7
+fits)`, and each reads `(uncertain)`.
+
+What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
+`unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
+says anything there. A deadline cuts the search for them all at one place, and namesakes have the same
+tests. The blast radius and the uses each begin anew, so what is `above` is never cut to the budget.
 
 `Till#open`, `Till::open`, `Till.open` and `Till open` all mean the `open` of `Till`. What else is
 called `open` is one line after the uses: how many, and where the first three are. A bare `open`
@@ -1029,6 +1036,11 @@ times as many: the first by the hash of their key, so that an index with more sy
 nearly the same ones. By row, 916 more symbols on django moved a hub into the 200 and the p99 of
 `impact` from 0.6 to 2.3 ms, while the same calls had become faster. Each line ends with the slowest
 call, which says whose change it is.
+
+`engine_mcp_replay <root> <calls> <answers> [passes]` (same build) puts the calls of a file to the
+tools, one a line, and writes down what each answers and what it took. Two builds over one index: `diff`
+of their answers is what a change did to them, and under callgrind, whose counts no load moves, what it
+saved. `bench/replay_calls.ts` makes such a file for a project.
 
 `engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
 build) times `structural_search`'s scan with and without the literal prefilter, and a

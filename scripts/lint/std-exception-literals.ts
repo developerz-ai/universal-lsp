@@ -11,11 +11,11 @@
  * Fix: throw one of engine/core/error.hpp's types, whose message a crash file
  * withholds; in graph-lite, a literal.
  */
-import { Glob } from 'bun';
 
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,graph-lite,daemon,cli}/**/*.{cc,cpp,h,hpp}';
 const THROW = /\bthrow\s+std::(out_of_range|length_error|logic_error)\s*[({]([^;]*)/g;
@@ -25,9 +25,10 @@ export const name = 'std-exception-literals';
 export const describe = 'a std::logic_error we throw says a literal: crash files quote it';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const text = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const text = cppCode(tree.text(rel));
     for (const match of text.matchAll(THROW)) {
       if (LITERAL.test(match[2] as string)) continue;
       findings.push({

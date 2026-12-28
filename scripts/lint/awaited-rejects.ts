@@ -12,9 +12,9 @@
  *
  * Fix: `await expect(...).rejects.toThrow(...)` in an async test.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCANS = ['scripts/**/*.test.ts', 'bench/**/*.test.ts'];
 const AWAITED = /\b(await|return)\s*$/;
@@ -164,11 +164,12 @@ export const name = 'awaited-rejects';
 export const describe = 'expect(...).rejects / .resolves in a test is awaited';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   for (const scan of SCANS) {
-    for await (const rel of new Glob(scan).scan({ cwd: root })) {
+    for (const rel of tree.files(scan)) {
       if (rel.includes('node_modules/')) continue;
-      for (const line of unawaited(await Bun.file(`${root}/${rel}`).text())) {
+      for (const line of unawaited(tree.text(rel))) {
         findings.push({
           file: rel,
           line,

@@ -24,9 +24,9 @@
  * that gets disabled. Source files are scanned in full, fences or not, because
  * `SymbolNode` in a header is the leak this exists to catch.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Finding, lines } from '../lib/guard.ts';
+import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { ALLOWLIST } from './graph-lite-vocabulary-allowlist.ts';
 
 const SCAN = [
@@ -104,12 +104,13 @@ export const name = 'graph-lite-vocabulary';
 export const describe = 'graph-lite names no consumer-domain concept';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
 
   for (const pattern of SCAN) {
-    for await (const rel of new Glob(pattern).scan({ cwd: root })) {
+    for (const rel of tree.files(pattern)) {
       if (ALLOWLIST.includes(rel)) continue;
-      const content = await lines(`${root}/${rel}`);
+      const content = tree.lines(rel);
       const markdown = rel.endsWith('.md');
       let inFence = false;
 

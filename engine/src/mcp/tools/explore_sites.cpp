@@ -14,6 +14,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -49,17 +50,40 @@ struct Site {
     std::uint32_t fits = 0; // how many definitions a guess may mean; 0: not known
 };
 
+/// `, 1 of 3 fits`; "" where it is not known.
+std::string among(std::uint32_t fits) {
+    return fits == 0   ? ""
+           : fits == 1 ? ", the only fit"
+                       : ", 1 of " + std::to_string(fits) + " fits";
+}
+
 /// ` (uncertain, 1 of 3 fits)`: why the site is no proven use; "" of one that is.
 std::string doubt(const Site& site) {
     if (site.unread) {
         return " (unchecked)";
     }
-    if (site.certain) {
-        return {};
+    return site.certain ? "" : " (uncertain" + among(site.fits) + ")";
+}
+
+/// `Site::fits` of the guesses in both lists where there are many and it is the same for each:
+/// the heading has it for them all. 0: each says it of its own.
+std::uint32_t fits_of_all(std::span<const Site> sites, std::span<const Site> tests) {
+    constexpr std::size_t many = 4;
+    std::optional<std::uint32_t> fits;
+    std::size_t guesses = 0;
+    for (const auto list : {sites, tests}) {
+        for (const Site& site : list) {
+            if (site.certain || site.unread) {
+                continue;
+            }
+            if (fits.value_or(site.fits) != site.fits) {
+                return 0;
+            }
+            fits = site.fits;
+            ++guesses;
+        }
     }
-    return site.fits == 0   ? " (uncertain)"
-           : site.fits == 1 ? " (uncertain, the only fit)"
-                            : " (uncertain, 1 of " + std::to_string(site.fits) + " fits)";
+    return guesses < many ? 0 : fits.value_or(0);
 }
 
 /// The site's line as a grep shows it: indentation dropped, long lines cut.
@@ -139,7 +163,7 @@ std::string file_lines(const IndexSnapshot& snap, const std::vector<Site>& sites
 
 /// The last line of a list: whether it is all of them, and what else may be one.
 std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t total,
-                      const indexer::NameUses& uses) {
+                      const indexer::NameUses& uses, AsAbove& said) {
     const std::string all = std::to_string(total);
     // "All" beside uses nobody explains would be read as all there are.
     const std::string known = uses.none() && uses.complete ? "" : " known";
@@ -147,7 +171,7 @@ std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t
                                  " listed: `relations` with direction references has the rest"
             : total == 1 ? "- that is the only one" + known
                          : "- that is all " + all + known) +
-           "; unexplained: " + render::unexplained(snap, uses, unexplained_shown) + "\n";
+           "; unexplained: " + said(render::unexplained(snap, uses, unexplained_shown)) + "\n";
 }
 
 } // namespace
@@ -196,6 +220,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     scan.most_parsed = indexer::named_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false, together);
     const auto unexplained = indexer::unexplained_uses(snap, fronts, scan);
+    AsAbove said;
     std::size_t at = 0; // in `nodes`
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n].row;
@@ -250,12 +275,20 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         };
         const auto unread = counted([](const Site& s) { return s.unread; });
         const auto guessed = counted([](const Site& s) { return !s.certain && !s.unread; });
+        const auto fits_all = fits_of_all(sites, tests);
+        if (fits_all != 0) {
+            for (auto* list : {&sites, &tests}) {
+                std::ranges::for_each(*list, [](Site& s) { s.fits = 0; });
+            }
+        }
         // Two symbols of one qualified name are told apart by where they are.
         out += "**Uses of `" + shown_as + "`**" +
                (alone ? "" : " at " + indexer::view(snap, fronts[n]).path) + " (" +
                std::to_string(sites.size() + tests.size()) +
                (tests.empty() ? "" : "; " + std::to_string(tests.size()) + " in tests") +
-               (guessed == 0 ? "" : "; " + std::to_string(guessed) + " uncertain") +
+               (guessed == 0 ? ""
+                             : "; " + std::to_string(guessed) + " uncertain" +
+                                   (fits_all == 0 ? "" : ", each" + among(fits_all).substr(1))) +
                (unread == 0 ? ""
                             : "; " + std::to_string(unread) +
                                   " unchecked: their files are past what `explore` reads") +
@@ -265,7 +298,7 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
         const auto code = code_lines(snap, sources, sites, code_room);
         out += code ? *code : file_lines(snap, sites, "", listed);
         out += file_lines(snap, tests, "tests: ", listed) +
-               how_whole(snap, listed, total, unexplained[n]) + "\n";
+               how_whole(snap, listed, total, unexplained[n], said) + "\n";
     }
     return out;
 }

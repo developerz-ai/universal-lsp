@@ -1,6 +1,6 @@
 // `self.side = 1` declares the attribute `side` of its class: one definition however often it is
 // assigned, with its reads and writes (extract/collector_attributes.cpp). In a class with a base
-// it is the base's, where that has one: the resolver asks (Lookup::find_member).
+// it is the base's, where the body of that declares it: the resolver asks (Lookup::find_member).
 #include "edge_cases.hpp"
 
 namespace {
@@ -87,7 +87,10 @@ INSTANTIATE_TEST_SUITE_P(
             "\n\ndef run(b: Box):\n    return b.side\n"),
         box("in a class whose base assigns it", "Cube.volume", "Box.side", "certain",
             "\n\nclass Cube(Box):\n    def volume(self):\n        return self.side\n"),
-        box("assigned beside that base", "Cube.__init__", "Box.side", "certain",
+        // As Ruby's `@side`: who asks where a Cube has it from is led to where Cube gives it one.
+        box("assigned beside a base that assigns it", "Cube.__init__", "Cube.side", "certain",
+            "\n\nclass Cube(Box):\n    def __init__(self):\n        self.side = 3\n"),
+        box("and not the base's", "Cube.__init__", "Box.side", "none",
             "\n\nclass Cube(Box):\n    def __init__(self):\n        self.side = 3\n"),
         box("not another class's", "Box.area", "Other.side", "none"),
         box("nor the other way", "Other.width", "Box.side", "none"),
@@ -133,11 +136,13 @@ const std::string kOutside =
     "class Cube(Box):\n    def __init__(self):\n        self.side = 3\n        self.deep = 4\n"
     "        self.__own = 2\n\n"
     "    def volume(self):\n        return self.side, self.deep, self.__own\n\n\n"
-    "class Flat:\n    tint = 0\n\n    def draw(self):\n        pass\n\n"
+    "class Flat:\n    tint = 0\n    mode: int\n\n    def draw(self):\n        pass\n\n"
     "    @property\n    def edge(self):\n        return 1\n\n\n"
     "class Tile(Flat):\n    def __init__(self):\n        self.tint = 1\n        self.draw = 2\n"
-    "        self.edge = 3\n\n"
-    "    def show(self):\n        return self.tint, self.draw, self.edge\n\n\n"
+    "        self.edge = 3\n        self.mode = 4\n\n"
+    "    def show(self):\n        return self.tint, self.draw, self.edge, self.mode\n\n\n"
+    "class Slab(Tile):\n    def __init__(self):\n        self.tint = 5\n\n"
+    "    def lay(self):\n        return self.tint\n\n\n"
     "def of_class():\n    return Tile.tint\n\n\n"
     "def of_value(c: Cube, x):\n    return c.side, c.deep, x.high\n";
 
@@ -154,22 +159,25 @@ INSTANTIATE_TEST_SUITE_P(
         outside("one of several", "Box.area", "Box.low", "certain"),
         outside("a loop's", "Box.area", "Box.each", "certain"),
         outside("a with's", "Box.area", "Box.far", "certain"),
-        outside("the base's own, that assigns it too", "Cube.volume", "Box.side", "certain"),
-        outside("and not the class's then", "Cube.volume", "Cube.side", "none"),
-        outside("written there: the base's", "Cube.__init__", "Box.side", "certain"),
+        outside("its own beside a base that assigns it", "Cube.volume", "Cube.side", "certain"),
+        outside("and not the base's then", "Cube.volume", "Box.side", "none"),
+        outside("so where it is written", "Cube.__init__", "Cube.side", "certain"),
         outside("one no base has", "Cube.volume", "Cube.deep", "certain"),
         // `self.__own` is `_Cube__own` in one and `_Box__own` in the other.
         outside("a private one is its class's", "Cube.volume", "Cube.__own", "certain"),
         outside("and never the base's", "Cube.volume", "Box.__own", "none"),
         outside("the base's body has it", "Tile.show", "Flat.tint", "certain"),
+        outside("or its type alone", "Tile.show", "Flat.mode", "certain"),
+        outside("not what is assigned to it", "Tile.show", "Tile.mode", "none"),
+        outside("a body two classes up", "Slab.lay", "Flat.tint", "certain"),
         outside("so of the class", "of_class", "Flat.tint", "certain"),
         outside("and not what an instance is given", "of_class", "Tile.tint", "none"),
-        // It hides a method of the base on that instance, and runs a property's setter.
-        outside("a method of the base is another", "Tile.show", "Tile.draw", "certain"),
-        outside("which nothing here uses", "Tile.show", "Flat.draw", "none"),
+        // django's `self._rollback_atomics = lambda connection: None`: what it puts away is used.
+        outside("a method of the base, that a test replaces", "Tile.show", "Flat.draw", "certain"),
+        outside("written over", "Tile.__init__", "Flat.draw", "certain"),
         outside("a property of the base is the one", "Tile.show", "Flat.edge", "certain"),
-        outside("of a value, through the base", "of_value", "Box.side", "certain"),
-        outside("of a value, its class's", "of_value", "Cube.deep", "certain"),
+        outside("of a value, its class's", "of_value", "Cube.side", "certain"),
+        outside("that no base has", "of_value", "Cube.deep", "certain"),
         outside("of who knows what: a guess", "of_value", "Box.high", "candidate")));
 
 } // namespace

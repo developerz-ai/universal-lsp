@@ -18,6 +18,21 @@ stood alone, because that is what catches a leak before it becomes a rewrite.
 | know why something is the way it is                          | [`architecture/decisions/`](architecture/decisions/README.md)        |
 | debug a symptom                                              | [`gotchas.md`](gotchas.md)                                           |
 
+## Five minutes, before a first change
+
+In this order, and stop when you know enough:
+
+1. [`../CLAUDE.md`](../CLAUDE.md), if your session has not loaded it: the rules, the layout, the commands.
+2. [The dev loop](standards/dev-loop.md), its table and "Fail one, fix one": which check answers which question.
+3. The README of the subsystem you change: [`engine/`](engine/README.md), [`analysis/`](analysis/README.md),
+   [`plugins/`](plugins/README.md) or [`graph-lite/`](graph-lite/README.md).
+4. Search [`gotchas.md`](gotchas.md) and [known limits](analysis/known-limits.md) for your symptom. Both are for
+   searching, not for reading through.
+
+As one of several agents, read [who builds](standards/large-work.md#who-builds-the-coordinator-in-a-queue) before
+you run anything. Later, when you need it: how a [test](standards/testing.md) is registered, how
+[C++](standards/code-style.md) is written here, what [CI](standards/ci.md) runs.
+
 ## The subsystems
 
 | Dir                                   | Scope                                                                                                                                                                                                                   |
@@ -29,13 +44,13 @@ stood alone, because that is what catches a leak before it becomes a rewrite.
 
 ## Cross-cutting
 
-| Dir / file                                | Scope                                                                                                                                                                                                                |
-| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`architecture/`](architecture/README.md) | [The graph-lite boundary](architecture/graph-lite-boundary.md), [the four tiers](architecture/tiers.md), [ADRs](architecture/decisions/README.md).                                                                   |
-| [`standards/`](standards/testing.md)      | [Testing](standards/testing.md), [C++ conventions](standards/code-style.md), [the dev loop](standards/dev-loop.md), [working here, the long form](standards/working-here.md), [large work](standards/large-work.md). |
-| [`research/`](research/things-to-know.md) | Prior art and pitfalls, gathered before implementation; [competitor techniques, checked against the code](research/2026-12-competitive-techniques.md). Dated.                                                        |
-| [`gotchas.md`](gotchas.md)                | Symptom → cause → fix. Read when something is already wrong.                                                                                                                                                         |
-| [`plans/`](plans/README.md)               | `/planx` output — dated, self-contained execution plans.                                                                                                                                                             |
+| Dir / file                                | Scope                                                                                                                                                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`architecture/`](architecture/README.md) | [The graph-lite boundary](architecture/graph-lite-boundary.md), [the four tiers](architecture/tiers.md), [ADRs](architecture/decisions/README.md).                                                                                          |
+| [`standards/`](standards/testing.md)      | [Testing](standards/testing.md), [C++ conventions](standards/code-style.md), [the dev loop](standards/dev-loop.md), [CI](standards/ci.md), [working here, the long form](standards/working-here.md), [large work](standards/large-work.md). |
+| [`research/`](research/things-to-know.md) | Prior art and pitfalls, gathered before implementation; [competitor techniques, checked against the code](research/2026-12-competitive-techniques.md). Dated.                                                                               |
+| [`gotchas.md`](gotchas.md)                | Symptom → cause → fix. Read when something is already wrong.                                                                                                                                                                                |
+| [`plans/`](plans/README.md)               | `/planx` output — dated, self-contained execution plans.                                                                                                                                                                                    |
 
 ## House rules for docs here
 

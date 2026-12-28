@@ -20,10 +20,8 @@
 # Guard: scripts/lint/grammar-array-aliasing.ts.
 #
 # The generator writes a pragma into a parser.c whose lexer has over 300 states that turns the
-# optimiser off for all of it, to spare the compiler: C, C++, C#, Ruby, Kotlin, Swift and more.
-# -O2 does not reach those. GCC then has no jump table for the lexer's `switch`, and compares
-# the state with one number after the other for each character it reads: a third of what it took
-# to read C++. They are compiled through a file that includes them without it.
+# optimiser off for all of it, to spare the compiler: 20 of ours, which -O2 does not reach. Those
+# in ULSP_OPTIMIZED_LEXERS are compiled through a file that includes them without it.
 #
 # Every scanner.c is compiled with a generated header force-included that
 # prototypes `void *<symbol>_external_scanner_create(void)` (#121, #123). Most
@@ -46,21 +44,28 @@ set_target_properties(ulsp_grammars PROPERTIES LINKER_LANGUAGE C)
 # For the link: the scanners inside are instrumented.
 target_link_libraries(ulsp_grammars PRIVATE ulsp_sanitizers)
 
+# A grammar is on this list for a share of the instructions of reading a project, measured in a
+# build like the published one (clang, LTO), that is worth the seconds clang takes longer over it:
+#   cpp 4.1% for 4 s, kotlin 2.5% for 8 s, ruby 2.4% for 1 s
+# All 20 would take 142 s longer, Swift 34 and PowerShell 33 of them. What those would gain was not
+# measured. How to: docs/engine/performance.md, "what reading a file costs".
+set(ULSP_OPTIMIZED_LEXERS cpp kotlin ruby)
+
 # The file to compile for the parser.c in `src_dir`: itself, or one that includes it with the
 # optimiser on. MSVC reads the pragma whatever is undefined; every binary we ship is clang's.
 function(_ulsp_optimized_parser out id src_dir)
     set(${out} "${src_dir}/parser.c" PARENT_SCOPE)
-    file(READ "${src_dir}/parser.c" _head LIMIT 2000) # tables follow, megabytes of them
-    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR NOT _head MATCHES "optimi[sz]e")
+    if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" OR NOT id IN_LIST ULSP_OPTIMIZED_LEXERS)
         return()
     endif()
+    file(READ "${src_dir}/parser.c" _head LIMIT 2000) # tables follow, megabytes of them
     string(CONCAT _known "#ifdef _MSC_VER[\r\n]+#pragma optimize[^\r\n]+[\r\n]+"
         "#elif defined\\(__clang__\\)[\r\n]+#pragma clang optimize off[\r\n]+"
         "#elif defined\\(__GNUC__\\)[\r\n]+#pragma GCC optimize ")
     if(NOT _head MATCHES "${_known}")
-        message(FATAL_ERROR "Grammar '${id}': ${src_dir}/parser.c speaks of optimising in a form "
-            "that _ulsp_optimized_parser (cmake/Grammars.cmake) does not know, so its lexer may "
-            "be compiled without. Read the first lines of the file and teach the function.")
+        message(FATAL_ERROR "Grammar '${id}' is in ULSP_OPTIMIZED_LEXERS (cmake/Grammars.cmake), and "
+            "${src_dir}/parser.c does not turn the optimiser off in the form known there. Read its "
+            "first lines: without a pragma take the grammar off the list, else teach the function.")
     endif()
     set(_wrapper "${CMAKE_BINARY_DIR}/generated/parsers/${id}.c")
     file(CONFIGURE OUTPUT "${_wrapper}" @ONLY CONTENT [=[
@@ -178,6 +183,13 @@ endforeach()
 # archive. It is an implementation detail, with no file type or registry entry.
 _ulsp_add_grammar(markdown_inline tree_sitter_markdown_inline
     "${grammar-markdown_SOURCE_DIR}/tree-sitter-markdown-inline/src")
+
+foreach(_id IN LISTS ULSP_OPTIMIZED_LEXERS)
+    if(NOT TARGET ts_grammar_${_id})
+        message(FATAL_ERROR "ULSP_OPTIMIZED_LEXERS (cmake/Grammars.cmake) names '${_id}', and no "
+            "grammar has that id. Correct the name or take it off the list.")
+    endif()
+endforeach()
 
 # Generates the registry table (language id -> entry point + embedded queries) into
 # `target`'s sources. Queries are compiled in as byte arrays — the shipped binary

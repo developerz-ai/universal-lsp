@@ -114,7 +114,15 @@ protected:
                                                      " {\n    val size: Int = own" + n + "()\n}\n"},
             {"java/p" + here + "/U" + n + ".java",
              "package p" + here + ";\n\nclass U" + n + " {\n  int own(K" + n +
-                 " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"}};
+                 " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"},
+            // Code that is shown, and a method that a block gives a class with no name.
+            {"docs/guide" + n + ".md",
+             "# Guide\n\n```go\npackage q" + here + "\n\nfunc own" + n +
+                 "() int { return 1 }\n```\n\n```kotlin\npackage p" + here + "\n\nfun K" + n +
+                 ".own" + next + "(): Int { return 1 }\n```\n\n```c\n#include <own.h>\nint own" +
+                 n + "(void) { return 1; }\n```\n"},
+            {"rb/stub" + n + ".rb", "def stub" + n + "\n  Class.new(Box) do\n    def own" + n +
+                                        "\n      own" + next + "\n    end\n  end\nend\n"}};
     }
 
     /// Every edge with the lines it joins and all it says of itself, every definition.
@@ -262,6 +270,45 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         again->load_answers();
         const auto saved = answers(*again->snapshot());
         ASSERT_TRUE(saved == expected) << "saved, " << what << "\n" << difference(saved, expected);
+    }
+}
+
+// One process that goes on, as a daemon does: each save is taken in on top of the last, and now and
+// then saved.
+TEST_P(OneChangeTest, EverySaveOfOneProcessAnswersAsIfItWereTheFirst) {
+    open()->settle();
+    const auto daemon = open();
+    Edits edits(GetParam());
+    for (int round = 0; round < 12; ++round) {
+        const auto what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());
+        clock_.pass(std::chrono::minutes{1});
+        const auto report = daemon->settle();
+        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
+        const auto expected = fresh_answers();
+        const auto got = answers(*report.snapshot);
+        ASSERT_TRUE(got == expected) << what << "\n" << difference(got, expected);
+        if (round % 4 == 3) {
+            ASSERT_TRUE(daemon->checkpoint().has_value()) << what;
+        }
+    }
+}
+
+// What a `git pull` brings: a third of the files at once, others gone and new.
+TEST_P(OneChangeTest, APullIsTakenInFromWhatWasSaved) {
+    open()->settle();
+    Edits edits(GetParam());
+    for (int round = 0; round < 4; ++round) {
+        std::string what = "round " + std::to_string(round) + ":";
+        for (int edit = 0; edit < 40; ++edit) {
+            what += " " + edits.one(repo(), sources()) + ",";
+        }
+        const auto report = open()->settle();
+        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
+        const auto expected = fresh_answers();
+        const auto got = answers(*report.snapshot);
+        ASSERT_TRUE(got == expected) << what << "\n" << difference(got, expected);
     }
 }
 

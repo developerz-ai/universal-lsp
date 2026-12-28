@@ -109,6 +109,14 @@ ulsp_add_test(analysis_saved_files_test
     SOURCES saved_files_test.cpp
     LINK    ulsp::analysis)
 
+# The samples of every official plugin, saved and changed.
+ulsp_add_test(analysis_plugin_saves_test
+    LISTED_CASES
+    SOURCES plugin_saves_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_plugin_saves_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
 # The same of names that half of a repository defines, and what an edit of one costs.
 ulsp_add_test(analysis_crowded_names_test
     LISTED_CASES

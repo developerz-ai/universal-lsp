@@ -33,8 +33,10 @@ TSSymbol symbol_named(const CompiledQuery& injections, const TSLanguage* languag
                       std::string_view type) {
     const auto symbol = ts_language_symbol_for_name(language, type.data(),
                                                     static_cast<std::uint32_t>(type.size()), true);
-    // No node is of a supertype's own symbol: taken for one, the query would never run.
-    if (symbol == 0 || ts_language_symbol_type(language, symbol) == TSSymbolTypeSupertype) {
+    // No node is of a supertype's own symbol: taken for one, the query would never run. And any
+    // beginning of "ERROR", the empty one too, is given the symbol of an error.
+    if (symbol == 0 || ts_language_symbol_name(language, symbol) != type ||
+        ts_language_symbol_type(language, symbol) == TSSymbolTypeSupertype) {
         throw core::ConfigError("parse::InjectionNodes",
                                 injections.what() + ": #set! injection.node names '" +
                                     std::string(type) + "', which no node of the grammar is",

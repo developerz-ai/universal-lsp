@@ -136,7 +136,10 @@ TEST(Injections, ANodeThatNoNodeIsIsRefused) {
     EXPECT_THROW((void)nodes("template"), ulsp::core::ConfigError);
     EXPECT_THROW((void)nodes("call/template_string"), ulsp::core::ConfigError);
     EXPECT_THROW((void)nodes("expression"), ulsp::core::ConfigError) << "a supertype: no node";
-    EXPECT_THROW((void)nodes(""), ulsp::core::ConfigError);
+    for (const auto* const none : {"", "/", "/template_string", "call_expression/", "ERR"}) {
+        EXPECT_THROW((void)nodes(none), ulsp::core::ConfigError) << none;
+    }
+    EXPECT_NO_THROW((void)nodes("ERROR"));
 }
 
 TEST(Injections, ATemplateInASigilIsFound) {

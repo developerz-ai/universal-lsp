@@ -16,7 +16,9 @@
 #include "engine/index/query_edge.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -82,6 +84,11 @@ public:
     QueryEdges out(std::uint32_t node) const { return edges(out_adj(node), out_side); }
 
     QueryEdges in(std::uint32_t node) const { return edges(in_adj(node), in_side); }
+
+    /// The first `most` of out() or in() that are `wanted`. To put thousands of guesses in order
+    /// takes most of the time of either, and for a few of them no more than one look at each.
+    std::vector<QueryEdge> first(std::uint32_t node, EdgeSide side, std::size_t most,
+                                 const std::function<bool(const QueryEdge&)>& wanted) const;
 
     /// out() / in() without what the candidate sets stand for: every certain edge, and few
     /// others. A pass over a whole graph does not put back the millions of guesses.
@@ -214,6 +221,12 @@ private:
 
     /// The edges `all` stands for, those of its candidate sets where they belong.
     std::vector<QueryEdge> put_back(const EdgeRecords& all, EdgeSide side) const;
+
+    /// The same, those of the sets after the others.
+    std::vector<QueryEdge> unsorted(const EdgeRecords& all, EdgeSide side) const;
+
+    /// Leaves the first `most` of `edges`, in the graph's order.
+    void sort_first(std::vector<QueryEdge>& edges, std::size_t most) const;
 
     static Adj adjacency(Adj entry, std::span<const std::uint32_t> base, std::uint32_t node,
                          std::uint32_t block) {

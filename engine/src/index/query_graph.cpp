@@ -337,7 +337,7 @@ void QueryGraph::set_in(std::uint32_t node, Adj adj, std::span<const QueryEdge> 
     in_.set(node, adj);
 }
 
-std::vector<QueryEdge> QueryGraph::put_back(const EdgeRecords& all, EdgeSide side) const {
+std::vector<QueryEdge> QueryGraph::unsorted(const EdgeRecords& all, EdgeSide side) const {
     std::size_t count = 0;
     for (const QueryEdge& record : all) {
         count += record.kind == EdgeRecords::names_set ? sets_.size(record.node, side) : 1;
@@ -351,6 +351,10 @@ std::vector<QueryEdge> QueryGraph::put_back(const EdgeRecords& all, EdgeSide sid
             edges.push_back(record);
         }
     }
+    return edges;
+}
+
+void QueryGraph::sort_first(std::vector<QueryEdge>& edges, std::size_t most) const {
     // The order ReadModel keeps both directions in: by id, kind, provenance and count of
     // candidates. As one number, which a sort compares without looking an id up again.
     static_assert(analysis::graph::kLastEdgeKind < EdgeRecords::names_set);
@@ -366,8 +370,40 @@ std::vector<QueryEdge> QueryGraph::put_back(const EdgeRecords& all, EdgeSide sid
         key = key << provenance_bits | static_cast<std::uint64_t>(e.provenance);
         order.emplace_back(key << count_bits | e.candidates, e);
     }
-    std::ranges::sort(order, {}, &std::pair<std::uint64_t, QueryEdge>::first);
+    const auto by_key = &std::pair<std::uint64_t, QueryEdge>::first;
+    if (most < order.size()) {
+        std::ranges::partial_sort(order, order.begin() + static_cast<std::ptrdiff_t>(most), {},
+                                  by_key);
+        order.resize(most);
+        edges.resize(most);
+    } else {
+        std::ranges::sort(order, {}, by_key);
+    }
     std::ranges::transform(order, edges.begin(), &std::pair<std::uint64_t, QueryEdge>::second);
+}
+
+std::vector<QueryEdge> QueryGraph::put_back(const EdgeRecords& all, EdgeSide side) const {
+    auto edges = unsorted(all, side);
+    sort_first(edges, edges.size());
+    return edges;
+}
+
+std::vector<QueryEdge>
+QueryGraph::first(std::uint32_t node, EdgeSide side, std::size_t most,
+                  const std::function<bool(const QueryEdge&)>& wanted) const {
+    const EdgeRecords all = records(side == out_side ? out_adj(node) : in_adj(node));
+    std::vector<QueryEdge> edges;
+    if (all.empty() || all[all.size() - 1].kind != EdgeRecords::names_set) { // they are in order
+        for (auto at = all.begin(); at != all.end() && edges.size() < most; ++at) {
+            if (const QueryEdge edge = *at; wanted(edge)) {
+                edges.push_back(edge);
+            }
+        }
+        return edges;
+    }
+    edges = unsorted(all, side);
+    std::erase_if(edges, [&](const QueryEdge& e) { return !wanted(e); });
+    sort_first(edges, most);
     return edges;
 }
 

@@ -139,7 +139,7 @@ target_compile_definitions(engine_memory_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_
 
 # Candidate edges in a checkpoint, each distinct set once (docs/engine/cache.md).
 ulsp_add_test(engine_candidate_sets_test
-    SOURCES candidate_sets_test.cpp
+    SOURCES candidate_sets_test.cpp candidate_resolutions_test.cpp
     LINK    ulsp::index)
 
 # A checkpoint's resolutions, kept from the one before (docs/engine/cache.md).

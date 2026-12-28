@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -151,6 +153,27 @@ TEST_F(NameWords, TheSearchesOfOneAnswerLookAtAFileOnce) {
     EXPECT_EQ(looks.taken(), first);
     EXPECT_TRUE(looks.as_indexed(*snap_, repo(), *snap_->file_index("many/m8.py")));
     EXPECT_EQ(looks.taken(), 1U) << "looked at for another snapshot";
+}
+
+// The next index may be made where one stood that is gone: told by its address alone it would be
+// taken for that one, and a file of it for whichever had its number there.
+TEST_F(NameWords, LooksKeepWhatTellsTheirIndexFromTheNext) {
+    load_forty();
+    indexer::DiskLooks looks;
+    ASSERT_TRUE(looks.as_indexed(*snap_, repo(), *snap_->file_index("many/m8.py")));
+    const std::weak_ptr<const std::vector<std::uint64_t>> first = snap_->status().signatures;
+    snap_.reset();
+    index_.reset();
+    EXPECT_FALSE(first.expired()) << "another may have its address now";
+    Files more;
+    for (int i = 0; i < 60; ++i) {
+        more.emplace_back("more/m" + std::to_string(i) + ".py", a_use);
+    }
+    load(more);
+    const auto last = static_cast<std::uint32_t>(snap_->files().size() - 1);
+    EXPECT_TRUE(looks.as_indexed(*snap_, repo(), last));
+    EXPECT_EQ(looks.taken(), 1U) << "looked at for another index";
+    EXPECT_TRUE(first.expired());
 }
 
 // `mv`, or a directory put back.

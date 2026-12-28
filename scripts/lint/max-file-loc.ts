@@ -7,9 +7,9 @@
  * Test files are no exception (docs/standards/code-style.md): split an
  * oversized suite by responsibility instead of raising the ceiling.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const LIMIT = 500;
 // Keep in sync with the 500-line rule in docs/standards/code-style.md.
@@ -26,11 +26,12 @@ export const name = 'max-file-loc';
 export const describe = `every source file is under ${LIMIT} lines`;
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
 
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (SKIP.some((re) => re.test(rel))) continue;
-    const count = (await Bun.file(`${root}/${rel}`).text()).split('\n').length;
+    const count = tree.text(rel).split('\n').length;
     if (count <= LIMIT) continue;
     findings.push({
       file: rel,

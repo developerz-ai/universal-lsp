@@ -9,10 +9,10 @@
  * Fix: do the work in-process. The two files that start ulsp itself are pinned by exact
  * path in no-subprocess-allowlist.ts.
  */
-import { Glob } from 'bun';
 import { cppCodeLines } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { ALLOWLIST } from './no-subprocess-allowlist.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
@@ -41,10 +41,11 @@ export const name = 'no-subprocess';
 export const describe = 'engine/, analysis/, daemon/, cli/ never start a process (ADR 0003)';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (ALLOWLIST.includes(rel)) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+    const code = stripComments(tree.text(rel));
     code.forEach((line, index) => {
       for (const [re, family] of SPAWNS) {
         const match = re.exec(line);

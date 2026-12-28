@@ -7,37 +7,41 @@
  *
  * Each text is read once, for both: eighteen guards ask it of the same sources.
  */
-export function cppCodeLines(text: string, literals: 'keep' | 'blank' = 'keep'): readonly string[] {
-  let code = read.get(text);
-  if (code === undefined) {
-    code = codeLines(text);
-    read.set(text, code);
-  }
-  return code[literals];
+export function cppCodeLines(text: string, literals: Literals = 'keep'): readonly string[] {
+  const code = codeOf(text);
+  code.lines[literals] ??= code[literals].split('\n');
+  return code.lines[literals];
 }
 
-type Code = Record<'keep' | 'blank', readonly string[]>;
+/** The same as one text, for a guard whose pattern spans lines. */
+export const cppCode = (text: string, literals: Literals = 'keep'): string =>
+  codeOf(text)[literals];
+
+export type Literals = 'keep' | 'blank';
+interface Code extends Record<Literals, string> {
+  lines: Partial<Record<Literals, readonly string[]>>;
+}
 const read = new Map<string, Code>();
 
-function codeLines(text: string): Code {
-  const keep: string[] = [];
-  const blank: string[] = [];
-  let line = '';
-  let blanked = '';
+function codeOf(text: string): Code {
+  let code = read.get(text);
+  if (code === undefined) {
+    code = { ...strip(text), lines: {} };
+    read.set(text, code);
+  }
+  return code;
+}
+
+function strip(text: string): Record<Literals, string> {
+  let keep = '';
+  let blank = '';
   const code = (part: string) => {
-    line += part;
-    blanked += part;
+    keep += part;
+    blank += part;
   };
   const put = (c: string, literal: boolean) => {
-    if (c === '\n') {
-      keep.push(line);
-      blank.push(blanked);
-      line = '';
-      blanked = '';
-    } else {
-      line += c;
-      blanked += literal ? ' ' : c;
-    }
+    keep += c;
+    blank += literal && c !== '\n' ? ' ' : c;
   };
   let i = 0;
   while (i < text.length) {
@@ -51,16 +55,13 @@ function codeLines(text: string): Code {
     }
     const c = text[i] as string;
     if (text.startsWith('//', i)) {
+      let end = text.indexOf('\n', i);
       // A splice (`\` ending the line) continues the comment on the next.
-      while (i < text.length && text[i] !== '\n') {
-        const splice = spliceAt(text, i);
-        if (splice > 0) {
-          put('\n', false);
-          i += splice;
-        } else {
-          i += 1;
-        }
+      while (end > 0 && spliceBefore(text, end)) {
+        put('\n', false);
+        end = text.indexOf('\n', end + 1);
       }
+      i = end < 0 ? text.length : end;
       continue;
     }
     if (text.startsWith('/*', i)) {
@@ -68,7 +69,9 @@ function codeLines(text: string): Code {
       const end = text.indexOf('*/', i + 2);
       const stop = end < 0 ? text.length : end + 2;
       put(' ', false);
-      for (; i < stop; i += 1) if (text[i] === '\n') put('\n', false);
+      for (let at = text.indexOf('\n', i); at >= 0 && at < stop; at = text.indexOf('\n', at + 1))
+        put('\n', false);
+      i = stop;
       continue;
     }
     const opening = c === 'R' ? rawOpening(text, i) : undefined;
@@ -81,6 +84,14 @@ function codeLines(text: string): Code {
       for (i += opening.length + 3; i < stop - close.length; i += 1) put(text[i], text[i] !== '\n');
       code(close);
       i = stop;
+      continue;
+    }
+    PLAIN.lastIndex = i;
+    const plain = c === '"' ? PLAIN.exec(text)?.[0] : undefined;
+    if (plain !== undefined) {
+      keep += plain;
+      blank += `"${' '.repeat(plain.length - 2)}"`;
+      i += plain.length;
       continue;
     }
     if (c === '"' || (c === "'" && charQuote(text, i))) {
@@ -107,13 +118,13 @@ function codeLines(text: string): Code {
     put(c, false);
     i += 1;
   }
-  keep.push(line);
-  blank.push(blanked);
   return { keep, blank };
 }
 
-/** Where something other than plain code may start: a comment, a literal, a line end. */
-const SPECIAL = /[/"'R\n]/g;
+/** Where something other than plain code may start: a comment or a literal. */
+const SPECIAL = /\/[/*]|["']|R"/g;
+/** A string with nothing escaped in it, as most are. */
+const PLAIN = /"[^"\\\n]*"/y;
 
 /**
  * The delimiter of the raw string literal whose `R` is at `i` (`R"delim(`), or undefined when
@@ -140,6 +151,10 @@ function spliceAt(text: string, i: number): number {
   if (text[i + 1] === '\n') return 2;
   return text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 0;
 }
+
+/** Whether the line end at `end` is spliced away: a `\` stands before it. */
+const spliceBefore = (text: string, end: number) =>
+  text[end - 1] === '\\' || (text[end - 1] === '\r' && text[end - 2] === '\\');
 
 /**
  * Whether the `'` at `i` opens a char: after a digit it is a digit separator

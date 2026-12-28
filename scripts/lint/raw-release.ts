@@ -16,10 +16,9 @@
  * Owned, a unique_ptr with a deleter, or std::scoped_lock. The line inside a new
  * wrapper goes into raw-release-allowlist.ts, with its reason.
  */
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 import { ALLOWLIST, type Allowed } from './raw-release-allowlist.ts';
 
@@ -124,11 +123,12 @@ export async function run(
   root: string = REPO_ROOT,
   allowlist: Allowed[] = ALLOWLIST,
 ): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   const unused = new Set(allowlist);
-  for (const file of [...new Glob(SCAN).scanSync({ cwd: root })].sort()) {
+  for (const file of tree.files(SCAN)) {
     if (NOT_PRODUCT.test(file)) continue;
-    for (const { line, call, code } of rawReleases(await Bun.file(`${root}/${file}`).text())) {
+    for (const { line, call, code } of rawReleases(tree.text(file))) {
       const allowed = [...unused].find((entry) => entry.file === file && entry.code === code);
       if (allowed) unused.delete(allowed);
       else

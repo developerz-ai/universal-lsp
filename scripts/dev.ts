@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 /**
  * bin/dev: build, run and inspect. Every command that writes a build tree holds
- * that tree's lock (scripts/lib/tree-lock.ts) and sizes its workers from the
- * memory this box may use (scripts/lib/mem-budget.ts).
+ * that tree's lock (scripts/lib/tree-lock.ts), takes this repository's turn to build
+ * (scripts/lib/build-turn.ts) and sizes its workers from the memory this box may use
+ * (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { Glob } from 'bun';
 
+import { lockBuild, onRunner, takeTurn } from './lib/build-turn.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
 import { attach, run, runOrThrow } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
@@ -31,7 +33,13 @@ interface Command extends Usage {
 
 // Held until the program that reads the tree is done: its caller awaits that inside the
 // `using` scope. The name of the command only: an argument can be a credential.
-const lock = (tree: string) => lockTree(tree, `bin/dev ${process.argv[2]}`);
+const asked = () => `bin/dev ${process.argv[2]}`;
+/** The same on a GitHub runner, for whoever does not want to wait; not of arguments that are another program's. */
+const elsewhere = () =>
+  COMMANDS.find((c) => commandName(c) === process.argv[2])?.raw
+    ? undefined
+    : onRunner(['bin/dev', ...process.argv.slice(2)]);
+const lock = (tree: string) => lockBuild(tree, asked(), elsewhere());
 
 /** A script of its own, on this terminal, its exit code ours. */
 async function script(name: string, argv: string[]) {
@@ -243,7 +251,7 @@ async function profile(argv: string[]) {
  * pinned one is fetched and checked like every other pin.
  */
 async function deps(offline: boolean) {
-  using held = await lock('deps');
+  using held = await lockTree('deps', asked());
   await runOrThrow(
     [
       ...['cmake', '--preset', 'dev', '--fresh', '-B', 'build/deps'],
@@ -332,9 +340,14 @@ export const COMMANDS: Command[] = [
     builds: true,
     async run(_, [target, ...argv]) {
       if (target === undefined) usageExit('a target is missing', this.usage);
-      using held = await lock('dev');
-      await ensureConfigured('dev', held);
-      await compile('dev', held, ['--target', target]);
+      using held = await lockTree('dev', asked());
+      {
+        // Given back before the program starts: it may be a server, and run for hours.
+        using turn = await takeTurn(asked());
+        const both = { ...held, fds: [...held.fds, ...turn.fds] };
+        await ensureConfigured('dev', both);
+        await compile('dev', both, ['--target', target]);
+      }
       process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT, held.fds));
     },
   },
@@ -415,12 +428,20 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('worktree', argv),
   },
   {
-    usage: 'bin/dev remote [--preset dev|asan|release] <command>',
+    usage: 'bin/dev remote [--preset dev|asan|release] [--commit <branch>@<sha>] <command>',
     about:
       'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. ' +
       'All of it is public for good',
     raw: true,
     run: (_, argv) => script('remote', argv),
+  },
+  {
+    usage: 'bin/dev prove <file>',
+    about:
+      'a list of those, `[!] <branch> <sha> [--preset p] <command>` a line, each from its commit, side by side: ' +
+      'how each ended, and why a red one did',
+    raw: true,
+    run: (_, argv) => script('prove', argv),
   },
   {
     usage: 'bin/dev help',

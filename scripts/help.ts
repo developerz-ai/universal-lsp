@@ -21,7 +21,10 @@ export const CATALOG: Array<[string, string]> = [
     'bin/check --deep',
     'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',
   ],
-  ['bin/fmt [--check] [files...]', 'clang-format every C/C++ source'],
+  [
+    'bin/fmt [--check] [--all | files...]',
+    'format files of any kind: the given ones, or what differs from main',
+  ],
   // A pull request's review round, through gh: threads → template → reply, wait, ci, merge.
   ...PR.map(({ usage, about }): [string, string] => [usage, about]),
   ['bun run scripts/lint/index.ts', 'repo guards only'],

@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { takeTurn } from './lib/build-turn.ts';
 import { LOG_HEAD } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -348,6 +349,36 @@ describe('a fresh checkout', () => {
     stub('valgrind', ':');
     const profiled = await command(['bin/dev', 'profile', 'status', 'secret-token']);
     expect(`${profiled.stdout}${profiled.stderr}`).not.toContain('secret-token');
+  });
+
+  it('builds one at a time over all worktrees, and gives its turn back before a program runs', async () => {
+    const inherited = process.env[HELD_ENV];
+    const turn = await takeTurn('bin/dev test', undefined, root);
+    process.env[HELD_ENV] = inherited ?? '';
+    const waits = async (argv: string[], builds: boolean) => {
+      const started = command(argv);
+      const ended = await Promise.race([started, Bun.sleep(1500)]);
+      expect({ argv, waits: ended === undefined }).toEqual({ argv, waits: builds });
+      return started;
+    };
+    // Neither compiles.
+    await waits(['bin/dev', 'deps'], false);
+    await waits(['bin/check', '--files', 'README.md', '--from', 'ts-lint'], false);
+    const waiting = [
+      ['bin/dev', 'test', 'Store'],
+      ['bin/check', '--fast', '--from', 'standalone'],
+    ].map((argv) => waits(argv, true));
+    await Bun.sleep(1600);
+    turn[Symbol.dispose]();
+    const [test] = await Promise.all(waiting);
+    expect(test?.stderr).toContain(`it is the turn of pid ${process.pid} (bin/dev test in `);
+    expect(test?.stderr).toContain("bin/dev remote 'bin/dev test Store'");
+    expect(test?.code).toBe(0);
+
+    write('build/dev/build.ninja', '');
+    write('build/dev/tool', `#!/bin/sh\ncat "${root}/tmp/locks/turn"; exec bin/dev build asan\n`);
+    chmodSync(join(root, 'build/dev/tool'), 0o755);
+    expect(await command(['bin/dev', 'run', 'tool'])).toMatchObject({ code: 0 });
   });
 
   it('finds the suites of a compile database that names no output', async () => {

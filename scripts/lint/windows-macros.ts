@@ -13,9 +13,9 @@
  *
  * Fix: another name.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const ROOTS = '{graph-lite,engine,analysis,daemon,cli}';
@@ -26,10 +26,11 @@ export const name = 'windows-macros';
 export const describe = 'no header names something `near` or `far`: <windows.h> defines both away';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   for (const pattern of SCAN) {
-    for await (const rel of new Glob(pattern).scan({ cwd: root })) {
-      const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+    for (const rel of tree.files(pattern)) {
+      const code = stripComments(tree.text(rel));
       code.forEach((line, index) => {
         const match = MACROS.exec(line.replace(/"(?:[^"\\]|\\.)*"/g, '""'));
         if (!match) return;

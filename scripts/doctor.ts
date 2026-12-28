@@ -13,6 +13,7 @@
  */
 import { existsSync, statSync } from 'node:fs';
 import { inspectBranches } from './lib/branches.ts';
+import { lockBuild } from './lib/build-turn.ts';
 import { cli } from './lib/cli.ts';
 import { has, run } from './lib/cmd.ts';
 import { buildHoldings, freeSpace, gib, pressure, total } from './lib/disk.ts';
@@ -21,7 +22,6 @@ import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
 import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
-import { lockTree } from './lib/tree-lock.ts';
 import {
   githubRepoOf,
   inspectWorktrees,
@@ -275,7 +275,7 @@ if (switches.has('--fix')) {
 if (switches.has('--timings')) {
   step('Timing the inner loops against docs/standards/dev-loop.md §Speed budgets');
   // The loops build in build/dev: wait for it here, not inside a timed loop.
-  using _dev = await lockTree('dev', 'bin/dev doctor --timings');
+  using _dev = await lockBuild('dev', 'bin/dev doctor --timings');
   const table = budgetsFromDoc(await Bun.file(`${REPO_ROOT}/${DEV_LOOP_DOC}`).text());
   for (const b of LOOPS) {
     const budgetS = budgetFor(table, b.loop);

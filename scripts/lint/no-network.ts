@@ -14,9 +14,9 @@
  * Fix: do the work locally. If it truly needs the network it belongs in the
  * update command, and that is an ADR amendment first.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
@@ -46,10 +46,11 @@ export const describe =
   'engine/, analysis/, daemon/, cli/ open no network connection outside engine/src/update/ (ADR 0016)';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (ALLOWED.some((prefix) => rel.startsWith(prefix))) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+    const code = stripComments(tree.text(rel));
     code.forEach((line, index) => {
       for (const [re, family] of NETWORK) {
         const match = re.exec(line);

@@ -13,10 +13,11 @@
  * `parse::siblings_after(node)` (analysis/include/analysis/parse/parent_cache.hpp);
  * when the parent is at hand, `parse::children(parent)`.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = 'analysis/**/*.{c,cc,cpp,h,hpp}';
 const CALL = /\bts_node_(?:parent|(?:prev|next)_(?:named_)?sibling)\b/g;
@@ -27,10 +28,11 @@ export const describe =
   "no node's parent or sibling asked of tree-sitter: each walks from the root";
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (rel === CACHE) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+    const code = cppCode(tree.text(rel));
     for (const match of code.matchAll(CALL)) {
       findings.push({
         file: rel,

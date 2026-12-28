@@ -7,7 +7,7 @@
     "setup": "bun run scripts/setup.ts",
     "check": "bun run scripts/check.ts",
     "doctor": "bun run scripts/doctor.ts",
-    "fmt": "bun run scripts/format.ts && biome check --write .",
+    "fmt": "bun run scripts/format.ts --all && biome check --write .",
     "lint": "biome check .",
     "lint:guards": "bun run scripts/lint/index.ts",
     "changed": "bun run scripts/changed.ts",

@@ -48,6 +48,20 @@ Windows has no such lock: there both commands warn, and one build at a time is u
 A bare `cmake --build` or `ninja` takes no lock: two of them in one tree overwrite
 each other's objects, and the failed link that follows is not a defect in your change.
 
+**One build at a time in a repository, over all of its worktrees.** A build and a suite take every
+core each. Ten worktrees that built at once (2026-12-28) lost 64% of the machine to its host, and
+indexed Rails in 385 s, which takes 21 alone. So what compiles or runs a suite under `bin/dev` and
+`bin/check` waits for its turn (`scripts/lib/build-turn.ts`), and says for whom and what else there is:
+
+```
+!  one build at a time in this repository: it is the turn of pid 4121 (bin/dev test in wip-cold-index), for 2 min. Waiting; Ctrl-C to stop.
+   Not here, and now: bin/dev remote 'bin/dev test ^engine_mcp'
+```
+
+Who goes next is chance, not order. `bin/check` gives its turn back after each tree, `bin/dev run` before
+the program starts. Alone, it says when the machine is busy with something else. A bare `cmake --build`
+and another clone take no turn, and a CI machine has nobody to wait for.
+
 **Workers follow memory, not cores.** Both commands size ninja, the tests and the link
 pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process
@@ -74,7 +88,18 @@ bin/dev remote --preset release 'bin/dev build release && cp build/release/ulsp 
 ```
 
 It exits as the command did, and what that wrote to `$OUT` is in `tmp/remote/<run>/`. The next run from
-the branch starts with the objects of this one.
+the branch starts with the objects of this one. `--commit <branch>@<sha>` runs that commit and nothing
+of the checkout.
+
+**A list of them, for several branches at once**: `bin/dev prove <file>` runs each line on a runner of its
+own, eight side by side, and says in a line how it ended, with the digest of what is red. `!` marks a
+commit that has the test and not the fix: it has to fail.
+
+```
+wip/warm-latency 1a2b3c4 bin/dev test '^engine_mcp'
+! wip/warm-latency 9f8e7d6 bin/dev test '^engine_mcp'
+wip/type-paths 5c6d7e8 --preset release bin/qa corpus fetch fmt && ULSP_BIN=build/release/ulsp bin/qa scip fmt
+```
 
 **What goes is public, and deleting the branch, which it does at the end, takes nothing back**: your
 commits that origin does not have, your uncommitted changes to files git knows, the command and its log.

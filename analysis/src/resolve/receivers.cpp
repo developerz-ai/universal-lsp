@@ -178,7 +178,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         if (const auto owner = owner_of(enclosing)) {
             std::vector<SymRef> found;
             if (receiver != "super") {
-                found = member_of(*owner, name, context, 0);
+                found = called_on(*owner, name, context);
             } else {
                 const auto& o = rec(owner->file);
                 Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
@@ -350,7 +350,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     const auto of_type = [&](const Outcome& type) {
         return type.certain()
-                   ? with(member_of(type.targets.front(), name, context, 0), type.provenance)
+                   ? with(called_on(type.targets.front(), name, context), type.provenance)
                    : Outcome{};
     };
     // C#: which `Constants` it is, the usings and the projects say; a whole name does not.

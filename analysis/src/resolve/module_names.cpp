@@ -235,7 +235,7 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
         return {};
     }
     if (const auto owner = type_at(path, enclosing)) {
-        return Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+        return Outcome::of(called_on(*owner, name, context), Provenance::resolved);
     }
     // `api.shared.get()`: a variable of the module.
     return held_member(

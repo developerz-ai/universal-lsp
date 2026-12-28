@@ -292,7 +292,8 @@ and with `runWithRenderContext`, and its summary names the words nothing here ha
 
 `bin/qa affected` asks for the tests of a function and holds the answer to the test files that ran it.
 Those were recorded once, by a run of each suite under a tracer (`evals/ran/*.json`, `scripts/qa/ran/`):
-479 functions of rack, 400 of hono, 6,800 of django, of which 300 were asked.
+479 functions of rack, 400 of hono, 6,800 of django, of which 300 were asked. Of hono's, one whose body is
+a single expression (`(c) => c.res`) was not seen running when that was recorded: none of those was asked.
 
 - **Recall**: of the test files that run the function, how many are listed.
 - **Precision**: of those listed, how many run it. Running a function is less than failing when it

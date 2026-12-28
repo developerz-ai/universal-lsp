@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
+import { runOrThrow } from '../../lib/cmd.ts';
+import { scratchDir } from '../../lib/scratch.ts';
 import { loadManifest } from '../corpus-manifest.ts';
+import { REPO_ROOT } from '../lib/paths.ts';
 import { type Answer, diffOf, scoreList } from './affected.ts';
 import { merge, nameLine, spread } from './record.ts';
 import {
@@ -101,6 +106,49 @@ describe('the line a name is on', () => {
     });
     expect(nameLine(lines, 20, 'close')).toBeUndefined();
     expect(read).toBeLessThanOrEqual(22); // copied, then looked at
+  });
+});
+
+describe('the functions of hono', () => {
+  it('say that they ran, with a body in braces or an expression, and give what they gave', async () => {
+    using scratch = scratchDir('ran-hono-');
+    const at = (path: string) => join(scratch.dir, path);
+    for (const dir of ['src', '.vitest.config', 'node_modules']) mkdirSync(at(dir));
+    writeFileSync(at('package.json'), '{}');
+    writeFileSync(at('.vitest.config/setup-vitest.ts'), '');
+    symlinkSync(
+      join(REPO_ROOT, 'node_modules/typescript'),
+      at('node_modules/typescript'),
+      'junction',
+    );
+    const source = [
+      'export const id = (x: { id: number }) => x.id',
+      'export const pair = (a: number) => ({ a, twice: (b: number) => b * 2 }) // in brackets',
+      'export const late = async (n: number) => await n',
+      'export function braces() { return [1].map((x) => x + 1) }',
+      'export class Box { size = () => 3; get half() { return 1 } }',
+      '',
+    ];
+    writeFileSync(at('src/pick.ts'), source.join('\n'));
+    await runOrThrow([process.execPath, join(import.meta.dir, 'instrument.mjs')], scratch.dir);
+
+    const run = globalThis as { __ran?: Set<string> };
+    run.__ran = new Set();
+    try {
+      const { id, pair, late, braces, Box } = await import(at('src/pick.ts'));
+      expect([id({ id: 7 }), pair(1).a, pair(1).twice(4), await late(5)]).toEqual([7, 1, 8, 5]);
+      expect([braces(), new Box().size()]).toEqual([[2], 3]);
+      expect([...run.__ran].map((place) => JSON.parse(place))).toEqual([
+        ...[1, 2, 2, 3, 4, 5].map((line, i) => [
+          join('src', 'pick.ts'),
+          line,
+          ['id', 'pair', 'twice', 'late', 'braces', 'size'][i],
+        ]),
+      ]);
+    } finally {
+      delete run.__ran;
+    }
+    expect(readFileSync(at('.vitest.config/setup-vitest.ts'), 'utf8')).toContain('RAN_LOG');
   });
 });
 

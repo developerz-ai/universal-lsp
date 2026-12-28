@@ -293,7 +293,10 @@ bool written(Workspace& ws, FileId home, const Member& member, std::vector<Sid>&
         member.klass.empty()
             ? MemberWrite::of_module(ws.strings.intern(module_name(ws.files.path(home))))
             : MemberWrite::object;
-    if (written_on_any(ws, name, unknown, spoken, home, 1)) {
+    if (written_on_any(ws, name, unknown, spoken, home, 1) ||
+        (member.klass.empty() && // the module writes its own by an import of itself
+         std::ranges::binary_search(ws.records[home].member_writes,
+                                    MemberWrite{.member = name, .on = unknown}))) {
         return true;
     }
     for (const auto& w : ws.member_writes.writers(name)) { // all of them, now

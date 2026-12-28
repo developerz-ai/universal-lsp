@@ -13,6 +13,7 @@
 #include "analysis/types/solver.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <utility>
 
@@ -199,15 +200,13 @@ private:
     auto slots(Sym name) {
         if (by_name_.empty()) {
             for (const auto& list : {std::span(doubts_.members), std::span(closed_)}) {
-                for (const auto& m : list) {
-                    if (m.slot != kNoId) {
-                        by_name_.emplace_back(m.name, m.slot);
-                    }
-                }
+                std::ranges::copy_if(list, std::back_inserter(by_name_),
+                                     [](const OpenMember& m) { return m.slot != kNoId; });
             }
-            std::ranges::sort(by_name_);
+            std::ranges::sort(by_name_, {},
+                              [](const OpenMember& m) { return std::pair(m.name, m.slot); });
         }
-        return std::ranges::equal_range(by_name_, name, {}, &std::pair<Sym, TermId>::first);
+        return std::ranges::equal_range(by_name_, name, {}, &OpenMember::name);
     }
 
     /// `value`, written to a member that holds `slot`, says nothing else of it.
@@ -241,8 +240,13 @@ private:
         // `def put(box): box.api = First()`: an object of any class here that has an `api`.
         if (const auto on = store_.term(solver_.subject(c.a)).kind;
             doubts_.dynamic && on != TermKind::nominal && on != TermKind::statics) {
-            for (const auto& [name, slot] : slots(c.member)) {
-                wrote(slot, 0);
+            // Nor is it the module, if nothing says so (resolve/member_writes.cpp, Modules).
+            const bool object =
+                style_ == Style::python && (on == TermKind::var || on == TermKind::unknown);
+            for (const auto& m : slots(c.member)) {
+                if (!object || m.klass != kNoId) {
+                    wrote(m.slot, 0);
+                }
             }
         }
     }
@@ -313,7 +317,7 @@ private:
     Style style_;
     /// Members that no other file can write (in_reach).
     std::vector<OpenMember> closed_;
-    std::vector<std::pair<Sym, TermId>> by_name_;
+    std::vector<OpenMember> by_name_;
     /// A variable was marked after it had been read.
     bool late_ = false;
 };

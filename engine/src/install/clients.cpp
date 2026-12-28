@@ -22,7 +22,7 @@ constexpr std::string_view kInstructions =
     "\n"
     "Before changing a symbol, call `impact`: what breaks if it changes. Fix the cause where\n"
     "its callers meet, not in the one caller that failed, and check the other callers for the\n"
-    "same problem. `git diff | ulsp affected --diff -` prints the tests to run.\n";
+    "same problem. With your `diff` and `list: \"tests\"` it names the tests to run.\n";
 
 std::string toml_string(std::string_view text) {
     // TOML basic strings share JSON's escapes for everything a path can hold.

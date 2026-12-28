@@ -10,8 +10,8 @@ When several classes have a method of that name, or the answer is several calls 
 - **What breaks if X changes? Which tests run it?** `mcp__ulsp__impact` with `handles` or a
   `diff` (`ulsp impact <symbol>`, `ulsp impact --diff -`), before the change and on your
   diff. A bug in one caller is often in its siblings: fix the cause where they meet.
-  `ulsp affected --diff -` prints just the test files to run, all of them where nothing
-  bounds the change.
+  With `list: "tests"` it names just the test files to run (`ulsp affected --diff -`), all of
+  them where nothing bounds the change.
 - **How does A get to B?** `mcp__ulsp__path`. **What is in this repository?**
   `mcp__ulsp__map`. **Where is code of this shape?** `mcp__ulsp__structural_search` or
   `ulsp sg '<pattern>' --lang <id>`, with `$X` (one node) and `$$$` (any run).

@@ -24,19 +24,10 @@ const SUFFIX = '.tar.gz';
 const KEPT_BACK = 'graph-lite/CLAUDE.md';
 /** The C ABI's own test, which the project that vendors the library runs. */
 const SMOKE = 'tests/graph-lite/c_abi_test.c';
+const MAIN = 'int main(void) { return graph_lite_c_abi_smoke(); }\n';
 
 /** What the library says to a project that has no C++ compiler for it. */
 const NO_CXX = 'project(<name> LANGUAGES C CXX)';
-
-const vendoring = (languages: string) => `cmake_minimum_required(VERSION 3.24)
-project(vendoring LANGUAGES ${languages})
-add_subdirectory(graph-lite)
-add_executable(vendoring main.c smoke.c)
-target_link_libraries(vendoring PRIVATE graph-lite::graph-lite)
-`;
-const MAIN = `int graph_lite_c_abi_smoke(void);
-int main(void) { return graph_lite_c_abi_smoke(); }
-`;
 
 export class ArchiveError extends Error {}
 
@@ -68,8 +59,8 @@ export async function pack(archive: string, files: readonly string[], time: Date
 }
 
 /**
- * Builds `archive` on its own, tests and installs it; then vendored in a project of C. One that
- * enables no C++ is told so: the library cannot do that for the project around it.
+ * Builds `archive` on its own, tests and installs it; then vendored, in the project of C that its
+ * README shows. One that enables no C++ is told so: the library cannot do that for it.
  */
 export async function buildAsUser(archive: string): Promise<void> {
   using scratch = scratchDir('graph-lite-archive-');
@@ -89,14 +80,16 @@ export async function buildAsUser(archive: string): Promise<void> {
 
   const project = join(at, 'project');
   cpSync(source, join(project, 'graph-lite'), { recursive: true });
-  await Bun.write(join(project, 'CMakeLists.txt'), vendoring('C CXX'));
-  await Bun.write(join(project, 'main.c'), MAIN);
-  cpSync(join(REPO_ROOT, SMOKE), join(project, 'smoke.c'));
+  const readme = await Bun.file(join(source, 'README.md')).text();
+  const shown = readme.match(/^```cmake\n(.*?)^```$/ms)?.[1];
+  if (shown === undefined) throw new ArchiveError('the README shows no project that vendors it');
+  await Bun.write(join(project, 'CMakeLists.txt'), shown);
+  await Bun.write(join(project, 'main.c'), (await Bun.file(join(REPO_ROOT, SMOKE)).text()) + MAIN);
   const vendored = join(at, 'vendored');
   await build(project, vendored, '-DGRAPH_LITE_LIBRARY_TYPE=STATIC');
-  await must([join(vendored, 'vendoring')], at);
+  await must([join(vendored, 'app')], at);
 
-  await Bun.write(join(project, 'CMakeLists.txt'), vendoring('C'));
+  await Bun.write(join(project, 'CMakeLists.txt'), shown.replace('C CXX', 'C'));
   const refused = await run(['cmake', '-S', project, '-B', join(at, 'c-only')], at);
   if (refused.code === 0 || !refused.stderr.includes(NO_CXX))
     throw new ArchiveError(`a project of C alone is not told "${NO_CXX}":\n${refused.stderr}`);

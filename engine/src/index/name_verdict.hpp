@@ -69,22 +69,15 @@ public:
         if (bytes > left_) {
             return false;
         }
-        if (!endless()) { // several threads take from that one: nothing is written
+        if (!endless()) { // several threads take from that one: not even the same number is written
             left_ -= bytes;
         }
         return true;
     }
 
-    /// Takes `bytes` that were parsed by a copy of it.
-    void spend(std::size_t bytes) noexcept {
-        if (!endless()) {
-            left_ -= std::min(left_, bytes);
-        }
-    }
-
     std::size_t left() const noexcept { return left_; }
 
-    /// There is no limit.
+    /// There is no limit: any number of threads may take from it.
     bool endless() const noexcept { return left_ == std::numeric_limits<std::size_t>::max(); }
 
 private:
@@ -101,9 +94,9 @@ std::string_view taken_from(std::string_view spec, std::string_view bound);
 class FileNames {
 public:
     /// `text`: what the file holds now. When it is not what was indexed the
-    /// file is extracted again and its definitions matched by key.
+    /// file is extracted again and its definitions matched by key. `ahead`: NameSyntax.
     FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
-              WorkspaceWords& words, std::stop_token stop);
+              WorkspaceWords& words, std::stop_token stop, ReadAhead* ahead = nullptr);
 
     /// What `judge` says of a place in this file; `unknown` when nothing is known of the
     /// file, whose extraction failed, or once its time is spent: what was read half way
@@ -149,9 +142,6 @@ public:
     /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
     /// not counted, so a question asked again gets to the files that were left.
     bool may_ask(std::uint32_t begin, ParseBudget& budget);
-
-    /// Whether something was known of the place at `begin` before anybody asked.
-    bool knows(std::uint32_t begin) { return syntax().knows(begin); }
 
     /// What the listed reference spelled at `begin` means; `certain`: by its edge. Nothing
     /// where the syntax has to tell and `budget` has not enough left to parse the file.
@@ -363,6 +353,7 @@ private:
     std::stop_token stop_;
     bool unread_ = false;
     bool paid_ = false; // the budget has had its bytes
+    ReadAhead* ahead_;
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;

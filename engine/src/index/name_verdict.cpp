@@ -20,9 +20,14 @@ using analysis::graph::names_type;
 using analysis::graph::NodeKind;
 
 FileNames::FileNames(const IndexSnapshot& snap, std::uint32_t file, std::string_view text,
-                     WorkspaceWords& words, std::stop_token stop)
+                     WorkspaceWords& words, std::stop_token stop, ReadAhead* ahead)
     : snap_(snap), file_(file), text_(text), content_(core::hash128(text)), words_(words),
-      stop_(std::move(stop)) {
+      stop_(std::move(stop)), ahead_(ahead) {
+    if (ahead_ != nullptr && !ahead_->done) {
+        ahead_->content = content_;
+    } else if (ahead_ != nullptr && ahead_->content != content_) {
+        ahead_ = nullptr;
+    }
     const auto& record = *snap.files()[file];
     language_ = snap.languages().find(record.language());
     if (language_ == nullptr) {
@@ -55,7 +60,8 @@ NameSyntax& FileNames::syntax() {
         syntax_ = std::make_unique<NameSyntax>(
             snap_.read_places(), record.path, *language_, snap_.languages(), text_, content_,
             *facts_, stop_,
-            content_ == record.content ? record.extracted->prose() : analysis::extract::ProseMap{});
+            content_ == record.content ? record.extracted->prose() : analysis::extract::ProseMap{},
+            ahead_);
     }
     return *syntax_;
 }

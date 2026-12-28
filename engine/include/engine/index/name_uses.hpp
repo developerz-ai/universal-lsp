@@ -146,8 +146,8 @@ struct NameScan {
     /// there is any looks no further.
     bool strings_count = false;
     /// How many threads judge the files, whoever asks among them. With more than one, `expired`,
-    /// `buffer` and `settled` are called from each of them. What `most_parsed` leaves is the same
-    /// for any number.
+    /// `buffer` and `settled` are called from each of them. Where `most_parsed` is a limit one
+    /// judges them all, and the others parse ahead of it.
     std::size_t threads = 1;
     /// Polled per file and per place; true stops the scan. Null never stops it.
     std::function<bool()> expired{};

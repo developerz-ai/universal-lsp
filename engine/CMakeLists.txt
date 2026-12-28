@@ -416,6 +416,7 @@ add_library(ulsp_index
     src/index/symbol_parts.cpp
     src/index/spec_fit.cpp
     src/index/symbol_spec.cpp
+    src/index/syntax_ahead.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
     src/index/far_tests.cpp

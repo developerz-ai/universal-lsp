@@ -13,10 +13,16 @@ NameSyntax::NameSyntax(ReadPlaces& places, std::string_view path,
                        const analysis::parse::Language& language,
                        const analysis::parse::LanguageRegistry& languages, std::string_view text,
                        const core::Hash128& content, const analysis::extract::FileFacts& facts,
-                       std::stop_token stop, analysis::extract::ProseMap prose)
+                       std::stop_token stop, analysis::extract::ProseMap prose, ReadAhead* ahead)
     : places_(places), language_(language), languages_(languages), text_(text), content_(content),
-      facts_(facts), stop_(std::move(stop)), prose_(std::move(prose)),
-      answers_(places_.answers(path, language, content)) {}
+      facts_(facts), stop_(std::move(stop)), prose_(std::move(prose)), ahead_(ahead) {
+    if (ahead_ != nullptr && !ahead_->done) {
+        known_ = places_.known(language, content);
+    } else {
+        answers_ = places_.answers(path, language, content);
+        known_ = answers_;
+    }
+}
 
 const SyntaxText& NameSyntax::parsed() {
     if (text_read_ == nullptr) {
@@ -28,15 +34,23 @@ const SyntaxText& NameSyntax::parsed() {
 template <class Read>
 auto NameSyntax::said(const Question& question, const Read& read) -> decltype(read()) {
     using Said = decltype(read());
-    if (auto known = answers_->find(question, text_)) {
+    if (auto known = known_ ? known_->find(question, text_) : std::nullopt) {
         return std::get<Said>(std::move(*known));
     }
-    Said now = read();
+    auto read_ahead = ahead_ != nullptr ? ahead_->answers.find(question, text_) : std::nullopt;
+    if (read_ahead && answers_ == nullptr) {
+        return std::get<Said>(std::move(*read_ahead));
+    }
+    Said now = read_ahead ? std::get<Said>(std::move(*read_ahead)) : read();
     // Read half way, a text says less than it holds; one that was not read said it by the index.
     if ((text_read_ == nullptr || text_read_->whole()) && !stop_.stop_requested() &&
         !analysis::parse::TimeLimit::reached()) {
-        answers_->add(question, now, text_);
-        places_.weigh(language_, content_, answers_);
+        if (answers_ == nullptr) {
+            ahead_->answers.add(question, now, text_);
+        } else {
+            answers_->add(question, now, text_);
+            places_.weigh(language_, content_, answers_);
+        }
     }
     return now;
 }

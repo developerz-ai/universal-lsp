@@ -31,6 +31,13 @@ std::shared_ptr<SyntaxAnswers> ReadPlaces::answers(std::string_view path,
     return said;
 }
 
+std::shared_ptr<const SyntaxAnswers> ReadPlaces::known(const analysis::parse::Language& language,
+                                                       const core::Hash128& content) const {
+    const std::scoped_lock lock(mutex_);
+    const auto at = where_.find(key_of(language, content));
+    return at == where_.end() ? nullptr : at->second->said;
+}
+
 void ReadPlaces::weigh(const analysis::parse::Language& language, const core::Hash128& content,
                        const std::shared_ptr<SyntaxAnswers>& said) {
     std::list<Kept> gone; // freed after the lock

@@ -55,6 +55,10 @@ public:
                                            const analysis::parse::Language& language,
                                            const core::Hash128& content);
 
+    /// The same where something was said of it, else null. Nobody can tell that this was asked.
+    std::shared_ptr<const SyntaxAnswers> known(const analysis::parse::Language& language,
+                                               const core::Hash128& content) const;
+
     /// `said`, of answers(), was given one more. What went since stays gone.
     void weigh(const analysis::parse::Language& language, const core::Hash128& content,
                const std::shared_ptr<SyntaxAnswers>& said);

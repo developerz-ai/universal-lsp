@@ -67,16 +67,26 @@ struct HandOut {
     std::string_view holder{};
 };
 
+/// What the syntax says of one text, read before the scan that judges it gets there, by another
+/// thread (index/syntax_ahead.hpp). ReadPlaces does not hear of it until the scan asks.
+struct ReadAhead {
+    core::Hash128 content{}; // of the text; a file may be saved meanwhile
+    SyntaxAnswers answers{ReadPlaces::default_cap / ReadPlaces::one_text};
+    bool done = false; // from then on it is only taken from
+};
+
 /// What the syntax of one file's text says of places in it: known from `places`, or read from
 /// its tree, which is parsed for the first question that is not. Borrows all it is given.
 class NameSyntax {
 public:
     /// `path` holds `text`, `content` is its hash, and `facts` are the text's, as is `prose`,
-    /// where something is known of that.
+    /// where something is known of that. `ahead`, which may be null: filled where it is not done,
+    /// and nothing said to `places`; else what it has needs no tree.
     NameSyntax(ReadPlaces& places, std::string_view path, const analysis::parse::Language& language,
                const analysis::parse::LanguageRegistry& languages, std::string_view text,
                const core::Hash128& content, const analysis::extract::FileFacts& facts,
-               std::stop_token stop, analysis::extract::ProseMap prose = {});
+               std::stop_token stop, analysis::extract::ProseMap prose = {},
+               ReadAhead* ahead = nullptr);
     ~NameSyntax() = default;
     NameSyntax(const NameSyntax&) = delete;
     NameSyntax& operator=(const NameSyntax&) = delete;
@@ -84,7 +94,7 @@ public:
     NameSyntax& operator=(NameSyntax&&) = delete;
 
     /// Something is known of the place that begins at `begin`.
-    bool knows(std::uint32_t begin) const { return answers_->knows(begin); }
+    bool knows(std::uint32_t begin) const { return known_ && known_->knows(begin); }
 
     /// The place of the name spelled at bytes [begin, end).
     NamePlace at(std::uint32_t begin, std::uint32_t end);
@@ -163,7 +173,9 @@ private:
     std::stop_token stop_;
     analysis::extract::ProseMap prose_;
     std::optional<bool> lists_names_; // Python's `__all__`, once asked
-    std::shared_ptr<SyntaxAnswers> answers_;
+    ReadAhead* ahead_;
+    std::shared_ptr<SyntaxAnswers> answers_; // the text's of `places_`; null while it reads ahead
+    std::shared_ptr<const SyntaxAnswers> known_;  // the same; while it reads ahead null for none
     std::shared_ptr<const SyntaxText> text_read_; // null until something is not known
     std::map<const Tree*, syntax::ModuleVariables> modules_;
 };

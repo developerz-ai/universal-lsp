@@ -32,6 +32,7 @@
 #include "engine/watch/null_watcher.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
@@ -39,6 +40,8 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 namespace mcp = ulsp::mcp;
@@ -56,7 +59,42 @@ int main(int argc, char** argv) {
         std::cerr << "usage: engine_mcp_replay <root> <calls> <answers> [passes]\n";
         return 2;
     }
-    const std::size_t passes = args.size() > 4 ? std::stoul(args[4]) : 1;
+
+    // Without a pass or a call both builds would have the same empty answers, and `diff` nothing to
+    // say. So each is refused, and before an index is opened.
+    std::size_t passes = 1;
+    if (args.size() > 4) {
+        const std::string_view text(args[4]);
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), passes);
+        if (ec != std::errc{} || end != text.data() + text.size() || passes == 0) {
+            std::cerr << "passes is '" << text << "', not a whole number above 0\n";
+            return 2;
+        }
+    }
+
+    struct Replayed {
+        std::string call;
+        std::string text;
+        double first = 0;
+        double fastest = std::numeric_limits<double>::infinity();
+    };
+
+    std::vector<Replayed> calls;
+    std::ifstream in(args[2]);
+    for (std::string line; std::getline(in, line);) {
+        if (!line.empty()) {
+            calls.push_back({line, {}});
+        }
+    }
+    if (!in.eof()) {
+        std::cerr << args[2] << " cannot be read\n";
+        return 2;
+    }
+    if (calls.empty()) {
+        std::cerr << args[2] << " has no call in it\n";
+        return 2;
+    }
+
     const ulsp::core::SystemClock clock;
     const ulsp::core::FakeClock standing;
     ulsp::session::RegistryOptions options;
@@ -75,20 +113,6 @@ int main(int argc, char** argv) {
     }
     const auto registry = mcp::code_tools(session, standing, {std::chrono::minutes{10}});
 
-    struct Replayed {
-        std::string call;
-        std::string text;
-        double first = 0;
-        double fastest = std::numeric_limits<double>::infinity();
-    };
-
-    std::vector<Replayed> calls;
-    std::ifstream in(args[2]);
-    for (std::string line; std::getline(in, line);) {
-        if (!line.empty()) {
-            calls.push_back({line, {}});
-        }
-    }
     const ulsp::rpc::Sink sink = [](std::string) {};
     for (std::size_t pass = 0; pass < passes; ++pass) {
         for (Replayed& each : calls) {

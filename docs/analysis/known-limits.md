@@ -73,7 +73,8 @@ the behaviour changes, so that change updates it and this page.
 - **Some types written by a path give guesses.** `s.run()` after `Outer.Inner s` or `p1.Base s` is
   certain. After `Outer<String>.Inner s` it is not, nor after Swift's `Module.Kit`: no module has a
   name there. Two nested types of one qualified name in a file (the parts of a partial class, two
-  local classes of one method) are told apart by nothing. Pinned: `NestedTypes`, `PackagePaths`.
+  local classes of one method) are told apart by nothing. Pinned: `TypesWhereWritten`,
+  `PackagePaths`.
 - **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
   where only that object could have it. `with(x) { }`; a block whose object is a type parameter
   (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
@@ -140,7 +141,7 @@ the behaviour changes, so that change updates it and this page.
   ([the rule](README.md#where-a-type-is-written)). Of a name written in more than sixteen classes with
   bases, the places are not listed: it is a guess where another class of the workspace has a type of
   that name. In a file of no Swift package the types of a class that another file declares are
-  guesses, in its extension too. Pinned: `NestedTypes`.
+  guesses, in its extension too. Pinned: `TypesWhereWritten`, `NestedTypes`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as

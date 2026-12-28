@@ -45,8 +45,12 @@ void Places::find_places() {
     const auto& refs = facts_.refs;
     std::vector<bool> own(defs.size(), false);
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] == RefContext::inherit && refs.enclosing[r] != kNone) {
-            own[refs.enclosing[r]] = true;
+        // Not the function that makes an `object : Base {}`: what it writes is looked up as its
+        // class's names are (InheritedTypes::named).
+        const auto around = refs.enclosing[r];
+        if (refs.context[r] == RefContext::inherit && around != kNone &&
+            extract::names_type(defs.kind[around])) {
+            own[around] = true;
         }
     }
     const bool csharp = facts_.language == "csharp";

@@ -293,4 +293,29 @@ TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
     expect(swapped, "u.sol:One.run -calls[resolved]-> a.sol:Sums.add");
 }
 
+// `import shop.Till as Desk`, where shop has a `Desk` too, in the same file: `Desk.open()` is
+// Till's.
+TEST(RenamedImports, AreNotWhatTheirModuleCallsByThatName) {
+    const auto kotlin = edges(
+        {{"shop.kt", "package shop\nobject Till { fun open() {} }\nobject Desk { fun open() {} }\n"
+                     "class Row { companion object { fun of() {} } }\n"
+                     "class Line { companion object { fun of() {} } }\n"},
+         {"use.kt", "package use\nimport shop.Till as Desk\nimport shop.Row as Line\n"
+                    "fun one() { Desk.open() }\nfun two() { Line.of() }\n"},
+         {"plain.kt", "package plain\nimport shop.Desk\nimport shop.Line\n"
+                      "fun one() { Desk.open() }\nfun two() { Line.of() }\n"}});
+    expect(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Till.open");
+    expect(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Row.of");
+    expect_no(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect_no(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Line.of");
+    expect(kotlin, "plain.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect(kotlin, "plain.kt:two -calls[resolved]-> shop.kt:Line.of");
+    const auto scala = edges({{"shop.scala", "package shop\nobject Till { def open(): Int = 1 }\n"
+                                             "object Desk { def open(): Int = 1 }\n"},
+                              {"use.scala", "package use\nimport shop.{Till => Desk}\n"
+                                            "class Use { def one(): Int = Desk.open() }\n"}});
+    expect(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Till.open");
+    expect_no(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Desk.open");
+}
+
 } // namespace

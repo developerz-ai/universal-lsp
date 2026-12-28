@@ -6,4 +6,5 @@
   (heredoc_content) @injection.content
   (heredoc_end) @injection.language)
   (#set! injection.text "<<")
+  (#set! injection.node "heredoc_body")
   (#set! injection.apart))

@@ -17,6 +17,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::analysis::parse {
+class InjectionNodes;
+}
+
 namespace ulsp::analysis::extract {
 
 enum class ProseKind : std::uint8_t {
@@ -37,8 +41,10 @@ struct Prose {
 };
 
 /// The prose of a tree, in order. `page`: the text is a page's (is_page). The words of a word_list
-/// (code_words.hpp) are in none: they name things.
-std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page);
+/// (code_words.hpp) are in none: they name things. It goes by every node, and shows each to
+/// `embedded`, if there is one.
+std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page,
+                              parse::InjectionNodes* embedded = nullptr);
 
 /// `prose` as ProseMap reads it, some 3 bytes for each: the stretches that have a word, and that no
 /// language of `guests`, sorted, reads by a grammar of its own. Those of one kind without a word

@@ -1,6 +1,9 @@
 #include "analysis/parse/injections.hpp"
 
+#include "engine/core/error.hpp"
+
 #include <algorithm>
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -26,7 +29,37 @@ bool holds_none(const CompiledQuery& injections, std::string_view source) {
     return true;
 }
 
+TSSymbol symbol_named(const CompiledQuery& injections, const TSLanguage* language,
+                      std::string_view type) {
+    const auto symbol = ts_language_symbol_for_name(language, type.data(),
+                                                    static_cast<std::uint32_t>(type.size()), true);
+    // No node is of a supertype's own symbol: taken for one, the query would never run.
+    if (symbol == 0 || ts_language_symbol_type(language, symbol) == TSSymbolTypeSupertype) {
+        throw core::ConfigError("parse::InjectionNodes",
+                                injections.what() + ": #set! injection.node names '" +
+                                    std::string(type) + "', which no node of the grammar is",
+                                "write a node type of the pattern, or `parent/child`");
+    }
+    return symbol;
+}
+
 } // namespace
+
+InjectionNodes::InjectionNodes(const CompiledQuery& injections, const TSLanguage* language) {
+    for (std::uint32_t pattern = 0; pattern < injections.pattern_count(); ++pattern) {
+        const auto said = injections.property(pattern, "injection.node");
+        if (!said) {
+            wanted_.clear();
+            return;
+        }
+        const auto slash = said->find('/');
+        const bool below = slash != std::string_view::npos;
+        wanted_.push_back(
+            {.node = symbol_named(injections, language, below ? said->substr(slash + 1) : *said),
+             .parent =
+                 below ? symbol_named(injections, language, said->substr(0, slash)) : TSSymbol{0}});
+    }
+}
 
 InjectionScan find_injections(const CompiledQuery& injections, TSNode root, std::string_view source,
                               const RunOptions& options) {

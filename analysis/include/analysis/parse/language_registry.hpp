@@ -28,6 +28,7 @@
 #include "analysis/extract/rules.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/parse/extractor_version.hpp"
+#include "analysis/parse/injections.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/route_patterns.hpp"
 #include "analysis/types/rule_index.hpp"
@@ -178,6 +179,9 @@ public:
 
     const CompiledQuery* injections() const { return compiled_->injections.get(); }
 
+    /// To show the nodes of one tree to; nullopt when the language has no injections().
+    std::optional<InjectionNodes> injection_nodes() const { return compiled_->injection_nodes; }
+
 private:
     friend class Language;
 
@@ -192,6 +196,7 @@ private:
         std::uint32_t first_type_parameters = kNoCapture;
         std::shared_ptr<const CompiledQuery> locals;
         std::shared_ptr<const CompiledQuery> injections;
+        std::optional<InjectionNodes> injection_nodes;
         bool locals_used = false;
         const TSLanguage* language = nullptr;
         std::string name;   // the language's, for the route query's errors

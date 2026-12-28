@@ -1,6 +1,7 @@
 #include "analysis/extract/prose.hpp"
 
 #include "analysis/extract/code_words.hpp"
+#include "analysis/parse/injections.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/support/bytes.hpp"
 
@@ -16,7 +17,7 @@ namespace {
 /// Over every node of a tree, once.
 class ProseWalk {
 public:
-    ProseWalk(TSNode root, std::string_view text, bool page)
+    ProseWalk(TSNode root, std::string_view text, bool page, parse::InjectionNodes* embedded)
         : text_(text), page_(page), errors_(ts_node_has_error(root)),
           lost_(quotes_lost_at(root, text)) {
         parse::TreeCursor cursor(root);
@@ -24,6 +25,9 @@ public:
         std::uint32_t at = ts_node_start_byte(root);
         for (;;) {
             const TSNode node = cursor.node();
+            if (embedded != nullptr) {
+                embedded->see(node, above.empty() ? nullptr : &above.back());
+            }
             if (!above.empty()) {
                 add(above.back(), at, ts_node_start_byte(node));
                 at = std::max(at, ts_node_start_byte(node));
@@ -106,8 +110,9 @@ constexpr char known_byte = 1;
 
 } // namespace
 
-std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page) {
-    return ProseWalk(root, text, page).take();
+std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page,
+                              parse::InjectionNodes* embedded) {
+    return ProseWalk(root, text, page, embedded).take();
 }
 
 std::string encode_prose(std::span<const Prose> prose, std::string_view text,

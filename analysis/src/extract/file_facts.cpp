@@ -166,7 +166,17 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     std::vector<Span> guests;
     const parse::Queries queries = language.queries();
     const auto* injections = queries.injections();
-    if (injections != nullptr && context.registry != nullptr && !status.cancelled) {
+    // Before the search for them: the walk goes by every node, and tells whether there is any.
+    const bool page = is_page(language.id());
+    const bool walked = (context.words != nullptr || context.prose != nullptr) &&
+                        (!page || language.id() == "php"); // of a page nothing is prose alone
+    auto embedded = queries.injection_nodes();
+    std::vector<Prose> prose;
+    if (walked && !status.cancelled) {
+        prose = find_prose(root, bytes, page, embedded ? &*embedded : nullptr);
+    }
+    const bool none = walked && embedded && !embedded->may_hold();
+    if (injections != nullptr && context.registry != nullptr && !status.cancelled && !none) {
         const parse::RunOptions options{
             .match_limit = language.rules().match_limit, .stop = context.stop, .locals = nullptr};
         auto scan = parse::find_injections(*injections, root, bytes, options);
@@ -225,9 +235,6 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     }
     if (context.words != nullptr || context.prose != nullptr) {
         std::ranges::sort(guests, {}, &Span::begin);
-        const bool page = is_page(facts.language);
-        const bool walked = !page || facts.language == "php"; // of a page nothing is prose alone
-        const auto prose = walked ? find_prose(root, bytes, page) : std::vector<Prose>{};
         if (context.words != nullptr) {
             *context.words = code_words(facts, bytes, prose, guests);
         }

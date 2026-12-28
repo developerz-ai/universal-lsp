@@ -136,6 +136,11 @@ the Zed/Helix conventions, so existing query files port as they are.
 
 An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
 file with one of the texts: a language that seldom holds another says so.
+Where the text is common, `#set! injection.node "call_expression/template_string"` says more: the
+node, right below the one before the slash, without which the pattern matches nothing. Most
+TypeScript has a backtick, and few files a tagged template. An index then searches only the files
+whose tree has one, if every pattern says it. A name that no node of the grammar is, is refused.
+Guard: `Injections.AFileWithoutTheNodesOfAPatternIsNotSearched`.
 
 Say whose the embedded text is. The `<script>` of a page and the C of LuaJIT's `ffi.cdef` are parts
 of the program around them. A string is not: a pattern for one (`<<~RUBY`, `R"sql(...)sql"`,

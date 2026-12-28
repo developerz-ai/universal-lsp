@@ -57,15 +57,14 @@ TEST_F(AutoUpdate, AClockSetBackNeitherAsksTwiceNorStopsItForGood) {
     EXPECT_FALSE(due(here(), -24h * 365 + 1h)) << "and counts from there";
 }
 
-TEST_F(AutoUpdate, WithoutANetworkItIsOneLineInTheLogAndWaitsADay) {
-    Installed offline = here();
-    offline.request.api = "http://127.0.0.1:1";
+TEST_F(AutoUpdate, WithoutANetworkItIsOneLineInTheLog) {
+    const Installed offline = without_network();
     EXPECT_EQ(run(offline), "failed");
     EXPECT_EQ(last_.exit, Exit::internal);
     ASSERT_EQ(log_.size(), 1U);
     EXPECT_TRUE(log_[0].starts_with("automatic update: failed: ")) << log_[0];
     EXPECT_EQ(state().last_check, now_);
-    EXPECT_FALSE(due(offline, 1h));
+    EXPECT_FALSE(due(offline, 59min));
     expect_untouched();
     const auto standing = ulsp::update::update_standing(offline);
     EXPECT_TRUE(standing.automatic);
@@ -77,6 +76,51 @@ TEST_F(AutoUpdate, WithoutANetworkItIsOneLineInTheLogAndWaitsADay) {
     const std::string refused = std::generic_category().message(ECONNREFUSED);
 #endif
     EXPECT_NE(standing.line.find(refused), std::string::npos) << standing.line;
+}
+
+// A network that is away for a moment, or a binary somebody reads, was "tried again a day later".
+TEST_F(AutoUpdate, WhatPassesCostsAnHourAndNoDay) {
+    publish("1.0.2");
+    EXPECT_EQ(run(without_network()), "failed");
+    EXPECT_FALSE(due(here(), 59min));
+    EXPECT_TRUE(due(here(), 1h));
+    EXPECT_EQ(run(here(), 1h), "updated");
+    EXPECT_FALSE(due(here("1.0.2"), 24h)) << "it is once a day again";
+    EXPECT_TRUE(due(here("1.0.2"), 25h));
+}
+
+// A release is 16 MB, and no session may fetch it anew because the one before could not install it.
+TEST_F(AutoUpdate, OneThatAlwaysFailsIsTriedTenTimesInAWeekHoweverManySessionsThereAre) {
+    const Variable stub("ULSP_STUB", "exit 132");
+    publish("1.0.2");
+    std::vector<std::chrono::hours::rep> tried; // hours since the first
+    for (std::chrono::minutes at{0}; at < 24h * 7; at += 30min) {
+        if (due(here(), at)) {
+            EXPECT_EQ(run(here(), at), "failed");
+            tried.push_back(std::chrono::duration_cast<std::chrono::hours>(at).count());
+        }
+    }
+    EXPECT_EQ(tried,
+              (std::vector<std::chrono::hours::rep>{0, 1, 5, 21, 45, 69, 93, 117, 141, 165}));
+    EXPECT_EQ(github_.asked(), 10);
+    EXPECT_EQ(github_.server.hits(FakeGithub::archive_path("1.0.2")), 10);
+    expect_untouched();
+}
+
+TEST_F(AutoUpdate, OneThatIsKilledOnItsWayIsNotMadeAgainByTheNextSession) {
+    publish("1.0.2");
+    bool soon = true;
+    bool in_an_hour = false;
+    Route route;
+    route.body = archive_of(released());
+    route.meanwhile = [&] { // what the state says to others now is what a dead one leaves
+        soon = due(here(), 59min);
+        in_an_hour = due(here(), 1h);
+    };
+    github_.server.set(FakeGithub::archive_path("1.0.2"), route);
+    EXPECT_EQ(run(here()), "updated");
+    EXPECT_FALSE(soon);
+    EXPECT_TRUE(in_an_hour);
 }
 
 TEST_F(AutoUpdate, ATamperedReleaseReplacesNothing) {

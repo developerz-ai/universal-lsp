@@ -258,7 +258,7 @@ TEST_F(UpdatingSession, AnUpdateKilledHalfWayLeavesEverythingAsItWas) {
     EXPECT_TRUE(slurp(binary()) == slurp(ULSP_OLD));
     EXPECT_TRUE(core::FileLock::try_lock(state_dir() / "update.lock")) << "held by the dead";
     EXPECT_EQ(state().last_result, "started, and did not finish");
-    EXPECT_NE(output(*start({"update", "--auto=run"})).find("there is one a day"),
+    EXPECT_NE(output(*start({"update", "--auto=run"})).find("no automatic update: the last check"),
               std::string::npos);
 
     // A day later it goes as if nothing had been.

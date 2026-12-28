@@ -75,6 +75,13 @@ protected:
         return here;
     }
 
+    /// `here`, where nobody answers for GitHub.
+    Installed without_network() const {
+        Installed offline = here();
+        offline.request.api = "http://127.0.0.1:1";
+        return offline;
+    }
+
     /// Release `version`, whose program answers `--version` as ULSP_STUB says (release_stub.cpp).
     void publish(const std::string& version, std::chrono::hours age = 48h) {
         github_.publish({version, released(), age});

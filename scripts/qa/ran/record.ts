@@ -97,6 +97,17 @@ export function merge(
   };
 }
 
+/** Decorators are few: a name further down is another's. */
+const MOST_ABOVE = 10;
+
+/** The line `name` is on, for a definition that begins on `line`: Python counts from its first decorator. */
+export function nameLine(lines: string[], line: number, name: string): number | undefined {
+  const at = lines
+    .slice(line - 1, line + MOST_ABOVE)
+    .findIndex((l) => l.includes(name.replace(/=$/, '')));
+  return at < 0 ? undefined : line + at;
+}
+
 /** `most` of `all`, spread evenly: the same ones each time, and of every part of the project. */
 export function spread<T>(all: T[], most: number): T[] {
   if (all.length <= most) return all;
@@ -152,9 +163,7 @@ async function record(name: string): Promise<RanSet> {
   const { files: ran, methods } = merge(all, recorder.sources, (path, line, method) => {
     const lines = sources.get(path) ?? readFileSync(join(pristine.root, path), 'utf8').split('\n');
     sources.set(path, lines);
-    const at = lines.slice(line - 1).findIndex((l) => l.includes(method.replace(/=$/, '')));
-    // Decorators are few; a name further down is another's.
-    return at < 0 || at > 10 ? undefined : line + at;
+    return nameLine(lines, line, method);
   });
   if (methods.length === 0) throw new QaError(`${name}: no function was seen running`);
   const kept = spread(methods, recorder.most);

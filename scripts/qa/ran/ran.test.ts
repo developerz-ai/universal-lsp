@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { loadManifest } from '../corpus-manifest.ts';
 import { type Answer, diffOf, scoreList } from './affected.ts';
-import { merge, spread } from './record.ts';
+import { merge, nameLine, spread } from './record.ts';
 import {
   fromRanges,
   loadRanSets,
@@ -78,6 +78,29 @@ describe('merge', () => {
       { at: 'lib/till.rb:3', name: 'close', ran: [0, 1] },
       { at: 'lib/till.rb:5', name: 'open', ran: [1] },
     ]);
+  });
+});
+
+describe('the line a name is on', () => {
+  const decorated = (above: number) => [...Array(above).fill('@wraps'), 'def close(self):'];
+
+  it('is that of the definition, below its decorators and not in the next one', () => {
+    expect(nameLine(['', ...decorated(0)], 2, 'close')).toBe(2);
+    expect(nameLine(decorated(10), 1, 'close')).toBe(11);
+    expect(nameLine(decorated(11), 1, 'close')).toBeUndefined();
+    expect(nameLine(['  def size=(n)'], 1, 'size=')).toBe(1);
+  });
+
+  it('is looked for in the lines it can be on, however long the file is', () => {
+    let read = 0;
+    const lines = new Proxy(Array<string>(5000).fill('x'), {
+      get(all, key, self) {
+        if (typeof key === 'string' && /^\d+$/.test(key)) read++;
+        return Reflect.get(all, key, self);
+      },
+    });
+    expect(nameLine(lines, 20, 'close')).toBeUndefined();
+    expect(read).toBeLessThanOrEqual(22); // copied, then looked at
   });
 });
 

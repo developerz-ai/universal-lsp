@@ -71,10 +71,11 @@ describe('release-build.yml', () => {
     const uploaded = jobs.installers?.steps?.at(-1)?.with?.path?.trim().split('\n') ?? [];
     // What those read that is the release's alone: the image's context, the preset, its flags.
     // Not the version: every push to main writes it anew into the release pull request.
-    // And what image.ts reads.
+    // And what image.ts reads, and what keeps the exceptions of the Windows binary whole.
     const read =
       '.dockerignore CMakePresets.json cmake/BuildSpeed.cmake cmake/ReleaseStatic.cmake ' +
-      'docker/image.Dockerfile docker/smoke.sh';
+      'cmake/windows_pch_exceptions.hpp docker/image.Dockerfile docker/smoke.sh ' +
+      'scripts/lib/windows-throws.ts';
     expect(on.pull_request?.paths?.sort()).toEqual(
       [...new Set([FILE, ...named, ...uploaded, ...read.split(' ')])].sort(),
     );

@@ -371,8 +371,9 @@ look: `gh run watch <id> --exit-status` ends with the run and fails with it. The
 The release preset (LTO, musl, a static CRT, a deployment target) is
 compiled by no other lane, and a tag that does not build is a version nobody gets. So the build is
 a workflow of its own, `release-build.yml`: `release.yml` calls it, and a pull request that changes
-the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, and the
-two CMake files that are the release's (`scripts/release-build.test.ts` holds that list). Not a
+the recipe runs the very same jobs. Its `paths` are the files its steps name, the presets, the
+CMake files that are the release's and the Windows build's last check (`scripts/release-build.test.ts`
+holds that list). Not a
 required check, since a path filter leaves it absent elsewhere: read it before you merge.
 
 A pull request rehearses each recipe once. A green run leaves a cache entry named after the content
@@ -421,6 +422,12 @@ tests Windows after every engine merge, and macOS after one that names code macO
 differently (`MACOS_SOURCES` in `scripts/lib/affected.ts`). The pull request ran both first,
 on the suites that can differ there, for a diff that names that system's code, and builds
 graph-lite standalone for a graph-lite change.
+
+The Windows build has a precompiled header from 1.5.0 on, as the Linux ones do: 789 s and not 1,364,
+on a runner. clang loses the copy constructor of an exception thrown in one there, and
+`std::exception_ptr` then frees twice what it owns. `cmake/windows_pch_exceptions.hpp` names each such type, and
+the build fails when an object that the linker made holds one without it, with its name
+(`scripts/lib/windows-throws.ts`): add that name to the header.
 
 Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
 found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older

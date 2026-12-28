@@ -956,7 +956,8 @@ every 10 ms of processor time, at a delay of 100 ms.
   that size exists but the decoded facts of every file; the commit adds the resolver, the graph
   and the read model, the checkpoint its sections, to 1,113 MB. The facts are on disk by then
   ([cache.md](cache.md#before-the-first-checkpoint)), and a record could read them from there as
-  after a warm start. Not done: `ReadModel::apply` decodes them for good.
+  after a warm start. They do since 1.5
+  ([below](#measured-what-reading-a-file-costs-2026-12-28)).
 
 ## Measured: the memory of who writes a member, and a command of its own (2026-12-24)
 
@@ -1282,6 +1283,16 @@ What changed. The facts were the same for each of 18,265 files of ten projects e
 - **C, C++ and Rust read comments and strings on a walk they do anyway** and not on one of its own.
 - **Whether a name is somewhere in a node of a type** (`#has-ancestor?`) is found out once a node. Each
   name climbed to the top of the file, and the names of a sum of N terms are up to N levels down.
+
+**The facts are not held in memory once they are on disk.** In an index of more than 256 files each
+record goes on with the encoded facts of its segment ([cache.md](cache.md#before-the-first-checkpoint)).
+`ulsp init`, medians of 5 runs, in GCC's `release` build, before and after this change alone:
+
+| Project | User CPU              | Peak memory          |
+| ------- | --------------------- | -------------------- |
+| django  | 17.0 → 17.3 s (+1.4%) | 246 → 204 MiB (−17%) |
+| rails   | 31.6 → 31.7 s (+0.5%) | 372 → 323 MiB (−13%) |
+| laravel | 14.0 → 14.2 s (+1.9%) | 217 → 186 MiB (−14%) |
 
 Left for later: a chain of 4,000 calls takes 0.2 to 9 s (GCC), for each link waits for its arguments and
 each node is shown to all that wait. `wip/query-cursor` shows it only to those it can concern: 3 to 15

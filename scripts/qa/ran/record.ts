@@ -122,6 +122,7 @@ async function record(name: string): Promise<RanSet> {
         v.replaceAll('{scratch}', scratch.dir),
       ]),
     ),
+    NO_COLOR: '1', // `through` reads what the runner prints
     RAN_ROOT: root,
     RAN_LOG: log,
   };

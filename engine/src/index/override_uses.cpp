@@ -24,7 +24,94 @@ bool may_be_overridden(const IndexSnapshot& snap, std::uint32_t node) {
            (t.kind[row] == NodeKind::method || t.parent[row] != SymbolTable::kNoRow);
 }
 
+/// Whether `row` is a member of a Python class that one below it can have too: `__x` is written
+/// `_Till__x` by the compiler, and each class has its own.
+bool shared_name(const IndexSnapshot& snap, Row row) {
+    const auto& t = snap.symbols();
+    return t.language(row) == "python" && t.parent[row] != SymbolTable::kNoRow &&
+           !t.name(row).starts_with("__");
+}
+
+/// Whether `self.x = 1` in a class with a base makes `row`.
+bool assigned_attribute(const IndexSnapshot& snap, Row row) {
+    const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    return shared_name(snap, row) &&
+           (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::handed) != 0;
+}
+
+/// The first of the name of `row` in each line of the classes above its own, or below it.
+/// `assigned`: only what assigned_attribute() says is one.
+std::vector<QueryEdge> attribute_of_kin(const IndexSnapshot& snap, Row row, bool up,
+                                        bool assigned) {
+    constexpr std::size_t kMostClasses = 256; // as overridden_beside()
+    const auto& g = snap.graph();
+    const auto& t = snap.symbols();
+    std::map<std::uint32_t, std::uint32_t> named; // by the class it is of
+    for (const Row each : snap.exact(t.name(row))) {
+        if (each != row && t.parent[each] != SymbolTable::kNoRow && t.name(each) == t.name(row) &&
+            (!assigned || assigned_attribute(snap, each))) {
+            named.emplace(g.canonical(snap.row_node(t.parent[each])), snap.row_node(each));
+        }
+    }
+    std::vector<QueryEdge> out;
+    std::vector<std::uint32_t> classes{g.canonical(snap.row_node(t.parent[row]))};
+    std::set<std::uint32_t> known(classes.begin(), classes.end());
+    for (std::size_t i = 0; i < classes.size() && !named.empty(); ++i) {
+        for (const QueryEdge& e : up ? g.entity_out(classes[i], EdgeKind::extends)
+                                     : g.entity_in(classes[i], EdgeKind::extends)) {
+            const auto cls = g.canonical(e.node);
+            if (!certain(e) || known.size() >= kMostClasses || !known.insert(cls).second) {
+                continue;
+            }
+            if (const auto has = named.find(cls); has != named.end()) {
+                out.push_back({.node = has->second, .kind = EdgeKind::overrides});
+            } else {
+                classes.push_back(cls);
+            }
+        }
+    }
+    return out;
+}
+
 } // namespace
+
+std::vector<QueryEdge> attribute_above(const IndexSnapshot& snap, std::uint32_t node) {
+    const Row row = snap.graph().ref(node).row;
+    return row == kNoIndex || !assigned_attribute(snap, row)
+               ? std::vector<QueryEdge>{}
+               : attribute_of_kin(snap, row, true, false);
+}
+
+std::vector<QueryEdge> attribute_below(const IndexSnapshot& snap, std::uint32_t node) {
+    const Row row = snap.graph().ref(node).row;
+    return row == kNoIndex || snap.symbols().kind[row] != NodeKind::field || !shared_name(snap, row)
+               ? std::vector<QueryEdge>{}
+               : attribute_of_kin(snap, row, false, true);
+}
+
+std::uint32_t declared_above(const IndexSnapshot& snap, std::uint32_t node) {
+    const auto& g = snap.graph();
+    const auto& t = snap.symbols();
+    const Row row = g.ref(node).row;
+    if (row == kNoIndex || !assigned_attribute(snap, row)) {
+        return kNoIndex;
+    }
+    const auto set_here = [&](std::uint32_t attribute) {
+        return std::ranges::any_of(g.entity_in(attribute, EdgeKind::writes), [&](const auto& e) {
+            auto by = certain(e) ? g.ref(e.node).row : kNoIndex;
+            while (by != kNoIndex && by != SymbolTable::kNoRow && by != t.parent[row]) {
+                by = t.parent[by];
+            }
+            return by == t.parent[row];
+        });
+    };
+    if (set_here(node)) {
+        return kNoIndex;
+    }
+    const auto bases = overridden_by(snap, node);
+    const auto declared = std::ranges::find_if(bases, set_here);
+    return declared == bases.end() ? kNoIndex : *declared;
+}
 
 std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_t node) {
     const auto& g = snap.graph();
@@ -34,9 +121,12 @@ std::vector<std::uint32_t> overridden_by(const IndexSnapshot& snap, std::uint32_
     }
     std::set<std::uint32_t> seen{g.canonical(node)};
     const auto above = [&](std::uint32_t from) {
-        for (const QueryEdge& e : g.entity_out(from, EdgeKind::overrides)) {
-            if (seen.insert(g.canonical(e.node)).second) {
-                out.push_back(e.node);
+        for (const auto& edges :
+             {g.entity_out(from, EdgeKind::overrides), attribute_above(snap, from)}) {
+            for (const QueryEdge& e : edges) {
+                if (seen.insert(g.canonical(e.node)).second) {
+                    out.push_back(e.node);
+                }
             }
         }
     };
@@ -102,10 +192,13 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
     }
     std::set<std::uint32_t> seen{g.canonical(node)};
     const auto below = [&](std::uint32_t of, bool sure) {
-        for (QueryEdge e : g.entity_in(of, EdgeKind::overrides)) {
-            if (seen.insert(g.canonical(e.node)).second) {
-                e.provenance = sure ? e.provenance : analysis::graph::Provenance::heuristic;
-                out.push_back(e);
+        for (const auto& edges :
+             {g.entity_in(of, EdgeKind::overrides), attribute_below(snap, of)}) {
+            for (QueryEdge e : edges) {
+                if (seen.insert(g.canonical(e.node)).second) {
+                    e.provenance = sure ? e.provenance : analysis::graph::Provenance::heuristic;
+                    out.push_back(e);
+                }
             }
         }
     };

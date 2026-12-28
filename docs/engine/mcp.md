@@ -524,7 +524,8 @@ does not prove the uses of its importers: they are listed, and `apply` is refuse
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
-answer lists as `renamed with it`. A base that is not indexed and may declare the method stops the
+answer lists as `renamed with it`. So is an attribute that Python's `self.x = 1` makes in a class and
+in its base: the object has one. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the

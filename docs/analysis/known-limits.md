@@ -34,8 +34,16 @@ the behaviour changes, so that change updates it and this page.
 - **Python and Ruby: an attribute that a class and its base both assign is two.** `self.side = 1` in
   `Box` and in `Cube(Box)` is `Box.side` and `Cube.side`, as `@side` is, though an object has one: who
   asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
-  one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed.
-  Pinned: `PythonAttributes`.
+  one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
+  Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
+  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
+  both assign it below no class that does, or for a mixin that only reads it. Of these the first
+  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
+  `LspRenameSymmetry`.
+- **Python: a rename from the setter of a property leaves `@area.setter` as it is**, and one from the
+  property writes both. Pinned as wrong: `LspRenameSymmetry`.
+- **Ruby: an instance variable is not renamed.** `attr_reader :side` and its like read `@side` by
+  another name, which no edge says. An editor's rename refuses, and so does the MCP tool.
 
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what

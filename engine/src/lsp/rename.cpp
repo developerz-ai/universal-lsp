@@ -381,6 +381,13 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::string new_name(context.params().require("newName").as_string());
     const Target t = target(service, context, view);
+    // A bare word in its place is a local variable.
+    if (t.cursor.name.starts_with('@') && view->facts(context.stop()).language == "ruby") {
+        refuse("rename of `" + t.cursor.name +
+                   "` refused: `attr_reader` and its like read an "
+                   "instance variable by another name; nothing was changed",
+               "edit the places that `references` lists, and the `attr_` lines of its class");
+    }
     if (!identifier(new_name) || new_name == t.cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",

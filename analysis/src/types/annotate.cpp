@@ -436,6 +436,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
     }
     auto& d = facts.defs;
     const bool c = facts.language == "c";
+    const bool typescript = types.rules().closed_classes;
     std::vector<std::uint32_t> providers;
     for (std::uint32_t t = 0; t < facts.tests.size(); ++t) {
         if (extract::provides(facts.tests.kind[t])) {
@@ -472,8 +473,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                    !local.empty()) {
             d.type[i] = add(held(*it->second, local));
         } else if (const auto callee = types.external_callee(type);
-                   !callee.empty() && std::ranges::binary_search(providers, i)) {
-            // `return Store()`: nobody calls a provider, so only it can be asked.
+                   !callee.empty() && (typescript || std::ranges::binary_search(providers, i))) {
+            // `export const store = make()` with an imported `make`; `return Store()` of a
+            // provider, which nobody calls, so only it can be asked.
             d.type[i] = add(held(*it->second, std::string(callee) + "()"));
         } else if (auto path = types.foreign_path(type); !path.empty()) {
             // Another file's members: the resolver walks them.

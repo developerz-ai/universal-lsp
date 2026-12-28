@@ -4,12 +4,12 @@
  */
 import { type Deps, PrError, type Repo, read } from './gh.ts';
 import { ciReport } from './pr-ci.ts';
+import { REVIEW_CHECK, reviewTexts, skippedReview } from './pr-review.ts';
 import { formatThreads, openThreads } from './pr-threads.ts';
 
 /** bin/pr's exit codes; `bin/pr --help` prints them. */
 export const EXIT = { ok: 0, failed: 1, usage: 2, refused: 3, headMoved: 4, timedOut: 5 } as const;
 
-export const REVIEW_CHECK = 'developerz.ai review';
 export const AGGREGATE_CHECK = 'Aggregate CI';
 export const POLL_MS = 60_000;
 const GREEN = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
@@ -24,6 +24,8 @@ export interface Check {
 export interface PrState {
   state: string;
   head: string;
+  /** The branch it merges into. */
+  base: string;
   mergeState: string;
   checks: Check[];
 }
@@ -69,14 +71,21 @@ const superseded = (item: Rollup, all: Rollup[]) =>
   );
 
 export async function prState(deps: Deps, repo: Repo, pr: number): Promise<PrState> {
-  const fields = 'state,headRefOid,mergeStateStatus,statusCheckRollup';
+  const fields = 'state,headRefOid,baseRefName,mergeStateStatus,statusCheckRollup';
   const raw = JSON.parse(
     await read(deps, ['pr', 'view', String(pr), '--repo', repo.slug, '--json', fields]),
-  ) as { state: string; headRefOid: string; mergeStateStatus: string; statusCheckRollup: Rollup[] };
+  ) as {
+    state: string;
+    headRefOid: string;
+    baseRefName: string;
+    mergeStateStatus: string;
+    statusCheckRollup: Rollup[];
+  };
   const checks = raw.statusCheckRollup ?? [];
   return {
     state: raw.state,
     head: raw.headRefOid,
+    base: raw.baseRefName,
     mergeState: raw.mergeStateStatus,
     checks: checks.filter((item) => !superseded(item, checks)).map(toCheck),
   };
@@ -90,14 +99,24 @@ export const failedChecks = (checks: Check[]) =>
 /** The newest check of that name: a re-run lists it again. */
 const named = (checks: Check[], name: string) => checks.findLast((check) => check.name === name);
 
-/** Every check ended and the review spoke, or the aggregate already failed. */
+/**
+ * Every check ended, the review's and the aggregate among them, or the aggregate already failed.
+ * It is listed only when the jobs before it have ended: that no check runs says nothing without it.
+ */
 export function settled(checks: Check[]): boolean {
   const aggregate = named(checks, AGGREGATE_CHECK);
   if (aggregate?.completed && aggregate.conclusion === 'FAILURE') return true;
   return (
-    checks.every((check) => check.completed) && named(checks, REVIEW_CHECK)?.completed === true
+    checks.every((check) => check.completed) &&
+    aggregate !== undefined &&
+    named(checks, REVIEW_CHECK) !== undefined
   );
 }
+
+const skipped = (deps: Deps, repo: Repo, { head, checks }: PrState) =>
+  skippedReview(deps, repo, head, named(checks, REVIEW_CHECK)?.conclusion);
+/** GitHub starts no workflow for a pull request it cannot merge. */
+const conflicts = (state: PrState) => state.mergeState === 'DIRTY';
 
 /** `4h`, `30m`, `90s` → milliseconds; undefined when it is none of those. */
 export function parseDuration(text: string): number | undefined {
@@ -113,11 +132,12 @@ export interface Poll {
 }
 
 /**
- * What is not green, the open threads, the merge state, once CI settled. Judged from a
+ * What is not green, the open threads, the review's own text, the merge state, once CI settled. Judged from a
  * read taken now, not the snapshot that said "settled": a check can fail in between.
  */
 async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): Promise<number> {
   const open = await openThreads(deps, repo, pr);
+  const texts = await reviewTexts(deps, repo, pr);
   const state = await prState(deps, repo, pr);
   // A push since the settled read: those checks are not this head's.
   if (state.head !== settledOn.head) {
@@ -137,9 +157,14 @@ async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): P
       return EXIT.headMoved;
     }
   }
-  for (const line of formatThreads(open)) deps.out(line);
+  for (const line of [...formatThreads(open), ...texts(last.head)]) deps.out(line);
+  const unreviewed = await skipped(deps, repo, last);
+  if (unreviewed !== undefined) deps.out(unreviewed);
+  if (conflicts(last))
+    deps.out(`#${pr} conflicts with ${last.base}: no CI runs until that is solved`);
   deps.out(`MERGE STATE ${last.mergeState} ${last.head}`);
-  return red.length === 0 && open.length === 0 ? EXIT.ok : EXIT.refused;
+  const ready = red.length + open.length === 0 && unreviewed === undefined && !conflicts(last);
+  return ready ? EXIT.ok : EXIT.refused;
 }
 
 /**
@@ -177,10 +202,21 @@ async function poll(
   }
 }
 
-export const wait = (deps: Deps, repo: Repo, pr: number, options: Poll) =>
-  poll(deps, repo, pr, options, async (state) =>
-    settled(state.checks) ? report(deps, repo, pr, state) : 'wait',
-  );
+export function wait(deps: Deps, repo: Repo, pr: number, options: Poll) {
+  const said = new Set<string>();
+  const once = (line: string) => {
+    if (!said.has(line)) deps.out(line);
+    said.add(line);
+  };
+  return poll(deps, repo, pr, options, async (state) => {
+    if (conflicts(state) || settled(state.checks)) return report(deps, repo, pr, state);
+    const unreviewed = await skipped(deps, repo, state);
+    if (unreviewed !== undefined) once(unreviewed);
+    if (state.checks.every((check) => check.completed))
+      once(`${state.checks.length} check(s) ended, ${AGGREGATE_CHECK} has not reported: waiting`);
+    return 'wait';
+  });
+}
 
 /** Squash-merge at exactly the head the checks ran on. */
 async function squash(deps: Deps, repo: Repo, pr: number, head: string): Promise<number> {
@@ -216,7 +252,7 @@ function notReady(state: PrState): string | undefined {
 /**
  * Merge when GitHub says CLEAN, Aggregate CI succeeded, the review completed and no
  * thread is open; otherwise say why. `--wait` polls until then, and stops at a failed
- * check, an open thread or a conflict, none of which waiting fixes.
+ * check, an open thread, a skipped review or a conflict, none of which waiting fixes.
  */
 export async function merge(
   deps: Deps,
@@ -246,7 +282,9 @@ export async function merge(
       return refuse(
         `check(s) failed: ${failed.map((c) => `${c.name} ${c.conclusion}`).join(', ')}`,
       );
-    if (state.mergeState === 'DIRTY') return refuse('it conflicts with its base (DIRTY)');
+    if (conflicts(state)) return refuse('it conflicts with its base (DIRTY)');
+    const unreviewed = await skipped(deps, repo, state);
+    if (unreviewed !== undefined) return refuse(unreviewed);
     const blocker = notReady(state);
     if (blocker === undefined) {
       // The thread lookup takes time too: past the deadline, nothing merges.

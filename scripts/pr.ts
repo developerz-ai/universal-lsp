@@ -29,7 +29,8 @@ export const EXIT_CODES = `exit codes:
   1  a gh call failed (its command and stderr are printed), or a reply failed
   2  the command line is wrong; nothing was done
   3  refused or not ready: the replies file does not check out, the PR is not CLEAN,
-     a thread is open, a check failed; nothing was posted or merged
+     a thread is open, a check failed, the review was skipped, it conflicts with its base;
+     nothing was posted or merged
   4  the head moved while waiting: someone pushed
   5  timed out waiting`;
 
@@ -130,8 +131,9 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/pr wait <N> [--sha <full sha>] [--timeout 4h]',
     about:
-      'every 60 s until each check on the head ended and the review spoke; then what is not ' +
-      'green (with the ci digest), the open threads and the merge state',
+      'every 60 s until each check on the head ended and the review spoke, or it conflicts with its ' +
+      "base; then what is not green (with the ci digest), the open threads, the review's text and " +
+      'the merge state',
     valued: ['--sha', '--timeout', '--repo'],
     args: [1, 1],
     run(parsed, deps, repo, pr) {

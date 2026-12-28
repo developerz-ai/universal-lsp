@@ -151,6 +151,16 @@ const std::vector<test::Save> kReached{
             {"src/use.ts", "import { boot } from './deps';\nboot('', { held: 1, run() {} });\n"}}),
      {{"src/deps.ts", "export interface Deps {\n  held: number;\n  run(): void;\n}\n"
                       "export function boot(name: string, deps: Deps) {}\n"}}},
+    // A hint says the place of such a type, and not whose it is.
+    {"AsAMemberOfATypeWrittenInPlace",
+     among({{"src/item.ts", kItems + "export class Also {\n  run() {}\n}\n"},
+            {"src/give.ts", "import { Also, Item } from './item';\n"
+                            "function make(): { id: number; held: Item } {\n  throw 0;\n}\n"
+                            "export const kept = make();\n"},
+            {"src/use.ts", "import { kept } from './give';\nkept.held.run();\n"}}),
+     {{"src/give.ts", "import { Also, Item } from './item';\n"
+                      "function make(): { id: number; held: Also } {\n  throw 0;\n}\n"
+                      "export const kept = make();\n"}}},
     // Which of two a name means is one of these alone while no other `Item` may have it too.
     {"AsASecondPlaceOfTheClassAround",
      among({{"src/item.ts", "function run(n: number): void;\nfunction run(s: string): void;\n"

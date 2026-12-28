@@ -261,4 +261,70 @@ INSTANTIATE_TEST_SUITE_P(
              "  scene: Scene = new Scene();", "  scene: Other = new Other();")),
     [](const auto& each) { return each.param.name; });
 
+// Each of these reads its type of a third file, and calls something of its own what the member is
+// called: such a name of a function's is taken for one of its body, which no other file sees.
+const std::string kMake =
+    "import { Other, Scene } from './scene';\n"
+    "export function make(): Scene { throw 0; }\n"
+    "export function create(): { by: number; scene: Scene } { throw 0; }\n"
+    "export function body() { const at: { scene: Scene } = JSON.parse(''); return at; }\n"
+    "export class App {\n  scene: Scene = new Scene();\n"
+    "  constructor(readonly deps: { by: number; scene: Scene }) {}\n"
+    "  build(): { scene: Scene } { throw 0; }\n}\n"
+    "export const kept = create();\n"
+    "declare global { interface Window { scene: Scene; inner: { scene: Scene } } }\n";
+const std::string kHeld =
+    "import { App, create, make } from './make';\n"
+    "export const scene = make();\n"
+    "export type Host = { made: ReturnType<typeof make>; placed: ReturnType<typeof create>;\n"
+    "  app: InstanceType<typeof App>; scene: App['scene'] };\n";
+
+Save third(std::string name, const std::string& use, const std::string& was,
+           const std::string& now) {
+    auto text = kMake;
+    const auto at = text.find(was);
+    EXPECT_NE(at, std::string::npos) << name << ": " << was;
+    text.replace(at, was.size(), now);
+    return {.name = std::move(name),
+            .before = {{"scene.ts", kScene},
+                       {"make.ts", kMake},
+                       {"held.ts", kHeld},
+                       {"use.ts", "import type { Host } from './held';\n"
+                                  "declare const h: Host;\n" +
+                                      use}},
+            .written = {{"make.ts", text}}};
+}
+
+const std::string kMove = "scene.move(1);\n";
+
+INSTANTIATE_TEST_SUITE_P(
+    OfAThirdFile, InPlaceSaves,
+    ::testing::Values(
+        third("WhatTheHelperReturns", "import { scene } from './held';\n" + kMove, "make(): Scene",
+              "make(): Other"),
+        third("WhatTheFunctionOfATypeReturns", "const { made: scene } = h;\n" + kMove,
+              "make(): Scene", "make(): Other"),
+        third("AMemberOfWhatTheFunctionOfATypeReturns", "const { scene } = h.placed;\n" + kMove,
+              "by: number; scene: Scene } {", "by: number; scene: Other } {"),
+        third("AMemberOfTheInstance", "const { scene } = h.app;\n" + kMove,
+              "  scene: Scene = new Scene();", "  scene: Other = new Other();"),
+        third("TheMemberATypeIs", "const { scene } = h;\n" + kMove, "  scene: Scene = new Scene();",
+              "  scene: Other = new Other();"),
+        third("AMemberOfWhatAMethodReturns", "const { scene } = h.app.build();\n" + kMove,
+              "build(): { scene: Scene", "build(): { scene: Other"),
+        third("AMemberOfWhatTheConstructorTakes", "const { scene } = h.app.deps;\n" + kMove,
+              "deps: { by: number; scene: Scene", "deps: { by: number; scene: Other"),
+        third("AMemberOfWhatABodyDeclares",
+              "import { body } from './make';\nconst { scene } = body();\n" + kMove,
+              "at: { scene: Scene", "at: { scene: Other"),
+        // The hint of `kept` says the place: no reader asks for `create`.
+        third("AMemberOfWhatAValueWasMadeWith",
+              "import { kept } from './make';\nconst { scene } = kept;\n" + kMove,
+              "create(): { by: number; scene: Scene", "create(): { by: number; scene: Other"),
+        third("AMemberOfWindow", "const { scene } = window;\n" + kMove, "Window { scene: Scene",
+              "Window { scene: Other"),
+        third("AMemberOfOneOfWindow", "const { scene } = window.inner;\n" + kMove,
+              "inner: { scene: Scene", "inner: { scene: Other")),
+    [](const auto& each) { return each.param.name; });
+
 } // namespace

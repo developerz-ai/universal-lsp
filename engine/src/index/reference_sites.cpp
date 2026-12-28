@@ -224,15 +224,17 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             continue;
         }
         // A source that also reaches another symbol of this name cannot say which one a site means.
-        bool ambiguous = false;
-        for (const QueryEdge& o : snap.graph().out(e.node)) {
-            const NodeRef& other = snap.graph().ref(o.node);
-            ambiguous = ambiguous || (other.row != kNoIndex && is_dependency(o.kind) &&
-                                      !ours(o.node) && table.name(other.row) == name);
-        }
+        // A guess never does: what else it reaches, every candidate of its other guesses, is not
+        // gone through for it.
+        const bool ambiguous =
+            certain(e) && std::ranges::any_of(snap.graph().out(e.node), [&](const QueryEdge& o) {
+                const NodeRef& other = snap.graph().ref(o.node);
+                return other.row != kNoIndex && is_dependency(o.kind) && !ours(o.node) &&
+                       table.name(other.row) == name;
+            });
         const NodeRef& from = snap.graph().ref(e.node);
         const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
-        files[from.file][scope] = {e.node, certain(e) && !ambiguous, certain(e) && ambiguous};
+        files[from.file][scope] = {e.node, certain(e) && !ambiguous, ambiguous};
     }
     std::vector<ReferenceSite> sites;
     for (const auto& [file, scopes] : files) {

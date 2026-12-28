@@ -28,6 +28,11 @@ inline std::string passed_step(std::string_view method, std::size_t place) {
     return place == 1 ? named : named + ":" + std::to_string(place);
 }
 
+/// What the grammar calls `node`; empty for a part that the code has not, or not yet.
+inline std::string_view type_of(TSNode node) {
+    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+}
+
 struct Binding {
     TermId type = 0;
     bool annotated = false;

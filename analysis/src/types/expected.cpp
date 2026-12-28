@@ -13,10 +13,6 @@ namespace {
 /// inside another whose types are not known yet.
 constexpr int kMostAround = 16;
 
-std::string_view type_of(TSNode n) {
-    return ts_node_is_null(n) ? std::string_view{} : std::string_view(ts_node_type(n));
-}
-
 /// `run(0)`: what parameter 0 of `run` takes (extract::Taken).
 std::string takes(std::string_view function, std::ptrdiff_t parameter) {
     return std::string(function) + '(' + std::to_string(parameter) + ')';

@@ -10,7 +10,7 @@ namespace ulsp::analysis::types::detail {
 
 bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    const bool member = script() && std::string_view(ts_node_type(body)) == "lookup_type";
+    const bool member = script() && type_of(body) == "lookup_type";
     if (!r.field.empty() || (annotation_rule(body) == nullptr && !member)) {
         return false; // an object type: members, read like a class body
     }
@@ -33,7 +33,7 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
 }
 
 bool Generator::type_alone(TSNode n) const {
-    const std::string_view type = ts_node_type(n);
+    const auto type = type_of(n);
     return rules_.style == Style::typescript && scopes_.size() > 1 &&
            (type == "interface_declaration" || type == "type_alias_declaration");
 }

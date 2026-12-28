@@ -20,8 +20,16 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
+// Tree-sitter reads through a null node, and any part is one where the code has none, or is half
+// typed: these two ask, and nothing else here reads a node's parts but parse::named_children.
 TSNode field(TSNode node, std::string_view name) {
-    return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
+    return ts_node_is_null(node) ? node
+                                 : ts_node_child_by_field_name(
+                                       node, name.data(), static_cast<std::uint32_t>(name.size()));
+}
+
+TSNode first_child(TSNode node) {
+    return ts_node_is_null(node) ? node : ts_node_named_child(node, 0);
 }
 
 /// The function a definition is or holds: `const boot = (deps: Deps) => {}`; of a member that is
@@ -40,7 +48,7 @@ TSNode held_function(TSNode definition) {
         auto inner = field(definition, next);
         if (kind == "type_annotation" || kind == "parenthesized_type" ||
             (kind.ends_with("_declaration") && ts_node_is_null(inner))) { // `const`, `let`
-            inner = ts_node_named_child(definition, 0);
+            inner = first_child(definition);
         }
         definition = inner;
     }
@@ -51,7 +59,7 @@ TSNode held_function(TSNode definition) {
 TSNode annotation_of(TSNode definition) {
     const auto kind = type_of(definition);
     if (kind == "lexical_declaration" || kind == "variable_declaration") {
-        definition = ts_node_named_child(definition, 0);
+        definition = first_child(definition);
     }
     return field(definition, "type");
 }
@@ -226,13 +234,13 @@ public:
             std::string_view{"index_type_query"}, std::string_view{"tuple_type"}};
         const auto kind = type_of(node);
         if (kind == "type_annotation" || kind == "parenthesized_type" || kind == "readonly_type") {
-            return type(ts_node_named_child(node, 0), handed, depth + 1);
+            return type(first_child(node), handed, depth + 1);
         }
         if (kind == "type_identifier" || kind == "nested_type_identifier") {
             return named(node, handed, depth);
         }
         if (kind == "array_type") {
-            const auto held = told(type(ts_node_named_child(node, 0), handed, depth + 1));
+            const auto held = told(type(first_child(node), handed, depth + 1));
             return held.empty() ? std::string(kNoFunction) : "Array<" + held + ">";
         }
         if (kind == "generic_type") {
@@ -274,7 +282,7 @@ public:
                 out.places.push_back(type(written, handed, depth + 1));
                 continue;
             }
-            const auto rest = ts_node_named_child(written, 0);
+            const auto rest = first_child(written);
             if (type_of(rest) != "tuple_type") {
                 out.more = true;
                 out.rest = type(rest, handed, depth + 1);
@@ -365,7 +373,7 @@ private:
         std::ranges::transform(free_, std::back_inserter(outside.free_), [](Free each) {
             return Free{.name = each.name, .bound = {}, .given = false};
         });
-        auto bound = outside.type(ts_node_named_child(free->bound, 0), handed, depth + 1);
+        auto bound = outside.type(first_child(free->bound), handed, depth + 1);
         return handed ? std::string(bound == kNoFunction ? bound : std::string{}) : bound;
     }
 
@@ -476,7 +484,7 @@ std::string typescript_parameters(TSNode definition, std::string_view source, st
     // `on?: Handler | ((e: Change) => void)`, and `const on: Subscribe = (each) => {}`.
     const auto written = annotation_of(definition);
     const bool held = !ts_node_is_null(function);
-    if (ts_node_is_null(written) || (!held && one_name(ts_node_named_child(written, 0)))) {
+    if (ts_node_is_null(written) || (!held && one_name(first_child(written)))) {
         return {}; // of most members its Defs::type says all
     }
     return called_as(Spelling(definition, source, at).type(written, false), held);

@@ -7,12 +7,9 @@ namespace ulsp::analysis::types::detail {
 
 std::vector<TSNode> UnnamedTypes::own_members_of(TSNode body, Sym sym, int depth) {
     auto& walk = *walk_;
-    const auto intersection = [](TSNode n) {
-        return !ts_node_is_null(n) && std::string_view(ts_node_type(n)) == "intersection_type";
-    };
+    const auto intersection = [](TSNode n) { return type_of(n) == "intersection_type"; };
     if (walk.rules_.style != Style::typescript || !intersection(body)) {
-        if (walk.script() && !ts_node_is_null(body) &&
-            std::string_view(ts_node_type(body)) == "function_type") {
+        if (walk.script() && type_of(body) == "function_type") {
             of_function(body, depth); // `type Run = (props: { scene: Scene }) => void`
         }
         return walk.named(body);
@@ -29,7 +26,7 @@ std::vector<TSNode> UnnamedTypes::own_members_of(TSNode body, Sym sym, int depth
             continue;
         }
         if (walk.annotation_rule(part) == nullptr) {
-            if (std::string_view(ts_node_type(part)) == "object_type") {
+            if (type_of(part) == "object_type") {
                 const auto inner = walk.named(part);
                 out.insert(out.end(), inner.begin(), inner.end());
             } else {

@@ -11,10 +11,6 @@
 namespace ulsp::analysis::types::detail {
 namespace {
 
-std::string_view type_of(TSNode node) {
-    return ts_node_is_null(node) ? std::string_view{} : ts_node_type(node);
-}
-
 /// `scene` of `"scene"`: a member that a path can hold.
 std::string_view member_named(std::string_view literal) {
     if (literal.size() < 3 || (literal.front() != '"' && literal.front() != '\'') ||

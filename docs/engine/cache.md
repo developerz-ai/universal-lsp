@@ -260,6 +260,8 @@ agent opened there: it is [no project](cli.md#which-repository) until it says so
 The other version's cache is not read, for each of its files would have to be proven the same
 ([ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)), and not
 deleted: a rollback within the day finds it as it was, then the sweep takes it as `superseded`.
+Nor would it save much to take over the facts of files that did not change: 9 of the 12 releases up to
+1.4.0 changed what is extracted, a grammar, a query, a plugin or the extractor, and all of 1.2 to 1.4.
 Only piped-in history is copied. Tests: `engine_cli_update_test`, `engine_mcp_update_test`.
 
 ## The read model

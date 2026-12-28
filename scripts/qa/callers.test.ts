@@ -3,7 +3,7 @@ import { readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { scratchDir } from '../lib/scratch.ts';
-import { draw, linkPackages, type Question, questions, tally } from './callers.ts';
+import { callersOf, draw, linkPackages, type Question, questions, tally } from './callers.ts';
 import type { ScipIndex } from './scip-decode.ts';
 
 const at = (source: string, name: string, nth = 0) => {
@@ -95,6 +95,15 @@ describe('bin/qa callers', () => {
     const linked = join(scratch.dir, 'node_modules');
     expect(readdirSync(linked).sort()).toEqual(['@x', 'b']);
     expect(realpathSync(join(linked, '@x/a'))).toBe(realpathSync(join(scratch.dir, 'a')));
+  });
+
+  it('takes no method that overrides the function for one that calls it', () => {
+    const incoming = [
+      { path: 'a.py', name: 'run', edge: 'calls' },
+      { path: 'b.py', name: 'stop', edge: 'overrides' },
+      { path: 'c.py', name: 'halt', edge: 'overrides_candidate' },
+    ];
+    expect([...callersOf({ incoming })]).toEqual(['a.py']);
   });
 
   it('draws the same questions for a seed, half of them about what no other file uses', () => {

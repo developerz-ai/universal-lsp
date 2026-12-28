@@ -8,6 +8,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -43,74 +44,90 @@ struct Branch {
     std::string_view condition;
     yyjson_val* value;
     std::ptrdiff_t rank; // in kConditions, or their number: one of the project's own
+    int run;
+
+    bool own() const noexcept { return rank == std::ssize(kConditions); }
 };
 
-constexpr auto kOwn = std::ssize(kConditions);
-
-/// The branches of `v` that an import can come to, in the order of the file; but those of
-/// kConditions change places among themselves, into their order.
+/// The branches of `v` that an import can come to, in the order of the file. Whether one of the
+/// project's own or `default` is met is known, so those have a run each: what may change places are
+/// the others between two of them.
 std::vector<Branch> branches(yyjson_val* v) {
     std::vector<Branch> out;
+    int run = 0;
     yyjson_obj_iter it = yyjson_obj_iter_with(v);
     for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&it)) != nullptr;) {
-        const auto rank = std::ranges::find(kConditions, str(key)) - kConditions.begin();
-        out.push_back({.condition = str(key), .value = yyjson_obj_iter_get_val(key), .rank = rank});
-        if (str(key) == "default" && ends(out.back().value)) {
-            break; // none that is written after it is ever reached
+        Branch branch{.condition = str(key),
+                      .value = yyjson_obj_iter_get_val(key),
+                      .rank = std::ranges::find(kConditions, str(key)) - kConditions.begin(),
+                      .run = run};
+        const bool last = branch.condition == "default";
+        if (last || branch.own()) {
+            branch.run = ++run;
+            ++run;
         }
-    }
-    std::vector<Branch> known;
-    std::ranges::copy_if(out, std::back_inserter(known),
-                         [](const Branch& b) { return b.rank != kOwn; });
-    std::ranges::stable_sort(known, {}, &Branch::rank);
-    auto next = known.begin();
-    for (auto& branch : out) {
-        if (branch.rank != kOwn) {
-            branch = *next++;
+        out.push_back(branch);
+        if (last && ends(branch.value)) {
+            break; // none that is written after it is ever reached
         }
     }
     return out;
 }
 
-/// Adds every target in `v`; `own` are the conditions around it that are not in kConditions.
-void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
-                 std::vector<PackageTarget>& out) {
-    if (out.size() == kMaxTargets && !own.empty()) {
-        return;
+/// Reads the targets of one name. Of two that an import may come to, the one goes first that Node
+/// takes; where that depends on what of kConditions is met, the one more likely to be there.
+class Reader {
+public:
+    std::vector<PackageTarget> read(yyjson_val* v) && {
+        fallbacks(v, 0); // before the others, so the cap takes them last
+        conditional(v, 0);
+        return std::move(out_);
     }
-    if (const auto path = str(v); !path.empty()) {
-        // One under no condition of its own goes before the others, so the cap takes it last.
-        const auto conditional = [](const PackageTarget& t) { return !t.conditions.empty(); };
-        const auto at = own.empty() ? std::ranges::find_if(out, conditional) : out.end();
-        out.insert(at,
-                   PackageTarget{.path = std::string(path),
-                                 .conditions = std::vector<std::string>(own.begin(), own.end())});
-        if (out.size() > kMaxTargets) {
-            out.pop_back();
+
+private:
+    /// The targets in `v` under no other condition of the project's own than `own_`.
+    void fallbacks(yyjson_val* v, int depth) {
+        if (const auto path = str(v); !path.empty() && out_.size() < kMaxTargets) {
+            out_.push_back({.path = std::string(path), .conditions = {own_.begin(), own_.end()}});
         }
-        return;
-    }
-    if (!yyjson_is_obj(v) || depth == kMaxConditions) {
-        return;
-    }
-    for (const auto& branch : branches(v)) {
-        if (branch.rank == kOwn) {
-            own.push_back(branch.condition);
+        if (depth == kMaxConditions) {
+            return;
         }
-        add_targets(branch.value, own, depth + 1, out);
-        if (branch.rank == kOwn) {
-            own.pop_back();
+        auto all = branches(v);
+        std::erase_if(all, [](const Branch& b) { return b.own(); });
+        std::ranges::stable_sort(all, {}, &Branch::rank);
+        for (const auto& branch : all) {
+            fallbacks(branch.value, depth + 1);
         }
     }
-}
+
+    /// Those under another one.
+    void conditional(yyjson_val* v, int depth) {
+        if (depth == kMaxConditions || out_.size() == kMaxTargets) {
+            return;
+        }
+        auto all = branches(v);
+        std::ranges::stable_sort(all, {}, [](const Branch& b) { return std::pair{b.run, b.rank}; });
+        for (const auto& branch : all) {
+            if (!branch.own()) {
+                conditional(branch.value, depth + 1);
+                continue;
+            }
+            own_.push_back(branch.condition);
+            conditional(branch.value, depth + 1);
+            fallbacks(branch.value, depth + 1);
+            own_.pop_back();
+        }
+    }
+
+    std::vector<std::string_view> own_; // the conditions around what is read that are the project's
+    std::vector<PackageTarget> out_;
+};
 
 } // namespace
 
 std::vector<PackageTarget> package_targets(yyjson_val* v) {
-    std::vector<PackageTarget> out;
-    std::vector<std::string_view> own;
-    add_targets(v, own, 0, out);
-    return out;
+    return Reader().read(v);
 }
 
 } // namespace ulsp::analysis::resolve

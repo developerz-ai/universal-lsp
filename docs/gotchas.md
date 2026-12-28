@@ -193,3 +193,17 @@ process of the version it was started with, whatever is installed since.
 stderr says why: `ulsp daemon stop` ends sessions on purpose; else no daemon took it within 40 s, and
 `ulsp report` has what became of the last.
 _(2026-12)_
+
+---
+
+### callgrind says that a change made one project dearer and the next one much cheaper
+
+**Cause:** a file gets 2 s of processor time (`kNamesTime`), and under callgrind everything takes tens of
+times as long. On a slow runner some parses reach the limit and are cut. A cut parse costs less, and teaches
+nothing, so the same text is parsed again for the next question: the count goes either way, by the machine.
+Of two runs of okhttp, 9 of 58 parses of one kind of question were cut in the second (+13 %), and 9 of 13 of
+another (-25 %), and neither was the change.
+**Fix:** compare no row in which a parse was cut. Each has a `ts_parser_parse` and no `ts_tree_delete`: the
+command is in `tests/engine/mcp/replay_bench.cpp`. The inclusive cost of a function that parses nothing can
+be compared all the same.
+_(2026-12)_

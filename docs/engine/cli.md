@@ -112,8 +112,9 @@ such a class, and says so: a line on stderr, and `by_association` in `--json`, n
 
 In a Rails application `--sure` is the short list, and the only one: the whole list is every test
 file for most changes, with `outside` too
-([why](../analysis/known-limits.md#affected)). Tests that make their records by a factory,
-`create(:line)`, name no class, and are not among the proven ones.
+([why](../analysis/known-limits.md#affected)). A test that makes its records by a factory,
+`create(:line)`, is tied to the class that `factory :line` makes, and to those that the factory makes
+with it.
 
 One kind of test no code ties to a change: one that reads a document. When a Markdown file is among
 what changed, a line on stderr says that such a test was not looked for (`documents` in `--json`).

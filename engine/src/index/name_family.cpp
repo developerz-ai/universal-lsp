@@ -10,6 +10,7 @@
 #include <cctype>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <string_view>
 #include <tuple>
@@ -339,8 +340,20 @@ bool says_otherwise(const IndexSnapshot& snap, const NameFamily& family, const R
 
 bool names_two(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin) {
     const auto& record = *snap.files()[file];
-    return !record.is_config() && record.language() == "ruby" &&
-           delegator_at(record.extracted->facts(), begin) != analysis::extract::kNone;
+    if (record.is_config() || record.language() != "ruby") {
+        return false;
+    }
+    const auto& facts = record.extracted->facts();
+    const auto& refs = facts.refs;
+    const auto names_its_class = [&](std::uint32_t r) {
+        const auto def = refs.enclosing[r];
+        return refs.range[r].bytes.begin == begin && refs.context[r] == RefContext::association &&
+               def != analysis::extract::kNone && facts.defs.name_range[def].bytes.begin == begin;
+    };
+    return delegator_at(facts, begin) != analysis::extract::kNone ||
+           std::ranges::any_of(
+               std::views::iota(std::uint32_t{0}, static_cast<std::uint32_t>(refs.size())),
+               names_its_class);
 }
 
 bool loaded_by_its_file(const IndexSnapshot& snap, Row row) {

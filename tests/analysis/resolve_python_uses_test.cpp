@@ -1,6 +1,9 @@
 // Python's uses that no call shows: a type under another name in an annotation, a base that is a
-// value, a class named in a string.
+// value, a class named in a string; and what a keyword given to a class names.
+#include "analysis/graph/code_graph.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "edge_cases.hpp"
+#include "project.hpp"
 
 namespace {
 
@@ -57,5 +60,36 @@ INSTANTIATE_TEST_SUITE_P(
     ::testing::Values(shop("declarative_base()", "Till", "kinds.py:Base", "certain"),
                       shop("through its module", "Side", "kinds.py:Base", "certain"),
                       shop("a class is a base, no value", "Best", "till.py:Till", "certain")));
+
+/// "callee:parameter" of every keyword label in `path`, in order.
+std::string labels(const std::map<std::string, std::string>& files, const std::string& path) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, files);
+    const auto& resolver = g.resolver();
+    std::string out;
+    for (const auto& t : resolver.keyword_targets(resolver.find(path).value())) {
+        const auto& there = resolver.surface(t.callee.file);
+        out += (out.empty() ? "" : " ") +
+               std::string(there.str(there.defs.qualified_name[t.callee.def])) + ":" +
+               std::string(there.str(there.params.name[t.parameter]));
+    }
+    return out;
+}
+
+TEST(PythonKeywords, NameWhatTheConstructorTakes) {
+    const std::string shapes =
+        "import lib\n\n\nclass Box:\n    def __init__(self, side, *, tint=0): ...\n\n\n"
+        "class Cube(Box):\n    pass\n\n\nclass Own(Box):\n    def __init__(self, own): ...\n\n\n"
+        "class Far(lib.Base):\n    pass\n\n\nclass Near(lib.Base):\n"
+        "    def __init__(self, near): ...\n";
+    EXPECT_EQ(labels({{"shapes.py", shapes},
+                      {"use.py", "import shapes\nfrom shapes import Box, Cube as C, Own\n\n\n"
+                                 "def run():\n    Box(side=1, tint=2)\n    C(side=1)\n"
+                                 "    Own(own=1)\n    Own(side=1)\n    shapes.Box(tint=1)\n"
+                                 "    shapes.Far(side=1)\n    shapes.Near(near=1)\n"}},
+                     "use.py"),
+              "Box.__init__:side Box.__init__:tint Box.__init__:side Own.__init__:own "
+              "Box.__init__:tint Near.__init__:near");
+}
 
 } // namespace

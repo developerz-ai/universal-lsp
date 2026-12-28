@@ -100,6 +100,46 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
                                        {"pkg/keyword_calls.py", 6, 6}}));
 }
 
+class LspConstructorKeywords : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/tills.py", "class Till:\n"
+                                      "    def __init__(self, limit):\n"
+                                      "        self.most = limit\n"
+                                      "class Small(Till):\n"
+                                      "    pass\n");
+        spit(repo() / "pkg/shop.py", "from pkg.tills import Small, Till\n"
+                                     "from pkg import tills\n"
+                                     "def open_all():\n"
+                                     "    Till(limit=1)\n"
+                                     "    Small(limit=2)\n"
+                                     "    tills.Till(limit=3)\n"
+                                     "    missing(limit=4)\n");
+        LspNavigation::SetUp();
+    }
+};
+
+// The callers have an edge to the class they name, and none to the method that takes it.
+TEST_F(LspConstructorKeywords, LeadToWhatTheInitializerTakesAndBack) {
+    const auto shop = uri("pkg/shop.py");
+    const auto tills = uri("pkg/tills.py");
+    open(shop, slurp(repo() / "pkg/shop.py"), "python");
+    open(tills, slurp(repo() / "pkg/tills.py"), "python");
+    const std::vector<Loc> limit{{"pkg/tills.py", 1, 23}};
+    EXPECT_EQ(locations(request("textDocument/definition", at(shop, 3, 10))), limit);
+    EXPECT_EQ(locations(request("textDocument/definition", at(shop, 4, 11))), limit);
+    EXPECT_EQ(locations(request("textDocument/definition", at(shop, 5, 16))), limit);
+    EXPECT_TRUE(locations(request("textDocument/definition", at(shop, 6, 13))).empty());
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + tills + R"("},"position":)" +
+                                  position(1, 23) + R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    EXPECT_EQ(locations(refs), (std::vector<Loc>{{"pkg/shop.py", 3, 9},
+                                                 {"pkg/shop.py", 4, 10},
+                                                 {"pkg/shop.py", 5, 15},
+                                                 {"pkg/tills.py", 2, 20}}));
+}
+
 class LspKeywordReceiverCollision : public LspNavigation {
 protected:
     void SetUp() override {

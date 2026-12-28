@@ -1,10 +1,13 @@
 // One import statement that names several modules is what a statement for each of them is: every
 // name has its own module. In Python and ECMAScript all of them had the first one's, so a call of
-// the second was an edge, certain, to what the first has of that name.
+// the second was an edge, certain, to what the first has of that name. In Lua and SCSS only the
+// first was an import, or none.
+#include "analysis/parse/query_runner.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -236,6 +239,12 @@ TEST(SeveralModules, AreARowEachAtTheirPartOfTheStatement) {
     EXPECT_EQ(imports("javascript", "const a = require('./a'), { b } = require('./b');\n"),
               (Lines{"./a a @ a = require('./a')", "./b b @ { b } = require('./b')"}));
     EXPECT_EQ(imports("julia", "using A, B\n"), (Lines{"A @ A", "B @ B"}));
+    EXPECT_EQ(imports("scss", "@import 'a', 'b', 'c';\n@import 'd';\n"),
+              (Lines{"a @ 'a'", "b @ 'b'", "c @ 'c'", "d @ @import 'd';"}));
+    const std::string list = "local a, b = require('a'), require('b')"; // no part has a name in it
+    EXPECT_EQ(imports("lua", list + "\n"), (Lines{"a a @ " + list, "b b @ " + list}));
+    EXPECT_EQ(imports("lua", "local a = require('a'), require('b')\n"),
+              (Lines{"a a @ local a = require('a'), require('b')", "b @ require('b')"}));
 }
 
 // Its pieces stand in one argument.
@@ -243,25 +252,124 @@ TEST(SeveralModules, AreNotThePiecesOfAString) {
     EXPECT_EQ(imports("ruby", "require \"a/#{b}/c\"\n"), Lines{"a/ @ require \"a/#{b}/c\""});
 }
 
-// Two lists, of names and of values: only the first of each is paired. What the second name has is
-// a guess, and never the first module's for certain (docs/analysis/known-limits.md).
-TEST(SeveralModules, OfALuaListAreGuessesButForTheFirst) {
-    const std::string module = "local M = {}\nfunction M.f() end\nreturn M\n";
-    const auto found = edges({{"a.lua", module},
-                              {"b.lua", module},
-                              {"u.lua", "local a, b = require('a'), require('b')\n"
-                                        "local function one() a.f() end\n"
-                                        "local function two() b.f() end\nreturn one, two\n"}});
-    EXPECT_NE(found.find("u.lua:one -calls[resolved]-> a.lua:M.f\n"), std::string::npos) << found;
-    EXPECT_EQ(found.find("u.lua:two -calls[resolved]"), std::string::npos) << found;
+// The names stand in one list and the modules in another: a name has the module at its place.
+TEST(SeveralModules, OfALuaListHaveTheirOwnNames) {
+    const std::string use = "local function one() a.f() end\nlocal function two() b.f() end\n"
+                            "local function three() b.only() end\nreturn { one, two, three }\n";
+    for (const std::string ext : {".lua", ".luau"}) {
+        const std::string module = "local M = {}\nfunction M.f() end\n";
+        const Files modules{{"a" + ext, module + "function M.only() end\nreturn M\n"},
+                            {"b" + ext, module + "return M\n"}};
+        const auto u = "u" + ext;
+        const std::string a = ext == ".lua" ? "require('a')" : "require('./a')";
+        const std::string b = ext == ".lua" ? "require 'b'" : "require './b'";
+        const auto first = u + ":one -calls[resolved]-> a" + ext + ":M.f";
+        const auto second = u + ":two -calls[resolved]-> b" + ext + ":M.f";
+        const Lines never{u + ":two -calls[resolved]-> a" + ext + ":M.f",
+                          u + ":three -calls[resolved]-> a" + ext + ":M.only"};
+        const auto apart = "local a = " + a + "\nlocal b = " + b + "\n";
+        expect_same(modules, u, "local a, b = " + a + ", " + b + "\n" + use, apart + use,
+                    {u + " -imports[resolved]-> b" + ext, first, second}, never);
+        expect_same(modules, u,
+                    "local a <const>, -- the first\n  b <const> = " + a + ", --[[ , ]] " + b +
+                        "\n" + use,
+                    apart + use, {first, second}, never);
+        expect_same(modules, u, "local n, a, m, b = 1, " + a + ", f(1, 2), " + b + "\n" + use,
+                    "local n, m = 1, f(1, 2)\n" + apart + use, {first, second}, never);
+        expect_same(modules, u, "local a, b = " + a + "\n" + use, "local a = " + a + "\n" + use,
+                    {first}, never);
+    }
 }
 
-// `@import "a", "b"`: the grammar reads no list, so neither is an import.
-TEST(SeveralModules, OfAnScssListAreNotRead) {
-    const auto found = edges({{"a.scss", ".a { color: red; }\n"},
-                              {"b.scss", ".b { color: red; }\n"},
-                              {"u.scss", "@import \"a\", \"b\";\n.u { color: red; }\n"}});
-    EXPECT_EQ(found.find("-imports"), std::string::npos) << found;
+// More names than a query may hold matches open (kDefaultMatchLimit, twice for these), each on a
+// line of its own, as a generator writes them: one long line is a minified file, which is not read
+// (skip_policy.hpp). And as many as Lua allows, 200, on one line of a file that is written by hand.
+TEST(SeveralModules, OfALongLuaListAreEachFoundAndCostTheFileNothing) {
+    struct Written {
+        std::uint32_t names;
+        std::string comma;
+        std::string rest; // of the file
+    };
+
+    std::string by_hand;
+    for (int i = 0; i < 40; ++i) {
+        by_hand += "after.go(" + std::to_string(i) + ")\n";
+    }
+    for (const auto& w : std::vector<Written>{{2 * parse::kDefaultMatchLimit + 1, ",\n  ", ""},
+                                              {200, ", ", by_hand}}) {
+        SCOPED_TRACE(w.names);
+        std::string names;
+        std::string modules;
+        for (std::uint32_t i = 0; i < w.names; ++i) {
+            const auto name = "m" + std::to_string(i);
+            names += (i == 0 ? "" : w.comma) + name;
+            modules += (i == 0 ? "" : w.comma) + "require '" + name + "'";
+        }
+        const auto f =
+            test::extract("lua", "local before = require 'before'\nlocal " + names + " = " +
+                                     modules + "\nlocal after = require 'after'\n" + w.rest +
+                                     "function run() after.go() end\n");
+        ASSERT_EQ(f.skip, extract::SkipReason::none);
+        EXPECT_FALSE(f.partial);
+        ASSERT_EQ(f.imports.size(), w.names + 2);
+        for (std::uint32_t i = 0; i < f.imports.size(); ++i) { // `before` and `after` too
+            ASSERT_EQ(f.imports.bound_count[i], 1U) << i;
+            ASSERT_EQ(f.str(f.imports.bound_names[f.imports.first_bound[i]]),
+                      f.str(f.imports.spec[i]));
+        }
+        EXPECT_EQ(f.str(f.imports.spec.front()), "before");
+        EXPECT_EQ(f.str(f.imports.spec.back()), "after");
+        ASSERT_EQ(f.defs.size(), 1U);
+        EXPECT_EQ(f.str(f.defs.name.front()), "run");
+    }
+}
+
+// The grammar of SCSS has no such list, and what it cannot read holds all but the last.
+TEST(SeveralModules, OfAnScssListAreEachImported) {
+    const std::string use = ".u { @include m; }\n";
+    const Files sheets{{"a.scss", "@mixin m { color: red; }\n"},
+                       {"b.scss", ".b { color: red; }\n"},
+                       {"c.scss", ".c { color: red; }\n"}};
+    const Lines each{"u.scss -imports[resolved]-> a.scss", "u.scss -imports[resolved]-> b.scss",
+                     "u.scss -imports[resolved]-> c.scss"};
+    const std::string apart = "@import \"a\";\n@import \"b\";\n@import \"c\";\n" + use;
+    for (const std::string together :
+         {"@import \"a\", \"b\", \"c\";\n",
+          "@import\n  // the first\n  'a',\n  // 'd',\n  'b', /* the last */\n  'c';\n"}) {
+        expect_same(sheets, "u.scss", together + use, apart, each);
+    }
+}
+
+TEST(SeveralModules, OfAPowershellListAreEachImported) {
+    const std::string use = "Get-G\n";
+    expect_same({{"a.psm1", "function Get-F { }\n"},
+                 {"b.psm1", "function Get-F { }\n"},
+                 {"c.psm1", "function Get-G { }\n"}},
+                "u.ps1", "Import-Module ./a.psm1, ./b.psm1, ./c.psm1 -Force\n" + use,
+                "Import-Module ./a.psm1\nImport-Module ./b.psm1\nImport-Module ./c.psm1\n" + use,
+                {"u.ps1 -imports[resolved]-> a.psm1", "u.ps1 -imports[resolved]-> b.psm1",
+                 "u.ps1 -imports[resolved]-> c.psm1"});
+}
+
+// Taken apart from a list that is one value: which name is whose is not read, so each is a guess
+// (docs/analysis/known-limits.md).
+TEST(SeveralModules, OfAListThatIsTakenApartAreGuesses) {
+    const Files scripts{{"a.js", "export function f() {}\n"}, {"b.js", "export function f() {}\n"}};
+    for (const std::string list : {"[require('./a'), require('./b')]",
+                                   "await Promise.all([import('./a'), import('./b')])"}) {
+        SCOPED_TRACE(list);
+        auto files = scripts;
+        files["u.js"] = "const [a, b] = " + list + ";\nfunction two() { b.f(); }\n";
+        const auto found = edges(files);
+        EXPECT_NE(found.find("u.js -imports[resolved]-> b.js\n"), std::string::npos) << found;
+        EXPECT_EQ(found.find("u.js:two -calls[resolved]"), std::string::npos) << found;
+    }
+    const auto zig =
+        edges({{"a.zig", "pub fn f() void {}\n"},
+               {"b.zig", "pub fn f() void {}\n"},
+               {"u.zig", "const a, const b = .{ @import(\"a.zig\"), @import(\"b.zig\") };\n"
+                         "fn two() void { b.f(); }\n"}});
+    EXPECT_EQ(zig.find("u.zig:two -calls[resolved]"), std::string::npos) << zig;
 }
 
 } // namespace

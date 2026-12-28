@@ -3,10 +3,20 @@
 
 (import
   module: (module) @import.source) @import
+; `import A (f)` takes `f`, and `import A hiding (f)` all but that: still a name of A. No repeat in
+; the regex: a long comment may stand before the names, and some libraries recurse for each byte.
+((import
+  module: (module) @import.source
+  names: (import_list) @import.part) @import
+  (#not-match? @import "\\shiding[\\s({]"))
+(import_list
+  name: (import_name
+    variable: (variable) @import.name)) @import.part
 (import
+  "hiding"
   names: (import_list
     name: (import_name
-      variable: (variable) @import.name))) @import
+      variable: (variable) @name @reference.import)))
 
 ; Hspec: describe "..." $ do / it "..." $ ...
 (apply

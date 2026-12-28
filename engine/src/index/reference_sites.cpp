@@ -235,8 +235,8 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
         const bool ambiguous =
             certain(e) && std::ranges::any_of(snap.graph().out(e.node), [&](const QueryEdge& o) {
                 const NodeRef& other = snap.graph().ref(o.node);
-                return other.row != kNoIndex && is_dependency(o.kind) && !ours(o.node) &&
-                       table.name(other.row) == name;
+                return other.row != kNoIndex && is_dependency(o.kind) &&
+                       table.name(other.row) == name && !ours(o.node); // of a family of thousands
             });
         const NodeRef& from = snap.graph().ref(e.node);
         const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);

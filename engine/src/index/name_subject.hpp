@@ -66,8 +66,8 @@ public:
     /// What defines one symbol, itself too, and what else has its name; each by row.
     struct Family {
         List parts;
-        std::shared_ptr<const std::vector<Namesake>> others;
-        NamesakeLists::List called; // both
+        std::shared_ptr<const std::vector<Namesake>> others; // may have the parts too
+        NamesakeLists::List called;                          // both
     };
 
     /// That of `row`; `called` are the definitions of its name. The definitions of one symbol
@@ -153,9 +153,8 @@ struct NameSubject {
 
     /// The other symbols of this name in its languages.
     auto namesakes() const {
-        return std::views::filter(*family_.others, [this](const Namesake& other) {
-            return !std::ranges::binary_search(rows_, other.first);
-        });
+        return std::views::filter(*family_.others,
+                                  [this](const Namesake& other) { return !own(other.first); });
     }
 
     /// The one of them that definition `row` is; null when it is none.
@@ -212,6 +211,12 @@ struct NameSubject {
     std::string confined;
 
 private:
+    /// Whether definition `row` is of this symbol, proven or not.
+    bool own(analysis::index::Row row) const {
+        return std::ranges::binary_search(rows_, row) ||
+               std::ranges::binary_search(parts(), row, {}, &SymbolPart::row);
+    }
+
     std::vector<analysis::index::Row> rows_; // of `nodes`, sorted
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
@@ -233,6 +238,8 @@ std::string_view template_part(std::string_view qualified);
 std::string_view owner_part(std::string_view qualified);
 /// Languages in which a name may be given a value of another type than it was made with.
 bool holds_anything(std::string_view language);
+/// Languages in which a file is a module: what an import takes is another file's.
+bool files_are_modules(std::string_view language);
 /// Languages whose compiler refuses a private member's name outside its outermost type.
 bool enforces_private(std::string_view language);
 

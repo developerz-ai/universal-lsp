@@ -31,6 +31,26 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     return true;
 }
 
+bool Generator::type_alone(TSNode n) const {
+    const std::string_view type = ts_node_type(n);
+    return rules_.style == Style::typescript && scopes_.size() > 1 &&
+           (type == "interface_declaration" || type == "type_alias_declaration");
+}
+
+bool Generator::type_hides(std::string_view name) const {
+    for (auto i = scopes_.size(); i-- > 1;) {
+        const auto& s = scopes_[i];
+        if (s.names.contains(name)) {
+            return false;
+        }
+        if (s.nominals.contains(name) || s.aliases.contains(name) ||
+            s.pending_aliases.contains(name)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 TermId Generator::expand_alias(std::size_t scope, std::string_view name, int depth) {
     // `type A = B; type B = C; ...`: the chain is followed in a loop, each
     // alias in the scope it was declared in, so its length costs no stack and

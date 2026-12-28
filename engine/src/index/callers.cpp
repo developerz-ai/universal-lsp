@@ -100,7 +100,7 @@ Row type_called(const IndexSnapshot& snap, std::string_view qualified, std::stri
 class Aliases {
 public:
     Aliases(const IndexSnapshot& snap, Row target)
-        : snap_(snap), name_(snap.symbols().name(target)) {}
+        : snap_(snap), name_(snap.symbols().name(target)), file_(snap.row_file(target)) {}
 
     /// Whether reference `ref` of `file` is the symbol by another name.
     bool at(std::uint32_t file, const FileFacts& facts, std::uint32_t ref) {
@@ -108,6 +108,9 @@ public:
         const auto receiver = facts.str(facts.refs.receiver[ref]);
         if (name == name_ || !(receiver.empty() || receiver == analysis::extract::kLeftOperand)) {
             return false; // `shop.start()` is a member's name, which no import gives
+        }
+        if (file == file_ && files_are_modules(facts.language)) {
+            return false; // `from shop import Till as Base` beside `class Till(Base)`
         }
         return binds(file, name, most_hops);
     }
@@ -171,6 +174,7 @@ private:
 
     const IndexSnapshot& snap_;
     std::string_view name_;
+    std::uint32_t file_; // that declares it
     std::map<std::tuple<std::uint32_t, int, std::string_view>, bool> known_;
 };
 

@@ -74,6 +74,7 @@ enum class RoleKind : std::uint8_t {
     import_source,
     import_prefix,
     import_name,
+    import_names,
     import_wildcard,
     test,
     test_suite,
@@ -126,7 +127,7 @@ public:
              std::span<const Role> roles, const ExtractionRules& rules, bool from_rules);
 
     /// Once a tree's matches are in: the names of each `@import.part` that is one of an
-    /// import are its names. Before find_locals.
+    /// import are its names, and so is the one at its place in `@import.names`. Before find_locals.
     void join_import_parts();
 
     /// A call of the macro `name` that the tree has not.
@@ -337,7 +338,7 @@ private:
         parse::Cut name_cut{}; // `#strip! @import.name`
         bool project = false;  // @import.project: holds in every file of the project
         TSNode of{};           // the source its match, or its part, has; may be null
-        TSNode part{};         // what its row is about (part_imports())
+        TSNode part{};         // what its row is about: @import.part, else as part_imports() says
     };
 
     /// A name in an `@import.part`.
@@ -433,8 +434,9 @@ private:
     /// By node id: its statement, and the source there.
     std::pmr::unordered_map<const void*, std::pair<TSNode, TSNode>> import_parts_;
     std::pmr::vector<RawPartName> part_names_;
-    std::pmr::unordered_set<const void*> no_defs_;  // `@definition.skip`, by node id
-    std::pmr::unordered_set<const void*> implicit_; // `@definition.implicit`: names, by node id
+    std::pmr::vector<RawImportPiece> listed_imports_; // `name` is the list its name is in
+    std::pmr::unordered_set<const void*> no_defs_;    // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> implicit_;   // `@definition.implicit`: names, by node id
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawProvider> providers_;
     std::pmr::vector<TSNode> not_provided_; // @reference.provided.not

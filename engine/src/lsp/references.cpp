@@ -10,6 +10,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <tuple>
 
 namespace ulsp::lsp::detail {
@@ -40,13 +41,28 @@ void scan(const FileFacts& facts, std::string_view name,
     }
 }
 
-/// Where a local is used in its document: every one of them, proven.
-void local_sites(Places& places, const Local& local, std::vector<Site>& out) {
+/// Where a local is used in its document: every one of them, proven, but for an import that binds
+/// it anew, whose name is the module's: `try: from fast import run` below `def run()`.
+void local_sites(Places& places, const Local& local, const FileFacts& facts,
+                 std::vector<Site>& out) {
+    const auto& imports = facts.imports;
+    std::vector<Span> binding;
+    for (std::uint32_t i = 0; i < imports.size(); ++i) {
+        const auto bound =
+            std::span(imports.bound_names).subspan(imports.first_bound[i], imports.bound_count[i]);
+        if (std::ranges::any_of(
+                bound, [&](const auto& name) { return facts.str(name) == local.meant().name; })) {
+            binding.push_back(imports.range[i].bytes);
+        }
+    }
     const auto text = places.doc(local.view);
     const auto declared = local.declaration().begin;
     for (const auto* use : local.uses()) {
         if (use->position != declared) {
-            out.push_back({text, {use->position, use->end()}, true, use->write, false});
+            const bool anew = std::ranges::any_of(binding, [&](Span statement) {
+                return statement.begin <= use->position && use->position < statement.end;
+            });
+            out.push_back({text, {use->position, use->end()}, !anew, use->write, false});
         }
     }
 }
@@ -149,20 +165,21 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             continue;
         }
         const FileFacts& facts = snap.files()[file]->extracted->facts();
-        for (const auto& site : sites) {
-            const auto at = site.file == file
-                                ? std::ranges::find(facts.refs.range, site.begin,
-                                                    [](const analysis::extract::Range& r) {
-                                                        return r.bytes.begin;
-                                                    })
-                                : facts.refs.range.end();
-            if (at == facts.refs.range.end()) {
+        // In one pass: a file may have as many of them as references.
+        const auto here = std::ranges::equal_range(sites, file, {}, &indexer::ReferenceSite::file);
+        std::vector<bool> found(here.size());
+        for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
+            const auto begin = facts.refs.range[ref].bytes.begin;
+            const auto at =
+                std::ranges::lower_bound(here, begin, {}, &indexer::ReferenceSite::begin);
+            if (at == here.end() || at->begin != begin ||
+                found[static_cast<std::size_t>(at - here.begin())]) {
                 continue;
             }
-            const auto ref = static_cast<std::uint32_t>(at - facts.refs.range.begin());
+            found[static_cast<std::size_t>(at - here.begin())] = true;
             out.push_back({*text,
-                           {site.begin, site.end},
-                           site.certain,
+                           {at->begin, at->end},
+                           at->certain,
                            facts.refs.context[ref] == RefContext::write,
                            false});
         }
@@ -293,7 +310,7 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         if (own->shared) {
             leave_to_scopes(*own, own->view->facts(stop), out);
         }
-        local_sites(places, *own, out);
+        local_sites(places, *own, own->view->facts(stop), out);
     }
     unique_sites(out);
     return out;

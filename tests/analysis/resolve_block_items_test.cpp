@@ -114,6 +114,57 @@ INSTANTIATE_TEST_SUITE_P(
             "class Fake { static shut() {} }\nexport function run() {\n"
             "  interface Fake { shut(): void }\n  Fake.shut();\n}\n",
             "use.ts:run.Fake.shut", "none"),
+        use("what is made beside an interface of the function",
+            "export function run() {\n  interface Till { size: number }\n  return new Till();\n}\n",
+            "shop.ts:Till"),
+        use("and not the interface",
+            "export function run() {\n  interface Till { size: number }\n  return new Till();\n}\n",
+            "use.ts:run.Till", "none"),
+        use("what is made beside an alias of the callback",
+            "suite('one', () => {\n  type Till = { size: number };\n"
+            "  function run() { return new Till(); }\n});\n",
+            "shop.ts:Till"),
+        use("the file's class that is made, beside an interface of the function",
+            "class Fake {}\nexport function run() {\n  interface Fake { size: number }\n"
+            "  return new Fake();\n}\n",
+            "use.ts:Fake"),
+        use("what is called beside an alias",
+            "export function run() {\n  type make = () => number;\n  return make();\n}\n",
+            "shop.ts:make"),
+        use("what is handed on beside an interface",
+            "export function run() {\n  interface make { size: number }\n  return "
+            "[1].map(make);\n}\n",
+            "shop.ts:make"),
+        // The variable's type is looked up by its name, which is the interface's here.
+        use("no more than a guess at what has that name as a type, for what is made",
+            "export function run() {\n  interface Till { open(): void }\n"
+            "  const till = new Till();\n  till.open();\n}\n",
+            "use.ts:run.Till.open", "candidate"),
+        use("nor in a callback",
+            "suite('one', () => {\n  interface Till { open(): void }\n"
+            "  function run() { const till = new Till(); till.open(); }\n});\n",
+            "use.ts:Till.open", "candidate"),
+        use("nor of the file's class, where the interface is nearer",
+            "class Fake { open() {} }\nsuite('one', () => {\n  interface Fake { open(): void }\n"
+            "  function run() { const fake = new Fake(); fake.open(); }\n});\n",
+            "use.ts:Fake.open", "candidate"),
+        use("the interface's method, where a type is written",
+            "export function run(x: unknown) {\n  interface Till { open(): void }\n"
+            "  const till: Till = x;\n  till.open();\n}\n",
+            "use.ts:run.Till.open"),
+        use("the interface where a type is written",
+            "export function run(x: unknown) {\n  interface Till { size: number }\n"
+            "  const till: Till = x;\n  return till;\n}\n",
+            "use.ts:run.Till"),
+        // docs/analysis/known-limits.md: it is the imported class.
+        use("a base, which is read as a type",
+            "suite('one', () => {\n  interface Till { size: number }\n  class run extends Till {}\n"
+            "});\n",
+            "use.ts:Till"),
+        use("the interface that declares what a constant of its name makes",
+            "interface Row { size: number }\ndeclare const Row: { new (): Row };\n"
+            "export function run() { return new Row(); }\n",
+            "use.ts:Row"),
         use("the block of a function",
             "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
             "shop.ts:make"),

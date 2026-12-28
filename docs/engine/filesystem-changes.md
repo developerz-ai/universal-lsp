@@ -122,12 +122,21 @@ Guard: `scripts/lint/mapped-files.ts`. Test: `EngineMappedFile`.
 ### Another tree at the place of the root
 
 `git worktree remove` and `add` at one path, or `rm -rf` and a clone some seconds later, are daily work
-for an agent. On Linux the directory that goes takes its watch with it, and the scan that follows sets
-another only when a tree is there by then. Up to 1.4.0 a place that was still empty was not looked at
-again: every question was answered `not_found` from then on, with nothing pending. Now
-the place is looked at with each poll until a directory is there that can be read, and all of it is
-scanned. While it is gone, tools answer that the workspace is not a directory, and `status` has it as
-its `problem:`. Test: `EngineInotify`.
+for an agent. inotify watches a directory and not a path, so the new tree is not watched, and up to
+1.4.0 a place that was still empty when it was scanned was not looked at again: every question was
+answered `not_found` from then on, with nothing pending (#519).
+
+Two things tell that the root went, and each sees what the other cannot:
+
+- **Its number.** With each poll one `lstat` asks whether the directory at the path is the one that is
+  watched. The kernel says `IN_DELETE_SELF` once nobody is in a directory any more, and `ulsp serve
+  --mcp` is started in it, as is the shell beside it: with a session open that event does not come.
+- **The event**, where nobody was in it. The number is given out again at once then, and the next
+  directory at the path mostly has the same.
+
+After that the place is looked at with each poll until a directory is there that can be read, and all
+of it is scanned. While it is gone, tools answer that the workspace is not a directory, and `status`
+has it as its `problem:`. Tests: `EngineInotify`, `RootReturnsTest`.
 
 Read in the code and not tried: the stream of macOS goes by the path, and reports a changed root as an
 overflow. The watch of Windows is on a handle of the old directory and fails with it, so `status` and

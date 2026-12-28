@@ -152,6 +152,7 @@ return {
       -- A class's name: the type in an annotation, the class in `new Store()`.
       { node = "type_identifier", role = "identifier" },
       { node = "type_identifier", role = "annotation", form = "named" },
+      { node = "scoped_type_identifier", role = "annotation", form = "named" },
       { node = "integral_type", role = "annotation", form = "primitive" },
       { node = "floating_point_type", role = "annotation", form = "primitive" },
       { node = "boolean_type", role = "annotation", form = "primitive" },

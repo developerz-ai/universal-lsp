@@ -6,6 +6,7 @@
 #include "paths.hpp"
 #include "quoted_programs.hpp"
 #include "shared_packages.hpp"
+#include "written_types.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -144,7 +145,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
+        r.def_type.push_back(ws.strings.intern(written_type(r.surface(), d)));
         if (r.surface().quoted_at(defs.name_range[d].bytes.begin) != kNone) {
             quoted.emplace_back(name, d);
             continue;

@@ -79,6 +79,8 @@ public:
                                      graph::Provenance& provenance);
     /// What that name leads to, the candidates too.
     Outcome types_named(std::string_view name, std::uint32_t enclosing);
+    /// type_named() of `in`: heuristic where a place it is written in (TypeIn::also) says another.
+    std::optional<SymRef> type_in(const TypeIn& in, graph::Provenance& provenance);
 
 private:
     /// Whether a name can mean a definition.
@@ -274,10 +276,8 @@ private:
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
-    /// `or_module`: `type` may be a module instead, which the first step of a path starts from.
-    Outcome member_of_type(std::string_view type, std::string_view name,
-                           extract::RefContext context, std::uint32_t enclosing,
-                           bool or_module = false);
+    Outcome member_of_type(const TypeIn& in, std::string_view name, extract::RefContext context,
+                           bool or_module = false); // `in` may be one, which starts a path
     /// A C typedef as the struct it names: the one it defines, or the one its definition column
     /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);

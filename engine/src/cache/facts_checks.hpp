@@ -123,6 +123,30 @@ inline auto string_columns(const analysis::extract::FileFacts& f) {
                           *f.code_spans, *f.given);
 }
 
+/// The definitions that a type's name is written in (extract::kWrittenIn) are the file's.
+inline void check_places(const ByteReader& in, const analysis::extract::FileFacts& f) {
+    using analysis::extract::kWrittenIn;
+    const auto beyond = [&](analysis::extract::StrRef ref) {
+        const auto hint = f.str(ref);
+        for (auto at = hint.find(kWrittenIn); at != std::string_view::npos;
+             at = hint.find(kWrittenIn, at + 1)) {
+            auto places = analysis::extract::written(hint.substr(at)).places;
+            places = places.substr(0, places.find_first_not_of("0123456789/"));
+            while (!places.empty()) {
+                const auto row = analysis::extract::next_place(places);
+                if (row != analysis::extract::kNone && row >= f.defs.size()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    };
+    if (std::ranges::any_of(f.defs.type, beyond) ||
+        std::ranges::any_of(f.refs.receiver_type, beyond)) {
+        in.fail("a type is written in no definition");
+    }
+}
+
 inline void check_strings(const ByteReader& in, const analysis::extract::FileFacts& f) {
     for (const auto* column : string_columns(f)) {
         if (std::ranges::any_of(*column, [&](analysis::extract::StrRef s) {

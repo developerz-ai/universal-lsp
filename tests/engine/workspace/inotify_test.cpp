@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -99,6 +100,97 @@ TEST(EngineInotify, IdleSettleIsANoOp) {
     const SettleResult idle = ws.settle();
     EXPECT_EQ(idle.epoch, ws.epoch());
     EXPECT_TRUE(idle.changed.empty());
+}
+
+// `rm -rf` and a new clone, or `git worktree remove` and `add`: the old directory took its watch
+// with it, and what stands in its place was never seen, not even a file that was written later.
+TEST(EngineInotify, AnotherTreeAtThePlaceOfTheRootIsFound) {
+    Fixture fx;
+    fx.file("src/a.c", "int a;");
+    Workspace ws = fx.open();
+    fs::remove_all(fx.dir.path());
+    const SettleResult gone = ws.settle(ws.epoch());
+    EXPECT_EQ(gone.changed, (std::vector<std::string>{"src/a.c"}));
+
+    fx.file("src/b.c", "int b;");
+    fx.file(".git/HEAD", "ref: refs/heads/main\n");
+    const SettleResult back = ws.settle(gone.epoch);
+    EXPECT_EQ(back.changed, (std::vector<std::string>{"src/b.c"}));
+    EXPECT_EQ(ws.status().watch, WorkspaceStatus::Watch::ok) << ws.status().degraded_reason;
+
+    fx.file("src/b.c", "int b = 2;"); // and it is watched
+    EXPECT_EQ(ws.settle(back.epoch).changed, (std::vector<std::string>{"src/b.c"}));
+}
+
+/// What the watcher says at once: `subtree `, `path src/a.c`.
+std::vector<std::string> said(ulsp::watch::Watcher& watcher) {
+    using Kind = ulsp::watch::WatchEvent::Kind;
+    std::vector<ulsp::watch::WatchEvent> events;
+    watcher.poll(std::chrono::milliseconds(0), events);
+    std::vector<std::string> out;
+    for (const auto& event : events) {
+        const std::string kind = event.kind == Kind::path      ? "path "
+                                 : event.kind == Kind::subtree ? "subtree "
+                                                               : "overflow ";
+        if (out.empty() || out.back() != kind + event.path) { // a write is more than one event
+            out.push_back(kind + event.path);
+        }
+    }
+    return out;
+}
+
+const std::vector<std::string> kNothing;
+const std::vector<std::string> kLookAtAll{"subtree "};
+
+TEST(EngineInotify, TheRootIsLookedForUntilItIsADirectoryAgain) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "repo";
+    fs::create_directory(root);
+    const auto watcher = ulsp::watch::make_native_watcher(root);
+    watcher->add_directory("");
+    fs::remove_all(root);
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    EXPECT_EQ(said(*watcher), kNothing) << "it is said once";
+
+    std::ofstream(root) << "a file has the name now";
+    EXPECT_EQ(said(*watcher), kNothing);
+    fs::remove(root);
+    fs::create_directory(root); // back, and gone again before anybody looks
+    fs::remove(root);
+    EXPECT_EQ(said(*watcher), kNothing);
+
+    fs::create_directory(root);
+    fs::permissions(root, fs::perms::none);
+    std::error_code denied;
+    static_cast<void>(fs::directory_iterator(root, denied));
+    if (denied) { // the superuser may read it all the same
+        EXPECT_EQ(said(*watcher), kNothing);
+        EXPECT_EQ(said(*watcher), kNothing);
+    }
+    fs::permissions(root, fs::perms::owner_all);
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    EXPECT_EQ(said(*watcher), kNothing);
+    std::ofstream(root / "a.c") << "int a;";
+    EXPECT_EQ(said(*watcher), std::vector<std::string>{"path a.c"});
+}
+
+// A tree that moves away takes its watches along. What is written there is none of ours.
+TEST(EngineInotify, ARootThatMovedIsNoLongerWatchedWhereItIs) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "repo";
+    fs::create_directories(root / "src");
+    const auto watcher = ulsp::watch::make_native_watcher(root);
+    watcher->add_directory("");
+    watcher->add_directory("src/");
+    fs::rename(root, dir.path() / "away");
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    std::ofstream(dir.path() / "away" / "src" / "a.c") << "int a;";
+    EXPECT_EQ(said(*watcher), kNothing);
+
+    fs::create_directory(root);
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    std::ofstream(dir.path() / "away" / "b.c") << "int b;";
+    EXPECT_EQ(said(*watcher), kNothing);
 }
 
 } // namespace

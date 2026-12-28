@@ -32,11 +32,14 @@ bool shared_name(const IndexSnapshot& snap, Row row) {
            !t.name(row).starts_with("__");
 }
 
-/// Whether `self.x = 1` in a class with a base makes `row`.
+/// Whether `self.x = 1` in a class with a base makes `row`. Its file's facts are decoded to know,
+/// so not of the methods, which is what most walks come by.
 bool assigned_attribute(const IndexSnapshot& snap, Row row) {
+    if (snap.symbols().kind[row] != NodeKind::field || !shared_name(snap, row)) {
+        return false;
+    }
     const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
-    return shared_name(snap, row) &&
-           (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::handed) != 0;
+    return (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::handed) != 0;
 }
 
 /// The first of the name of `row` in each line of the classes above its own, or below it.

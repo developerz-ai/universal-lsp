@@ -277,5 +277,27 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
     EXPECT_LE(growth(cost, 200), linear);
 }
 
+// An attribute has the one above it from what its file's facts say, a method from an edge: asked of
+// every method a walk came by, that decoded half of django's files for one `impact`.
+TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
+    const auto cost = [&](int functions) {
+        fs::remove_all(repo());
+        std::string text = "class Till:\n    def shut(self):\n        return 1\n";
+        for (int i = 0; i < functions; ++i) {
+            text += "\n\ndef c" + std::to_string(i) + "(x):\n    return x\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("facts" + std::to_string(functions));
+        const auto shut = nodes(*snap, "Till.shut");
+        EXPECT_EQ(shut.size(), 1U);
+        return steps_of([&] {
+            for (const auto node : shut) {
+                EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+            }
+        });
+    };
+    EXPECT_LE(growth(cost, 50), 2);
+}
+
 } // namespace
 } // namespace ulsp::test

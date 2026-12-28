@@ -201,16 +201,17 @@ private:
         };
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             const auto spec = facts.str(imports.spec[i]);
-            const auto module =
+            const auto leads =
                 spec.starts_with('.') ? from_here(from, spec) : std::optional(slashed(spec));
-            if (!module) {
+            if (!leads) {
                 continue;
             }
-            weigh(*module);
+            const std::string& module = *leads;
+            weigh(module);
             for (auto k = imports.first_bound[i];
                  k < imports.first_bound[i] + imports.bound_count[i]; ++k) {
                 const auto there = facts.str(imports.exported_names[k]);
-                weigh(*module + "/" +
+                weigh(module + "/" +
                       std::string(there.empty() ? facts.str(imports.bound_names[k]) : there));
             }
         }

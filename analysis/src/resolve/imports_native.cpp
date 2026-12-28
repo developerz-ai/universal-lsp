@@ -142,16 +142,17 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
                                     std::string_view called, const TsConfig& project, bool met,
                                     bool typed) {
     for (const auto& name : pkg.exports) {
-        const auto star = star_match(name.name, called);
-        if (!star) {
+        const auto matched = star_match(name.name, called);
+        if (!matched) {
             continue;
         }
+        const std::string_view star = *matched;
         for (const auto& [target, unmet] : choices(name, project)) {
             if ((unmet == 0) != met) {
                 continue;
             }
             if (const auto file =
-                    package_file(lookup, pkg.dir, replace_star(target->path, *star), typed)) {
+                    package_file(lookup, pkg.dir, replace_star(target->path, star), typed)) {
                 return file;
             }
         }
@@ -164,10 +165,11 @@ std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const Packag
 JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
                          std::string_view called, const TsConfig& project, bool typed) {
     for (const auto& name : pkg.imports) {
-        const auto star = star_match(name.name, called);
-        if (!star) {
+        const auto matched = star_match(name.name, called);
+        if (!matched) {
             continue;
         }
+        const std::string_view star = *matched;
         const auto tried = choices(name, project);
         if (tried.front().target->external) {
             break;
@@ -177,7 +179,7 @@ JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
                 continue;
             }
             if (const auto file =
-                    package_file(lookup, pkg.dir, replace_star(target->path, *star), typed)) {
+                    package_file(lookup, pkg.dir, replace_star(target->path, star), typed)) {
                 return {.file = file};
             }
         }

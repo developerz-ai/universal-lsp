@@ -375,7 +375,8 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   a use. `affected` takes those who import the file for all that can run it, and for a file that a
   framework finds by its place every test (`tests.given`, `**/templatetags/*.py`). A registry that
   finds its files by a dotted path in a setting (`"builtins": ["shop.tags"]`) is not known: where
-  something imports such a file, a test that only renders a page is not listed.
+  something imports such a file, a test that only renders a page is not listed. Where nothing but
+  tests uses the function or loads its file, nobody knows who starts it, and every test is listed.
 - **JSX runs the runtime of a project, and no edge says so.** The compiler imports `jsx` or `jsxDEV`
   by the `jsxImportSource`. `affected` takes every file with an element in it for one that runs a
   `jsx-runtime`, a `jsx-dev-runtime` or a function called `jsx`, `jsxs`, `jsxDEV` or `Fragment` of

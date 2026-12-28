@@ -155,6 +155,9 @@ private:
         const NodeKind kind = t_.kind[ref.row];
         const Row owner = walk_.owner_of(ref.row);
         const bool type = analysis::graph::names_type(kind);
+        if (walk_.handed_out(node) && !loaded_in_program(ref.file)) {
+            return !is_a_test(ref.row);
+        }
         if (walk_.used(node) || starts_.loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
             (type && walk_.used_by_name(ref.row))) {
@@ -164,6 +167,14 @@ private:
         return (type || holds_value(kind) || starts_.found_by_place(ref.row) ||
                 starts_.decorated(ref.row)) &&
                !is_a_test(ref.row);
+    }
+
+    /// Whether another file imports it that is none of the tests.
+    bool loaded_in_program(std::uint32_t file) const {
+        return std::ranges::any_of(g_.in(snap_.file_node(file)), [&](const QueryEdge& e) {
+            const auto by = g_.ref(e.node).file;
+            return e.kind == analysis::graph::EdgeKind::imports && by != file && !tests_.either(by);
+        });
     }
 
     /// Doubt::from_outside. Every test runs with what a tool reads by its name (`Rakefile`,

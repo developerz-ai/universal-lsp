@@ -29,8 +29,9 @@ AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::pat
     : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests),
       starts_(starts), ask_(ask), uses_(snap), names_(snap), made_(snap, starts, names_),
       seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
-      proven_(g_.size(), false), touched_(snap.files().size(), false),
-      left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
+      proven_(g_.size(), false), in_program_(g_.size(), false),
+      touched_(snap.files().size(), false), left_(snap.files().size(), false),
+      paired_(snap.files().size(), false) {}
 
 void AffectedWalk::start(std::uint32_t node) {
     reach(node, 0);
@@ -74,6 +75,7 @@ void AffectedWalk::used_by(std::uint32_t node, std::uint32_t user, std::uint32_t
         return; // read_names() says why
     }
     used_[node] = true;
+    in_program_[node] = in_program_[node] || !tests_.either(g_.ref(user).file);
     if (g_.ref(user).file != g_.ref(node).file) {
         left_[g_.ref(node).file] = true;
     }
@@ -118,7 +120,8 @@ void AffectedWalk::follow() {
             }
         }
         for (const auto twin : g_.entity(node)) {
-            held_by(twin, seen_[node], proven_[node]);
+            // Who loads the file has what a decorator in it gave the node to.
+            held_by(twin, seen_[node], proven_[node] && !handed_out(node));
         }
         for (const auto other : names_.maybe_twins(node)) { // what uses it says so
             used_[node] = left_[g_.ref(node).file] = true;
@@ -175,6 +178,22 @@ bool AffectedWalk::is_member(Row row) const {
 bool AffectedWalk::had_by_name(std::uint32_t node) {
     const Row row = g_.ref(node).row;
     return is_member(row) && made_.of_member(node, owner_of(row));
+}
+
+bool AffectedWalk::handed_out(std::uint32_t node) {
+    const NodeRef ref = g_.ref(node);
+    return ref.row != kNoIndex && !in_program_[node] && !tests_.either(ref.file) &&
+           !is_member(ref.row) && starts_.decorated(ref.row);
+}
+
+/// Whether the string at `use` has the path of `node`, and not its name alone:
+/// `"pkg.runner.Runner"` for the `Runner` of pkg/runner.py.
+bool AffectedWalk::by_its_path(std::uint32_t node, const NameUse& use) const {
+    const NodeRef ref = g_.ref(node);
+    const std::string_view path = snap_.files()[ref.file]->path;
+    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+    const auto stem = std::string(file.substr(0, file.find('.')));
+    return use.code.find(stem + "." + std::string(t_.name(ref.row))) != std::string::npos;
 }
 
 AffectedWalk::Row AffectedWalk::owner_of(Row row) const {
@@ -238,15 +257,20 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
             used_at(asked[i], *places);
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
-        // whose methods are looked for by its name alone.
+        // whose methods are looked for by its name alone, and what only tests are proven to use
+        // where its path is written.
         const Row row = g_.ref(asked[i]).row;
-        if ((!proven_[asked[i]] || made_.holds(row)) && !holds_value(t_.kind[row])) {
-            auto quoted = uses[i].quoted;
-            std::erase_if(quoted, [&](const NameUse& use) { // `@task(name="price")` on `price`
-                return use.file == g_.ref(asked[i]).file && starts_.in_a_decorator(row, use.begin);
-            });
-            used_at(asked[i], quoted);
+        if (holds_value(t_.kind[row])) {
+            continue;
         }
+        const bool any = !proven_[asked[i]] || made_.holds(row);
+        auto quoted = uses[i].quoted;
+        std::erase_if(quoted, [&](const NameUse& use) {
+            return (!any && (in_program_[asked[i]] || !by_its_path(asked[i], use))) ||
+                   (use.file == g_.ref(asked[i]).file && // `@task(name="price")` on `price`
+                    starts_.in_a_decorator(row, use.begin));
+        });
+        used_at(asked[i], quoted);
     }
 }
 

@@ -72,6 +72,10 @@ public:
     /// Whether something but itself uses it, of a node reached.
     bool used(std::uint32_t node) const { return used_[node]; }
 
+    /// Whether a decorator gives `node`, a function or a type, to somebody, and nobody but tests is
+    /// seen to use it: the test that calls a task does not say who else starts it.
+    bool handed_out(std::uint32_t node);
+
     /// The same of a type or a module wherever it is opened again.
     bool used_by_name(Row type);
 
@@ -109,6 +113,7 @@ private:
     std::uint32_t around(std::uint32_t file, std::uint32_t begin);
     bool is_member(Row row) const;
     bool had_by_name(std::uint32_t node);
+    bool by_its_path(std::uint32_t node, const NameUse& use) const;
     bool of_a_test(std::uint32_t node) const;
 
     const IndexSnapshot& snap_;
@@ -125,6 +130,7 @@ private:
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it
     std::vector<bool> proven_;           // of those, by a certain edge
+    std::vector<bool> in_program_;       // of those, by something that is in no file of tests
     std::vector<bool> touched_;          // by file: something of it was reached
     std::vector<bool> left_;             // by file: something of another file uses it
     std::vector<bool> paired_;           // by file: its `tests` edges were followed

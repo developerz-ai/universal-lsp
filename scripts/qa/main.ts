@@ -57,6 +57,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./diff-codegraph.ts')).diffMain(args),
   },
   {
+    usage: 'bin/qa callers <directory> --as typescript|python [--functions N] [--seed S]',
+    about: 'who calls this, of ulsp and codegraph, judged by the compiler-made SCIP index',
+    valued: ['--as', '--functions', '--seed'],
+    args: [1, 1],
+    run: async (args) => (await import('./callers.ts')).callersMain(args),
+  },
+  {
     usage: 'bin/qa recall <repo...> [--names N]',
     about: 'of the files that call a function by a text search, how many ulsp names and proves',
     valued: ['--names'],

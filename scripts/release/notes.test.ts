@@ -74,6 +74,17 @@ describe('release notes', () => {
     expect(() => changelogSection('## 0x1y0 (x)\n\nno\n', '0.1.0', 'CHANGELOG.md')).toThrow();
   });
 
+  it('selects the exact linked prerelease heading', () => {
+    const changelog =
+      '## [0.1.0-rc.10](compare)\n\nnot this\n\n## [0.1.0-rc.1](compare)\n\nnotes\n';
+    expect(changelogSection(changelog, '0.1.0-rc.1', 'CHANGELOG.md')).toBe('notes');
+  });
+
+  it('matches a literal plus sign in a version', () => {
+    const changelog = '## 1.0.0+build\n\nnotes\n';
+    expect(changelogSection(changelog, '1.0.0+build', 'CHANGELOG.md')).toBe('notes');
+  });
+
   it('refuses a missing or empty section, naming the file and the fix', () => {
     expect(() => changelogSection(CHANGELOG, '9.9.9', 'graph-lite/CHANGELOG.md')).toThrow(
       /graph-lite\/CHANGELOG\.md has no "## 9\.9\.9" section.*merging the release PR/,

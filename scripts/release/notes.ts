@@ -51,9 +51,14 @@ export function productOf(tag: string): Product {
  */
 export function changelogSection(changelog: string, version: string, file: string): string {
   const lines = changelog.split('\n');
-  const escaped = version.replaceAll('.', '\\.');
-  const heading = new RegExp(`^## \\[?${escaped}\\]?(?:[ (]|$)`);
-  const start = lines.findIndex((line) => heading.test(line));
+  const prefixes = [`## ${version}`, `## [${version}]`];
+  const start = lines.findIndex((line) =>
+    prefixes.some((prefix) => {
+      if (!line.startsWith(prefix)) return false;
+      const next = line[prefix.length];
+      return next === undefined || next === ' ' || next === '(';
+    }),
+  );
   if (start === -1) {
     throw new ReleaseNotesError(
       `${file} has no "## ${version}" section — the release PR writes it; a tag pushed by hand has none. Release by merging the release PR (docs/engine/releasing.md)`,

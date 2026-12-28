@@ -56,6 +56,15 @@ public:
         }
     }
 
+    void read(const char* key, std::uint32_t& into) {
+        if (yyjson_val* value = find(key); value != nullptr) {
+            const std::uint64_t count = yyjson_get_uint(value);
+            const bool good = yyjson_is_uint(value) && std::in_range<std::uint32_t>(count);
+            check(key, good, "is no count");
+            into = good ? static_cast<std::uint32_t>(count) : 0;
+        }
+    }
+
     void read(const char* key, std::optional<Version>& into) {
         if (yyjson_val* value = find(key); value != nullptr) {
             into = parse_version(text_of(value));
@@ -138,6 +147,7 @@ Stored read_stored(const fs::path& path) {
     Reader reader(root);
     reader.read("notice", state.notice);
     reader.read("last_check", state.last_check);
+    reader.read("failures", state.failures);
     reader.read("auto", state.automatic);
     reader.read("pinned", state.pinned);
     reader.read("skipped", state.skipped);
@@ -168,6 +178,10 @@ public:
         put(key, text.empty() ? nullptr : yyjson_mut_strncpy(doc_, text.data(), text.size()));
     }
 
+    void put(const char* key, std::uint32_t count) {
+        put(key, count == 0 ? nullptr : yyjson_mut_uint(doc_, count));
+    }
+
     void put(const char* key, const std::optional<Version>& version) {
         put(key, version ? version->to_string() : std::string());
     }
@@ -191,6 +205,7 @@ std::string json_of(const UpdateState& state, const Stored& stored) {
     Writer out(doc.get(), yyjson_mut_doc_get_root(doc.get()));
     out.put("notice", state.notice);
     out.put("last_check", state.last_check);
+    out.put("failures", state.failures);
     out.put("auto", state.automatic);
     out.put("pinned", state.pinned);
     out.put("skipped", state.skipped);

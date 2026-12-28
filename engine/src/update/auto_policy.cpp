@@ -56,8 +56,19 @@ std::string_view to_string(Hold hold) noexcept {
     return "";
 }
 
-bool check_due(const std::optional<WallTime>& last, WallTime now) {
-    return !last || now - *last >= check_interval || *last - now > check_interval;
+std::chrono::hours wait_after(std::uint32_t failures) {
+    if (failures == 0) {
+        return check_interval;
+    }
+    std::chrono::hours wait = first_retry;
+    for (; failures > 1 && wait < check_interval; --failures) {
+        wait *= 4;
+    }
+    return std::min(wait, check_interval);
+}
+
+bool check_due(const std::optional<WallTime>& last, WallTime now, std::chrono::hours wait) {
+    return !last || now - *last >= wait || *last - now > wait;
 }
 
 Decision decide(const Situation& s) {
@@ -66,7 +77,7 @@ Decision decide(const Situation& s) {
     if (out.hold != Hold::none) {
         return out;
     }
-    out.check = check_due(s.state.last_check, s.now);
+    out.check = check_due(s.state.last_check, s.now, wait_after(s.state.failures));
     // Newer than what a person rolled back from as well: they did not ask for the one between.
     const Version floor = s.state.skipped ? std::max(s.current, *s.state.skipped) : s.current;
     for (const Release& release : s.releases) {

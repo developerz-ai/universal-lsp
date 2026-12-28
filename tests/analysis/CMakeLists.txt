@@ -186,7 +186,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_kinds_test.cpp resolve_limits_test.cpp resolve_constructors_test.cpp
             resolve_overloads_test.cpp resolve_scala_test.cpp
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
-            resolve_package_exports_test.cpp
+            resolve_package_exports_test.cpp resolve_block_items_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
             resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp

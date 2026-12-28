@@ -66,6 +66,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     rust_value_ = rust && !path;
     // `{ save }` may fill a method, which no write means.
     context = receiver == extract::kObjectOfKey ? RefContext::read : context;
+    // `@shelf.mark` calls what it names; an annotation of Java is a type.
+    if (context == RefContext::decorate && self_.language == "python") {
+        context = RefContext::call;
+    }
     if (hint.text == extract::kUndecided) { // the type does not decide whose member it is
         auto o = member(receiver, path, name, context, enclosing, {});
         if (self_.language == "python") {

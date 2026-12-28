@@ -135,7 +135,7 @@ ref decorate property @45:6-45:14 in=Square
 ref type float @46:23-46:28 in=Square.area
 ref read side @47:21-47:25 in=Square.area recv=self rtype=Square
 ref read area @49:6-49:10 in=Square
-ref decorate setter @49:11-49:17 in=Square recv=@area
+ref decorate setter @49:11-49:17 in=Square recv=area
 ref type float @50:27-50:32 in=Square.area
 ref call AttributeError @51:15-51:29 in=Square.area
 ref decorate classmethod @53:6-53:17 in=Square

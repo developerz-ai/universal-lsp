@@ -68,10 +68,20 @@ bool self_word(std::string_view w) {
     return w == "this" || w == "self" || w == "$this" || w == "@";
 }
 
+/// The name of an object, which ends at `end`.
+std::string_view object_ending_at(std::string_view s, std::uint32_t end, MemberSyntax syntax) {
+    auto name = ident_ending_at(s, end);
+    if (syntax.decorator && name.starts_with('@')) {
+        name.remove_prefix(1);
+    }
+    return name;
+}
+
 /// The name in front of the access at `access`; none when a comment may hide it.
-std::string_view owner_before(std::string_view s, std::uint32_t access) {
+std::string_view owner_before(std::string_view s, std::uint32_t access, MemberSyntax syntax) {
     const auto before = skip_back_lines(s, access);
-    return comment_between(s, before, access) ? std::string_view{} : ident_ending_at(s, before);
+    return comment_between(s, before, access) ? std::string_view{}
+                                              : object_ending_at(s, before, syntax);
 }
 
 bool capitalized(std::string_view w) {
@@ -99,7 +109,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     if (global()) {
         return {.text = s.substr(access, end - access), .path = path};
     }
-    auto owner = owner_before(s, access);
+    auto owner = owner_before(s, access, syntax);
     if (self_word(owner)) {
         return {.text = name, .path = path};
     }
@@ -122,7 +132,7 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
         if (global()) {
             return {.text = s.substr(access, end - access), .path = path};
         }
-        owner = owner_before(s, access);
+        owner = owner_before(s, access, syntax);
     }
 }
 
@@ -254,7 +264,7 @@ Receiver receiver_before(std::string_view source, TSNode of, MemberSyntax syntax
         }
         return {.text = "?", .path = path};
     }
-    const auto name = ident_ending_at(source, i);
+    const auto name = object_ending_at(source, i, syntax);
     if (name.empty()) {
         return {.text = "?", .path = path};
     }

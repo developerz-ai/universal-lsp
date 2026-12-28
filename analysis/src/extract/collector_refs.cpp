@@ -169,6 +169,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const bool swift = f.language == "swift";
     const bool go = f.language == "go";
     const bool kotlin = f.language == "kotlin";
+    // ECMAScript: where a name an import binds is read. It is no local's there, which
+    // leaves no reference (facts.scm).
+    const bool script = ecmascript(f.language);
     const bool counted = counts_arguments(f.language);
     JavaSwitches switches(source_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
@@ -176,6 +179,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                               .colon = receivers.colon,
                               .type_call = receivers.type_call,
                               .backslash = f.language == "php",
+                              .decorator = python || script,
                               .global = f.language == "cpp" || f.language == "rust"
                                             ? GlobalPath::after_operator
                                         : ruby ? GlobalPath::after_space
@@ -195,9 +199,6 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
     const auto modules = shadowed_imports(f.language);
     const auto names = nameable(f.language, rows);
     const bool lua = f.language == "lua" || f.language == "luau";
-    // ECMAScript: where a name an import binds is read. It is no local's there, which
-    // leaves no reference (facts.scm).
-    const bool script = ecmascript(f.language);
     // Whose facts say of each receiver that it may be a local.
     const bool marked = go || java || f.language == "scala";
     std::pmr::unordered_set<std::uint32_t> imported_at(scratch_);

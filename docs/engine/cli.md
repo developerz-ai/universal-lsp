@@ -94,7 +94,9 @@ After `ulsp init`, in a shell that stops at a failure (`bash -e`, as CI runs one
 through a file for that: of a failed `git diff` in a pipe only "nothing changed" is left.
 
 **What is printed is a list that is safe to run.** Where the code bounds what the change can
-break, it is those tests, and no other test here can reach the change; one that only may is listed.
+break, it is those tests, and nothing here says that another can reach the change; one that only may
+is listed. A way to a test that no code says is missed: of 300 functions of django two lacked a test
+that a template leads to ([evals.md](evals.md#which-tests-run-it-held-to-what-ran-2026-12-28)).
 Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
 printed, on stderr either, and exit 0: no test here can break.
 

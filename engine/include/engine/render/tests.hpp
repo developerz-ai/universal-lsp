@@ -14,10 +14,11 @@
 //   no edge leads to a test, and no code of a test file writes a changed name. A test of what
 //   depends on it may still run it
 //
-// And the last one where the others are: proven edges lead to under half of the tests that run a
-// function (docs/engine/evals.md).
+// And the last one where more are: proven edges lead to under half of the tests that run a
+// function. The list there has nearly all, and is not said to have every one
+// (docs/engine/evals.md).
 //
-//   every test that may run it: `ulsp affected`
+//   a wider list of tests to run: `ulsp affected`
 #ifndef ULSP_ENGINE_RENDER_TESTS_HPP
 #define ULSP_ENGINE_RENDER_TESTS_HPP
 
@@ -35,9 +36,9 @@ namespace ulsp::render {
 std::string possible_test(const indexer::IndexSnapshot& snap, const indexer::PossibleTest& test);
 
 /// The lines above, each after `indent`: at most `shown` possible tests, and how many more there
-/// are. `all`: how to get every test that may run the change, "" where that was said.
+/// are. `wider`: how to get the list of all that may depend on the change, "" where that was said.
 std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests,
-                       std::string_view indent, std::size_t shown, std::string_view all);
+                       std::string_view indent, std::size_t shown, std::string_view wider);
 
 /// What was not looked at, or what finding nothing is worth; "" for neither.
 std::string tests_open(const indexer::TestEvidence& tests);

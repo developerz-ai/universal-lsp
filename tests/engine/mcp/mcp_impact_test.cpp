@@ -153,12 +153,12 @@ TEST_F(EngineMcpImpactTests, TheProvenTestsSayWhereTheOthersAre) {
                                   "    assert Crew()._aid()\n"}});
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
     EXPECT_TRUE(has(impact,
-                    "tests (1 proven):\n- tests/test_crew.py\n- every test that may run it: "
+                    "tests (1 proven):\n- tests/test_crew.py\n- a wider list of tests to run: "
                     "the same call with \"list\":\"tests\"\n"))
         << impact.text;
     // One that says it anyway says it once.
     const auto listed = call("impact", R"({"handles":["Crew._aid"],"list":"tests"})");
-    EXPECT_FALSE(has(listed, "every test that may run it")) << listed.text;
+    EXPECT_FALSE(has(listed, "a wider list of tests to run")) << listed.text;
 }
 
 // Guesses alone lead to most of the tests there are, and the list read as if it were a short one.
@@ -184,7 +184,7 @@ TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
     index({});
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
     EXPECT_TRUE(has(impact, "; tests: none in the index")) << impact.text;
-    EXPECT_FALSE(has(impact, "every test that may run it")) << impact.text;
+    EXPECT_FALSE(has(impact, "a wider list of tests to run")) << impact.text;
     const auto open = call("explore", R"({"query":"Crew._aid"})");
     EXPECT_TRUE(has(open, "; no test file in the index  #")) << open.text;
 }
@@ -270,7 +270,7 @@ TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
     EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
                                                                             << r.text;
     EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has every one)")) << r.text;
-    EXPECT_FALSE(has(r, "every test that may run it")) << "said once\n" << r.text;
+    EXPECT_FALSE(has(r, "a wider list of tests to run")) << "said once\n" << r.text;
     EXPECT_TRUE(has(r, "files (")) << r.text;
 }
 

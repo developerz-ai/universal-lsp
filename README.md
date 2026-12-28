@@ -139,7 +139,7 @@ files:
   tests/test_service.py
 tests: 1 proven
   tests/test_service.py
-  every test that may run it: `ulsp affected`
+  a wider list of tests to run: `ulsp affected`
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 $ ulsp path src/main.ts:main defaults
 2 hops from src/main.ts:main to defaults

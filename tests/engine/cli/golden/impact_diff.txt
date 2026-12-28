@@ -11,5 +11,5 @@ files:
   test/config.test.ts
 tests: 1 proven
   test/config.test.ts
-  every test that may run it: `ulsp affected`
+  a wider list of tests to run: `ulsp affected`
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains

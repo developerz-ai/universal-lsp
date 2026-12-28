@@ -10,6 +10,64 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0](https://github.com/developerz-ai/universal-lsp/compare/v1.3.0...v1.4.0) (2026-12-28)
+
+
+### Features
+
+* **affected:** `--json` has `by_association`, the classes that `--sure` did not follow ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **cpp:** operators, conversions and destructors in a class are found, and own what they call ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* go to definition from `new C()` gives the class and its constructor ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **kotlin:** extensions, companions and source sets are followed further, and an extension on a library's type is listed as the only one of its name, not as proven ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* Laravel's `dispatch` and Celery's class tasks reach the method they run ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* operators of C#, Dart, Swift, Scala, Haskell, Elixir and Julia are definitions ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **ruby:** `delegate` and `def_delegators` define methods that call their target, and `belongs_to` and `has_one` type the calls in a model ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **ruby:** enqueuing a job is a call of its `perform`, and calls of mailer actions are proven ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **rust:** code under `#[cfg]` has proven callers ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* search, symbol and explore take `operator[]`, `~Till` and `operator bool` as typed ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **swift:** a target is where its `Package.swift` says ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **typescript:** a default import is certain when its module names what it exports, and an import leads to its file ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **typescript:** type parameters are found, highlighted and renamed ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+
+
+### Bug Fixes
+
+* a failed save leaves no files behind, and a filesystem without locks is reported ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* a name that is not there is not answered with another one, in scripts other than Latin and among operators ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* a search that was cut short names the files it left only when they are few, and a name not found says when files are still being read ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **affected:** `--sure` no longer ties a Rails model to every test that names a model associated with it ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* an index survives a reboot on btrfs or NFS, and a read-only cache can be asked ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **daemon:** saves its index again when the cache was deleted, and tries again by itself when a save fails ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **engine:** keep OneChange seeds within the CPU budget ([#513](https://github.com/developerz-ai/universal-lsp/issues/513)) ([cce15b2](https://github.com/developerz-ai/universal-lsp/commit/cce15b2881f8e21eaf188dcb5b26e407c1d375ca))
+* **explore:** shows the source it read when its time runs out ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **init:** `init` and `sync` write their marker on NFS where the server reports its ACLs ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **lsp:** a jump from a name imported from outside the workspace goes to no unrelated definition of that name ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **map:** an unused `getSize()` of TypeScript is listed, though something else has an `x.size` ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **mcp:** explore and search keep their options in the call they offer after settle ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* no operator or destructor is called unused, and renaming one is refused ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* Recheck PR [#476](https://github.com/developerz-ai/universal-lsp/issues/476) Sidekiq eval grading findings ([#501](https://github.com/developerz-ai/universal-lsp/issues/501)) ([2fb5ba0](https://github.com/developerz-ai/universal-lsp/commit/2fb5ba006a977c42c11ed5d69664d11817edb395))
+* **rename:** stops where another word runs or names the method ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* Restore the Linux fleet gate ([#511](https://github.com/developerz-ai/universal-lsp/issues/511)) ([599ef50](https://github.com/developerz-ai/universal-lsp/commit/599ef50c6d26eb56aac286f55167aa4731851b01))
+* **ruby:** a class built on another library's `ApplicationRecord` is not taken for a Rails model, and completion offers a protected method only where it can be called ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* Select the pinned Bun before fleet setup ([#512](https://github.com/developerz-ai/universal-lsp/issues/512)) ([857858e](https://github.com/developerz-ai/universal-lsp/commit/857858e4229a741916767269054c971527d60a14))
+* **typescript:** `import Host from "bun"` of a `declare module` is no longer certain to be what is called `Host` there, and a jump goes to its default export ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **typescript:** types behind a generic call signature are found ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **windows:** a file name that is not valid text no longer stops indexing ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+
+
+### Performance
+
+* **explore:** a first answer takes about half the time; names in comments are told from the index ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* many small saves no longer leave a file each ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+* **map:** what nothing uses is searched for on all cores, in less than half the time ([afb2cf1](https://github.com/developerz-ai/universal-lsp/commit/afb2cf1c66bd49b963f1cb29651cd6a6dc2683db))
+
+
+### Documentation
+
+* **engine:** measure memory with several projects open and the answers before CodeGraph's first ([#502](https://github.com/developerz-ai/universal-lsp/issues/502)) ([a31e869](https://github.com/developerz-ai/universal-lsp/commit/a31e869b863efc3009fce42bcd9c39065b8c2273))
+* **engine:** publish ulsp and CodeGraph timed from no index to the first answer ([#490](https://github.com/developerz-ai/universal-lsp/issues/490)) ([7d50df7](https://github.com/developerz-ai/universal-lsp/commit/7d50df738415bea553014ddebc7dff0eaaa326eb))
+* **engine:** say how long one answer took on Gin once ulsp had its index ([#508](https://github.com/developerz-ai/universal-lsp/issues/508)) ([d5efbd2](https://github.com/developerz-ai/universal-lsp/commit/d5efbd2d2818416ea00ec936ae7546ec199de0a7))
+
 ## [1.3.0](https://github.com/developerz-ai/universal-lsp/compare/v1.2.0...v1.3.0) (2026-12-26)
 
 

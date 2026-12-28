@@ -10,6 +10,23 @@
 #include <utility>
 
 namespace ulsp::transport {
+namespace {
+
+/// Whether the other side closed the stream. Each agent and editor that is closed while something
+/// is on its way to it leaves like this: nobody has to do anything about it.
+bool peer_left(const std::error_code& error) {
+#if defined(_WIN32)
+    if (error.category() == asio::error::get_system_category() &&
+        error.value() == ERROR_NO_DATA) { // a pipe whose client is gone
+        return true;
+    }
+#endif
+    return error == asio::error::eof || error == asio::error::broken_pipe ||
+           error == asio::error::connection_reset;
+}
+
+} // namespace
+
 StreamConnection::StreamConnection(asio::io_context& io, NativeStream input, NativeStream output,
                                    Framing framing, core::Logger& log)
     : io_(io), guard_(asio::make_work_guard(io)), input_(std::move(input)),
@@ -45,7 +62,7 @@ void StreamConnection::on_read(const std::error_code& error, std::size_t bytes) 
         }
         return; // close() cancelled the read
     }
-    if (error && error != asio::error::eof && error != asio::error::broken_pipe) {
+    if (error && !peer_left(error)) {
         log_.log(core::LogLevel::warn, "input read failed: " + error.message());
     }
     read_all_ = error || bytes == 0;
@@ -200,11 +217,9 @@ void StreamConnection::write_next() {
                           unsent_ -= writes_.front().body;
                           writes_.pop_front();
                           if (error) {
-                              // The reader is gone; nothing queued can reach it. Whoever closes
-                              // an agent leaves like that.
-                              const bool left = error == std::errc::broken_pipe ||
-                                                error == std::errc::connection_reset;
-                              log_.log(left ? core::LogLevel::debug : core::LogLevel::warn,
+                              // The reader is gone; nothing queued can reach it.
+                              log_.log(peer_left(error) ? core::LogLevel::debug
+                                                        : core::LogLevel::warn,
                                        "output write failed: " + error.message());
                               writes_.clear();
                               last_.clear();

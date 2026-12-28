@@ -155,9 +155,21 @@ TEST_F(StreamConnectionTest, AnAnswerOverTheLimitStillGoesOut) {
 // Each agent that is closed leaves like this: a warning for each is what hides the others.
 TEST_F(StreamConnectionTest, AClientThatLeavesIsNoWarning) {
     start([](std::string_view) {}, [] {});
-    client_.reset();
+    client_ = daemon::OwnedHandle{};
     while (!closed_) {
         connection_->send(std::string(4096, 'x'));
+        io_.run_one();
+    }
+    EXPECT_EQ(logged(), "");
+}
+
+// Closed with an answer it never read, it resets the stream, and it is the next read that fails.
+TEST_F(StreamConnectionTest, NorIsOneThatLeavesAnAnswerUnread) {
+    start([](std::string_view) {}, [this] { connection_->close(); });
+    connection_->send("an answer");
+    io_.poll();
+    client_ = daemon::OwnedHandle{};
+    while (!closed_) {
         io_.run_one();
     }
     EXPECT_EQ(logged(), "");

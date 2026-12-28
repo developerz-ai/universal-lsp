@@ -2,6 +2,7 @@
 // code_words.hpp). A file left closed is one where the scan would have found nothing.
 #include "analysis/extract/code_words.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/index/disk_looks.hpp"
 #include "index/known_words.hpp"
 #include "index/name_syntax.hpp"
 #include "name_uses_fixture.hpp"
@@ -127,6 +128,29 @@ TEST_F(NameWords, ASaveNobodyToldOfIsRead) {
     ASSERT_EQ(used_in(scan), std::set<std::string>{});
     spit(repo() / "many/m7.py", new_use);
     EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m7.py"});
+}
+
+// `explore` searches three times for the same names.
+TEST_F(NameWords, TheSearchesOfOneAnswerLookAtAFileOnce) {
+    load_forty();
+    indexer::DiskLooks looks;
+    indexer::NameScan scan{.root = repo(), .limit = 50, .indexed_words = true};
+    scan.looks = &looks;
+    EXPECT_EQ(used_in(scan), std::set<std::string>{});
+    const auto first = looks.taken();
+    EXPECT_GE(first, 38U) << "43 files, of which five may be opened for the name";
+    EXPECT_LE(first, 43U);
+    EXPECT_EQ(used_in(scan), std::set<std::string>{});
+    EXPECT_EQ(looks.taken(), first);
+    // The next answer knows nothing of this one's looks, and neither does one of another index.
+    spit(repo() / "many/m7.py", new_use);
+    scan.looks = nullptr;
+    EXPECT_EQ(used_in(scan), std::set<std::string>{"many/m7.py"});
+    index_->reconcile();
+    snap_ = index_->settle().snapshot;
+    EXPECT_EQ(looks.taken(), first);
+    EXPECT_TRUE(looks.as_indexed(*snap_, repo(), *snap_->file_index("many/m8.py")));
+    EXPECT_EQ(looks.taken(), 1U) << "looked at for another snapshot";
 }
 
 // `mv`, or a directory put back.

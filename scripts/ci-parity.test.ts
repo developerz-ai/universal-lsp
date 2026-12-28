@@ -201,22 +201,24 @@ describe('CI parity', () => {
     // The combined action saves in its post step, on every event — never use it.
     expect(ciSteps.filter((s) => s.uses?.startsWith('actions/cache@'))).toEqual([]);
 
-    const saves = ciSteps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
+    const saves = Object.values(ciJobs).flatMap((job) =>
+      job.steps
+        .filter((s) => s.uses?.startsWith('actions/cache/save@'))
+        .map((s) => ({ when: [job.if ?? '', s.if ?? ''], path: s.with?.path })),
+    );
     expect(saves.length).toBeGreaterThan(0);
-    for (const job of Object.values(ciJobs))
-      for (const save of job.steps.filter((s) => saves.includes(s))) {
-        // BOTH, joined by &&: `push || main` would let a manual run on main save. Of the job, or
-        // of the step.
-        const when = [job.if ?? '', save.if ?? ''];
-        const onMain = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
-        expect(when.some((text) => text === onMain || text.startsWith(`${onMain} && `))).toBe(true);
-        expect(when.join()).not.toContain('||');
-      }
+    for (const { when } of saves) {
+      // BOTH, joined by &&: `push || main` would let a manual run on main save. Of the job, or
+      // of the step.
+      const onMain = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
+      expect(when.some((text) => text === onMain || text.startsWith(`${onMain} && `))).toBe(true);
+      expect(when.join()).not.toContain('||');
+    }
 
     const restored = ciSteps
       .filter((s) => s.uses?.startsWith('actions/cache/restore@'))
       .map((s) => s.with?.path);
-    expect(saves.map((s) => s.with?.path).filter((path) => !restored.includes(path))).toEqual([]);
+    expect(saves.filter(({ path }) => !restored.includes(path))).toEqual([]);
   });
 
   it('a ccache archive is saved only when the build added something to it', () => {

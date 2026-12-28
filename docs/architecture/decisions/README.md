@@ -38,6 +38,7 @@ the reasoning survives the reversal.
 | [0032](0032-whole-index-work-behind-answers.md)               | Work on the whole index runs before a request asks or after its answer, never in front of one          | Accepted |
 | [0033](0033-ulsp-keeps-itself-up-to-date.md)                  | An install that owns its binary updates itself once a day, in a process of its own; amends 0016        | Accepted |
 | [0034](0034-a-change-starts-from-what-was-saved.md)           | A change is taken in from what was saved, read where it comes by it; a question takes it in first      | Accepted |
+| [0035](0035-a-definition-resolves-again-not-its-file.md)      | What resolves again is the definition that asked, not its file                                         | Proposed |
 
 ## When to write one
 

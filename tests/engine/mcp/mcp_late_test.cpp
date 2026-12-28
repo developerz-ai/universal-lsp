@@ -104,17 +104,34 @@ TEST_F(EngineMcpLate, ExploreShowsTheSourceWhenItsSearchesTookAllTheTime) {
 // What an edge says needs no search: it is not lost to one that did not end.
 TEST_F(EngineMcpLate, ExploreListsTheUsesItKnowsWhenItsSearchesTookAllTheTime) {
     const auto f = explored("open_till shut_till", 0);
-    EXPECT_NE(f.body.find("**Uses of `open_till`** (301; 300 uncertain)\n\n- app/desk.py:5\n"),
+    EXPECT_NE(f.body.find("**Uses of `open_till`** (301; 300 uncertain, each the only fit)\n\n"
+                          "- app/desk.py:5\n- late/m100.py:2 (uncertain)\n"),
               std::string::npos)
         << f.body;
     EXPECT_NE(f.body.find("**Uses of `shut_till`** (1)\n\n"
                           "- app/desk.py:6 in `desk`: `return shut_till()`\n"),
               std::string::npos)
         << f.body;
-    EXPECT_EQ(times(f.body, "; unexplained: unknown, the deadline stopped the search for the name: "
-                            "306 files were not read\n\n"),
-              2U)
-        << f.body;
+}
+
+// Seven symbols each said of the same 2,170 files that they were not read, and of the same tests
+// that nobody had looked for them.
+TEST_F(EngineMcpLate, WhatHoldsForEachSymbolIsSaidOnceInEachList) {
+    const auto f = explored("open_till shut_till", 0);
+    const auto uses = f.body.find("**Uses of `");
+    ASSERT_NE(uses, std::string::npos) << f.body;
+    constexpr std::string_view why =
+        "; unexplained: unknown, the deadline stopped the search for the name: "
+        "306 files were not read";
+    const std::string_view blast = std::string_view(f.body).substr(0, uses);
+    EXPECT_EQ(times(blast, why), 1U) << blast;
+    EXPECT_EQ(times(blast, "; tests unknown: the deadline stopped the walk to them  #"), 1U)
+        << blast;
+    EXPECT_EQ(times(blast, "; unexplained: as above; tests unknown: as above  #"), 1U) << blast;
+    // The first of a list says it whole, whatever stands in another list or was cut from it.
+    const std::string_view listed = std::string_view(f.body).substr(uses);
+    EXPECT_EQ(times(listed, why), 1U) << listed;
+    EXPECT_EQ(times(listed, "; unexplained: as above\n"), 1U) << listed;
 }
 
 // The first search is as long as the repository is large. The second asks about the same names and

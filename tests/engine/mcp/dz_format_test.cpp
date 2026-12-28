@@ -180,6 +180,16 @@ TEST_F(EngineMcpDzFormatLive, ZeroCallersReadsAsDzExpects) {
     EXPECT_TRUE(parse_explore(r.text).callers.empty());
 }
 
+// Two symbols of one test: the second line does not name it again.
+TEST_F(EngineMcpDzFormatLive, ALineThatSaysAsAboveReadsAsDzExpects) {
+    const auto r = call("explore", R"({"query":"open_store serve"})");
+    EXPECT_NE(r.text.find("; tests: as above  #"), std::string::npos) << r.text;
+    const auto p = parse_explore(r.text);
+    EXPECT_TRUE(p.definitions.contains("open_store")) << r.text;
+    EXPECT_TRUE(p.definitions.contains("serve")) << r.text;
+    EXPECT_EQ(p.callers, std::vector<std::string>{"pkg/service.py"}) << r.text;
+}
+
 // `Shape` is made and named, `Mode` named alone, `Alone` neither.
 TEST_F(EngineMcpDzFormatLive, TheReferencesOfATypeReadAsDzExpects) {
     write_file("paint/shape.py", "class Shape:\n    pass\n\n\nclass Mode:\n    pass\n\n\n"

@@ -155,6 +155,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         SOURCES inotify_test.cpp
         LINK    ulsp::engine
         LABELS  integration concurrency)
+    # engine-private: engine/src/watch/
+    target_include_directories(engine_inotify_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     # Overflow, a checkout, atomic saves, renames: the real kernel feed.
     ulsp_add_test(engine_inotify_bursts_test
         SOURCES inotify_bursts_test.cpp

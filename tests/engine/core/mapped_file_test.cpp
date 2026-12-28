@@ -1,3 +1,4 @@
+#include "core/meddle_with_read.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "temp_dir.hpp"
@@ -6,10 +7,12 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <limits>
 #include <memory_resource>
 #include <new>
 #include <string>
+#include <utility>
 
 #if !defined(_WIN32)
 #include <sys/stat.h>
@@ -38,10 +41,11 @@ TEST(EngineMappedFile, SmallFileIsReadNotMapped) {
     EXPECT_EQ(file.value().view(), contents);
 }
 
-TEST(EngineMappedFile, LargeFileIsMapped) {
+TEST(EngineMappedFile, ALargeFileIsMappedWhereThatIsAskedFor) {
     const TempDir dir;
     const auto contents = pattern(MappedFile::mmap_threshold * 4 + 3);
-    auto file = MappedFile::open(dir.write("large.txt", contents));
+    EXPECT_FALSE(MappedFile::open(dir.write("large.txt", contents)).value().is_mapped());
+    auto file = MappedFile::map(dir.path() / "large.txt");
     ASSERT_TRUE(file.has_value()) << file.error().what();
     EXPECT_TRUE(file.value().is_mapped());
     EXPECT_EQ(file.value().view(), contents);
@@ -124,6 +128,70 @@ TEST(EngineMappedFile, AFileOfTheRepositoryMayBeCutShortWhileItIsRead) {
     EXPECT_EQ(file.value().view(), contents);
 }
 
+/// Runs `act` with 1, 2, ... before each piece of a file that is read.
+class Meddler {
+public:
+    explicit Meddler(std::function<void(int)> act) {
+        act_ = std::move(act);
+        calls_ = 0;
+        ulsp::core::meddle_with_read = [] { act_(++calls_); };
+    }
+
+    ~Meddler() { ulsp::core::meddle_with_read = nullptr; }
+
+    Meddler(const Meddler&) = delete;
+    Meddler& operator=(const Meddler&) = delete;
+
+    static int calls() { return calls_; }
+
+private:
+    static inline std::function<void(int)> act_;
+    static inline int calls_ = 0;
+};
+
+constexpr std::size_t two_pieces = (std::size_t{1} << 20) + 100;
+
+// Half of the old text and half of the new one is no version of the file.
+TEST(EngineMappedFile, AFileSavedWhileItIsReadIsReadAgain) {
+    const TempDir dir;
+    dir.write("large.ts", pattern(two_pieces));
+    const std::string saved(two_pieces + 7, 'z');
+    const Meddler meddler([&](int call) {
+        if (call == 2) {
+            dir.write("large.ts", saved);
+        }
+    });
+    const auto file = MappedFile::open_beneath(dir.path(), "large.ts");
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    EXPECT_TRUE(file.value().view() == saved) << file.value().view().size() << " bytes";
+    EXPECT_EQ(Meddler::calls(), 4);
+}
+
+TEST(EngineMappedFile, AFileCutToNothingWhileItIsReadIsEmpty) {
+    const TempDir dir;
+    const auto path = dir.write("large.ts", pattern(two_pieces));
+    const Meddler meddler([&](int call) {
+        if (call == 2) {
+            std::filesystem::resize_file(path, 0);
+        }
+    });
+    const auto file = MappedFile::open_beneath(dir.path(), "large.ts");
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    EXPECT_EQ(file.value().view(), "");
+}
+
+// A log that is written without a pause is read as it is: there is no moment to wait for.
+TEST(EngineMappedFile, AFileThatIsAlwaysWrittenIsReadThreeTimesAtMost) {
+    const TempDir dir;
+    const auto path = dir.write("app.log", "one\n");
+    const Meddler meddler(
+        [&](int call) { std::filesystem::resize_file(path, static_cast<std::size_t>(4 + call)); });
+    const auto file = MappedFile::open_beneath(dir.path(), "app.log");
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    EXPECT_TRUE(file.value().view().starts_with("one\n"));
+    EXPECT_EQ(Meddler::calls(), 3);
+}
+
 TEST(EngineMappedFile, ALargeFileOfTheRepositoryTakesNothingOfTheSmallBuffer) {
     const TempDir dir;
     const auto contents = pattern(MappedFile::mmap_threshold);
@@ -138,7 +206,7 @@ TEST(EngineMappedFile, ALargeFileOfTheRepositoryTakesNothingOfTheSmallBuffer) {
 TEST(EngineMappedFile, MoveTransfersOwnershipOfTheMapping) {
     const TempDir dir;
     const auto contents = pattern(MappedFile::mmap_threshold * 2);
-    auto opened = MappedFile::open(dir.write("big.txt", contents));
+    auto opened = MappedFile::map(dir.write("big.txt", contents));
     ASSERT_TRUE(opened.has_value());
     MappedFile moved = std::move(opened).value();
     EXPECT_TRUE(moved.is_mapped());

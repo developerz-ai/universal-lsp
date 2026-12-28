@@ -1,13 +1,15 @@
-// Read-only file contents, the cheapest way for their size (ripgrep's
-// heuristic): below 64 KiB a plain read() into memory from the caller's
-// resource — the job arena on the hot path — above it an mmap.
+// Read-only file contents.
 //
-// `view()` is valid while the `MappedFile` lives; when the small-file buffer
-// came from an arena, also only while that `ArenaScope` is open.
+// `open` and `open_beneath` read the file into memory, whatever its size. An editor or a formatter
+// saves in place: it cuts the file to nothing and writes it again. Read from a mapping, that is a
+// SIGBUS, and one process serves every session. Read into memory it is a file that was written
+// meanwhile, which is noticed and read again.
 //
-// A mapped file truncated by another process while mapped raises SIGBUS on
-// read. Accepted, as ripgrep accepts it: indexing reads each file once,
-// briefly, and the alternative is copying every large file.
+// `map` is for what nobody writes in place: the files of ulsp's own cache, each written once under
+// a name of its own (docs/engine/cache.md). Guard: scripts/lint/mapped-files.ts.
+//
+// `view()` is valid while the `MappedFile` lives; when the buffer of a small file (below 64 KiB)
+// came from an arena, the job's on the hot path, also only while that `ArenaScope` is open.
 #ifndef ULSP_ENGINE_CORE_MAPPED_FILE_HPP
 #define ULSP_ENGINE_CORE_MAPPED_FILE_HPP
 
@@ -38,6 +40,10 @@ public:
     open_beneath(const std::filesystem::path& root, const std::filesystem::path& relative,
                  std::pmr::memory_resource* small_buffer = std::pmr::new_delete_resource());
 
+    /// A file that is written once and only ever removed: from 64 KiB on an mmap, for the pages
+    /// that are asked for and no others. One that is cut short while it is mapped ends the process.
+    static Result<MappedFile> map(const std::filesystem::path& path);
+
     ~MappedFile();
     MappedFile(const MappedFile&) = delete;
     MappedFile& operator=(const MappedFile&) = delete;
@@ -61,10 +67,13 @@ private:
     explicit MappedFile(std::pmr::memory_resource* resource)
         : buffer_(nullptr, BufferRelease{resource}) {}
 
-#if !defined(_WIN32)
-    static Result<MappedFile> read(int file, const std::filesystem::path& path,
-                                   std::pmr::memory_resource* small_buffer);
+#if defined(_WIN32)
+    using NativeFile = void*;
+#else
+    using NativeFile = int;
 #endif
+    static Result<MappedFile> copy(NativeFile file, const std::filesystem::path& path,
+                                   std::pmr::memory_resource* small_buffer);
     char* allocate_buffer(std::size_t size);
 
     void unmap() noexcept;

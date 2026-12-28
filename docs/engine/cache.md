@@ -188,7 +188,8 @@ was deleted, so another process may have given the same name to a file as long.
 
 Not covered: a file of the cache that another program cuts short in place, or that a file
 server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
-ulsp does neither: it writes a file once, under a name of its own, and removes it.
+ulsp does neither: it writes a file once, under a name of its own, and removes it. Not so the files
+of a repository, which are [read and never mapped](filesystem-changes.md#a-file-that-is-saved-while-it-is-read).
 
 ### Before the first checkpoint
 

@@ -106,6 +106,19 @@ What this does not cover:
 
 Tests: `fresh_answers_test.cpp` (the platform's watcher, a clock that stands still).
 
+### A file that is saved while it is read
+
+An editor or a formatter that saves in place cuts the file to nothing and writes it again. So no file
+of a repository is mapped: a page past the end of what is left is a `SIGBUS`, and the daemon that dies
+of it served every session. 1.4.0 did, for files of 64 KiB and more. `core::MappedFile` reads them, and
+looks at size, `mtime` and `ctime` before and after. When one of them changed, the bytes may be half of
+the old text and half of the new, and the file is read again, three times at most. One that is written
+without a pause is taken as it stands then: the write that goes on is an event of its own, and
+[a stat that young is not trusted](#when-a-stat-shows-that-a-file-did-not-change) either.
+
+Files of the cache are mapped, for each is written once, under a name of its own, and removed whole.
+Guard: `scripts/lint/mapped-files.ts`. Test: `EngineMappedFile`.
+
 ### When a stat shows that a file did not change
 
 A sync that finds nothing changed, a rescan and a scan for a name leave a file closed when its

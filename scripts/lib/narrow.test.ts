@@ -2,27 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { Glob } from 'bun';
 import { GATE_STEPS } from './gate.ts';
 import { REPO_ROOT } from './git.ts';
-import {
-  narrowToChange,
-  narrowToFiles,
-  READS_PRODUCT,
-  repoPaths,
-  scriptTestsFor,
-} from './narrow.ts';
-
-describe('repoPaths', () => {
-  it('reads paths as the caller typed them: ./x, from a subdirectory, or absolute', () => {
-    expect(repoPaths(['./engine/src/a.cpp'], '/repo', '/repo')).toEqual(['engine/src/a.cpp']);
-    expect(repoPaths(['b.cpp', '/repo/docs/x.md'], '/repo', '/repo/engine/src')).toEqual([
-      'engine/src/b.cpp',
-      'docs/x.md',
-    ]);
-  });
-
-  it('refuses a path outside the checkout, naming it', () => {
-    expect(() => repoPaths(['../other/x.cpp'], '/repo', '/repo')).toThrow(/outside .*\/repo/);
-  });
-});
+import { narrowToChange, narrowToFiles, READS_PRODUCT, scriptTestsFor } from './narrow.ts';
 
 const tests = new Map([
   ['scripts/lib/pool.test.ts', "import { runPool } from './pool.ts';"],

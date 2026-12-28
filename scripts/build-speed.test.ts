@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, cpSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { basename } from 'node:path';
 
 import { run } from './lib/cmd.ts';
@@ -244,6 +253,44 @@ describe('cmake/BuildSpeed.cmake', () => {
         expect(none.compileOptions).not.toMatch(/split-dwarf|gz=/);
         // Its reports read the line tables from the binary.
         expect(sanitized.compileOptions).not.toContain('-gsplit-dwarf');
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    },
+    120_000,
+  );
+
+  // From 4.12 on ccache hands the compiler `../../src/a.cpp` and not the checkout's path. From a tree
+  // in the checkout that is `../../engine/…`, which repo_relative (error.cpp) takes; from any other
+  // the checkout's name is in it, and ulsp said "unknown" where an error of its own was made.
+  it.skipIf(process.platform === 'win32')(
+    'names a source from the checkout on, wherever the build tree is and however ccache spells it',
+    async () => {
+      const { root, configure } = await fixture();
+      try {
+        await Bun.write(`${root}/src/engine/a.cpp`, '__FILE__\n');
+        mkdirSync(`${root}/elsewhere`);
+        symlinkSync(`${root}/elsewhere`, `${root}/src/linked`);
+        const outside = await configure([], {}, `${root}/far/build`);
+        const linked = await configure([], {}, `${root}/src/linked/dev`);
+        const inside = await configure([], {}, `${root}/src/build/dev`);
+        const mapsOf = ({ compileOptions }: typeof inside) =>
+          compileOptions.split(';').filter((option) => option.startsWith('-ffile-prefix-map='));
+        // One tree's objects are another's: nothing of where it is may be in its flags.
+        expect(mapsOf(inside)).toEqual([`-ffile-prefix-map=${root}/src=.`]);
+        for (const [tree, build] of [
+          ['far/build', outside],
+          ['elsewhere/dev', linked],
+        ] as const)
+          for (const source of [`${root}/src/engine/a.cpp`, '../../src/engine/a.cpp']) {
+            const argv = ['c++', ...mapsOf(build), '-E', '-P', source];
+            const { stdout } = await run(argv, `${root}/${tree}`);
+            // GCC and clang differ in the `./`.
+            expect({ source, named: stdout.trim().replace('"./', '"') }).toEqual({
+              source,
+              named: '"engine/a.cpp"',
+            });
+          }
       } finally {
         rmSync(root, { recursive: true, force: true });
       }

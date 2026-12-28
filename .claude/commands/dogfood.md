@@ -1,6 +1,6 @@
 ---
 
-description: Use ulsp the way an agent does, on real repositories, to find what no suite sees — an index across a pull, answers held to the code, the daemon's log
+description: Use ulsp on real repositories, as an agent does, to find what no suite sees
 argument-hint: '[a repository, or what to look at]'
 allowed-tools: Bash, Read, Grep, Agent
 ---

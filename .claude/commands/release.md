@@ -1,6 +1,6 @@
 ---
 
-description: Release ulsp or graph-lite and prove that its users have it — deep checks, the release PR, each channel installed and run
+description: Release ulsp or graph-lite and prove that its users have it
 argument-hint: '[ulsp | graph-lite]'
 allowed-tools: Bash, Read, Grep
 ---

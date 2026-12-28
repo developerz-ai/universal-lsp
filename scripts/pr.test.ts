@@ -107,6 +107,91 @@ describe('bin/pr wait', () => {
     expect(fake.out.join('\n')).not.toContain('MERGE STATE');
   });
 
+  // The aggregate is a job behind all others, so GitHub lists it when they have ended: between two
+  // of them every check there is has ended, and a review that was skipped at once is one.
+  it('waits for Aggregate CI when every check there is so far ended, and says so once', async () => {
+    let polls = 0;
+    const fake = fakeGh(
+      github(() => (polls++ < 2 ? { checks: [run('Build'), run('developerz.ai review')] } : {})),
+    );
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3_600_000 })).toBe(EXIT.ok);
+    expect(fake.slept).toEqual([POLL_MS, POLL_MS]);
+    expect(fake.out.filter((line) => line.includes('Aggregate CI has not reported'))).toHaveLength(
+      1,
+    );
+  });
+
+  it('says at once that the review was skipped and why, waits for CI, and is not done', async () => {
+    const skipped = run('developerz.ai review', 'neutral');
+    const says = `the review was skipped for ${HEAD}: opened by the bot account x[bot]`;
+    let slept = 0;
+    const fake = fakeGh(
+      github(() => ({
+        reviewTitle: 'Not reviewed: opened by the bot account x[bot]',
+        checks: [skipped, slept < 2 ? run('Build', null, 'in_progress') : run('Aggregate CI')],
+      })),
+    );
+    const deps = {
+      ...fake.deps,
+      sleep: async (ms: number) => {
+        expect(fake.out).toEqual([says]);
+        slept += 1;
+        await fake.deps.sleep(ms);
+      },
+    };
+    expect(await wait(deps, REPO, 7, { timeoutMs: 3_600_000 })).toBe(EXIT.refused);
+    expect(slept).toBe(2);
+    expect(fake.out.slice(1)).toEqual(['OPEN THREADS: 0', says, `MERGE STATE CLEAN ${HEAD}`]);
+  });
+
+  it('ends at a conflict, for which GitHub starts no CI, with what there is to read', async () => {
+    const fake = fakeGh(
+      github({ mergeState: 'DIRTY', checks: [run('CodeQL')], threads: [{ id: 'T1' }] }),
+    );
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3_600_000 })).toBe(EXIT.refused);
+    expect(fake.slept).toEqual([]);
+    expect(fake.out).toContain('T1 a.cpp:1');
+    expect(fake.out.slice(-2)).toEqual([
+      '#7 conflicts with main: no CI runs until that is solved',
+      `MERGE STATE DIRTY ${HEAD}`,
+    ]);
+  });
+
+  it('prints what a review found and opened no thread for: it is in its text alone', async () => {
+    const review = (login: string, commit_id: string, state: string, body: string) => ({
+      commit_id,
+      state,
+      body,
+      user: { login },
+    });
+    const text =
+      '<!-- machine\n data -->\n\nNo blocking problems found.\n\n<details><summary>1 non-blocking ' +
+      'finding(s)</summary>\n\n- `a.cpp:79` **minor** The depth cutoff.\n\n</details>\n<!-- end -->';
+    const fake = fakeGh(
+      github({
+        reviews: [
+          // More than a page of answers to threads, which say nothing themselves.
+          ...Array.from({ length: 100 }, () => review('dev', HEAD, 'COMMENTED', '')),
+          review('rev[bot]', OTHER, 'COMMENTED', 'Not an approval.'),
+          review('rev[bot]', HEAD, 'APPROVED', text),
+          review('rev[bot]', HEAD, 'COMMENTED', '<!-- an answer -->'),
+          review('someone', OTHER, 'CHANGES_REQUESTED', 'Say why.'),
+        ],
+      }),
+    );
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3_600_000 })).toBe(EXIT.ok);
+    expect(fake.out).toEqual([
+      'OPEN THREADS: 0',
+      `REVIEW by rev[bot] of ${HEAD.slice(0, 8)}: APPROVED`,
+      '   No blocking problems found.',
+      '   1 non-blocking finding(s)',
+      '   - `a.cpp:79` **minor** The depth cutoff.',
+      `REVIEW by someone of ${OTHER.slice(0, 8)}, not the head: CHANGES_REQUESTED`,
+      '   Say why.',
+      `MERGE STATE CLEAN ${HEAD}`,
+    ]);
+  });
+
   it('times out with its own code', async () => {
     const fake = fakeGh(github({ checks: [run('Build', null, 'queued')] }));
     expect(await wait(fake.deps, REPO, 7, { timeoutMs: 3 * POLL_MS })).toBe(EXIT.timedOut);
@@ -156,16 +241,18 @@ describe('bin/pr merge', () => {
     expect(called([...pending.calls, ...unreviewed.calls], 'pr merge')).toEqual([]);
   });
 
-  it('refuses a review that was skipped or neutral: only SUCCESS is a pass', async () => {
+  it('refuses a review that was skipped or neutral, also with --wait: only SUCCESS is a pass', async () => {
     for (const verdict of ['skipped', 'neutral']) {
       const fake = fakeGh(
         github({
           checks: [run('Build'), run('developerz.ai review', verdict), run('Aggregate CI')],
         }),
       );
-      expect(await merge(fake.deps, REPO, 7, { wait: false, timeoutMs: 0 })).toBe(EXIT.refused);
+      const options = { wait: verdict === 'skipped', timeoutMs: 3_600_000 };
+      expect(await merge(fake.deps, REPO, 7, options)).toBe(EXIT.refused);
+      expect(fake.slept).toEqual([]);
       expect(fake.out).toEqual([
-        `NOT MERGING #7: developerz.ai review is ${verdict.toUpperCase()}, not SUCCESS`,
+        `NOT MERGING #7: the review was skipped for ${HEAD}: ${verdict.toUpperCase()}, with no reason given`,
       ]);
       expect(called(fake.calls, 'pr merge')).toEqual([]);
     }

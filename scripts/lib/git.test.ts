@@ -2,7 +2,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'bun:test';
 
 import { run } from './cmd.ts';
 import { type Fixture, fixture } from './fixture.ts';
-import { changedFiles, filesBetween, mergedTree, UNKNOWN_BASE, workingTreeFiles } from './git.ts';
+import {
+  changedFiles,
+  filesBetween,
+  mainCheckout,
+  mergedTree,
+  UNKNOWN_BASE,
+  workingTreeFiles,
+} from './git.ts';
 
 /**
  * git C-quotes a path with a non-ASCII byte unless asked for NUL-delimited
@@ -82,4 +89,19 @@ describe('the tree a merge gives', () => {
     expect(await mergedTree('one', 'clash', repo.root)).toBeUndefined();
     expect(await mergedTree('one', 'no-such-commit', repo.root)).toBeUndefined();
   });
+});
+
+it('mainCheckout finds the one a worktree is of, or takes its own where there is none', async () => {
+  const fx = await fixture({ 'main/.git/HEAD': '' });
+  const [main, two] = [`${fx.root}/main`, `${fx.root}/main/.claude/worktrees/two`];
+  expect(mainCheckout(main)).toBe(main);
+  for (const [link, from] of [
+    [`${main}/.git/worktrees/two`, main],
+    ['../../../.git/worktrees/two', main], // worktree.useRelativePaths
+    [`${main}/.git/modules/two`, two], // a submodule
+  ] as const) {
+    await Bun.write(`${two}/.git`, `gitdir: ${link}\n`);
+    expect({ link, from: mainCheckout(two) }).toEqual({ link, from });
+  }
+  fx.dispose();
 });

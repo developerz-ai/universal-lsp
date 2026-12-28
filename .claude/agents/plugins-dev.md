@@ -21,7 +21,7 @@ ask for a schema change, never work around it in callbacks.
 Golden files under `tests/plugins/<language>/`: sample in, expected scope tree, highlights and diagnostics out.
 A behaviour change shows as a golden diff, and that is the point: read every line of it.
 
-You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: `bin/dev test '^plugins_'`, or
+The coordinator runs it, from the `PROVE` lines of your report (`docs/standards/large-work.md`). Ask for: `bin/dev test '^plugins_'`, or
 `bin/dev golden '^plugins_'` and the files it changed.
 
 Read `docs/plugins/schema.md`, and search `docs/plugins/authoring.md` (100 KB) for the rule you need.

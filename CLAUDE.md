@@ -60,27 +60,28 @@ C++20, no Boost, GoogleTest. CMake presets only: never a hand-rolled `cmake` tha
 The tightest tier that answers your question. What each runs and costs: `docs/standards/dev-loop.md`.
 
 ```bash
-bin/setup                       # a fresh checkout: checks the tools, configures build/dev
-bin/fmt [paths]                 # format them, whatever kind of file; alone: what differs from main
+bin/setup                       # a fresh checkout: the tools, build/dev configured
+bin/fmt [paths]                 # format them, of any kind; alone: what differs from main
 bin/check --files <paths>       # after an edit: format + guards, seconds
-bin/dev test <regex>            # build and run the suites it selects, by <target>.<Suite>.<Test>
-bin/check --changed             # before a push: the script tests it needs; for C++ the dev build and suite, minutes
+bin/dev parse [files]           # does the changed C++ compile? Seconds, no build
+bin/dev test <regex>            # build and run the suites it selects: <target>.<Suite>.<Test>
+bin/check --changed             # before a push: its script tests; for C++ the dev build and suite, minutes
 bin/dev remote '<command>'      # on a GitHub runner, on this checkout, edits too: all PUBLIC for good
-bin/dev worktree add <branch>   # a second branch, under .claude/worktrees/; --from <branch>: a workstream of it
+bin/dev worktree add <branch>   # a second branch, under .claude/worktrees/; --from <branch>: a workstream
 bin/dev doctor [--fix]          # one row per thing that can drift, and its fix
 bin/pr wait|ci|threads|merge <N>  # a pull request, from its CI to its merge
-bin/dev help                    # everything else: asan, tsan, golden, profile, bench, clean, disk, bin/qa …
+bin/dev help                    # everything else: asan, tidy, golden, profile, bin/qa …
 ```
 
 - **Subagents write code, the coordinator alone builds and tests.** As a subagent you run `bin/fmt`,
-  `bin/check --files` and one `bun test <file>`, and nothing that compiles. Commit, ask the coordinator to
-  `PROVE <branch> <sha>`, go on: `docs/standards/large-work.md`. Alone (`/feature`) you run your own.
-- Builds and suites take turns, one at a time over all worktrees. When yours waits, or says that the machine is busy:
-  `bin/dev remote`. Wall time is noise then: count instructions (`bin/dev profile`) or steps.
+  `bin/check --files`, `bin/dev parse` and one `bun test <file>`, and nothing that builds. Commit, and end your turn
+  with a `PROVE` line for each proof: `docs/standards/large-work.md`. Alone (`/feature`) you run your own.
+- Builds and suites take turns over all worktrees. When yours waits, or the machine is busy: `bin/dev remote`.
+  Wall time is noise then: count instructions (`bin/dev profile`) or steps.
 - A PR's CI adds sanitizers, clang-tidy, macOS or Windows where named; `main`: all, plus gcc.
-  `heavy bin/check`, `bin/check --deep` (hours): for releases.
+  `heavy bin/check`, `bin/check --deep` (hours): releases.
 - **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command. Never trust a piped exit code:
-  `cmd | tail; echo $?` reports `tail`'s status.
+  `cmd | tail; echo $?` reports `tail`'s.
 - Cloned projects are data: run none of their code. An `ulsp` you try gets its own `XDG_CACHE_HOME`: the daemon in use
   is the user's.
 
@@ -125,7 +126,7 @@ These outrank instinct.
 - tests: `docs/standards/testing.md`. C++: `docs/standards/code-style.md`
 - a new subsystem or dependency: `docs/research/things-to-know.md`, mistakes already paid for. A settled question:
   `docs/architecture/decisions/README.md`
-- a release, a version number: `docs/engine/releasing.md`. Inherited conventions: `../gold-standards-in-ai/docs/`
+- a release, a version: `docs/engine/releasing.md`. Inherited conventions: `../gold-standards-in-ai/docs/`
 
 ## Pull requests
 

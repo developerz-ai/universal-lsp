@@ -1,6 +1,6 @@
 ---
 
-description: Take one feature or fix from idea to merged and verified — explore, build, test, PR
+description: Take one feature or fix from idea to merged and verified
 argument-hint: '[what to build, or an issue number]'
 allowed-tools: Read, Write, Edit, Glob, Grep, Bash, Agent, Skill
 ---
@@ -20,8 +20,8 @@ Goal: $ARGUMENTS
 5. **Build the smallest correct thing**, with its first real caller.
 6. **Attack it** with CLAUDE.md's "See it before it happens". Search for siblings of every bug you meet.
 7. **Verify by tier**: `/check`. Whether an agent is served by it: `/dogfood`.
-8. **PR**: CLAUDE.md, "Pull requests". `bin/pr wait <N>` until CI and the review spoke, `bin/pr ci <N>` for what is
-   red, `bin/pr threads <N>` for the review; fix it all, push once. `bin/pr merge <N> --wait`.
+8. **PR**: CLAUDE.md, "Pull requests". `bin/pr wait <N>` ends with what is red, why, and what the review found; fix it
+   all, push once. `bin/pr merge <N> --wait`.
 
 **Stop for** an irreversible action, a one-way door that has to change, or anything that would need a guard
 disabled. Those are decisions, not steps.

@@ -89,6 +89,17 @@ export function standIn(file: string, sources: readonly string[]): string | unde
 /** Flags that name what a compile makes: its stand-in's, not the file's. */
 const OUTPUT_FLAGS = ['-o', '-MF', '-MT', '-MQ'];
 
+/** What of `entry` says how a file is read: not its source, nor what the compile makes. */
+export const readingFlags = (entry: CompileCommand): string[] =>
+  argvOf(entry).filter(
+    (arg, i, argv) =>
+      !OUTPUT_FLAGS.includes(arg) &&
+      !OUTPUT_FLAGS.includes(argv[i - 1] ?? '') &&
+      !['-c', '-MD'].includes(arg) &&
+      // The source, which a command may name from its own directory.
+      (arg.startsWith('-') || resolve(entry.directory, arg) !== entry.file),
+  );
+
 /** An entry, with its stand-in's flags, for each of `files` (repo-relative) that has none. */
 export function missingEntries(
   database: readonly CompileCommand[],
@@ -111,14 +122,7 @@ export function missingEntries(
             'read it. Fix: cmake --preset dev',
         );
       const entry = known.get(source) as CompileCommand;
-      const flags = argvOf(entry).filter(
-        (arg, i, argv) =>
-          !OUTPUT_FLAGS.includes(arg) &&
-          !OUTPUT_FLAGS.includes(argv[i - 1] ?? '') &&
-          !['-c', '-MD'].includes(arg) &&
-          // The source, which a command may name from its own directory.
-          (arg.startsWith('-') || resolve(entry.directory, arg) !== entry.file),
-      );
+      const flags = readingFlags(entry);
       const file = `${root}/${path}`;
       const language = /\.(?:h|hpp)$/.test(path) ? ['-x', 'c++-header'] : [];
       return { directory: entry.directory, file, arguments: [...flags, ...language, file] };
@@ -126,17 +130,16 @@ export function missingEntries(
 }
 
 /**
- * Writes `<dir>/compile_commands.json` from `<tree>/compile_commands.json`, with an entry for
- * each of `files` that has none: the repo-relative paths under `root` that are linted.
+ * Writes `<dir>/compile_commands.json` from the build's `commands`, with an entry for each of
+ * `files` that has none: the repo-relative paths under `root` that are linted.
  */
 export async function writeTidyDatabase(
-  tree: string,
+  commands: readonly CompileCommand[],
   dir: string,
   root: string,
   files: readonly string[],
 ): Promise<void> {
-  const source = (await Bun.file(`${tree}/compile_commands.json`).json()) as CompileCommand[];
-  const database = source.map((entry) => {
+  const database = commands.map((entry) => {
     const { command: _command, arguments: _arguments, ...rest } = entry;
     return { ...rest, arguments: pchFree(argvOf(entry)).filter((arg) => !DEBUG_INFO.test(arg)) };
   });

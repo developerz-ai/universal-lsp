@@ -72,6 +72,57 @@ INSTANTIATE_TEST_SUITE_P(
              kImports + "def make(x):\n    if x:\n        return Store()\n    return Other()\n",
              "from db import make\n\n\ndef go():\n    make(1).run()\n", "candidate")));
 
+/// A class that keeps a Store, and `method`, a use of it in there.
+EdgeCase keeps(const char* what, const std::string& method, const std::string& expected = "certain",
+               const std::string& to = "Store.run") {
+    return uses(what, "",
+                "import lib\n" + kImports +
+                    "class Keep:\n    spare = Store()\n\n    def __init__(self):\n"
+                    "        self.store = Store()\n\n" +
+                    method,
+                expected, "Keep.go", to);
+}
+
+// A decorator may make anything of a method, and in it `self` is still the object.
+INSTANTIATE_TEST_SUITE_P(
+    UnderADecorator, PythonInstances,
+    ::testing::Values(
+        keeps("a property", "    @property\n    def go(self):\n        self.store.run()\n"),
+        keeps("its setter", "    @go.setter\n    def go(self, to):\n        self.store.run()\n"),
+        keeps("a decorator of another file",
+              "    @lib.skip('slow')\n    def go(self):\n        self.store.run()\n"),
+        keeps("two of them", "    @lib.cached\n    @lib.skip('slow')\n    def go(self, x):\n"
+                             "        self.store.run()\n"),
+        keeps("what a property gives", "    @property\n    def held(self):\n"
+                                       "        return self.store\n\n"
+                                       "    def go(self):\n        self.held.run()\n"),
+        keeps("what any other gives",
+              "    @lib.cached\n    def held(self):\n"
+              "        return self.store\n\n"
+              "    def go(self):\n        self.held().run()\n",
+              "candidate")));
+
+// The class has what its body, or a class method, assigns: so has an instance of it.
+INSTANTIATE_TEST_SUITE_P(
+    OfTheClass, PythonInstances,
+    ::testing::Values(
+        keeps("set in a class method", "    @classmethod\n    def fill(cls):\n"
+                                       "        cls.shared = Store()\n\n"
+                                       "    def go(self):\n        self.shared.run()\n"),
+        keeps("read in one", "    @classmethod\n    def go(cls):\n        cls.spare.run()\n"),
+        keeps("by the name of the class", "    def go(self):\n        Keep.spare.run()\n"),
+        keeps("two of them",
+              "    @classmethod\n    def fill(cls):\n"
+              "        cls.shared = Store()\n\n"
+              "    def empty(self):\n        self.shared = Other()\n\n"
+              "    def go(self):\n        self.shared.run()\n",
+              "candidate", "Other.run"),
+        // It may be a class below that is called.
+        keeps("what the class makes",
+              "    @classmethod\n    def go(cls):\n"
+              "        made = cls()\n        made.run()\n",
+              "candidate")));
+
 INSTANTIATE_TEST_SUITE_P(
     BaseElsewhere, PythonInstances,
     ::testing::Values(

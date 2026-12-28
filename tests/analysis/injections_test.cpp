@@ -83,7 +83,8 @@ Looked look(std::string_view id, std::string_view text) {
                                    {});
     const auto root = ts_tree_root_node(tree.value().get());
     auto nodes = queries.injection_nodes().value();
-    (void)extract::find_prose(root, text, false, &nodes);
+    extract::ProseFinder prose(root, text, false);
+    extract::find_prose(prose, root, &nodes);
     return {.may_hold = nodes.may_hold(),
             .regions =
                 parse::find_injections(*queries.injections(), root, text, {}).regions.size()};

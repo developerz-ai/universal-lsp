@@ -215,7 +215,9 @@ TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
 }
 
 TEST_F(QueryRunner, APatternOfAnyNodeCanBeTurnedOff) {
-    // The release of tree-sitter goes on counting it, and reads a pattern that is not there.
+    // Upstream's ts_query_disable_pattern goes on counting it: a run then reads an entry that was
+    // taken out of the query's array. A debug build stops at an assertion; a release build finds
+    // the entry still in memory, and spends time on it. No query we ship has such a pattern.
     const std::vector<std::string_view> off{"local.reference"};
     EXPECT_EQ(names("(_) @local.reference", kDefs), std::vector<std::string>{});
     query_->disable_patterns_of(off);

@@ -2,11 +2,13 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/extract/def_extents.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/prefix_macros.hpp"
 #include "analysis/parse/time_limit.hpp"
 #include "analysis/types/annotate.hpp"
 #include "code_spans.hpp"
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -137,8 +140,11 @@ types::Provided provided_in(const FileFacts& facts) {
 
 } // namespace
 
-core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
-                                          std::string_view bytes, const ExtractContext& context) {
+/// `unseen`: what the parser was not shown of `bytes` (parse::unseen_macros).
+static core::Result<FileFacts> facts_of(const parse::Language& language, const TSTree* tree,
+                                        std::string_view bytes,
+                                        std::span<const parse::MacroSpan> unseen,
+                                        const ExtractContext& context) {
     TSNode root = ts_tree_root_node(tree);
     std::optional<detail::RustGivenItems> given;
     if (language.id() == "rust") {
@@ -166,16 +172,22 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     std::vector<Span> guests;
     const parse::Queries queries = language.queries();
     const auto* injections = queries.injections();
-    // Before the search for them: the walk goes by every node, and tells whether there is any.
+    const bool c_family = language.id() == "cpp" || language.id() == "c";
+    const bool rust = language.id() == "rust";
     const bool page = is_page(language.id());
-    const bool walked = (context.words != nullptr || context.prose != nullptr) &&
-                        (!page || language.id() == "php"); // of a page nothing is prose alone
-    auto embedded = queries.injection_nodes();
-    std::vector<Prose> prose;
-    if (walked && !status.cancelled) {
-        prose = find_prose(root, bytes, page, embedded ? &*embedded : nullptr);
+    std::optional<ProseFinder> prose;
+    if ((context.words != nullptr || context.prose != nullptr) &&
+        (!page || language.id() == "php")) { // of a page nothing is prose alone
+        prose.emplace(root, bytes, page);
     }
-    const bool none = walked && embedded && !embedded->may_hold();
+    auto* const on_the_way = prose ? &*prose : nullptr;
+    bool none = false;
+    if (prose && !c_family && !rust && !status.cancelled) { // those have a walk to find it on
+        // Before the search for guests: it goes by every node, and tells whether there is any.
+        auto embedded = queries.injection_nodes();
+        find_prose(*prose, root, embedded ? &*embedded : nullptr);
+        none = embedded && !embedded->may_hold();
+    }
     if (injections != nullptr && context.registry != nullptr && !status.cancelled && !none) {
         const parse::RunOptions options{
             .match_limit = language.rules().match_limit, .stop = context.stop, .locals = nullptr};
@@ -210,38 +222,37 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
-    const bool c_family = language.id() == "cpp" || language.id() == "c";
-    const auto macros = parse::unseen_macros(language.ts_language(), bytes); // not in the tree
     const auto described =
         language.id() == "ruby" ? collector.described() : std::vector<detail::Described>{};
     FileFacts facts;
     try {
         facts = std::move(collector).finalize(std::string(language.id()),
-                                              language.rules().receivers, macros, context.extents);
+                                              language.rules().receivers, unseen, context.extents);
     } catch (const core::Cancelled&) {
         return core::fail(cancelled()); // parse::TimeLimit
     }
     facts.partial = facts.partial || status.partial;
     facts.syntax_errors = ts_node_has_error(root);
-    if (c_family &&
-        !detail::cpp_scopes_into(facts, root, bytes, macros, context.stop, context.scratch)) {
+    if (c_family && !detail::cpp_scopes_into(facts, root, bytes, unseen, on_the_way, context.stop,
+                                             context.scratch)) {
         return core::fail(cancelled());
     }
-    if (facts.language == "rust") {
-        detail::rust_macro_blocks_into(facts, root, bytes, context.scratch);
+    if (rust) {
+        detail::rust_macro_blocks_into(facts, root, bytes, on_the_way, context.scratch);
     }
     if (given) {
         given->into(facts, bytes, context.scratch);
     }
     if (context.words != nullptr || context.prose != nullptr) {
         std::ranges::sort(guests, {}, &Span::begin);
+        const auto found = prose ? prose->take() : std::vector<Prose>{};
         if (context.words != nullptr) {
-            *context.words = code_words(facts, bytes, prose, guests);
+            *context.words = code_words(facts, bytes, found, guests);
         }
         // Rust's strings name what is in scope (`"{run}"`), so a map of it would be of comments
         // alone: too little for what it adds to an index, which ripgrep's has no room for.
-        if (context.prose != nullptr && walked && facts.language != "rust") {
-            *context.prose = encode_prose(prose, bytes, guests);
+        if (context.prose != nullptr && prose && !rust) {
+            *context.prose = encode_prose(found, bytes, guests);
         }
     }
     if (facts.language == kDocument &&
@@ -278,15 +289,23 @@ core::Result<FileFacts> extract_file_facts(const parse::Language& language, std:
         facts.skip = reason;
         return facts;
     }
+    std::vector<parse::MacroSpan> unseen;
     auto tree = parse::parse({.language = language.ts_language(),
                               .bytes = bytes,
                               .old_tree = nullptr,
-                              .included_ranges = {}},
+                              .included_ranges = {},
+                              .unseen = &unseen},
                              context.stop);
     if (!tree) {
         return core::fail(cancelled());
     }
-    return extract_from_tree(language, tree.value().get(), bytes, context);
+    return facts_of(language, tree.value().get(), bytes, unseen, context);
+}
+
+core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
+                                          std::string_view bytes, const ExtractContext& context) {
+    const auto unseen = parse::unseen_macros(language.ts_language(), bytes);
+    return facts_of(language, tree, bytes, unseen, context);
 }
 
 const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
@@ -295,50 +314,6 @@ const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
         return nullptr;
     }
     return &keyword_calls[static_cast<std::size_t>(label - keyword_labels.begin())];
-}
-
-/// The row of FileFacts::snippets that holds byte `at`, or kNone.
-static std::uint32_t snippet_row(const FileFacts& facts, std::uint32_t at) {
-    const auto& all = facts.snippets;
-    const auto next = std::ranges::upper_bound(all, at, {}, &Span::begin);
-    return next == all.begin() || std::prev(next)->end <= at
-               ? kNone
-               : static_cast<std::uint32_t>(next - all.begin() - 1);
-}
-
-std::string_view FileFacts::language_at(std::uint32_t at) const {
-    const auto row = snippet_row(*this, at);
-    return row == kNone ? std::string_view(language) : str(snippet_languages[row]);
-}
-
-std::uint32_t FileFacts::quoted_at(std::uint32_t at) const {
-    const auto row = snippets.empty() || language == kDocument ? kNone : snippet_row(*this, at);
-    return row == kNone ? kNone : snippet_languages[row].offset;
-}
-
-Span FileFacts::quote_around(std::uint32_t at) const {
-    return quoted_at(at) == kNone ? Span{} : snippets[snippet_row(*this, at)];
-}
-
-std::uint32_t GivenItems::around(std::uint32_t at) const {
-    const auto next = std::ranges::upper_bound(text, at, {}, &Span::begin);
-    auto call = next == text.begin() ? kNone : static_cast<std::uint32_t>(next - text.begin() - 1);
-    while (call != kNone && text[call].end <= at) {
-        call = outer[call];
-    }
-    return call;
-}
-
-std::uint32_t definition_at(const FileFacts& facts, std::uint32_t at) {
-    const auto& defs = facts.defs;
-    const auto next =
-        std::ranges::upper_bound(defs.range, at, {}, [](const Range& r) { return r.bytes.begin; });
-    auto d = next == defs.range.begin() ? kNone
-                                        : static_cast<std::uint32_t>(next - defs.range.begin() - 1);
-    while (d != kNone && defs.range[d].bytes.end <= at) {
-        d = defs.parent[d];
-    }
-    return d;
 }
 
 bool in_class(const FileFacts& facts, std::uint32_t def) {

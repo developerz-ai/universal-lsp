@@ -4,6 +4,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_RUST_ATTRIBUTES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/prose.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -53,9 +54,10 @@ std::string_view rust_aliased(TSNode item, std::string_view source);
 /// FileFacts::macro_blocks and macro_names: each block that calls a macro where an
 /// item may stand, as a statement, and each call among the items of a module, with the name
 /// when that may write no item: a known macro's (rust_macro_names.hpp), or one of the
-/// project's (rust_macro_items.hpp). The resolver decides whether it is.
+/// project's (rust_macro_items.hpp). The resolver decides whether it is. `prose` finds the file's
+/// on the way, if it is there.
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
-                            std::pmr::memory_resource* scratch);
+                            ProseFinder* prose, std::pmr::memory_resource* scratch);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -2,7 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/parse/injections.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include "analysis/parse/tree_walk.hpp"
 #include "analysis/support/bytes.hpp"
 
 #include <algorithm>
@@ -14,94 +14,12 @@
 namespace ulsp::analysis::extract {
 namespace {
 
-/// Over every node of a tree, once.
-class ProseWalk {
-public:
-    ProseWalk(TSNode root, std::string_view text, bool page, parse::InjectionNodes* embedded)
-        : text_(text), page_(page), errors_(ts_node_has_error(root)),
-          lost_(quotes_lost_at(root, text)) {
-        parse::TreeCursor cursor(root);
-        std::vector<TSNode> above;
-        std::uint32_t at = ts_node_start_byte(root);
-        for (;;) {
-            const TSNode node = cursor.node();
-            if (embedded != nullptr) {
-                embedded->see(node, above.empty() ? nullptr : &above.back());
-            }
-            if (!above.empty()) {
-                add(above.back(), at, ts_node_start_byte(node));
-                at = std::max(at, ts_node_start_byte(node));
-            }
-            if (ts_tree_cursor_goto_first_child(cursor.get())) {
-                above.push_back(node);
-                lists_ += is_list(node) ? 1U : 0U;
-                continue;
-            }
-            add(node, at, ts_node_end_byte(node));
-            at = std::max(at, ts_node_end_byte(node));
-            while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                    return;
-                }
-                add(above.back(), at, ts_node_end_byte(above.back()));
-                at = std::max(at, ts_node_end_byte(above.back()));
-                lists_ -= is_list(above.back()) ? 1U : 0U;
-                above.pop_back();
-            }
-        }
-    }
-
-    std::vector<Prose> take() noexcept { return std::move(found_); }
-
-private:
-    void add(TSNode node, std::uint32_t begin, std::uint32_t end) {
-        if (begin >= end || lists_ != 0) {
-            return;
-        }
-        const Kind kind = kind_of(node);
-        if (kind == Kind::page || (kind == Kind::prose && (!errors_ || is_prose(node, lost_)))) {
-            found_.push_back(
-                {{begin, end}, kind == Kind::page ? ProseKind::page : prose_kind(node)});
-        }
-    }
-
-    enum class Kind : std::uint8_t { unknown, code, prose, page, may_be_a_list };
-
-    /// Asked of every node: a type's name is read once.
-    Kind kind_of(TSNode node) {
-        const std::size_t symbol = ts_node_symbol(node);
-        if (symbol >= known_.size()) {
-            known_.resize(symbol + 1, Kind::unknown);
-        }
-        if (known_[symbol] == Kind::unknown) {
-            const std::string_view type = ts_node_type(node);
-            known_[symbol] = may_list_words(type)      ? Kind::may_be_a_list
-                             : page_ && type == "text" ? Kind::page
-                             : is_prose(type)          ? Kind::prose
-                                                       : Kind::code;
-        }
-        return known_[symbol];
-    }
-
-    static ProseKind prose_kind(TSNode node) {
-        const std::string_view type = ts_node_type(node);
-        return type.find("comment") != std::string_view::npos ? ProseKind::comment
-               : is_string(type)                              ? ProseKind::string
-                                                              : ProseKind::other;
-    }
-
-    bool is_list(TSNode node) {
-        return kind_of(node) == Kind::may_be_a_list && word_list(node, text_) != WordList::none;
-    }
-
-    std::string_view text_;
-    bool page_;
-    bool errors_;
-    std::uint32_t lost_;
-    std::size_t lists_ = 0;   // open around the cursor
-    std::vector<Kind> known_; // by grammar symbol
-    std::vector<Prose> found_;
-};
+ProseKind prose_kind(TSNode node) {
+    const std::string_view type = ts_node_type(node);
+    return type.find("comment") != std::string_view::npos ? ProseKind::comment
+           : is_string(type)                              ? ProseKind::string
+                                                          : ProseKind::other;
+}
 
 constexpr unsigned kind_bits = 2;
 constexpr std::uint64_t kind_mask = (1U << kind_bits) - 1U;
@@ -110,9 +28,53 @@ constexpr char known_byte = 1;
 
 } // namespace
 
-std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page,
-                              parse::InjectionNodes* embedded) {
-    return ProseWalk(root, text, page, embedded).take();
+ProseFinder::ProseFinder(TSNode root, std::string_view text, bool page)
+    : text_(text), page_(page), errors_(ts_node_has_error(root)), lost_(quotes_lost_at(root, text)),
+      at_(ts_node_start_byte(root)) {}
+
+void ProseFinder::add(TSNode node, std::uint32_t end) {
+    const auto begin = at_;
+    at_ = std::max(at_, end);
+    if (begin >= end || lists_ != 0) {
+        return;
+    }
+    const Kind kind = kind_of(node);
+    if (kind == Kind::page || (kind == Kind::prose && (!errors_ || is_prose(node, lost_)))) {
+        found_.push_back({{begin, end}, kind == Kind::page ? ProseKind::page : prose_kind(node)});
+    }
+}
+
+/// Asked of every node: a type's name is read once.
+ProseFinder::Kind ProseFinder::kind_of(TSNode node) {
+    const std::size_t symbol = ts_node_symbol(node);
+    if (symbol >= known_.size()) {
+        known_.resize(symbol + 1, Kind::unknown);
+    }
+    if (known_[symbol] == Kind::unknown) {
+        const std::string_view type = ts_node_type(node);
+        known_[symbol] = may_list_words(type)      ? Kind::may_be_a_list
+                         : page_ && type == "text" ? Kind::page
+                         : is_prose(type)          ? Kind::prose
+                                                   : Kind::code;
+    }
+    return known_[symbol];
+}
+
+bool ProseFinder::is_list(TSNode node) {
+    return kind_of(node) == Kind::may_be_a_list && word_list(node, text_) != WordList::none;
+}
+
+void find_prose(ProseFinder& prose, TSNode root, parse::InjectionNodes* embedded) {
+    (void)parse::walk_tree(
+        root,
+        [&](TSNode node) {
+            if (embedded != nullptr) {
+                embedded->see(node, prose.around());
+            }
+            prose.enter(node);
+            return true;
+        },
+        [&] { prose.leave(); });
 }
 
 std::string encode_prose(std::span<const Prose> prose, std::string_view text,

@@ -5,26 +5,12 @@
 // progress waits for one at their depth. Upstream finds out about each node's siblings,
 // field, supertypes, parent and range before it looks; here it looks first.
 
-// The first of the states that the current node can say anything to. They are in the order of the
-// depth they began at, and none waits for a node more levels below it than its pattern has: in
-// `a.b().c().d()` each call waits for its arguments, but those further out for nodes further up.
-// From where one went on (`changed_depth`), all are to be compared with each other again.
-static uint32_t ts_query_cursor__first_concerned(const TSQueryCursor *self) {
-  if (self->states_out_of_order) return 0;
-  uint32_t deepest = self->query->deepest_step;
-  uint32_t start_depth = self->depth > deepest ? self->depth - deepest : 0;
-  if (self->changed_depth < start_depth) start_depth = self->changed_depth;
-  uint32_t i = self->states.size;
-  while (i > 0 && array_get(&self->states, i - 1)->start_depth >= start_depth) i--;
-  return i;
-}
-
 // Whether a match in progress has to be told of the current node: it waits for one at this
-// depth, or one went since they were last compared with each other, which upstream does again at
-// every node (another may be finished now).
+// depth, or the states are others than when they were last compared with each other, which
+// upstream does again at every node (one may be finished now that another is gone).
 static bool ts_query_cursor__awaits_node(const TSQueryCursor *self) {
-  if (self->changed_depth != UINT32_MAX) return true;
-  for (unsigned i = ts_query_cursor__first_concerned(self); i < self->states.size; i++) {
+  if (self->states_changed) return true;
+  for (unsigned i = 0; i < self->states.size; i++) {
     const QueryState *state = array_get(&self->states, i);
     const QueryStep *step = array_get(&self->query->steps, state->step_index);
     if ((uint32_t)state->start_depth + (uint32_t)step->depth == self->depth) return true;

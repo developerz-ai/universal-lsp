@@ -11,10 +11,8 @@
 #    every analysis state. That is for the build itself, an installed plugin's queries and a
 #    structural search (Ruby: 0.5 s of CPU, 0.1 s patched).
 # 3. A run looks whether a node concerns any pattern before it finds out about the node
-#    (query_walk.cmake, .inc), finds the patterns that start at one in a table by its symbol,
-#    and looks once for the fields that several patterns say a node must not have. A node is
-#    shown to the matches in progress that it can concern, not to each: in a chain of 4,000
-#    calls that was every link for each node.
+#    (query_walk.inc), finds the patterns that start at one in a table by its symbol, and looks
+#    once for the fields that several patterns say a node must not have.
 #
 # All decide the same: query_analysis_test compares them with upstream's file, for shipped,
 # generated and rejected queries.
@@ -150,7 +148,225 @@ _ulsp_replace_query([=[
   } else if (!ts_query__analyze_patterns(self, error_offset)) {
 ]=])
 
-include("${CMAKE_CURRENT_LIST_DIR}/query_walk.cmake") # 3.
+# --- 3. The walk. `states_changed`: a state went, or was compared for the first time.
+_ulsp_replace_query([=[
+  Array(PatternEntry) pattern_map;
+]=] [=[
+  Array(PatternEntry) pattern_map;
+  // By symbol, one more than the place in `pattern_map` of the first pattern that starts at it.
+  Array(uint32_t) first_patterns;
+]=])
+_ulsp_replace_query([=[
+  bool on_visible_node;
+  bool ascending;
+]=] [=[
+  bool states_changed;
+  bool on_visible_node;
+  bool ascending;
+]=])
+_ulsp_replace_query([=[
+static inline void ts_query__pattern_map_insert(
+]=] [=[
+// Fills `first_patterns`. An error's symbol is past the language's: it is searched for.
+static void ts_query__index_first_patterns(TSQuery *self) {
+  array_clear(&self->first_patterns);
+  array_grow_by(&self->first_patterns, ts_language_symbol_count(self->language));
+  for (uint32_t i = self->pattern_map.size; i > self->wildcard_root_pattern_count; i--) {
+    TSSymbol symbol = array_get(&self->steps,
+      array_get(&self->pattern_map, i - 1)->step_index
+    )->symbol;
+    if (symbol < self->first_patterns.size) {
+      *array_get(&self->first_patterns, symbol) = i;
+    }
+  }
+}
+
+static inline bool ts_query__first_pattern(
+  const TSQuery *self,
+  TSSymbol symbol,
+  uint32_t *result
+) {
+  if (symbol >= self->first_patterns.size) {
+    return ts_query__pattern_map_search(self, symbol, result);
+  }
+  uint32_t place = *array_get(&self->first_patterns, symbol);
+  *result = place - 1u;
+  return place > 0;
+}
+
+static inline void ts_query__pattern_map_insert(
+]=])
+_ulsp_replace_query([=[
+    .pattern_map = array_new(),
+]=] [=[
+    .pattern_map = array_new(),
+    .first_patterns = array_new(),
+]=])
+_ulsp_replace_query([=[
+  array_delete(&self->string_buffer);
+  return self;
+}
+]=] [=[
+  array_delete(&self->string_buffer);
+  ts_query__index_first_patterns(self);
+  return self;
+}
+]=])
+_ulsp_replace_query([=[
+  if (self) {
+    array_delete(&self->steps);
+    array_delete(&self->pattern_map);
+]=] [=[
+  if (self) {
+    array_delete(&self->steps);
+    array_delete(&self->pattern_map);
+    array_delete(&self->first_patterns);
+]=])
+# A pattern of any node (`(_)`) that is turned off is counted no longer: upstream goes on, and reads
+# as many entries of what may be an empty array.
+_ulsp_replace_query([=[
+    if (pattern->pattern_index == pattern_index) {
+      array_erase(&self->pattern_map, i);
+      i--;
+    }
+  }
+]=] [=[
+    if (pattern->pattern_index == pattern_index) {
+      array_erase(&self->pattern_map, i);
+      if (i < self->wildcard_root_pattern_count) self->wildcard_root_pattern_count--;
+      i--;
+    }
+  }
+  ts_query__index_first_patterns(self);
+]=])
+_ulsp_replace_query([=[
+  self->on_visible_node = true;
+  self->next_state_id = 0;
+]=] [=[
+  self->on_visible_node = true;
+  self->states_changed = false;
+  self->next_state_id = 0;
+]=])
+_ulsp_replace_query([=[
+// Walk the tree, processing patterns until at least one pattern finishes,
+]=] [=[
+#include "query_walk.inc"
+
+// Walk the tree, processing patterns until at least one pattern finishes,
+]=])
+# Where the walk is, for a callback that is asked once in a hundred steps.
+_ulsp_replace_query([=[
+    if (self->query_options && self->query_options->progress_callback) {
+      self->query_state.current_byte_offset]=] [=[
+    if (
+      self->operation_count == 0 &&
+      self->query_options && self->query_options->progress_callback
+    ) {
+      self->query_state.current_byte_offset]=])
+_ulsp_replace_query([=[
+        self->states.size -= deleted_count;
+]=] [=[
+        self->states.size -= deleted_count;
+        if (deleted_count > 0) self->states_changed = true;
+]=])
+_ulsp_replace_query([=[
+      TSNode parent_node = ts_tree_cursor_parent_node(&self->cursor);
+
+      uint32_t start_byte = ts_node_start_byte(node);
+]=] [=[
+      bool node_intersects_range, parent_intersects_range;
+      ts_query_cursor__intersect_range(
+        self, node, &node_intersects_range, &parent_intersects_range
+      );
+
+      TSSymbol symbol = 0;
+      uint32_t first_pattern = 0;
+      bool starts_pattern = false;
+      if (self->on_visible_node) {
+        symbol = ts_node_symbol(node);
+        starts_pattern = ts_query__first_pattern(self->query, symbol, &first_pattern);
+      }
+      const bool may_start = starts_pattern || self->query->wildcard_root_pattern_count > 0;
+
+      if (self->on_visible_node && (may_start || ts_query_cursor__awaits_node(self))) {
+]=] "        bool is_named = ts_node_is_named(node);")
+_ulsp_replace_query([=[
+        bool parent_is_error =
+          !ts_node_is_null(parent_node) &&
+          ts_node_symbol(parent_node) == ts_builtin_sym_error;
+]=] [=[
+        bool parent_is_error = may_start && ts_query_cursor__parent_is_error(self);
+]=])
+_ulsp_replace_query([=[
+        unsigned i;
+        if (ts_query__pattern_map_search(self->query, symbol, &i)) {
+]=] [=[
+        unsigned i = first_pattern;
+        if (starts_pattern) {
+]=])
+# Which fields a node must not have (`!receiver`), a list for each pattern that says so, mostly the
+# same one: looked for once a node, and only where the rest of the step matches.
+_ulsp_replace_query([=[
+        // Update all of the in-progress states with current node.
+]=] [=[
+        uint16_t absent_list_id = 0;
+        bool fields_absent = true;
+
+        // Update all of the in-progress states with current node.
+]=])
+_ulsp_replace_query([=[
+          if (step->negated_field_list_id) {
+]=] [=[
+          if (node_does_match && step->negated_field_list_id) {
+            if (step->negated_field_list_id != absent_list_id) {
+              absent_list_id = step->negated_field_list_id;
+              fields_absent = ts_query_cursor__lacks_fields(self, node, absent_list_id);
+            }
+            node_does_match = fields_absent;
+          }
+
+]=] "          // Remove states immediately if it is ever clear that they cannot match.")
+_ulsp_replace_query([=[
+        for (unsigned j = 0; j < self->states.size; j++) {
+          QueryState *state = array_get(&self->states, j);
+          if (state->dead) {
+]=] [=[
+        const uint32_t compared_count = self->states.size;
+        for (unsigned j = 0; j < self->states.size; j++) {
+          QueryState *state = array_get(&self->states, j);
+          if (state->dead) {
+]=])
+_ulsp_replace_query([=[
+                did_match = true;
+                j--;
+              }
+            }
+          }
+        }
+]=] [=[
+                did_match = true;
+                j--;
+              }
+            }
+          }
+        }
+        self->states_changed = self->states.size != compared_count;
+]=])
+# What else takes a state out: a match its caller removes, and one given up for a capture.
+_ulsp_replace_query([=[
+      array_erase(&self->states, i);
+      return;
+]=] [=[
+      array_erase(&self->states, i);
+      self->states_changed = true;
+      return;
+]=])
+_ulsp_replace_query([=[
+      array_erase(&self->states, first_unfinished_state_index);
+]=] [=[
+      array_erase(&self->states, first_unfinished_state_index);
+      self->states_changed = true;
+]=])
 
 file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")
 configure_file("${TREE_SITTER_SRC}/lib.c" "${TREE_SITTER_PATCHED}/lib.c" COPYONLY)

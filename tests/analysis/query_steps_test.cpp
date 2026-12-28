@@ -72,53 +72,14 @@ TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
     EXPECT_LE(run, 2 * walked) << "a cursor takes " << walked << " steps over the tree";
 }
 
-// `a.m0().m1()...`, as a builder is written or a query generated: each link's call has the one
-// before it inside, and all of them wait for their arguments. A node is shown to those that it can
-// concern, not to each: it was 60 times the work for 8 times the links.
-TEST(QuerySteps, TheLinksOfAChainAreLinear) {
-    struct Sample {
-        std::string_view language;
-        std::string_view before;
-        std::string_view after;
-    };
-
-    for (const auto& [id, before, after] :
-         {Sample{"typescript", "", ";\n"}, Sample{"javascript", "", ";\n"},
-          Sample{"python", "", "\n"}, Sample{"ruby", "", "\n"},
-          Sample{"java", "class C { void f() { ", "; } }"},
-          Sample{"csharp", "class C { void f() { ", "; } }"}, Sample{"cpp", "void f() { ", "; }"},
-          Sample{"c", "void f() { ", "; }"}, Sample{"go", "package p\nfunc f() { ", " }\n"},
-          Sample{"rust", "fn f() { ", "; }"}, Sample{"kotlin", "fun f() { ", " }\n"},
-          Sample{"swift", "func f() { ", " }\n"}}) {
-        SCOPED_TRACE(id);
-        const auto& language = test::language(id);
-        const auto queries = language.queries();
-        const auto cost = [&](int links) {
-            std::string text = std::string(before) + "a";
-            for (int i = 0; i < links; ++i) {
-                text += ".m" + std::to_string(i) + "()";
-            }
-            text += after;
-            const auto tree = parsed(language, text);
-            const TSNode root = ts_tree_root_node(tree.get());
-            const parse::ParentCache parents; // as an extraction has one
-            return ulsp::test::steps_of([&] {
-                for (const auto* query : {&queries.extraction(), queries.scope_query()}) {
-                    if (query != nullptr) {
-                        (void)parse::run_query(*query, root, text, {}, [](const parse::Match&) {});
-                    }
-                }
-            });
-        };
-        EXPECT_LE(ulsp::test::growth(cost, 50), ulsp::test::linear);
-    }
-}
-
-// `x0 + x1 + ...`: C# asks of each name that stands alone that it is in none of three things,
-// anywhere above it (#not-has-ancestor?), and the first of N is N levels down.
+// `x0 + x1 + ...`: the first of N names is N levels down, and C# asks of each that it is in none
+// of three things, anywhere above it.
 TEST(QuerySteps, TheTermsOfASumAreNotEachLookedAboveToTheTop) {
     const auto& csharp = test::language("csharp");
-    const auto queries = csharp.queries();
+    const parse::CompiledQuery query(csharp.ts_language(),
+                                     "((identifier) @name (#not-has-ancestor? @name qualified_name"
+                                     " using_directive type_parameter_list))",
+                                     "query_steps_test");
     const auto cost = [&](int terms) {
         std::string text = "class C { void f() { g(x0";
         for (int i = 1; i < terms; ++i) {
@@ -126,10 +87,10 @@ TEST(QuerySteps, TheTermsOfASumAreNotEachLookedAboveToTheTop) {
         }
         text += "); } }";
         const auto tree = parsed(csharp, text);
-        const parse::ParentCache parents;
+        const parse::ParentCache parents; // as an extraction has one
         int names = 0;
         const auto steps = ulsp::test::steps_of([&] {
-            (void)parse::run_query(queries.extraction(), ts_tree_root_node(tree.get()), text, {},
+            (void)parse::run_query(query, ts_tree_root_node(tree.get()), text, {},
                                    [&](const parse::Match&) { ++names; });
         });
         EXPECT_GE(names, terms);

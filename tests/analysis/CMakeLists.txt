@@ -415,7 +415,8 @@ if(ULSP_COUNT_STEPS)
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
-        src/resolve/definition_readers.cpp src/resolve/extensions.cpp
+        src/resolve/definition_readers.cpp src/resolve/extension_names.cpp
+        src/resolve/extensions.cpp
         src/resolve/import_readers.cpp src/resolve/imported_names.cpp
         src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
         src/resolve/kotlin_members.cpp src/resolve/lookup.cpp

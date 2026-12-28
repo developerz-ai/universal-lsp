@@ -342,31 +342,34 @@ TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
 }
 
 // Whether a class names a base was looked for among all references of its file, for each class of
-// it that a walk came by.
+// it that a walk came by: what the next one costs says nothing of the file.
 TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
-    const auto cost = [&](int classes) {
+    const auto cost = [&](int calls) {
         fs::remove_all(repo());
-        std::string text;
-        for (int i = 0; i < classes; ++i) {
-            text += "class Of" + std::to_string(i) +
-                    ":\n    def go(self, x):\n        return len(str(abs(x)))\n\n\n";
+        std::string text = "class First:\n    def go(self):\n        return 1\n\n\n"
+                           "class Next:\n    def run(self):\n        return 1\n\n\n"
+                           "def many(x):\n";
+        for (int i = 0; i < calls; ++i) {
+            text += "    len(str(abs(x)))\n";
         }
         spit(repo() / "shop.py", text);
-        const auto snap = reopened("alone" + std::to_string(classes));
-        const auto rows = snap->rows_of_file(snap->file_index("shop.py").value());
+        const auto snap = reopened("alone" + std::to_string(calls));
         indexer::ProgramStarts starts(*snap);
         indexer::SameNames names(*snap);
         indexer::MadeByName made(*snap, starts, names);
-        std::size_t alone = 0;
-        const auto taken = steps_of([&] {
-            for (const auto row : rows) {
-                alone += made.holds(row) ? 1U : 0U;
-            }
-        });
-        EXPECT_EQ(alone, static_cast<std::size_t>(classes));
-        return taken;
+        const auto holds = [&](const std::string& name) {
+            const auto rows = indexer::resolve_symbol(*snap, name);
+            EXPECT_EQ(rows.size(), 1U);
+            return steps_of([&] {
+                for (const auto row : rows) {
+                    EXPECT_TRUE(made.holds(row)) << name;
+                }
+            });
+        };
+        holds("First");
+        return holds("Next");
     };
-    EXPECT_LE(growth(cost, 100), in_order);
+    EXPECT_LE(growth(cost, 1000), 2);
 }
 
 // Which function the label of a call stands in was looked for among all definitions of the file,

@@ -214,7 +214,7 @@ TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
                 each(n, [](const std::string& i) { return "fun T" + i + ".put() {}\n"; });
             return change;
         },
-        60, true, true);
+        300, true, true); // at 60 the rest of the work hides it
 }
 
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {

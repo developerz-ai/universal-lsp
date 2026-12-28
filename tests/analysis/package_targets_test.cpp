@@ -216,15 +216,33 @@ TEST(PackageTargets, NothingBehindAFileThatIsTakenIsAGuess) {
               Files{"a.ts"});
 }
 
-TEST(PackageTargets, WhatIsNestedTooDeepTakesNothingAwayBesideIt) {
-    std::string deep = R"("./deep.ts")";
+/// A file under more conditions than are read, each of them `condition`.
+std::string too_deep(const std::string& condition) {
+    std::string out = R"("./deep.ts")";
     for (int i = 0; i < 20; ++i) {
-        deep = R"({"dev": )" + deep + "}";
+        out = R"({")" + condition + R"(": )" + out + "}";
     }
-    const auto exports = R"({"dev": )" + deep + R"(, "default": "./a.ts"})";
-    EXPECT_EQ(tried(exports, {}), std::vector<std::string>{"a.ts"});
+    return out;
+}
+
+TEST(PackageTargets, WhatIsNestedTooDeepTakesNothingAwayBesideIt) {
+    using Files = std::vector<std::string>;
+    const auto exports = R"({"dev": )" + too_deep("dev") + R"(, "default": "./a.ts"})";
+    EXPECT_EQ(tried(exports, {}), Files{"a.ts"});
     // Where it is met it is what Node takes, and `a.ts` is only a guess then.
-    EXPECT_EQ(tried(exports, {"dev"}), std::vector<std::string>{"a.ts"});
+    EXPECT_EQ(tried(exports, {"dev"}), Files{"a.ts"});
+    EXPECT_EQ(tried("[" + too_deep("dev") + R"(, "./a.ts"])", {}), Files{"a.ts"});
+}
+
+// It may be a file, which ends a list, as a `null` that is written there does not.
+TEST(PackageTargets, NothingBehindWhatIsNestedTooDeepIsTaken) {
+    using Files = std::vector<std::string>;
+    const auto deep = too_deep("default");
+    EXPECT_EQ(tried("[" + deep + R"(, "./b.ts"])", {}), Files{});
+    EXPECT_EQ(tried(R"({"default": )" + deep + R"(, "import": "./b.ts"})", {}), Files{});
+    EXPECT_EQ(tried(R"({"import": [)" + deep + R"(, "./b.ts"], "default": "./c.ts"})", {}),
+              Files{"c.ts"});
+    EXPECT_EQ(tried(R"([{"default": null}, "./b.ts"])", {}), Files{"b.ts"});
 }
 
 TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {

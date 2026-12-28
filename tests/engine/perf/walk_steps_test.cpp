@@ -72,10 +72,13 @@ TEST_F(WalkSteps, SubclassesOfOneFileAreAskedOnceForTheirConstructors) {
     EXPECT_LE(growth(cost, 40), in_order);
 }
 
+/// Callers that make up most of a walk: beside them it reads the file of each method they may
+/// mean, whether it declares a test, and there are eight times as many of those.
+constexpr int callers = 1'000;
+
 // `x.go()` that may mean any of 24 methods is an edge to each: a walk that comes by all of
 // them has met its callers at the first.
 TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
-    constexpr int callers = 400;
     const auto cost = [&](int methods) {
         fs::remove_all(repo());
         for (int i = 0; i < methods; ++i) {
@@ -152,7 +155,6 @@ TEST_F(WalkSteps, AFileWithoutTheNameIsNotReadWhereATestIsLookedFor) {
 // The same where each of the methods overrides another: a walk that comes by all of them asks
 // for the uses of every one that is overridden, and those are the same callers.
 TEST_F(WalkSteps, CallersOfManyOverriddenMethodsArePutBackOnce) {
-    constexpr int callers = 400;
     const auto cost = [&](int bases) {
         fs::remove_all(repo());
         for (int i = 0; i < bases; ++i) {

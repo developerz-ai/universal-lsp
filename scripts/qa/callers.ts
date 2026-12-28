@@ -32,7 +32,7 @@ import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { fnv1a, QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
-import { ulsp } from './lib/ulsp.ts';
+import { at, list, ulsp } from './lib/ulsp.ts';
 import { copyFiles, snapshotTree } from './lib/workspace.ts';
 import type { ScipIndex } from './scip-decode.ts';
 import { runIndexer, scopedSources } from './scip-indexer.ts';
@@ -178,6 +178,12 @@ export function tally(
   return out;
 }
 
+/** The files of ulsp's answer. What overrides the function is in it as well, and is no caller. */
+export function callersOf(data: unknown): Set<string> {
+  const incoming = list(at(data, 'incoming')).filter(({ edge }) => !/^overrides/.test(`${edge}`));
+  return fromUlsp('callers', { incoming }).files;
+}
+
 const share = (part: number, of: number) => (of === 0 ? '-' : `${((part / of) * 100).toFixed(1)}%`);
 
 export async function callersMain(argv: string[]): Promise<number> {
@@ -235,10 +241,7 @@ export async function callersMain(argv: string[]): Promise<number> {
     ] as const) {
       const said = await ulsp(ctx, 'relations', [`${q.path}:${q.name}`, '--limit', MOST, ...flags]);
       const known = said.envelope?.status === 'ok';
-      answers[arm].push({
-        q,
-        files: known ? fromUlsp('callers', said.envelope?.data).files : null,
-      });
+      answers[arm].push({ q, files: known ? callersOf(said.envelope?.data) : null });
     }
     const said = await cg(['callers', q.name, '-f', q.path, '-l', MOST, '--json', '-p', theirs]);
     const json = parseCodegraph(said.stdout) as { targets?: unknown[] } | null;

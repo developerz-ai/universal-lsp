@@ -262,7 +262,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true, false,
                       enclosing); // a member of the variable's type, not the class's
     }
-    if (self_.language != "csharp" && !rust) { // a Rust value is no module of its name
+    // `Till.make()` where a function or a callback has a `Till` of its own: not the imported one.
+    const bool own = self_.unseen_names == extract::UnseenNames::es_module &&
+                     !self_.imports_by_name.find(receiver_sid).empty() &&
+                     local(receiver_sid, RefContext::type, enclosing).found();
+    if (self_.language != "csharp" && !rust && !own) { // a Rust value is no module of its name
         if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
             return imported;
@@ -354,7 +358,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                    : Outcome{};
     };
     // C#: which `Constants` it is, the usings and the projects say; a whole name does not.
-    const bool scoped = self_.language == "csharp" && !path;
+    const bool scoped = own || (self_.language == "csharp" && !path);
     auto types = scoped ? types_named(receiver, enclosing) : Outcome{};
     if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
         return o;
@@ -365,7 +369,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o = members(std::move(o));
         }
         ClosedSets(*this).of_path(o);
-        if (self_.imports_by_name.find(receiver_sid).empty()) {
+        if (own || self_.imports_by_name.find(receiver_sid).empty()) {
             o.demote_if([&](SymRef t) { return unimported(t); });
         }
         if (o.kind != Outcome::Kind::none && !Overloads(*this).refuses(o)) {

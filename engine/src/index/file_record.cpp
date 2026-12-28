@@ -20,7 +20,9 @@ FactsSummary summarize(const analysis::extract::FileFacts& facts) {
             has(TestKind::test) || has(TestKind::suite) || has(TestKind::titled),
             has(TestKind::named),
             analysis::resolve::sets_autoload(facts),
-            has(TestKind::provider) || has(TestKind::everywhere)};
+            has(TestKind::provider) || has(TestKind::everywhere),
+            analysis::resolve::found_by_no_name(facts),
+            analysis::resolve::package_key(facts.package)};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

@@ -315,7 +315,10 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
         report.apply = commit(upserts, removals);
     }
     for (const auto& problem : report.apply.problems) {
-        log(problem.ours ? core::LogLevel::error : core::LogLevel::warn, problem.what);
+        log(core::LogLevel::warn, problem.what);
+    }
+    if (!report.apply.resolved_anew.empty()) {
+        log(core::LogLevel::error, report.apply.resolved_anew);
     }
     if (report.changed != 0) {
         ++epoch_;

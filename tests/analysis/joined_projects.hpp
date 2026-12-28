@@ -122,6 +122,37 @@ inline const Project kSharedPackages{
     {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
                   "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
 
+/// Code that a file shows and does not run, in fences and in a string, and a method that a block
+/// gives an object nobody names. What each says of a whole file (a package, a `global using`, an
+/// include, a `#[path]`, an extension) is of no file here: only of the ones that say it themselves.
+inline const Project kShown{
+    {"README.md",
+     "# Till\n\n```go\npackage till\n\nfunc Total() int { return 1 }\n```\n\n"
+     "```kotlin\npackage p\n\nfun Till.total(): Int { return 1 }\n```\n\n"
+     "```csharp\nglobal using Shop;\n\nstatic class More { static int Sum(this Till t) => 1; }\n"
+     "```\n\n```c\n#include <till.h>\n#define SUM(x) x\nint sum(void) { return SUM(1); }\n"
+     "```\n\n```rust\n#[path = \"other.rs\"]\nmod parts;\n```\n\n"
+     "```php\n<?php\nfunction Total() {}\n```\n"},
+    {"docs/java.md", "```java\npackage p;\nclass Till { int total() { return 1; } }\n```\n"},
+    {"p/Till.kt", "package p\nclass Till {}\nfun Till.total(): Int { return 2 }\n"},
+    {"q/Use.java",
+     "package q;\nimport p.*;\nclass Use { int go(Till t) { return TillKt.total(t); } }\n"},
+    {"q/Use.kt", "package q\nimport p.*\nfun go(t: Till): Int { return t.total() }\n"},
+    {"cs/Till.cs", "namespace Shop;\npublic class Till { }\n"},
+    {"cs/Use.cs", "namespace Web;\nclass Use { int Go(Till t) => t.Sum(); }\n"},
+    {"till/till.go", "package till\n\nfunc go_() int { return Total() }\n"},
+    {"src/till.c", "#include \"till.h\"\nint go(void) { return sum(); }\n"},
+    {"src/till.h", "int sum(void);\n"},
+    {"src/main.rs", "mod parts;\nfn main() { parts::go(); }\n"},
+    {"src/parts.rs", "pub fn go() {}\n"},
+    {"web/till.php", "<?php\nfunction go() { return total(); }\n"},
+    {"app/till.rb", "class Till\n  def total\n    1\n  end\nend\n"},
+    {"spec/till_spec.rb",
+     "def stub\n  Class.new(Till) do\n    def total\n      2\n    end\n  end\nend\n"
+     "Till.class_eval do\n  def more\n    total\n  end\nend\n"
+     "File.write('a.c', <<~C)\n  #include <till.h>\n  int sum(void) { return 1; }\nC\n"},
+    {"app/use.rb", "def go(till)\n  till.more\n  till.total\n  Till.new.more\nend\n"}};
+
 } // namespace ulsp::analysis::test
 
 #endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

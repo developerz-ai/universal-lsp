@@ -184,6 +184,7 @@ add_library(ulsp_analysis
     src/resolve/kotlin_extensions.cpp
     src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
+    src/resolve/extension_names.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/lookup_global.cpp

@@ -22,6 +22,7 @@
 namespace ulsp::analysis::resolve {
 
 struct Workspace;
+class FileRecords;
 
 struct NameEntry {
     SymRef ref;
@@ -63,13 +64,16 @@ private:
 static_assert(sizeof(NameEntry) == 16 && sizeof(NameEntries) == 24,
               "one table slot per name, no padding: these are the resolver's largest tables");
 
-/// Extensions of one name (modifier::receiver), by the last name of the class their
+/// Extensions of one name and family (modifier::receiver), by the last name of the class their
 /// receiver names (Defs::receiver: `fun C.m()`, `this C c`: `C`; through `import p.C
 /// as A` or `using A = p.C;`, `A` too); `any`: those no one name narrows (`fun <T>
 /// Box<T>.m()`, `this T t`, one written in a Kotlin class).
 struct Extensions {
     FlatMap<Sid, std::vector<SymRef>> by_receiver;
     std::vector<SymRef> any;
+    /// Those of saved files, whose receivers nobody has read yet: none in what
+    /// QualifiedNames::extensions gives.
+    std::vector<SymRef> unread;
 };
 
 /// A Ruby or Python reference that includes or inherits a module or class.
@@ -86,30 +90,27 @@ public:
         : strings_(strings), languages_(languages) {}
 
     /// Has the definitions of `saved`'s files too, each under its two names. It outlives this.
-    void attach(const Saved& saved) { saved_ = &saved; }
+    void attach(const Saved& saved);
 
     void add(FileId file, const FileRecord& record);
-    /// What is here of the file beside its definitions by their own names: all that a saved
-    /// file does not have under a name.
+    /// What is here of the file beside its definitions by their own names: all that the names of a
+    /// saved file's definitions do not bring in.
     void add_beside(FileId file, const FileRecord& record);
     void remove(FileId file, const FileRecord& record);
 
     // What these give is good until a file is added or removed.
     std::span<const NameEntry> by_name(Sid name);
     std::span<const NameEntry> by_qname(Sid qname);
-    std::span<const FileId> in_package(Sid package) const;
-    /// The files whose class is called `name` (FileRecord::file_class).
-    std::span<const FileId> file_class(Sid name) const;
     /// Two languages of `family` have files here, and share their packages.
     bool mixed(Sid family) const;
     /// The constants called `name` of a family's files, not in a body: what a
     /// case label may read, without a row of another language's.
     std::span<const SymRef> global_constants(Sid family, Sid name);
-    /// The extensions called `name`, or null.
-    const Extensions* extensions(Sid name) const;
+    /// The extensions called `name` of a family's files, or null. `records`: those files'.
+    const Extensions* extensions(Sid family, Sid name, FileRecords& records);
     /// The methods called `name` that interfaces of a family's files ask for: Go's, whose
     /// types name no interface they implement.
-    std::span<const SymRef> interface_methods(Sid family, Sid name) const;
+    std::span<const SymRef> interface_methods(Sid family, Sid name);
     /// `qname` names a namespace and no class.
     bool is_namespace(Sid qname);
     /// The files of `family` with a project-wide import of `spec` (C# `global using`),
@@ -117,8 +118,10 @@ public:
     std::span<const FileId> project_usings(Sid family, Sid spec) const;
 
 private:
-    /// Has the three below, of all the files there are: a saved one is asked for first.
+    /// Has these, of all the files there are: a saved one is asked for first.
     friend struct Workspace;
+    std::span<const FileId> in_package(Sid package) const;
+    std::span<const FileId> file_class(Sid name) const;
     std::span<const Inclusion> included(Sid family, Sid name) const;
     std::span<const Inclusion> mixed_into(Sid name) const;
     std::span<const SymRef> providers(Sid family, Sid name) const;
@@ -131,6 +134,15 @@ private:
     void bring_name(Sid name);
     void bring_qname(Sid qname);
     NameEntry saved_entry(const Saved::Def& def);
+    /// The extensions of a file (extension_names.cpp), their names brought in already.
+    void add_extensions(FileId file, const FileRecord& record);
+    void erase_extensions(FileId file, const FileRecord& record);
+    /// How many files there are of a language that has packages.
+    std::uint32_t& sharing(Sid family, const std::string& language);
+
+    static std::uint64_t family_key(Sid family, Sid name) {
+        return (std::uint64_t{family} << 32U) | name;
+    }
 
     StringPool& strings_;
     const parse::LanguageRegistry& languages_;
@@ -146,7 +158,8 @@ private:
     FlatMap<std::uint64_t, std::vector<SymRef>> constants_;         // family << 32 | name
     FlatMap<std::uint64_t, std::vector<SymRef>> interface_methods_; // family << 32 | name
     FlatMap<std::uint64_t, std::vector<SymRef>> providers_;         // family << 32 | name
-    FlatMap<Sid, Extensions> extensions_;
+    /// By family << 32 | name; each stays where it is, as an entry of `names_` does.
+    ankerl::unordered_dense::segmented_map<std::uint64_t, Extensions> extensions_;
     FlatMap<std::uint64_t, std::vector<Inclusion>> included_; // family << 32 | name
     FlatMap<Sid, std::vector<Inclusion>> mixed_into_;
     FlatMap<std::uint64_t, std::vector<FileId>> project_usings_; // family << 32 | spec

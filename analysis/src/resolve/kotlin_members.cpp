@@ -119,7 +119,7 @@ bool Lookup::kotlin_extensions(std::string_view type, std::uint32_t enclosing,
     // One conservative rule, whatever the extension's file or imports: it may be meant
     // unless the caller never sees it, or its receiver is proven another class than the
     // value's.
-    const auto* extensions = ws_.names.extensions(consult(name));
+    const auto* extensions = ws_.names.extensions(self_.family, consult(name), ws_.records);
     if (extensions == nullptr) {
         return false;
     }

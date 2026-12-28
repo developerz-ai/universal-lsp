@@ -47,6 +47,14 @@ public:
 
     bool provides(FileId file) const override { return record(file).extracted->summary().provides; }
 
+    std::uint32_t package(FileId file) const override {
+        return record(file).extracted->summary().package;
+    }
+
+    bool found_by_no_name(FileId file) const override {
+        return record(file).extracted->summary().found_by_no_name;
+    }
+
     void add_named(std::string_view name, std::vector<Def>& out) const override;
     void add_qualified(std::string_view name, std::vector<Def>& out) const override;
     void add_consulting(std::string_view name, std::vector<FileId>& out) const override;

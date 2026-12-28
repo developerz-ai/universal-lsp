@@ -101,9 +101,16 @@ void SavedIndex::add_rows(const Rows& by, std::string_view name, std::vector<Def
              p = table.parent[p]) {
             global = global && !analysis::graph::callable(table.kind[p]);
         }
-        out.push_back({.ref = {files_[model_->row_file(row)], model_->row_def(row)},
-                       .kind = kind_of(table, row),
-                       .global = global});
+        const auto kind = kind_of(table, row);
+        const auto around = table.parent[row];
+        out.push_back(
+            {.ref = {files_[model_->row_file(row)], model_->row_def(row)},
+             .kind = kind,
+             .global = global,
+             .extension = (table.flags[row] & analysis::index::symbol_flags::extension) != 0,
+             .of_interface = kind == analysis::extract::DefKind::method &&
+                             around != analysis::index::SymbolTable::kNoRow &&
+                             table.kind[around] == analysis::graph::NodeKind::interface});
     }
     std::ranges::sort(out.begin() + begin, out.end(), {},
                       [](const Def& d) { return std::pair{d.ref.file, d.ref.def}; });

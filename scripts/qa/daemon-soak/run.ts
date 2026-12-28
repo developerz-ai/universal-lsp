@@ -17,6 +17,7 @@ import { intFlag, parseArgs } from '../lib/args.ts';
 import { reportDir, Scratch, ulspBin, writeReport } from '../lib/paths.ts';
 import { memoryOf } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
+import { refusals } from '../lib/ulsp.ts';
 import { agent, connect, type RunState, settle } from './agents.ts';
 import { Crew } from './crew.ts';
 import { parseWorkspaces, SoakDaemon } from './daemon.ts';
@@ -192,6 +193,7 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
     incomplete: [],
     retried: [],
     losses: [],
+    refused: 0,
     askedAfterKill: [],
     events: [],
     idles: [],
@@ -278,7 +280,13 @@ export async function daemonSoakMain(args: string[]): Promise<number> {
       await daemon.control('stop');
       const log = join(daemon.env.XDG_CACHE_HOME as string, 'ulsp/daemon.log');
       const dir = reportDir(new Date());
-      if (existsSync(log)) writeIn(dir, dir, 'daemon-soak-daemon.log', readFileSync(log));
+      if (existsSync(log)) {
+        const text = readFileSync(log);
+        writeIn(dir, dir, 'daemon-soak-daemon.log', text);
+        // An error since 1.5: what the release before it warned of is not judged here.
+        const lines = refusals(text.toString('utf8'));
+        m.refused = lines.filter((line) => line.includes('"level":"error"')).length;
+      }
     }
   }
   if (m.upgrade !== null && s.upgradeAt !== null) {

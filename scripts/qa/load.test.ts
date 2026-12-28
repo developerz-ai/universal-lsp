@@ -16,6 +16,7 @@ const measure = (o: Partial<LoadMeasure> = {}): LoadMeasure => ({
   samples: [{ repo: 'a', ms: 5, warm: true }],
   stale: [],
   errors: [],
+  refused: [],
   kills: 1,
   pids: [7, 7],
   lastPid: 7,
@@ -35,6 +36,12 @@ describe('load verdicts', () => {
   it('fails a daemon that died and was spawned again, or never ran', () => {
     expect(failed(measure({ pids: [7, 8], lastPid: 8 }))).toEqual(['one daemon for the whole run']);
     expect(failed(measure({ pids: [], lastPid: null }))).toEqual(['one daemon for the whole run']);
+  });
+
+  it('fails a daemon that threw away what its cache had saved', () => {
+    expect(failed(measure({ refused: ['error cached resolutions unusable'] }))).toEqual([
+      'what was saved is gone on from',
+    ]);
   });
 
   it('fails a daemon that was gone at the end', () => {

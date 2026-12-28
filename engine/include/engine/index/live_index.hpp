@@ -51,13 +51,15 @@ struct ApplyStats {
         std::string what;
         /// The path of a config document that did not parse; empty for any other.
         std::string config = {};
-        /// What is saved, or the code that reads it, is wrong, and not a file of the repository.
-        bool ours = false;
     };
 
-    /// Config documents that did not parse, cache parts that could not be
-    /// used (logged by the caller).
+    /// Config documents that did not parse, files that were read in part (logged by the caller).
     std::vector<Problem> problems;
+
+    /// Why every file was resolved anew where the cache had saved how: damage, or a mistake of
+    /// ours. Empty where it did not come to that. No answer lacks anything for it, so a user is
+    /// not told; the log is, and a debug build goes no further where it is ours (LiveIndex::apply).
+    std::string resolved_anew;
 
     /// The document at `path` was read again, or is gone: what was wrong with it is past.
     void read_again(std::string_view path) {
@@ -90,7 +92,10 @@ public:
     /// Integrates changed files (records without node ids yet) and removed
     /// paths. Throws InvariantError for removing a path it does not hold.
     /// All or nothing: whatever it throws, the read model is as before and the
-    /// half-changed graph is dropped — the next apply builds one anew.
+    /// half-changed graph is dropped — the next apply builds one anew. What a cache saved and
+    /// cannot be gone on from is left, and every file resolved (ApplyStats::resolved_anew), but in
+    /// a debug build no InvariantError is: that a saved file is not what its cache says of it is
+    /// what a test has to stop at, not to be slow over.
     ApplyStats apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                      const std::vector<std::string>& removals);
 

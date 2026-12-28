@@ -57,7 +57,7 @@ Outcome PackagePaths::declared(std::string_view package, std::string_view name,
     const auto sid = in_.consult(name);
     auto& ws = in_.ws_;
     const auto space = ws.strings.find(package);
-    const auto files = space ? ws.names.in_package(*space) : std::span<const FileId>{};
+    const auto files = space ? ws.in_package(*space) : std::span<const FileId>{};
     if (files.empty()) {
         return {};
     }

@@ -92,6 +92,7 @@ Answer update(Session& s, Mode mode) {
     d.set(s.data(), "changed", d.integer(static_cast<std::int64_t>(report.changed)));
     d.set(s.data(), "parsed", d.integer(static_cast<std::int64_t>(report.parsed)));
     d.set(s.data(), "reused", d.integer(static_cast<std::int64_t>(report.reused)));
+    d.set(s.data(), "resolved", d.integer(static_cast<std::int64_t>(report.apply.files_resolved)));
     d.set(s.data(), "loaded_from", d.string(source_name(load.source)));
     d.set(s.data(), "discarded", d.string(load.discarded));
     d.set(s.data(), "checkpoint_bytes", d.integer(static_cast<std::int64_t>(written.value_or(0))));
@@ -103,6 +104,7 @@ Answer update(Session& s, Mode mode) {
         d.push(problems, d.string(problem.what));
     }
     d.set(s.data(), "problems", problems);
+    d.set(s.data(), "resolved_anew", d.string(report.apply.resolved_anew));
 
     Answer a;
     a.exit = complete ? Exit::ok : Exit::verdict_false;

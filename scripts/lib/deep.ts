@@ -16,6 +16,8 @@ export const SOAK_MINUTES = 10;
 export const SHUFFLES = 3;
 /** The manifest rows flagged `deep`. */
 export const SMOKE_REPOS = ['fastapi', 'ripgrep'];
+/** Of tests/corpus/pulls.json: small ones, each with something that joins its files by no name. */
+export const PULLED = ['rack', 'gin', 'phoenix', 'tokio'];
 /** The manifest rows that pin a SCIP indexer, one per language. */
 export const SCIP_REPOS = ['fastapi', 'ripgrep', 'hono', 'rack', 'chi', 'javapoet', 'fmt'];
 
@@ -67,6 +69,13 @@ export const DEEP_STEPS: GateStep[] = [
     label: 'corpus smoke',
     tree: 'release',
     argv: onRelease('bin/qa', 'smoke', ...SMOKE_REPOS),
+    scope: 'full',
+  },
+  {
+    id: 'deep-pull',
+    label: 'an index after a pull',
+    tree: 'release',
+    argv: onRelease('bin/qa', 'pull', ...PULLED),
     scope: 'full',
   },
   ...SCIP_REPOS.map(

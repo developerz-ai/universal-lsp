@@ -89,6 +89,10 @@ std::string file_class(const FileRecord& record, std::string_view path) {
             return std::string(facts.str(given.name[i]));
         }
     }
+    return file_class(path, *ending);
+}
+
+std::string file_class(std::string_view path, std::string_view ending) {
     std::string out(paths::without_extension(paths::basename(path)));
     for (auto& c : out) {
         const auto byte = static_cast<unsigned char>(c);
@@ -100,7 +104,8 @@ std::string file_class(const FileRecord& record, std::string_view path) {
     out.front() = static_cast<unsigned char>(out.front()) < 0x80
                       ? static_cast<char>(std::toupper(static_cast<unsigned char>(out.front())))
                       : out.front();
-    return out + *ending;
+    out += ending;
+    return out;
 }
 
 bool names_file_class(const Workspace& ws, const FileRecord& record, std::string_view spec) {
@@ -268,7 +273,7 @@ Outcome SharedPackages::of_file_class(std::string_view type, std::string_view na
     }
     const auto cls = in_.consult(type.substr(type.rfind('.') + 1)); // npos + 1 is 0
     std::vector<FileId> files;
-    std::ranges::copy_if(ws.names.file_class(cls), std::back_inserter(files), [&](FileId file) {
+    std::ranges::copy_if(ws.file_class(cls), std::back_inserter(files), [&](FileId file) {
         ++ws.candidates_examined;
         return shares_packages(self, in_.rec(file));
     });

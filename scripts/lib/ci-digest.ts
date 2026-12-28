@@ -144,7 +144,7 @@ const RUNNER_ROOT =
 const BIOME_HEAD = /^(\S+) (\S+) ━━/;
 
 /** clang, gcc, clang-tidy, MSVC and the linker: each error once; biome's `×` findings. */
-export const compiler: Recognizer = (log) => {
+export function compilerErrors(log: string[]): string[] {
   const found = new Set<string>();
   log.forEach((line, i) => {
     if (COMPILER.test(line)) found.add(clip(line.replace(RUNNER_ROOT, '').trim()));
@@ -153,8 +153,10 @@ export const compiler: Recognizer = (log) => {
     if (biome && verdict?.trim().startsWith('×'))
       found.add(clip(`${biome[1]} ${biome[2]}: ${verdict.trim()}`));
   });
-  return { lines: cap([...found], 30, 0) };
-};
+  return [...found];
+}
+
+export const compiler: Recognizer = (log) => ({ lines: cap(compilerErrors(log), 30, 0) });
 
 const BASELINE = /^bench\/baselines\/[\w-]+\.json$/;
 

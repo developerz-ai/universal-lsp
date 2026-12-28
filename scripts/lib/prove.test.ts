@@ -56,6 +56,13 @@ describe('prove', () => {
     '/logs/7': RED,
     '/logs/8': BROKEN,
     '/out/9/log.txt': 'nothing of tests\n',
+    '/out/10/log.txt': '✖  javapoet is not fetched (fix: bin/qa corpus fetch javapoet)\n',
+    // What a script test makes a script say is no finding.
+    '/out/11/log.txt': '✖  refused, as the test wants\n 3 pass\n 0 fail\n',
+    '/logs/12': Array.from(
+      { length: 40 },
+      (_, i) => `FAILED: ${i}.o\nx${i}.cpp:3:1: error: no member named finish\n`,
+    ).join(''),
   };
   const passes = (n: number) => ({
     code: 0,
@@ -73,6 +80,9 @@ describe('prove', () => {
     'bin/dev test Red': fails(7),
     'bin/dev test Broken': fails(8),
     'bin/dev test Nothing': passes(9),
+    'for p in javapoet; do bin/qa smoke $p || true; done': passes(10),
+    'bun test scripts/x.test.ts': passes(11),
+    'bin/dev build': fails(12),
     refused: { code: 1, stderr: '✖  looks like a secret: .env. Nothing was pushed.\n' },
   };
   const said: string[] = [];
@@ -117,6 +127,20 @@ describe('prove', () => {
     expect(done.wrong).toBe(1);
     expect(done.said).toMatch(/✔ .*test X: 10 tests ran, of engine_x_test engine_y_test/);
     expect(done.said).toMatch(/✖ .*test Nothing: no test ran/);
+  });
+
+  it('takes no exit 0 over a command that says it failed', async () => {
+    const list = 'for p in javapoet; do bin/qa smoke $p || true; done';
+    const done = await run(`wip/a 0123456 ${list}\nwip/a 0123456 bun test scripts/x.test.ts`);
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✖ .*done: exited 0, and its log says that something failed/);
+    expect(done.said).toContain('   ✖  javapoet is not fetched');
+    expect(done.said).toMatch(/✔ .*x\.test\.ts: 3 tests ran/);
+  });
+
+  it('names every error of a build that broke', async () => {
+    const { said } = await run('wip/a 0123456 bin/dev build');
+    for (let i = 0; i < 40; i++) expect(said).toContain(`x${i}.cpp:3:1: error:`);
   });
 
   it('takes a build that broke for no test that failed', async () => {

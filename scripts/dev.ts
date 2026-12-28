@@ -65,14 +65,15 @@ async function ensureConfigured(preset: string, held: TreeLock) {
 }
 
 /**
- * Twenty failures a round, not one: each fix that waits for the next error costs a build. Where
+ * Twenty failures a round, not one: each fix that waits for the next error costs a build. On a
+ * runner all of them: nobody waits for its processors. Where
  * nobody watches, only what fails is printed: a line for each of 785 objects is 84 KB to read.
  *
  * No load limit (`-l`): it counts the load of every other process too, and starved the build
  * without a word. The memory budget (planWorkers) and `heavy` bound what a build takes.
  */
 async function compile(preset: string, held: TreeLock, targets: string[] = []) {
-  const ninja = [...(process.stdout.isTTY ? [] : ['--quiet']), '-k', '20'];
+  const ninja = [...(process.stdout.isTTY ? [] : ['--quiet']), '-k', process.env.CI ? '0' : '20'];
   using _alive = stillRunning('building');
   await runOrThrow(
     ['cmake', '--build', '--preset', preset, ...targets, '--', ...ninja],
@@ -93,7 +94,7 @@ async function test(
   { golden = false, rerun = false } = {},
 ): Promise<number> {
   using held = await lock(preset);
-  const before = golden ? await testFiles() : undefined;
+  const before = golden ? await goldenFiles() : undefined;
   await ensureConfigured(preset, held);
   const tree = `${REPO_ROOT}/build/${preset}`;
   let pattern = regex;
@@ -141,13 +142,13 @@ async function test(
     [...TESTS, '--preset', preset, ...(rerun ? ['--rerun-failed'] : select)],
     REPO_ROOT,
   );
-  if (before !== undefined) await listChanges(before);
+  if (before !== undefined) await listChanges(before, held);
   return code;
 }
 
 /** Every file a golden suite may write, by content. */
-async function testFiles(): Promise<Map<string, string>> {
-  const files = (await workingTreeFiles()).filter((f) => f.startsWith('tests/'));
+async function goldenFiles(): Promise<Map<string, string>> {
+  const files = (await workingTreeFiles()).filter((f) => /^(?:tests|docs)\//.test(f));
   const hash = async (file: string) => {
     const at = Bun.file(`${REPO_ROOT}/${file}`);
     return (await at.exists()) ? Bun.hash(await at.bytes()).toString() : 'deleted';
@@ -155,14 +156,19 @@ async function testFiles(): Promise<Map<string, string>> {
   return new Map(await Promise.all(files.map(async (f) => [f, await hash(f)] as const)));
 }
 
-async function listChanges(before: Map<string, string>) {
-  const after = await testFiles();
-  const changed = [...after].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
-  if (changed.length === 0) ok('every golden file already matched: nothing changed under tests/');
+async function listChanges(before: Map<string, string>, held: TreeLock) {
+  const changedNow = async () =>
+    [...(await goldenFiles())].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
+  // A suite prints a page's tables without the padding ours have.
+  const pages = (await changedNow()).filter((file) => file.startsWith('docs/'));
+  if (pages.length > 0)
+    await quietly(['bun', 'run', 'scripts/format.ts', ...pages], REPO_ROOT, held.fds);
+  const changed = await changedNow();
+  if (changed.length === 0) ok('every golden file already matched: nothing changed');
   else {
-    step(`${changed.length} file(s) changed under tests/ while the goldens ran:`);
+    step(`${changed.length} file(s) changed under tests/ and docs/ while the goldens ran:`);
     for (const file of changed) console.log(`   ${file}`);
-    console.log('\nReview every line before you commit it: git diff -- tests/');
+    console.log('\nReview every line before you commit it: git diff -- tests/ docs/');
   }
 }
 

@@ -67,7 +67,7 @@ below these ([how they are counted](qa.md)):
 
 | Project  | Language        | Certain edges right | References right | References found |
 | -------- | --------------- | ------------------- | ---------------- | ---------------- |
-| fastapi  | python          | 99.8 %              | 99.5 %           | 87.4 %           |
+| fastapi  | python          | 99.8 %              | 98.7 %           | 97.3 %           |
 | ripgrep  | rust            | 99.7 %              | 97.8 %           | 94.2 %           |
 | hono     | typescript, tsx | 99.7 %              | 94.0 %           | 93.9 %           |
 | rack     | ruby            | 97.9 %              | 98.7 %           | 93.3 %           |

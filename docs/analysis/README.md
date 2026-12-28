@@ -420,6 +420,11 @@ count as changed.
 - **PHP's names** (`Lookup::php_whole`): `Curl\Util` is below the current namespace, or below what
   a `use` of its first part names; `\App\Util` and `namespace\Util` are said whole. That class is
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
+- **An absolute import of Python** (`resolve/imports.cpp`) starts at the importer's folder, the root
+  of the workspace, `src/`, and then above the importer's own outermost package:
+  `from app.models import Row` in `backend/app/api/main.py` is `backend/app/models.py`. A folder
+  that is a package itself is no such start, so `import json` in `far/json/read.py` is the
+  library's. A package in another folder is not found (`backend/app` from `jobs/run.py`).
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
   decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`

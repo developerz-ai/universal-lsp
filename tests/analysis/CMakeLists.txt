@@ -194,6 +194,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
+            resolve_python_uses_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 

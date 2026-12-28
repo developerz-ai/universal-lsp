@@ -1,6 +1,6 @@
-// `self.side = 1` declares the attribute `side` of a class with no base, and `self.side: int = 1`
-// that of any class: one definition however often it is assigned, with its reads and writes
-// (extract/collector_attributes.cpp).
+// `self.side = 1` declares the attribute `side` of its class: one definition however often it is
+// assigned, with its reads and writes (extract/collector_attributes.cpp). In a class with a base
+// it is the base's, where that has one: the resolver asks (Lookup::find_member).
 #include "edge_cases.hpp"
 
 namespace {
@@ -121,6 +121,55 @@ INSTANTIATE_TEST_SUITE_P(
                              "        return self.side\n"}},
                  "box.py:Box.area",
                  "box.py:Box.side",
-                 "none"}));
+                 "certain"}));
+
+/// `Box` stands on a class that is not here, `Cube` on `Box`; `Flat` has a base with a body.
+const std::string kOutside =
+    "import lib\n\n\nclass Box(lib.Base):\n    def __init__(self, side, all):\n"
+    "        self.side = side\n        self.low, self.high = side\n"
+    "        for self.each in all:\n            pass\n"
+    "        with lib.far() as self.far:\n            pass\n        self.__own = 1\n\n"
+    "    def area(self):\n        return self.side, self.low, self.each, self.far, self.__own\n\n\n"
+    "class Cube(Box):\n    def __init__(self):\n        self.side = 3\n        self.deep = 4\n"
+    "        self.__own = 2\n\n"
+    "    def volume(self):\n        return self.side, self.deep, self.__own\n\n\n"
+    "class Flat:\n    tint = 0\n\n    def draw(self):\n        pass\n\n"
+    "    @property\n    def edge(self):\n        return 1\n\n\n"
+    "class Tile(Flat):\n    def __init__(self):\n        self.tint = 1\n        self.draw = 2\n"
+    "        self.edge = 3\n\n"
+    "    def show(self):\n        return self.tint, self.draw, self.edge\n\n\n"
+    "def of_class():\n    return Tile.tint\n\n\n"
+    "def of_value(c: Cube, x):\n    return c.side, c.deep, x.high\n";
+
+EdgeCase outside(const char* what, const std::string& from, const std::string& to,
+                 const std::string& expected) {
+    return {what, {{"box.py", kOutside}}, "box.py:" + from, "box.py:" + to, expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    BesideABase, PythonAttributes,
+    ::testing::Values(
+        outside("read beside an unseen base", "Box.area", "Box.side", "certain"),
+        outside("written beside one", "Box.__init__", "Box.side", "certain"),
+        outside("one of several", "Box.area", "Box.low", "certain"),
+        outside("a loop's", "Box.area", "Box.each", "certain"),
+        outside("a with's", "Box.area", "Box.far", "certain"),
+        outside("the base's own, that assigns it too", "Cube.volume", "Box.side", "certain"),
+        outside("and not the class's then", "Cube.volume", "Cube.side", "none"),
+        outside("written there: the base's", "Cube.__init__", "Box.side", "certain"),
+        outside("one no base has", "Cube.volume", "Cube.deep", "certain"),
+        // `self.__own` is `_Cube__own` in one and `_Box__own` in the other.
+        outside("a private one is its class's", "Cube.volume", "Cube.__own", "certain"),
+        outside("and never the base's", "Cube.volume", "Box.__own", "none"),
+        outside("the base's body has it", "Tile.show", "Flat.tint", "certain"),
+        outside("so of the class", "of_class", "Flat.tint", "certain"),
+        outside("and not what an instance is given", "of_class", "Tile.tint", "none"),
+        // It hides a method of the base on that instance, and runs a property's setter.
+        outside("a method of the base is another", "Tile.show", "Tile.draw", "certain"),
+        outside("which nothing here uses", "Tile.show", "Flat.draw", "none"),
+        outside("a property of the base is the one", "Tile.show", "Flat.edge", "certain"),
+        outside("of a value, through the base", "of_value", "Box.side", "certain"),
+        outside("of a value, its class's", "of_value", "Cube.deep", "certain"),
+        outside("of who knows what: a guess", "of_value", "Box.high", "candidate")));
 
 } // namespace

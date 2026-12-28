@@ -393,8 +393,8 @@ if(ULSP_COUNT_STEPS)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/code_words.cpp src/extract/doc_text.cpp src/extract/file_facts.cpp
-        src/extract/xml_doc.cpp src/parse/go_new.cpp src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
-        src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+        src/extract/xml_doc.cpp src/parse/go_new.cpp src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parent_cache.cpp src/parse/parser_pool.cpp
+        src/parse/query_predicates.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
     get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 

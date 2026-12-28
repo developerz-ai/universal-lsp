@@ -3,6 +3,7 @@
 // is among what is counted.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -100,6 +101,7 @@ TEST(QuerySteps, TheLinksOfAChainAreLinear) {
             text += after;
             const auto tree = parsed(language, text);
             const TSNode root = ts_tree_root_node(tree.get());
+            const parse::ParentCache parents; // as an extraction has one
             return ulsp::test::steps_of([&] {
                 for (const auto* query : {&queries.extraction(), queries.scope_query()}) {
                     if (query != nullptr) {
@@ -110,6 +112,30 @@ TEST(QuerySteps, TheLinksOfAChainAreLinear) {
         };
         EXPECT_LE(ulsp::test::growth(cost, 50), ulsp::test::linear);
     }
+}
+
+// `x0 + x1 + ...`: C# asks of each name that stands alone that it is in none of three things,
+// anywhere above it (#not-has-ancestor?), and the first of N is N levels down.
+TEST(QuerySteps, TheTermsOfASumAreNotEachLookedAboveToTheTop) {
+    const auto& csharp = test::language("csharp");
+    const auto queries = csharp.queries();
+    const auto cost = [&](int terms) {
+        std::string text = "class C { void f() { g(x0";
+        for (int i = 1; i < terms; ++i) {
+            text += " + x" + std::to_string(i);
+        }
+        text += "); } }";
+        const auto tree = parsed(csharp, text);
+        const parse::ParentCache parents;
+        int names = 0;
+        const auto steps = ulsp::test::steps_of([&] {
+            (void)parse::run_query(queries.extraction(), ts_tree_root_node(tree.get()), text, {},
+                                   [&](const parse::Match&) { ++names; });
+        });
+        EXPECT_GE(names, terms);
+        return steps;
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 100), ulsp::test::linear);
 }
 
 // Ruby asks of a call in 29 patterns that it has no receiver: one answer for all of them. Against

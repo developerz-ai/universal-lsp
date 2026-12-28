@@ -77,6 +77,10 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
 /// References named `name` inside `source` (a definition, or a file's top level).
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
                      bool certain, std::vector<ReferenceSite>& out);
+/// The same inside any of `sources`: the references of a file are gone through once for all of
+/// them, and a file of tests has thousands.
+void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> sources,
+                      std::string_view name, bool certain, std::vector<ReferenceSite>& out);
 
 /// Every reference site of dense node `node` (its definition excluded),
 /// sorted by file then offset, one per offset. `together`: nodes that the answer is about as

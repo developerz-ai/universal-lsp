@@ -178,26 +178,40 @@ static bool spells(const analysis::extract::FileFacts& facts, std::uint32_t i,
             name.size() == written.size() + 1 && name.ends_with('=') && name.starts_with(written));
 }
 
-void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
-                     bool certain, std::vector<ReferenceSite>& out) {
-    const NodeRef& ref = snap.graph().ref(source);
-    const auto& record = snap.files()[ref.file];
-    if (record->is_config()) {
-        return;
+void sites_in_sources(const IndexSnapshot& snap, std::span<const std::uint32_t> sources,
+                      std::string_view name, bool certain, std::vector<ReferenceSite>& out) {
+    std::map<std::uint32_t, std::map<std::uint32_t, std::uint32_t>> files; // of each its scopes
+    for (const auto source : sources) {
+        const NodeRef& ref = snap.graph().ref(source);
+        files[ref.file].emplace(ref.row == kNoIndex ? kNone : snap.row_def(ref.row), source);
     }
-    const auto& facts = record->extracted->facts();
-    const std::uint32_t scope = ref.row == kNoIndex ? kNone : snap.row_def(ref.row);
-    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
-        // A keyword label names a parameter, never a symbol of its own name.
-        if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr ||
-            (facts.refs.enclosing[i] != scope && facts.refs.context[i] != RefContext::import)) {
+    for (const auto& [file, scopes] : files) {
+        const auto& record = snap.files()[file];
+        if (record->is_config()) {
             continue;
         }
-        const auto span = facts.refs.range[i].bytes;
-        out.push_back({ref.file, span.begin, span.end, certain, source,
-                       facts.refs.range[i].start_line,
-                       facts.refs.context[i] == RefContext::import});
+        const auto& facts = record->extracted->facts();
+        for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+            // A keyword label names a parameter, never a symbol of its own name.
+            if (!spells(facts, i, name) || facts.refs.keyword_owner(i) != nullptr) {
+                continue;
+            }
+            const bool import = facts.refs.context[i] == RefContext::import;
+            const auto scope = scopes.find(facts.refs.enclosing[i]);
+            if (!import && scope == scopes.end()) {
+                continue;
+            }
+            const auto& source = scope == scopes.end() ? *scopes.begin() : *scope;
+            const auto& range = facts.refs.range[i];
+            out.push_back({file, range.bytes.begin, range.bytes.end, certain, source.second,
+                           range.start_line, import});
+        }
     }
+}
+
+void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
+                     bool certain, std::vector<ReferenceSite>& out) {
+    sites_in_sources(snap, std::span(&source, 1), name, certain, out);
 }
 
 std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint32_t node,

@@ -7,10 +7,11 @@ import { releaseTagPatterns } from './release/release-tags.ts';
 /**
  * The README is the first thing a visitor reads and the last thing anyone
  * re-reads. The claims in it that a change elsewhere can make false are pinned
- * here, to the thing that makes them true. Three parts are made of it: the
+ * here, to the thing that makes them true. Four parts are made of it: the
  * languages, of the page plugins_languages_doc_test holds to the plugins; the
  * numbers, of the baseline the perf gate holds to the binary; the transcript, of
- * the output engine_cli_verbs_test holds to the binary. On drift:
+ * the output engine_cli_verbs_test holds to the binary; the comparison, of the
+ * page that says how it was measured. On drift:
  *
  *   ULSP_REGENERATE=1 bun test scripts/readme.test.ts
  */
@@ -151,6 +152,24 @@ ${shown.join('')}\`\`\`
 `;
 }
 
+const COMPARED = 'docs/engine/compared-with-codegraph.md';
+
+/** The page's own beginning, from its title to its first section, without its links to those below. */
+function comparedPart(page: string): string {
+  const [, begin] = page.match(/^# .*\n\n([\s\S]*?)\n\n## /) ?? [];
+  if (!begin?.includes('**Where CodeGraph is ahead:**'))
+    throw new Error(`${COMPARED}: no beginning`);
+  const plain = begin.replaceAll(/\[([^\]]+)\]\(#[^)]+\)/g, '$1');
+  const cells = (row: string) =>
+    row
+      .split('|')
+      .slice(1, -1)
+      .map((cell) => cell.trim());
+  const rows = plain.split('\n').filter((line) => line.startsWith('|'));
+  const [header = '', , ...rest] = rows;
+  return `${plain.replace(rows.join('\n'), table([header, ...rest].map(cells)))}\n`;
+}
+
 const REAL_PROJECTS = `${REPO_ROOT}/docs/engine/real-projects.md`;
 const SCIP = 'tests/corpus/scip/baseline.json';
 
@@ -250,6 +269,11 @@ describe('README', () => {
   it('has the numbers the perf gate holds', async () => {
     const { metrics } = (await Bun.file(`${REPO_ROOT}/${BASELINE}`).json()) as { metrics: Metrics };
     await expectPart('numbers', numbersPart(metrics));
+  });
+
+  it('has the comparison as its page begins, with where the other is ahead', async () => {
+    const page = await Bun.file(`${REPO_ROOT}/${COMPARED}`).text();
+    await expectPart('compared', comparedPart(page));
   });
 
   it('has the output the CLI suite holds the binary to', async () => {

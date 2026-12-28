@@ -119,6 +119,20 @@ without a pause is taken as it stands then: the write that goes on is an event o
 Files of the cache are mapped, for each is written once, under a name of its own, and removed whole.
 Guard: `scripts/lint/mapped-files.ts`. Test: `EngineMappedFile`.
 
+### Another tree at the place of the root
+
+`rm -rf` and a new clone, or `git worktree remove` and `add` at one path, are daily work for an agent.
+On Linux the directory that goes takes its watch with it. Up to 1.4.0 nothing set it again: the emptied
+place was scanned, and from then on every question was answered `not_found`, with nothing pending. Now
+the place is looked at with each poll until a directory is there that can be read, and all of it is
+scanned. While it is gone, tools answer that the workspace is not a directory, and `status` has it as
+its `problem:`. Test: `EngineInotify`.
+
+Read in the code and not tried: the stream of macOS goes by the path, and reports a changed root as an
+overflow. The watch of Windows is on a handle of the old directory and fails with it, so `status` and
+each answer say `the root was removed or unmounted; reopen the workspace`: most likely only a new
+daemon finds the tree that came after.
+
 ### When a stat shows that a file did not change
 
 A sync that finds nothing changed, a rescan and a scan for a name leave a file closed when its

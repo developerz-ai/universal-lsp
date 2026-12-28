@@ -17,6 +17,7 @@
 
 #include <cerrno>
 #include <cstring>
+#include <ranges>
 #include <unordered_map>
 
 namespace ulsp::watch {
@@ -35,11 +36,7 @@ public:
                                 std::string("inotify_init1 failed: ") + std::strerror(errno),
                                 "raise fs.inotify.max_user_instances, or close other watchers");
         }
-        // Absent (not a repository, or `.git` is a worktree's file): no watch,
-        // and the per-file events still carry every change.
-        for (const std::string_view dir : vcs_state_dirs) {
-            static_cast<void>(InotifyWatcher::add_directory(dir));
-        }
+        watch_vcs_state();
     }
 
     AddResult add_directory(std::string_view dir) override {
@@ -53,10 +50,18 @@ public:
         }
         // The same inode re-added (a moved directory) updates its path.
         dirs_.insert_or_assign(wd, std::string(dir));
+        if (dir.empty() && root_gone_) {
+            root_gone_ = false;
+            watch_vcs_state(); // another tree has another `.git`
+        }
         return AddResult::ok;
     }
 
     void poll(std::chrono::milliseconds timeout, std::vector<WatchEvent>& out) override {
+        if (root_gone_ && root_is_back()) {
+            out.push_back({WatchEvent::Kind::subtree, {}}); // no event says what is in it
+            return;
+        }
         pollfd pfd{fd_.get(), POLLIN, 0};
         const int ready = ::poll(&pfd, 1, static_cast<int>(timeout.count()));
         if (ready < 0 && errno != EINTR) {
@@ -71,6 +76,34 @@ public:
     }
 
 private:
+    /// Absent (not a repository, or `.git` is a worktree's file): no watch, and the per-file
+    /// events still carry every change.
+    void watch_vcs_state() {
+        for (const std::string_view dir : vcs_state_dirs) {
+            static_cast<void>(InotifyWatcher::add_directory(dir));
+        }
+    }
+
+    /// The root was deleted, or moved and took its watches along: nothing that is watched is of
+    /// the workspace any more. `rm -rf` and a new clone are daily work, so its place is looked at
+    /// from now on, at each poll.
+    void lose_root(std::vector<WatchEvent>& out) {
+        for (const int wd : dirs_ | std::views::keys) {
+            static_cast<void>(::inotify_rm_watch(fd_.get(), wd)); // most are gone with their dirs
+        }
+        dirs_.clear();
+        root_gone_ = true;
+        out.push_back({WatchEvent::Kind::subtree, {}});
+    }
+
+    /// Whether there is a directory at the place of the root that can be read. It is watched then.
+    bool root_is_back() {
+        if (add_directory("") == AddResult::limit_reached) {
+            root_gone_ = false; // the walk is told so too, and has the workspace look now and then
+        }
+        return !root_gone_;
+    }
+
     void drain(std::vector<WatchEvent>& out) {
         alignas(inotify_event) char buffer[64 * 1024];
         for (;;) {
@@ -106,13 +139,11 @@ private:
         if (it == dirs_.end()) {
             return;
         }
-        if ((event.mask & IN_IGNORED) != 0) {
-            dirs_.erase(it); // the directory is gone; the kernel dropped the watch
-            return;
-        }
-        if ((event.mask & (IN_DELETE_SELF | IN_MOVE_SELF)) != 0) {
+        if ((event.mask & (IN_IGNORED | IN_DELETE_SELF | IN_MOVE_SELF)) != 0) {
             if (it->second.empty()) {
-                out.push_back({WatchEvent::Kind::overflow, {}}); // the root itself moved
+                lose_root(out);
+            } else if ((event.mask & IN_IGNORED) != 0) {
+                dirs_.erase(it); // the directory is gone; the kernel dropped the watch
             }
             return; // a subdirectory: its parent reported the entry change
         }
@@ -143,6 +174,7 @@ private:
     std::filesystem::path root_;
     core::UniqueFd fd_;
     std::unordered_map<int, std::string> dirs_; // wd → workspace-relative dir, trailing '/'
+    bool root_gone_ = false;
 };
 
 } // namespace

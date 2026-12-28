@@ -194,6 +194,27 @@ describe('bin/dev remote', () => {
     await refused('changed');
   });
 
+  it('asks the place it pushes to what is public, not the one it fetches from', async () => {
+    const open = `${base}/public.git`;
+    await git(base, 'init', '-q', '--bare', '-b', 'main', open);
+    await git(root, 'push', '-q', open, 'main');
+    await Bun.write(`${root}/.env`, 'A=1\n');
+    await git(root, 'add', '-f', '.env');
+    await git(root, 'commit', '-qm', 'secret');
+    await git(root, 'push', '-q', 'origin', 'feat/a'); // private, and has it
+    await git(root, 'remote', 'set-url', '--push', 'origin', open);
+    const { code, stderr } = await remote('true');
+    expect({ code, stderr }).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining('looks like a secret: .env. Nothing was pushed.'),
+    });
+    await git(root, 'remote', 'set-url', '--add', '--push', 'origin', `${base}/origin.git`);
+    const two = await remote('true');
+    expect(two.code).not.toBe(0);
+    expect(two.stderr).toContain('origin is pushed to 2 places');
+    expect(await git(open, 'for-each-ref', '--format=%(refname:short)')).toBe('main');
+  });
+
   it('counts only what origin lacks, though its main has gone on since the last fetch', async () => {
     await github();
     await git(base, 'clone', '-q', 'origin.git', 'other');

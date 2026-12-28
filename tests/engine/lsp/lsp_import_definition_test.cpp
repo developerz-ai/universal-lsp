@@ -52,6 +52,20 @@ protected:
             spit(repo() / ("src/by_" + module + ".ts"),
                  "import Host from '" + module + "';\nexport let host: Host;\n");
         }
+        spit(repo() / "types/members.d.ts",
+             "declare module \"members\" {\n  class Server { static run(): void }\n"
+             "  class Host { static run(): void }\n  function run(): void;\n"
+             "  export default Server;\n}\n"
+             "declare module \"typed\" {\n  interface Tool { cut(): void }\n  const tool: Tool;\n"
+             "  function cut(): void;\n  export default tool;\n}\n");
+        spit(repo() / "src/members.ts", "import Host from 'members';\n"
+                                        "import { Host as Other } from 'members';\n"
+                                        "import * as all from 'members';\n"
+                                        "import knife from 'typed';\n"
+                                        "export function a() { Host.run(); }\n"
+                                        "export function b() { Other.run(); }\n"
+                                        "export function c() { all.run(); }\n"
+                                        "export function d() { knife.cut(); }\n");
         spit(repo() / "src/handed.ts", "export { load } from 'loader';\n"
                                        "export { Server, Server as Host } from 'bun';\n");
         spit(repo() / "src/bar.ts", "import { Server, Host } from './handed';\n"
@@ -84,8 +98,9 @@ protected:
         spit(repo() / "src/chain.ts", chain);
         LspNavigation::SetUp();
         open(uri("src/use.ts"), slurp(repo() / "src/use.ts"), "typescript");
-        for (const std::string file : {"barrel", "far", "given", "chain", "bar", "by_listed",
-                                       "by_said", "by_named", "by_whole", "by_none", "by_onward"}) {
+        for (const std::string file :
+             {"barrel", "far", "given", "chain", "bar", "by_listed", "by_said", "by_named",
+              "by_whole", "by_none", "by_onward", "members"}) {
             open(uri("src/" + file + ".ts"), slurp(repo() / ("src/" + file + ".ts")), "typescript");
         }
     }
@@ -180,6 +195,16 @@ TEST_F(LspImportDefinition, ADefaultFromOutsideIsWhatTheModuleSaysItIs) {
         EXPECT_EQ(jump(0, "Host", 1, 0, "src/by_" + module + ".ts"), Locs{}) << module;
         EXPECT_EQ(jump(1, "Host", 1, 0, "src/by_" + module + ".ts"), Locs{}) << module;
     }
+}
+
+// `run` is a member of each class there, and a function of the module.
+TEST_F(LspImportDefinition, AMemberOfWhatIsFromOutsideIsItsOwn) {
+    const std::string file = "src/members.ts";
+    const std::string there = "types/members.d.ts";
+    EXPECT_EQ(jump(4, "run", 1, 0, file), (Locs{{there, 1, 24}})) << "Host, the default: Server";
+    EXPECT_EQ(jump(5, "run", 1, 0, file), (Locs{{there, 2, 22}})) << "Other: Host";
+    EXPECT_EQ(jump(6, "run", 1, 0, file), (Locs{{there, 3, 11}})) << "the module, whole";
+    EXPECT_EQ(jump(7, "cut", 1, 0, file), (Locs{{there, 7, 19}})) << "of the type of the value";
 }
 
 TEST_F(LspImportDefinition, ANameForAModuleIsItsFile) {

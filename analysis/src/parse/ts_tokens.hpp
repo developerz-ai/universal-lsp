@@ -43,12 +43,6 @@ public:
     /// Behind the token from `begin` to `end` now. A word is only kept: few are asked about.
     void took(std::string_view text, std::size_t begin, std::size_t end);
 
-    /// Behind a template, which is a value.
-    void took_template() {
-        wants_ = member_ = false;
-        word_ = {};
-    }
-
 private:
     bool wants_ = true;
     bool member_ = false;    // behind the `.` of `box.return`

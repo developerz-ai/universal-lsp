@@ -91,9 +91,18 @@ async function snapshot(branch: string): Promise<string> {
 async function announce(commit: string) {
   // Asked of origin: a tracking ref here says what a branch held once, and may still name one that
   // was taken down for what was in it. Fetched by commit, which changes no ref of yours.
-  const heads = await git(['ls-remote', '--heads', 'origin']);
+  // And asked where a push goes, which need not be where it fetches from.
+  const [to = '', ...more] = (await git(['remote', 'get-url', '--push', '--all', 'origin'])).split(
+    '\n',
+  );
+  if (more.length > 0)
+    throw new Error(
+      `origin is pushed to ${more.length + 1} places, and what each has is not one answer. ` +
+        'Leave it one: git remote set-url --delete --push origin <the other>',
+    );
+  const heads = await git(['ls-remote', '--heads', to]);
   const theirs = heads.split('\n').map((line) => line.split('\t')[0] ?? '');
-  await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', ...theirs]);
+  await git(['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', to, ...theirs]);
   const since = ['--not', ...theirs];
   const listed = await git([
     'diff-tree',

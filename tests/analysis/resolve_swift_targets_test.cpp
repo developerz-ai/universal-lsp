@@ -69,8 +69,8 @@ TEST(SwiftTargets, TheLayoutGivesNoFileBack) {
 }
 
 TEST(SwiftTargets, TwoOfOneDirectoryAreTwoModules) {
-    const std::string tools = ".target(name: \"Tools\", path: \"Sources/Shapes\",\n"
-                              "        sources: [\"Tools\"], dependencies: [\"Shapes\"])";
+    const std::string tools = ".target(name: \"Tools\", dependencies: [\"Shapes\"],\n"
+                              "        path: \"Sources/Shapes\", sources: [\"Tools\"])";
     for (const std::string shapes :
          {".target(name: \"Shapes\", path: \"Sources/Shapes\", sources: [\"Base\"]),\n",
           ".target(name: \"Shapes\", exclude: [\"Tools\"]),\n"}) {

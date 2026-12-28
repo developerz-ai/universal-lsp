@@ -96,9 +96,13 @@ void Behind::took(std::string_view text, std::size_t begin, std::size_t end) {
 }
 
 std::size_t past_template(std::string_view text, std::size_t at) {
-    std::vector<std::size_t> code; // of each `${` around, the braces that are open in it
-    bool written = true;           // in the text of a template, not in the code of a `${`
-    Behind behind;                 // in that code
+    struct Code {
+        std::size_t braces = 0; // that are open in it
+        Behind behind;
+    };
+
+    std::vector<Code> code; // of each `${` around
+    bool written = true;    // in the text of a template, not in the code of a `${`
     for (++at; at < text.size();) {
         const char c = text[at];
         if (written) {
@@ -107,10 +111,7 @@ std::size_t past_template(std::string_view text, std::size_t at) {
             }
             const bool opens = text.substr(at, 2) == "${";
             if (opens) {
-                code.push_back(0);
-                behind = {};
-            } else if (c == '`') {
-                behind.took_template();
+                code.emplace_back();
             }
             written = c != '`' && !opens;
             at += opens || c == '\\' ? 2U : 1U;
@@ -124,6 +125,7 @@ std::size_t past_template(std::string_view text, std::size_t at) {
             at = std::max(comment, at + 1);
             continue;
         }
+        auto& [braces, behind] = code.back();
         const auto begin = at;
         at = word_byte(c)                       ? word_end(text, at)
              : one_of("'\"", c)                 ? past_string(text, at)
@@ -133,9 +135,9 @@ std::size_t past_template(std::string_view text, std::size_t at) {
         if (c == '`') {
             written = true;
         } else if (c == '{') {
-            ++code.back();
-        } else if (c == '}' && code.back() > 0) {
-            --code.back();
+            ++braces;
+        } else if (c == '}' && braces > 0) {
+            --braces;
         } else if (c == '}') {
             code.pop_back();
             written = true;

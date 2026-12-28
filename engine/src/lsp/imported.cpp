@@ -143,20 +143,31 @@ std::optional<TSNode> import_of(const DocView& view, TSNode root, TSNode name,
     return std::nullopt;
 }
 
-/// What a `declare module "bun" { ... }` of the workspace has under `name`, for module `spec`.
+/// What a `declare module "bun" { ... }` of the workspace has under `name`, for module `spec`: as a
+/// member of its `owner`, or for no owner as its own. Else what is called so deeper in it, as in
+/// the type of a value; what the module itself has is never a member.
 std::vector<Symbol> declared(Service& service, const Context& ctx, std::string_view spec,
-                             std::string_view name, std::string_view language,
-                             const std::stop_token& stop) {
-    std::vector<Symbol> out;
+                             std::string_view owner, std::string_view name,
+                             std::string_view language, const std::stop_token& stop) {
+    std::vector<Symbol> meant;
+    std::vector<Symbol> others;
     for_same_name_rows(*ctx.snap, name, language, [&](Row row) {
         const FileFacts& facts = ctx.snap->files()[ctx.snap->row_file(row)]->extracted->surface();
-        const auto module = facts.ambient_module(ctx.snap->row_def(row));
+        const auto def = ctx.snap->row_def(row);
+        const auto module = facts.ambient_module(def);
         if (module != kNone && facts.str(facts.defs.name[module]) == spec) {
-            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+            const auto parent = facts.defs.parent[def];
+            const bool top = parent == module;
+            const bool own =
+                owner.empty() ? top : !top && facts.str(facts.defs.name[parent]) == owner;
+            if (own || owner.empty() || !top) {
+                (own ? meant : others)
+                    .push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+            }
         }
-        return out.size() < kMaxGuesses;
+        return meant.size() + others.size() < kMaxGuesses;
     });
-    return out;
+    return meant.empty() ? others : meant;
 }
 
 } // namespace
@@ -222,14 +233,15 @@ std::optional<std::vector<Symbol>> imported(Service& service, const DocView& vie
     auto found = exported_by(service, ctx, taken->spec, taken->name, stop);
     if (found.targets.empty() && found.outside) {
         const auto& [spec, there] = *found.outside;
-        if (member) {
-            return declared(service, ctx, spec, cursor.name, facts.language, stop);
-        }
         // `import Host from "bun"`: what it is there, which may have another `Host`.
         const auto own = there == "default"
                              ? ambient_default(service, ctx, spec, facts.language, stop)
                              : std::optional(there);
-        return own ? declared(service, ctx, spec, *own, facts.language, stop)
+        if (member) { // of a module that says no default, a compiler takes the whole
+            return declared(service, ctx, spec, own.value_or(""), cursor.name, facts.language,
+                            stop);
+        }
+        return own ? declared(service, ctx, spec, {}, *own, facts.language, stop)
                    : std::vector<Symbol>{};
     }
     if (member || found.targets.empty()) {

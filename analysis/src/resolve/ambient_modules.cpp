@@ -98,8 +98,8 @@ Outcome AmbientModules::member(std::uint32_t row, Sid bound, std::string_view na
     }
     auto o = Outcome::of(std::move(members), Provenance::resolved);
     ClosedSets(lookup_).of_path(o);
-    if (!owner.certain()) {
-        o.demote();
+    if (takes_default(lookup_.facts_, row, item)) {
+        o.demote(); // of a guess (named()), and not where many files open one namespace
     }
     return o;
 }

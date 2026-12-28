@@ -9,8 +9,10 @@
  * in newer releases, as a begin/end pair (`"b"` carries the path, the next
  * unmatched `"e"` closes it). Both are read.
  */
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { Glob } from 'bun';
+
+import { runOrThrow } from './cmd.ts';
 
 export interface TraceEvent {
   name: string;
@@ -43,6 +45,18 @@ export interface TraceFile {
 }
 
 export class TraceError extends Error {}
+
+/**
+ * Configure the `trace` preset of the project at `root`, from inside its build tree, whose path is
+ * returned. With CMake 4.5 clang leaves a trace called `-.json` where cmake was started: at the
+ * root it could only be removed by its name, and a file of that name there may be somebody's.
+ */
+export async function configureTraced(root: string, fds: number[] = []): Promise<string> {
+  const dir = `${root}/build/trace`;
+  mkdirSync(dir, { recursive: true });
+  await runOrThrow(['cmake', '-S', root, '--preset', 'trace'], dir, fds);
+  return dir;
+}
 
 /** How every clang trace begins. Enough to know one without parsing it. */
 const TRACE_HEAD = '{"traceEvents"';

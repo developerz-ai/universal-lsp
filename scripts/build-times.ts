@@ -12,7 +12,7 @@
  * Read the first when a build feels slow; reach for --trace when the slow unit
  * is slow because of what it includes.
  */
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 
 import { lockBuild } from './lib/build-turn.ts';
 import { cli, usageExit } from './lib/cli.ts';
@@ -21,7 +21,7 @@ import { REPO_ROOT } from './lib/git.ts';
 import { fail, step } from './lib/log.ts';
 import { parseNinjaLog, slowestCompiles } from './lib/ninja-log.ts';
 import { presetNames } from './lib/presets.ts';
-import { clearTraces, summariseTraces, traceFiles } from './lib/time-trace.ts';
+import { clearTraces, configureTraced, summariseTraces, traceFiles } from './lib/time-trace.ts';
 
 const USAGE = 'bin/dev build-times [N] [preset | --trace]';
 const { args: positional, switches } = cli({
@@ -56,12 +56,9 @@ if (trace) {
   }
   // A cache hit compiles nothing and so traces nothing.
   process.env.CCACHE_DISABLE = '1';
-  const dir = `${REPO_ROOT}/build/trace`;
   using lock = await lockBuild('trace', 'bin/dev build-times --trace');
   step('Rebuilding the trace preset with clang -ftime-trace');
-  await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT, lock.fds);
-  // With CMake 4.5 clang leaves a trace of that name where cmake was started, in the checkout.
-  rmSync(`${REPO_ROOT}/-.json`, { force: true });
+  const dir = await configureTraced(REPO_ROOT, lock.fds);
   // After the configure, which is what creates the tree on a first run.
   await clearTraces(dir);
   await runOrThrow(['cmake', '--build', '--preset', 'trace', '--clean-first'], REPO_ROOT, lock.fds);

@@ -43,7 +43,8 @@ void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& m
 }
 
 std::string unusable(const core::Error& why) {
-    return std::string("cached resolutions unusable, re-resolving every file: ") + why.what();
+    return std::string("cached resolutions unusable, re-resolving every file: ") + why.what() +
+           "; answers stay right, this once they come late (`ulsp report` writes the bug report)";
 }
 
 /// Whether `record` names the nodes the graph has for `file` now.
@@ -191,7 +192,7 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     } catch (const core::Error& e) {
         code_graph_.reset();
         stored_.reset();
-        stats.problems.push_back({unusable(e)});
+        stats.problems.push_back({.what = unusable(e), .ours = true});
         return false;
     }
     std::vector<float> scores(adopted_node_end_, 0.0F);

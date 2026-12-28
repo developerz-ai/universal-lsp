@@ -113,8 +113,9 @@ UsersOfOne users_of(const IndexSnapshot& snap, const RankedOne& symbol) {
 ///   tests: none proven, 1 possible: `test/line_test.rb:22, 58, 96`
 ///   tests unknown: no proven call leads to one, and none writes the name
 ///   tests unknown: no proven call leads to one; not read: 12 test files that may write the name
+///   tests: as above
 std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& tests,
-                       std::size_t shown) {
+                       std::size_t shown, AsAbove& said) {
     const auto known = tests.known();
     if (known == indexer::TestsKnown::none_indexed) {
         return "no test file in the index";
@@ -122,12 +123,11 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
     const std::string cut = tests.complete() ? "" : render::tests_open(tests);
     if (known == indexer::TestsKnown::unknown) {
         const std::string near = "no proven call leads to one";
-        return "tests unknown: " + (tests.cut     ? cut
-                                    : cut.empty() ? near + ", and none writes the name"
-                                                  : near + "; " + cut);
+        return "tests unknown: " + said(tests.cut     ? cut
+                                        : cut.empty() ? near + ", and none writes the name"
+                                                      : near + "; " + cut);
     }
-    std::string out =
-        "tests: " + (tests.proven.empty() ? "none proven" : backticked(tests.proven, shown));
+    std::string out = tests.proven.empty() ? "none proven" : backticked(tests.proven, shown);
     if (!tests.possible.empty()) {
         std::vector<std::string> places;
         places.reserve(tests.possible.size());
@@ -137,24 +137,31 @@ std::string tests_part(const IndexSnapshot& snap, const indexer::TestEvidence& t
         out += (tests.proven.empty() ? ", " : ", +") + std::to_string(places.size()) +
                " possible: " + backticked(places, shown);
     }
-    return out + (cut.empty() ? "" : " (" + cut + ")");
+    return "tests: " + said(out + (cut.empty() ? "" : " (" + cut + ")"));
 }
+
+/// What the lines before this one said.
+struct SaidAbove {
+    AsAbove unexplained;
+    AsAbove tests;
+};
 
 /// `uses`: what was found of the name where no edge says why.
 std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& users,
                        const indexer::NameUses& uses, const indexer::TestEvidence& tests,
-                       std::size_t tests_listed) {
+                       std::size_t tests_listed, SaidAbove& said) {
     const auto node = snap.row_node(row);
     const indexer::NodeView v = indexer::view(snap, node);
     std::string out = "- `" + v.name + "` (" + v.path + ":" + std::to_string(v.line) + ") — ";
     if (!users.proven()) {
         const std::size_t others = users.others.nodes.size();
-        out += std::string(users.type ? "0 references" : "0 callers") + " proven" +
-               (users.in_tests ? " outside tests" : "") +
-               (others == 0 ? "" : ", " + core::counted(others, "other use")) +
-               (users.guessed_others == 0 ? ""
-                                          : ", " + render::uncertain_others(users.guessed_others)) +
-               ", unexplained: " + render::unexplained(snap, uses, user_files_shown);
+        out +=
+            std::string(users.type ? "0 references" : "0 callers") + " proven" +
+            (users.in_tests ? " outside tests" : "") +
+            (others == 0 ? "" : ", " + core::counted(others, "other use")) +
+            (users.guessed_others == 0 ? ""
+                                       : ", " + render::uncertain_others(users.guessed_others)) +
+            ", unexplained: " + said.unexplained(render::unexplained(snap, uses, user_files_shown));
     } else {
         // The callers first: that is where dz reads the files that use it.
         const bool called = !users.callers.nodes.empty();
@@ -170,10 +177,11 @@ std::string blast_line(const IndexSnapshot& snap, Row row, const UsersOfOne& use
         // One proven says nothing of the others. An import that takes it is one more of those.
         if (!uses.unnamed() || !uses.complete || uses.through != uses.through_guessed ||
             uses.overrides_unseen || uses.implicit) {
-            out += "; unexplained: " + render::unexplained(snap, uses, user_files_shown);
+            out += "; unexplained: " +
+                   said.unexplained(render::unexplained(snap, uses, user_files_shown));
         }
     }
-    return out + "; " + tests_part(snap, tests, tests_listed) + "  " +
+    return out + "; " + tests_part(snap, tests, tests_listed, said.tests) + "  " +
            indexer::symbol_handle(snap, row) + "\n";
 }
 
@@ -221,13 +229,14 @@ std::string blast_radius(const ToolEnv& env, const std::vector<Row>& rows, std::
     auto uses = indexer::unexplained_uses(snap, nodes, scan);
     const auto tests = tests_of(snap, symbols, scan);
     std::string out = "**Blast radius — what depends on these (update/verify before editing)**\n\n";
+    SaidAbove said;
     for (std::size_t i = 0; i < symbols.size(); ++i) {
         indexer::drop_guessed(snap, symbols[i].nodes, uses[i]);
         if (users[i].proven()) {
             indexer::drop_explained(snap, symbols[i].nodes, uses[i].aliases);
         }
         out += blast_line(snap, symbols[i].row, users[i], uses[i], tests[i],
-                          symbols.size() == 1 ? tests_shown_alone : tests_shown);
+                          symbols.size() == 1 ? tests_shown_alone : tests_shown, said);
     }
     return out;
 }

@@ -48,7 +48,7 @@ const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
 const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
 
 /** Paid by every session and every subagent, before either has read a line of code. */
-export const ROOT_CHARS = 12_000;
+export const ROOT_CHARS = 10_000;
 
 /** Lines a file may have, by what it is. */
 const BUDGETS: [RegExp, number][] = [

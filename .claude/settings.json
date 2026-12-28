@@ -23,7 +23,26 @@
       "Bash(gh api:*)",
       "WebSearch"
     ],
-    "deny": ["Bash(git push --force*)", "Bash(git stash*)", "Bash(rm -rf /*)"],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git stash*)",
+      "Bash(rm -rf /*)",
+      "Bash(git -c * stash*)",
+      "Bash(git -C * stash*)",
+      "Bash(git --* stash*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * +*)",
+      "Bash(git -c * push -f*)",
+      "Bash(git -C * push -f*)",
+      "Bash(git -c * push * -f*)",
+      "Bash(git -C * push * -f*)",
+      "Bash(git -c * push *--force*)",
+      "Bash(git -C * push *--force*)",
+      "Bash(git -c * push * +*)",
+      "Bash(git -C * push * +*)"
+    ],
     "defaultMode": "acceptEdits"
   }
 }

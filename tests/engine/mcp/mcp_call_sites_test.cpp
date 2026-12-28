@@ -187,6 +187,21 @@ TEST_F(EngineMcpCallSites, AUseNoEdgeExplainsIsToldWithTheList) {
         << r.text;
 }
 
+// What is the same of every guess stands above them. Where they differ each says it of its own.
+TEST_F(EngineMcpCallSites, WhatEveryGuessMayMeanIsSaidOnce) {
+    write_file("pans/pans.py", "class Wok:\n    def sizzle(self):\n        return 1\n\n\n"
+                               "class Pan:\n    def sizzle(self):\n        return 2\n");
+    for (const std::string n : {"1", "2", "3", "4"}) {
+        write_file("pans/cook" + n + ".py", "def cook(x):\n    return x.sizzle()\n");
+    }
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto alike = call("explore", R"({"query":"Wok.sizzle"})");
+    EXPECT_TRUE(has(alike, "**Uses of `Wok.sizzle`** (4; 4 uncertain, each 1 of 2 fits)\n\n"
+                           "- pans/cook1.py:2 in `cook` (uncertain): `return x.sizzle()`\n"))
+        << alike.text;
+    EXPECT_EQ(count(alike, "of 2 fits"), 1U) << alike.text;
+}
+
 TEST_F(EngineMcpCallSites, RelationsSaysWhenItsListIsWhole) {
     const auto whole =
         call("relations", R"({"handle":"Lid.seal","direction":"callers","allow_heuristic":true})");

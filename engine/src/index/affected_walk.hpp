@@ -18,6 +18,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -45,7 +46,8 @@ public:
     void follow();
 
     /// The places that spell the name of what was reached since the last time, where no edge
-    /// says what they mean. Whether they lead on.
+    /// says what they mean, and those that use it and do not write it (index/implied_uses.hpp).
+    /// Whether they lead on.
     ///
     /// A test's own is asked of tests alone, and its members of nobody: `x.calls` is the `calls`
     /// of a class in a test where somebody has one, who wrote the name of that class.
@@ -101,6 +103,7 @@ private:
     void look(const std::vector<std::uint32_t>& asked,
               const std::function<bool(std::uint32_t, std::uint32_t)>& settled);
     void used_at(std::uint32_t node, const std::vector<NameUse>& places);
+    void run_by_jsx(std::uint32_t node);
     std::uint32_t around(std::uint32_t file, std::uint32_t begin);
     bool is_member(Row row) const;
     bool of_a_test(std::uint32_t node) const;
@@ -122,6 +125,7 @@ private:
     std::vector<bool> paired_;           // by file: its `tests` edges were followed
     std::mutex rows_mutex_;              // around() is asked from each thread of a scan
     std::map<std::uint32_t, InnermostRows> rows_in_; // by file asked of
+    std::optional<std::vector<std::uint32_t>> jsx_;  // files with an element, once asked for
     std::deque<std::uint32_t> queue_;
     std::vector<std::uint32_t> reached_;
     std::size_t read_ = 0;           // of those, whose name was looked for

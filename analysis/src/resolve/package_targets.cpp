@@ -57,12 +57,20 @@ public:
 
 private:
     void walk(yyjson_val* v, int depth) {
-        if (!yyjson_is_obj(v)) {
+        const bool list = yyjson_is_arr(v) && yyjson_arr_size(v) > 0; // the first that leads on
+        if (!list && !yyjson_is_obj(v)) {
             keep(str(v)); // `null` as well, which takes the name away and ends the search
             return;
         }
         if (depth == kMaxConditions) {
             return;
+        }
+        yyjson_arr_iter each = yyjson_arr_iter_with(v);
+        for (auto* one = yyjson_arr_iter_next(&each); one != nullptr;
+             one = yyjson_arr_iter_next(&each)) {
+            if (!yyjson_is_null(one)) { // which ends no list
+                walk(one, depth + 1);
+            }
         }
         yyjson_obj_iter it = yyjson_obj_iter_with(v);
         for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&it)) != nullptr;) {

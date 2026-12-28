@@ -275,7 +275,8 @@ count as changed.
   `customConditions`, then those under nothing but what Node and TypeScript know, then any other
   (`browser`) where nothing else names a file, the fewest unmet conditions first; whether an import
   meets those that Node and TypeScript know is not known, so they are tried as `source`, `import`,
-  `default`, `require`, `types`, `node`, until one has a file), its `imports` (`#db`: the
+  `default`, `require`, `types`, `node`, until one has a file; what Node refuses, for a `null` or a
+  name that is not exported, is looked for all the same), its `imports` (`#db`: the
   most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it

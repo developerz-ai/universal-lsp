@@ -22,9 +22,10 @@ using namespace ulsp::analysis::resolve;
 
 struct Branch;
 
-/// A file, or branches under conditions.
+/// A file, or branches under conditions; those of a list have none.
 struct Value {
     std::string path;
+    bool list = false;
     std::vector<Branch> branches;
 };
 
@@ -37,6 +38,13 @@ Value made(std::mt19937& random, int depth, int& files) {
     Value out;
     if (depth == 0 || random() % 3 == 0) {
         out.path = "./f" + std::to_string(files++) + ".ts";
+        return out;
+    }
+    if (random() % 4 == 0) {
+        out.list = true;
+        for (auto left = 1 + random() % 3; left > 0; --left) {
+            out.branches.push_back({"", made(random, depth - 1, files)});
+        }
         return out;
     }
     std::array<std::string_view, 7> names{"dev",    "browser", "acme", "default",
@@ -58,9 +66,11 @@ std::string text(const Value& value) {
     }
     std::string out;
     for (const auto& [condition, inner] : value.branches) {
-        out += (out.empty() ? "\"" : ", \"") + std::string(condition) + "\": " + text(inner);
+        out += out.empty() ? "" : ", ";
+        out += value.list ? "" : '"' + std::string(condition) + "\": ";
+        out += text(inner);
     }
-    return "{" + out + "}";
+    return value.list ? "[" + out + "]" : "{" + out + "}";
 }
 
 /// Of what is not known here, `import`, `require` and `types` are met as the bits of `met` say;
@@ -127,7 +137,9 @@ TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
         {R"({"node": {"import": "./a.ts"}, "import": "./b.ts"})", "b.ts"},
         // Where `import` is met `default` has led to a file already.
         {R"({"default": {"import": "./a.ts"}, "import": "./b.ts"})", "a.ts"},
-        {R"({"types": {"import": "./a.ts"}, "import": {"types": "./b.ts"}})", "a.ts"}};
+        {R"({"types": {"import": "./a.ts"}, "import": {"types": "./b.ts"}})", "a.ts"},
+        {R"({"import": [{"acme": "./a.ts"}], "default": {"import": "./b.ts"}})", "b.ts"},
+        {R"([null, {"require": "./a.ts"}, "./b.ts"])", "b.ts"}};
     for (const auto& [exports, expected] : cases) {
         ProjectConfig config("");
         EXPECT_EQ(first_of(config, exports).target->path, expected) << exports;

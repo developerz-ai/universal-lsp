@@ -1,9 +1,7 @@
 /** Guard CMake link options against flags rejected by Apple ld. */
-import { existsSync } from 'node:fs';
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 export const name = 'portable-linker-flags';
 export const describe = 'CMake link options work on Apple ld, not only on GNU ld';
@@ -196,19 +194,13 @@ export function enclosingConditions(lines: string[]): string[][] {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
-  const files = new Set<string>(
-    [
-      ...new Glob('cmake/*.cmake').scanSync({ cwd: root }),
-      ...new Glob('cmake/**/*.cmake').scanSync({ cwd: root }),
-      'CMakeLists.txt',
-      ...new Glob('**/CMakeLists.txt').scanSync({ cwd: root }),
-    ].filter((file) => !SKIP_DIR.test(file) && existsSync(`${root}/${file}`)),
-  );
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for (const file of [...files].sort()) {
+  for (const file of tree.files('cmake/**/*.cmake', '**/CMakeLists.txt')) {
+    if (SKIP_DIR.test(file)) continue;
     const stack: Branch[] = [];
     const probes = new Set<string>();
-    for (const command of commands(await Bun.file(`${root}/${file}`).text())) {
+    for (const command of commands(tree.text(file))) {
       const args = argumentsOf(command.args).map(decoded);
       if (
         command.name === 'check_linker_flag' &&

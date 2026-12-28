@@ -8,11 +8,10 @@
  * (tests/engine/perf/counted_alloc.hpp).
  */
 import { statSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { Glob } from 'bun';
-
+import { dirname, join } from 'node:path';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SUITE = /\bulsp_add_test\(\s*(\w+)([^)]*)\)/g;
 const PEAK = /\b(?:ru_maxrss|VmHWM|PeakWorkingSetSize)\b/;
@@ -20,20 +19,18 @@ const PEAK = /\b(?:ru_maxrss|VmHWM|PeakWorkingSetSize)\b/;
 export const name = 'peak-memory';
 export const describe = "a suite that reads its process's peak memory shares it with no other test";
 
-const read = async (path: string, comment: RegExp): Promise<string> =>
-  (await Bun.file(path).text()).replace(comment, '');
-
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const file of new Glob('tests/**/CMakeLists.txt').scan({ cwd: root })) {
-    const text = await read(`${root}/${file}`, /#.*/g);
+  for (const file of tree.files('tests/**/CMakeLists.txt')) {
+    const text = tree.text(file).replace(/#.*/g, '');
     for (const { 1: suite = '', 2: args = '', index } of text.matchAll(SUITE)) {
       const words = args.split(/[\s"]+/).filter(Boolean);
       if (words.includes('ISOLATED')) continue;
       for (const word of words) {
-        const path = `${root}/${dirname(file)}/${word}`;
-        if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-        if (!PEAK.test(await read(path, /\/\/.*/g))) continue;
+        const path = join(dirname(file), word);
+        if (!statSync(join(root, path), { throwIfNoEntry: false })?.isFile()) continue;
+        if (!PEAK.test(tree.text(path).replace(/\/\/.*/g, ''))) continue;
         findings.push({
           file,
           line: text.slice(0, index).split('\n').length,

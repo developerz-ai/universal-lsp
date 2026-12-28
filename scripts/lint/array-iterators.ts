@@ -11,10 +11,11 @@
  * Fix: a plain array (`constexpr T kTable[]{...}`, compared with `std::end(kTable)`),
  * whose iterators are pointers everywhere.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,graph-lite,daemon,cli,tests}/**/*.{cpp,h,hpp}';
 const ALGORITHM =
@@ -28,9 +29,10 @@ export const name = 'array-iterators';
 export const describe = 'no pointer is bound to an iterator of a std::array: on Windows it is none';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const code = cppCode(tree.text(rel));
     if (!code.includes('std::array')) continue;
     for (const match of code.matchAll(BOUND)) {
       const array = match[1] ?? match[2];

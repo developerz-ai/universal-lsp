@@ -12,10 +12,9 @@
  */
 
 import { relative, resolve } from 'node:path';
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import { type Finding, lines } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 // third_party/: upstream docs link into upstream trees we do not vendor.
 const SKIP_DIR = /^(build|node_modules|tmp|\.git)\/|(^|\/)third_party\//;
@@ -52,6 +51,7 @@ export function anchors(text: string[]): Set<string> {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   const known = new Map<string, Promise<Set<string>>>();
   const anchorsOf = (path: string) => {
@@ -60,13 +60,13 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
     return ids;
   };
 
-  for await (const rel of new Glob('**/*.md').scan({ cwd: root })) {
+  for (const rel of tree.files('**/*.md')) {
     if (SKIP_DIR.test(rel)) continue;
     const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '';
 
     let inFence = false;
 
-    for (const [i, text] of (await lines(`${root}/${rel}`)).entries()) {
+    for (const [i, text] of tree.lines(rel).entries()) {
       if (text.trimStart().startsWith('```')) {
         inFence = !inFence;
         continue;

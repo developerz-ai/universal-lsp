@@ -12,10 +12,9 @@
  *   ; SPDX-License-Identifier: <SPDX>
  * or, for a file written here, with `; Authored here: <why>`.
  */
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { loadManifest } from '../vendor/manifest.ts';
 
 const GUARD = 'Guard: scripts/lint/plugin-query-notices.ts';
@@ -29,10 +28,11 @@ export const describe =
   'every plugins/*/queries/highlights.scm names its origin, copyright and license, or says it was written here';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const rows = new Map((await loadManifest(root)).dependencies.map((d) => [d.name, d.spdx]));
   const findings: Finding[] = [];
-  for await (const file of new Glob('plugins/*/queries/highlights.scm').scan({ cwd: root })) {
-    const text = (await Bun.file(`${root}/${file}`).text()).replaceAll('\r\n', '\n');
+  for (const file of tree.files('plugins/*/queries/highlights.scm')) {
+    const text = tree.text(file).replaceAll('\r\n', '\n');
     if (text.startsWith('; Authored here: ')) continue;
     const at = (message: string) =>
       findings.push({ file, line: 1, message: `${message} ${GUARD}` });

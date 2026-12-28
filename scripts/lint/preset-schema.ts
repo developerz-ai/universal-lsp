@@ -3,9 +3,9 @@
  * floor, or declare and align a higher floor — otherwise `cmake --preset …`
  * dies on a supported toolchain with "Unsupported preset version".
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Finding, lines } from '../lib/guard.ts';
+import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '**/CMakePresets.json';
 /** Build trees and a CPM cache placed under third_party/ hold upstream preset files — not ours to fix. */
@@ -58,11 +58,12 @@ export const describe =
   'each CMakePresets.json schema version is parseable by the project’s supported CMake floor';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
 
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (SKIP.some((re) => re.test(rel))) continue;
-    const text = await lines(`${root}/${rel}`);
+    const text = tree.lines(rel);
     const versionLine = text.findIndex((line) => /"version"\s*:/.test(line)) + 1;
     const preset = JSON.parse(text.join('\n')) as PresetFile;
 

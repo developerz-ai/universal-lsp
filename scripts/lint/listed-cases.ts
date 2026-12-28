@@ -11,11 +11,10 @@
  * Fix: add LISTED_CASES to the registration, or remove it where no source has a list.
  */
 import { statSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { Glob } from 'bun';
-
+import { dirname, join } from 'node:path';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SUITE = /\bulsp_add_test\(\s*(\w+)([^)]*)\)/g;
 const LIST = /\bValuesIn\s*\(/;
@@ -23,21 +22,19 @@ const LIST = /\bValuesIn\s*\(/;
 export const name = 'listed-cases';
 export const describe = 'a suite whose cases are a list is linked again with the libraries';
 
-const read = async (path: string, comment: RegExp): Promise<string> =>
-  (await Bun.file(path).text()).replace(comment, '');
-
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const file of new Glob('tests/**/CMakeLists.txt').scan({ cwd: root })) {
-    const text = await read(`${root}/${file}`, /#.*/g);
+  for (const file of tree.files('tests/**/CMakeLists.txt')) {
+    const text = tree.text(file).replace(/#.*/g, '');
     for (const { 1: suite = '', 2: args = '', index } of text.matchAll(SUITE)) {
       const words = args.split(/[\s"]+/).filter(Boolean);
       let source: string | undefined;
       // Whatever names a file is a source; a target, a label or a flag names none.
       for (const word of words) {
-        const path = `${root}/${dirname(file)}/${word}`;
-        if (!statSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-        if (LIST.test(await read(path, /\/\/.*/g))) source ??= word;
+        const path = join(dirname(file), word);
+        if (!statSync(join(root, path), { throwIfNoEntry: false })?.isFile()) continue;
+        if (LIST.test(tree.text(path).replace(/\/\/.*/g, ''))) source ??= word;
       }
       if (words.includes('LISTED_CASES') === (source !== undefined)) continue;
       const what = source

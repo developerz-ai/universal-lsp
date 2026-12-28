@@ -69,5 +69,19 @@ TEST_F(NameFamily, OnlyANameThatPythonChangesIsOfOneClass) {
     EXPECT_EQ(family("Tin.__own"), Nodes{node("Tin.__own")});
 }
 
+// The walk ended at 256 classes, and a rename left the attribute of the others as it was.
+TEST_F(NameFamily, AnAttributeIsThatOfEveryClassBelow) {
+    constexpr int kClasses = 300;
+    std::string code = "class Box:\n    def __init__(self):\n        self.size = 0\n";
+    for (int i = 0; i < kClasses; ++i) {
+        code += "\n\nclass Tin" + std::to_string(i) +
+                "(Box):\n    def go(self):\n        self.size = 1\n";
+    }
+    load({{"app/box.py", code}});
+    const auto all = family("Box.size");
+    EXPECT_EQ(all.size(), std::size_t{kClasses} + 1);
+    EXPECT_EQ(family("Tin" + std::to_string(kClasses - 1) + ".size"), all);
+}
+
 } // namespace
 } // namespace ulsp::test

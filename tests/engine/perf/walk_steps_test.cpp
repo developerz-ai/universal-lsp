@@ -277,5 +277,34 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
     EXPECT_LE(growth(cost, 200), linear);
 }
 
+// An attribute of a base is that of each class built on it, and each is asked which others it is:
+// every definition of its name was gone through for each of them.
+TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text = "class Base:\n    def __init__(self):\n        self.size = 0\n";
+        for (int i = 0; i < classes; ++i) {
+            text += "\n\nclass Of" + std::to_string(i) +
+                    "(Base):\n    def go(self):\n        self.size = 1\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("attributes" + std::to_string(classes));
+        const auto all = nodes(*snap, "size");
+        EXPECT_EQ(all.size(), static_cast<std::size_t>(classes) + 1);
+        std::size_t above = 0;
+        std::size_t below = 0;
+        const auto taken = steps_of([&] {
+            for (const auto node : all) {
+                above += indexer::attribute_above(*snap, node).size();
+                below += indexer::attribute_below(*snap, node).size();
+            }
+        });
+        EXPECT_EQ(above, static_cast<std::size_t>(classes));
+        EXPECT_EQ(below, static_cast<std::size_t>(classes)) << "each of them, past 256 too";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
+}
+
 } // namespace
 } // namespace ulsp::test

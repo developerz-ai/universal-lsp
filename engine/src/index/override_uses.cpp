@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace ulsp::indexer {
 
@@ -40,32 +41,41 @@ bool assigned_attribute(const IndexSnapshot& snap, Row row) {
            (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::handed) != 0;
 }
 
-/// The first of the name of `row` in each line of the classes above its own, or below it.
-/// `assigned`: only what assigned_attribute() says is one.
-std::vector<QueryEdge> attribute_of_kin(const IndexSnapshot& snap, Row row, bool up,
-                                        bool assigned) {
-    constexpr std::size_t kMostClasses = 256; // as overridden_beside()
+/// The first definition of `name` in the class `cls`, kNoIndex for none. `assigned`: only what
+/// assigned_attribute() says is one.
+std::uint32_t attribute_in(const IndexSnapshot& snap, std::uint32_t cls, std::string_view name,
+                           bool assigned) {
     const auto& g = snap.graph();
-    const auto& t = snap.symbols();
-    std::map<std::uint32_t, std::uint32_t> named; // by the class it is of
-    for (const Row each : snap.exact(t.name(row))) {
-        if (each != row && t.parent[each] != SymbolTable::kNoRow && t.name(each) == t.name(row) &&
-            (!assigned || assigned_attribute(snap, each))) {
-            named.emplace(g.canonical(snap.row_node(t.parent[each])), snap.row_node(each));
+    Row first = kNoIndex;
+    for (const QueryEdge& e : g.entity_out(cls, EdgeKind::contains)) {
+        const Row row = g.ref(e.node).row;
+        if (row < first && snap.symbols().name(row) == name &&
+            (!assigned || assigned_attribute(snap, row))) {
+            first = row;
         }
     }
+    return first == kNoIndex ? kNoIndex : snap.row_node(first);
+}
+
+/// attribute_in() of the first class that has one, in each line of the classes above that of
+/// `row`, or below it. All of them, however many there are: a rename that misses one breaks it.
+std::vector<QueryEdge> attribute_of_kin(const IndexSnapshot& snap, Row row, bool up,
+                                        bool assigned) {
+    const auto& g = snap.graph();
+    const auto name = snap.symbols().name(row);
     std::vector<QueryEdge> out;
-    std::vector<std::uint32_t> classes{g.canonical(snap.row_node(t.parent[row]))};
+    std::vector<std::uint32_t> classes{g.canonical(snap.row_node(snap.symbols().parent[row]))};
     std::set<std::uint32_t> known(classes.begin(), classes.end());
-    for (std::size_t i = 0; i < classes.size() && !named.empty(); ++i) {
+    for (std::size_t i = 0; i < classes.size(); ++i) {
         for (const QueryEdge& e : up ? g.entity_out(classes[i], EdgeKind::extends)
                                      : g.entity_in(classes[i], EdgeKind::extends)) {
             const auto cls = g.canonical(e.node);
-            if (!certain(e) || known.size() >= kMostClasses || !known.insert(cls).second) {
+            if (!certain(e) || !known.insert(cls).second) {
                 continue;
             }
-            if (const auto has = named.find(cls); has != named.end()) {
-                out.push_back({.node = has->second, .kind = EdgeKind::overrides});
+            const auto has = attribute_in(snap, cls, name, assigned);
+            if (has != kNoIndex) {
+                out.push_back({.node = has, .kind = EdgeKind::overrides});
             } else {
                 classes.push_back(cls);
             }

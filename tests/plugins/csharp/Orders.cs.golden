@@ -62,7 +62,7 @@ ref read Order @49:20-49:25 in=Shop.Orders.FlatPricer.Price
 ref call Region @49:26-49:32 in=Shop.Orders.FlatPricer.Price recv=Order
 ref decorate Fact @55:10-55:14 in=Shop.Orders.OrderTests.AddsALine
 ref instantiate Order @58:29-58:34 in=Shop.Orders.OrderTests.AddsALine
-ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order rtype=Order
+ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order rtype=in:1/19:Order
 ref instantiate Line @59:27-59:31 in=Shop.Orders.OrderTests.AddsALine
 bind order: Order in=Shop.Orders.IPricer.Price
 bind _lines: List in=Shop.Orders.Order

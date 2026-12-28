@@ -78,66 +78,66 @@ def type Id @8:1-8:21 name@8:11-8:13 sig="typealias Id = Int64"
 def type Mapper @9:1-9:31 name@9:11-9:17 sig="typealias Mapper<T> = (T) -> T"
 def interface Shape @11:1-18:2 name@11:10-11:15 sig="protocol Shape: AnyObject, CustomStringConvertible"
   def type Shape.Unit @12:5-12:24 name@12:20-12:24 sig="associatedtype Unit"
-  def field Shape.name @13:5-13:29 name@13:9-13:13 type=String sig="var name: String { get }"
-  def field Shape.sides @14:5-14:34 name@14:16-14:21 mods=static type=Int sig="static var sides: Int { get }"
-  def method Shape.area @15:5-15:26 name@15:10-15:14 type=Double sig="func area() -> Double"
+  def field Shape.name @13:5-13:29 name@13:9-13:13 type=in:5/12/14/21/32/50:String sig="var name: String { get }"
+  def field Shape.sides @14:5-14:34 name@14:16-14:21 mods=static type=in:5/14/24/32/48:Int sig="static var sides: Int { get }"
+  def method Shape.area @15:5-15:26 name@15:10-15:14 type=in:0/5/12/24/32/50:Double sig="func area() -> Double"
   def method Shape.scale @16:5-16:43 name@16:19-16:24 sig="mutating func scale(by factor: Double)"
   def method Shape.init @17:5-17:23 name@17:5-17:9 sig="init(side: Double)"
-def field Shape.label @21:5-21:50 name@21:9-21:14 type=String sig="var label: String { \"\\(name):\\(Self.sides)\" }"
-def method Shape.doubled @23:5-25:6 name@23:10-23:17 type=Double sig="func doubled() -> Double"
+def field Shape.label @21:5-21:50 name@21:9-21:14 type=in:5/12/14/21/32/50:String sig="var label: String { \"\\(name):\\(Self.sides)\" }"
+def method Shape.doubled @23:5-25:6 name@23:10-23:17 type=in:0/5/12/24/32/50:Double sig="func doubled() -> Double"
 def enum Event @28:1-40:2 name@28:6-28:11 sig="enum Event: Equatable"
   def enum_member Event.started @29:5-29:17 name@29:10-29:17 sig="case started"
   def enum_member Event.moved @30:5-30:31 name@30:10-30:15 sig="case moved(x: Int, y: Int)"
   def enum_member Event.named @31:5-31:23 name@31:10-31:15 sig="case named(String)"
   def enum_member Event.chained @32:5-32:33 name@32:19-32:26 sig="indirect case chained(Event)"
-  def constant Event.initial @34:5-34:39 name@34:16-34:23 mods=static type=Event . started sig="static let initial = Event.started"
-  def field Event.isMove @36:5-39:6 name@36:9-36:15 type=Bool sig="var isMove: Bool {"
+  def constant Event.initial @34:5-34:39 name@34:16-34:23 mods=static type=in:0/14:Event . started sig="static let initial = Event.started"
+  def field Event.isMove @36:5-39:6 name@36:9-36:15 type=in:14/60:Bool sig="var isMove: Bool {"
 def enum Color @42:1-44:2 name@42:6-42:11 sig="enum Color: String, CaseIterable"
   def enum_member Color.red @43:5-43:32 name@43:10-43:13 sig="case red = \"r\", green = \"g\""
   def enum_member Color.green @43:5-43:32 name@43:21-43:26 sig="case red = \"r\", green = \"g\""
 def struct Point @46:1-58:2 name@46:8-46:13 sig="struct Point: Hashable"
   def field Point.x @47:5-47:16 name@47:9-47:10 sig="var x = 0.0"
   def field Point.y @48:5-48:16 name@48:9-48:10 sig="var y = 0.0"
-  def constant Point.zero @49:5-49:30 name@49:16-49:20 mods=static type=Point sig="static let zero = Point()"
+  def constant Point.zero @49:5-49:30 name@49:16-49:20 mods=static type=in:0/24:Point sig="static let zero = Point()"
   def method Point.+ @51:5-53:6 name@51:17-51:18 mods=static,implicit sig="static func + (lhs: Point, rhs: Point) -> Point"
   def method Point.subscript @55:5-57:6 name@55:5-55:14 mods=implicit sig="subscript(index: Int) -> Double {"
 def struct Clamped @60:1-63:2 name@61:8-61:15 sig="@propertyWrapper struct Clamped"
-  def field Clamped.wrappedValue @62:5-62:29 name@62:9-62:21 type=Double sig="var wrappedValue: Double"
+  def field Clamped.wrappedValue @62:5-62:29 name@62:9-62:21 type=in:0/5/12/24/32/50:Double sig="var wrappedValue: Double"
 def class Base @65:1-107:2 name@65:12-65:16 vis=public sig="open class Base<T: Shape>"
-  def field Base.cache @66:5-66:37 name@66:17-66:22 vis=private type=Dictionary<Id> sig="private var cache: [Id: T] = [:]"
+  def field Base.cache @66:5-66:37 name@66:17-66:22 vis=private type=in:0:Dictionary<in:0/32:Id> sig="private var cache: [Id: T] = [:]"
   def field Base.label @67:5-67:39 name@67:29-67:34 vis=private sig="public private(set) var label = \"\""
-  def field Base.total @68:5-68:39 name@68:14-68:19 type=Double sig="lazy var total: Double = compute()"
-  def field Base.parent @69:5-69:27 name@69:14-69:20 type=Base sig="weak var parent: Base?"
-  def field Base.ratio @70:5-70:31 name@70:18-70:23 type=Double sig="@Clamped var ratio: Double"
+  def field Base.total @68:5-68:39 name@68:14-68:19 type=in:0/5/12/24/32/50:Double sig="lazy var total: Double = compute()"
+  def field Base.parent @69:5-69:27 name@69:14-69:20 type=in:0/32/50:Base sig="weak var parent: Base?"
+  def field Base.ratio @70:5-70:31 name@70:18-70:23 type=in:0/5/12/24/32/50:Double sig="@Clamped var ratio: Double"
   def field Base.count @71:5-71:25 name@71:16-71:21 mods=static sig="static var count = 0"
-  def field Base.kind @72:5-72:38 name@72:15-72:19 type=String sig="class var kind: String { \"base\" }"
-  def field Base.size @74:5-77:6 name@74:9-74:13 type=Int sig="var size: Int {"
+  def field Base.kind @72:5-72:38 name@72:15-72:19 type=in:5/12/14/21/32/50:String sig="class var kind: String { \"base\" }"
+  def field Base.size @74:5-77:6 name@74:9-74:13 type=in:5/14/24/32/48:Int sig="var size: Int {"
   def field Base.observed @79:5-82:6 name@79:9-79:17 sig="var observed = 0 {"
   def method Base.init @84:5-86:6 name@84:5-84:9 sig="init(ratio: Double)"
   def method Base.init#1 @88:5-90:6 name@88:17-88:21 sig="convenience init?()"
   def method Base.deinit @92:5-94:6 name@92:5-92:11 mods=implicit sig="deinit"
-  def method Base.compute @96:5-96:35 name@96:10-96:17 type=Double sig="func compute() -> Double"
-  def method Base.make @98:5-98:39 name@98:16-98:20 type=Base sig="class func make() -> Base?"
+  def method Base.compute @96:5-96:35 name@96:10-96:17 type=in:0/5/12/24/32/50:Double sig="func compute() -> Double"
+  def method Base.make @98:5-98:39 name@98:16-98:20 type=in:0/32/50:Base sig="class func make() -> Base?"
   def method Base.with @100:5-102:6 name@100:16-100:20 mods=final sig="final func with<R>(_ mapper: (T) throws -> R) rethrows -> R?"
   def struct Base.Options @104:5-106:6 name@104:12-104:19 sig="struct Options: OptionSet"
-    def field Base.Options.rawValue @105:9-105:26 name@105:13-105:21 type=Int sig="let rawValue: Int"
+    def field Base.Options.rawValue @105:9-105:26 name@105:13-105:21 type=in:5/14/24/32/48:Int sig="let rawValue: Int"
 def class Square @109:1-125:2 name@109:13-109:19 mods=final sig="final class Square: Base<Square>, Shape"
   def type Square.Unit @110:5-110:28 name@110:15-110:19 sig="typealias Unit = Double"
   def constant Square.sides @111:5-111:25 name@111:16-111:21 mods=static sig="static let sides = 4"
-  def field Square.name @112:5-112:21 name@112:9-112:13 type=String sig="let name: String"
-  def field Square.side @113:5-113:29 name@113:17-113:21 vis=private type=Double sig="private let side: Double"
+  def field Square.name @112:5-112:21 name@112:9-112:13 type=in:5/12/14/21/32/50:String sig="let name: String"
+  def field Square.side @113:5-113:29 name@113:17-113:21 vis=private type=in:0/5/12/24/32/50:Double sig="private let side: Double"
   def method Square.init @115:5-119:6 name@115:14-115:18 sig="required init(side: Double)"
-  def method Square.area @121:5-121:42 name@121:10-121:14 type=Double sig="func area() -> Double"
+  def method Square.area @121:5-121:42 name@121:10-121:14 type=in:0/5/12/24/32/50:Double sig="func area() -> Double"
   def method Square.scale @122:5-122:37 name@122:10-122:15 sig="func scale(by factor: Double)"
-  def method Square.compute @123:5-123:49 name@123:19-123:26 mods=override type=Double sig="override func compute() -> Double"
-  def field Square.description @124:5-124:37 name@124:9-124:20 type=String sig="var description: String { name }"
+  def method Square.compute @123:5-123:49 name@123:19-123:26 mods=override type=in:0/5/12/24/32/50:Double sig="override func compute() -> Double"
+  def field Square.description @124:5-124:37 name@124:9-124:20 type=in:5/12/14/21/32/50:String sig="var description: String { name }"
 def method Square.< @128:5-128:77 name@128:17-128:18 mods=static,implicit sig="static func < (lhs: Square, rhs: Square) -> Bool"
 def method Array.largest @132:5-132:70 name@132:10-132:17 type=Element sig="func largest() -> Element?"
 def class Registry @135:1-141:2 name@135:7-135:15 sig="actor Registry"
   def field Registry.shapes @136:5-136:41 name@136:17-136:23 vis=private type=Array sig="private var shapes: [any Shape] = []"
   def method Registry.add @138:5-140:6 name@138:10-138:13 sig="func add(_ shape: some Shape)"
 def function load @143:1-147:2 name@143:6-143:10 sig="func load(repo: Repo, id: Id) async throws -> Record?"
-def function total @149:1-174:2 name@149:6-149:11 type=Double sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
+def function total @149:1-174:2 name@149:6-149:11 type=in:0/5/12/24/32/50:Double sig="func total(_ shapes: [any Shape], extra: any Shape..., scale..."
 def function debugOnly @179:1-179:20 name@179:6-179:15 sig="func debugOnly()"
 def struct App @182:1-187:2 name@183:8-183:11 sig="@main struct App"
   def method App.main @184:5-186:6 name@184:17-184:21 mods=static sig="static func main()"
@@ -175,10 +175,10 @@ ref type Point @51:25-51:30 in=Point.+
 ref type Point @51:37-51:42 in=Point.+
 ref type Point @51:47-51:52 in=Point.+
 ref call Point @52:9-52:14 in=Point.+
-ref read x @52:22-52:23 in=Point.+ recv=lhs rtype=Point
-ref read x @52:30-52:31 in=Point.+ recv=rhs rtype=Point
-ref read y @52:40-52:41 in=Point.+ recv=lhs rtype=Point
-ref read y @52:48-52:49 in=Point.+ recv=rhs rtype=Point
+ref read x @52:22-52:23 in=Point.+ recv=lhs rtype=in:0/24:Point
+ref read x @52:30-52:31 in=Point.+ recv=rhs rtype=in:0/24:Point
+ref read y @52:40-52:41 in=Point.+ recv=lhs rtype=in:0/24:Point
+ref read y @52:48-52:49 in=Point.+ recv=rhs rtype=in:0/24:Point
 ref type Int @55:22-55:25 in=Point.subscript
 ref type Double @55:30-55:36 in=Point.subscript
 ref read x @56:22-56:23 in=Point.subscript
@@ -232,12 +232,12 @@ ref inherit Comparable @127:19-127:29 in=Square
 ref type Square @128:25-128:31 in=Square.<
 ref type Square @128:38-128:44 in=Square.<
 ref type Bool @128:49-128:53 in=Square.<
-ref read side @128:60-128:64 in=Square.< recv=lhs rtype=Square
-ref read side @128:71-128:75 in=Square.< recv=rhs rtype=Square
+ref read side @128:60-128:64 in=Square.< recv=lhs rtype=in:0/50/60:Square
+ref read side @128:71-128:75 in=Square.< recv=rhs rtype=in:0/50/60:Square
 ref type Array @131:11-131:16
 ref type Shape @131:32-131:37
 ref type Element @132:23-132:30 in=Array.largest
-ref call max @132:39-132:42 in=Array.largest recv=self rtype=Array
+ref call max @132:39-132:42 in=Array.largest recv=self rtype=in:0:Array
 ref call area @132:48-132:52 in=Array.largest recv=$0
 ref call area @132:60-132:64 in=Array.largest recv=$1
 ref type Shape @136:30-136:35 in=Registry.shapes

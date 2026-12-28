@@ -1,13 +1,12 @@
 #include "analysis/resolve/project_config.hpp"
 
+#include "package_targets.hpp"
 #include "paths.hpp"
 
 #include <yyjson.h>
 
 #include <algorithm>
-#include <array>
 #include <functional>
-#include <iterator>
 #include <memory>
 #include <unordered_set>
 
@@ -38,79 +37,6 @@ Doc parse_json(std::string_view content) {
     return Doc(yyjson_read_opts(data, content.size(),
                                 YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS,
                                 nullptr, nullptr));
-}
-
-/// Conditions nested deeper name no target: Node's own nest two or three, and a
-/// file that nests a hundred thousand must not recurse the stack away.
-constexpr int kMaxConditions = 16;
-
-/// The conditions that Node and TypeScript know by themselves. Which of them an import meets is not
-/// known here, so those written up to `default` are tried in the order in which a tree of sources
-/// is most likely to have their file, not in the file's.
-constexpr std::array kConditions{std::string_view{"source"},  std::string_view{"import"},
-                                 std::string_view{"default"}, std::string_view{"require"},
-                                 std::string_view{"types"},   std::string_view{"node"}};
-
-/// Each target of a name is looked for in each import of it.
-constexpr std::size_t kMaxTargets = 32;
-
-/// Whether each import that comes to `v` ends there: Node goes on where nothing in it is met.
-bool ends(yyjson_val* v) {
-    while (yyjson_is_obj(v)) {
-        v = yyjson_obj_get(v, "default");
-    }
-    return v != nullptr;
-}
-
-/// Adds every target in `v`, a value of `exports` or `imports`; `own` are the conditions around it
-/// that are not in kConditions.
-void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
-                 std::vector<PackageTarget>& out) {
-    if (out.size() == kMaxTargets && !own.empty()) {
-        return;
-    }
-    if (const auto path = str(v); !path.empty()) {
-        // One under no condition of its own goes before the others, so the cap takes it last.
-        const auto conditional = [](const PackageTarget& t) { return !t.conditions.empty(); };
-        const auto at = own.empty() ? std::ranges::find_if(out, conditional) : out.end();
-        out.insert(at,
-                   PackageTarget{.path = std::string(path),
-                                 .conditions = std::vector<std::string>(own.begin(), own.end())});
-        if (out.size() > kMaxTargets) {
-            out.pop_back();
-        }
-        return;
-    }
-    if (!yyjson_is_obj(v) || depth == kMaxConditions) {
-        return;
-    }
-    // One of its own that counts is one the project names, which is no guess: those go first, in
-    // the order of the file. None that is written after such a `default` is ever reached.
-    std::array<yyjson_val*, kConditions.size()> known{};
-    bool reached = true;
-    yyjson_obj_iter it = yyjson_obj_iter_with(v);
-    for (yyjson_val* key = nullptr; reached && (key = yyjson_obj_iter_next(&it)) != nullptr;) {
-        yyjson_val* const value = yyjson_obj_iter_get_val(key);
-        const auto at = std::ranges::find(kConditions, str(key)) - kConditions.begin();
-        if (at < std::ssize(known)) {
-            known.at(static_cast<std::size_t>(at)) = value;
-        } else {
-            own.push_back(str(key));
-            add_targets(value, own, depth + 1, out);
-            own.pop_back();
-        }
-        reached = str(key) != "default" || !ends(value);
-    }
-    for (yyjson_val* const value : known) {
-        add_targets(value, own, depth + 1, out);
-    }
-}
-
-std::vector<PackageTarget> targets_of(yyjson_val* v) {
-    std::vector<PackageTarget> out;
-    std::vector<std::string_view> own;
-    add_targets(v, own, 0, out);
-    return out;
 }
 
 /// A name without a `*` first, then the longest text before it, then the longest, as Node looks.
@@ -293,17 +219,17 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
             if (str(key).starts_with('.')) {
                 subpaths = true;
-                add(pkg.exports, str(key), targets_of(yyjson_obj_iter_get_val(key)));
+                add(pkg.exports, str(key), package_targets(yyjson_obj_iter_get_val(key)));
             }
         }
         if (!subpaths) {
-            add(pkg.exports, ".", targets_of(exports));
+            add(pkg.exports, ".", package_targets(exports));
         }
         most_specific_first(pkg.exports);
         yyjson_obj_iter own = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
         while ((key = yyjson_obj_iter_next(&own)) != nullptr) {
             if (str(key).starts_with('#')) {
-                auto targets = targets_of(yyjson_obj_iter_get_val(key));
+                auto targets = package_targets(yyjson_obj_iter_get_val(key));
                 for (auto& target : targets) {
                     target.external = !target.path.starts_with('.');
                 }

@@ -300,6 +300,9 @@ TermId Generator::bind_target(TSNode target, TermId value, TermId annotated, boo
         solver_.add_read(object, name, read, why(target, "member"));
         site(property, SiteKind::receiver, object);
         site(property, SiteKind::member, read);
+        if (rules_.style == Style::python) {
+            site(property, SiteKind::def_type, read); // `self.api = Api()` defines it
+        }
         return kNoId;
     }
     // `list[0] = 1`, Swift's `lines[0] = l` (a call node): an element of what is

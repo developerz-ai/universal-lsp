@@ -119,6 +119,23 @@ TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryMayNotBeRead) {
     const session::Lease lease = registry.acquire(repo());
     EXPECT_EQ(lease.host().status().problem, "");
 }
+
+// Asked about what is in such a directory, the system says no more than that: not that it is gone.
+TEST_F(HostLogTest, ItsStatusTellsADirectoryBehindAShutOneFromOneThatIsGone) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root may read all of it";
+    }
+    const fs::path parent = scratch_.path() / "shut";
+    test::make_chain_repo(parent / "a", "alpha", 2);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(parent / "a");
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    fs::permissions(parent, fs::perms::none);
+    const std::string problem = lease.host().status().problem;
+    fs::permissions(parent, fs::perms::owner_all);
+    EXPECT_TRUE(problem.starts_with("this user may not read the directory")) << problem;
+    EXPECT_EQ(lease.host().status().problem, "");
+}
 #endif
 
 TEST_F(HostLogTest, SaysThatItCaughtUpWithMuchAndNothingOfASave) {

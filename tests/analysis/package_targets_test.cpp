@@ -182,6 +182,38 @@ TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
     }
 }
 
+/// `text` once for each number below `n`, with that for each `#`, and a comma behind each.
+std::string repeated(int n, std::string_view text) {
+    std::string out;
+    for (int i = 0; i < n; ++i) {
+        for (const char c : text) {
+            out += c == '#' ? std::to_string(i) : std::string(1, c);
+        }
+        out += ", ";
+    }
+    return out;
+}
+
+TEST(PackageTargets, ManyNullsHideNoneThatIsMet) {
+    const std::vector<std::pair<std::string, std::string>> cases{
+        // The same one again and again,
+        {R"({"types": {"dev": [)" + repeated(200, R"({"acme": null})") +
+             R"({"browser": null}], "browser": "./a.ts"}, "import": "./b.ts"})",
+         "b.ts"},
+        // others each time,
+        {R"({"import": {)" + repeated(100, R"("other#": null)") +
+             R"("browser": null, "default": "./a.ts"}, "default": "./b.ts"})",
+         "b.ts"},
+        // and more than are kept: what is behind them is not found, and no wrong file is.
+        {R"({"import": {)" + repeated(5000, R"("other#": null)") +
+             R"("browser": null, "default": "./a.ts"}, "default": "./b.ts"})",
+         "b.ts"}};
+    for (const auto& [exports, expected] : cases) {
+        ProjectConfig config("");
+        EXPECT_EQ(first_of(config, exports).target->path, expected) << exports.substr(0, 60);
+    }
+}
+
 TEST(PackageTargets, ManyUnderConditionsThatNobodyNamesPushNoOtherOut) {
     std::string many = R"({"dev": {"import": "./a.ts")";
     for (int i = 0; i < 40; ++i) {

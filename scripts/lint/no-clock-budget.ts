@@ -13,10 +13,11 @@
  * suite runs and whose job is to measure.
  * ALLOWED: ALLOWLIST pins each file that reads a clock, how often, and what for.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 /** Until when a test waits for what may never come: a hang, not a budget. */
 const HANG = 'gives up on what never comes';
@@ -78,11 +79,12 @@ export async function run(
   root: string = REPO_ROOT,
   allowlist: typeof ALLOWLIST = ALLOWLIST,
 ): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   const seen = new Set<string>();
-  for await (const rel of new Glob('tests/**/*.{c,cc,cpp,h,hpp}').scan({ cwd: root })) {
+  for (const rel of tree.files('tests/**/*.{c,cc,cpp,h,hpp}')) {
     if (rel.endsWith('_bench.cpp')) continue;
-    const text = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+    const text = cppCode(tree.text(rel));
     const reads = [...text.matchAll(CLOCKS)];
     if (reads.length > 0) seen.add(rel);
     const allowed = allowlist[rel]?.reads ?? 0;

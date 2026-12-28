@@ -12,11 +12,11 @@
  *
  * Fix: `core::path_from_utf8(...)`; a copy of a path is written with `=`.
  */
-import { Glob } from 'bun';
 
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = 'engine/src/{mcp,lsp,session,render,index,rpc}/**/*.{cpp,hpp}';
 // Not a declaration (`fs::path root_of(const X& x)`), a move, nor a literal, wide or not.
@@ -29,9 +29,10 @@ export const describe =
   'a path made of UTF-8 from the wire or the index goes through path_from_utf8';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const text = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const text = cppCode(tree.text(rel));
     for (const match of [...text.matchAll(MADE), ...text.matchAll(JOINED)]) {
       findings.push({
         file: rel,

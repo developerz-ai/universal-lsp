@@ -19,9 +19,10 @@
  * An agent, a command and a skill have frontmatter that is YAML, and stay in the budgets of
  * .claude/README.md: each is read whole when it is used.
  * And CLAUDE.md stays under ROOT_CHARS: every session and most subagents load it whole.
- * biome.json leaves it unformatted: a quarter of it was spaces that line up table columns.
+ * AGENTS.md, which other agents read, is a link to it: a tool that writes a file in its place
+ * (`sed -i` does) would leave two texts that drift apart.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { Glob } from 'bun';
 
 import { REPO_ROOT } from '../lib/git.ts';
@@ -46,14 +47,13 @@ const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
 /** Generated or machine-local top-level dirs: a path under one is not a repo claim. */
 const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
 
-/** What the smallest loader takes of CLAUDE.md before it cuts it off mid-sentence. */
-export const ROOT_CHARS = 12_000;
+/** Paid by every session and every subagent, before either has read a line of code. */
+export const ROOT_CHARS = 10_000;
 
-/** Lines a file may have, by what it is; the commands that are a whole workflow get more. */
+/** Lines a file may have, by what it is. */
 const BUDGETS: [RegExp, number][] = [
-  [/^\.claude\/skills\/.*SKILL\.md$/, 80],
-  [/^\.claude\/agents\//, 50],
-  [/^\.claude\/commands\/(?:planx|feature)\.md$/, 50],
+  [/^\.claude\/skills\/.*SKILL\.md$/, 50],
+  [/^\.claude\/agents\//, 35],
   [/^\.claude\/commands\//, 30],
 ];
 
@@ -168,6 +168,18 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
       file: 'CLAUDE.md',
       line: 1,
       message: `${chars} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
+    });
+  }
+
+  // A checkout without links (Windows) has a file that holds the name of the other.
+  const agents = existsSync(`${root}/AGENTS.md`) ? readFileSync(`${root}/AGENTS.md`, 'utf8') : '';
+  if (chars > 0 && agents.trim() !== 'CLAUDE.md' && agents !== (await main.text())) {
+    findings.push({
+      file: 'AGENTS.md',
+      line: 1,
+      message:
+        'is missing, or another text than CLAUDE.md: what it says that CLAUDE.md does not goes there, then ' +
+        '`ln -sf CLAUDE.md AGENTS.md`. Guard: scripts/lint/agent-docs.ts',
     });
   }
 

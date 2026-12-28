@@ -10,9 +10,9 @@
  *
  * Fix: `core::Once` (engine/include/engine/core/once.hpp), the same contract.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{engine,analysis,graph-lite,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
@@ -22,9 +22,10 @@ export const name = 'no-call-once';
 export const describe = 'no exception crosses pthread_once: core::Once, never std::call_once';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+  for (const rel of tree.files(SCAN)) {
+    const code = stripComments(tree.text(rel));
     code.forEach((line, index) => {
       const match = BANNED.exec(line);
       if (!match) return;

@@ -283,6 +283,40 @@ describe('bin/dev remote', () => {
     expect(await Bun.file(`${base}/asked`).text()).toContain('run cancel 7');
   });
 
+  it('runs a commit of another branch, with nothing of the checkout it was typed in', async () => {
+    await github();
+    await Bun.write(`${root}/changed`, 'as finished');
+    await git(root, 'commit', '-qam', 'done');
+    const sha = await git(root, 'rev-parse', 'HEAD');
+    await Bun.write(`${root}/changed`, 'the next thing');
+    await git(root, 'commit', '-qam', 'half of it');
+    await git(root, 'switch', '-q', 'main');
+    await Bun.write(`${root}/kept`, 'being written');
+    await Bun.write(`${root}/notes`, 'mine alone');
+
+    const done = await remote('--commit', `feat/a@${sha.slice(0, 9)}`, 'true');
+    expect(done).toMatchObject({ code: 0, stderr: '' });
+    expect(await there('changed')).toBe('as finished');
+    expect(await there('kept')).toBe('as committed');
+    expect(done.stdout).toContain('1 commit(s) origin does not have, 0 uncommitted change(s)\n');
+    expect(await Bun.file(`${base}/pushed`).text()).toStartWith('refs/heads/remote/feat/a/');
+    expect(await Bun.file(`${root}/kept`).text()).toBe('being written');
+
+    rmSync(`${base}/asked`);
+    const main = await git(root, 'rev-parse', 'main');
+    for (const [wrong, why] of [
+      [`main@${sha}`, 'is no commit of main'],
+      [`feat/a@${main.replace(/./g, '0')}`, 'is no commit of feat/a'],
+      [`feat/gone@${sha}`, 'is no commit of feat/gone'],
+      [sha, '<branch>@<sha>'],
+    ] as const) {
+      const refused = await remote('--commit', wrong, 'true');
+      expect({ wrong, code: refused.code }).toEqual({ wrong, code: 2 });
+      expect(refused.stderr).toContain(why);
+    }
+    expect(existsSync(`${base}/asked`)).toBe(false);
+  });
+
   it('refuses a tree main fills no cache for, and pushes nothing', async () => {
     await github();
     expect((await remote('--preset', 'tsan', 'true')).code).toBe(2);

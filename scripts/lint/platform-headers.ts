@@ -13,10 +13,9 @@
  * cli/ and tests/. Nothing but comments and the include guard (or `#pragma once`)
  * may stand outside the platform check.
  */
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 export const name = 'platform-headers';
@@ -79,11 +78,11 @@ export function unguardedLine(text: string, macro: string): number | null {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  const files = SCAN.flatMap((glob) => [...new Glob(glob).scanSync({ cwd: root })]);
-  for (const file of files.sort()) {
+  for (const file of tree.files(...SCAN)) {
     const macro = MACRO[/_([a-z]+)\.(?:h|hpp|cpp)$/.exec(file)?.[1] ?? ''] as string;
-    const line = unguardedLine(await Bun.file(`${root}/${file}`).text(), macro);
+    const line = unguardedLine(tree.text(file), macro);
     if (line !== null)
       findings.push({
         file,

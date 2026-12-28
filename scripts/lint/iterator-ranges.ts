@@ -17,11 +17,11 @@
  * begin of an empty vector, which is null. GCC's build answers as meant; UBSan and a debug
  * build on Windows stop. The sizes say the same: `all.size() - rest.size() == 1`.
  */
-import { Glob } from 'bun';
 
-import { cppCodeLines } from '../lib/cpp-code.ts';
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,graph-lite,daemon,cli,tests}/**/*.{cpp,h,hpp}';
 const SEARCH =
@@ -46,9 +46,10 @@ export const describe =
   "what is found in a range is compared with that range's end, and no iterator is moved for it";
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const code = cppCodeLines(await Bun.file(`${root}/${rel}`).text(), 'blank').join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const code = cppCode(tree.text(rel), 'blank');
     for (const { at, searched, ended } of mixed(code)) {
       findings.push({
         file: rel,

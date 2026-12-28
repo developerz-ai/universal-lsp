@@ -65,6 +65,16 @@ std::string_view java_lang_type(std::string_view name) {
     return match == types.end() ? std::string_view{} : *match;
 }
 
+/// TypeScript, JavaScript: `member` has the qualified name of one of class `owner`, and is of
+/// another class: two callbacks of a file each have a `Fake`.
+bool of_another_block(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
+    const auto& facts = record.surface();
+    const auto cls = facts.defs.parent[member];
+    return record.unseen_names == extract::UnseenNames::es_module && cls != owner &&
+           cls != extract::kNone &&
+           (!facts.block_of(owner).empty() || !facts.block_of(cls).empty());
+}
+
 std::string_view take_parameter(std::string_view& parameters) {
     const auto comma = parameters.find(',');
     const auto first = parameters.substr(0, comma);
@@ -270,6 +280,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             (e.ref.file != owner.file && ws_.file_local(e)) ||
             constructor_unmeant(rec(e.ref.file), e.ref.def, context) ||
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
+            continue;
+        }
+        if (e.ref.file == owner.file && of_another_block(o, owner.def, e.ref.def)) {
             continue;
         }
         if (o.members_only) {

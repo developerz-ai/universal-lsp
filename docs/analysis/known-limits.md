@@ -103,6 +103,9 @@ the behaviour changes, so that change updates it and this page.
   returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
   `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
   another class's. Pinned: `DeclarationOrder`, `known()`.
+- **TypeScript and JavaScript: a member of a class written in a callback is a guess through a
+  variable**: `t.shut()` of `t: Fake`, where `describe(() => { class Fake { shut() {} } })` has the
+  class. It is a guess of the right one; `new Fake().shut()` is certain. Pinned: `BlockItems`.
 - **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
   candidates in every file that writes them and imports nothing of the name.
 - **TypeScript: a type outside of an `interface` and a `type` can be lost at a generic signature**, one

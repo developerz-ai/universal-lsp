@@ -95,7 +95,7 @@ Declared pattern_regions(TSNode instance, Span block) {
     for (; !ts_node_is_null(up); node = up, up = parse::parent_of(up)) {
         const std::string_view type = ts_node_type(up);
         const auto sign = field(up, "operator");
-        const std::string_view op = ts_node_is_null(sign) ? "" : ts_node_type(sign);
+        const std::string_view op = parse::type_of(sign);
         if (type == "unary_expression" && op == "!") {
             std::swap(when_true, when_false);
             direct = false;
@@ -107,7 +107,7 @@ Declared pattern_regions(TSNode instance, Span block) {
         }
         proven.end = direct ? ts_node_end_byte(up) : proven.end;
     }
-    const std::string_view type = ts_node_is_null(up) ? "" : ts_node_type(up);
+    const std::string_view type = parse::type_of(up);
     const bool branches = type == "if_statement" || type == "ternary_expression";
     const auto then = ts_node_is_null(up) ? up : field(up, branches ? "consequence" : "body");
     if (ts_node_is_null(then) || ts_node_start_byte(then) < begin ||

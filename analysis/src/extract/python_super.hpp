@@ -16,9 +16,7 @@ namespace ulsp::analysis::extract::detail {
 /// `name` is the `save` of `super().save`, or of `super(Child, self).save` in the class
 /// `around`: past another class the search starts elsewhere.
 inline bool of_python_super(TSNode name, std::string_view around, std::string_view source) {
-    const auto type = [](TSNode node) {
-        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-    };
+    const auto type = [](TSNode node) { return parse::type_of(node); };
     const auto access = parse::parent_of(name);
     const auto call = type(access) == "attribute" ? parse::field(access, "object") : TSNode{};
     if (type(call) != "call" ||

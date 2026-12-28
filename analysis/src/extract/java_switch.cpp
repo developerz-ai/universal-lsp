@@ -18,7 +18,7 @@ namespace {
 using Text = std::string_view;
 
 Text kind(TSNode node) {
-    return ts_node_is_null(node) ? Text{} : Text(ts_node_type(node));
+    return parse::type_of(node);
 }
 
 using parse::field;

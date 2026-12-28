@@ -101,6 +101,7 @@ TEST_P(HalfTyped, ASampleIsReadWithAPartMissing) {
     const auto language = GetParam().parent_path().filename().string();
     const auto text = read_file(GetParam());
     const auto all = tokens(text);
+    ASSERT_FALSE(all.empty()) << "nothing was read of " << GetParam();
     for (std::size_t i = 0; i < std::min(kEach, all.size()); ++i) {
         const auto [begin, end] = all[i * all.size() / std::min(kEach, all.size())];
         SCOPED_TRACE("at byte " + std::to_string(begin));

@@ -262,7 +262,7 @@ std::unordered_set<Text> rust_token_bindings(TSNode tree, Text source) {
 void rust_token_refs(TSNode tree, std::string_view source,
                      const std::function<void(const RustTokenRef&)>& use) {
     const auto around = parse::parent_of(tree);
-    const Text holder = ts_node_is_null(around) ? Text{} : Text(ts_node_type(around));
+    const Text holder = parse::type_of(around);
     auto reads = holder == "attribute" ? Reads::attribute : Reads::tokens;
     if (holder == "macro_invocation") {
         auto macro = parse::field(around, "macro");

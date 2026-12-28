@@ -132,9 +132,7 @@ static bool takes_default(TSNode statement) {
 
 /// Whether `source` is what an `import("bun")` is given.
 static bool loads(TSNode source) {
-    const auto type_of = [](TSNode node) {
-        return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
-    };
+    using parse::type_of;
     if (type_of(source) == "string_fragment") {
         source = parse::parent_of(source);
     }

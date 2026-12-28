@@ -2,6 +2,7 @@
 
 #include "analysis/extract/code_words.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/node_parts.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 
@@ -186,7 +187,7 @@ std::string_view holder_of(TSNode value, std::string_view text, bool lua) {
                                     std::string_view(ts_node_type(up)) == "expression_list")) {
         up = analysis::parse::parent_of(up);
     }
-    const std::string_view type = ts_node_is_null(up) ? "" : ts_node_type(up);
+    const std::string_view type = analysis::parse::type_of(up);
     const TSNode name = type == "variable_declarator"           ? field(up, "name")
                         : lua && type == "assignment_statement" ? ts_node_named_child(up, 0)
                                                                 : TSNode{};

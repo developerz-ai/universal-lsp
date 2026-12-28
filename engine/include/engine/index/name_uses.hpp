@@ -42,6 +42,7 @@
 
 namespace ulsp::indexer {
 
+class DiskLooks;
 class ScanProgress;
 
 struct NameUse {
@@ -182,6 +183,9 @@ struct NameScan {
     ScanProgress* progress = nullptr;
     /// Told of each file the scan comes to: which one of how many. Null: nobody watches.
     std::function<void(std::size_t file, std::size_t files)> reading{};
+    /// What the scans of one answer know of the disk (disk_looks.hpp), where `indexed_words` asks
+    /// it. Null: this one asks for itself.
+    DiskLooks* looks = nullptr;
 };
 
 /// The unexplained uses of the symbols `nodes` (dense; a C/C++ function's

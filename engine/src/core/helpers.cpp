@@ -31,8 +31,9 @@ void Helpers::each(std::size_t n, const std::function<void(std::size_t)>& work) 
     std::vector<TaskHandle> others;
     keep([&] {
         const auto wanted = std::min(threads_, n);
-        if (wanted > 1 && !pool_) {
-            pool_.emplace(threads_ - 1);
+        // A smaller one there is has nothing to do: each() waits for all of its work.
+        if (wanted > 1 && started() < wanted - 1) {
+            pool_.emplace(wanted - 1);
         }
         others.reserve(wanted);
         while (others.size() + 1 < wanted) {

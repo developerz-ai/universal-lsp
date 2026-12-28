@@ -8,6 +8,7 @@
 
 #include "engine/core/clock.hpp"
 #include "engine/core/thread_pool.hpp"
+#include "engine/index/disk_looks.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/scan_progress.hpp"
 #include "engine/render/budget.hpp"
@@ -126,6 +127,9 @@ struct ToolEnv {
     /// as this process may (`threads_to_use`). Asked there and not here: an initializer that can
     /// throw is what GCC 15 takes for a use of `call` before it is made.
     std::size_t threads = 0;
+    /// Which files this answer knows to be on disk what was indexed: an answer is made once, and
+    /// each file looked at once for it.
+    mutable indexer::DiskLooks looks = {};
 
     std::size_t threads_to_use() const {
         return threads != 0 ? threads : core::default_thread_count();

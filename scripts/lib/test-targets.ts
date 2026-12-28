@@ -5,6 +5,7 @@
  * a TEST macro spells the rest. What cannot be read that way — a regex in a
  * dialect of its own, a test that is not gtest — answers `all`, never a guess.
  */
+import { alternativesOf } from './ctest-list.ts';
 
 export interface Suite {
   target: string;
@@ -122,38 +123,6 @@ export function testNames({ target, sources }: Suite, params: Params): string[] 
 
 /** CMake's regex and JavaScript's agree on these; anything else is not evaluated here. */
 const SHARED_SYNTAX = /^(?:[^\\({[]|\\[.+*?^$|()[\]\\]|\((?!\?)|\[(?!:)[^\\[]*\])*$/;
-
-/**
- * `regex` once for each branch of its first alternation, at the top or in a group: `^(a|b)\\.` is
- * `^(a)\\.` and `^(b)\\.`. Of a regex with none, itself. A branch that matches nothing is a suite
- * somebody named and never ran, and its absence among the failures reads as a pass.
- */
-export function alternativesOf(regex: string): string[] {
-  interface Group {
-    from: number;
-    bars: number[];
-    to: number;
-  }
-  const whole: Group = { from: 0, bars: [], to: regex.length };
-  const open = [whole];
-  const groups = [whole];
-  for (let i = 0; i < regex.length; i++) {
-    const c = regex[i];
-    if (c === '\\') i++;
-    else if (c === '[') i = Math.max(i, regex.indexOf(']', i + 2));
-    else if (c === '(') {
-      open.push({ from: i + 1, bars: [], to: regex.length });
-      groups.push(open.at(-1) as Group);
-    } else if (c === '|') open.at(-1)?.bars.push(i);
-    else if (c === ')' && open.length > 1) (open.pop() as Group).to = i;
-  }
-  const first = groups.find(({ bars }) => bars.length > 0);
-  if (first === undefined) return [regex];
-  const { from, bars, to } = first;
-  return [from - 1, ...bars].map(
-    (bar, i) => regex.slice(0, from) + regex.slice(bar + 1, bars[i] ?? to) + regex.slice(to),
-  );
-}
 
 export function selectTargets(
   regex: string,

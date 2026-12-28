@@ -20,7 +20,14 @@ import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 
 import { cli, usageExit } from './lib/cli.ts';
-import { CtestListError, ctestList, listedTests, type Test, testsOf } from './lib/ctest-list.ts';
+import {
+  alternativesOf,
+  CtestListError,
+  ctestList,
+  listedTests,
+  type Test,
+  testsOf,
+} from './lib/ctest-list.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PresetError, testPreset } from './lib/presets.ts';
@@ -29,7 +36,6 @@ import { batchesOf, type Times } from './lib/test-batches.ts';
 import { runProcess, TestRecordError } from './lib/test-process.ts';
 import { failedOf, finishRun, startRun, TestRunError, testTimes } from './lib/test-run.ts';
 import { runBatches, type Verdict } from './lib/test-runner.ts';
-import { alternativesOf } from './lib/test-targets.ts';
 
 const USAGE =
   'bun run scripts/ctest.ts --preset <name> [-R|-E|-L|-LE <regex>]… [-j <workers>] ' +

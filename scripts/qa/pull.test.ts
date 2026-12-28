@@ -83,20 +83,22 @@ describe('two graphs of the same files', () => {
 
 describe('a run', () => {
   const step = (name: string, cpuMs: number, changed = 1) => ({
-    ...{ name, cpuMs, changed },
+    name,
+    cpuMs,
+    changed,
     problem: null as string | null,
   });
   const none = { stale: [], missing: [] };
   const clean: PullRun = {
-    ...{
-      project: 'rack',
-      files: 200,
-      changed: 20,
-      edges: 4000,
-      pulled: none,
-      back: none,
-      served: none,
-    },
+    project: 'rack',
+    files: 200,
+    changed: 20,
+    edges: 4000,
+    pulled: none,
+    back: none,
+    served: none,
+    every: none,
+    unread: 0,
     steps: [step('init', 1000), step('edit', 50), step('pull', 300, 19), step('again', 9, 0)],
   };
 
@@ -124,6 +126,10 @@ describe('a run', () => {
     ]);
     expect(defectsOf({ ...clean, served: { stale: ['e'], missing: ['m'] } })).toEqual([
       'rack served: 1 stale and 1 missing, such as e',
+    ]);
+    expect(defectsOf({ ...clean, every: { stale: [], missing: ['m'] }, unread: 2 })).toEqual([
+      'rack every file: 2 were not read',
+      'rack every file: 0 stale and 1 missing, such as m',
     ]);
     for (const name of ['again', 'after the daemon'])
       expect(defectsOf({ ...clean, steps: [step(name, 9, 3)] })).toEqual([

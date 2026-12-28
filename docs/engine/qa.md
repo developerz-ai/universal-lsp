@@ -75,7 +75,9 @@ nothing failed, so nobody was told.
 Each project is indexed at the older commit. Two of the files the newer one changed come alone,
 with a `sync` after each, then the rest, then the older commit is back. The same edits and the same
 pull come once more under one daemon, the first asked for at once and the others left alone for
-longer than the debouncer waits. The run fails on:
+longer than the debouncer waits. At last every file gets a blank line on top, and loses it again: a
+`sync` reads each of them back from what was saved, and a pull reads only those it comes by. The run
+fails on:
 
 - **a saved index that was not gone on from**: `resolved_anew` in an answer, or the line of the
   daemon's log that says so ([cli-json.md](cli-json.md)). A user is not told, for no answer lacks

@@ -3,7 +3,8 @@
  * each project of tests/corpus/pulls.json is indexed; then two of the files that the newer one
  * changed come alone, one after the other, then all the rest, then the old commit is back. Each time
  * `ulsp sync` starts from what the last one saved. Then the same once more under one daemon
- * (pull-served.ts). Real history: what a suite makes up has no file that nobody thought of
+ * (pull-served.ts), and at last a blank line on top of every file, for which each is read back from
+ * what was saved of it, whichever a pull happens to come by. Real history: what a suite makes up has no file that nobody thought of
  * (docs/engine/qa.md#a-pull).
  *
  * It fails where a saved index was not gone on from (`refusals`), and where one edge or symbol
@@ -14,7 +15,9 @@
 import {
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
+  readFileSync,
   renameSync,
   rmSync,
   statSync,
@@ -89,6 +92,10 @@ export interface PullRun {
   back: Difference;
   /** The pull again, taken in by a daemon. */
   served: Difference;
+  /** Every file moved by a line, and put back. */
+  every: Difference;
+  /** Indexed, and not among those that moved: whether they can be read, nothing here says. */
+  unread: number;
 }
 
 /** A sync that has nothing to take in: what the one before it, or the daemon, missed is here. */
@@ -99,10 +106,12 @@ export function defectsOf(r: PullRun): string[] {
   const out = r.steps.flatMap((s) => (s.problem === null ? [] : [`${s.name}: ${s.problem}`]));
   for (const { name, changed } of r.steps)
     if (AGAIN.has(name) && changed) out.push(`${name}: ${changed} files changed, and none did`);
+  if (r.unread > 0) out.push(`every file: ${r.unread} were not read`);
   for (const [name, d] of [
     ['pull', r.pulled],
     ['back', r.back],
     ['served', r.served],
+    ['every file', r.every],
   ] as const) {
     const n = d.stale.length + d.missing.length;
     if (n > 0)
@@ -129,10 +138,28 @@ export function pullReport(runs: PullRun[]): string {
       ...['init', 'edit', 'next edit', 'pull', 'back'].map((name) => ms(cpu(r, name))),
       share(r.changed, r.files),
       share(cpu(r, 'pull'), cpu(r, 'init')),
-      [r.pulled, r.back, r.served].reduce((n, d) => n + d.stale.length + d.missing.length, 0),
+      [r.pulled, r.back, r.served, r.every].reduce(
+        (n, d) => n + d.stale.length + d.missing.length,
+        0,
+      ),
     ]),
   );
 }
+
+/** A blank line on top of each of these files; a link and what is not text stay. How many moved. */
+function shift(root: string, paths: Iterable<string>): number {
+  let moved = 0;
+  for (const path of paths) {
+    const file = join(root, path);
+    if (!lstatSync(file).isFile()) continue;
+    const bytes = readFileSync(file);
+    if (bytes.subarray(0, 8000).includes(0)) continue;
+    writeFileSync(file, Buffer.concat([NEWLINE, bytes]));
+    moved++;
+  }
+  return moved;
+}
+const NEWLINE = Buffer.from('\n');
 
 async function git(root: string, ...args: string[]): Promise<string> {
   const res = await run(['git', '-C', root, ...args]);
@@ -187,6 +214,7 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
     const { timed, envelope, problem } = await ulsp(where, verb, ['--no-marker']);
     const changed = num(at(envelope?.data, 'changed'));
     steps.push({ name, cpuMs: timed.cpuMs, changed, problem });
+    return changed ?? 0;
   };
   const places = new Places();
   const graph = async (where: Ctx): Promise<Graph> => {
@@ -224,7 +252,12 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
   steps.push({ name: 'served', cpuMs: null, changed: null, problem });
   await index('after the daemon', 'sync');
   const daemon = differenceOf(await graph(kept), wanted, places);
-  for (const [name, d] of Object.entries({ pulled, back, served: daemon })) {
+  const moved = shift(root, wanted.files);
+  const unread = wanted.files.size - Math.min(moved, await index('every file', 'sync'));
+  await checkout(p.to);
+  await index('put back', 'sync');
+  const every = differenceOf(await graph(kept), wanted, places);
+  for (const [name, d] of Object.entries({ pulled, back, served: daemon, every })) {
     const lines = [...d.stale.map((e) => `stale   ${e}`), ...d.missing.map((e) => `missing ${e}`)];
     if (lines.length > 0)
       writeFileSync(join(out, `${p.name}-${name}.txt`), `${lines.join('\n')}\n`);
@@ -235,7 +268,7 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
     files: await listed('ls-tree', '-r', '-z', '--name-only', p.to),
     changed: await listed('diff', '--name-only', '-z', ...range),
     edges: [...synced.edges.values()].reduce((a, b) => a + b, 0),
-    ...{ steps, pulled, back, served: daemon },
+    ...{ steps, pulled, back, served: daemon, every, unread },
   };
 }
 

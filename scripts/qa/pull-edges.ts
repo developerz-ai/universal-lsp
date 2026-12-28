@@ -21,6 +21,7 @@ export class Places {
 
 /** How many there are of each: one line may call a function twice. */
 export interface Graph {
+  files: Set<string>;
   nodes: Map<string, number>;
   edges: Map<string, number>;
 }
@@ -28,13 +29,14 @@ export interface Graph {
 const count = (of: Map<string, number>, key: string) => of.set(key, (of.get(key) ?? 0) + 1);
 
 export async function graphOf(file: string, places: Places): Promise<Graph> {
-  const out: Graph = { nodes: new Map(), edges: new Map() };
+  const out: Graph = { files: new Set(), nodes: new Map(), edges: new Map() };
   const at = new Map<number, number>();
   for await (const line of linesOf(file)) {
     const row = JSON.parse(line);
     if (row.type === 'node') {
       const place = places.id(`${row.path}:${row.line} ${row.kind} ${row.name}`);
       at.set(row.id, place);
+      if (row.kind === 'file') out.files.add(row.path);
       count(out.nodes, `${place}`);
     } else {
       const { kind, provenance, candidates } = row;

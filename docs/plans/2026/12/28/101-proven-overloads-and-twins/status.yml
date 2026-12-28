@@ -1,0 +1,23 @@
+plan: 101-proven-overloads-and-twins
+title: Overloads and twins, guesses that can be proven
+status: not_started
+created_by: "analysis-dev"
+worked_by: ""
+percent: 0
+slices:
+  - file: 01-overloads-by-type.md
+    status: not_started
+    percent: 0
+    open: "The upper bound is measured (overview.md), the gain is not."
+  - file: 02-cpp-const-twins.md
+    status: not_started
+    percent: 0
+    open: "Designed by reading. A draft of the tests exists outside the repository."
+  - file: 03-cpp-declarations-behind-alias.md
+    status: not_started
+    percent: 0
+    open: "Needs an amendment of ADR 0020."
+  - file: 04-type-names-taken-for-a-class.md
+    status: not_started
+    percent: 0
+    evidence: "Both pinned in tests/analysis/resolve_written_types_test.cpp."

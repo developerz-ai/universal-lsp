@@ -2,7 +2,7 @@
 
 ## Install
 
-One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `windows-x64`). Nothing else to install; `ulsp serve` never touches the network. An install by script keeps itself up to date from 1.1.0 on, once a day and in a process of its own: `ulsp update --auto off` turns that off.
+One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `windows-x64`). Nothing else to install; `ulsp serve` never touches the network. An install by script keeps itself up to date from 1.1.0 on, normally checking once a day in a detached updater. `ulsp update --auto off` turns that off.
 
 | Channel        | Command                                                                                                                                  |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |

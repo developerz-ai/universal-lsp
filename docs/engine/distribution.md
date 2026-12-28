@@ -16,7 +16,7 @@ executable's command dispatch, never into `ulsp_engine`. The
 resolver, TLS or HTTP call anywhere else under `engine/`, `analysis/`, `daemon/`
 or `cli/` (the daemon's local socket files, `engine/src/daemon/socket*`, are the
 one other allowed place). A session that is due an update starts it as a process of its
-own, [once a day](#automatic-updates), and goes on.
+own and goes on. See [automatic updates](#automatic-updates) for when a check is due.
 
 ## Channels
 
@@ -289,9 +289,9 @@ however that ends.
 ### Automatic updates
 
 A ulsp that owns its binary runs `ulsp update` by itself. When an agent or an editor connects
-through the shared daemon and the last look is a day old, the session starts `ulsp update --auto=run`
-as a process of its own and goes on. That one asks GitHub for the list of releases and takes the
-newest that is
+through the shared daemon and a check is due (normally once per 24 hours), the session starts
+`ulsp update --auto=run` as a process of its own and goes on. The updater asks GitHub for the list
+of releases and takes the newest that is
 
 - stable, of the same major version and newer than this one (a new major version is only
   reported: `ulsp doctor`);
@@ -317,10 +317,26 @@ What you choose stands:
 | `ulsp update --rollback`      | skip the version you came back from, until there is a newer one. 1.0.0 and older have none: put back, they wait for your `ulsp update` |
 | `ulsp update --version X.Y.Z` | stay off until `ulsp update` without `--version`, or `ulsp update --auto on`                                                           |
 
-`ulsp doctor` and `ulsp daemon status` say whether it is on and why not, when it last looked and what
-came of it, and what it last installed. The daemon's log has a line for each look. An agent or
-an editor is told nothing: an update that fails (no network, a full disk) costs no session
-anything, and is tried again a day later.
+**Windows sharing violation.** Only the detached updater waits, and only for a bounded time.
+If sharing still blocks replacement, the old binary stays in place and the next eligible session
+can retry without waiting 24 hours. The session probes the target without waiting. If it is still
+busy, the session starts no updater, sends no release request and leaves the retry for a later
+session. This exception applies only to a confirmed Windows sharing violation, not a permissions
+denial, an ordinary network or install failure, or an interrupted check.
+
+`ulsp doctor` and `ulsp daemon status` show whether automatic updates are enabled, the last release
+request time and outcome, and the last automatic install. Doctor probes without waiting or making
+a network request. Doctor and the daemon log distinguish why an update stopped:
+
+- A policy hold names the rule that prevented installation, such as `--auto off` or a version pin.
+- Unreadable update state means the settings could not be read. The updater leaves malformed state
+  intact and does not install.
+- An unreadable installed binary timestamp means the updater could not compare timestamps.
+- A changed installed binary timestamp means two successful reads returned different values. It
+  does not say who or what changed it.
+- Windows sharing contention is reported as busy, not as a permissions denial.
+
+None of these stops replaces the binary. The client gets no update message and does not wait.
 
 What you chose and when it last looked is in `<state>/ulsp/update.json`. 1.0.0 reads the file too, and
 forgets what it does not know when it writes it: after `ulsp update --notice` there, `--auto off` has to be
@@ -332,7 +348,8 @@ For an install that something else updates; one that updates itself prints none.
 `ulsp update --notice on` turns on a one-line stderr notice ("vX.Y.Z is available") after
 interactive commands (`--version`, `help`, `install`, `uninstall`). It never runs from `serve`, never when stderr is not a
 terminal, never when `CI`, `DO_NOT_TRACK` or `ULSP_NO_UPDATE_CHECK` is set, and at
-most once per 24 hours, automatic updates counted. The setting lives in `<state>/ulsp/update.json`.
+most once per 24 hours, automatic updates counted. The notice uses the last release request time,
+not the automatic updater's retry flag. The setting lives in `<state>/ulsp/update.json`.
 
 ## Verifying by hand
 

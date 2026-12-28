@@ -18,6 +18,7 @@
 #include <ostream>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 #include <vector>
 
@@ -62,9 +63,11 @@ core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostre
 
 /// Downloads and verifies `release` and puts it in the place of `request.target`, or
 /// replaces nothing with `dry_run`. Fails as `self_update` does, and as `Cancelled` when it
-/// is not `still_wanted`.
+/// is not `still_wanted`. `target_move_error`, if provided, is set only for a failed Windows
+/// move of the installed target to its rollback path with successful stage cleanup.
 core::Result<std::monostate> install_release(const UpdateRequest& request, const Release& release,
-                                             std::ostream& log);
+                                             std::ostream& log,
+                                             std::error_code* target_move_error = nullptr);
 
 /// The newest few releases, newest first, of either channel and any version: for what asks
 /// every day, where the whole list grows by 60 KB with each release.

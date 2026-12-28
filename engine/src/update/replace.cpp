@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #if defined(_WIN32)
@@ -110,8 +111,10 @@ void remove_leftovers(const fs::path& dir) {
     }
 }
 
-/// `to` becomes a second name (or, failing that, a copy) of `from`; `from` stays.
-core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to) {
+/// Makes `to` a second name (or a copy) of `from`, or moves it there on Windows.
+core::Result<std::monostate>
+keep_copy(const fs::path& from, const fs::path& to,
+          [[maybe_unused]] std::error_code* target_move_error = nullptr) {
     std::error_code error;
     fs::remove(to, error);
 #if defined(_WIN32)
@@ -126,6 +129,9 @@ core::Result<std::monostate> keep_copy(const fs::path& from, const fs::path& to)
     // A running image can be renamed but not replaced in place, so on Windows
     // the old binary moves aside instead of gaining a second name.
     error = core::move_file(from, to);
+    if (error && target_move_error != nullptr) {
+        *target_move_error = error;
+    }
 #else
     fs::create_hard_link(from, to, error);
     if (error) {
@@ -159,7 +165,11 @@ std::string put_back_by_hand(const fs::path& target) {
 }
 
 core::Result<std::monostate> replace_binary(const fs::path& target, std::string_view bytes,
-                                            const Accept& accept) {
+                                            const Accept& accept,
+                                            std::error_code* target_move_error) {
+    if (target_move_error != nullptr) {
+        target_move_error->clear();
+    }
     std::string name = std::string(kStaged) + pid_suffix();
 #if defined(_WIN32)
     name += ".exe"; // it is run
@@ -171,15 +181,25 @@ core::Result<std::monostate> replace_binary(const fs::path& target, std::string_
         fs::remove(staging, error);
         return written;
     }
-    // Before the previous binary goes: refused, there is still one to roll back to.
-    if (core::Result<std::monostate> accepted = accept(staging); !accepted) {
+    const auto discard = [&](core::Result<std::monostate> refused) -> core::Result<std::monostate> {
         fs::remove(staging, error);
-        return accepted;
+        if (error) {
+            if (target_move_error != nullptr) {
+                target_move_error->clear();
+            }
+            return core::fail(
+                replace_error(staging, refused.error().problem() +
+                                           "; cannot remove staged binary: " + error.message()));
+        }
+        return refused;
+    };
+    // Before the previous binary goes: refused, there is still one to roll back to.
+    if (auto accepted = accept(staging); !accepted) {
+        return discard(std::move(accepted));
     }
     const fs::path previous = previous_path(target);
-    if (core::Result<std::monostate> kept = keep_copy(target, previous); !kept) {
-        fs::remove(staging, error);
-        return kept;
+    if (auto kept = keep_copy(target, previous, target_move_error); !kept) {
+        return discard(std::move(kept));
     }
     error = core::move_file(staging, target);
     if (error) {

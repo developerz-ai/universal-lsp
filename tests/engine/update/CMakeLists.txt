@@ -21,6 +21,9 @@ ulsp_add_test(engine_update_release_test
 ulsp_add_test(engine_update_local_test
     SOURCES local_test.cpp
     LINK    ulsp::update)
+if(WIN32)
+    target_link_libraries(engine_update_local_test PRIVATE advapi32)
+endif()
 
 ulsp_add_test(engine_update_policy_test
     SOURCES auto_policy_test.cpp

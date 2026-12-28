@@ -66,7 +66,7 @@ Decision decide(const Situation& s) {
     if (out.hold != Hold::none) {
         return out;
     }
-    out.check = check_due(s.state.last_check, s.now);
+    out.check = s.state.retry_busy || check_due(s.state.last_check, s.now);
     // Newer than what a person rolled back from as well: they did not ask for the one between.
     const Version floor = s.state.skipped ? std::max(s.current, *s.state.skipped) : s.current;
     for (const Release& release : s.releases) {

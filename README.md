@@ -100,17 +100,21 @@ cosign), with checksums and an SBOM. Nothing else is needed at run time.
 
 <a href="https://github.com/developerz-ai/universal-lsp/pkgs/container/ulsp"><img alt="Container image on GHCR" src="https://img.shields.io/badge/ghcr.io-developerz--ai%2Fulsp-blue?logo=docker&logoColor=white"></a>
 
-An install by script then keeps itself up to date: once a day a session looks for a release that is a
-day old, verifies it and installs it for the next one. `ulsp update --auto off` turns that off,
+An install by script then keeps itself up to date: normally once a day a session starts a check for a
+release that is at least a day old. The detached updater verifies and installs it for the next session.
+A confirmed Windows sharing violation can trigger a
+[retry at the next eligible session](docs/engine/distribution.md#automatic-updates).
+`ulsp update --auto off` turns automatic updates off,
 `ulsp update` does it now, `ulsp update --rollback` undoes it. A package is updated by its manager.
 Every channel, and how to verify a download by hand:
 [distribution.md](docs/engine/distribution.md). What 1.x keeps stable, how to come from 0.x, how to
 go back and how to remove everything: [stability.md](docs/engine/stability.md).
 
-**`ulsp serve` and the daemon never touch the network**, and nothing sends your code anywhere. What
-does connect: the daily update, a process of its own that asks GitHub for the list of releases;
-`ulsp update`; `ulsp plugin install` and `ulsp plugin update`; and the update notice, off until
-`ulsp update --notice on`. A guard in the build keeps it so ([SECURITY.md](SECURITY.md#the-network)).
+**`ulsp serve` and the daemon never touch the network**, and nothing sends your code anywhere. The
+detached automatic updater asks GitHub for the list of releases without making the session wait.
+Other commands that connect: `ulsp update`, `ulsp plugin install`, `ulsp plugin update`, and the
+update notice, off until `ulsp update --notice on`. A build guard keeps it so
+([SECURITY.md](SECURITY.md#the-network)).
 
 Something broke? `ulsp report` writes one file (the build, the crash and its stack, counts; no
 source and no names of yours) and prints the command that files it. It sends nothing itself

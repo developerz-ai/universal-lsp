@@ -43,19 +43,20 @@ std::optional<core::FileLock> lock_updates(const std::filesystem::path& state);
 /// ULSP_NO_UPDATE_CHECK; "" when none is.
 std::string opt_out_variable();
 
-/// Whether a session is to start `ulsp update --auto run` now. False too when that cannot
-/// be told: `ulsp doctor` says why.
+/// Whether a session is to start `ulsp update --auto run` now. Probes the target once without
+/// waiting or using the network. A still-busy target leaves any pending retry unspent.
 bool automatic_update_due(const Installed& here, WallTime now);
 
-/// Why `here` does not update itself, `Hold::none` when it does; nothing when its state
-/// cannot be read, and then it does not.
+/// Why `here` does not update itself, `Hold::none` when eligible (including a busy target),
+/// or nothing if state or target access cannot be determined.
 std::optional<Hold> hold_now(const Installed& here);
 
 /// One line in the daemon's log.
 using DaemonLog = std::function<void(core::LogLevel, std::string_view)>;
 
-/// `ulsp update --auto run`. Asks GitHub at most once in `check_interval`, and nobody else at
-/// the same time does; how it went is in the state, in `log` and in the answer.
+/// `ulsp update --auto run`. Serializes updaters and asks GitHub at most once in
+/// `check_interval`, except to retry confirmed sharing contention. Waits for that contention
+/// here, not in the session. Reports the result in state, in `log` and in the answer.
 cli::Answer run_automatic(const Installed& here, WallTime now, cli::Output& out,
                           const DaemonLog& log);
 

@@ -6,6 +6,8 @@
 #endif
 #include "../daemon/daemon_fixture.hpp"
 #include "engine/core/file_lock.hpp"
+#include "engine/core/handles.hpp"
+#include "engine/core/move_file.hpp"
 #include "engine/update/replace.hpp"
 #include "engine/update/state.hpp"
 #include "engine/version.h"
@@ -13,7 +15,15 @@
 
 #include <algorithm>
 #include <future>
+#include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -118,6 +128,100 @@ protected:
         github_.publish({version_string(), slurp(ULSP_RELEASE_STUB)});
     }
 
+    bool logged(std::string_view text) const {
+        return test::wait_until([&] { return daemon_log().find(text) != std::string::npos; }, 15s);
+    }
+
+    bool updater_finished() const {
+        return test::wait_until(
+            [&] { return core::FileLock::try_lock(state_dir() / "update.lock").has_value(); });
+    }
+
+#if defined(_WIN32)
+    enum class WhileBusy{release, exhaust, turn_off};
+
+    void with_busy_binary(WhileBusy action) {
+        using Block = std::pair<core::WinHandle, DWORD>;
+        const auto blocked = std::make_shared<std::promise<Block>>();
+        auto result = blocked->get_future();
+        const auto acquired = std::make_shared<bool>(false);
+        github_.meanwhile = [target = binary(), blocked, acquired] {
+            if (std::exchange(*acquired, true)) {
+                return;
+            }
+            auto reader = core::own_handle(
+                ::CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+            const HANDLE raw = ::CreateFileW(
+                target.c_str(), DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+            const DWORD refusal = raw == INVALID_HANDLE_VALUE ? ::GetLastError() : ERROR_SUCCESS;
+            const auto probe = core::own_handle(raw);
+            blocked->set_value(Block{std::move(reader), refusal});
+        };
+        github_.publish({version_string(), slurp(ULSP_BINARY)});
+        const auto first = connecting();
+        ASSERT_EQ(result.wait_for(15s), std::future_status::ready);
+        auto [reader, refusal] = result.get();
+        ASSERT_NE(reader, nullptr);
+        ASSERT_EQ(refusal, ERROR_SHARING_VIOLATION);
+        const auto waiting = [&] {
+            return daemon_log().find("automatic update: waiting for the installed binary") !=
+                   std::string::npos;
+        };
+        const auto terminal = [&] {
+            const auto saved = state();
+            return !saved.last_result.empty() && saved.last_result != "started, and did not finish";
+        };
+        ASSERT_TRUE(test::wait_until([&] { return waiting() || terminal(); }, 15s)) << daemon_log();
+        if (action == WhileBusy::turn_off) {
+            ASSERT_TRUE(waiting()) << daemon_log();
+            ASSERT_TRUE(update::change_state(state_dir(), [](auto& s) { s.automatic = false; }));
+            ASSERT_TRUE(updater_finished());
+            EXPECT_TRUE(logged("turned off with")) << daemon_log();
+            EXPECT_FALSE(state().last_update);
+            EXPECT_TRUE(slurp(binary()) == slurp(ULSP_OLD));
+            EXPECT_EQ(github_.asked(), 1);
+            EXPECT_EQ(slurp(update::state_file(state_dir())).find("retry_busy"), std::string::npos);
+            return;
+        }
+        if (action == WhileBusy::exhaust) {
+            ASSERT_TRUE(waiting()) << daemon_log();
+            ASSERT_TRUE(logged("automatic update: installed binary is busy")) << daemon_log();
+            ASSERT_TRUE(updater_finished());
+            EXPECT_TRUE(slurp(binary()) == slurp(ULSP_OLD));
+            EXPECT_FALSE(state().last_update);
+            EXPECT_TRUE(state().last_check);
+            EXPECT_NE(slurp(update::state_file(state_dir())).find(R"("retry_busy":true)"),
+                      std::string::npos);
+            const auto doctor = output(*start({"doctor"}));
+            EXPECT_NE(doctor.find("installed binary is busy"), std::string::npos) << doctor;
+            EXPECT_EQ(doctor.find("this user may not replace"), std::string::npos) << doctor;
+            const auto still_busy = connect();
+            EXPECT_EQ(field(still_busy.client->tool("status"), "version"), old_version_);
+            EXPECT_EQ(github_.asked(), 1);
+            reader.reset();
+            // A session that starts once the handle is gone can retry without a clock change.
+            const auto retry = connect();
+            ASSERT_TRUE(updated()) << state().last_result << '\n' << daemon_log();
+            EXPECT_EQ(github_.asked(), 2);
+        } else {
+            if (waiting()) {
+                reader.reset();
+            }
+            ASSERT_TRUE(test::wait_until(terminal, 60s)) << daemon_log();
+            ASSERT_TRUE(state().last_update) << state().last_result << '\n' << daemon_log();
+            EXPECT_EQ(github_.asked(), 1);
+        }
+        EXPECT_EQ(slurp(update::state_file(state_dir())).find("retry_busy"), std::string::npos);
+        EXPECT_TRUE(slurp(binary()) == slurp(ULSP_BINARY));
+        first.client->initialize();
+        EXPECT_EQ(field(first.client->tool("status"), "version"), old_version_);
+        const auto next = connect();
+        EXPECT_EQ(field(next.client->tool("status"), "version"), version_string());
+    }
+#endif
+
     const std::string old_version_ = std::to_string(ULSP_VERSION_MAJOR) + ".0.0-old";
     test::FakeGithub github_{std::chrono::system_clock::now()};
 };
@@ -154,6 +258,20 @@ TEST_F(UpdatingSession, TheNextOneIsAnsweredByTheNewVersion) {
     })) << "the old daemon goes with its last session";
     EXPECT_EQ(github_.asked(), 1);
 }
+
+#if defined(_WIN32)
+TEST_F(UpdatingSession, ASharingViolationClearsDuringTheWait) {
+    with_busy_binary(WhileBusy::release);
+}
+
+TEST_F(UpdatingSession, ASharingViolationThatOutlastsTheWaitRetriesNextSession) {
+    with_busy_binary(WhileBusy::exhaust);
+}
+
+TEST_F(UpdatingSession, TurningUpdatesOffDuringTheSharingWaitStopsTheInstall) {
+    with_busy_binary(WhileBusy::turn_off);
+}
+#endif
 
 // Its daemon goes some time after the update, as at a restart, a crash or for want of memory.
 // The shim is the old binary still. In its place is the new one: that is what it starts, and
@@ -238,10 +356,69 @@ TEST_F(UpdatingSession, IsAnsweredWhileGitHubIsNot) {
 
     github_.server.hang_up();
     EXPECT_TRUE(test::wait_until([&] { return state().last_result.starts_with("failed: "); }));
+    EXPECT_EQ(slurp(update::state_file(state_dir())).find("retry_busy"), std::string::npos);
     EXPECT_NE(daemon_log().find("automatic update: failed: "), std::string::npos);
     EXPECT_EQ(field(session.client->tool("status"), "pid"),
               field(second.client->tool("status"), "pid"))
         << "and no session heard of it";
+}
+
+TEST_F(UpdatingSession, InFlightRefusalsNameWhatStoppedTheInstall) {
+    // These mutations happen after release selection, on the archive response, so the
+    // staged start check reaches the final policy and timestamp gate.
+    for (const std::string_view reason :
+         {"turned off with", "not a JSON object", "cannot read installed binary timestamp",
+          "installed binary timestamp changed"}) {
+        SCOPED_TRACE(reason);
+        const auto target = binary();
+        const auto moved = target.parent_path() / "held.exe";
+        const auto file = update::state_file(state_dir());
+        test::Route archive;
+        archive.body = test::archive_of(slurp(ULSP_RELEASE_STUB));
+        archive.meanwhile = [reason, target, moved, file] {
+            if (reason == "turned off with") {
+                EXPECT_TRUE(
+                    update::change_state(file.parent_path(), [](auto& s) { s.automatic = false; }));
+            } else if (reason == "not a JSON object") {
+                std::ofstream(file, std::ios::binary | std::ios::trunc) << "[corrupt";
+            } else {
+                std::error_code error;
+                if (reason == "cannot read installed binary timestamp") {
+                    error = core::move_file(target, moved);
+                } else {
+                    const auto stamp = fs::last_write_time(target, error);
+                    if (!error) {
+                        fs::last_write_time(target, stamp - 1h, error);
+                    }
+                }
+                EXPECT_FALSE(error) << error.message();
+            }
+        };
+        // Publish once, then replace just the archive gate for each check.
+        if (reason == "turned off with") {
+            publish_stub();
+        }
+        const auto path = test::FakeGithub::archive_path(version_string());
+        github_.server.set(path, archive);
+        const auto worker = start({"update", "--auto=run"});
+        const auto answer = output(*worker);
+        github_.server.set(path, {});
+        if (fs::exists(moved)) {
+            ASSERT_FALSE(core::move_file(moved, target));
+        }
+        ASSERT_NE(answer.find(reason), std::string::npos) << answer;
+        EXPECT_TRUE(logged(reason)) << daemon_log();
+        const auto doctor = output(*start({"doctor"}));
+        EXPECT_NE(doctor.find(reason), std::string::npos) << doctor;
+        EXPECT_TRUE(slurp(target) == slurp(ULSP_OLD));
+        if (reason == "not a JSON object") {
+            EXPECT_EQ(slurp(file), "[corrupt");
+        } else {
+            EXPECT_EQ(slurp(file).find("retry_busy"), std::string::npos);
+            EXPECT_FALSE(state().last_update);
+        }
+        fs::remove(file);
+    }
 }
 
 TEST_F(UpdatingSession, AnUpdateKilledHalfWayLeavesEverythingAsItWas) {

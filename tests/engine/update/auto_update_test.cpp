@@ -1,6 +1,4 @@
-// ulsp keeping itself up to date (ADR 0033), against a GitHub on loopback: what one automatic
-// update does, how often, what stops it, and that what a person chose stands. The rules one by
-// one are in auto_policy_test.cpp, sessions that set it off in session_test.cpp.
+// Automatic updates (ADR 0033) against GitHub on loopback.
 #include "../cli/command_output.hpp"
 #include "../core/temp_dir.hpp"
 #include "engine/update/auto_update.hpp"
@@ -54,7 +52,6 @@ protected:
 
     fs::path binary() const { return scratch_.path() / "bin" / "ulsp"; }
 
-    /// The installed one as a program that starts, for the tests that go back to it.
     std::string starts_before() const {
         const std::string program = ulsp::test::starting_program(released());
         spit(binary(), program);
@@ -76,14 +73,12 @@ protected:
         return here;
     }
 
-    /// Release `version`, whose program answers `--version` as ULSP_STUB says (release_stub.cpp).
     void publish(const std::string& version, std::chrono::hours age = 48h) {
         github_.publish({version, released(), age});
     }
 
     static std::string released() { return slurp(ULSP_RELEASE_STUB); }
 
-    /// What `ulsp update --auto run` does `later` than the first look; its `outcome`.
     std::string run(const Installed& here, std::chrono::seconds later = 0s) {
         last_ = ulsp::test::run_handler([&](ulsp::cli::Output& out) {
             return ulsp::update::run_automatic(here, now_ + later, out,
@@ -100,7 +95,6 @@ protected:
         return std::string(doc.root().require("outcome").as_string());
     }
 
-    /// `ulsp update <flags>`, typed by a person at the ulsp `here`.
     Ran type(std::vector<std::string_view> flags, const Installed& here) const {
         flags.insert(flags.begin(), "update");
         return ulsp::test::run_handler([&](ulsp::cli::Output& out) {
@@ -118,7 +112,6 @@ protected:
         return ulsp::update::automatic_update_due(here, now_ + later);
     }
 
-    /// Only the program and what it replaced, if anything, are there.
     void expect_no_leftovers(int files) const {
         EXPECT_EQ(std::distance(fs::directory_iterator(binary().parent_path()), {}), files);
     }
@@ -128,7 +121,6 @@ protected:
         expect_no_leftovers(1);
     }
 
-    // A test says itself what the environment forbids, wherever it runs.
     const Variable ci_{"CI", ""};
     const Variable no_track_{"DO_NOT_TRACK", ""};
     const Variable no_check_{"ULSP_NO_UPDATE_CHECK", ""};
@@ -150,7 +142,6 @@ TEST_F(AutoUpdate, InstallsTheNewReleaseAndSaysSoWhereAPersonLooks) {
     EXPECT_EQ(slurp(ulsp::update::previous_path(binary())), "ulsp 1.0.1") << "for --rollback";
     expect_no_leftovers(2);
     EXPECT_EQ(log_, std::vector<std::string>{"automatic update: updated 1.0.1 to 1.0.2"});
-
     const UpdateState::Update update{*parse_version("1.0.1"), *parse_version("1.0.2"), now_};
     EXPECT_EQ(state().last_update, update);
     const auto standing = ulsp::update::update_standing(here("1.0.2"));
@@ -193,7 +184,6 @@ TEST_F(AutoUpdate, WithoutANetworkItIsOneLineInTheLogAndWaitsADay) {
     const auto standing = ulsp::update::update_standing(offline);
     EXPECT_TRUE(standing.automatic);
     EXPECT_NE(standing.line.find(": failed: "), std::string::npos) << standing.line;
-    // The reason, not the state a connect that does not wait is in: people read this in `doctor`.
 #if defined(_WIN32)
     const std::string refused = "WSA error 10061";
 #else
@@ -209,7 +199,6 @@ TEST_F(AutoUpdate, ATamperedReleaseReplacesNothing) {
     expect_untouched();
     EXPECT_NE(state().last_result.find("sign"), std::string::npos) << state().last_result;
 
-    // The right signature, and other bytes than it is for.
     ulsp::test::Route route;
     route.body = ulsp::test::archive_of("not what was signed");
     publish("1.0.3");
@@ -250,13 +239,11 @@ TEST_F(AutoUpdate, WhatHoldsItAsksNobodyAndWritesNothing) {
     npm.manager = ulsp::update::Manager::npm;
     Installed container = here();
     container.container = true;
-    Installed gone = here();
-    gone.request.target = scratch_.path() / "nowhere" / "ulsp";
     Installed mise = here();
     mise.request.target = scratch_.path() / "ulsp" / "1.0.1" / "ulsp";
     fs::create_directories(mise.request.target.parent_path());
     spit(mise.request.target, "ulsp 1.0.1");
-    for (const Installed& held : {development, npm, container, gone, mise}) {
+    for (const Installed& held : {development, npm, container, mise}) {
         EXPECT_FALSE(due(held));
         EXPECT_EQ(run(held), "held");
         EXPECT_FALSE(ulsp::update::update_standing(held).automatic);
@@ -271,6 +258,22 @@ TEST_F(AutoUpdate, WhatHoldsItAsksNobodyAndWritesNothing) {
     EXPECT_EQ(github_.asked(), 0);
     EXPECT_TRUE(log_.empty());
     EXPECT_EQ(state(), UpdateState{});
+    expect_untouched();
+}
+
+TEST_F(AutoUpdate, MissingBinaryIsATimestampFailureBeforeTheRequest) {
+    Installed gone = here();
+    gone.request.target += ".missing";
+    EXPECT_FALSE(due(gone));
+    EXPECT_EQ(run(gone), "failed");
+    EXPECT_EQ(last_.exit, Exit::internal);
+    EXPECT_EQ(github_.asked(), 0);
+    const auto saved = state();
+    EXPECT_FALSE(saved.last_check);
+    EXPECT_FALSE(saved.retry_busy);
+    EXPECT_TRUE(saved.last_result.starts_with("failed: cannot read installed binary timestamp:"));
+    EXPECT_EQ(log_, std::vector<std::string>{"automatic update: " + saved.last_result});
+    EXPECT_NE(ulsp::update::update_standing(gone).line.find(saved.last_result), std::string::npos);
     expect_untouched();
 }
 
@@ -384,7 +387,6 @@ TEST_F(AutoUpdate, AVersionAPersonAskedForStaysUntilTheyUpdate) {
     EXPECT_EQ(standing.line, "not automatic: off since `ulsp update --version 1.0.1`; "
                              "`ulsp update --auto on` turns it on again");
 
-    // Looking is no choice, and neither is an update that failed.
     type({"--check"}, here());
     EXPECT_TRUE(state().pinned);
     EXPECT_THROW(type({"--version", "1.0.9"}, here()), ulsp::core::Error);
@@ -454,9 +456,8 @@ TEST_F(AutoUpdate, WithAStateNobodyCanReadItLeavesTheBinaryAlone) {
     EXPECT_FALSE(standing.automatic);
     EXPECT_TRUE(standing.wrong);
     EXPECT_NE(standing.fix, "");
+    EXPECT_EQ(slurp(ulsp::update::state_file(state_dir())), "\xff garbage");
     expect_untouched();
-
-    // A person still updates and goes back, and is told.
     const std::string before = starts_before();
     const Ran updated = type({}, here());
     EXPECT_EQ(outcome(updated), "updated");
@@ -478,14 +479,6 @@ TEST_F(AutoUpdate, WithoutAPlaceForItsStateAPersonStillUpdates) {
     EXPECT_EQ(outcome(type({}, homeless)), "updated");
 }
 
-TEST_F(AutoUpdate, AConnectionThatNeverEndsDoes) {
-    ulsp::update::HttpOptions http;
-    http.until = std::chrono::steady_clock::time_point{}; // long gone
-    const auto releases = ulsp::update::recent_releases(github_.api(), http);
-    ASSERT_FALSE(releases);
-    EXPECT_NE(releases.error().problem().find("not all there in time"), std::string::npos);
-}
-
 TEST_F(AutoUpdate, TheNoticeIsForAnInstallThatDoesNotUpdateItself) {
     const Ran on = type({"--notice", "on"}, here());
     EXPECT_TRUE(on.summary.ends_with("; this ulsp updates itself, so there is none while it does"))
@@ -493,6 +486,14 @@ TEST_F(AutoUpdate, TheNoticeIsForAnInstallThatDoesNotUpdateItself) {
     Installed npm = here();
     npm.manager = ulsp::update::Manager::npm;
     EXPECT_TRUE(type({"--notice", "on"}, npm).summary.ends_with(")"));
+}
+
+TEST_F(AutoUpdate, AnExpiredDeadlineFailsTheReleaseRequest) {
+    ulsp::update::HttpOptions http;
+    http.until = std::chrono::steady_clock::time_point{};
+    const auto releases = ulsp::update::recent_releases(github_.api(), http);
+    ASSERT_FALSE(releases);
+    EXPECT_NE(releases.error().problem().find("not all there in time"), std::string::npos);
 }
 
 } // namespace

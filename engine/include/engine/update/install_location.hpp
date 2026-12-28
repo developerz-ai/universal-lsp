@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 namespace ulsp::update {
 
@@ -38,9 +40,18 @@ enum class Manager : std::uint8_t { none, npm, homebrew, scoop, winget, system_p
 /// Classifies by path alone, so it is pure and testable on every OS.
 Manager detect_manager(const std::filesystem::path& executable);
 
-/// Whether this user can put another binary in the place of `executable`: the file and its
-/// directory are writable. Writes nothing to find out.
-bool replaceable(const std::filesystem::path& executable);
+enum class ReplaceAccess : std::uint8_t { allowed, busy, denied, failed };
+enum class ProbeWait : std::uint8_t { none, bounded };
+
+struct ReplaceProbe {
+    ReplaceAccess access = ReplaceAccess::allowed;
+    std::error_code error;
+};
+
+/// Tests replacement access once by default, without writing. Bounded mode retries only
+/// ERROR_SHARING_VIOLATION, never denial or other native failures. `first_block` is called once.
+ReplaceProbe replaceable(const std::filesystem::path& executable, ProbeWait wait = ProbeWait::none,
+                         const std::function<void()>& first_block = {});
 
 /// Whether `executable` is part of a container: a mark of Docker or Podman in `root`, or a
 /// file of the image's own (on an overlay, whose changes go with the container). A machine

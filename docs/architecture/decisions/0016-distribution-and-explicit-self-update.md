@@ -1,7 +1,7 @@
 # 0016 — Distribution channels and explicit self-update
 
-**Status:** Accepted, amended by [0033](0033-ulsp-keeps-itself-up-to-date.md): an install that owns
-its binary updates itself
+**Status:** Accepted. [0033](0033-ulsp-keeps-itself-up-to-date.md) adds automatic updates for installs
+that own their binary; the signed, staged update path is unchanged.
 **Date:** 2026-12-07
 
 > **Amended 2026-12-15: the verb is `ulsp update`.** Same command, same flags,
@@ -41,8 +41,7 @@ except the daemon's local-socket files (`engine/src/daemon/socket*`). This amend
 0013's "no networking code in the binary" to "none outside the update command".
 
 **Updating is an explicit user command.** — amended by [0033](0033-ulsp-keeps-itself-up-to-date.md):
-it is one, and an install that no package manager owns also runs it by itself, once a day, as a
-process of its own.
+it is one, and an install that no package manager owns also runs it by itself as a process of its own.
 
 ```
 ulsp self-update [--version X.Y.Z] [--channel stable|beta] [--check] [--dry-run]
@@ -126,11 +125,10 @@ runs only on bytes whose checksum is already verified.
 
 ## Alternatives rejected
 
-- **Automatic background updates, or a check from `serve`.** The first half is overruled by
-  [0033](0033-ulsp-keeps-itself-up-to-date.md), which keeps the two reasons given here: the serving
-  process makes no connection, and CI and sandboxes ask nobody. Network egress from a
-  serving process breaks 0013's sandbox contract and makes a CI lane depend on
-  GitHub's availability. Updates are a decision, so they are a command.
+- **Automatic background updates, or a check from `serve`.** [0033](0033-ulsp-keeps-itself-up-to-date.md)
+  supersedes only the rejection of background updates. The check still runs as a separate command:
+  network egress from a serving process would break 0013's sandbox contract and make CI depend on
+  GitHub's availability.
 - **Shelling out to `curl`/`tar`/`cosign`.** A subprocess, banned by 0003, and the
   tool may be absent — exactly the failure the product exists to avoid.
 - **cpp-httplib + OpenSSL.** OpenSSL static against musl is a far larger build and

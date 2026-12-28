@@ -9,38 +9,36 @@
 #include <cstdlib>
 #include <utility>
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace ulsp::update {
 namespace fs = std::filesystem;
 
 namespace {
 
-/// The process is there for this alone: a connection that never ends must not keep it.
 constexpr std::chrono::minutes kPatience{30};
+constexpr std::string_view kBusy = "installed binary is busy";
 
-constexpr std::string_view kUnfinished = "started, and did not finish";
-constexpr std::string_view kOvertaken = "given up: a person changed something meanwhile";
-constexpr std::string_view kTurnOn = "ulsp update --auto on";
-
-/// Everything `decide` looks at but what GitHub says.
 Situation situation(const Installed& here, UpdateState state, WallTime now) {
-    Situation s;
-    s.current = here.request.current;
-    s.release_build = here.release_build;
-    s.container = here.container;
-    s.manager = here.manager;
-    s.in_version_directory = !version_directory(here.request.target).empty();
-    s.writable = replaceable(here.request.target);
-    s.opted_out_by = opt_out_variable();
-    s.state = std::move(state);
-    s.now = now;
-    return s;
+    return {.current = here.request.current,
+            .release_build = here.release_build,
+            .container = here.container,
+            .manager = here.manager,
+            .in_version_directory = !version_directory(here.request.target).empty(),
+            .writable = true, // Policy first; the target is probed separately.
+            .opted_out_by = opt_out_variable(),
+            .state = std::move(state),
+            .now = now,
+            .releases = {}};
 }
 
-/// Why `s` is held, for a sentence.
-std::string reason(const Situation& s, const fs::path& binary) {
-    switch (decide(s).hold) {
-    case Hold::none:
-        return "";
+std::string reason(const Situation& s, const fs::path& binary, Hold hold) {
+    switch (hold) {
     case Hold::development_build:
         return "a development build is no release";
     case Hold::container:
@@ -56,69 +54,143 @@ std::string reason(const Situation& s, const fs::path& binary) {
     case Hold::turned_off:
         return "turned off with `ulsp update --auto off`";
     case Hold::pinned:
-        return "off since `ulsp update --version " +
-               s.state.pinned.value_or(Version{}).to_string() + "`";
+        return "off since `ulsp update --version " + s.state.pinned.value().to_string() + "`";
+    case Hold::none:
+        return {};
     }
     return "";
 }
 
-/// Short, one line and UTF-8, whatever it quotes: the state is JSON of a limited size.
 std::string brief(const std::string& text) {
     constexpr std::size_t enough = 400;
     return std::string(core::utf8::head(core::utf8::repaired(core::one_line(text)), enough));
 }
 
-/// What one automatic check came to.
 struct Outcome {
     std::string_view word; // `outcome` of `--json`
     std::string line;
     std::optional<Version> next_major;
     std::optional<UpdateState::Update> update;
-    bool failed = false;
+    bool retry_busy = false;
 };
 
-std::optional<fs::file_time_type> written_at(const fs::path& file) {
-    std::error_code error;
-    const auto time = fs::last_write_time(file, error);
-    return error ? std::nullopt : std::optional(time);
+Outcome busy() {
+    return {"busy", std::string(kBusy), {}, {}, true};
 }
 
-/// Asks for the releases and installs the one the rules allow. After each wait the state is
-/// read again, and before the binary is replaced it is looked at too: what a person did
-/// meanwhile (`--auto off`, the install script with a newer version) stands.
-core::Result<Outcome> look_and_install(const Installed& here, const fs::path& dir, WallTime now,
-                                       std::ostream& progress) {
+Outcome held(std::string why) {
+    return {"held", "no automatic update: " + std::move(why), {}, {}};
+}
+
+Outcome failed(std::string why) {
+    return {"failed", "failed: " + std::move(why), {}, {}};
+}
+
+core::IoError probe_error(const fs::path& file, const ReplaceProbe& probe) {
+    return {"update::replaceable", "cannot probe " + file.string() + ": " + probe.error.message(),
+            "check that the installed binary and its directory are accessible"};
+}
+
+std::optional<Outcome> probe_refusal(const fs::path& file, const ReplaceProbe& probe) {
+    switch (probe.access) {
+    case ReplaceAccess::allowed:
+        return std::nullopt;
+    case ReplaceAccess::denied:
+        return held("this user may not replace " + file.string());
+    case ReplaceAccess::failed:
+        return failed(probe_error(file, probe).problem());
+    case ReplaceAccess::busy:
+        return busy();
+    }
+    return std::nullopt;
+}
+
+core::Result<fs::file_time_type> written_at(const fs::path& file) {
+    std::error_code error;
+    const auto time = fs::last_write_time(file, error);
+    if (error) {
+        return core::fail(core::IoError("update::written_at",
+                                        "cannot read installed binary timestamp: " + file.string() +
+                                            ": " + error.message(),
+                                        "check that the installed binary is accessible"));
+    }
+    return time;
+}
+
+std::optional<Outcome> unchanged(const fs::path& file, fs::file_time_type before) {
+    const auto after = written_at(file);
+    if (!after) {
+        return failed(after.error().problem());
+    }
+    if (after.value() != before) {
+        return held("installed binary timestamp changed");
+    }
+    return std::nullopt;
+}
+
+Outcome look_and_install(const Installed& here, const fs::path& dir, WallTime now,
+                         fs::file_time_type installed_at, std::ostream& progress,
+                         const std::function<void()>& on_wait) {
     UpdateRequest request = here.request;
-    const auto installed_at = written_at(request.target);
+    const fs::path& file = request.target;
     request.http.until = std::chrono::steady_clock::now() + kPatience;
     core::Result<std::vector<Release>> releases = recent_releases(request.api, request.http);
     if (!releases) {
-        return core::fail(releases.error());
+        return failed(releases.error().problem());
     }
     core::Result<UpdateState> state = load_state(dir);
     if (!state) {
-        return core::fail(state.error());
+        return failed(state.error().problem());
     }
     Situation s = situation(here, std::move(state).value(), now);
     s.releases = std::move(releases).value();
     const Decision decision = decide(s);
     if (decision.hold != Hold::none) {
-        return Outcome{"held", std::string(kOvertaken), {}, {}};
+        return held(reason(s, file, decision.hold));
     }
     Outcome out{"up_to_date", "nothing newer to install", decision.next_major, {}};
     if (!decision.install) {
         return out;
     }
-    request.still_wanted = [&] {
+    const auto recheck = [&]() -> std::optional<Outcome> {
         const core::Result<UpdateState> latest = load_state(dir);
-        return latest && decide(situation(here, latest.value(), now)).hold == Hold::none &&
-               written_at(request.target) == installed_at;
-    };
-    if (auto done = install_release(request, *decision.install, progress); !done) {
-        if (done.error().code() == core::ErrorCode::cancelled) {
-            return Outcome{"held", std::string(kOvertaken), {}, {}};
+        if (!latest) {
+            return failed(latest.error().problem());
         }
-        return core::fail(done.error());
+        const Situation current = situation(here, latest.value(), now);
+        if (const Hold hold = decide(current).hold; hold != Hold::none) {
+            return held(reason(current, file, hold));
+        }
+        return unchanged(file, installed_at);
+    };
+    std::optional<Outcome> refusal;
+    request.still_wanted = [&] {
+        if ((refusal = recheck())) {
+            return false;
+        }
+        bool waited = false;
+        const auto probe = replaceable(file, ProbeWait::bounded, [&] {
+            waited = true;
+            on_wait();
+        });
+        if (waited && (refusal = recheck())) {
+            return false;
+        }
+        refusal = probe_refusal(file, probe);
+        return !refusal;
+    };
+    std::error_code target_move_error;
+    if (auto done = install_release(request, *decision.install, progress, &target_move_error);
+        !done) {
+        if (refusal && done.error().code() == core::ErrorCode::cancelled) {
+            return *std::move(refusal);
+        }
+#if defined(_WIN32)
+        if (target_move_error == std::error_code(ERROR_SHARING_VIOLATION, std::system_category())) {
+            return busy();
+        }
+#endif
+        return failed(done.error().problem());
     }
     const Version& to = decision.install->version;
     out.word = "updated";
@@ -134,59 +206,100 @@ cli::Answer said(cli::Output& out, std::string_view outcome, std::string summary
     return answer;
 }
 
-/// Throws what is wrong when there is none.
 fs::path state_of(const Installed& here) {
     return here.state ? *here.state : state_dir().value();
 }
 
-/// `run_automatic` in the state directory `dir`.
 cli::Answer run_in(const fs::path& dir, const Installed& here, WallTime now, cli::Output& out,
                    const DaemonLog& log) {
     const std::optional<core::FileLock> alone = lock_updates(dir);
     if (!alone) {
         return said(out, "busy", "another ulsp is updating now");
     }
-    Situation s;
-    Decision decision;
-    // Before the request: one that never comes back is not made again by the next session.
-    static_cast<void>(change_state(dir, [&](UpdateState& state) {
-                          s = situation(here, state, now);
-                          decision = decide(s);
-                          if (decision.check) {
-                              state.last_check = now;
-                              state.last_result = kUnfinished;
-                          }
-                      }).value());
-    if (decision.hold != Hold::none) {
-        return said(out, "held", "no automatic update: " + reason(s, here.request.target));
+    const fs::path& file = here.request.target;
+    const auto ineligible = [&](const Situation& s) -> std::optional<Outcome> {
+        const Decision decision = decide(s);
+        if (decision.hold != Hold::none) {
+            return held(reason(s, file, decision.hold));
+        }
+        if (!decision.check) {
+            return Outcome{"not_due",
+                           "no automatic update: the last check was at " +
+                               utc_text(s.state.last_check.value_or(now)) +
+                               ", and there is one a day",
+                           {},
+                           {}};
+        }
+        return std::nullopt;
+    };
+    if (const auto stop = ineligible(situation(here, load_state(dir).value(), now))) {
+        return said(out, stop->word, stop->line);
     }
-    if (!decision.check) {
-        return said(out, "not_due",
-                    "no automatic update: the last check was at " +
-                        utc_text(s.state.last_check.value_or(now)) + ", and there is one a day");
+    const auto started = std::chrono::steady_clock::now();
+    bool wait_logged = false;
+    const auto on_wait = [&] {
+        if (!wait_logged) {
+            wait_logged = true;
+            log(core::LogLevel::info, "automatic update: waiting for the installed binary");
+        }
+    };
+    const auto installed_at = written_at(file);
+    const auto probe =
+        installed_at ? replaceable(file, ProbeWait::bounded, on_wait) : ReplaceProbe{};
+    std::optional<Outcome> stopped;
+    bool quiet = false;
+    // After waiting, reload policy and check the target under the state lock before stamping.
+    const auto stamp = [&](UpdateState& state) {
+        if ((stopped = ineligible(situation(here, state, now)))) {
+            quiet = stopped->word == "not_due" || !wait_logged;
+            return;
+        }
+        if (!installed_at) {
+            stopped = failed(installed_at.error().problem());
+        } else if (!(stopped = unchanged(file, installed_at.value()))) {
+            stopped = probe_refusal(file, probe);
+            quiet = probe.access == ReplaceAccess::denied && !wait_logged;
+        }
+        if (!stopped) {
+            const auto elapsed = std::chrono::steady_clock::now() - started;
+            state.last_check =
+                wait_logged ? now + std::chrono::duration_cast<WallTime::duration>(elapsed) : now;
+            state.last_result = "started, and did not finish";
+            state.retry_busy = false;
+        }
+    };
+    static_cast<void>(change_state(dir, stamp).value());
+    if (quiet) {
+        return said(out, stopped->word, stopped->line);
     }
-    core::Result<Outcome> looked = look_and_install(here, dir, now, out.progress);
     const Outcome done =
-        looked ? std::move(looked).value()
-               : Outcome{"failed", "failed: " + looked.error().problem(), {}, {}, true};
-    log(done.failed ? core::LogLevel::warn : core::LogLevel::info,
-        "automatic update: " + brief(done.line));
-    static_cast<void>(change_state(dir, [&](UpdateState& state) {
-                          state.last_result = brief(done.line);
-                          if (!done.failed) {
-                              state.next_major = done.next_major;
-                          }
-                          if (done.update) {
-                              state.last_update = done.update;
-                              state.skipped.reset(); // there is something newer now
-                          }
-                      }).value());
+        stopped ? *std::move(stopped)
+                : look_and_install(here, dir, now, installed_at.value(), out.progress, on_wait);
+    const std::string result = brief(done.line);
+    log(done.word == "failed" ? core::LogLevel::warn : core::LogLevel::info,
+        "automatic update: " + result);
+    const auto saved = change_state(dir, [&](UpdateState& state) {
+        state.last_result = result;
+        if (done.retry_busy) {
+            state.retry_busy = true;
+        }
+        if (done.update || done.word == "up_to_date") {
+            state.next_major = done.next_major;
+        }
+        if (done.update) {
+            state.last_update = done.update;
+            state.skipped.reset(); // there is something newer now
+        }
+    });
+    if (!saved && done.line != "failed: " + saved.error().problem()) {
+        log(core::LogLevel::warn,
+            "automatic update: cannot record result: " + brief(saved.error().problem()));
+    }
     cli::Answer answer = said(out, done.word, "automatic update: " + done.line);
-    answer.exit = done.failed ? cli::Exit::internal : cli::Exit::ok;
+    answer.exit = done.word == "failed" || !saved ? cli::Exit::internal : cli::Exit::ok;
     return answer;
 }
 
-/// The text, not the three numbers of version.h: they do not say `-beta.1`.
 Version built_version() {
     if (std::optional<Version> version = parse_version(ULSP_VERSION_STRING)) {
         return *std::move(version);
@@ -237,8 +350,9 @@ bool automatic_update_due(const Installed& here, WallTime now) {
     if (!here.state) {
         return false;
     }
-    const core::Result<UpdateState> state = load_state(*here.state);
-    return state && decide(situation(here, state.value(), now)).check;
+    const auto state = load_state(*here.state);
+    return state && decide(situation(here, state.value(), now)).check &&
+           replaceable(here.request.target).access == ReplaceAccess::allowed;
 }
 
 std::optional<Hold> hold_now(const Installed& here) {
@@ -246,7 +360,17 @@ std::optional<Hold> hold_now(const Installed& here) {
         return std::nullopt;
     }
     const core::Result<UpdateState> state = load_state(*here.state);
-    return state ? std::optional(decide(situation(here, state.value(), {})).hold) : std::nullopt;
+    if (!state) {
+        return std::nullopt;
+    }
+    const Hold hold = decide(situation(here, state.value(), {})).hold;
+    if (hold != Hold::none) {
+        return hold;
+    }
+    const auto access = replaceable(here.request.target).access;
+    return access == ReplaceAccess::failed
+               ? std::optional<Hold>{}
+               : std::optional(access == ReplaceAccess::denied ? Hold::read_only : Hold::none);
 }
 
 cli::Answer run_automatic(const Installed& here, WallTime now, cli::Output& out,
@@ -273,23 +397,27 @@ cli::Answer set_automatic(const Installed& here, bool on, cli::Output& out) {
     cli::Answer answer =
         said(out, on ? "auto_on" : "auto_off",
              std::string("automatic updates ") + (on ? "on" : "off") + " (" + file + ")");
-    if (const std::string why = reason(situation(here, state, {}), here.request.target);
-        on && !why.empty()) {
-        answer.summary += ", but not for this ulsp: " + why;
+    if (const auto hold = on ? hold_now(here) : std::nullopt; hold && *hold != Hold::none) {
+        answer.summary += ", but not for this ulsp: " +
+                          reason(situation(here, state, {}), here.request.target, *hold);
     }
     return answer;
 }
 
 cli::UpdateStanding update_standing(const Installed& here) {
     cli::UpdateStanding out;
-    const auto unknown = [&](const core::Error& e) {
+    const auto unknown = [&](const core::Error& e, const std::string& last_result = {}) {
         out.wrong = true;
         out.line = "not automatic: " + e.problem();
+        out.line += last_result.empty() ? "" : "; last result: " + last_result;
         out.fix = e.fix();
-        out.fill = [problem = e.problem()](rpc::MutDoc& doc, rpc::MutVal data) {
+        out.fill = [problem = e.problem(), last_result](rpc::MutDoc& doc, rpc::MutVal data) {
             doc.set(data, "automatic", doc.boolean(false));
             doc.set(data, "held_by", doc.string("unreadable"));
             doc.set(data, "reason", doc.string(problem));
+            if (!last_result.empty()) {
+                doc.set(data, "last_result", doc.string(last_result));
+            }
         };
         return out;
     };
@@ -302,25 +430,40 @@ cli::UpdateStanding update_standing(const Installed& here) {
     }
     const UpdateState& state = loaded.value();
     const Situation s = situation(here, state, {});
-    const Hold hold = decide(s).hold;
-    const std::string why = reason(s, here.request.target);
+    Hold hold = decide(s).hold;
+    bool busy_now = false;
+    if (hold == Hold::none) {
+        const auto probe = replaceable(here.request.target);
+        if (probe.access == ReplaceAccess::failed) {
+            return unknown(probe_error(here.request.target, probe), state.last_result);
+        }
+        if (probe.access == ReplaceAccess::denied) {
+            hold = Hold::read_only;
+        }
+        busy_now = probe.access == ReplaceAccess::busy;
+    }
+    const std::string why = reason(s, here.request.target, hold);
     out.automatic = hold == Hold::none;
     out.line = out.automatic ? "automatic" : "not automatic: " + why;
     if (hold == Hold::manager) {
         out.line += "; update with: " + manager_update_advice(s.manager, s.current);
     } else if (hold == Hold::turned_off || hold == Hold::pinned) {
-        out.line += "; `" + std::string(kTurnOn) + "` turns it on again";
+        out.line += "; `ulsp update --auto on` turns it on again";
     }
     if (out.automatic) {
         out.line +=
             state.last_check ? "; last check " + utc_text(*state.last_check) : "; no check yet";
-        out.line += state.last_result.empty() ? "" : ": " + state.last_result;
+    }
+    if (!state.last_result.empty()) {
+        out.line += (out.automatic ? ": " : "; last result: ") + state.last_result;
+    }
+    if (busy_now && state.last_result != kBusy) {
+        out.line += "; " + std::string(kBusy);
     }
     if (state.last_update) {
         out.line += "; last automatic update " + state.last_update->from.to_string() + " to " +
                     state.last_update->to.to_string() + " at " + utc_text(state.last_update->at);
     }
-    // Known from the last check, and perhaps installed since by hand.
     const bool major = state.next_major && *state.next_major > here.request.current;
     if (major && out.automatic) {
         out.line += "; " + state.next_major->to_string() +
@@ -353,5 +496,4 @@ cli::UpdateStanding update_standing(const Installed& here) {
     };
     return out;
 }
-
 } // namespace ulsp::update

@@ -138,6 +138,7 @@ Stored read_stored(const fs::path& path) {
     Reader reader(root);
     reader.read("notice", state.notice);
     reader.read("last_check", state.last_check);
+    reader.read("retry_busy", state.retry_busy);
     reader.read("auto", state.automatic);
     reader.read("pinned", state.pinned);
     reader.read("skipped", state.skipped);
@@ -191,6 +192,7 @@ std::string json_of(const UpdateState& state, const Stored& stored) {
     Writer out(doc.get(), yyjson_mut_doc_get_root(doc.get()));
     out.put("notice", state.notice);
     out.put("last_check", state.last_check);
+    out.put("retry_busy", state.retry_busy ? yyjson_mut_bool(doc.get(), true) : nullptr);
     out.put("auto", state.automatic);
     out.put("pinned", state.pinned);
     out.put("skipped", state.skipped);

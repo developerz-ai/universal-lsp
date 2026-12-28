@@ -1,7 +1,7 @@
 # 0013 — Two process modes: a shared per-user daemon, and `--no-daemon` runner mode
 
 **Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (networking) and
-[0033](0033-ulsp-keeps-itself-up-to-date.md) (a second spawn)
+[0033](0033-ulsp-keeps-itself-up-to-date.md) (detached updater spawn)
 **Date:** 2026-12-07
 
 ## Context
@@ -23,14 +23,15 @@
 | **Shared daemon** | shim, `ulsp serve --lsp` / `--mcp`              | Connect to `$XDG_RUNTIME_DIR/ulsp/<uid>.sock` (0600) or an owner-only named pipe. Absent ⇒ `flock` the lockfile, spawn the daemon, wait, forward bytes. Version handshake; mismatch ⇒ drain old, respawn. Idle exit 30 min after the last workspace is evicted. |
 | **Runner**        | `ulsp serve --mcp --no-daemon`, batch CLI verbs | In-process engine, one workspace. Exits on stdin EOF or parent death (`PR_SET_PDEATHSIG`, kqueue `NOTE_EXIT`, Windows job object). Creates no file outside the cache dir ([0014](0014-engine-cache-location-and-index-marker.md)).                              |
 
-- **The shim's daemon spawn is the only process spawn of anything that serves**, and pinned
-  in the no-subprocess guard; since [0033](0033-ulsp-keeps-itself-up-to-date.md) the same seam also
-  starts `ulsp update --auto=run`, once a day. It spawns this same binary, never another tool
-  ([0003](0003-no-external-language-servers.md)). The other pinned one is `ulsp update`'s, of the
-  ulsp it installs ([0016](0016-distribution-and-explicit-self-update.md#amendment-2026-12-22--the-new-binary-is-run-before-it-replaces-the-old)).
-- **No networking code in the binary** — amended by 0016: none outside the explicit
-  `ulsp update` command (named `self-update` when 0016 was written), which no serving path links. Local socket / named pipe only; a guard
-  flags socket APIs outside `engine/src/daemon/socket`.
+- **The no-subprocess guard pins the shim's spawn seam.** The shim starts the daemon there and,
+  since [0033](0033-ulsp-keeps-itself-up-to-date.md), also starts `ulsp update --auto=run` detached.
+  Only the detached updater can wait for Windows sharing contention; the shim goes on serving.
+  It spawns this same binary, never another tool ([0003](0003-no-external-language-servers.md)).
+  The guard also pins `ulsp update` running the staged binary it installs
+  ([0016](0016-distribution-and-explicit-self-update.md#amendment-2026-12-22--the-new-binary-is-run-before-it-replaces-the-old)).
+- **Serving never networks.** As amended by 0016 and 0033, networking belongs to separate commands,
+  not the serving library. The shim and daemon communicate only over a local socket or named pipe;
+  the network guard enforces the separation.
 - **No telemetry.** Nothing to opt out of.
 - Same engine, same answers in both modes; mode changes lifecycle and transport only.
 

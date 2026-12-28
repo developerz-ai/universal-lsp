@@ -48,6 +48,7 @@ UpdateState every_field() {
     UpdateState state;
     state.notice = true;
     state.last_check = WallTime{1'766'600'000s};
+    state.retry_busy = true;
     state.automatic = false;
     state.pinned = *parse_version("1.0.1");
     state.skipped = *parse_version("1.0.2-beta.1");
@@ -64,6 +65,7 @@ TEST(EngineUpdateState, IsTheDefaultWhereNothingWasWritten) {
     EXPECT_EQ(state.value(), UpdateState{});
     EXPECT_TRUE(state.value().automatic);
     EXPECT_FALSE(state.value().notice);
+    EXPECT_FALSE(state.value().retry_busy);
     // Nothing chosen, nothing written.
     ASSERT_TRUE(change_state(dir.path(), [](UpdateState& s) { s.automatic = true; }));
     EXPECT_FALSE(fs::exists(state_file(dir.path())));
@@ -82,6 +84,7 @@ TEST(EngineUpdateState, EveryFieldComesBack) {
     // Taken back, a choice leaves no key behind.
     ASSERT_TRUE(change_state(dir, [](UpdateState& s) { s = UpdateState{}; }));
     EXPECT_EQ(slurp(state_file(dir)), "{\"notice\":false,\"auto\":true}\n");
+    EXPECT_FALSE(load_state(dir).value().retry_busy);
 }
 
 TEST(EngineUpdateState, AFileOf100IsRead) {
@@ -92,6 +95,7 @@ TEST(EngineUpdateState, AFileOf100IsRead) {
     EXPECT_TRUE(state.value().notice);
     EXPECT_EQ(state.value().last_check, WallTime{1'766'600'000s});
     EXPECT_TRUE(state.value().automatic) << "it had no such choice";
+    EXPECT_FALSE(state.value().retry_busy);
 }
 
 // `ulsp update --rollback` puts 1.0.0 back on this version's file. What 1.0.0 does with it:
@@ -105,6 +109,7 @@ TEST(EngineUpdateState, ItsFileIsOneThat100Reads) {
     yyjson_val* root = yyjson_doc_get_root(doc.get());
     ASSERT_TRUE(yyjson_is_obj(root));
     EXPECT_TRUE(yyjson_is_true(yyjson_obj_get(root, "notice")));
+    EXPECT_TRUE(yyjson_is_true(yyjson_obj_get(root, "retry_busy")));
     EXPECT_TRUE(yyjson_is_int(yyjson_obj_get(root, "last_check")));
     EXPECT_EQ(yyjson_get_sint(yyjson_obj_get(root, "last_check")), 1'766'600'000);
 }
@@ -131,6 +136,7 @@ TEST(EngineUpdateState, WhatIsNoStateIsAnErrorThatNamesTheFileAndIsLeftAsItIs) {
                                   "\xff\xfe{}",
                                   R"({"auto":"off"})",
                                   R"({"auto":0})",
+                                  R"({"retry_busy":1})",
                                   R"({"notice":1})",
                                   R"({"last_check":"today"})",
                                   R"({"last_check":-1})",

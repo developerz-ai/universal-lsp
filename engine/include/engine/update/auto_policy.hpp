@@ -17,7 +17,8 @@
 
 namespace ulsp::update {
 
-/// GitHub is asked at most once in this time, by whatever asks.
+/// Normal interval between requests. Only automatic retries for confirmed sharing contention
+/// can bypass it; they still observe release_age.
 inline constexpr std::chrono::hours check_interval{24};
 /// A release this young waits: a bad one is pulled before it spreads.
 inline constexpr std::chrono::hours release_age{24};

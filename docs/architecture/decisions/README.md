@@ -21,7 +21,7 @@ the reasoning survives the reversal.
 | [0013](0013-process-modes-daemon-and-runner.md)               | Two process modes: shared per-user daemon, and `--no-daemon` runner mode                               | Accepted |
 | [0014](0014-engine-cache-location-and-index-marker.md)        | Engine cache lives outside the repo; `.ulsp/index.json` is the in-repo contract                        | Accepted |
 | [0015](0015-lazy-workspaces-and-cross-process-sharing.md)     | Lazy on-demand workspaces; one cache writer per root; federation by package                            | Accepted |
-| [0016](0016-distribution-and-explicit-self-update.md)         | Distribution channels; updating is an explicit, verified command; serving never networks               | Accepted |
+| [0016](0016-distribution-and-explicit-self-update.md)         | Distribution and explicit, verified updates; 0033 adds automation                                      | Accepted |
 | [0017](0017-git-history-as-piped-text.md)                     | Git history and profiles come in as piped text; no git reader in the engine                            | Accepted |
 | [0018](0018-plugins-from-forge-archives-pinned-by-content.md) | Community plugins are fetched as forge archives by an explicit command, pinned by commit and content   | Accepted |
 | [0019](0019-no-partial-scope-paths.md)                        | Resolution stays eager and name-tracked; stack-graphs partial paths are not built                      | Proposed |
@@ -36,7 +36,7 @@ the reasoning survives the reversal.
 | [0029](0029-macros-before-a-declaration-are-blanked.md)       | The parser reads spaces for the macros in front of a C or C++ declaration; offsets stay the file's     | Accepted |
 | [0031](0031-what-git-tracks-outranks-a-name.md)               | What git tracks is indexed whatever its directory is called; what a name leaves out is reported        | Accepted |
 | [0032](0032-whole-index-work-behind-answers.md)               | Work on the whole index runs before a request asks or after its answer, never in front of one          | Accepted |
-| [0033](0033-ulsp-keeps-itself-up-to-date.md)                  | An install that owns its binary updates itself once a day, in a process of its own; amends 0016        | Accepted |
+| [0033](0033-ulsp-keeps-itself-up-to-date.md)                  | An install that owns its binary updates itself in a detached process; amends 0016                      | Accepted |
 | [0034](0034-a-change-starts-from-what-was-saved.md)           | A change is taken in from what was saved, read where it comes by it; a question takes it in first      | Accepted |
 | [0035](0035-a-definition-resolves-again-not-its-file.md)      | What resolves again is the definition that asked, not its file                                         | Proposed |
 

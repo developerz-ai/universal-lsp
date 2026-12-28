@@ -26,16 +26,17 @@ using WallTime = std::chrono::system_clock::time_point;
 struct UpdateState {
     /// `--notice on`.
     bool notice = false;
-    /// When GitHub was last asked for the newest release, by the notice or by an automatic
-    /// update; written before the request.
+    /// When the last release-list request started, by the notice or by an automatic update.
     std::optional<WallTime> last_check;
+    /// Pending retry after confirmed sharing contention. Absent in JSON means false.
+    bool retry_busy = false;
     /// False after `--auto off`.
     bool automatic = true;
     /// `--version X.Y.Z`: a person wants this one.
     std::optional<Version> pinned;
     /// A person rolled back from this one.
     std::optional<Version> skipped;
-    /// What the last automatic check came to, in words.
+    /// Diagnostic text from the last automatic attempt; never used to decide whether to retry.
     std::string last_result;
     /// A release of a later major version that check saw: never installed by itself.
     std::optional<Version> next_major;

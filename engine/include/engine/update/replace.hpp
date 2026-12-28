@@ -10,6 +10,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <variant>
 
 namespace ulsp::update {
@@ -27,9 +28,11 @@ using Accept = std::function<core::Result<std::monostate>(const std::filesystem:
 /// Installs `bytes` as `target` (mode 0755) if `accept` takes them, and keeps the old
 /// `target` as `previous_path(target)`; refused, both are as they were. POSIX: hard link old →
 /// previous, rename new over target, fsync the directory. Windows: rename the running image to
-/// previous, then move the new one in, restoring on failure.
+/// previous, then move the new one in, restoring on failure. `target_move_error` reports
+/// only the native Windows error from moving `target` aside if stage cleanup succeeds.
 core::Result<std::monostate> replace_binary(const std::filesystem::path& target,
-                                            std::string_view bytes, const Accept& accept);
+                                            std::string_view bytes, const Accept& accept,
+                                            std::error_code* target_move_error = nullptr);
 
 /// Swaps `target` and its previous binary, if `accept` takes that one; a second rollback
 /// undoes the first.

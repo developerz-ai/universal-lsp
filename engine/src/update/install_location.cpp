@@ -1,6 +1,7 @@
 #include "engine/update/install_location.hpp"
 
 #include <cctype>
+#include <cerrno>
 #include <cstdint>
 #include <string>
 #include <system_error>
@@ -11,6 +12,7 @@
 #define NOMINMAX
 #endif
 #include "engine/core/handles.hpp"
+#include "engine/core/move_file.hpp"
 
 #include <windows.h>
 #else
@@ -119,18 +121,63 @@ Manager detect_manager(const std::filesystem::path& executable) {
     return Manager::none;
 }
 
-bool replaceable(const std::filesystem::path& executable) {
+ReplaceProbe replaceable(const std::filesystem::path& executable, [[maybe_unused]] ProbeWait wait,
+                         [[maybe_unused]] const std::function<void()>& first_block) {
     const std::filesystem::path dir = executable.parent_path();
 #if defined(_WIN32)
     // Opened for what a replacement does to them, and closed again: a rename needs DELETE.
     const auto grants = [](const std::filesystem::path& path, DWORD access) {
-        return core::own_handle(::CreateFileW(
-                   path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                   nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr)) != nullptr;
+        const HANDLE raw = ::CreateFileW(
+            path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+            OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+        const DWORD error = raw == INVALID_HANDLE_VALUE ? ::GetLastError() : ERROR_SUCCESS;
+        const auto handle = core::own_handle(raw);
+        return error;
     };
-    return grants(executable, DELETE) && grants(dir, FILE_ADD_FILE);
+    const auto attempt = [&] {
+        const auto target_error = grants(executable, DELETE);
+        // Parent access is independent. A permanent refusal there must not become a retry.
+        if (target_error != ERROR_SUCCESS && target_error != ERROR_SHARING_VIOLATION) {
+            return target_error;
+        }
+        const auto parent_error = grants(dir, FILE_ADD_FILE);
+        return parent_error == ERROR_SUCCESS ? target_error : parent_error;
+    };
+    DWORD native = ERROR_SUCCESS;
+    if (wait == ProbeWait::bounded) {
+        bool notified = false;
+        // when_free also retries access denied for renames. Only share violations are
+        // forwarded to its retry predicate; keep the final native code separately.
+        static_cast<void>(core::when_free(
+            [&] {
+                native = attempt();
+                return native == ERROR_SHARING_VIOLATION
+                           ? std::error_code(static_cast<int>(native), std::system_category())
+                           : std::error_code{};
+            },
+            [&] {
+                if (!notified && first_block) {
+                    notified = true;
+                    first_block();
+                }
+            }));
+    } else {
+        native = attempt();
+    }
+    const auto access = native == ERROR_SUCCESS             ? ReplaceAccess::allowed
+                        : native == ERROR_SHARING_VIOLATION ? ReplaceAccess::busy
+                        : native == ERROR_ACCESS_DENIED     ? ReplaceAccess::denied
+                                                            : ReplaceAccess::failed;
+    return {access, {static_cast<int>(native), std::system_category()}};
 #else
-    return ::access(executable.c_str(), W_OK) == 0 && ::access(dir.c_str(), W_OK | X_OK) == 0;
+    if (::access(executable.c_str(), W_OK) == 0 && ::access(dir.c_str(), W_OK | X_OK) == 0) {
+        return {};
+    }
+    const std::error_code error(errno, std::generic_category());
+    const bool denied = error == std::errc::permission_denied ||
+                        error == std::errc::read_only_file_system ||
+                        error == std::errc::operation_not_permitted;
+    return {denied ? ReplaceAccess::denied : ReplaceAccess::failed, error};
 #endif
 }
 

@@ -2,6 +2,7 @@
 // replace and rollback, and the update-notice policy. No network.
 #include "../cli/next_commands.hpp"
 #include "../core/temp_dir.hpp"
+#include "engine/core/handles.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
 #include "engine/update/replace.hpp"
@@ -10,12 +11,20 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <vector>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+// windows.h first: the security declarations need its types.
+#include <sddl.h>
+#else
 #include <unistd.h>
 #endif
 
@@ -25,6 +34,7 @@ namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 using ulsp::update::detect_manager;
 using ulsp::update::Manager;
+using ulsp::update::ReplaceAccess;
 
 std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -109,22 +119,111 @@ TEST(EngineUpdateLocation, KnowsWhatThisUserMayReplace) {
     using ulsp::update::replaceable;
     const ulsp::test::TempDir dir;
     const fs::path binary = dir.path() / "ulsp";
-    EXPECT_FALSE(replaceable(binary)) << "there is none";
+    EXPECT_EQ(replaceable(binary).access, ReplaceAccess::failed) << "there is none";
     spit(binary, "x");
-    EXPECT_TRUE(replaceable(binary));
+    EXPECT_EQ(replaceable(binary).access, ReplaceAccess::allowed);
 #if !defined(_WIN32)
     if (::geteuid() == 0) {
         return; // root may write all of it
     }
     fs::permissions(binary, fs::perms::owner_read | fs::perms::owner_exec);
-    EXPECT_FALSE(replaceable(binary)) << "somebody made it read-only";
+    EXPECT_EQ(replaceable(binary).access, ReplaceAccess::denied) << "somebody made it read-only";
     fs::permissions(binary, fs::perms::owner_all);
     fs::permissions(dir.path(), fs::perms::owner_read | fs::perms::owner_exec);
-    EXPECT_FALSE(replaceable(binary)) << "nothing can be put beside it";
+    EXPECT_EQ(replaceable(binary).access, ReplaceAccess::denied) << "nothing can be put beside it";
     fs::permissions(dir.path(), fs::perms::owner_all);
 #endif
     EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), {}), 1) << "asking leaves nothing";
 }
+
+#if defined(_WIN32)
+class SavedDacl {
+public:
+    explicit SavedDacl(const fs::path& path) : path_(path) {}
+
+    SavedDacl(const SavedDacl&) = delete;
+    SavedDacl& operator=(const SavedDacl&) = delete;
+
+    bool restrict_to(const wchar_t* sddl) {
+        constexpr auto dacl = DACL_SECURITY_INFORMATION;
+        DWORD size = 0;
+        static_cast<void>(::GetFileSecurityW(path_.c_str(), dacl, nullptr, 0, &size));
+        original_.resize(size);
+        if (original_.empty() ||
+            !::GetFileSecurityW(path_.c_str(), dacl, original_.data(), size, &size)) {
+            return false;
+        }
+        SECURITY_DESCRIPTOR_CONTROL control = 0;
+        DWORD revision = 0;
+        if (!::GetSecurityDescriptorControl(original_.data(), &control, &revision)) {
+            return false;
+        }
+        PSECURITY_DESCRIPTOR raw = nullptr;
+        if (!::ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, SDDL_REVISION_1, &raw,
+                                                                    nullptr)) {
+            return false;
+        }
+        const ulsp::core::WinLocal descriptor(raw);
+        if (!::SetFileSecurityW(path_.c_str(), dacl | PROTECTED_DACL_SECURITY_INFORMATION,
+                                descriptor.get())) {
+            return false;
+        }
+        restore_flags_ =
+            dacl | ((control & SE_DACL_PROTECTED) != 0 ? PROTECTED_DACL_SECURITY_INFORMATION
+                                                       : UNPROTECTED_DACL_SECURITY_INFORMATION);
+        return true;
+    }
+
+    ~SavedDacl() {
+        if (restore_flags_ != 0) {
+            EXPECT_NE(::SetFileSecurityW(path_.c_str(), restore_flags_, original_.data()), FALSE);
+        }
+    }
+
+private:
+    fs::path path_;
+    std::vector<std::byte> original_;
+    SECURITY_INFORMATION restore_flags_ = 0;
+};
+
+TEST(EngineUpdateLocation, DeleteDeniedDoesNotWaitOrReportSharingContention) {
+    using namespace ulsp::update;
+    const ulsp::test::TempDir dir;
+    const auto parent = dir.path() / "bin";
+    fs::create_directory(parent);
+    const auto binary = parent / "ulsp.exe";
+    spit(binary, "x");
+    SavedDacl parent_dacl(parent);
+    SavedDacl binary_dacl(binary);
+    // Deny both ways to delete a file; keep all other rights for the test's owner.
+    ASSERT_TRUE(parent_dacl.restrict_to(L"D:P(D;;0x40;;;WD)(A;;GA;;;OW)(A;;GR;;;WD)"));
+    ASSERT_TRUE(binary_dacl.restrict_to(L"D:P(D;;SD;;;WD)(A;;GA;;;OW)(A;;GR;;;WD)"));
+    int waits = 0;
+    const auto probe = replaceable(binary, ProbeWait::bounded, [&] { ++waits; });
+    EXPECT_EQ(probe.access, ReplaceAccess::denied);
+    EXPECT_EQ(probe.error.value(), static_cast<int>(ERROR_ACCESS_DENIED));
+    EXPECT_EQ(waits, 0);
+}
+
+TEST(EngineUpdateLocation, ParentDenialTakesPrecedenceOverSharingContention) {
+    using namespace ulsp::update;
+    const ulsp::test::TempDir dir;
+    const auto binary = dir.path() / "ulsp.exe";
+    spit(binary, "x");
+    const auto reader =
+        ulsp::core::own_handle(::CreateFileW(binary.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    ASSERT_NE(reader, nullptr);
+    ASSERT_EQ(replaceable(binary).access, ReplaceAccess::busy);
+    SavedDacl parent(dir.path());
+    ASSERT_TRUE(parent.restrict_to(L"D:P(D;;0x2;;;WD)(A;;GA;;;OW)(A;;GR;;;WD)"));
+    int waits = 0;
+    const auto probe = replaceable(binary, ProbeWait::bounded, [&] { ++waits; });
+    EXPECT_EQ(probe.access, ReplaceAccess::denied);
+    EXPECT_EQ(probe.error, std::error_code(ERROR_ACCESS_DENIED, std::system_category()));
+    EXPECT_EQ(waits, 0);
+}
+#endif
 
 #if defined(__linux__)
 TEST(EngineUpdateLocation, KnowsAContainerByItsMarks) {
@@ -154,6 +253,30 @@ ulsp::core::Result<std::monostate> any(const fs::path& staged) {
     EXPECT_TRUE(fs::is_regular_file(staged));
     return std::monostate{};
 }
+
+#if defined(_WIN32)
+TEST(EngineUpdateReplace, ASharingViolationMovingTheTargetLeavesItIntact) {
+    const ulsp::test::TempDir dir;
+    const fs::path target = dir.path() / "ulsp.exe";
+    spit(target, "old");
+    const auto open =
+        ulsp::core::own_handle(::CreateFileW(target.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    ASSERT_NE(open, nullptr);
+    unsigned waits = 0;
+    const auto probe =
+        ulsp::update::replaceable(target, ulsp::update::ProbeWait::bounded, [&] { ++waits; });
+    EXPECT_EQ(probe.access, ReplaceAccess::busy);
+    EXPECT_EQ(probe.error.value(), static_cast<int>(ERROR_SHARING_VIOLATION));
+    EXPECT_EQ(waits, 1U);
+    std::error_code native;
+    EXPECT_FALSE(ulsp::update::replace_binary(target, "new", any, &native));
+    EXPECT_EQ(native, std::error_code(ERROR_SHARING_VIOLATION, std::system_category()));
+    EXPECT_EQ(slurp(target), "old");
+    EXPECT_FALSE(fs::exists(ulsp::update::previous_path(target)));
+    EXPECT_EQ(std::distance(fs::directory_iterator(dir.path()), {}), 1);
+}
+#endif
 
 TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
     const ulsp::test::TempDir dir;

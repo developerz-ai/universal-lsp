@@ -157,7 +157,11 @@ core::Result<std::vector<Release>> recent_releases(const std::string& api,
 }
 
 core::Result<std::monostate> install_release(const UpdateRequest& request, const Release& release,
-                                             std::ostream& log) {
+                                             std::ostream& log,
+                                             std::error_code* target_move_error) {
+    if (target_move_error != nullptr) {
+        target_move_error->clear();
+    }
     log << "ulsp " << request.current.to_string() << " -> " << release.tag << '\n';
     core::Result<std::string> binary = verified_binary(request, release, log);
     if (!binary) {
@@ -176,7 +180,7 @@ core::Result<std::monostate> install_release(const UpdateRequest& request, const
         }
         return starts;
     };
-    return replace_binary(request.target, binary.value(), ready);
+    return replace_binary(request.target, binary.value(), ready, target_move_error);
 }
 
 core::Result<UpdateOutcome> self_update(const UpdateRequest& request, std::ostream& log) {

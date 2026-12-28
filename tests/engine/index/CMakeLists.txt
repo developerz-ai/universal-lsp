@@ -67,6 +67,7 @@ ulsp_add_test(engine_cache_usage_test
     SOURCES cache_usage_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_usage_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_cache_usage_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_cache_sweep_test
     SOURCES cache_sweep_test.cpp cache_location_test.cpp

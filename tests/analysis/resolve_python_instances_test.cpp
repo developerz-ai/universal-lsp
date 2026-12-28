@@ -3,6 +3,8 @@
 // object on. `store = Store()` of one module with a `Store` of a second is a Store in a third.
 #include "edge_cases.hpp"
 
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -111,6 +113,8 @@ INSTANTIATE_TEST_SUITE_P(
                                        "    def go(self):\n        self.shared.run()\n"),
         keeps("read in one", "    @classmethod\n    def go(cls):\n        cls.spare.run()\n"),
         keeps("by the name of the class", "    def go(self):\n        Keep.spare.run()\n"),
+        keeps("a class that it has", "    kind = Store\n\n"
+                                     "    def go(self):\n        self.kind().run()\n"),
         keeps("two of them",
               "    @classmethod\n    def fill(cls):\n"
               "        cls.shared = Store()\n\n"
@@ -122,6 +126,115 @@ INSTANTIATE_TEST_SUITE_P(
               "    @classmethod\n    def go(cls):\n"
               "        made = cls()\n        made.run()\n",
               "candidate")));
+
+// None has no members: what is None at first, or is None again, is of the class that it is given.
+INSTANTIATE_TEST_SUITE_P(
+    BesideNone, PythonInstances,
+    ::testing::Values(keeps("None first", "    def empty(self):\n        self.late = None\n\n"
+                                          "    def fill(self):\n        self.late = Store()\n\n"
+                                          "    def go(self):\n        self.late.run()\n"),
+                      keeps("None last", "    def fill(self):\n        self.late = build()\n\n"
+                                         "    def empty(self):\n        self.late = None\n\n"
+                                         "    def go(self):\n        self.late.run()\n"),
+                      keeps("None in the class",
+                            "    late = None\n\n"
+                            "    def fill(self):\n        self.late = Store()\n\n"
+                            "    def go(self):\n        self.late.run()\n"),
+                      keeps("a variable",
+                            "    def go(self):\n        late = None\n        if self.spare:\n"
+                            "            late = Store()\n        late.run()\n"),
+                      keeps("None, and one of two",
+                            "    def empty(self):\n        self.late = None\n\n"
+                            "    def fill(self):\n        self.late = Store()\n\n"
+                            "    def swap(self):\n        self.late = Other()\n\n"
+                            "    def go(self):\n        self.late.run()\n",
+                            "candidate"),
+                      keeps("None and a number",
+                            "    def empty(self):\n        self.late = None\n\n"
+                            "    def fill(self):\n        self.late = Store()\n\n"
+                            "    def swap(self):\n        self.late = 1\n\n"
+                            "    def go(self):\n        self.late.run()\n",
+                            "candidate")));
+
+INSTANTIATE_TEST_SUITE_P(
+    OneOfTwo, PythonInstances,
+    ::testing::Values(keeps("one or None", "    def go(self):\n"
+                                           "        late = Store() if self.spare else None\n"
+                                           "        late.run()\n"),
+                      keeps("one or another",
+                            "    def go(self):\n"
+                            "        late = Store() if self.spare else Other()\n"
+                            "        late.run()\n",
+                            "candidate"),
+                      keeps("what is given, else one",
+                            "    def go(self, store: Store | None = None):\n"
+                            "        late = store or Store()\n"
+                            "        late.run()\n"),
+                      // Whoever calls it may give an object of any class.
+                      keeps("one that no one says the class of",
+                            "    def go(self, store=None):\n"
+                            "        late = store or Store()\n"
+                            "        late.run()\n",
+                            "candidate"),
+                      keeps("and one that is filled",
+                            "    def go(self, store=None):\n"
+                            "        if store is None:\n            store = Store()\n"
+                            "        store.run()\n",
+                            "candidate")));
+
+const std::string kNodes = "class Node:\n    def me(self):\n        return self\n\n"
+                           "    def far(self):\n        return self.me()\n\n"
+                           "    def into(self, box: 'Box'):\n        box.held = self\n\n"
+                           "    def __enter__(self):\n        return self\n\n"
+                           "    def __exit__(self, *why):\n        pass\n\n"
+                           "    async def __aenter__(self):\n        return self\n\n"
+                           "    async def __aexit__(self, *why):\n        pass\n\n"
+                           "    def run(self):\n        return 1\n\n\n"
+                           "class Leaf(Node):\n    def run(self):\n        return 2\n\n\n"
+                           "class Box:\n    def get(self):\n        return self.held\n\n"
+                           "    def run(self):\n        return 3\n\n\n";
+
+/// `use`, a function `go`, in the file of the classes and in another.
+std::vector<EdgeCase> itself(const char* what, const std::string& use, const std::string& to,
+                             const std::string& expected = "certain") {
+    return {{what, {{"node.py", kNodes + use}}, "node.py:go", "node.py:" + to, expected},
+            {what,
+             {{"node.py", kNodes}, {"use.py", "from node import Box, Leaf, Node\n\n\n" + use}},
+             "use.py:go",
+             "node.py:" + to,
+             expected}};
+}
+
+// What gives `self` gives the object it is called on, whichever class wrote it.
+std::vector<EdgeCase> gives_itself() {
+    std::vector<EdgeCase> out;
+    for (const auto& cases :
+         {itself("the class below", "def go():\n    Leaf().me().run()\n", "Leaf.run"),
+          itself("not the one above", "def go():\n    Leaf().me().run()\n", "Node.run", "none"),
+          itself("the class", "def go():\n    Node().me().run()\n", "Node.run"),
+          itself("by a variable",
+                 "def go():\n    leaf = Leaf()\n    same = leaf.me()\n    same.run()\n",
+                 "Leaf.run"),
+          itself("what hands it on", "def go():\n    Leaf().far().run()\n", "Leaf.run"),
+          itself("what another object keeps", "def go():\n    Box().get().run()\n", "Box.run",
+                 "none"),
+          itself("a context", "def go():\n    with Leaf() as leaf:\n        leaf.run()\n",
+                 "Leaf.run"),
+          itself("the second of two",
+                 "def go():\n    with Node() as node, Leaf() as leaf:\n        leaf.run()\n",
+                 "Leaf.run"),
+          itself("an asynchronous one",
+                 "async def go():\n    async with Leaf() as leaf:\n        leaf.run()\n",
+                 "Leaf.run"),
+          itself("a context that has none",
+                 "def go():\n    with Box() as box:\n        box.run()\n", "Box.run",
+                 "candidate")}) {
+        out.insert(out.end(), cases.begin(), cases.end());
+    }
+    return out;
+}
+
+INSTANTIATE_TEST_SUITE_P(Itself, PythonInstances, ::testing::ValuesIn(gives_itself()));
 
 INSTANTIATE_TEST_SUITE_P(
     BaseElsewhere, PythonInstances,

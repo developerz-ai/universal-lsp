@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <map>
+#include <unordered_set>
 
 namespace ulsp::indexer {
 
@@ -43,12 +44,15 @@ public:
 
 private:
     bool stands_alone(std::uint32_t part);
+    bool names_a_base(Row type);
 
     const IndexSnapshot& snap_;
     ProgramStarts& starts_;
     SameNames& names_;
     Constructors constructors_;
     std::map<Row, bool> known_;
+    /// By file asked of: its definitions that name a base.
+    std::map<std::uint32_t, std::unordered_set<std::uint32_t>> built_;
 };
 
 } // namespace ulsp::indexer

@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "index/made_by_name.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -304,6 +305,34 @@ TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
         return taken;
     };
     EXPECT_LE(growth(cost, 40), linear);
+}
+
+// Whether a class names a base was looked for among all references of its file, for each class of
+// it that a walk came by.
+TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text;
+        for (int i = 0; i < classes; ++i) {
+            text += "class Of" + std::to_string(i) +
+                    ":\n    def go(self, x):\n        return len(str(abs(x)))\n\n\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("alone" + std::to_string(classes));
+        const auto rows = snap->rows_of_file(snap->file_index("shop.py").value());
+        indexer::ProgramStarts starts(*snap);
+        indexer::SameNames names(*snap);
+        indexer::MadeByName made(*snap, starts, names);
+        std::size_t alone = 0;
+        const auto taken = steps_of([&] {
+            for (const auto row : rows) {
+                alone += made.holds(row) ? 1U : 0U;
+            }
+        });
+        EXPECT_EQ(alone, static_cast<std::size_t>(classes));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), in_order);
 }
 
 } // namespace

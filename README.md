@@ -22,7 +22,8 @@
 `ulsp` is a program that indexes a repository into a graph of its symbols and the calls, imports
 and references between them, and keeps it current as files change. Coding agents ask it over MCP,
 editors over LSP, people and CI on the command line. It is one file that reads 53 languages by
-itself: no language server to install, and your code stays on your machine.
+itself: no language server to install, and your code stays on your machine. **It is production
+ready**: [what stands behind that](#tested-on-real-projects).
 
 **`ulsp` is the program. Universal LSP (`universal-lsp`) is this repository, where it is made.**
 
@@ -212,6 +213,11 @@ There is no hand-written AVX in it. That was measured too, and
 
 ## Tested on real projects
 
+ulsp is production ready. What you build on stays as it is until 2.0
+([what 1.x promises](docs/engine/stability.md)), more than 10,000 tests pass before a release, the
+suites run on Linux, macOS and Windows, and every release is signed. graph-lite, the library under
+it, has its own version and is still 0.x.
+
 Before a release ulsp is run on 22 large public repositories, each at one commit: Rails, Django,
 Kubernetes, VS Code, TypeScript, Bun, Spark, Flutter, Godot, Redis and twelve more. It indexes each
 from nothing and is asked what an agent asks; the answers are held against the
@@ -271,7 +277,7 @@ answers, never a "not installed" error.
 | Languages         | [the table below](#languages)                                   | 35 in its own table, some with no plugin here          | those with a language server it supports           | well over 100                                               |
 | Storage           | graph-lite: CSR adjacency, mmap                                 | one SQLite file, FTS5                                  | the language servers' own                          | a flat text file                                            |
 | Speaks            | LSP, MCP, CLI                                                   | MCP, CLI                                               | MCP                                                | CLI                                                         |
-| Maturity          | released; [a 1.x contract](docs/engine/stability.md)            | released, in daily use                                 | released, in daily use                             | decades                                                     |
+| Maturity          | production ready; [a 1.x contract](docs/engine/stability.md)    | released, in daily use                                 | released, in daily use                             | decades                                                     |
 
 Where the others are ahead: Serena's answers come from real compilers' front
 ends, so where a language server exists they are more precise than rule-based

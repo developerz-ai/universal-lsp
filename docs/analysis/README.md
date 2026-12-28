@@ -220,6 +220,9 @@ soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended v
 files as data (`set_config`: tsconfig.json, package.json, go.mod, go.work, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
+A build file that is saved makes every file resolve again, or none: what is read of it is kept
+as a value and compared (`ProjectConfig::set`), so a version that goes up is no news. C#'s always
+count as changed.
 
 - **C# projects** (`resolve/csharp_projects.hpp`): a `global using` (a source file's,
   a `<Using>` item, the SDK's `<ImplicitUsings>`) holds in the files its own project

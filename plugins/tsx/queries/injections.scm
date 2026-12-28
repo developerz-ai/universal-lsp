@@ -10,6 +10,7 @@
   ]
   arguments: (template_string (string_fragment) @injection.content)
   (#set! injection.text "`")
+  (#set! injection.node "call_expression/template_string")
   (#set! injection.apart)
   (#set! injection.combined)
   (#set! injection.include-children))

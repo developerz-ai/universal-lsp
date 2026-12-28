@@ -8,6 +8,7 @@
 #ifndef ULSP_ANALYSIS_PARSE_PARSER_POOL_HPP
 #define ULSP_ANALYSIS_PARSE_PARSER_POOL_HPP
 
+#include "analysis/parse/prefix_macros.hpp"
 #include "analysis/parse/ts_handles.hpp"
 #include "engine/core/error.hpp"
 
@@ -15,6 +16,7 @@
 #include <span>
 #include <stop_token>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::parse {
 
@@ -25,6 +27,8 @@ struct ParseRequest {
     const TSTree* old_tree = nullptr;
     /// Restrict parsing to these host ranges (injections). Empty: the whole text.
     std::span<const TSRange> included_ranges;
+    /// Where to put unseen_macros() of `bytes`, found on the way; null: nowhere.
+    std::vector<MacroSpan>* unseen = nullptr;
 };
 
 /// Parses on the calling thread's parser. In C and C++ the parser reads spaces for the

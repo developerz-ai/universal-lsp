@@ -90,11 +90,15 @@ TEST_F(DeletedCacheTest, IsWrittenAnewByTheOneThatWroteIt) {
     remove_under_it(cache_dir.parent_path());
     ASSERT_TRUE(saved_again(cache_dir))
         << "the next `ulsp` finds no index, and is told that this process builds it";
+    // The deletion may have come by the lock after the index was written anew. Then the host's next
+    // tick makes another; settled is after that tick, which first makes the file and then locks it.
+    ASSERT_TRUE(
+        test::wait_until([&] { return fs::exists(cache_dir / session::writer_lock_file); }));
+    const auto settled = lease.host().settle({}, deadline);
+    ASSERT_FALSE(settled.timed_out);
     EXPECT_EQ(lease.host().status().role, CacheRole::writer);
     session::CacheWriterLock other(cache_dir);
     EXPECT_FALSE(other.try_acquire()) << "two would write there";
-    const auto settled = lease.host().settle({}, deadline);
-    ASSERT_FALSE(settled.timed_out);
     EXPECT_EQ(indexer::resolve_symbol(*settled.snapshot, "alphaFn7").size(), 1U);
     EXPECT_EQ(lease.host().status().reloads, 0U) << "what it had in memory was good";
 }

@@ -936,7 +936,8 @@ every 10 ms of processor time, at a delay of 100 ms.
   checkpoint. Only following `export *` through barrel files went from next to nothing to 0.3%.
   Wall time is that processor time over the cores one gets.
 - **Extraction is tree-sitter:** 26 to 27% of all samples parse and 34 to 35% walk queries, 9% for
-  the injections query alone, which in TypeScript only a tagged template can match.
+  the injections query alone, which in TypeScript only a tagged template can match
+  ([less since](#measured-what-reading-a-file-costs-2026-12-28)).
 - **A quarter of the processor time was the allocator giving pages back.** mimalloc returns freed
   pages to the kernel after 10 ms; extraction asks for them again with the next file. Dropping a
   mapping interrupts every core the process runs on, and on a virtual machine an interrupted
@@ -956,7 +957,8 @@ every 10 ms of processor time, at a delay of 100 ms.
   that size exists but the decoded facts of every file; the commit adds the resolver, the graph
   and the read model, the checkpoint its sections, to 1,113 MB. The facts are on disk by then
   ([cache.md](cache.md#before-the-first-checkpoint)), and a record could read them from there as
-  after a warm start. Not done: `ReadModel::apply` decodes them for good.
+  after a warm start. They do since 1.5
+  ([below](#measured-what-reading-a-file-costs-2026-12-28)).
 
 ## Measured: the memory of who writes a member, and a command of its own (2026-12-24)
 
@@ -1237,6 +1239,76 @@ and `ManyUnused` in `engine_steps_test` (the work grows with the names and the f
 product), `NameWords.WhatIsReadIsNotJudgedByItsWords`, and `engine_name_threads_test`
 (several threads say what one does, wherever the limit or the deadline ends it, and open nothing once
 the time is up).
+
+## Measured: what reading a file costs (2026-12-28)
+
+Nearly nine tenths of a cold index is reading files. `engine_extract_bench <project> [<ending>...]`
+(`tests/engine/index/extract_bench.cpp`) reads them on one thread, one at a time, and prints a hash
+of what is stored of each: a change to how files are read is held to the same hashes over whole
+projects. Its instructions are counted with `valgrind --tool=cachegrind --cache-sim=no`.
+
+**Build it as the published binaries are built**: clang, LTO, `-march=x86-64-v2`. The instructions in
+10⁹ for a part of each project, 1.4.0's code against c93e964c, which holds the first two changes
+below (the second then for 20 grammars) and none of the later ones:
+
+| Part                           | 1.4.0 | c93e964c |        |
+| ------------------------------ | ----: | -------: | -----: |
+| django/db (Python)             |  6.02 |     5.50 |  −8.7% |
+| hono/src (TypeScript)          | 14.26 |    12.10 | −15.2% |
+| tokio/src (Rust)               | 12.31 |    11.08 |  −9.9% |
+| okhttp/src (Kotlin)            | 16.70 |    13.34 | −20.1% |
+| laravel, Database (PHP)        |  4.07 |     3.84 |  −5.7% |
+| gin (Go)                       |  4.55 |     3.99 | −12.3% |
+| universal-lsp, resolve (C++)   |  5.13 |     4.54 | −11.6% |
+| rails, activerecord/lib (Ruby) | 11.38 |     9.99 | −12.2% |
+
+GCC says more, −9 to −40% with all of the changes: with its optimiser off it makes far slower
+code of a lexer than clang does. Nobody downloads a binary of GCC's. The `perf` preset, and so the
+gates of `perf.yml` and `micro.yml`, measure GCC without LTO: good for a comparison with themselves,
+not for what a user gets.
+
+What changed. The facts were the same for each of 18,265 files of ten projects each time:
+
+- **A query passes by the nodes that concern none of its patterns.** Upstream finds out about each
+  node's siblings, field, supertypes, parent and range before it looks whether any pattern could
+  start there or any match waits for it (`cmake/patches/query_walk.inc`).
+- **The lexers of C++, Kotlin and Ruby are compiled with optimisation.** tree-sitter writes a pragma
+  against it into every large `parser.c`, 20 of ours. Without it the lexer's own instructions fall by
+  4.1% of the whole for C++, 2.5% for Kotlin and 2.4% for Ruby, for 13 s that clang takes longer. All
+  20 would take 142 s longer, Swift 34 and PowerShell 33 of them; what they gain was not measured
+  (`ULSP_OPTIMIZED_LEXERS` in `cmake/Grammars.cmake`).
+- **Injections are searched for only in a file that has the node they start from**
+  (`#set! injection.node`): a template without a tag costs no search.
+- **A field that a node must not have is looked for once a node**, not once for each pattern that
+  says so: Ruby asks it of a call in 29.
+- **C, C++ and Rust read comments and strings on a walk they do anyway** and not on one of its own.
+- **Whether a name is somewhere in a node of a type** (`#has-ancestor?`) is found out once a node. Each
+  name climbed to the top of the file, and the names of a sum of N terms are up to N levels down. C#
+  asks it of every name: 8,000 terms took 6.3 s with GCC and take 0.05, 4,000 chained calls 5.4 and 1.5.
+
+**The facts are not held in memory once they are on disk.** In an index of more than 256 files each
+record goes on with the encoded facts of its segment ([cache.md](cache.md#before-the-first-checkpoint)).
+`ulsp init`, medians of 5 runs, in GCC's `release` build, before and after this change alone:
+
+| Project | User CPU              | Peak memory          |
+| ------- | --------------------- | -------------------- |
+| django  | 17.0 → 17.3 s (+1.4%) | 246 → 204 MiB (−17%) |
+| rails   | 31.6 → 31.7 s (+0.5%) | 372 → 323 MiB (−13%) |
+| laravel | 14.0 → 14.2 s (+1.9%) | 217 → 186 MiB (−14%) |
+
+Left for later: a chain of 4,000 calls takes 0.3 to 8 s (GCC), for each link waits for its arguments and
+each node is shown to all that wait. `wip/query-cursor` shows it only to those it can concern: 3 to 15
+times as fast in Swift, Kotlin, Go, Python, PHP and Java, hardly faster in TypeScript, C++ and Ruby, where
+the limit of 2,048 matches in progress (`kDefaultMatchLimit`) seems to be the second cause. Its first form
+decided patterns with an optional root wrongly, which only the generated queries showed and not the facts
+of ten projects. It needs a Swift part in the table above first: Alamofire, timed once, gained most.
+
+Also left: locals and references in one walk over the tree (the query for locals is 10 to 14% of the
+instructions), and what `RustGivenItems::read` does, 15% of tokio.
+
+Guards: `QuerySteps` in `analysis_steps_test`, `Injections.AFileWithoutTheNodesOfAPatternIsNotSearched`,
+`Prose.OnTheWayOfAnotherWalkIsWhatOneOfItsOwnFinds`, and `analysis_query_analysis_test`, which decides
+generated queries with upstream's `query.c` and with ours.
 
 ## Measured: a warm answer (2026-12-28)
 

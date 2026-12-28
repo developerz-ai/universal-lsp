@@ -1,12 +1,17 @@
 // Embedded languages: regions are found by the host's injections query and
 // extracted with the guest language, at host-file offsets.
 #include "analysis/extract/facts_dump.hpp"
+#include "analysis/extract/prose.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "engine/core/error.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
+
+#include <string>
+#include <string_view>
 
 namespace {
 
@@ -60,6 +65,84 @@ TEST(Injections, AQueryThatSaysItsTextRunsOnlyWhereItIs) {
     EXPECT_EQ(regions("x = \"a\"\n"), 0U);
     EXPECT_EQ(regions("one = \"a\"\n"), 1U);
     EXPECT_EQ(regions("x = \"two\"\n"), 1U);
+}
+
+/// What the walk of an extraction says of `text`, and what a search of it finds.
+struct Looked {
+    bool may_hold = false;
+    std::size_t regions = 0;
+};
+
+Looked look(std::string_view id, std::string_view text) {
+    const auto& language = test::language(id);
+    const auto queries = language.queries();
+    const auto tree = parse::parse({.language = language.ts_language(),
+                                    .bytes = text,
+                                    .old_tree = nullptr,
+                                    .included_ranges = {}},
+                                   {});
+    const auto root = ts_tree_root_node(tree.value().get());
+    auto nodes = queries.injection_nodes().value();
+    extract::ProseFinder prose(root, text, false);
+    extract::find_prose(prose, root, &nodes);
+    return {.may_hold = nodes.may_hold(),
+            .regions =
+                parse::find_injections(*queries.injections(), root, text, {}).regions.size()};
+}
+
+// A file that the walk says holds none is not searched, so it must not say that of one that does.
+TEST(Injections, AFileWithoutTheNodesOfAPatternIsNotSearched) {
+    for (const auto* id : {"javascript", "typescript", "tsx"}) {
+        SCOPED_TRACE(id);
+        for (const std::string_view text :
+             {"a = sql`x`;\n", "a = db.sql`x`;\n", "f(() => { g(`x`); h`y`; });\n",
+              "a = sql`x ${b} y`;\n", "if (`x`) { a = css`x` }\n", "sql`x`"}) {
+            const auto found = look(id, text);
+            EXPECT_TRUE(found.may_hold) << text;
+            EXPECT_GT(found.regions, 0U) << text;
+        }
+        for (const std::string_view text :
+             {"a = `x`;\n", "f(`x ${g(1)} y`);\n", "a = 'x';\n", ""}) {
+            const auto found = look(id, text);
+            EXPECT_FALSE(found.may_hold) << text;
+            EXPECT_EQ(found.regions, 0U) << text;
+        }
+    }
+    // Whatever tree a broken file has: what a search finds, the walk has seen.
+    for (const std::string_view text : {"a = = sql`x`;\n", "f(sql`x`, {\n", "class { sql`x` }}\n",
+                                        "a = sql`x ${ css`y` ` z`;\n"}) {
+        const auto found = look("typescript", text);
+        EXPECT_TRUE(found.may_hold || found.regions == 0) << text;
+    }
+    const auto heredoc = look("ruby", "a = <<~SQL\n  select 1\nSQL\n");
+    EXPECT_TRUE(heredoc.may_hold);
+    EXPECT_EQ(heredoc.regions, 1U);
+    EXPECT_FALSE(look("ruby", "a = []\na << 1\n").may_hold);
+    EXPECT_TRUE(look("elixir", "x = 1\n").may_hold) << "its query says no node";
+}
+
+TEST(Injections, ANodeThatNoNodeIsIsRefused) {
+    const auto* typescript = test::language("typescript").ts_language();
+    // The language is said first, as in every rule: tree-sitter hands memcpy a null pointer for an
+    // empty string that is the first of a query.
+    const auto nodes = [&](const std::string& said) {
+        const parse::CompiledQuery query(typescript,
+                                         "((template_string) @injection.content"
+                                         " (#set! injection.language \"sql\")"
+                                         " (#set! injection.node \"" +
+                                             said + "\"))",
+                                         "injections.scm");
+        return parse::InjectionNodes(query, typescript);
+    };
+    EXPECT_NO_THROW((void)nodes("template_string"));
+    EXPECT_NO_THROW((void)nodes("call_expression/template_string"));
+    EXPECT_THROW((void)nodes("template"), ulsp::core::ConfigError);
+    EXPECT_THROW((void)nodes("call/template_string"), ulsp::core::ConfigError);
+    EXPECT_THROW((void)nodes("expression"), ulsp::core::ConfigError) << "a supertype: no node";
+    for (const auto* const none : {"", "/", "/template_string", "call_expression/", "ERR"}) {
+        EXPECT_THROW((void)nodes(none), ulsp::core::ConfigError) << none;
+    }
+    EXPECT_NO_THROW((void)nodes("ERROR"));
 }
 
 TEST(Injections, ATemplateInASigilIsFound) {

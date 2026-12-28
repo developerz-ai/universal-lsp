@@ -64,6 +64,7 @@ add_library(ulsp_analysis
     src/extract/doc_text.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
+    src/extract/facts_places.cpp
     src/extract/file_facts.cpp
     src/extract/framework_runs.cpp
     src/extract/import_scopes.cpp

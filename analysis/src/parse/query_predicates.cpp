@@ -5,7 +5,9 @@
 #include "analysis/parse/ts_handles.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <regex>
+#include <utility>
 
 namespace ulsp::analysis::parse::detail {
 namespace {
@@ -29,19 +31,7 @@ bool text_test(const Predicate& p, std::string_view text) {
     }
 }
 
-// Through the extraction's ParentCache: ts_node_parent walks from the root,
-// along each level's children from the first, so a capture in each of a
-// file's thousands of top-level declarations cost their square.
-bool has_ancestor(TSNode node, const TextSet& types) {
-    for (TSNode up = parent_of(node); !ts_node_is_null(up); up = parent_of(up)) {
-        if (types.contains(std::string_view(ts_node_type(up)))) {
-            return true;
-        }
-    }
-    return false;
-}
-
-/// has_ancestor() of the nearest one alone: one step, whatever the depth.
+/// Ancestors::among() of the nearest one alone: one step, whatever the depth.
 bool has_parent(TSNode node, const TextSet& types) {
     const TSNode up = parent_of(node);
     return !ts_node_is_null(up) && types.contains(std::string_view(ts_node_type(up)));
@@ -86,8 +76,37 @@ bool has_ancestor_through(TSNode node, std::string_view through, const TextSet& 
 
 } // namespace
 
+// Through the extraction's ParentCache: ts_node_parent walks from the root,
+// along each level's children from the first, so a capture in each of a
+// file's thousands of top-level declarations cost their square.
+bool Ancestors::among(TSNode node, const TextSet& types) {
+    auto of = std::ranges::find(by_types_, &types, &std::pair<const TextSet*, Known>::first);
+    if (of == by_types_.end()) {
+        by_types_.emplace_back(&types, Known{});
+        of = std::prev(by_types_.end());
+    }
+    auto& known = of->second;
+    climbed_.clear();
+    bool found = false;
+    for (TSNode up = parent_of(node); !ts_node_is_null(up); up = parent_of(up)) {
+        if (const auto before = known.find(up.id); before != known.end()) {
+            found = before->second;
+            break;
+        }
+        climbed_.push_back(up.id);
+        if (types.contains(std::string_view(ts_node_type(up)))) {
+            found = true;
+            break;
+        }
+    }
+    for (const auto* id : climbed_) {
+        known.emplace(id, found);
+    }
+    return found;
+}
+
 bool satisfies(const Predicate& p, std::span<const Capture> captures, std::string_view source,
-               const LocalsIndex* locals) {
+               const LocalsIndex* locals, Ancestors& ancestors) {
     if (p.op == PredicateOp::strip || p.op == PredicateOp::select_adjacent) {
         return true;
     }
@@ -109,7 +128,7 @@ bool satisfies(const Predicate& p, std::span<const Capture> captures, std::strin
     if (p.op == PredicateOp::has_ancestor || p.op == PredicateOp::not_has_ancestor) {
         return std::ranges::all_of(captures, [&](const Capture& c) {
             return c.id != p.capture ||
-                   has_ancestor(c.node, p.literals) == (p.op == PredicateOp::has_ancestor);
+                   ancestors.among(c.node, p.literals) == (p.op == PredicateOp::has_ancestor);
         });
     }
     if (p.op == PredicateOp::has_parent || p.op == PredicateOp::not_has_parent) {

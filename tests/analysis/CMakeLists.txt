@@ -398,14 +398,14 @@ ulsp_add_test(analysis_cancellation_test
 # Two suites: what resolving a call costs is lost among the steps of parsing its file.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
-                text_steps_test.cpp xml_doc_steps_test.cpp
+        SOURCES language_load_steps_test.cpp query_steps_test.cpp route_patterns_steps_test.cpp
+                stop_steps_test.cpp text_steps_test.cpp xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/code_words.cpp src/extract/doc_text.cpp src/extract/file_facts.cpp
         src/extract/xml_doc.cpp src/parse/go_new.cpp src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
-        src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+        src/parse/query_predicates.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
     get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 

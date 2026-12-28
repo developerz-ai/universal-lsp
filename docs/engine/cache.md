@@ -191,6 +191,11 @@ server takes away while it is mapped (`ESTALE`), ends the process that reads it 
 ulsp does neither: it writes a file once, under a name of its own, and removes it. Not so the files
 of a repository, which are [read and never mapped](filesystem-changes.md#a-file-that-is-saved-while-it-is-read).
 
+Known, and not tested: each write also holds `lock` for its own length, which keeps two writers of one
+moment apart. Where that file is deleted in the middle of a write (`rm -rf` once more), and another ulsp
+starts then, both write at once and may give their files the same names. A reader compares what it reads
+with the keys and checksums that `index.ulix` has, so the cost should be an index built anew.
+
 ### Before the first checkpoint
 
 A checkpoint comes when an index is done, so a first `ulsp init` that a time limit cut left
@@ -200,6 +205,12 @@ and content-addressed, so it is durable as it goes (`cache::FactsParts`,
 512 files extracted, or 4 MiB of parsed source, and one for the rest when all are read. These are
 `facts-<seq>.ulf` like any other, and no index names them yet.
 
+- **The records go on with what is on disk** (`FactsParts::write`), as after a warm start: the
+  decoded facts of a part's files are let go as soon as it is written, and are never in memory for
+  all files at once. The resolver keeps each file's surface and decodes the rest for one file at a
+  time; a file beside another of the same bytes keeps its own. Without a cache directory, or on a
+  disk that refuses a part, they stay in memory. Guard:
+  `FactsPartsTest.AnIndexOfManyFilesHoldsNoFactsThatAreOnDisk`.
 - **Nobody kills it:** the checkpoint names them, and writes no fact a second time. The work is
   the same, on the extraction's threads instead of one at the end.
 - **Something does:** the next index that has a large batch to extract, also one that has a

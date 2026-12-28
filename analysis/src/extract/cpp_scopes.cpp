@@ -3,7 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/time_limit.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include "analysis/parse/tree_walk.hpp"
 #include "collector_nodes.hpp"
 #include "cpp_acts.hpp"
 #include "cpp_arguments.hpp"
@@ -33,7 +33,8 @@ public:
         scopes_.push_back({span_of(root), CppScope::file, 0, false});
     }
 
-    bool run(const std::stop_token& stop);
+    /// `prose`: told of each node, if it is there.
+    bool run(const std::stop_token& stop, ProseFinder* prose);
     void finish(std::span<const parse::MacroSpan> macros);
 
 private:
@@ -82,42 +83,38 @@ private:
     CppPreprocessor preprocessor_;
 };
 
-bool Walk::run(const std::stop_token& stop) {
+bool Walk::run(const std::stop_token& stop, ProseFinder* prose) {
     const auto& acts = acts_for(ts_node_language(root_), c_);
-    parse::TreeCursor cursor(root_);
-    std::uint32_t depth = 0;
-    bool more = true;
-    bool complete = true;
-    for (std::uint32_t seen = 0; more; ++seen) {
-        constexpr std::uint32_t poll_mask = 63; // a node may cost as much as it holds
-        if ((seen & poll_mask) == 0 && (stop.stop_requested() || parse::TimeLimit::reached())) {
-            complete = false;
-            break;
-        }
-        const auto node = cursor.node();
-        const auto symbol = ts_node_symbol(node);
-        if (const auto act = symbol < acts.size() ? acts[symbol] : Act::none; act != Act::none) {
-            enter(node, act, depth);
-        }
-        if (ts_tree_cursor_goto_first_child(cursor.get())) {
+    std::uint32_t depth = 0; // of the next node entered
+    std::uint32_t seen = 0;
+    return parse::walk_tree(
+        root_,
+        [&](TSNode node) {
+            constexpr std::uint32_t poll_mask = 63; // a node may cost as much as it holds
+            if ((seen++ & poll_mask) == 0 &&
+                (stop.stop_requested() || parse::TimeLimit::reached())) {
+                return false;
+            }
+            if (prose != nullptr) {
+                prose->enter(node);
+            }
+            const auto symbol = ts_node_symbol(node);
+            if (const auto act = symbol < acts.size() ? acts[symbol] : Act::none;
+                act != Act::none) {
+                enter(node, act, depth);
+            }
             ++depth;
-            continue;
-        }
-        for (;;) {
+            return true;
+        },
+        [&] {
+            --depth;
+            if (prose != nullptr) {
+                prose->leave();
+            }
             while (scopes_.size() > 1 && scopes_.back().depth >= depth) {
                 scopes_.pop_back();
             }
-            if (ts_tree_cursor_goto_next_sibling(cursor.get())) {
-                break;
-            }
-            if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                more = false;
-                break;
-            }
-            --depth;
-        }
-    }
-    return complete;
+        });
 }
 
 void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
@@ -486,10 +483,10 @@ void Walk::finish(std::span<const parse::MacroSpan> macros) {
 } // namespace
 
 bool cpp_scopes_into(FileFacts& facts, TSNode root, std::string_view source,
-                     std::span<const parse::MacroSpan> macros, const std::stop_token& stop,
-                     std::pmr::memory_resource* scratch) {
+                     std::span<const parse::MacroSpan> macros, ProseFinder* prose,
+                     const std::stop_token& stop, std::pmr::memory_resource* scratch) {
     Walk walk(facts, root, source, scratch);
-    if (!walk.run(stop)) {
+    if (!walk.run(stop, prose)) {
         return false;
     }
     walk.finish(macros);

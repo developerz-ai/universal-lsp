@@ -1,11 +1,11 @@
 #include "analysis/parse/parser_pool.hpp"
 
-#include "analysis/parse/prefix_macros.hpp"
 #include "analysis/parse/time_limit.hpp"
 
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 
 namespace ulsp::analysis::parse {
 namespace {
@@ -74,9 +74,13 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     std::stop_token token = stop;
     std::string_view text = request.bytes;
     std::string blanked;
-    if (const auto macros = unseen_macros(request.language, text); !macros.empty()) {
+    auto macros = unseen_macros(request.language, text);
+    if (!macros.empty()) {
         blanked = without_macros(text, macros);
         text = blanked;
+    }
+    if (request.unseen != nullptr) {
+        *request.unseen = std::move(macros);
     }
 
     TSParseOptions options{};

@@ -65,7 +65,7 @@ std::set<std::string> IncludedFiles::add(std::span<const RecordPtr> records,
         if (!analysis::resolve::includes_text(record->language())) {
             continue;
         }
-        const auto& facts = record->extracted->facts();
+        const auto& facts = record->extracted->surface(); // imports, and nothing decoded for good
         for (auto& text : analysis::resolve::included_texts(record->path, facts)) {
             if (registry_->claims_name(text.ending)) {
                 continue; // nearly every one

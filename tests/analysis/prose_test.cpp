@@ -1,5 +1,7 @@
 // Where a file has its comments and strings (extract/prose.hpp), as an index keeps it.
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/prose.hpp"
+#include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
 #include "project.hpp"
 
@@ -68,6 +70,47 @@ TEST(Prose, TheLinesOfACommentTakeWhatOneTakes) {
     EXPECT_LE(encoded("python", text).size(), 6U);
     EXPECT_EQ(kind_of("python", text, "said"), ProseKind::comment);
     EXPECT_EQ(kind_of("python", "# one\nrun()\n# two\n", "run"), std::nullopt);
+}
+
+// C, C++ and Rust find it on the walk that their scopes and macro calls need.
+TEST(Prose, OnTheWayOfAnotherWalkIsWhatOneOfItsOwnFinds) {
+    for (const auto& [language, text] : std::initializer_list<std::pair<const char*, const char*>>{
+             {"c", "/* one */\n#define TWO \"three\"\nint f(void) { return 'x'; } // four\n"},
+             {"cpp", "// one\nnamespace a {\nclass B { /* two */ char c = 'c'; };\n}\n"
+                     "auto s = R\"(three four)\" \"five\"; // six"},
+             {"cpp", "int f( { \"one\nint g() { return \"two\"; } // three\n"},
+             {"cpp", "// alone"},
+             {"cpp", ""},
+             {"rust", "//! one\nmod a {\n    fn f() { println!(\"two {f}\"); /* three */ }\n}\n"
+                      "/// four\nstatic S: &str = r#\"five\"#; // six"},
+             {"rust", "// alone"}}) {
+        SCOPED_TRACE(std::string(language) + ": " + text);
+        const ulsp::core::ArenaScope scope;
+        std::string words;
+        std::string prose;
+        const auto facts = extract::extract_file_facts(test::language(language), text,
+                                                       {.registry = nullptr,
+                                                        .stop = {},
+                                                        .scratch = scope.resource(),
+                                                        .skip = {},
+                                                        .words = &words,
+                                                        .prose = &prose});
+        ASSERT_TRUE(facts.has_value());
+
+        const auto tree = parse::parse({.language = test::language(language).ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {});
+        const auto root = ts_tree_root_node(tree.value().get());
+        extract::ProseFinder own(root, text, false);
+        extract::find_prose(own, root, nullptr);
+        const auto found = own.take();
+        EXPECT_EQ(words, extract::code_words(facts.value(), text, found, {}));
+        EXPECT_EQ(prose, std::string_view(language) == "rust"
+                             ? "" // an index has none of it
+                             : extract::encode_prose(found, text, {}));
+    }
 }
 
 TEST(Prose, NothingIsKnownWithoutBytesAndOthersAreRefused) {

@@ -205,14 +205,16 @@ void ReadModel::apply(const ReadModelChange& change) {
         }
         const Extracted& ex = *now->extracted;
         const auto defs = ex.summary().defs;
-        if (now->def_nodes.size() != defs || ex.digests().size() != defs || now->file_node == 0) {
+        // One a definition; the decoder holds an entry on disk to it.
+        const auto digests = ex.decoded() ? ex.digests().size() : defs;
+        if (now->def_nodes.size() != defs || digests != defs || now->file_node == 0) {
             throw disagree("'" + now->path + "' has " + std::to_string(defs) + " defs, " +
                            std::to_string(now->def_nodes.size()) + " nodes and " +
-                           std::to_string(ex.digests().size()) + " digests");
+                           std::to_string(digests) + " digests");
         }
         graph.place(now->file_node, {index, kNoIndex});
         const auto first = static_cast<Row>(table.size());
-        table.add_file(now->path, ex.facts());
+        table.add_file(now->path, ex.surface()); // facts() would keep the file's decoded for good
         for (std::uint32_t d = 0; d < defs; ++d) {
             const Row row = first + d;
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);

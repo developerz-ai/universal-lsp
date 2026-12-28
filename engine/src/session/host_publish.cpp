@@ -1,13 +1,16 @@
 // What the host thread tells every other: the snapshot answers come from, the
 // status, what a request that is cut short has to say, the heap it takes.
+#include "engine/core/count.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "session/host_impl.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -67,6 +70,30 @@ void WorkspaceHost::estimate_memory(const indexer::IndexSnapshot& snap) {
     memory_.store(estimate_bytes(snap, live));
 }
 
+void WorkspaceHost::log_progress(const HostStatus& next, std::size_t symbols) {
+    const auto now = options_.clock->now();
+    if (!next.complete) {
+        loaded_->behind_since = loaded_->behind_since.value_or(now);
+        loaded_->most_behind = std::max(loaded_->most_behind, next.files_pending);
+        return;
+    }
+    const auto since = std::exchange(loaded_->behind_since, std::nullopt).value_or(now);
+    const std::size_t read = std::exchange(loaded_->most_behind, 0);
+    const bool first = !std::exchange(loaded_->told_whole, true);
+    if (!first && read <= options_.integrate_all_below) {
+        return;
+    }
+    const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(now - since);
+    const std::string took = std::to_string(ms.count()) + " ms";
+    const std::string size =
+        core::counted(next.files_done, "file") + ", " + core::counted(symbols, "symbol");
+    log(core::LogLevel::info, first ? "the index is whole, after " + took + ": " + size + "; " +
+                                          core::counted(read, "file was", "files were") +
+                                          " read for it"
+                                    : "caught up with " + core::counted(read, "changed file") +
+                                          " in " + took + ": " + size);
+}
+
 void WorkspaceHost::publish_status(std::string problem) {
     HostStatus next;
     indexer::SnapshotPtr snap;
@@ -80,6 +107,7 @@ void WorkspaceHost::publish_status(std::string problem) {
         next.role = loaded_->role();
         next.reloads = loaded_->reloads;
         estimate_memory(*snap);
+        log_progress(next, snap->symbol_count());
         state_.store(next.complete ? HostState::warm : HostState::indexing);
         try {
             changes_.record(snap);

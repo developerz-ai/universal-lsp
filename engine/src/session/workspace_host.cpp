@@ -242,6 +242,7 @@ void WorkspaceHost::ensure_loaded() {
         loaded->lock = std::make_unique<CacheWriterLock>(cache_dir_);
         loaded->lock->try_acquire();
         loaded->watch = std::make_unique<CheckpointWatch>(cache_dir_);
+        loaded->behind_since = options_.clock->now();
         loaded_ = std::move(loaded);
         open_index();
         log(core::LogLevel::info, "loaded as the cache " + std::string(to_string(loaded_->role())));

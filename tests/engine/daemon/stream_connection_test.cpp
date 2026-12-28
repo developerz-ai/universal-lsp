@@ -10,8 +10,11 @@
 
 #include <array>
 #include <chrono>
+#include <csignal>
+#include <fstream>
 #include <functional>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -21,6 +24,29 @@
 namespace {
 
 using namespace ulsp;
+
+/// As the daemon, a runner and a shim have it: a write to a client that has left is an error, and
+/// no signal that ends the process.
+class IgnoredSigpipe {
+public:
+#if defined(_WIN32)
+    IgnoredSigpipe() = default;
+    ~IgnoredSigpipe() = default;
+#else
+    IgnoredSigpipe() : before_(::signal(SIGPIPE, SIG_IGN)) {}
+
+    ~IgnoredSigpipe() { ::signal(SIGPIPE, before_); }
+#endif
+    IgnoredSigpipe(const IgnoredSigpipe&) = delete;
+    IgnoredSigpipe& operator=(const IgnoredSigpipe&) = delete;
+    IgnoredSigpipe(IgnoredSigpipe&&) = delete;
+    IgnoredSigpipe& operator=(IgnoredSigpipe&&) = delete;
+
+private:
+#if !defined(_WIN32)
+    void (*before_)(int);
+#endif
+};
 
 class StreamConnectionTest : public testing::Test {
 protected:
@@ -51,9 +77,16 @@ protected:
         return all;
     }
 
+    std::string logged() const {
+        std::stringstream lines;
+        lines << std::ifstream(scratch_.path() / "log").rdbuf();
+        return lines.str();
+    }
+
+    IgnoredSigpipe sigpipe_;
     test::EndpointDir scratch_;
     core::FakeClock clock_;
-    core::Logger log_{{}, clock_};
+    core::Logger log_{{.file = scratch_.path() / "log"}, clock_};
     asio::io_context io_;
     daemon::Listener listener_;
     std::optional<transport::StreamConnection> connection_;
@@ -142,6 +175,29 @@ TEST_F(StreamConnectionTest, AnAnswerOverTheLimitStillGoesOut) {
     daemon::close_write(client_.get());
     const std::jthread serving([this] { io_.run(); });
     EXPECT_EQ(everything().size(), 2 * (transport::max_unsent + 2));
+}
+
+// Each agent that is closed leaves like this: a warning for each is what hides the others.
+TEST_F(StreamConnectionTest, AClientThatLeavesIsNoWarning) {
+    start([](std::string_view) {}, [] {});
+    client_ = daemon::OwnedHandle{};
+    while (!closed_) {
+        connection_->send(std::string(4096, 'x'));
+        io_.run_one();
+    }
+    EXPECT_EQ(logged(), "");
+}
+
+// Closed with an answer it never read, it resets the stream, and it is the next read that fails.
+TEST_F(StreamConnectionTest, NorIsOneThatLeavesAnAnswerUnread) {
+    start([](std::string_view) {}, [this] { connection_->close(); });
+    connection_->send("an answer");
+    io_.poll();
+    client_ = daemon::OwnedHandle{};
+    while (!closed_) {
+        io_.run_one();
+    }
+    EXPECT_EQ(logged(), "");
 }
 
 TEST_F(StreamConnectionTest, HeldByItsOwnerItReadsOnWhenResumed) {

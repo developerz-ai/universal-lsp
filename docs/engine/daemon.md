@@ -147,6 +147,19 @@ interrupt keeps an exiting process, and what it had locked, until its disk answe
 9 s is over the 8 s a tool call may take, and twice that is under what a service manager waits
 before it kills (launchd 20 s, `ulsp.service` 30 s).
 
+### What the log says
+
+`daemon.log` is one JSON object a line, for whoever runs the daemon. What to look for:
+
+| `level` | Means                                                                                                                                                                                                                                                      |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `info`  | Ordinary: a daemon that starts or rests, a workspace that is loaded or evicted, `the index is whole, after 7710 ms: 127 files, …` once for each load, `caught up with 991 changed files in 29250 ms` after a branch switch or a pull. A save is not a line |
+| `warn`  | Something outside ulsp is in the way, and what it costs: a config file that does not parse, a watch limit, a cache that was deleted                                                                                                                        |
+| `error` | An answer or the saved index was lost, or ulsp itself is wrong: worth a report (`ulsp report`)                                                                                                                                                             |
+
+A client that is closed while something is still on its way to it is not in there: each agent leaves
+like that. Tests: `engine_daemon_host_log_test`, `engine_daemon_local_stream_test`.
+
 ### A full disk
 
 It costs log lines, and nothing else. A record `daemon.log` does not take goes to stderr and is

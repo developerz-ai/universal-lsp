@@ -111,6 +111,37 @@ TEST_F(PlaceSteps, TheLinesOfAProvenUse) {
     EXPECT_LE(growth(cost, 100), linear);
 }
 
+// `x.hub()` is a guess, whatever else its function may call: each user of a hub had every candidate
+// of its other guesses gone through, to find out something of the proven ones alone.
+TEST_F(PlaceSteps, TheOtherGuessesOfWhoeverGuesses) {
+    constexpr int users = 40;
+    const auto cost = [&](int classes) {
+        std::string many;
+        for (int i = 0; i < classes; ++i) {
+            many +=
+                "class M" + std::to_string(i) + ":\n    def many(self):\n        return 1\n\n\n";
+        }
+        std::string uses;
+        for (int i = 0; i < users; ++i) {
+            uses += "def c" + std::to_string(i) + "(x):\n    x.many()\n    return x.hub()\n\n\n";
+        }
+        load(classes, {{"hub.py", "class A:\n    def hub(self):\n        return 1\n\n\n"
+                                  "class B:\n    def hub(self):\n        return 2\n"},
+                       {"many.py", many},
+                       {"uses.py", uses}});
+        const auto hub = node("A.hub");
+        auto sites = indexer::reference_sites(*snap_, hub); // which decodes the files
+        const auto taken = steps_of([&] { sites = indexer::reference_sites(*snap_, hub); });
+        EXPECT_EQ(sites.size(), static_cast<std::size_t>(users));
+        EXPECT_TRUE(std::ranges::none_of(sites, &indexer::ReferenceSite::certain));
+        return taken;
+    };
+    const auto few = cost(2);
+    const auto many = cost(28); // a reference has 32 candidates at most
+    EXPECT_GT(few, 0U);
+    EXPECT_LE(many, few + few / 4);
+}
+
 // `Kind.tills` is the class's own, unless something in the file is assigned to `Kind`.
 TEST_F(PlaceSteps, ATypeAskedByItsName) {
     const auto cost = [&](int uses) {

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { pssOf } from '../../bench/apart.ts';
+import { cpuOf, cpuOfRunning, pssOf, startRun } from '../../bench/apart.ts';
 import {
   nothing,
   questionsFor,
@@ -12,6 +12,7 @@ import {
 import {
   answeredByBoth,
   answers,
+  askAtOnce,
   pickNames,
   question,
   unfinished,
@@ -48,6 +49,32 @@ describe('the memory bench', () => {
     expect(pssOf(rollup)).toBe(412 * 1024);
     expect(() => pssOf('Rss: 900 kB\n')).toThrow('without a Pss line');
   });
+  it('reads the processor time of a process, whatever its name is, with that of its children', () => {
+    const rest = '1 1 1 0 -1 4194304 100 0 0 0 7 3 20 10 20 0 1 0 100 1000 10';
+    expect(cpuOf(`42 (node) S ${rest}`)).toBe(400);
+    expect(cpuOf(`42 (a) b (c) S ${rest}`)).toBe(400);
+    expect(() => cpuOf('42 (node) S 1')).toThrow('without its times');
+  });
+  it.skipIf(process.platform !== 'linux')(
+    'adds up what one run has running, and no other',
+    async () => {
+      using run = startRun();
+      using other = startRun();
+      const busy = 'i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo; read _';
+      const child = Bun.spawn(['sh', '-c', busy], {
+        ...{ env: { BENCH_RUN: run.mark }, stdin: 'pipe', stdout: 'pipe' },
+      });
+      let used = 0;
+      const until = performance.now() + 20_000;
+      while (used === 0 && child.exitCode === null && performance.now() < until) {
+        await Bun.sleep(5);
+        used = cpuOfRunning(run.mark);
+      }
+      expect(used).toBeGreaterThan(0);
+      expect(cpuOfRunning(other.mark)).toBe(0);
+    },
+    30_000,
+  );
   it('asks both the same question', () => {
     expect(question('codegraph', 'callers', 'f')).toEqual(['codegraph_callers', { symbol: 'f' }]);
     expect(question('ulsp', 'callers', 'f')[0]).toBe('relations');
@@ -75,6 +102,23 @@ describe('the times once everything is indexed', () => {
     const kept = [at('ulsp', 'search', 'f', true), at('codegraph', 'callers', 'g', true)];
     const dropped = [at('ulsp', 'callers', 'f', false), at('codegraph', 'callers', 'f', true)];
     expect(answeredByBoth([...kept, ...dropped])).toEqual(kept);
+  });
+  it('have all agents ask at once, each its own in turn, and no reply that is no answer', async () => {
+    const heard: string[] = [];
+    const agent = (name: string, refused = '') => ({
+      session: {
+        call: async (_tool: string, args: object) => {
+          heard.push(`${name} ${Object.values(args)[0]}`);
+          await Bun.sleep(1);
+          const text = Object.values(args)[0] === refused ? 'status: refused\n' : 'status: ok\n';
+          return { text, ms: 1 };
+        },
+      },
+      asked: ['f', 'g'].map((asked) => ({ kind: 'callers' as const, name: asked })),
+    });
+    await askAtOnce('ulsp', [agent('a'), agent('b')]);
+    expect(heard).toEqual(['a f', 'b f', 'a g', 'b g']);
+    await expect(askAtOnce('ulsp', [agent('a'), agent('b', 'g')])).rejects.toThrow('callers g');
   });
 });
 

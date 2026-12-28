@@ -182,6 +182,30 @@ TEST_F(ExploreSteps, TheFilesOfItsUsersAreDecodedOnce) {
     EXPECT_GT(decodes(twice), decodes(ahead) + 0.8) << "it saves nothing";
 }
 
+// Who depends on it, which tests run it and where it is used are three searches for one name, and
+// each asked the disk whether every file is still the one that was indexed.
+TEST_F(ExploreSteps, EachFileIsLookedAtOnceForAWholeAnswer) {
+    constexpr int others = 40;
+    fs::remove_all(repo());
+    spit(repo() / "core.py", "def hub():\n    return 1\n");
+    spit(repo() / "app/use.py", "from core import hub\n\n\ndef use():\n    return hub()\n");
+    spit(repo() / "tests/test_core.py",
+         "from core import hub\n\n\ndef test_hub():\n    assert hub() == 1\n");
+    for (int i = 0; i < others; ++i) {
+        const auto n = std::to_string(i);
+        spit(repo() / "many" / ("m" + n + ".py"), "def f" + n + "():\n    return 1\n");
+    }
+    clock_.pass(std::chrono::hours{1}); // else no stat proves what they hold
+    const auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto env = env_of(snap);
+    const auto said = answer(env);
+    EXPECT_NE(said.find("**Uses of `hub`**"), std::string::npos) << said;
+    // Every file but the few that may have the name, and none of them twice.
+    EXPECT_GE(env.looks.taken(), static_cast<std::size_t>(others - 5));
+    EXPECT_LE(env.looks.taken(), snap->files().size());
+}
+
 // A name that is a common word stands in megabytes of files where the syntax has to tell what it
 // means, and an answer about it parses them until its budgets are spent. Raised from 64 KiB to
 // 1 MiB, those doubled the time of a first `explore` without any test to say so.

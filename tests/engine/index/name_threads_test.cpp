@@ -2,6 +2,7 @@
 // the same places, in the same order, for the same symbols, wherever the limit or the time ends it.
 #include "engine/core/error.hpp"
 #include "engine/index/affected.hpp"
+#include "engine/index/disk_looks.hpp"
 #include "engine/index/scan_progress.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -23,8 +25,9 @@ constexpr std::size_t several = 4;
 
 class NameThreads : public NameUses {
 protected:
-    /// The samples of every plugin, twice over: names that several files have.
-    void load_samples() {
+    /// The samples of every plugin, twice over: names that several files have. Written `ago`: of
+    /// those just written no stat tells anything.
+    void load_samples(std::chrono::hours ago = {}) {
         fs::remove_all(repo());
         for (const auto& entry : fs::recursive_directory_iterator(ULSP_PLUGIN_SAMPLES)) {
             const auto file = entry.path();
@@ -35,6 +38,7 @@ protected:
                 }
             }
         }
+        clock_.pass(ago);
         index_ = open();
         snap_ = index_->settle().snapshot;
         ASSERT_GT(snap_->files().size(), 100U);
@@ -90,6 +94,31 @@ TEST_P(NameThreadsLimit, SeveralSayWhatOneDoes) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Limits, NameThreadsLimit, testing::Values(1U, 3U, 50U));
+
+// Which files are on disk what was indexed is asked by the thread that has to answer: DiskLooks is
+// not for several at once, and those that judge the files are given the ones to open.
+TEST_F(NameThreads, NoneOfThemAsksTheDiskOfAFile) {
+    load_samples(std::chrono::hours{1});
+    const auto all = every_symbol();
+    std::vector<std::uint32_t> nodes; // few names: of many, every file has one
+    for (std::size_t i = 0; i < all.size(); i += all.size() / 40) {
+        nodes.push_back(all[i]);
+    }
+    indexer::NameScan scan{.root = repo(), .limit = 3, .indexed_words = true};
+    const auto one = indexer::unexplained_uses(*snap_, nodes, scan);
+    indexer::DiskLooks looks;
+    scan.looks = &looks;
+    scan.threads = several;
+    for (int again = 0; again < 2; ++again) {
+        const auto of_several = indexer::unexplained_uses(*snap_, nodes, scan);
+        ASSERT_EQ(of_several.size(), one.size());
+        for (std::size_t i = 0; i < one.size(); ++i) {
+            EXPECT_EQ(of_several[i].unexplained, one[i].unexplained);
+            EXPECT_EQ(of_several[i].complete, one[i].complete);
+        }
+    }
+    EXPECT_GT(looks.taken(), 0U);
+}
 
 // The walk asks a scan at each step, which asks it back whether a place leads anywhere new.
 TEST_F(NameThreads, AndSoDoesTheWalkToTheTests) {

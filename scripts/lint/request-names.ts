@@ -10,10 +10,9 @@
  * add_document_request and add_workspace_request with a literal name (or a
  * `for (... : {"a", "b"})` list of them), and `.name = "x"` of MCP tools.
  */
-import { Glob } from 'bun';
-
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 export const name = 'request-names';
 export const describe = 'every registered LSP/MCP method and MCP tool is on the request allowlist';
@@ -46,11 +45,12 @@ function listed(text: string): Set<string> {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const allowed = listed(await Bun.file(`${root}/${ALLOWLIST}`).text());
   const findings: Finding[] = [];
   let registrations = 0;
-  for (const file of [...new Glob('engine/src/**/*.cpp').scanSync({ cwd: root })].sort()) {
-    const text = await Bun.file(`${root}/${file}`).text();
+  for (const file of tree.files('engine/src/**/*.cpp')) {
+    const text = tree.text(file);
     // MCP tool names live in engine/src/mcp only; `.name =` elsewhere is something else.
     const names = registeredNames(
       file.startsWith('engine/src/mcp/') ? text : text.replace(/\.name\s*=/g, ''),

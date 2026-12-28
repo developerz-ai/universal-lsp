@@ -37,24 +37,31 @@ std::string crowd(const std::string& name) {
     });
 }
 
-/// `change(n)` is given to a graph that was `saved` or built from the text of its files.
-void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false) {
-    const auto cost = [&](int n) {
-        const auto [before, written] = change(n);
-        test::ExtractedFiles extracted;
-        auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-        test::load(*graph, before, extracted);
-        if (saved) {
-            graph = test::restored(*graph, before, extracted);
+/// The change is given to a graph that was `saved` or built from the text of its files. The cost
+/// is that of saying who resolves again, and of resolving them where it is `settled`.
+std::uint64_t steps_of_change(const Change& change, bool saved, bool settled) {
+    const auto& [before, written] = change;
+    test::ExtractedFiles extracted;
+    auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+    test::load(*graph, before, extracted);
+    if (saved) {
+        graph = test::restored(*graph, before, extracted);
+    }
+    const auto steps = ulsp::test::steps_of([&] {
+        for (const auto& [path, text] : written) {
+            test::feed(*graph, path, text, extracted);
         }
-        const auto steps = ulsp::test::steps_of([&] {
-            for (const auto& [path, text] : written) {
-                test::feed(*graph, path, text, extracted);
-            }
-        });
-        (void)graph->settle();
-        return steps;
-    };
+        if (settled) {
+            (void)graph->settle();
+        }
+    });
+    (void)graph->settle();
+    return steps;
+}
+
+void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false,
+                         bool settled = false) {
+    const auto cost = [&](int n) { return steps_of_change(change(n), saved, settled); };
     EXPECT_LE(ulsp::test::growth(cost, few), ulsp::test::linear);
 }
 
@@ -132,6 +139,27 @@ TEST(ChangeSteps, OfManyFilesAtOnce) {
         25);
 }
 
+// The definitions that one file uses take other rows in each of those it imports: its edges
+// follow once, and not once for each.
+TEST(ChangeSteps, OfManyFilesThatOneFileUses) {
+    grows_with_its_size(
+        [](int n) {
+            Change change;
+            change.before["hub.ts"] = each(n, [](const std::string& i) {
+                return "import { f" + i + " } from './m" + i + "';\nf" + i + "();\n";
+            });
+            for (int i = 0; i < n; ++i) {
+                const auto name = std::to_string(i);
+                const std::string path = "m" + name + ".ts";
+                const std::string text = "export function f" + name + "() {}\n";
+                change.before[path] = text;
+                change.written[path] = "function above" + name + "() {}\n" + text;
+            }
+            return change;
+        },
+        60, false, true);
+}
+
 // Whether one of its names holds a module is asked once, not for each import.
 TEST(ChangeSteps, OfAFileOfManyImportsAndManyNames) {
     grows_with_its_size(
@@ -173,6 +201,58 @@ TEST(ChangeSteps, OfManyClassesAmongManySavedFiles) {
             return change;
         },
         60, true);
+}
+
+// What the extensions of a saved file are written on is told by its imports: they are read once for
+// all that have the name, not for each.
+TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
+    const auto cost = [](int imports, const std::string& definitions) {
+        const std::string use = "package shop\nclass Store\nfun f(s: Store) {\n";
+        Change change{{{"Use.kt", use + "}\n"}}, {{"Use.kt", use + "  s.put()\n}\n"}}};
+        change.before["Lib.kt"] =
+            "package shop\n" +
+            each(imports, [](const std::string& i) { return "import lib" + i + ".T" + i + "\n"; }) +
+            definitions;
+        return steps_of_change(change, true, true);
+    };
+    // What a thousand imports add, whatever else the definitions cost.
+    const auto added = [&](const std::string& definitions) {
+        return cost(1000, definitions) - cost(0, definitions);
+    };
+    const auto extensions = [](int n) {
+        return each(n, [](const std::string& i) { return "fun U" + i + ".put() {}\n"; });
+    };
+    const std::uint64_t of_none = added("fun put() {}\n");
+    const std::uint64_t of_one = added(extensions(1));
+    const std::uint64_t of_many = added(extensions(100));
+    ASSERT_GE(of_one, of_none + 1000) << "the imports are read where no step is counted";
+    EXPECT_LE(of_many - of_none, 3 * (of_one - of_none))
+        << of_one << " steps for one extension, " << of_many << " for a hundred, " << of_none
+        << " for a function";
+}
+
+// Which fields the body of a Python class declares is asked for each keyword of `Till(f1=1, ..)`:
+// what one more of them costs says nothing of how many fields the class has.
+TEST(ChangeSteps, OfManyKeywordsOfAClassOfManyFields) {
+    const auto cost = [](int keywords, int fields) {
+        Change change{{{"use.py", "from lib import Till\n"}}, {}};
+        change.before["lib.py"] =
+            "class Base:\n    def __init__(self, **given):\n        pass\n\n\n@made\nclass "
+            "Till(Base):\n" +
+            each(fields, [](const std::string& i) { return "    f" + i + ": int = 0\n"; });
+        std::string call = "from lib import Till\nTill(";
+        for (int i = 1; i <= keywords; ++i) { // the last ones: every field is before them
+            call += "f" + std::to_string(fields - i) + "=1, ";
+        }
+        change.written["use.py"] = call + ")\n";
+        return steps_of_change(change, false, true);
+    };
+    const auto added = [&](int fields) { return cost(50, fields) - cost(1, fields); };
+    const auto of_few = added(100);
+    const auto of_many = added(10'000);
+    ASSERT_GE(cost(1, 10'000), cost(1, 100) + 9'900)
+        << "the fields are read where no step is counted";
+    EXPECT_LE(of_many, 2 * of_few) << of_few << " steps with a hundred fields";
 }
 
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {

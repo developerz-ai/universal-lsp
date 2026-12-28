@@ -80,13 +80,15 @@ static void write_captures(Text* out, const TSQueryMatch* match) {
     print(out, "\n");
 }
 
-static void run(Text* out, const TSQuery* query, TSNode root, uint32_t begin, uint32_t end) {
+static void run_limited(Text* out, const TSQuery* query, TSNode root, uint32_t begin, uint32_t end,
+                        uint32_t start_depth, uint32_t match_limit) {
     TSQueryCursor* cursor = ts_query_cursor_new();
-    ts_query_cursor_set_match_limit(cursor, 2048);
+    ts_query_cursor_set_match_limit(cursor, match_limit);
+    ts_query_cursor_set_max_start_depth(cursor, start_depth);
     if (!ts_query_cursor_set_byte_range(cursor, begin, end)) {
         abort();
     }
-    print(out, "bytes [%u,%u)\n", begin, end);
+    print(out, "bytes [%u,%u) from depth %u\n", begin, end, start_depth);
     TSQueryMatch match = {0};
     ts_query_cursor_exec(cursor, query, root);
     while (ts_query_cursor_next_match(cursor, &match)) {
@@ -102,6 +104,11 @@ static void run(Text* out, const TSQuery* query, TSNode root, uint32_t begin, ui
     ts_query_cursor_delete(cursor);
 }
 
+static void run(Text* out, const TSQuery* query, TSNode root, uint32_t begin, uint32_t end,
+                uint32_t start_depth) {
+    run_limited(out, query, root, begin, end, start_depth, 2048);
+}
+
 /// `query`, or why there is none; and deletes it.
 static char* examined(TSQuery* query, TSQueryError error, uint32_t error_offset, uint32_t length,
                       const TSNode* roots, size_t root_count) {
@@ -112,10 +119,23 @@ static char* examined(TSQuery* query, TSQueryError error, uint32_t error_offset,
         describe(&out, query, length);
         for (size_t i = 0; i < root_count; i++) {
             const uint32_t size = ts_node_end_byte(roots[i]);
-            run(&out, query, roots[i], 0, UINT32_MAX);
-            run(&out, query, roots[i], 0, size / 2);
-            run(&out, query, roots[i], size / 3, size / 3 + 1);
-            run(&out, query, roots[i], size / 2, size - size / 4);
+            run(&out, query, roots[i], 0, UINT32_MAX, UINT32_MAX);
+            run(&out, query, roots[i], 0, size / 2, UINT32_MAX);
+            run(&out, query, roots[i], size / 3, size / 3 + 1, UINT32_MAX);
+            run(&out, query, roots[i], size / 2, size - size / 4, UINT32_MAX);
+            run(&out, query, roots[i], 0, UINT32_MAX, 0);
+            run(&out, query, roots[i], 0, UINT32_MAX, 2);
+            // Matches are given up for others from the first nodes on.
+            run_limited(&out, query, roots[i], 0, UINT32_MAX, UINT32_MAX, 3);
+        }
+        // Every other pattern off, as a language's locals query runs for an index. Not where one
+        // starts at any node: the release still counts it then, and reads past its patterns.
+        const bool named = query->wildcard_root_pattern_count == 0;
+        for (uint32_t i = 0; i < ts_query_pattern_count(query); i += 2) {
+            ts_query_disable_pattern(query, i);
+        }
+        for (size_t i = 0; named && i < root_count; i++) {
+            run(&out, query, roots[i], 0, UINT32_MAX, UINT32_MAX);
         }
         ts_query_delete(query);
     }

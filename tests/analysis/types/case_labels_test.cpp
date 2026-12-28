@@ -63,8 +63,7 @@ TEST(TypedCaseLabels, ASelectorTheTypeEngineProvesNamesTheEnumsMember) {
     expect(found, "a/Use.java:Use.called -reads[resolved]-> a/Color.java:Color.OFF");
     expect(found, "a/Use.java:Use.both -reads[resolved]-> a/Color.java:Color.ON");
     expect(found, "a/Use.java:Use.both -reads[resolved]-> a/Color.java:Color.OFF");
-    // Tier 2 reads the nested type's path; Tier 3 carries no nested type's name.
-    expect(found, "a/Use.java:Use.nested -reads[heuristic]-> a/Lamp.java:Lamp.State.ON");
+    expect(found, "a/Use.java:Use.nested -reads[resolved]-> a/Lamp.java:Lamp.State.ON");
     expect(found, "a/Use.java:Use.qualified -reads[resolved]-> a/Color.java:Color.OFF");
     expect_no(found, "-> a/Mode.java");
     expect_no(found, "_candidate");

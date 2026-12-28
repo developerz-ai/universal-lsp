@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "index/made_by_name.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -275,6 +276,124 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
         return taken;
     };
     EXPECT_LE(growth(cost, 200), linear);
+}
+
+// An attribute has the one above it from what its file's facts say, a method from an edge: asked of
+// every method a walk came by, that decoded half of django's files for one `impact`.
+TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
+    fs::remove_all(repo());
+    std::string filler;
+    for (int i = 0; i < 30; ++i) {
+        filler += "\n\ndef p" + std::to_string(i) + "(a, b):\n    return a + b\n";
+    }
+    for (int i = 0; i < 20; ++i) {
+        const auto n = std::to_string(i);
+        spit(repo() / "app" / ("m" + n + ".py"),
+             "class Till" + n + ":\n    def shut(self):\n        return 1\n" + filler);
+    }
+    const auto snap = reopened("facts");
+    std::vector<std::uint32_t> methods;
+    for (analysis::index::Row row = 0; row < snap->symbols().size(); ++row) {
+        if (snap->symbols().kind[row] == analysis::graph::NodeKind::method) {
+            methods.push_back(snap->row_node(row));
+        }
+    }
+    ASSERT_EQ(methods.size(), 20U);
+    for (const auto node : methods) {
+        EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+    }
+    const auto decode = [&] {
+        for (const auto& record : snap->files()) {
+            (void)record->extracted->surface();
+        }
+    };
+    const auto first = steps_of(decode); // each file's facts are decoded once and kept
+    const auto again = steps_of(decode);
+    EXPECT_GT(first, 4 * again) << "the question had decoded them: " << first << ", " << again;
+}
+
+// An attribute of a base is that of each class built on it, and each is asked which others it is:
+// every definition of its name was gone through for each of them.
+TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text = "class Base:\n    def __init__(self):\n        self.size = 0\n";
+        for (int i = 0; i < classes; ++i) {
+            text += "\n\nclass Of" + std::to_string(i) +
+                    "(Base):\n    def go(self):\n        self.size = 1\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("attributes" + std::to_string(classes));
+        const auto all = nodes(*snap, "size");
+        EXPECT_EQ(all.size(), static_cast<std::size_t>(classes) + 1);
+        std::size_t above = 0;
+        std::size_t below = 0;
+        const auto taken = steps_of([&] {
+            for (const auto node : all) {
+                above += indexer::attribute_above(*snap, node).size();
+                below += indexer::attribute_below(*snap, node).size();
+            }
+        });
+        EXPECT_EQ(above, static_cast<std::size_t>(classes));
+        EXPECT_EQ(below, static_cast<std::size_t>(classes)) << "each of them, past 256 too";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
+}
+
+// Whether a class names a base was looked for among all classes of its file that do, for each class
+// of it that a walk came by: what the next one costs says nothing of them.
+TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
+    const auto cost = [&](int others) {
+        fs::remove_all(repo());
+        std::string text = "class First:\n    def go(self):\n        return 1\n\n\n"
+                           "class Next:\n    def run(self):\n        return 1\n";
+        for (int i = 0; i < others; ++i) {
+            text += "\n\nclass Of" + std::to_string(i) + "(Elsewhere):\n    pass\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("alone" + std::to_string(others));
+        indexer::ProgramStarts starts(*snap);
+        indexer::SameNames names(*snap);
+        indexer::MadeByName made(*snap, starts, names);
+        const auto holds = [&](const std::string& name) {
+            const auto rows = indexer::resolve_symbol(*snap, name);
+            EXPECT_EQ(rows.size(), 1U);
+            return steps_of([&] {
+                for (const auto row : rows) {
+                    EXPECT_TRUE(made.holds(row)) << name;
+                }
+            });
+        };
+        holds("First");
+        return holds("Next");
+    };
+    const auto few = cost(10);
+    const auto many = cost(2000);
+    EXPECT_LE(many, few + 500) << few << " steps beside 10 others";
+}
+
+// Which function the label of a call stands in was looked for among all definitions of the file,
+// for each label.
+TEST_F(WalkSteps, ALabelIsOfItsFunctionWithoutASearch) {
+    const auto cost = [&](int calls) {
+        fs::remove_all(repo());
+        spit(repo() / "shop.py", "def till(limit=1):\n    return limit\n");
+        std::string text = "from shop import till\n";
+        for (int i = 0; i < calls; ++i) {
+            const auto n = std::to_string(i);
+            text += "\n\ndef c" + n + "():\n    return till(limit=" + n + ")\n";
+        }
+        spit(repo() / "use.py", text);
+        const auto snap = reopened("labels" + std::to_string(calls));
+        const indexer::ParameterRef limit{snap->file_index("shop.py").value(), 0};
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of([&] { sites = indexer::parameter_sites(*snap, limit); });
+        EXPECT_EQ(sites.size(), static_cast<std::size_t>(calls) + 1) << "and the one in its body";
+        EXPECT_EQ(sites.back().source, nodes(*snap, "c" + std::to_string(calls - 1)).front());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), in_order);
 }
 
 } // namespace

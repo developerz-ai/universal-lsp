@@ -32,17 +32,18 @@ const POLL_MS = Number(process.env.ULSP_REMOTE_POLL_MS ?? 15_000);
 /** GitHub starts a run for a push within seconds, or not at all. */
 const LOOKS_FOR_RUN = 12;
 
-const USAGE = 'bin/dev remote [--preset dev|asan|release] <command>';
+const USAGE = 'bin/dev remote [--preset dev|asan|release] [--commit <branch>@<sha>] <command>';
 const { args, values } = cli({
   usage: USAGE,
   about:
     'Runs the command, ONE quoted argument, on a GitHub runner, on your commits and uncommitted changes, with the\n' +
     "tree configured and main's compiler cache there; the next run has the objects of this one.\n" +
     'What it writes to $OUT comes back.\n' +
+    '--commit  that commit, and nothing of this checkout: `bin/dev prove` runs a list of them\n' +
     'PUBLIC FOR GOOD: your commits, uncommitted changes, the command and its log. Deleting the branch, which this\n' +
     'does at the end, takes nothing back. It names what goes before it pushes. A file git does not know stays\n' +
     'here until you git add it, an ignored one always, and one that looks like a secret stops it.',
-  valued: ['--preset'],
+  valued: ['--preset', '--commit'],
   args: [1, 1],
 });
 const [command = ''] = args;
@@ -62,15 +63,29 @@ const gh = async <T>(argv: string[]): Promise<T | undefined> => {
   return res.code === 0 ? (JSON.parse(res.stdout) as T) : undefined;
 };
 
-/** The checkout as a commit on HEAD, made in an index of its own. */
+/** What runs: a commit of a branch, or the checkout as it is now on top of HEAD. */
+const wanted = values['--commit'];
+const [, ofBranch, sha] = /^(.+)@([0-9a-f]{7,40})$/.exec(wanted ?? '') ?? [];
+if (wanted !== undefined) {
+  if (ofBranch === undefined) usageExit(`--commit '${wanted}' is no <branch>@<sha>`, USAGE);
+  const known = ['git', 'merge-base', '--is-ancestor', `${sha}^{commit}`, `refs/heads/${ofBranch}`];
+  if ((await run(known, REPO_ROOT)).code !== 0)
+    usageExit(`${sha} is no commit of ${ofBranch}, as this clone has them`, USAGE);
+}
+const start = sha ?? 'HEAD';
+
+/** The checkout, or that commit, as a commit on `start`, made in an index of its own. */
 async function snapshot(branch: string): Promise<string> {
   using scratch = scratchDir('ulsp-remote-');
   const GIT_INDEX_FILE = `${scratch.dir}/index`;
-  await Bun.write(
-    GIT_INDEX_FILE,
-    Bun.file(await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])),
-  );
-  await git(['add', '--update'], { GIT_INDEX_FILE });
+  if (sha !== undefined) await git(['read-tree', sha], { GIT_INDEX_FILE });
+  else {
+    await Bun.write(
+      GIT_INDEX_FILE,
+      Bun.file(await git(['rev-parse', '--path-format=absolute', '--git-path', 'index'])),
+    );
+    await git(['add', '--update'], { GIT_INDEX_FILE });
+  }
   for (const [name, text] of [
     ['run.sh', command],
     ['preset', preset],
@@ -84,7 +99,7 @@ async function snapshot(branch: string): Promise<string> {
   const tree = await git(['write-tree'], { GIT_INDEX_FILE });
   // The branch too: two runs of one second would else be one commit, and one run on GitHub.
   const message = ['-m', `bin/dev remote: ${command}`, '-m', branch];
-  return git(['commit-tree', tree, '-p', 'HEAD', ...message]);
+  return git(['commit-tree', tree, '-p', start, ...message]);
 }
 
 /** Says what the push of `commit` makes public, and stops at what must not be. */
@@ -110,13 +125,13 @@ async function announce(commit: string) {
     '-z',
     '--name-status',
     '--no-renames',
-    'HEAD',
+    start,
     commit,
   ]);
   const changes = [...listed.matchAll(/([A-Z])\0([^\0]+)\0/g)]
     .filter(([, , path]) => !path?.startsWith('.remote/'))
     .map(([, how, path]) => `   ${how} ${path}`);
-  const commits = await git(['rev-list', '--count', 'HEAD', ...since]);
+  const commits = await git(['rev-list', '--count', start, ...since]);
   step(
     `goes public, for good: the command and its log, ${commits} commit(s) origin does not have, ` +
       `${changes.length} uncommitted change(s)${changes.length > 0 ? ':' : ''}`,
@@ -142,13 +157,13 @@ async function announce(commit: string) {
 const left = (await git(['ls-files', '--others', '--exclude-standard']))
   .split('\n')
   .filter(Boolean);
-if (left.length > 0)
+if (left.length > 0 && sha === undefined)
   warn(
     `${left.length} file(s) git does not know stay here: ${left.slice(0, 5).join(', ')}` +
       `${left.length > 5 ? ', …' : ''}. If they may be public: git add`,
   );
 
-const own = await git(['rev-parse', '--abbrev-ref', 'HEAD']);
+const own = ofBranch ?? (await git(['rev-parse', '--abbrev-ref', 'HEAD']));
 const from = own === 'HEAD' ? await git(['rev-parse', '--short', 'HEAD']) : own;
 const branch = `remote/${from}/${crypto.randomUUID().slice(0, 8)}`;
 const commit = await snapshot(branch);
@@ -227,7 +242,7 @@ if (found.conclusion === 'success') {
 }
 if (!back)
   warn(`nothing came back, so it may not have come to the command: gh run view ${id} --log-failed`);
-fail(`${found.conclusion}: ${found.url}`);
+fail(`${found.conclusion}: ${found.url}${back ? `\n   its log: ${log}` : ''}`);
 // The command's own status, unless it passed and a step after it failed.
 const status = Bun.file(`${out}/exit-code`);
 process.exit(((await status.exists()) && Number(await status.text())) || 1);

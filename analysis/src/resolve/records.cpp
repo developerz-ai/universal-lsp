@@ -6,6 +6,7 @@
 #include "paths.hpp"
 #include "quoted_programs.hpp"
 #include "shared_packages.hpp"
+#include "written_types.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -144,7 +145,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
         const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
+        r.def_type.push_back(ws.strings.intern(written_type(r.surface(), d)));
         if (r.surface().quoted_at(defs.name_range[d].bytes.begin) != kNone) {
             quoted.emplace_back(name, d);
             continue;
@@ -153,7 +154,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
             continue;
         }
         by_name.emplace_back(name, d);
-        if (defs.parent[d] == kNone && !rust_associated(r, d)) {
+        if (defs.parent[d] == kNone && !rust_associated(r, d) &&
+            !extract::of_a_block(r.surface(), d)) {
             exports.emplace_back(name, d);
         }
         if (r.language == "php" && defs.kind[d] == extract::DefKind::function) {
@@ -222,6 +224,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     if (r.language == "csharp" || r.language == "php") {
         // Not once it is resolved: a file that comes in the same batch asks for it before.
         r.import_scopes = import_namespaces(r.surface());
+        r.only_namespace = only_namespace(r.surface());
     }
     if (r.language == "cpp" || r.language == "c") {
         r.cpp_owners.edit() = cpp_owners(ws.strings, r.surface());

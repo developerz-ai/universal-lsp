@@ -29,6 +29,8 @@
 
 namespace ulsp::cache {
 
+/// 37: a FACTS entry's summary says of which package the file is, and whether it has anything that
+///     no name of it leads to; a row's flags that it is an extension (symbol_flags::extension).
 /// 36: a FACTS entry has where the comments and strings of its file are
 ///     (analysis/extract/prose.hpp), after the docs, and modifier::narrowed, one more bit behind
 ///     the last. FileFacts::macro_blocks has an empty span for a macro called among a module's
@@ -92,7 +94,7 @@ namespace ulsp::cache {
 /// 18: the C++ scope columns of FACTS entries, plus the namespace alias columns
 /// that #223 added without a bump. A format 16 or 17 cache may therefore hold
 /// either layout; nothing but this number tells them apart.
-inline constexpr std::uint32_t ulix_format = 36;
+inline constexpr std::uint32_t ulix_format = 37;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

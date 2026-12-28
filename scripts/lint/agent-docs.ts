@@ -3,8 +3,9 @@
  *
  * The primary developer is an agent: it runs the command the doc prints. A doc
  * that says `bin/dev fuzz` or `--preset msan` costs a turn per reader and teaches
- * the agent to distrust every other line. Scanned: `.claude/**`, AGENTS.md and
- * `docs/**` (not docs/plans — plans are dated snapshots — nor CHANGELOG).
+ * the agent to distrust every other line. Scanned: `.claude/**`, CLAUDE.md,
+ * AGENTS.md where it says something else, and `docs/**` (not docs/plans — plans
+ * are dated snapshots — nor CHANGELOG).
  *
  * Checked, inside backticks and fenced blocks:
  *   `bin/dev <sub>`          <sub> is in scripts/dev.ts's COMMANDS
@@ -19,9 +20,10 @@
  * An agent, a command and a skill have frontmatter that is YAML, and stay in the budgets of
  * .claude/README.md: each is read whole when it is used.
  * And CLAUDE.md stays under ROOT_CHARS: every session and most subagents load it whole.
- * biome.json leaves it unformatted: a quarter of it was spaces that line up table columns.
+ * AGENTS.md, which other agents read, is a link to it: a tool that writes a file in its place
+ * (`sed -i` does) would leave two texts that drift apart.
  */
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { Glob } from 'bun';
 
 import { REPO_ROOT } from '../lib/git.ts';
@@ -37,6 +39,7 @@ export const describe =
 const SCAN = [
   '.claude/*.md',
   '.claude/{agents,commands,skills}/**/*.md',
+  'CLAUDE.md',
   'AGENTS.md',
   'docs/**/*.md',
 ];
@@ -46,14 +49,13 @@ const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
 /** Generated or machine-local top-level dirs: a path under one is not a repo claim. */
 const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
 
-/** What the smallest loader takes of CLAUDE.md before it cuts it off mid-sentence. */
-export const ROOT_CHARS = 12_000;
+/** Paid by every session and every subagent, before either has read a line of code. */
+export const ROOT_CHARS = 10_000;
 
-/** Lines a file may have, by what it is; the commands that are a whole workflow get more. */
+/** Lines a file may have, by what it is. */
 const BUDGETS: [RegExp, number][] = [
-  [/^\.claude\/skills\/.*SKILL\.md$/, 80],
-  [/^\.claude\/agents\//, 50],
-  [/^\.claude\/commands\/(?:planx|feature)\.md$/, 50],
+  [/^\.claude\/skills\/.*SKILL\.md$/, 50],
+  [/^\.claude\/agents\//, 35],
   [/^\.claude\/commands\//, 30],
 ];
 
@@ -161,19 +163,32 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   const findings: Finding[] = [];
   const r = await readReality(root);
 
-  const main = Bun.file(`${root}/CLAUDE.md`);
-  const chars = (await main.exists()) ? (await main.text()).length : 0;
-  if (chars > ROOT_CHARS) {
+  const textOf = (rel: string) =>
+    existsSync(`${root}/${rel}`) ? readFileSync(`${root}/${rel}`, 'utf8') : '';
+  const main = textOf('CLAUDE.md');
+  const agents = textOf('AGENTS.md');
+  if (main.length > ROOT_CHARS) {
     findings.push({
       file: 'CLAUDE.md',
       line: 1,
-      message: `${chars} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
+      message: `${main.length} characters, over the ${ROOT_CHARS} every session pays for. Keep the rule, move its detail to docs/standards/working-here.md. Guard: scripts/lint/agent-docs.ts`,
+    });
+  }
+
+  // A checkout without links (Windows) has a file that holds the name of the other.
+  if (main !== '' && agents.trim() !== 'CLAUDE.md' && agents !== main) {
+    findings.push({
+      file: 'AGENTS.md',
+      line: 1,
+      message:
+        'is missing, or another text than CLAUDE.md: what it says that CLAUDE.md does not goes there, then ' +
+        '`ln -sf CLAUDE.md AGENTS.md`. Guard: scripts/lint/agent-docs.ts',
     });
   }
 
   for (const pattern of SCAN) {
     for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {
-      if (SKIP.test(rel)) continue;
+      if (SKIP.test(rel) || (rel === 'AGENTS.md' && agents === main)) continue;
       const external = EXTERNAL_PATHS.has(rel);
       for (const problem of readerProblems(rel, await Bun.file(`${root}/${rel}`).text()))
         findings.push({

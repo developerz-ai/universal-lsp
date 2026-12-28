@@ -77,7 +77,8 @@ TEST(RubyAutoload, HoweverManyModulesHaveOne) {
 TEST(RubyAutoload, AnywhereElseItStaysAGuess) {
     for (const std::string path :
          {"config/initializers/invoice.rb", "app/models/bill.rb", "app/models/old/invoice.rb",
-          "app/models/invoice.rake", "script/invoice.rb", "app/invoice/record.rb"}) {
+          "app/models/invoice.rake", "script/invoice.rb", "app/invoice/record.rb",
+          "app/models/invoice_item.rb", "app/models/in.rb"}) {
         SCOPED_TRACE(path);
         const auto found = edges(app({{path, kInvoice}}));
         expect(found, kGuess + "3]-> " + path + ":Invoice"); // or of a module's

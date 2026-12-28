@@ -113,6 +113,20 @@ PythonSuper::Order PythonSuper::linearized(SymRef cls) {
     return out;
 }
 
+const std::vector<std::uint32_t>& PythonSuper::methods(SymRef cls) {
+    const auto [at, fresh] = methods_.try_emplace({cls.file, cls.def});
+    if (fresh) {
+        const auto& defs = lookup_.rec(cls.file).surface().defs;
+        const auto end = defs.range[cls.def].bytes.end;
+        for (auto d = cls.def + 1; d < defs.size() && defs.range[d].bytes.begin < end; ++d) {
+            if (defs.parent[d] == cls.def && extract::callable(defs.kind[d])) {
+                at->second.push_back(d);
+            }
+        }
+    }
+    return at->second;
+}
+
 const PythonSuper::Selves& PythonSuper::selves(SymRef cls) {
     const auto [at, fresh] = selves_.try_emplace({cls.file, cls.def});
     auto& out = at->second;

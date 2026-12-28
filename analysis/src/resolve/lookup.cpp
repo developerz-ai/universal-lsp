@@ -314,11 +314,12 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         return php_named(text, context, enclosing);
     }
     const auto name = consult(text);
-    if (context == RefContext::type || context == RefContext::inherit ||
-        context == RefContext::instantiate) {
-        if (auto o = InheritedTypes(*this).named(text, context, enclosing); o.certain()) {
-            return o; // before the file's and the package's
-        }
+    const bool of_type = context == RefContext::type || context == RefContext::inherit;
+    auto inherited = of_type || context == RefContext::instantiate
+                         ? InheritedTypes(*this).named(text, context, enclosing)
+                         : Outcome{};
+    if (inherited.certain()) {
+        return inherited; // before the file's and the package's
     }
     // A name found that the call cannot mean hides none further out that it can.
     const Overloads overloads(*this);
@@ -355,12 +356,12 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         // owner, declared in another file (the header), or one it inherits.
         // A base is itself looked up by name: asking for the owner's members
         // to find a type of this file would recurse into that lookup.
-        const bool names_type = context == RefContext::type || context == RefContext::inherit;
-        if (const auto owner = owner_of(enclosing);
-            owner && (owner->file != file_ || !names_type)) {
+        if (const auto owner = owner_of(enclosing); owner && (owner->file != file_ || !of_type)) {
             if (auto found = member_of(*owner, text, context, 0); !found.empty()) {
                 auto o = self_.language == "ruby"
                              ? ruby().maybe_past(*owner, text, context, enclosing, std::move(found))
+                         : of_type && inherited.found()
+                             ? inherited // Swift: which type the extension is of is not proven
                              : Outcome::of(std::move(found), Provenance::resolved);
                 if (context != RefContext::call || !overloads.refuses(o)) {
                     return o;
@@ -415,7 +416,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         return {};
     }
     const auto& defs = facts_.defs;
-    int best_depth = -1;
+    std::optional<Nearness> nearest;
     std::vector<SymRef> best;
     for (const auto d : rows) {
         ws_.candidates_examined.step(); // each as deep as the file nests
@@ -440,17 +441,15 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
              python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;
         }
-        int depth = 0;
-        for (auto p = parent; p != extract::kNone; p = defs.parent[p]) {
-            ++depth;
+        const auto seen = nearness(facts_, d, place(enclosing));
+        if (!seen || seen < nearest) {
+            continue;
         }
-        if (depth > best_depth) {
+        if (seen > nearest) {
             best.clear();
-            best_depth = depth;
+            nearest = seen;
         }
-        if (depth == best_depth) {
-            best.push_back({file_, d});
-        }
+        best.push_back({file_, d});
     }
     if (context == RefContext::call) {
         move_miscounted(ws_, best, passed_, miscounted_);

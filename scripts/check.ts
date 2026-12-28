@@ -18,12 +18,19 @@ import { Glob } from 'bun';
  * known-failing state.
  */
 import { computeAffected, UNKNOWN_BASE } from './lib/affected.ts';
+import { lockBuild, onRunner } from './lib/build-turn.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
-import { run, shellWord } from './lib/cmd.ts';
+import { run, shellWord, stillRunning } from './lib/cmd.ts';
 import { DEEP_STEPS } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
-import { GATE_STEPS, type GateStep, stepCommand, whyNotRun } from './lib/gate.ts';
+import {
+  GATE_STEPS,
+  type GateStep,
+  SCRIPT_TESTS_TREE,
+  stepCommand,
+  whyNotRun,
+} from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
@@ -151,6 +158,11 @@ const started = Date.now();
 const spent: Array<[seconds: number, label: string]> = [];
 /** Steps this machine does not run, named again in the verdict: nobody scrolls up past a green. */
 const notRun: string[] = [];
+/** Held from the configure to the last test: a build in between would replace the binaries under ctest. */
+const holdTree = (tree: string) =>
+  tree === SCRIPT_TESTS_TREE
+    ? lockTree(tree, 'bin/check')
+    : lockBuild(tree, 'bin/check', scoped ? onRunner(['bin/check', '--changed']) : undefined);
 let held: TreeLock | undefined;
 let holding: string | undefined;
 for (const s of steps) {
@@ -161,23 +173,17 @@ for (const s of steps) {
     notRun.push(why);
     continue;
   }
-  // Held from the configure to the last test: a build in between would replace the
-  // binaries under ctest.
   if (s.tree !== holding) {
     held?.[Symbol.dispose]();
-    held = s.tree === undefined ? undefined : await lockTree(s.tree, 'bin/check');
+    held = s.tree === undefined ? undefined : await holdTree(s.tree);
     holding = s.tree;
   }
   const at = Date.now();
-  // A step's output comes at its end: without a line now and then, a long one looks hung.
-  const alive = setInterval(
-    () =>
-      console.log(dim(`   ${s.label}: still running, ${Math.round((Date.now() - at) / 1000)}s`)),
-    STILL_RUNNING_MS,
-  );
   const fds = s.argv[0] === 'cmake' ? held?.fds : undefined;
+  // A step's output comes at its end: without a line now and then, a long one looks hung.
+  const alive = stillRunning(s.label, STILL_RUNNING_MS);
   const result = await run(s.argv, REPO_ROOT, undefined, undefined, fds);
-  clearInterval(alive);
+  alive[Symbol.dispose]();
   const secs = ((Date.now() - at) / 1000).toFixed(1);
   log.write(
     `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,

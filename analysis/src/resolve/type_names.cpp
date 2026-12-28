@@ -3,6 +3,7 @@
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -32,6 +33,12 @@ std::uint32_t outside(const extract::FileFacts& facts, std::uint32_t at) {
 
 } // namespace
 
+bool is_type_path(std::string_view language, std::string_view name) noexcept {
+    return (language == "java" || language == "kotlin" || language == "swift") &&
+           name.find('.') != std::string_view::npos && !name.starts_with(extract::kLocalType) &&
+           !name.starts_with(extract::kFileType);
+}
+
 std::optional<std::size_t> loads(const extract::FileFacts& facts, std::string_view type) {
     if (!type.starts_with(extract::kModuleType)) {
         return std::nullopt;
@@ -55,10 +62,17 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
         return std::nullopt;
     }
     provenance = o.provenance;
-    if (InheritedTypes(*this).leaves_doubt(name, o.targets.front(), enclosing)) {
+    return o.targets.front();
+}
+
+std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) {
+    const auto here = std::exchange(at_, in.at);
+    const auto found = type_named(in.type, in.enclosing, provenance);
+    if (found && !in.also.empty() && InheritedTypes(*this).differs(in, *found)) {
         provenance = Provenance::heuristic;
     }
-    return o.targets.front();
+    at_ = here;
+    return found;
 }
 
 Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
@@ -87,7 +101,8 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             const auto dot = name.rfind('.');
             const auto module = name.substr(0, dot);
             return loads(facts_, module)
-                       ? member_of_type(module, name.substr(dot + 1), RefContext::type, enclosing)
+                       ? member_of_type({.type = module, .file = file_, .enclosing = enclosing},
+                                        name.substr(dot + 1), RefContext::type)
                        : Outcome{};
         }
         if (name.find('.') != std::string_view::npos && sees_by_import()) {
@@ -100,6 +115,12 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
             self_.language == "csharp" && dot != std::string_view::npos) {
             return member(name.substr(0, dot), false, name.substr(dot + 1), RefContext::type,
                           enclosing, {});
+        }
+        if (is_type_path(self_.language, name)) {
+            const auto cut = name.rfind('.');
+            const auto type =
+                PackagePaths(*this).base(name.substr(0, cut), name.substr(cut + 1), enclosing);
+            return type ? Outcome::of({*type}, Provenance::resolved) : Outcome{};
         }
         // From the root, whatever is nearer; in Rust from a crate, which rust_path knows.
         if (self_.language != "cpp" && self_.language != "rust" && name.starts_with("::")) {

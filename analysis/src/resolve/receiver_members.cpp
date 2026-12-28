@@ -2,6 +2,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
@@ -63,6 +64,16 @@ std::string_view java_lang_type(std::string_view name) {
     const auto match = std::ranges::find_if(
         types, [&](std::string_view type) { return name == type || name == type.substr(10); });
     return match == types.end() ? std::string_view{} : *match;
+}
+
+/// TypeScript, JavaScript: `member` has the qualified name of one of class `owner`, and is of
+/// another class: two callbacks of a file each have a `Fake`.
+bool of_another_block(const FileRecord& record, std::uint32_t owner, std::uint32_t member) {
+    const auto& facts = record.surface();
+    const auto cls = facts.defs.parent[member];
+    return record.unseen_names == extract::UnseenNames::es_module && cls != owner &&
+           cls != extract::kNone &&
+           (!facts.block_of(owner).empty() || !facts.block_of(cls).empty());
 }
 
 std::string_view take_parameter(std::string_view& parameters) {
@@ -272,6 +283,9 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
             (static_only && !rec(e.ref.file).is_static(e.ref.def))) {
             continue;
         }
+        if (e.ref.file == owner.file && of_another_block(o, owner.def, e.ref.def)) {
+            continue;
+        }
         if (o.members_only) {
             const auto& facts = rec(e.ref.file).surface();
             if (in_class(facts, e.ref.def)) {
@@ -324,6 +338,19 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     auto found =
         find_member(owner, name, context, depth, static_only).value_or(std::vector<SymRef>{});
     keep_viable(found);
+    return found;
+}
+
+std::vector<SymRef> Lookup::called_on(SymRef owner, std::string_view name, RefContext context) {
+    auto found = member_of(owner, name, context, 0);
+    if (found.empty() && context == RefContext::call && self_.callable_fields) {
+        // `Api.load()` of `class Api { static load = () => 1; }`
+        found = member_of(owner, name, RefContext::read, 0);
+        std::erase_if(found, [&](SymRef t) {
+            return t.def == extract::kNone ||
+                   !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
+        });
+    }
     return found;
 }
 
@@ -397,12 +424,17 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
         });
     }
+    // An attribute that a Python class assigns is its own where no base here declares it.
+    const bool assigned = handed && o.language == "python";
     for (const auto r : parents) {
         const auto base = there.proven_base(r).value_or(owner);
         const auto of_base = [&] {
             return find_member(base, name, context, depth + 1, static_only, asked);
         };
         auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
+        if (assigned && (!inherited || !PythonUses(*this).declared(*inherited))) {
+            continue;
+        }
         if (!inherited) {
             if (auto own = overloads.past_library(refused); !own.empty()) {
                 return with_extended(std::move(own));
@@ -419,7 +451,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 return !inherits_jvm(o, rec(member.file), member.def);
             });
         }
-        if (handed) {
+        if (handed && !assigned) {
             std::erase_if(*inherited, [&](SymRef member) {
                 return !supplies_property(rec(member.file), member.def);
             });
@@ -443,7 +475,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
         } else {
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
-                return std::nullopt;
+                return assigned ? std::optional(std::move(found)) : std::nullopt;
             }
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }

@@ -168,13 +168,14 @@ WorkspaceIndex::extract_bulk(const std::vector<ExtractRequest>& requests) {
     std::optional<cache::FactsParts> parts;
     if (options_.cache_dir && options_.write_cache) {
         take_up_parts(*options_.cache_dir);
-        parts.emplace(*options_.cache_dir, options_.checkpoint_fault,
-                      [this](const std::string& why) { log(core::LogLevel::warn, why); });
+        parts.emplace(
+            *options_.cache_dir, options_.checkpoint_fault,
+            [this](const std::string& why) { log(core::LogLevel::warn, why); }, health_);
     }
     ExtractSink keep;
     if (parts) {
-        keep = [&parts](const std::shared_ptr<const Extracted>& facts, std::uint64_t source) {
-            parts->add(facts, source);
+        keep = [&parts](const std::shared_ptr<FileRecord>& record, std::uint64_t source) {
+            parts->add(record, source);
         };
     }
     auto outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(),
@@ -316,6 +317,9 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
     }
     for (const auto& problem : report.apply.problems) {
         log(core::LogLevel::warn, problem.what);
+    }
+    if (!report.apply.resolved_anew.empty()) {
+        log(core::LogLevel::error, report.apply.resolved_anew);
     }
     if (report.changed != 0) {
         ++epoch_;

@@ -1,8 +1,12 @@
 #include "engine/core/mapped_file.hpp"
 
+#include "core/meddle_with_read.hpp"
 #include "engine/core/beneath.hpp"
+#include "engine/core/file_time.hpp"
 #include "engine/core/handles.hpp"
 
+#include <algorithm>
+#include <atomic>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -42,62 +46,161 @@ Failure<IoError> too_large(const std::filesystem::path& path, std::uint64_t size
 
 constexpr std::uint64_t max_size = std::numeric_limits<std::uint32_t>::max();
 
+/// Read at once. Between two of them somebody may save the file.
+constexpr std::size_t chunk = std::size_t{1} << 20;
+
+/// How often a file is read that was written meanwhile, before the last bytes are taken as they
+/// are.
+constexpr int most_reads = 3;
+
+/// What a save changes, one of them at the least.
+struct Stamp {
+    std::uint64_t size = 0;
+    std::int64_t written = 0;
+    std::int64_t changed = 0; // a tool may set `written` back
+
+    friend bool operator==(const Stamp&, const Stamp&) = default;
+};
+
+#if defined(_WIN32)
+
+using Native = HANDLE;
+
+std::string last_error() {
+    return std::system_category().message(static_cast<int>(GetLastError()));
+}
+
+Result<Stamp> stamp_of(Native file, const std::filesystem::path& path) {
+    FILE_STANDARD_INFO size{};
+    FILE_BASIC_INFO times{};
+    if (GetFileType(file) != FILE_TYPE_DISK) {
+        return io_failure(path, "stat", "not a regular file");
+    }
+    if (!GetFileInformationByHandleEx(file, FileStandardInfo, &size, sizeof(size)) ||
+        !GetFileInformationByHandleEx(file, FileBasicInfo, &times, sizeof(times))) {
+        return io_failure(path, "stat", last_error());
+    }
+    return Stamp{static_cast<std::uint64_t>(size.EndOfFile.QuadPart), times.LastWriteTime.QuadPart,
+                 times.ChangeTime.QuadPart};
+}
+
+/// How many bytes from `offset` on came to `into`, 0 at the end; -1: it cannot be read.
+std::int64_t read_at(Native file, char* into, std::size_t most, std::uint64_t offset) {
+    OVERLAPPED at{};
+    at.Offset = static_cast<DWORD>(offset);
+    at.OffsetHigh = static_cast<DWORD>(offset >> 32);
+    DWORD got = 0;
+    if (ReadFile(file, into, static_cast<DWORD>(most), &got, &at)) {
+        return got;
+    }
+    return GetLastError() == ERROR_HANDLE_EOF ? 0 : -1;
+}
+
+#else
+
+using Native = int;
+
+std::string last_error() {
+    return std::generic_category().message(errno);
+}
+
+Result<Stamp> stamp_of(Native file, const std::filesystem::path& path) {
+    struct stat info {};
+
+    if (::fstat(file, &info) != 0) {
+        return io_failure(path, "stat", last_error());
+    }
+    if (!S_ISREG(info.st_mode)) {
+        return io_failure(path, "stat", "not a regular file");
+    }
+#if defined(__APPLE__)
+    const timespec& written = info.st_mtimespec;
+    const timespec& changed = info.st_ctimespec;
+#else
+    const timespec& written = info.st_mtim;
+    const timespec& changed = info.st_ctim;
+#endif
+    return Stamp{static_cast<std::uint64_t>(info.st_size), file_time_ns(written),
+                 file_time_ns(changed)};
+}
+
+/// How many bytes from `offset` on came to `into`, 0 at the end; -1: it cannot be read.
+std::int64_t read_at(Native file, char* into, std::size_t most, std::uint64_t offset) {
+    for (;;) {
+        const ssize_t got = ::pread(file, into, most, static_cast<off_t>(offset));
+        if (got >= 0 || errno != EINTR) {
+            return got;
+        }
+    }
+}
+
+#endif
+
 } // namespace
+
+std::atomic<void (*)()> meddle_with_read{nullptr};
+
+Result<MappedFile> MappedFile::copy(NativeFile file, const std::filesystem::path& path,
+                                    std::pmr::memory_resource* small_buffer) {
+    for (int reads = 1;; ++reads) {
+        const auto before = stamp_of(file, path);
+        if (!before) {
+            return fail(before.error());
+        }
+        if (before.value().size > max_size) {
+            return too_large(path, before.value().size);
+        }
+        const auto size = static_cast<std::size_t>(before.value().size);
+        MappedFile result(size < mmap_threshold ? small_buffer : std::pmr::new_delete_resource());
+        if (size != 0) {
+            auto* data = result.allocate_buffer(size);
+            while (result.buffer_size_ < size) {
+                if (auto* meddle = meddle_with_read.load(std::memory_order_relaxed)) {
+                    meddle();
+                }
+                const auto got =
+                    read_at(file, data + result.buffer_size_,
+                            std::min(chunk, size - result.buffer_size_), result.buffer_size_);
+                if (got < 0) {
+                    return io_failure(path, "read", last_error());
+                }
+                if (got == 0) {
+                    break; // it was cut short
+                }
+                result.buffer_size_ += static_cast<std::size_t>(got);
+            }
+        }
+        const auto after = stamp_of(file, path);
+        if (!after) {
+            return fail(after.error());
+        }
+        // Written meanwhile, the bytes may be of two versions. One that is written without a pause
+        // is taken as it is: the write that goes on is seen like any other, and it is read again.
+        if (after.value() == before.value() || reads == most_reads) {
+            return result;
+        }
+    }
+}
 
 #if defined(_WIN32)
 
 namespace {
 
-std::string last_error() {
-    return std::system_category().message(static_cast<int>(GetLastError()));
+WinHandle open_file(const std::filesystem::path& path) {
+    return own_handle(CreateFileW(path.c_str(), GENERIC_READ,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
 }
 
 } // namespace
 
 Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
                                     std::pmr::memory_resource* small_buffer) {
-    const WinHandle file = own_handle(CreateFileW(
-        path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    const WinHandle file = open_file(path);
     if (!file) {
         return io_failure(path, "open", last_error());
     }
-    LARGE_INTEGER size{};
-    if (GetFileType(file.get()) != FILE_TYPE_DISK || !GetFileSizeEx(file.get(), &size)) {
-        return io_failure(path, "stat", "not a regular file");
-    }
-    const auto bytes = static_cast<std::uint64_t>(size.QuadPart);
-    if (bytes > max_size) {
-        return too_large(path, bytes);
-    }
-    MappedFile result(small_buffer);
-    if (bytes < mmap_threshold || bytes == 0) {
-        if (bytes == 0) {
-            return result;
-        }
-        auto* data = result.allocate_buffer(static_cast<std::size_t>(bytes));
-        DWORD got = 0;
-        if (!ReadFile(file.get(), data, static_cast<DWORD>(bytes), &got, nullptr)) {
-            return io_failure(path, "read", last_error());
-        }
-        result.buffer_size_ = got;
-        return result;
-    }
-    const WinHandle mapping =
-        own_handle(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
-    if (!mapping) {
-        return io_failure(path, "map", last_error());
-    }
-    // Exactly the validated length: the mapping is sized from the file as it is
-    // now, and a file that shrank since GetFileSizeEx fails here instead of
-    // yielding a view shorter than `mapped_size_`.
-    void* view = MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
-    if (view == nullptr) {
-        return io_failure(path, "map", last_error());
-    }
-    result.mapping_ = static_cast<char*>(view);
-    result.mapped_size_ = static_cast<std::size_t>(bytes);
-    return result;
+    return copy(file.get(), path, small_buffer);
 }
 
 Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
@@ -112,6 +215,37 @@ Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
     return open(path, small_buffer);
 }
 
+Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
+    const WinHandle file = open_file(path);
+    if (!file) {
+        return io_failure(path, "open", last_error());
+    }
+    const auto stamp = stamp_of(file.get(), path);
+    if (!stamp) {
+        return fail(stamp.error());
+    }
+    const std::uint64_t bytes = stamp.value().size;
+    if (bytes < mmap_threshold || bytes > max_size) {
+        return copy(file.get(), path, std::pmr::new_delete_resource());
+    }
+    const WinHandle mapping =
+        own_handle(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
+    if (!mapping) {
+        return io_failure(path, "map", last_error());
+    }
+    // Exactly the validated length: the mapping is sized from the file as it is
+    // now, and a file that shrank since it was looked at fails here instead of
+    // yielding a view shorter than `mapped_size_`.
+    void* view = MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
+    if (view == nullptr) {
+        return io_failure(path, "map", last_error());
+    }
+    MappedFile result(std::pmr::new_delete_resource());
+    result.mapping_ = static_cast<char*>(view);
+    result.mapped_size_ = static_cast<std::size_t>(bytes);
+    return result;
+}
+
 void MappedFile::unmap() noexcept {
     if (mapping_ != nullptr) {
         UnmapViewOfFile(mapping_);
@@ -120,15 +254,23 @@ void MappedFile::unmap() noexcept {
 
 #else
 
-Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
-                                    std::pmr::memory_resource* small_buffer) {
+namespace {
+
+UniqueFd open_file(const std::filesystem::path& path) {
     // O_NONBLOCK: opening a FIFO with no writer would block before fstat can
     // reject it. It changes nothing for the regular files that get past fstat.
-    const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
+    return UniqueFd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
+}
+
+} // namespace
+
+Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
+                                    std::pmr::memory_resource* small_buffer) {
+    const UniqueFd fd = open_file(path);
     if (!fd.valid()) {
-        return io_failure(path, "open", std::generic_category().message(errno));
+        return io_failure(path, "open", last_error());
     }
-    return read(fd.get(), path, small_buffer);
+    return copy(fd.get(), path, small_buffer);
 }
 
 Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
@@ -138,55 +280,30 @@ Result<MappedFile> MappedFile::open_beneath(const std::filesystem::path& root,
     const UniqueFd fd =
         dir.valid() ? core::open_beneath(dir.get(), relative, O_RDONLY | O_NONBLOCK) : UniqueFd();
     if (!fd.valid()) {
-        return io_failure(root / relative, "open", std::generic_category().message(errno));
+        return io_failure(root / relative, "open", last_error());
     }
-    return read(fd.get(), root / relative, small_buffer);
+    return copy(fd.get(), root / relative, small_buffer);
 }
 
-Result<MappedFile> MappedFile::read(int file, const std::filesystem::path& path,
-                                    std::pmr::memory_resource* small_buffer) {
-    struct stat info {};
-
-    if (::fstat(file, &info) != 0) {
-        return io_failure(path, "stat", std::generic_category().message(errno));
+Result<MappedFile> MappedFile::map(const std::filesystem::path& path) {
+    const UniqueFd fd = open_file(path);
+    if (!fd.valid()) {
+        return io_failure(path, "open", last_error());
     }
-    if (!S_ISREG(info.st_mode)) {
-        return io_failure(path, "stat", "not a regular file");
+    const auto stamp = stamp_of(fd.get(), path);
+    if (!stamp) {
+        return fail(stamp.error());
     }
-    const auto bytes = static_cast<std::uint64_t>(info.st_size);
-    if (bytes > max_size) {
-        return too_large(path, bytes);
+    const std::uint64_t bytes = stamp.value().size;
+    if (bytes < mmap_threshold || bytes > max_size) {
+        return copy(fd.get(), path, std::pmr::new_delete_resource());
     }
-    MappedFile result(small_buffer);
-    if (bytes < mmap_threshold) {
-        // Size is a hint, not a promise: an agent may be rewriting the file
-        // right now. Read to EOF or to the stat size, whichever comes first.
-        const auto size = static_cast<std::size_t>(bytes);
-        if (size == 0) {
-            return result;
-        }
-        auto* data = result.allocate_buffer(size);
-        std::size_t got = 0;
-        while (got < size) {
-            const ssize_t n = ::read(file, data + got, size - got);
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n < 0) {
-                return io_failure(path, "read", std::generic_category().message(errno));
-            }
-            if (n == 0) {
-                break;
-            }
-            got += static_cast<std::size_t>(n);
-        }
-        result.buffer_size_ = got;
-        return result;
-    }
-    void* view = ::mmap(nullptr, static_cast<std::size_t>(bytes), PROT_READ, MAP_PRIVATE, file, 0);
+    void* view =
+        ::mmap(nullptr, static_cast<std::size_t>(bytes), PROT_READ, MAP_PRIVATE, fd.get(), 0);
     if (view == MAP_FAILED) {
-        return io_failure(path, "mmap", std::generic_category().message(errno));
+        return io_failure(path, "mmap", last_error());
     }
+    MappedFile result(std::pmr::new_delete_resource());
     result.mapping_ = static_cast<char*>(view);
     result.mapped_size_ = static_cast<std::size_t>(bytes);
     return result;

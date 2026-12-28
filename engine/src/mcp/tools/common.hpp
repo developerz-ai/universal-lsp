@@ -20,6 +20,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::mcp::detail {
@@ -131,6 +132,22 @@ private:
     const indexer::IndexSnapshot& snap_;
     std::filesystem::path root_;
     std::map<std::uint32_t, render::SourceFile> files_;
+};
+
+/// What the lines of one list say of their symbols: a line that says the same as the last one that
+/// said anything reads `as above`. One for each list, for a budget may cut the list before it.
+class AsAbove {
+public:
+    std::string operator()(std::string text) {
+        if (text == last_) {
+            return "as above";
+        }
+        last_ = std::move(text);
+        return last_;
+    }
+
+private:
+    std::string last_;
 };
 
 /// Whether the size cap leaves room for `text` at the end of `frame`'s body.

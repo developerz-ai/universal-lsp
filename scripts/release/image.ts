@@ -16,7 +16,7 @@
  * Needs docker with buildx, and a login that may push.
  */
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { cli, usageExit } from '../lib/cli.ts';
@@ -70,6 +70,10 @@ export async function publishImage(input: ImageInput, exec: Run = run): Promise<
     const into = ['-C', join(context, cpu), '--strip-components=2', `${name}/bin/ulsp`];
     await sh('tar', '-xzf', join(dist, `${name}.tar.gz`), ...into);
   }
+  const cache = join(context, 'root', 'cache');
+  mkdirSync(cache, { recursive: true });
+  // Not mkdir's own mode: the umask takes from that.
+  chmodSync(cache, 0o1777);
 
   const named = `${image}:v${version}`;
   const made = await present(named);

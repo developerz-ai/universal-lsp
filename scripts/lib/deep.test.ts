@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { DEEP_STEPS, FUZZ_SECONDS, OLDEST_GCC, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
+import { DEEP_STEPS, FUZZ_SECONDS, OLDEST_GCC, PULLED, SCIP_REPOS, SMOKE_REPOS } from './deep.ts';
 import { fuzzTargets, fuzzTargetsIn } from './fuzz.ts';
 import { GATE_STEPS, stepCommand, whyNotRun } from './gate.ts';
 import { REPO_ROOT } from './git.ts';
@@ -30,6 +30,15 @@ describe('the deep run', () => {
       expect(commands[fetch]?.split(' ')).toContain(repo);
     expect(fetch).toBeLessThan(smoke);
     expect(at('cmake --build --preset release --target ulsp')).toBeLessThan(smoke);
+  });
+
+  it('pulls projects of the list of pulls, on the release build', async () => {
+    const { projects } = (await Bun.file(`${REPO_ROOT}/tests/corpus/pulls.json`).json()) as {
+      projects: Array<{ name: string }>;
+    };
+    for (const name of PULLED) expect(projects.map((p) => p.name)).toContain(name);
+    const pull = at(`env ULSP_BIN=build/release/ulsp bin/qa pull ${PULLED.join(' ')}`);
+    expect(at('cmake --build --preset release --target ulsp')).toBeLessThan(pull);
   });
 
   it('scores exactly the manifest rows that pin a SCIP indexer', () => {
@@ -75,8 +84,8 @@ describe('the deep run', () => {
     expect(fuzzTargets()).toEqual(
       [
         ...['fuzz_download', 'fuzz_extract', 'fuzz_git_index', 'fuzz_gitignore'],
-        ...['fuzz_hook_pattern', 'fuzz_jsonrpc', 'fuzz_load', 'fuzz_position'],
-        ...['fuzz_repo_files', 'fuzz_roundtrip', 'fuzz_types'],
+        ...['fuzz_hook_pattern', 'fuzz_jsonrpc', 'fuzz_load', 'fuzz_ops'],
+        ...['fuzz_position', 'fuzz_repo_files', 'fuzz_roundtrip', 'fuzz_types'],
       ].sort(),
     );
     // Every file that links libFuzzer is one the list is read from.

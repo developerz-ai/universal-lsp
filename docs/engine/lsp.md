@@ -195,6 +195,16 @@ nowhere. `new Till(3)` has two answers, the class and then the constructor it ru
 nearest base's, as TypeScript's own server gives them; `new shop.Till(3)` has the class alone, for
 the index reads a member there and no construction.
 
+In Python it goes to the file from each name of `store.tills` in an import (`store` is the package's
+`__init__.py`) and from a name that an import binds to a module (`tills.open()`), and from
+`from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
+the imports of the packages between. It looks as Python does: at what the package defines, at what it
+imports itself (not in a function of it), and then at the file beside it that is called so. A renamed
+name of a library leads nowhere, whatever is called so here. Of two modules that an import may mean,
+and of a name that `try` and `except ImportError` both import, here or in a package between, none is
+taken. Nowhere either leads `from ...tills`, where that is above the workspace. A package's
+`from .tills import *` is not followed.
+
 **Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
 references, rename.
 

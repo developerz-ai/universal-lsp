@@ -155,7 +155,9 @@
 //                                         names it (Kotlin's `@file:JvmName("Util")`)
 //   @name.elsewhere + @name.here          a string: what they call the definition named
 //                                         there, where it says so (`@JvmName("other")`)
-//   @import + @import.source + @import.name   one statement, its spec, bound names;
+//   @import + @import.source + @import.name   one statement, its spec, bound names, or for
+//                                         each child with a source of its own
+//                                         (Python's `import a, b`) one import;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
 //   @import.part                          a part of a statement: with @import, its
@@ -297,12 +299,15 @@ inline constexpr Modifiers inert = Modifiers{1} << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
+/// In Python an attribute that a class with a base assigns without a type: the base's, where
+/// the body of that declares it.
 inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.
 inline constexpr Modifiers typedef_ = Modifiers{1} << (count + 5U);
 /// A Rust item a macro is given (FileFacts::given): whether it is built, and where, is the
-/// macro's to say. The resolver asks its rules.
+/// macro's to say. The resolver asks its rules. In Python a class that a decorator is given, which
+/// may make its constructor: `@dataclass`.
 inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
 /// A Ruby method that runs a block it is given on another object than the block is written in
 /// (extract/ruby_rebinds.hpp): `draw` of `routes.draw do ... end`.

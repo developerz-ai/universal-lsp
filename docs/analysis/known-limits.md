@@ -24,6 +24,34 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
+- **Python: an attribute that a class with a base assigns is a definition of that class even when
+  the base declares it.** `self.side = 1` in `class Cube(Box)` keeps `Cube.side`, marked `handed`
+  (`extract/collector_attributes.cpp`), for the same reason: `Box` may be in another file. The
+  resolver asks `Box` first (`Lookup::find_member`): where its body has `side`, as a value, a type, a
+  property or a method, every use goes there, and the outline and `search` list `Cube.side` beside
+  it, which has none. 15 of the 803 definitions of fastapi are such. With a type
+  (`self.side: int = 1`) it is `Cube`'s own, and so is one that Python renames (`self.__side`).
+- **Python and Ruby: an attribute that a class and its base both assign is two.** `self.side = 1` in
+  `Box` and in `Cube(Box)` is `Box.side` and `Cube.side`, as `@side` is, though an object has one: who
+  asks where a `Cube` has it from is led to the assignment in `Cube`. No use in `Cube` is proven to be
+  one of `Box.side` then, nor one in a class that assigns it below a base that is not indexed. In
+  Python a rename of either writes both, and `impact` of `Box.side` reaches who reads `Cube`'s
+  (`indexer::attribute_above`). Not so for `side = 1` in the body of both classes, for two bases that
+  both assign it below no class that does, or for a mixin that only reads it. Of these the first
+  refuses the rename, and the others are not told of. Pinned: `PythonAttributes`,
+  `LspRenameSymmetry`.
+- **Python: with more attributes known, more uses are guesses.** `box.side`, where nothing says what
+  `box` is, may be any `side` there is. On django the guessed reads and writes of a field went from
+  93,145 in 1.4.0 to 124,192, beside 6,583 more proven edges. `relations`, `impact` and `explore`
+  follow proven edges first: asked of 60 symbols that both versions have, each gave as many lines as
+  before to within 1%. `affected` lists tests that only may depend on a change too: of a line in each
+  of 120 functions it listed as many as before, but for 114 of them that was every test file there is
+  in 1.4.0 already, so this says little; `--sure` gave the same number for all 120 (2026-12-28).
+- **Python: a rename from the setter of a property leaves `@depth.setter` as it is**, and one from the
+  property writes both. Pinned as wrong: `LspRenameSymmetry`.
+- **Ruby: an instance variable is not renamed.** `attr_reader :side` and its like read `@side` by
+  another name, which no edge says. An editor's rename refuses, and so does the MCP tool.
+
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
@@ -70,13 +98,11 @@ the behaviour changes, so that change updates it and this page.
   `import static lib.Holder.*` of one, may declare a field `Repo` nothing here can
   see, and the call is still read as the class's.
   Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
-- **A type written by a path in Java, Kotlin and Swift gives guesses.** `Outer.Inner s`
-  or `p1.Base s`, then `s.run()`: the type is certain, the member is not, for Tier 3 reads the one
-  name of a type there, not a path of them, as it does in C#. `Inner s`, in
-  `Outer` where the name means it, is certain, and so is what a method that returns it
-  gives, in any file. Two nested types of one qualified name in a file (the parts of a
-  partial class, two local classes of one method) are told apart by nothing. Pinned:
-  `NestedTypes`, `PackagePaths`.
+- **Some types written by a path give guesses.** `s.run()` after `Outer.Inner s` or `p1.Base s` is
+  certain. After `Outer<String>.Inner s` it is not, nor after Swift's `Module.Kit`: no module has a
+  name there. Two nested types of one qualified name in a file (the parts of a partial class, two
+  local classes of one method) are told apart by nothing. Pinned: `TypesWhereWritten`,
+  `PackagePaths`.
 - **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
   where only that object could have it. `with(x) { }`; a block whose object is a type parameter
   (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
@@ -103,6 +129,9 @@ the behaviour changes, so that change updates it and this page.
   returns `new Circle(1)` and does not say so: the engine asks for `save` before it has read
   `Circle`, and gives up. With `Circle` above, the same call is certain. It is never certain for
   another class's. Pinned: `DeclarationOrder`, `known()`.
+- **TypeScript and JavaScript: a member of a class written in a callback is a guess through a
+  variable**: `t.shut()` of `t: Fake`, where `describe(() => { class Fake { shut() {} } })` has the
+  class. It is a guess of the right one; `new Fake().shut()` is certain. Pinned: `BlockItems`.
 - **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
   candidates in every file that writes them and imports nothing of the name.
 - **TypeScript: a type outside of an `interface` and a `type` can be lost at a generic signature**, one
@@ -136,14 +165,22 @@ the behaviour changes, so that change updates it and this page.
   language, and then an untyped use of it has no edge and is unexplained.
   Scala is not of the family: its package clause is a definition in its plugin. Pinned:
   `SharedPackages`.
-- **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
-  Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
-  return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of
-  another file by its name alone, and one that a method elsewhere returned may be another `Kit`.
-  The same in a Swift extension of the class that declares it. Pinned: `NestedTypes`.
-  This and the path above want one change: a type hint is a word (`TypeHint` in
-  `resolve/outcome.hpp`), and would have to say the path as written and the definition it is
-  written in, a new column of the facts, so that it is named once, there, and not where it is used.
+- **Java, C#, Kotlin, Swift: a name that means two types in one file gives guesses.** Where
+  `class Spec extends Base` writes `Kit` for `Base.Kit`, and the class beside it writes `Kit` for the
+  package's, Tier 3 has one type for both, and a member of a value of either is a guess. It is certain
+  where every place in the file that writes the name means one type by it
+  ([the rule](README.md#where-a-type-is-written)). Of a name written in more than sixteen classes with
+  bases, or namespaces of C#, the places are not listed: it is a guess where the workspace has another
+  type of that name and one of them is in a class, and in a C# file of several namespaces. In a file
+  of no Swift package the types of a class that another file declares are guesses, in its extension
+  too. Pinned: `TypesWhereWritten`, `NestedTypes`.
+- **Java, Kotlin: a type that an object without a class takes from its base is not seen.** In the body
+  of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
+  the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
+  a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Swift: an extension does not know the type parameters of its type.** With `struct Box<T>`, the `T` in
+  `extension Box { func run(s: T) }` is taken for a class `T` of the module where there is one, and a
+  call on `s` is certain and wrong. Pinned: `TypesWhereWritten`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as
@@ -192,6 +229,28 @@ the behaviour changes, so that change updates it and this page.
   one in a `def` of a class without a name, `Class.new do def show; get 1; end; end`. Pinned:
   `RubyDsl`.
 
+## TypeScript: certain and wrong
+
+Found by asking TypeScript's own checker about four projects
+([the count](../engine/real-projects.md#typescripts-own-checker)). No test pins these yet. The uses in
+brackets are those of three folders of VS Code, unless another project is named.
+
+- **A name that one place alone sees answers for the whole file**, where nothing else there declares
+  it: the own name of a function expression (`(async function ring() { })()`, 148 uses), and a `const`
+  of a callback that holds a function (`const ring = (x) => x`, 44). All 192 are the `test` of a test
+  runner. A `function`, `class` or `type` of a callback is not taken so.
+- **What one package declares for all is every package's.** `declare global { type TextEncoder = ... }`
+  in one is what `new TextEncoder()` in another leads to (319): which files a tsconfig takes together
+  (`include`, `files`) is not read.
+- **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
+  with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
+- **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
+  `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
+  again (234).
+- **An interface and a constant of one name.** With `interface Money extends Coin` beside
+  `const Money = make({ min() { } })`, `min` of a value of the type `Money` is the constant's, where the
+  checker names `Coin.min` (24 more in zod than in 1.4.0).
+
 ## Bases
 
 - **A member more than 64 classes up is a guess** (`kDeepestBase`, `resolve/asked.hpp`). Each
@@ -201,7 +260,8 @@ the behaviour changes, so that change updates it and this page.
 
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
-  in such a class is a guess; behind another base that is written out, the other's.
+  in such a class is a guess; behind another base that is written out, the other's. The variable in
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
 
 ## What overrides what
 
@@ -363,6 +423,25 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
   `Spec` or `Case` in its name or its superclass's is one of tests (Python: called `Test...`, or
   built on something).
+- **A class that stands alone is had by who names it**, so a guess at its method (`x.call`) lists no
+  test that does not reach that name. Not found is a test that has an instance by a name put together
+  (`getattr(module, "T" + kind)`), from a file of another language (a bean in XML) or from saved
+  bytes, where nothing else in it names the class, and the class has another, proven use. Every guess
+  is still followed for a class with a base, a subclass or a decorator, a method that overrides one,
+  an extension, and a Ruby class without an `initialize` (`class String` may be Ruby's). Test:
+  `CliAffectedNamed`.
+- **What a decorator registers is run by who has the registry**, and the text there has the name the
+  decorator says: `{% localize %}` runs `localize_tag`. Neither a string nor a page that writes it is
+  a use. `affected` takes those who import the file for all that can run it, and for a file that a
+  framework finds by its place every test (`tests.given`, `**/templatetags/*.py`). A registry that
+  finds its files by a dotted path in a setting (`"builtins": ["shop.tags"]`) is not known: where
+  something imports such a file, a test that only renders a page is not listed. Where nothing but
+  tests uses the function or loads its file, nobody knows who starts it, and every test is listed.
+- **JSX runs the runtime of a project, and no edge says so.** The compiler imports `jsx` or `jsxDEV`
+  by the `jsxImportSource`. `affected` takes every file with an element in it for one that runs a
+  `jsx-runtime`, a `jsx-dev-runtime` or a function called `jsx`, `jsxs`, `jsxDEV` or `Fragment` of
+  the project; `impact`, `relations` and `--sure` do not know of it. One of another name, set by
+  `jsxFactory`, is found by its import. Test: `CliAffectedImplied`.
 - **A test that reads a Markdown file is not found when that file changes.** A line on stderr says
   that it was not looked for.
 - **`impact` and `explore` do not look for the names of what depends on a change**: a test that
@@ -408,6 +487,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   argument (`@include fade((opacity, color))`) are parse errors: the names beside them are read.
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
+- **SCSS: `@import "a", "b"`** is a parse error too, the grammar having no list there: neither is an
+  import. Pinned: `SeveralModules`.
 - **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
   plugin can declare: what is used through it is a candidate or an unexplained use.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
@@ -419,14 +500,17 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute assigned through `self` without a type is no definition in a class
-  with a base.** In a class with none, `self.side = 1` declares `side`, at the first assignment
-  in `__init__`, else at the first; `self.side: int = 1` declares it in any class. Without a
-  type a base, which may be in another file, may declare it, and a file on its own cannot tell:
-  its uses lead to the base's `side` when that has one, and nowhere when not. Nor is
-  `for self.side in all`, `self.a, self.b = pair` or `setattr` a definition. Tier 3 has the
-  types all the same: `self.repo.find()` resolves. Pinned:
-  `PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition`.
+- **Python: an attribute is declared by an assignment to `self` alone.** `self.side = 1`,
+  `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
+  first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
+  another object is given (`box.side = 1`) declare none.
+- **Python: a keyword that fills a field is no use of it.** `Till(limit=3)` leads to the `limit` of
+  `Till.__init__`, or of the nearest base's. Where a dataclass, pydantic or an ORM makes the
+  constructor out of `limit: int`, it has no edge, and a rename of the field lists the call. One is
+  taken to be made where a class's body declares `limit` and that class, or one below it, has a
+  decorator or a base that is not here, before the class whose `__init__` it would be. An edge
+  is of a function and a name: beside one, an `x.limit` of no known type in the same function would
+  count as proven.
 - **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`
   in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
   is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.
@@ -471,6 +555,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
   which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
   `resolve_reads_more_test.cpp`.
+- **Lua: of `local a, b = require("a"), require("b")` only `a` is an import.** The names stand in one
+  list and the modules in another, and a query pairs the first of each. `b.f()` is a guess, at every
+  `f`. Pinned: `SeveralModules`.
 
 - **C: a name read through a field of a struct with no tag, or through an array field of
   another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:

@@ -274,6 +274,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     columns::get_column(in, f.snippets);
     read_column(in, f.snippet_languages, f.snippets.size(), "snippet_languages");
     detail::check_strings(in, f);
+    if (f.language == "java" || f.language == "kotlin" || f.language == "csharp" ||
+        f.language == "swift") {
+        detail::check_places(in, f);
+    }
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {
@@ -321,8 +325,9 @@ constexpr unsigned tests_bit = 4U;
 constexpr unsigned named_tests_bit = 8U;
 constexpr unsigned sets_autoload_bit = 16U;
 constexpr unsigned provides_bit = 32U;
+constexpr unsigned found_by_no_name_bit = 64U;
 constexpr unsigned summary_bits = unparsed_bit | syntax_errors_bit | tests_bit | named_tests_bit |
-                                  sets_autoload_bit | provides_bit;
+                                  sets_autoload_bit | provides_bit | found_by_no_name_bit;
 
 } // namespace
 
@@ -335,7 +340,9 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u8(static_cast<std::uint8_t>(
         (s.unparsed ? unparsed_bit : 0U) | (s.syntax_errors ? syntax_errors_bit : 0U) |
         (s.tests ? tests_bit : 0U) | (s.named_tests ? named_tests_bit : 0U) |
-        (s.sets_autoload ? sets_autoload_bit : 0U) | (s.provides ? provides_bit : 0U)));
+        (s.sets_autoload ? sets_autoload_bit : 0U) | (s.provides ? provides_bit : 0U) |
+        (s.found_by_no_name ? found_by_no_name_bit : 0U)));
+    out.u32(s.package);
     out.str(ex.failure);
     out.str(ex.beside().words); // as they are: a scan asks every file's
     out.str(ex.beside().docs);
@@ -367,6 +374,8 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.named_tests = (bits & named_tests_bit) != 0;
     summary.sets_autoload = (bits & sets_autoload_bit) != 0;
     summary.provides = (bits & provides_bit) != 0;
+    summary.found_by_no_name = (bits & found_by_no_name_bit) != 0;
+    summary.package = in.u32();
     std::string failure(in.str());
     const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str(), .prose = in.str()};
     const std::string_view body = in.str();

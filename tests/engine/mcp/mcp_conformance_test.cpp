@@ -61,6 +61,15 @@ TEST_F(EngineMcpConformance, DescriptionsAndInstructionsStateFactsNotOrders) {
         const std::string description(tool.require("description").as_string());
         EXPECT_FALSE(std::regex_search(description, order)) << tool.require("name").as_string();
     }
+    // A host that loads one tool at once shows the others by name alone: 101 recorded runs asked
+    // `impact` once (docs/engine/evals.md). So the one it shows says whose question that is.
+    for (const auto& tool : doc.root().require("result").require("tools").elements()) {
+        const std::string description(tool.require("description").as_string());
+        if (tool.require("name").as_string() == "explore") {
+            EXPECT_NE(description.find("What breaks if X changes: `impact`"), std::string::npos)
+                << description;
+        }
+    }
     const std::string instructions(ulsp::mcp::instructions());
     EXPECT_FALSE(std::regex_search(instructions, order)) << instructions;
     EXPECT_LE(instructions.size(), 1000U);

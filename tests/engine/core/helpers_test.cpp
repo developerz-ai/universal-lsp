@@ -43,6 +43,25 @@ TEST(Helpers, AsManyWorkAtOnceAsWereAskedFor) {
     EXPECT_TRUE(on.contains(std::this_thread::get_id()));
 }
 
+// Two files to read are no work for the threads of sixteen cores.
+TEST(Helpers, NoMoreAreStartedThanHaveSomethingToDo) {
+    core::Helpers helpers(16);
+    EXPECT_EQ(helpers.started(), 0U);
+    std::atomic<std::size_t> done{0};
+    const auto count = [&](std::size_t) { ++done; };
+    helpers.each(1, count);
+    EXPECT_EQ(helpers.started(), 0U);
+    helpers.each(2, count);
+    EXPECT_EQ(helpers.started(), 1U);
+    helpers.each(5, count);
+    EXPECT_EQ(helpers.started(), 4U);
+    helpers.each(2, count);
+    EXPECT_EQ(helpers.started(), 4U) << "those that are there stay";
+    helpers.each(100, count);
+    EXPECT_EQ(helpers.started(), 15U);
+    EXPECT_EQ(done, 110U);
+}
+
 TEST(Helpers, AloneItIsTheCallersThreadInOrder) {
     core::Helpers helpers(1);
     std::vector<std::size_t> order;

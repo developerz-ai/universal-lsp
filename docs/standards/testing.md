@@ -105,8 +105,7 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   two waits that have no event (another process's state; the idle daemon's
   quiet window, which is the measurement).
 - **Count the work, do not time it.** A time says who else was using the machine: at a load of
-  30 on 8 cores, processor-time ratios that are 8 alone read 23 and 29, and a p99 was 6 ms or
-  190. What a time stood for can be counted, and is then the same on every run:
+  30 on 8 cores, processor-time ratios that are 8 alone read 23 and 29, and a p99 was 6 ms or 190. What a time stood for can be counted, and is then the same on every run:
   - _how it grows_: `growth()`, the steps the code takes for eight times the input, against
     `linear` (`tests/support/steps.hpp`; the suite names the sources it counts to
     `ulsp_count_steps()`, `tests/CMakeLists.txt`). The count is of one build: a small inline
@@ -125,6 +124,7 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
   How fast it is belongs to the benches ([performance](../engine/performance.md)). Break the
   code once to see the count fail. Guard: `scripts/lint/no-clock-budget.ts`, which pins the
   files that may read a clock, to give up on a hang or to print.
+
 - **No test over 10 s of CPU in the dev build.** The slowest test bounds the
   suite's wall time: nothing splits it. `bin/check` and CI's build job run
   `scripts/test-budget.ts` over the run they just made: the CPU each
@@ -174,12 +174,13 @@ Each layer has one home, cheapest first:
 | Micro kernels, instruction counts (`scripts/perf/micro.ts`)            | `micro.yml`; `bin/check` estimates it                          | a PR that reaches a kernel; every release  |
 | Macro benches on the pinned corpora                                    | `perf.yml`                                                     | every engine release                       |
 | Corpus smoke (`bin/qa smoke`) on the manifest's `deep` rows            | `bin/check --deep`, release build                              | before a release                           |
+| An index after a pull (`bin/qa pull`), four projects                   | `bin/check --deep`, release build                              | before a release                           |
 | SCIP ground truth (`bin/qa scip <repo>`), 6 languages, each gated      | `bin/check --deep`, release build                              | before a release                           |
 | SCIP ground truth, Rust: it runs the corpus project's build scripts    | `rust-truth.yml`, a disposable machine                         | every engine release, before it is built   |
 | Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
 | ulsp built with GCC 13, the oldest that is promised, and questioned    | `bin/check --deep`, release build                              | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
-| Fuzz, all 11 libFuzzer targets, 30 min each                            | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
+| Fuzz, every libFuzzer target, 30 min each                              | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
 | The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
 | The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |

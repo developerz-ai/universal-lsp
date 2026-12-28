@@ -40,10 +40,6 @@
     (subscript value: [(identifier) @_base (attribute attribute: (identifier) @_base)])]))
   @definition.interface
   (#eq? @_base "Protocol"))
-; `self.label = ...` declares no field here: a member written in a method takes
-; the type hint of a parameter of its name out of the method and into the class
-; (`def __init__(self, name: str): self.name = name`), where sibling methods
-; would read it. Pinned by tests/plugins/python/attributes.py.
 ; `Id: TypeAlias = str`; `type Matrix = list[Vector]` (3.12).
 ((module (expression_statement (assignment
   left: (identifier) @name
@@ -75,21 +71,34 @@
 ([(assignment left: (identifier) @name) (augmented_assignment left: (identifier) @name)]
   @reference.write)
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer
-; `count`; `run()` after `run = pick()` calls it.
+; `count`; `run()` after `run = pick()` calls it, and `a: Row` after `Row = pick()` names it.
 [
   (assignment left: (identifier) @reference.local)
   (augmented_assignment left: (identifier) @reference.local)
   (call function: (identifier) @reference.local)
+  (type (identifier) @reference.local)
 ]
 ; Attributes: `self.side = 1`, `order.total += tax`.
 ([(assignment left: (attribute attribute: (identifier) @name))
   (augmented_assignment left: (attribute attribute: (identifier) @name))] @reference.write)
-; It declares the attribute as well, where the class's body does not and no base may, or
-; where it says a type (extract/collector_attributes.cpp).
+; It declares the attribute as well, where the class's body does not (which of them, and what a
+; base has to do with it: extract/collector_attributes.cpp).
 ((assignment
   left: (attribute object: (identifier) @_self attribute: (identifier) @name))
   @definition.field.member
   (#eq? @_self "self"))
+([
+  (pattern_list
+    (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
+  (tuple_pattern
+    (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
+  (list_pattern
+    (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
+  (for_statement left:
+    (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
+  (as_pattern_target
+    (attribute object: (identifier) @_self attribute: (identifier) @name) @definition.field.member)
+] (#eq? @_self "self"))
 ; `self.side, n = pair`, `for box.side in all`, `with far() as box.side`.
 ([
   (pattern_list (attribute attribute: (identifier) @name))
@@ -109,6 +118,17 @@
 (case_pattern (dotted_name . (identifier) @name @reference.read @reference.local . (identifier)))
 (case_pattern (dotted_name (identifier) . (identifier) @name .)) @reference.read
 (type (identifier) @name) @reference.type
+; `till: "Till"`, `-> "Till"`, `List["Till"]`: a name in a string, for what is defined further
+; down. What `Literal["asc"]` and `Annotated[int, "text"]` have in one is a value.
+([
+  (typed_parameter type: (type (string (string_content) @name)))
+  (typed_default_parameter type: (type (string (string_content) @name)))
+  (assignment type: (type (string (string_content) @name)))
+  (function_definition return_type: (type (string (string_content) @name)))
+  (generic_type
+    (identifier) @_of (#not-any-of? @_of "Literal" "Annotated")
+    (type_parameter (type (string (string_content) @name))))
+] @reference.type (#match? @name "^[A-Za-z_][A-Za-z0-9_]*$"))
 
 ; pytest / unittest naming.
 ((function_definition name: (identifier) @name) @test (#match? @name "^test"))

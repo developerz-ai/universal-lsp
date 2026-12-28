@@ -7,7 +7,7 @@ import { intFlag, parseArgs } from './args.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
 import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
-import { argvFor, at, classify, list, num, parseEnvelope } from './ulsp.ts';
+import { argvFor, at, classify, list, num, parseEnvelope, refusals } from './ulsp.ts';
 import {
   census,
   copyFiles,
@@ -94,6 +94,20 @@ describe('envelope classification', () => {
     const f = '{"status":"false","summary":"no path","data":{},"next":[]}';
     expect(classify(T({ code: 1 }), parseEnvelope(f), ['ok'])).toContain('unexpected');
     expect(classify(T({ code: 1 }), parseEnvelope(f), ['ok', 'false'])).toBeNull();
+  });
+  it('flags an answer that every file was resolved again for, as this version says it and 1.4', () => {
+    const why = 'cached resolutions unusable, re-resolving every file: x';
+    for (const data of [{ resolved_anew: why }, { problems: ['a file cut short', why] }]) {
+      const text = JSON.stringify({ status: 'ok', summary: 's', data, next: [] });
+      expect(classify(T({ stdout: text }), parseEnvelope(text), ['ok'])).toBe(why);
+    }
+    const fine = '{"status":"ok","summary":"s","data":{"problems":["p"],"resolved_anew":""}}';
+    expect(classify(T({ stdout: fine }), parseEnvelope(fine), ['ok'])).toBeNull();
+  });
+  it('finds the same in the lines of a log', () => {
+    const log = 'info ready\nerror [/r] cached resolutions unusable, re-resolving: y\ninfo bye\n';
+    expect(refusals(log)).toEqual(['error [/r] cached resolutions unusable, re-resolving: y']);
+    expect(refusals('')).toEqual([]);
   });
   it('places the workspace by verb family', () => {
     const c = { bin: 'u', root: '/r' };

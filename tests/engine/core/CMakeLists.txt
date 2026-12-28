@@ -11,7 +11,7 @@ ulsp_add_test(engine_beneath_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_units_test
-    SOURCES units_test.cpp
+    SOURCES units_test.cpp file_time_test.cpp
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_utf8_test
@@ -80,6 +80,8 @@ ulsp_add_test(engine_snapshot_test
 ulsp_add_test(engine_mapped_file_test
     SOURCES mapped_file_test.cpp
     LINK    ulsp::engine)
+# The hook before each piece that is read, for a save in the middle of one.
+target_include_directories(engine_mapped_file_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_log_test
     SOURCES log_test.cpp

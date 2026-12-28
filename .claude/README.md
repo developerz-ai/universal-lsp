@@ -2,7 +2,7 @@
 
 Agent configuration for this repo. Everything here is read by an agent, so every
 file pays its token cost on activation — keep them short. `CLAUDE.md` is loaded into every
-session and subagent: nothing here repeats it.
+session and subagent: nothing here repeats it. `AGENTS.md` is a link to it, for the agents that read that name.
 
 | Path                | Is                                                          | Triggered by                       |
 | ------------------- | ----------------------------------------------------------- | ---------------------------------- |
@@ -15,20 +15,23 @@ session and subagent: nothing here repeats it.
 | ------------- | ------------------------------------------------------------------------ |
 | `/feature`    | one agent's work, from idea to merged                                    |
 | `/large-work` | more than that: one branch, a worktree per workstream, one PR, a release |
+| `/release`    | a version, until each of its users can have it                           |
+| `/dogfood`    | ulsp on real repositories, as an agent uses it                           |
 | `/planx`      | a plan another agent executes                                            |
 | `/check`      | the right gate tier                                                      |
 | `/fix-ci`     | a red job                                                                |
 
 ## Budgets
 
-`SKILL.md` < 80 lines · agent < 50 · command < 30 (`/planx` and `/feature` < 50). Compress prose;
-never compress a command, path, or version. `scripts/lint/agent-docs.ts` holds the budgets, and that
-each frontmatter is YAML with what its reader needs.
+`CLAUDE.md` ≤ 10,000 characters · `SKILL.md` ≤ 50 lines · agent ≤ 35 · command ≤ 30. Compress prose; never compress a
+command, path, or version. `scripts/lint/agent-docs.ts` holds the budgets, and that each frontmatter is YAML with
+what its reader needs.
 
 ## The roster
 
 One subagent per subsystem, named after the directory it owns: a path maps to exactly one owner, and
-the file sets are disjoint by construction, which is what makes parallel work merge.
+the file sets are disjoint by construction, which is what makes parallel work merge. They read and write
+code; [the coordinator alone builds and tests](../docs/standards/large-work.md#who-builds-the-coordinator-in-a-queue).
 
 | Agent            | Owns                                          |
 | ---------------- | --------------------------------------------- |
@@ -39,5 +42,4 @@ the file sets are disjoint by construction, which is what makes parallel work me
 | `plugins-dev`    | `plugins/`, `tests/plugins/`                  |
 | `docs-dev`       | `docs/`, `README.md`                          |
 
-`scripts/`, `bin/`, `.github/` and this directory are the main agent's. How several work at once, and
-who may commit and push: [`docs/standards/large-work.md`](../docs/standards/large-work.md).
+`scripts/`, `bin/`, `.github/` and this directory are the main agent's.

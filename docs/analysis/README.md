@@ -41,6 +41,7 @@ include, rather than in `engine/core/handles.hpp`.
 | `parse/rooted_patterns`               | Query patterns that start at the tree's root, divided off to run with the cursor kept at the root's depth                                                                                                         |
 | `parse/route_patterns`                | The patterns of routes, divided off into a query run only on files whose text can hold one                                                                                                                        |
 | `parse/parent_cache`                  | A node's parent off a cursor that stays where the last question left it, not a walk from the root                                                                                                                 |
+| `parse/tree_walk`                     | Every node of a tree, once; who needs something of each (prose, C++'s scopes, Rust's macro calls) joins a walk that is there                                                                                      |
 | `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                                                                                                                  |
 | `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data                                                                                                        |
 | `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                                                                                                                         |
@@ -220,6 +221,9 @@ soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended v
 files as data (`set_config`: tsconfig.json, package.json, go.mod, go.work, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
+A build file that is saved makes every file resolve again, or none: what is read of it is kept
+as a value and compared (`ProjectConfig::set`), so a version that goes up is no news. C#'s always
+count as changed.
 
 - **C# projects** (`resolve/csharp_projects.hpp`): a `global using` (a source file's,
   a `<Using>` item, the SDK's `<ImplicitUsings>`) holds in the files its own project
@@ -264,7 +268,16 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
   `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
   in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
-  checkout does not hold maps to the `src/` file it was built from), and
+  checkout does not hold maps to the `src/` file it was built from; an exact name before a
+  pattern, the longest pattern first; of the targets of one name those that Node takes
+  in some case, which is each but one that has another before it under no condition that it is not
+  under itself: first those whose own conditions the importer's tsconfig all names in
+  `customConditions`, then those under nothing but what Node and TypeScript know, then any other
+  (`browser`) where nothing else names a file, the fewest unmet conditions first; whether an import
+  meets those that Node and TypeScript know is not known, so they are tried as `source`, `import`,
+  `default`, `require`, `types`, `node`, until one has a file; what Node refuses, for a `null` or a
+  name that is not exported, is looked for all the same), its `imports` (`#db`: the
+  most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it
   re-exports) and through a clause with no source (`export { f as run }`, of the module's own
@@ -357,6 +370,15 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   that its clauses name together, and sees that one's names and what it imports, renamed or by
   `_`, from there to the end of the block. A package is one over all the modules of a build. Of a
   class and the object beside it a type means the class, and a receiver (`Till.open()`) the object.
+- <a id="where-a-type-is-written"></a>**Where a type is written** (`types/places.cpp`, Java, C#,
+  Kotlin and Swift): `Kit` in `class Spec extends Base` is the `Kit` that `Base` declares, and in the
+  class beside it the package's. A solved type is a name, so its hint says which definitions of the
+  file write that name (`in:5:Kit`, `extract::kWrittenIn`), where they are others than the one that
+  reads it, and the resolver looks it up there. Written in several, it is certain when it means one
+  type in all of them. Only a class with a base or with types in it, a C# namespace and a Swift
+  extension give names a meaning of their own; a file with none of these says nothing. A type may be a
+  path, `Outer.Inner` or `p1.Base`: its first name is what is looked up there, and each further one
+  is a member of the one before.
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each
@@ -376,10 +398,11 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   other name does, by the scopes and imports around it, in every deep language. A parameter or a
   local of the name in a function around it is what is read there, and no reference then
   (`parse/locals.hpp`: Python's comprehensions, class bodies, `global` and `nonlocal` included).
-  What can name nothing here is no reference at all: a builtin of Python, the name of a module
-  itself (`fmt` in `fmt.Println`), and `self.side` in a Python class that has no base and assigns
-  it, which is the instance's own and no other class's `side`. In a class that has a base, it is
-  the `side` a base declares here, or nothing: never a guess on an unrelated class.
+  What can name nothing here is no reference at all: a builtin of Python, and the name of a module
+  itself (`fmt` in `fmt.Println`). `self.side` in a Python class is the `side` that the body of the
+  class or of a base here declares, the nearest one's. Where no body does, it is the one that the
+  class assigns (`self.side = 1`), or the nearest base that does, also beside a base that is not
+  here: never a guess on an unrelated class.
   A read of a type (`Color` in `Color.RED`) is a `references` edge where a type is no value (C#,
   Java, Kotlin, Swift). Swift's `.red` with nothing before the dot is a member of whatever type is
   wanted there: any enum's case of the name, a candidate. Elixir's `@limit` is the module's
@@ -581,6 +604,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   it which imports or exports is a script, whose `interface Done {}` is every file's. `import A = B.C`
   is `B.C` where it stands. `import Server from "bun"` is a guess, the one that is called so: which
   one a block has for its default is no fact of its file (an editor's jump reads it off the text).
+- **A function, class or type of a TypeScript or JavaScript block** (`extract/script_blocks.cpp`,
+  `Defs::block`) is seen in that block, and there before what is outside: `make()` in one callback of
+  `describe` is not the `make` that another callback declares, nor is one in a list of functions
+  that of the next (`const all = [() => { ... }, () => { ... }]`). No other file imports it; of
+  JavaScript that is not said, where a function around the whole file may hand it on, nor of what is
+  in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
+  which another file may call by a guess. An interface and an alias hide no value: `Api.load()`
+  beside a function's `interface Api {}` is of the imported class.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting
@@ -809,14 +840,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   cache numbers only its bases where the same text just extracted numbers every
   reference (`reduce_to_surface`). Stored edges name targets
   by row: when definitions above a target come or go, its readers' edges take
-  the new rows (`Resolver::move_rows`) without re-resolving.
+  the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
   that one waits for. Every run is made on a graph extracted in place and on one
   restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp`.
-  `crowded_names_test.cpp` does the same where 130 classes have each name, with a row
-  for each way an edit gets past that crowd.
+  `crowded_names_test.cpp` and, for Python, `crowded_members_test.cpp` do the same where 130
+  classes have each name, with a row for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
@@ -921,6 +952,7 @@ has the design; the files:
 | `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
 | `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
+| `types/places`                                     | Where the file writes each type's name, so that it is looked up there                   |
 
 Extraction runs it for every file of a language with type rules (budgeted,
 cancellable); the rules' fingerprint is part of the extractor version. The

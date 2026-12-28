@@ -217,6 +217,8 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         };
         linked(g.entity_out(out.nodes[i], EdgeKind::overrides));
         linked(g.entity_in(out.nodes[i], EdgeKind::overrides));
+        linked(attribute_above(snap, out.nodes[i]));
+        linked(attribute_below(snap, out.nodes[i]));
     }
     const BasesOutside bases(snap);
     for (const auto each : out.nodes) {

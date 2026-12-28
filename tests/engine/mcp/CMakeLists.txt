@@ -109,6 +109,25 @@ set_tests_properties(engine_mcp_stdio_e2e PROPERTIES LABELS "integration")
 add_executable(engine_mcp_bench mcp_bench.cpp)
 target_link_libraries(engine_mcp_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
+# The same questions to two builds, what each answers and what that costs (not a ctest):
+#   engine_mcp_replay <root> <calls> <answers> [passes]
+add_executable(engine_mcp_replay replay_bench.cpp)
+target_link_libraries(engine_mcp_replay PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+# What would leave two builds the same empty answers is refused, before the root is looked at.
+function(replay_refuses name why)
+    add_test(NAME engine_mcp_replay.${name} COMMAND engine_mcp_replay nowhere ${ARGN})
+    set_tests_properties(engine_mcp_replay.${name} PROPERTIES
+        PASS_REGULAR_EXPRESSION "${why}"
+        LABELS "unit")
+endfunction()
+set(_blank "${CMAKE_CURRENT_BINARY_DIR}/blank.calls")
+file(WRITE "${_blank}" "\n")
+replay_refuses(no_file "none.calls cannot be read" none.calls none.answers)
+replay_refuses(no_call "blank.calls has no call in it" "${_blank}" none.answers)
+replay_refuses(no_pass "passes is '0'" "${_blank}" none.answers 0)
+replay_refuses(negative_passes "passes is '-1'" "${_blank}" none.answers -1)
+
 # What the literal prefilter and the single parse per file buy (not a ctest):
 #   engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]
 add_executable(engine_structural_bench structural_bench.cpp)

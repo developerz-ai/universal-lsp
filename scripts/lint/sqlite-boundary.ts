@@ -11,9 +11,9 @@
  * Fix: answer from the index (engine/index/queries.hpp). A new export format
  * goes in engine/src/export/.
  */
-import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 import { stripComments } from './no-subprocess.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
@@ -27,10 +27,11 @@ export const describe =
   'SQLite is called from engine/src/export/ only: an export format, never a query path (spec §2)';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (ALLOWED.some((prefix) => rel.startsWith(prefix))) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text());
+    const code = stripComments(tree.text(rel));
     code.forEach((line, index) => {
       const match = SQLITE.exec(line);
       if (!match) return;

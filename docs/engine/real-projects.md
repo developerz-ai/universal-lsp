@@ -67,7 +67,7 @@ below these ([how they are counted](qa.md)):
 
 | Project  | Language        | Certain edges right | References right | References found |
 | -------- | --------------- | ------------------- | ---------------- | ---------------- |
-| fastapi  | python          | 99.8 %              | 99.5 %           | 87.4 %           |
+| fastapi  | python          | 99.8 %              | 98.7 %           | 97.3 %           |
 | ripgrep  | rust            | 99.7 %              | 97.8 %           | 94.2 %           |
 | hono     | typescript, tsx | 99.7 %              | 94.0 %           | 93.9 %           |
 | rack     | ruby            | 97.9 %              | 98.7 %           | 93.3 %           |
@@ -80,6 +80,31 @@ below these ([how they are counted](qa.md)):
 "Certain edges right" is the number to look at first: it is what an answer states without a mark. The
 others count every guess that is shown as one. fmt is macros and templates, the hardest there is
 for a program that does not compile the code.
+
+### TypeScript's own checker
+
+The sample above has one TypeScript project. For 1.5 TypeScript's checker was asked about every use of
+a name in four, parameters and local variables apart (2026-12-28, 1.4.0 beside the TypeScript changes of
+1.5 alone). A certain answer is right where the checker names the same definition, and wrong where it
+names another, of the project or of a library:
+
+| Project                        | Commit         | Uses of its own definitions | Certain and right, 1.4.0 → 1.5 | Certain and wrong |
+| ------------------------------ | -------------- | --------------------------: | -----------------------------: | ----------------: |
+| hono                           | `4eb101dd03e6` |                      18,026 |                12,263 → 12,311 |           28 → 26 |
+| zod                            | `b500a2ee9513` |                      60,966 |                24,829 → 34,949 |           48 → 73 |
+| excalidraw                     | `c2afe49b0c37` |                     128,218 |                68,707 → 78,559 |           49 → 49 |
+| vscode: base, platform, editor | `bec937b61579` |                   1,299,108 |              958,954 → 961,166 |     1,517 → 1,116 |
+
+No use that was certain and right in 1.4.0 is lost. Of zod's 25 new wrong ones 24 name the method that a
+constant holds and not the interface's of the same name.
+
+**Not in the table** are the certain answers that the checker does not judge, in 1.5: it has no answer or
+did not load the package they come from (zod 721, vscode 351, excalidraw 13); it names the file, for the
+`z` of `z.ZodType` (zod 384, vscode 733, hono and excalidraw 2 each); or it takes the key of an object
+literal for a definition of its own (excalidraw 326, vscode 117, hono 8, zod 1). No packages were
+installed for hono, zod and vscode. At least 192 of vscode's 351 are wrong too. The larger causes are in
+[known-limits.md](../analysis/known-limits.md#typescript-certain-and-wrong). The script that asked is not
+in the repository.
 
 ## Run it yourself
 

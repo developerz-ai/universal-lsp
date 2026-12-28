@@ -1,0 +1,36 @@
+// TypeScript and JavaScript: a function, a class or a type is seen in the block it is written in.
+// Where that is the body of the definition around it there is no more to say; in a callback
+// (`describe("a till", () => { function make() {} })`, `const all = [() => { ... }, () => { ...
+// }]`) nothing else says it.
+#ifndef ULSP_ANALYSIS_SRC_EXTRACT_SCRIPT_BLOCKS_HPP
+#define ULSP_ANALYSIS_SRC_EXTRACT_SCRIPT_BLOCKS_HPP
+
+#include "analysis/extract/file_facts.hpp"
+
+#include <tree_sitter/api.h>
+
+#include <string_view>
+#include <unordered_map>
+
+namespace ulsp::analysis::extract::detail {
+
+class ScriptBlocks {
+public:
+    /// Of a file in `language`; of one without scripts every answer is empty.
+    explicit ScriptBlocks(std::string_view language);
+
+    /// The block that alone sees `item`, a definition's node, in the definition of the node `owner`
+    /// (null: in none). Empty: the whole of `owner`, or of the file, sees it.
+    Span around(TSNode item, TSNode owner);
+
+private:
+    Span seen_in(TSNode block, TSNode owner);
+
+    bool scripts_;
+    bool hoisted_; // JavaScript: a function of a block may be the script's
+    std::unordered_map<const void*, Span> known_; // seen_in() of each block, once
+};
+
+} // namespace ulsp::analysis::extract::detail
+
+#endif // ULSP_ANALYSIS_SRC_EXTRACT_SCRIPT_BLOCKS_HPP

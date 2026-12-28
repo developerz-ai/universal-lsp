@@ -1,6 +1,7 @@
 #include "engine/cache/usage.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/file_time.hpp"
 #include "engine/core/move_file.hpp"
 
 #include <array>
@@ -21,8 +22,6 @@
 
 #include <memory>
 #else
-#include "posix_birth_time.hpp"
-
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -146,7 +145,7 @@ std::optional<RootIdentity> root_identity(const fs::path& root) {
     id.device = static_cast<std::uint64_t>(makedev(stx.stx_dev_major, stx.stx_dev_minor));
     id.inode = stx.stx_ino;
     if ((stx.stx_mask & STATX_BTIME) != 0) {
-        id.birth_ns = detail::posix_birth_ns(stx.stx_btime.tv_sec, stx.stx_btime.tv_nsec);
+        id.birth_ns = core::file_time_ns(stx.stx_btime);
     }
 #else
     struct stat st {};
@@ -163,7 +162,7 @@ std::optional<RootIdentity> root_identity(const fs::path& root) {
     id.device = static_cast<std::uint64_t>(st.st_dev);
     id.inode = static_cast<std::uint64_t>(st.st_ino);
 #if defined(__APPLE__)
-    id.birth_ns = detail::posix_birth_ns(st.st_birthtimespec.tv_sec, st.st_birthtimespec.tv_nsec);
+    id.birth_ns = core::file_time_ns(st.st_birthtimespec);
 #endif
 #endif
     return id;
@@ -189,8 +188,8 @@ std::optional<WallTime> modified_time(const fs::path& path) {
 #else
     const auto& mtime = st.st_mtim;
 #endif
-    return WallTime{std::chrono::duration_cast<WallTime::duration>(
-        std::chrono::seconds{mtime.tv_sec} + nanoseconds{mtime.tv_nsec})};
+    return WallTime{
+        std::chrono::duration_cast<WallTime::duration>(nanoseconds{core::file_time_ns(mtime)})};
 #endif
 }
 

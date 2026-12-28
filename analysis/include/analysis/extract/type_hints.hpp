@@ -106,6 +106,40 @@ inline constexpr std::string_view kLocalType = "local:";
 /// `file:struct:node`. With neither mark it is what the name means where it stands.
 inline constexpr std::string_view kFileType = "file:";
 
+/// In front of a type's name that the file does not write where the hint is read, but in a class
+/// whose bases, or whose own types, may give it another meaning: `in:5:Kit` is `Kit` as the
+/// definition in row 4 sees it, `in:0:Kit` as the file does. `in:0/5:Kit` is written in both, and
+/// `in:*:Kit` in more places than are listed: one type only if it is the same in all of them.
+/// Java, C#, Kotlin and Swift (types/places.hpp).
+inline constexpr std::string_view kWrittenIn = "in:";
+inline constexpr std::string_view kManyPlaces = "*";
+inline constexpr char kNextPlace = '/';
+
+struct Written {
+    std::string_view places; // empty: where the hint is read
+    std::string_view type;
+};
+
+constexpr Written written(std::string_view type) noexcept {
+    if (!type.starts_with(kWrittenIn)) {
+        return {.places = {}, .type = type};
+    }
+    type.remove_prefix(kWrittenIn.size());
+    const auto end = type.find(':');
+    return {.places = type.substr(0, end), .type = type.substr(end + 1)}; // npos + 1 is 0
+}
+
+/// The definition the first of `places` is, taken off them: 0xFFFFFFFF, no definition, for 0.
+constexpr std::uint32_t next_place(std::string_view& places) noexcept {
+    std::uint32_t row = 0;
+    while (!places.empty() && places.front() != kNextPlace) {
+        row = row * 10 + static_cast<std::uint32_t>(places.front() - '0');
+        places.remove_prefix(1);
+    }
+    places.remove_prefix(places.empty() ? 0 : 1);
+    return row - 1;
+}
+
 /// In front of what TypeScript's `await import("./cmd")` gives, the module: `import:./cmd`.
 inline constexpr std::string_view kModuleType = "import:";
 
@@ -195,7 +229,7 @@ constexpr PassedTo passed_to(std::string_view spelled) noexcept {
 
 /// The name in a hint, whatever stands in front of it.
 constexpr std::string_view untagged(std::string_view hint) noexcept {
-    hint = held(hint).type;
+    hint = written(held(hint).type).type;
     for (const auto mark : {kFileType, kLocalType, kTag}) {
         hint.remove_prefix(hint.starts_with(mark) ? mark.size() : 0);
     }

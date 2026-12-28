@@ -131,6 +131,8 @@ struct LoadReport {
 };
 
 struct SettleReport {
+    /// What is published then, never null. After a warm start that found nothing to integrate it
+    /// has no file in it: that decodes no checkpoint, `load_answers` does.
     SnapshotPtr snapshot;
     /// Files integrated: added, modified, removed, re-extracted.
     std::size_t changed = 0;
@@ -164,8 +166,8 @@ public:
     WorkspaceIndex(WorkspaceIndex&&) = delete;
     WorkspaceIndex& operator=(WorkspaceIndex&&) = delete;
 
-    /// The published snapshot. After a warm start it is empty until
-    /// `load_answers` (or the first integration) decoded the checkpoint.
+    /// The published snapshot, never null. After a warm start it has no file in it
+    /// until `load_answers` (or the first integration) decoded the checkpoint.
     SnapshotPtr snapshot() const { return published_.acquire(); }
 
     /// Decodes the checkpoint's records and facts, maps its read model and publishes them:

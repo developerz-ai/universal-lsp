@@ -8,7 +8,9 @@
 
 #include "analysis/extract/file_facts.hpp"
 
+#include <cstdint>
 #include <memory>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
 
@@ -40,6 +42,16 @@ void reduce_to_surface(extract::FileFacts& facts);
 
 /// Whether a literal of `facts`, whole or a surface, says where constants are autoloaded from.
 bool sets_autoload(const extract::FileFacts& facts);
+
+/// Whether something of `facts` is in a table of the resolver that is asked by no name of the file
+/// and by no package: of C and C++ nearly all, elsewhere what few files say, a `global using`, a
+/// `#[path]`, a `@file:JvmName`, a PHP function with a capital. A saved workspace's are read at
+/// the start (Saved).
+bool found_by_no_name(const extract::FileFacts& facts);
+
+/// What stands for a package (FileFacts::package) where a cache keeps one: 0 for none. Two may
+/// share one; the files say.
+std::uint32_t package_key(std::string_view package);
 
 /// Facts already in memory: surface and full are the facts themselves.
 std::shared_ptr<const FactsSource> in_memory(std::shared_ptr<const extract::FileFacts> facts);

@@ -22,11 +22,21 @@ bool lists(const std::vector<std::string>& steps, std::string_view step) {
 } // namespace
 
 TypeIn Wrappers::read(std::string_view hint, TypeIn where) {
-    const auto [type, argument] = extract::wrapped(hint.substr(0, extract::first_step(hint)));
+    const auto [spelled, argument] = extract::wrapped(hint.substr(0, extract::first_step(hint)));
+    const auto [places, type] = extract::written(spelled);
     where.type = type;
     where.argument = argument;
     where.argument_in.reset();
     where.library = false;
+    where.also = places;
+    if (!places.empty() && places != extract::kManyPlaces) {
+        if (!argument.empty()) { // it says its own place, seen from the hint's
+            where.argument_in =
+                TypeIn::Place{.file = where.file, .enclosing = where.enclosing, .at = where.at};
+        }
+        where.enclosing = extract::next_place(where.also);
+        where.at = extract::kNone;
+    }
     return where;
 }
 
@@ -108,7 +118,8 @@ bool Wrappers::extended(const TypeIn& in, std::string_view name) {
     const auto whole =
         lookup_.ws_.strings.find(std::string(type) + std::string(record.sep) + std::string(name));
     // C#, Kotlin: an extension is written for any type, and which is not read here.
-    if (lookup_.ws_.names.extensions(lookup_.consult(name)) != nullptr) {
+    auto& ws = lookup_.ws_;
+    if (ws.names.extensions(record.family, lookup_.consult(name), ws.records) != nullptr) {
         return true;
     }
     return whole && std::ranges::any_of(lookup_.ws_.names.by_qname(*whole),

@@ -37,6 +37,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./big.ts')).bigMain(args),
   },
   {
+    usage: 'bin/qa pull [project|directory...] [--commits N]',
+    about: 'index an old commit, edit, pull, switch back: every edge as a fresh index has it',
+    valued: ['--commits'],
+    args: MANY,
+    run: async (args) => (await import('./pull.ts')).pullMain(args),
+  },
+  {
     usage: 'bin/qa mcp [repo]',
     about: 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit',
     args: [0, 1],
@@ -104,6 +111,14 @@ export const COMMANDS: Command[] = [
     valued: ['--jobs'],
     args: MANY,
     run: async (args) => (await import('./evals/truth.ts')).truthMain(args),
+  },
+  {
+    usage: 'bin/qa affected [set...] [--methods N] [--list] [--record]',
+    about: 'the tests `affected` and `impact` list for a change, held to those that run the code',
+    switches: ['--list', '--record'],
+    valued: ['--methods'],
+    args: MANY,
+    run: async (args) => (await import('./ran/affected.ts')).affectedMain(args),
   },
   {
     usage: 'bin/qa judge [evals.json] [--model m]',

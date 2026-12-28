@@ -1,0 +1,65 @@
+{
+  "comment": "What a `git pull` brought to ten public projects, the pairs of commits of `bin/qa pull` (docs/engine/qa.md): 30 to 80 first-parent commits each, up to 2026-12-28. The smallest first.",
+  "projects": [
+    {
+      "name": "rack",
+      "url": "https://github.com/rack/rack",
+      "from": "bd9db1ac67492b4886cc7793b40bd590bb482d45",
+      "to": "9ea4721aa55ca62e02f2083ffa1e3a1a2cea730e"
+    },
+    {
+      "name": "gin",
+      "url": "https://github.com/gin-gonic/gin",
+      "from": "f8032c6ea8657064c34dbeafd9649d0d96a006bd",
+      "to": "83c3daf63456e7c05774e27678c345cad2f11a8d"
+    },
+    {
+      "name": "phoenix",
+      "url": "https://github.com/phoenixframework/phoenix",
+      "from": "b671876c54579846f9ac4942a317fda0d12c1b60",
+      "to": "5d4037f2bcefd3ccb5afaefbd61382fca1c290b2"
+    },
+    {
+      "name": "hono",
+      "url": "https://github.com/honojs/hono",
+      "from": "3df015d5a915268135baa95f744fa07c8a0ac2d7",
+      "to": "e5918fd32b515eae9fdc6660b2213e301ff51aaf"
+    },
+    {
+      "name": "tokio",
+      "url": "https://github.com/tokio-rs/tokio",
+      "from": "b1ad42971fd0ea99fbb189127131d7a38d7dd0d5",
+      "to": "96a844a2f519b94690bba31e7f7d526339e3933f"
+    },
+    {
+      "name": "okhttp",
+      "url": "https://github.com/square/okhttp",
+      "from": "78993cf751c702ef5945edcf05462ca9add39fec",
+      "to": "cddc66e54327fac8820a9ca19b36dca011bf412b"
+    },
+    {
+      "name": "alamofire",
+      "url": "https://github.com/Alamofire/Alamofire",
+      "from": "9ec78dee16adf642cdcb23b8e304857e2e259758",
+      "to": "e2b7fd322870326a017e5612c99d66862e4256d2"
+    },
+    {
+      "name": "django",
+      "url": "https://github.com/django/django",
+      "from": "2f3b1ef1235c500019a1dc6de44cc15b1389fd53",
+      "to": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5"
+    },
+    {
+      "name": "laravel",
+      "url": "https://github.com/laravel/framework",
+      "from": "ea1cd4191e9114d665ca306fce7ba66470a7487e",
+      "to": "c01873ecd74dbc98b7cdff1fbbd6ffde9b792292"
+    },
+    {
+      "name": "rails",
+      "url": "https://github.com/rails/rails",
+      "from": "1b8564de480bd517d464f654d67ffb651875f358",
+      "to": "7b1b865fabebfa02de26463786ce2779818c0b08"
+    }
+  ]
+}

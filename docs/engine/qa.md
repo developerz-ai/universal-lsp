@@ -22,6 +22,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa corpus [list\|fetch [--pin]]`     | The corpus in [`tests/corpus/manifest.json`](../../tests/corpus/manifest.json): GitHub tarballs pinned by commit + sha256, fetched into `~/.cache/ulsp-corpus` (`ULSP_CORPUS_DIR`).                                                                                                                                                                                                                                                                                                                                               |
 | `bin/qa smoke [repo...]`                  | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa big [project...] [--against bin]` | 22 large public projects at one commit each: a cold index, an agent's questions, places held to the code, an older binary beside it and what only that one finds. [real-projects.md](real-projects.md).                                                                                                                                                                                                                                                                                                                           |
+| `bin/qa pull [project\|directory...]`     | Ten public projects at the two ends of a real pull ([`pulls.json`](../../tests/corpus/pulls.json)), or `--commits N` of a checkout's own history: index, two edits, the pull, the way back, then all of it under a daemon; every edge as a fresh index has it. [Below](#a-pull).                                                                                                                                                                                                                                                  |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
 | `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
@@ -32,6 +33,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa evals [--dry-run]`                | [`evals/`](../../evals) suites run through `claude -p` per arm (grep-baseline, codegraph, ulsp); tokens, tool calls, MCP adoption, wall time, answers.                                                                                                                                                                                                                                                                                                                                                                            |
 | `bin/qa tasks [set...] --model m`         | Tasks a program can check ([`evals/tasks/`](../../evals/tasks)), without ulsp, with it, and with it and its instructions: right or wrong, what was missed, calls, tokens, cost. [evals.md](evals.md#real-tasks-with-and-without-ulsp).                                                                                                                                                                                                                                                                                            |
 | `bin/qa truth [set...] [--write]`         | Computes or verifies the truths of those tasks with the repository's own tests, in a scratch copy: which test files fail when a method raises, who calls it while they run. Installs the test dependencies there.                                                                                                                                                                                                                                                                                                                 |
+| `bin/qa affected [set...] [--methods N]`  | Holds the tests that `affected`, `affected --sure` and `impact` list for a changed function to the test files that run it: recall, precision, length, and how many functions had a test missing. The truth is [`evals/ran/`](../../evals/ran), recorded once from a run of the project's own tests (rack, hono, django). `--list` names each test that `affected` missed. `--record` records a set anew: it runs the project's code and installs its packages, so on a disposable machine only.                                   |
 | `bin/qa judge [evals.json]`               | Scores each recorded answer against its rubric with a blind `claude -p`: rubric and grading rules in the system prompt, question and answer as JSON-encoded data (never the arm); `--tools ""` and no MCP server. A failed run scores 0; an arm missing cases is incomplete and gets no parity claim. Every row is checked against the recorded corpus revision and rubric before the first judge call. The JSON includes scores and per-arm coverage. Into `tmp/qa/<date>/judged.json` of this checkout, never beside the input. |
 | `bin/qa scip <repo> [--refs N]`           | Definition and reference accuracy against a SCIP index from the indexer pinned on the manifest row; gated on [`baseline.json`](../../tests/corpus/scip/baseline.json).                                                                                                                                                                                                                                                                                                                                                            |
 | `bin/qa all [repo...]`                    | Smoke on each repo (default: this repo, `../developerz.ai`, ripgrep), MCP on the first, the differential on the last. Writes `tmp/qa/<date>/all.md` — paste it into the PR.                                                                                                                                                                                                                                                                                                                                                       |
@@ -63,6 +65,39 @@ it asks for a re-pin, and the spec budget stays a hard ceiling whenever the pinn
 meets it. The budget a pin does not meet yet is printed in the detail, not hidden. Every
 `deep` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
 bump re-measures; other targets keep the absolute budgets.
+
+## A pull
+
+`bin/qa pull` is the second day of an index: `smoke` changes one file, and what a suite makes up has
+no file that nobody thought of. In 1.4.0 a README with a fence of Go, or a Ruby test with
+`Class.new do`, made every save of a repository resolve all of it again. The answers were right and
+nothing failed, so nobody was told.
+
+Each project is indexed at the older commit. Two of the files the newer one changed come alone,
+with a `sync` after each, then the rest, then the older commit is back. The same edits and the same
+pull come once more under one daemon, the first asked for at once and the others left alone for
+longer than the debouncer waits. At last every file gets a blank line on top, and loses it again: a
+`sync` reads each of them back from what was saved, and a pull reads only those it comes by. After the
+edits, the pull, the way back, the daemon, the blank lines and without them again, the graph is held to
+a fresh index of the files as they are then: what one of these leaves wrong, the next may put right. The
+run fails on:
+
+- **a saved index that was not gone on from**: `resolved_anew` in an answer, or the line of the
+  daemon's log that says so ([cli-json.md](cli-json.md)). A user is not told, for no answer lacks
+  anything; here it is a defect of any command whose answers `bin/qa` reads;
+- **an edge or a symbol that differs** from a fresh index of the same files, by the lines it joins
+  and all it says of itself. `tmp/qa/<date>/pull/<project>-*.txt` lists each;
+- **a `sync` with nothing to do that finds something**: what the one before it, or the daemon, missed;
+- **a run that proved nothing**: no edge to compare, no indexed file that the pull changed, no log of the
+  daemon.
+
+What it costs is a report, not a verdict: the CPU of an edit and of the pull, with its share of the
+first index of the same run, which is what to compare where two machines are not alike. A pull's is
+to be read beside the share of the **bytes** that changed. By files it reads far worse than it is:
+what a pull changes are the large files, on django 3% of the source files and 19% of their bytes.
+`resolved` is how many files the pull looked up again (`ulsp sync --json`), `had to` how many have other
+edges than after the two edits before it: what separates the two is work for nothing. `bin/check --deep`
+runs four of the ten.
 
 ## The daemon soak
 
@@ -222,7 +257,7 @@ scripts and procedural macros of ripgrep and of every crate its lockfile pins, s
 marked `runsProjectBuild` and `bin/qa scip` refuses it. `bin/check --deep` leaves it out and
 says so at the end. `rust-truth.yml`, a machine thrown away after the job, is the one place that
 passes `--allow-project-build`; `release-please.yml` starts it at each engine tag and
-`release.yml` builds nothing until it is green. The other six only read the project:
+`release.yml` signs nothing until it is green. The other six only read the project:
 `scripts/qa/project-build.ts` lists the commands that do and the options that keep them so
 (`javac -proc:none`, `GOPROXY=off`), and a manifest row with any other command must be marked.
 `scripts/project-build.test.ts` holds all of it.

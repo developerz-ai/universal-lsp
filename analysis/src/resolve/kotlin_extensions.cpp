@@ -214,7 +214,7 @@ std::optional<KotlinLookup::Shown> KotlinLookup::shown(SymRef extension, std::st
 Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefContext context,
                                std::uint32_t enclosing) {
     auto& ws = in_.ws_;
-    const auto* extensions = ws.names.extensions(in_.consult(name));
+    const auto* extensions = ws.names.extensions(in_.self_.family, in_.consult(name), ws.records);
     if (extensions == nullptr) {
         return {};
     }
@@ -308,7 +308,8 @@ Outcome KotlinLookup::on_value(const TypeHint& hint, std::string_view name, RefC
 Outcome KotlinLookup::on_companion(std::string_view type, std::string_view name, RefContext context,
                                    std::uint32_t enclosing) {
     constexpr std::string_view kCompanion = ".Companion";
-    const auto* extensions = in_.ws_.names.extensions(in_.consult(name));
+    const auto* extensions =
+        in_.ws_.names.extensions(in_.self_.family, in_.consult(name), in_.ws_.records);
     const auto companion = in_.ws_.strings.find(kCompanion.substr(1));
     if (extensions == nullptr || !companion) {
         return {};

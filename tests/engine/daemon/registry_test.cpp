@@ -285,9 +285,9 @@ TEST_F(RegistryTest, ClosingDuringTheFirstIndexDoesNotFinishIt) {
     EXPECT_EQ(settled.snapshot->files().size(), 401U);
 }
 
-// The root goes away (a worktree removed under a live session) while a reader
-// reopens the cache to take over writing. The reopen fails; the requests after
-// it must be told why, and must work again once the root is back.
+// The root goes away (a worktree removed under a live session) while a reader reopens the cache
+// to take over writing. The reopen fails, later than status() names the missing directory; the
+// requests after it must be told why, and must work again once the root is back.
 TEST_F(RegistryTest, AReaderWhoseReopenFailsSaysSoAndRecovers) {
     test::make_chain_repo(repo("a"), "alpha", 5);
     auto writer_registry = std::make_unique<session::WorkspaceRegistry>(options());
@@ -301,7 +301,7 @@ TEST_F(RegistryTest, AReaderWhoseReopenFailsSaysSoAndRecovers) {
     fs::rename(repo("a"), repo("moved"));
     writer_lease.reset();
     writer_registry.reset();
-    ASSERT_TRUE(test::wait_until([&] { return !reader.host().status().problem.empty(); }));
+    ASSERT_TRUE(test::wait_until([&] { return !reader.host().loaded(); }));
     EXPECT_THROW(static_cast<void>(reader.host().prepare({}, {}, deadline)), core::IoError);
     EXPECT_FALSE(reader.host().loaded());
 

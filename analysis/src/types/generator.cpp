@@ -185,6 +185,9 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
         // `reified T`), else the node.
         const auto children = named(p);
         auto names = fields(p, "name");
+        std::erase_if(names, [](TSNode c) { // Swift calls the bound of `T: Shape` a name too
+            return !std::string_view(ts_node_type(c)).ends_with("identifier");
+        });
         if (names.empty()) {
             const auto known =
                 std::ranges::find_if(children, [this](TSNode c) { return rule(c) != nullptr; });

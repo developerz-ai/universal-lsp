@@ -5,6 +5,7 @@
  * a TEST macro spells the rest. What cannot be read that way — a regex in a
  * dialect of its own, a test that is not gtest — answers `all`, never a guess.
  */
+import { alternativesOf } from './ctest-list.ts';
 
 export interface Suite {
   target: string;
@@ -15,7 +16,9 @@ export interface Suite {
 }
 
 export type Selection =
-  { kind: 'targets'; targets: string[] } | { kind: 'all'; reason: string } | { kind: 'none' };
+  | { kind: 'targets'; targets: string[] }
+  | { kind: 'all'; reason: string }
+  | { kind: 'none'; regex: string };
 
 /** What a value-parameterised test may be called after its last slash. */
 export interface Params {
@@ -136,9 +139,10 @@ export function selectTargets(
   }
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
-  const targets = suites
-    .filter((suite) => testNames(suite, params)?.some((name) => pattern.test(name)) ?? true)
-    .map((suite) => suite.target)
-    .sort();
-  return targets.length > 0 ? { kind: 'targets', targets } : { kind: 'none' };
+  const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));
+  const holding = (one: RegExp) =>
+    named.filter(({ names }) => names?.some((name) => one.test(name)) ?? true);
+  const dead = alternativesOf(regex).find((branch) => holding(new RegExp(branch)).length === 0);
+  if (dead !== undefined) return { kind: 'none', regex: dead };
+  return { kind: 'targets', targets: [...new Set(holding(pattern).map((s) => s.target))].sort() };
 }

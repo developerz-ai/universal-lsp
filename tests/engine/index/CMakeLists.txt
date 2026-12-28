@@ -67,7 +67,6 @@ ulsp_add_test(engine_cache_usage_test
     SOURCES cache_usage_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_cache_usage_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
-target_include_directories(engine_cache_usage_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 ulsp_add_test(engine_cache_sweep_test
     SOURCES cache_sweep_test.cpp cache_location_test.cpp
@@ -107,6 +106,12 @@ target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engin
 #   engine_settle_bench <root> <file> [iterations]
 add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+# What is found in each file of a project, as a hash: two builds compared, and what cachegrind
+# counts (docs/engine/performance.md, "a cold index").
+#   engine_extract_bench <root> [<ending>...]
+add_executable(engine_extract_bench extract_bench.cpp)
+target_link_libraries(engine_extract_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 
 ulsp_add_test(engine_path_test
     SOURCES path_test.cpp path_ends_test.cpp tests_reaching_test.cpp test_evidence_test.cpp
@@ -211,7 +216,7 @@ ulsp_add_test(engine_name_uses_test
         name_objects_test.cpp name_pages_test.cpp name_saved_test.cpp qualified_uses_test.cpp
         framework_uses_test.cpp accessor_uses_test.cpp name_abroad_test.cpp name_in_programs_test.cpp
         quoted_uses_test.cpp ruby_uses_test.cpp name_family_test.cpp named_programs_test.cpp
-        association_users_test.cpp
+        association_users_test.cpp workspace_words_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_name_uses_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_compile_definitions(engine_name_uses_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}"

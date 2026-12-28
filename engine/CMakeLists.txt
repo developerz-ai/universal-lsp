@@ -326,6 +326,8 @@ add_library(ulsp_index
     src/index/affected_walk.cpp
     src/index/outside_tests.cpp
     src/index/given_tests.cpp
+    src/index/implied_uses.cpp
+    src/index/made_by_name.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
     src/index/association_users.cpp
@@ -335,6 +337,7 @@ add_library(ulsp_index
     src/index/changed_seeds.cpp
     src/index/container_uses.cpp
     src/index/def_shape.cpp
+    src/index/disk_looks.cpp
     src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
     src/index/explore_terms.cpp
@@ -354,6 +357,7 @@ add_library(ulsp_index
     src/index/impact.cpp
     src/index/graph_packing.cpp
     src/index/handles.cpp
+    src/index/index_layout.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
     src/index/held_files.cpp
@@ -438,6 +442,7 @@ add_library(ulsp_index
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
     src/lsp/imported.cpp
+    src/lsp/imported_python.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
     src/lsp/links.cpp
@@ -473,6 +478,7 @@ add_library(ulsp_index
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
+    src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp

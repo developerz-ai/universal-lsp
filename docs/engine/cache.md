@@ -188,7 +188,13 @@ was deleted, so another process may have given the same name to a file as long.
 
 Not covered: a file of the cache that another program cuts short in place, or that a file
 server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
-ulsp does neither: it writes a file once, under a name of its own, and removes it.
+ulsp does neither: it writes a file once, under a name of its own, and removes it. Not so the files
+of a repository, which are [read and never mapped](filesystem-changes.md#a-file-that-is-saved-while-it-is-read).
+
+Known, and not tested: each write also holds `lock` for its own length, which keeps two writers of one
+moment apart. Where that file is deleted in the middle of a write (`rm -rf` once more), and another ulsp
+starts then, both write at once and may give their files the same names. A reader compares what it reads
+with the keys and checksums that `index.ulix` has, so the cost should be an index built anew.
 
 ### Before the first checkpoint
 
@@ -199,6 +205,12 @@ and content-addressed, so it is durable as it goes (`cache::FactsParts`,
 512 files extracted, or 4 MiB of parsed source, and one for the rest when all are read. These are
 `facts-<seq>.ulf` like any other, and no index names them yet.
 
+- **The records go on with what is on disk** (`FactsParts::write`), as after a warm start: the
+  decoded facts of a part's files are let go as soon as it is written, and are never in memory for
+  all files at once. The resolver keeps each file's surface and decodes the rest for one file at a
+  time; a file beside another of the same bytes keeps its own. Without a cache directory, or on a
+  disk that refuses a part, they stay in memory. Guard:
+  `FactsPartsTest.AnIndexOfManyFilesHoldsNoFactsThatAreOnDisk`.
 - **Nobody kills it:** the checkpoint names them, and writes no fact a second time. The work is
   the same, on the extraction's threads instead of one at the end.
 - **Something does:** the next index that has a large batch to extract, also one that has a
@@ -259,6 +271,8 @@ agent opened there: it is [no project](cli.md#which-repository) until it says so
 The other version's cache is not read, for each of its files would have to be proven the same
 ([ADR 0014](../architecture/decisions/0014-engine-cache-location-and-index-marker.md)), and not
 deleted: a rollback within the day finds it as it was, then the sweep takes it as `superseded`.
+Nor would it save much to take over the facts of files that did not change: 9 of the 12 releases up to
+1.4.0 changed what is extracted, a grammar, a query, a plugin or the extractor, and all of 1.2 to 1.4.
 Only piped-in history is copied. Tests: `engine_cli_update_test`, `engine_mcp_update_test`.
 
 ## The read model

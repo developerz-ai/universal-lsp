@@ -128,12 +128,65 @@ std::optional<std::string_view> star_match(std::string_view pattern, std::string
     return text.substr(prefix.size(), text.size() - prefix.size() - suffix.size());
 }
 
+/// Every star: `./src/*/*.ts` names `./src/clock/clock.ts` for `clock`.
 std::string replace_star(std::string_view target, std::string_view with) {
-    std::string out(target);
-    if (const auto star = out.find('*'); star != std::string::npos) {
-        out.replace(star, 1, with);
+    std::string out;
+    for (const char c : target) {
+        if (c == '*') {
+            out += with;
+        } else {
+            out += c;
+        }
     }
     return out;
+}
+
+/// The file that others call `called` of `pkg`, by the most specific name that has one: under
+/// conditions that are all `met`, or under others.
+std::optional<FileId> exported_file(const ModuleFileLookup& lookup, const PackageJson& pkg,
+                                    std::string_view called, const TsConfig& project, bool met,
+                                    bool typed) {
+    for (const auto& name : pkg.exports) {
+        const auto matched = star_match(name.name, called);
+        if (!matched) {
+            continue;
+        }
+        const std::string_view star = *matched;
+        for (const auto& [target, unmet] : choices(name, project)) {
+            if ((unmet == 0) != met) {
+                continue;
+            }
+            if (const auto file =
+                    package_file(lookup, pkg.dir, replace_star(target->path, star), typed)) {
+                return file;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+/// What the files of `pkg` call `called` (`#internal/clock`): the most specific name alone says,
+/// and it may say another package.
+JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
+                         std::string_view called, const TsConfig& project, bool typed) {
+    for (const auto& name : pkg.imports) {
+        const auto matched = star_match(name.name, called);
+        if (!matched) {
+            continue;
+        }
+        const std::string_view star = *matched;
+        for (const auto& [target, unmet] : choices(name, project)) {
+            if (target->external) {
+                return {.file = {}, .external = true};
+            }
+            if (const auto file =
+                    package_file(lookup, pkg.dir, replace_star(target->path, star), typed)) {
+                return {.file = file};
+            }
+        }
+        return {.file = {}}; // its file is not in this checkout
+    }
+    return {.file = {}, .external = true};
 }
 
 } // namespace
@@ -187,24 +240,16 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
         }
     }
     if (const auto* own = spec.starts_with('#') ? config->package_around(importer) : nullptr) {
-        // `imports` of the package the file is in: `#internal/clock`.
-        for (const auto& [name, target] : own->imports) {
-            if (const auto star = detail::star_match(name, spec)) {
-                return {.file = detail::package_file(lookup, own->dir,
-                                                     detail::replace_star(target, *star), typed)};
-            }
-        }
-        return {.file = {}, .external = true};
+        return detail::internal_module(lookup, *own, spec, ts, typed);
     }
-    const auto [name, sub] = detail::split_package(spec);
-    if (const auto* pkg = config->package_named(name)) {
-        for (const auto& [subpath, target] : pkg->exports) {
-            if (const auto star = detail::star_match(subpath, sub)) {
-                if (const auto file = detail::package_file(
-                        lookup, pkg->dir, detail::replace_star(target, *star), typed)) {
-                    return {.file = file};
-                }
-            }
+    const auto package = detail::split_package(spec);
+    const auto& sub = package.second;
+    if (const auto* pkg = config->package_named(package.first)) {
+        const auto exported = [&](bool met) {
+            return detail::exported_file(lookup, *pkg, sub, ts, met, typed);
+        };
+        if (const auto file = exported(true)) {
+            return {.file = file};
         }
         if (sub == "." && !pkg->main.empty()) {
             if (const auto file = detail::package_file(lookup, pkg->dir, pkg->main, typed)) {
@@ -217,9 +262,11 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
             }
         }
         if (sub == ".") {
-            return {.file = js_file(pkg->dir.empty() ? "src" : pkg->dir + "/src")};
+            if (const auto file = js_file(pkg->dir.empty() ? "src" : pkg->dir + "/src")) {
+                return {.file = file};
+            }
         }
-        return {.file = {}};
+        return {.file = exported(false)};
     }
     return {.file = {}, .external = true};
 }
@@ -243,8 +290,8 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     };
     const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
     if (own != nullptr) {
-        for (const auto& [subpath, target] : own->imports) {
-            declare(target);
+        for (const auto& name : own->imports) {
+            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
         }
         std::erase(out, "");
         return out;
@@ -253,8 +300,8 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     if (pkg != nullptr) {
         out.emplace_back("index");
         declare(pkg->main);
-        for (const auto& [subpath, target] : pkg->exports) {
-            declare(target);
+        for (const auto& name : pkg->exports) {
+            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
         }
         std::erase(out, "");
     }

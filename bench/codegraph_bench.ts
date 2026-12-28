@@ -23,7 +23,7 @@ import { cli } from '../scripts/lib/cli.ts';
 import { scratchDir } from '../scripts/lib/scratch.ts';
 import { median } from '../scripts/qa/lib/stats.ts';
 import { markdownTable } from '../scripts/qa/lib/table.ts';
-import { copyProject, envFor, freshHome, killAll } from './apart.ts';
+import { copyProject, cpuOfRunning, envFor, freshHome, killAll } from './apart.ts';
 import { DEFINITION, readCode, readSources, WORDS } from './questions.ts';
 
 /** CodeGraph's benchmark table, smallest first, and the language of each. */
@@ -174,6 +174,8 @@ interface Sample extends ReturnType<typeof indexed> {
   initMs: number;
   /** From the `init` command to the first answer. */
   readyMs: number;
+  /** Processor time until then, of all the tool's processes: a daemon it left running included. */
+  cpuMs: number;
   answer: ReturnType<typeof filesOf>;
   /** How many files ulsp lists when it is not asked for its unproven uses. Not timed. */
   byDefault?: number;
@@ -199,6 +201,7 @@ export function compare(truth: string[], samples: Sample[]) {
     return {
       ms: median(ready),
       spread: [Math.min(...ready), Math.max(...ready)],
+      cpuMs: median(runs.map((s) => s.cpuMs)),
       files: first.files,
       symbols: first.symbols,
       found: truth.filter((f) => answer.includes(f)).length,
@@ -229,16 +232,17 @@ if (import.meta.main) {
 
   const run = (arm: Arm, mark: string, cwd: string, home: string, argv: string[]) => {
     const started = performance.now();
-    const r = spawnSync(bin[arm], argv, {
+    const r = Bun.spawnSync([bin[arm], ...argv], {
       cwd,
       env: envFor(home, mark),
-      encoding: 'utf8',
       timeout: TIMEOUT_MS,
       maxBuffer: 1 << 28,
     });
     const ms = performance.now() - started;
-    if (r.status !== 0) throw new Error(`${arm} ${argv.join(' ')}: ${r.stderr || r.stdout}`);
-    return { ms, out: r.stdout, all: `${r.stdout}${r.stderr}` };
+    const [out, err] = [r.stdout.toString(), r.stderr.toString()];
+    if (r.exitCode !== 0) throw new Error(`${arm} ${argv.join(' ')}: ${err || out}`);
+    // Its own time and that of the processes it waited for, in microseconds.
+    return { ms, cpuMs: Number(r.resourceUsage.cpuTime.total) / 1000, out, all: `${out}${err}` };
   };
 
   const started = new Date().toISOString();
@@ -263,6 +267,7 @@ if (import.meta.main) {
             : ['callers', question.name, '--limit', '1000', '--json'];
         const init = run(arm, mark, copy, home, arm === 'ulsp' ? ['init'] : ['init', '--yes']);
         const first = run(arm, mark, copy, home, ask);
+        const cpuMs = init.cpuMs + first.cpuMs + cpuOfRunning(mark);
         const answer = filesOf(arm, first.out);
         Bun.sleepSync(500);
         const again = filesOf(arm, run(arm, mark, copy, home, ask).out);
@@ -275,7 +280,7 @@ if (import.meta.main) {
             : undefined;
         samples.push({
           ...(byDefault === undefined ? {} : { byDefault }),
-          ...{ repo: dir, round, arm, initMs: init.ms, readyMs: init.ms + first.ms, answer },
+          ...{ repo: dir, round, arm, initMs: init.ms, readyMs: init.ms + first.ms, cpuMs, answer },
           ...{ ...indexed(arm, init.all), left: killAll(mark), load },
         });
         console.error(`${dir} ${round} ${arm} ${((init.ms + first.ms) / 1000).toFixed(2)} s`);
@@ -302,7 +307,18 @@ if (import.meta.main) {
   const sec = (ms: number) => `${(ms / 1000).toFixed(2)} s`;
   console.log(
     markdownTable(
-      ['Repository', 'Question', 'ulsp', 'CodeGraph', 'Times', 'ulsp found', 'CodeGraph found'],
+      [
+        ...[
+          'Repository',
+          'Question',
+          'ulsp',
+          'CodeGraph',
+          'Times',
+          'ulsp found',
+          'CodeGraph found',
+        ],
+        ...['ulsp, processor time', 'CodeGraph, processor time'],
+      ],
       rows.map((r) => [
         ...[
           r.repo,
@@ -312,6 +328,7 @@ if (import.meta.main) {
           r.times?.toFixed(1) ?? 'not claimed',
         ],
         ...[r.ulsp, r.codegraph].map((a) => `${a.found} of ${r.files.length} +${a.extra.length}`),
+        ...[r.ulsp, r.codegraph].map((a) => sec(a.cpuMs)),
       ]),
     ),
   );

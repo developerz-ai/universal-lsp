@@ -52,7 +52,7 @@ jobs:
             *) echo "::error::the preset names no tree main fills a cache for"; exit 1 ;;
           esac
       - name: Install toolchain
-        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold clang-format-18
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version

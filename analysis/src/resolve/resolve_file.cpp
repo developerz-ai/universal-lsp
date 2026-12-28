@@ -9,6 +9,7 @@
 #include "lookup.hpp"
 #include "overrides.hpp"
 #include "providers.hpp"
+#include "python_uses.hpp"
 #include "records.hpp"
 #include "shared_packages.hpp"
 #include "synthesize.hpp"
@@ -243,6 +244,13 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
                 continue;
             }
             auto o = lookup.resolve(r);
+            if (rec.language == "python" && !o.found()) {
+                if (auto value = PythonUses(lookup).value(r); value.found()) {
+                    o = std::move(value);
+                    // A base that is a value is no class of ours: it is read.
+                    kind = kind == EdgeKind::extends ? EdgeKind::reads : kind;
+                }
+            }
             if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
                 if (const auto by = run_by.of(r)) {
                     leave_to_its_own(ws, lookup.resolve(*by), o);

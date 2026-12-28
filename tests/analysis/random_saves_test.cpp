@@ -170,6 +170,24 @@ const test::Project kScopedPython{
     {"u.py", "from a import f\ndef one():\n    from b import f, g\n    f()\n    g()\n"
              "def two():\n    from b import make\n    make().go()\n    f()\n"
              "class C:\n    from b import f\n    def m(self):\n        f()\n"}};
+
+// Whose attribute `self.side` is depends on what the base in another file has, as what a keyword
+// names does on its `__init__`; an alias is used where only a type is written.
+const test::Project kPythonUses{
+    {"p/base.py", "import lib\nclass Box(lib.Base):\n    tint = 0\n    def __init__(self, side):\n"
+                  "        self.side = side\n        self.low, self.high = side\n"
+                  "    def edge(self): ...\n"},
+    {"p/kinds.py", "from lib import make\nSize = make()\nBase = make()\nclass Kind: ...\n"},
+    {"p/cube.py",
+     "from p.base import Box\nfrom p.kinds import Size, Base\nclass Cube(Box):\n"
+     "    def __init__(self):\n        self.side = 1\n        self.edge = 2\n"
+     "        self.tint = 3\n        self.deep = 4\n"
+     "    def show(self, by: Size):\n"
+     "        return self.side, self.edge, self.tint, self.deep\nclass Row(Base): ...\n"},
+    {"p/use.py",
+     "from p.cube import Cube\nfrom p.base import Box\nimport p.kinds as kinds\n"
+     "def run(c: Cube, x, k: kinds.Size, t: 'Box'):\n    Box(side=1)\n    Cube(side=2)\n"
+     "    return c.side, c.deep, c.edge, Cube.tint, x.low\n"}};
 const test::Project kScopedPhp{
     {"composer.json", "{\"autoload\": {\"psr-4\": {\"App\\\\\": \"src/\"}}}"},
     {"lib/text.php", "<?php\nnamespace App;\nfunction format() {}\nfunction area() {}\n"},
@@ -333,8 +351,11 @@ const std::map<std::string, const test::Project*> kProjects{
     {"overrides", &kOverrides},
     {"php_scopes", &kScopedPhp},
     {"python_scopes", &kScopedPython},
+    {"python_uses", &kPythonUses},
     {"routes", &kRoutes},
-    {"shared_packages", &test::kSharedPackages}};
+    {"shared_packages", &test::kSharedPackages},
+    {"shown", &test::kShown},
+    {"type_places", &test::kTypePlaces}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.
@@ -352,7 +373,7 @@ TEST_P(RandomSavesOfProjects, LeaveWhatAFreshGraphSays) {
 
 INSTANTIATE_TEST_SUITE_P(Scopes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("a_crate_of_scopes", "php_scopes",
-                                                          "python_scopes"),
+                                                          "python_scopes", "python_uses"),
                                           testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
                                           testing::Values("extracted", "restored")),
                          name_seed_start);
@@ -382,13 +403,13 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
 
 // What joins files that do not name each other: an autoloader, a test framework, a package, a
 // module between them; and what looks as if it did.
-INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("ambient_modules", "autoloads",
-                                                          "confined", "frameworks", "modules",
-                                                          "shared_packages"),
-                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
-                                          testing::Values("extracted", "restored")),
-                         name_seed_start);
+INSTANTIATE_TEST_SUITE_P(
+    Joined, RandomSavesOfProjects,
+    testing::Combine(testing::Values("ambient_modules", "autoloads", "confined", "frameworks",
+                                     "modules", "shared_packages", "shown", "type_places"),
+                     testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                     testing::Values("extracted", "restored")),
+    name_seed_start);
 
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
@@ -425,7 +446,8 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
                                      "confined", "crates", "frameworks", "given_items", "headers",
                                      "macros", "modules", "overrides", "php_scopes",
-                                     "python_scopes", "routes", "shared_packages"),
+                                     "python_scopes", "python_uses", "routes", "shared_packages",
+                                     "shown", "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

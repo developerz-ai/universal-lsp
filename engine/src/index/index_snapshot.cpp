@@ -5,6 +5,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
 #include "engine/index/read_places.hpp"
+#include "index/index_layout.hpp"
 
 #include <algorithm>
 #include <optional>
@@ -92,6 +93,10 @@ IndexSnapshot::make(std::shared_ptr<const ReadModel> model, IndexStatus status,
         body->read_places = std::make_shared<ReadPlaces>();
     }
     body->languages = std::move(languages);
+    body->layout =
+        previous != nullptr && IndexLayout::same(previous->files(), body->model->records())
+            ? previous->body_->layout
+            : std::make_shared<IndexLayout>();
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
         // Rows only grow within a lineage: indexes stay valid below their `upto`.
         {

@@ -27,6 +27,13 @@ public:
     /// one method. Nothing, where none of its bases has it.
     Outcome next(SymRef owner, std::string_view name, extract::RefContext context);
 
+    /// `cls` and its ancestors, in the order Python asks them; of one that is not here no
+    /// definition.
+    const std::vector<SymRef>& classes(SymRef cls) { return order(cls).classes; }
+
+    /// The rows of the methods in the body of `cls`, in the order of its file.
+    const std::vector<std::uint32_t>& methods(SymRef cls);
+
 private:
     using Key = std::pair<FileId, std::uint32_t>;
 
@@ -52,6 +59,7 @@ private:
     // Of one file's lookups: a class is asked by every `super()` in it.
     std::map<Key, Order> orders_;
     std::map<Key, Selves> selves_;
+    std::map<Key, std::vector<std::uint32_t>> methods_;
 };
 
 } // namespace ulsp::analysis::resolve

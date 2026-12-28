@@ -36,7 +36,9 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     }
     if (cr == nullptr || cr->role != Role::identifier) {
         (void)expr(callee, depth + 1);
-        return store_.unknown();
+        // `new Outer.Inner()`, `new Box<Store>()`: spelled as a type is.
+        const bool type = classes_scope_types(rules_.style) && annotation_rule(callee) != nullptr;
+        return type ? annotation(callee, depth + 1) : store_.unknown();
     }
     // `new Box<Store>()`: the explicit type arguments.
     std::vector<TermId> type_args;

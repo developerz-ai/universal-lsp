@@ -403,7 +403,7 @@ Outcome Lookup::item_member(std::uint32_t row, std::string_view item, std::strin
     }
     std::vector<SymRef> members;
     for (const auto owner : type.targets) {
-        const auto found = member_of(owner, name, context, 0);
+        const auto found = called_on(owner, name, context);
         members.insert(members.end(), found.begin(), found.end());
     }
     auto o = Outcome::of(std::move(members), graph::Provenance::resolved);

@@ -10,12 +10,18 @@
 
 #include <tree_sitter/api.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+
+namespace ulsp::analysis::parse {
+class InjectionNodes;
+}
 
 namespace ulsp::analysis::extract {
 
@@ -36,9 +42,69 @@ struct Prose {
     friend bool operator==(const Prose&, const Prose&) = default;
 };
 
-/// The prose of a tree, in order. `page`: the text is a page's (is_page). The words of a word_list
-/// (code_words.hpp) are in none: they name things.
-std::vector<Prose> find_prose(TSNode root, std::string_view text, bool page);
+/// Finds the prose of a tree, in order, as somebody goes by every node of it. `page`: the text is a
+/// page's (is_page). The words of a word_list (code_words.hpp) are in none: they name things.
+///
+/// A walk over a tree costs what this makes of the nodes: whoever needs one for something else
+/// tells this of each node, and a file is walked over once less.
+class ProseFinder {
+public:
+    ProseFinder(TSNode root, std::string_view text, bool page);
+
+    /// The root, or the next child of around().
+    void enter(TSNode node) {
+        if (!open_.empty()) {
+            auto& [around, parent, list] = open_.back();
+            if (!parent) {
+                parent = true;
+                list = is_list(around);
+                lists_ += list ? 1U : 0U;
+            }
+            add(around, ts_node_start_byte(node));
+        }
+        open_.push_back({node});
+    }
+
+    /// around(), whose children were all told of.
+    void leave() {
+        const auto& [node, parent, list] = open_.back();
+        add(node, ts_node_end_byte(node));
+        lists_ -= list ? 1U : 0U;
+        open_.pop_back();
+    }
+
+    /// The node entered last and not left; null before the root.
+    const TSNode* around() const noexcept { return open_.empty() ? nullptr : &open_.back().node; }
+
+    std::vector<Prose> take() noexcept { return std::move(found_); }
+
+private:
+    enum class Kind : std::uint8_t { unknown, code, prose, page, may_be_a_list };
+
+    struct Open {
+        TSNode node{};
+        bool parent = false; // a child of it was entered
+        bool list = false;   // a word_list, as far as that is asked: of a parent
+    };
+
+    /// The text from where the last call ended up to `end` is of `node` and of none in it.
+    void add(TSNode node, std::uint32_t end);
+    Kind kind_of(TSNode node);
+    bool is_list(TSNode node);
+
+    std::string_view text_;
+    bool page_;
+    bool errors_;
+    std::uint32_t lost_;
+    std::uint32_t at_;
+    std::size_t lists_ = 0; // of `open_`
+    std::vector<Open> open_;
+    std::vector<Kind> known_; // by grammar symbol
+    std::vector<Prose> found_;
+};
+
+/// The same by a walk of its own, which shows each node to `embedded`, if there is one.
+void find_prose(ProseFinder& prose, TSNode root, parse::InjectionNodes* embedded);
 
 /// `prose` as ProseMap reads it, some 3 bytes for each: the stretches that have a word, and that no
 /// language of `guests`, sorted, reads by a grammar of its own. Those of one kind without a word

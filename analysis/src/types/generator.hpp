@@ -302,6 +302,8 @@ private:
     // expressions.cpp
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
+    /// The type that `path`, `Outer.Inner` or `p1.Base`, is; its first name ends at `dot`.
+    TermId nominal_path(std::string_view path, std::size_t dot, int depth);
     /// Among types, and none (AnnotationForm::none).
     bool no_type(TSNode n) const;
     /// doc_types.cpp: what the comment above `n` says in `@tag {T}` (of `name`, with one),

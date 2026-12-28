@@ -23,8 +23,10 @@ bool marks_statics(std::string_view language) noexcept {
     return language != "kotlin" && language != "rust" && language != "python" && language != "go";
 }
 
-Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing, bool or_module) {
+Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefContext context,
+                               bool or_module) {
+    const auto type = in.type;
+    const auto enclosing = in.enclosing;
     if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
         const auto& from = self_.imports[*row];
         auto o = in_exports(from.targets, name, context);
@@ -34,7 +36,7 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         return o;
     }
     Provenance p = Provenance::resolved;
-    if (auto cls = type_named(type, enclosing, p)) {
+    if (auto cls = type_in(in, p)) {
         if (self_.language == "c") {
             cls = c_typedef_target(*cls, p);
         } else if (self_.language == "rust") {
@@ -49,8 +51,9 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         }
         return o;
     }
-    // Rust shows a type a file can spell: one not found comes from a crate.
-    if (self_.language == "rust") {
+    // Rust shows a type a file can spell: one not found comes from a crate. So does the first name
+    // of a path: `Map.Entry` is none that another package has.
+    if (self_.language == "rust" || is_type_path(self_.language, type)) {
         return {};
     }
     // `import java.lang.Integer;` binds the name to a class outside the index: no
@@ -183,7 +186,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
         there.at_ = in.at;
         auto proven = Provenance::resolved;
-        const auto type = there.type_named(in.type, in.enclosing, proven);
+        const auto type = there.type_in(in, proven);
         const auto then = type && proven == Provenance::resolved
                               ? find_member(*type, "then", RefContext::read, 0)
                               : std::nullopt;
@@ -216,7 +219,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     }
     if (in.itself && !called && ws_.names.mixed(there.self_.family)) { // `Store.INSTANCE`
         Provenance p = Provenance::resolved;
-        const auto cls = there.type_named(in.type, in.enclosing, p);
+        const auto cls = there.type_in(in, p);
         if (cls && p == Provenance::resolved && SharedPackages(there).holds_object(*cls, name)) {
             auto object = in;
             object.itself = false;
@@ -227,9 +230,8 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     // Rust's `db::load`: what stands before the name may be a module.
     const bool path = in.itself && there.self_.language == "rust";
     auto o = path ? there.rust_path(in.type, name, context, in.enclosing)
-                  : there.member_of_type(in.type, name, context, in.enclosing, true);
-    if (auto p = Provenance::resolved;
-        !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
+                  : there.member_of_type(in, name, context, true);
+    if (auto p = Provenance::resolved; !called && o.found() && there.type_in(in, p)) {
         if (const auto read = getter_of(ws_, o.targets, in.itself)) {
             o = Outcome::of({*read}, p);
         }
@@ -249,7 +251,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         // `extend Factory` may give the class a `new` of its own: unknown.
         Provenance p = Provenance::resolved;
         const auto cls = in.itself && !otherwise->itself && rec(in.file).language == "ruby"
-                             ? there.type_named(in.type, in.enclosing, p)
+                             ? there.type_in(in, p)
                              : std::nullopt;
         return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
     }
@@ -304,10 +306,10 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     // `deps.load()`: where the type has no such method, the call goes through the field that
     // holds the function, and that field is what is proven to be used.
     const bool fields = self_.callable_fields && context == RefContext::call;
-    const auto or_extensions = [&](Lookup& at, std::string_view type, std::uint32_t scope) {
-        auto o = at.member_of_type(type, name, context, scope);
+    const auto or_extensions = [&](Lookup& at, const TypeIn& type) {
+        auto o = at.member_of_type(type, name, context);
         if (fields && !o.found()) {
-            o = at.member_of_type(type, name, RefContext::read, scope);
+            o = at.member_of_type(type, name, RefContext::read);
             std::erase_if(o.targets, [&](SymRef t) {
                 return t.def == extract::kNone ||
                        !may_hold_function(rec(t.file).surface().defs.kind[t.def]);
@@ -317,13 +319,14 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         // C#: an extension method in scope here, where the type has none or beside one.
         auto p = Provenance::resolved;
         if (const auto cls =
-                self_.language == "csharp" && ws_.names.extensions(consult(name)) != nullptr
-                    ? at.type_named(type, scope, p)
+                self_.language == "csharp" &&
+                        ws_.names.extensions(self_.family, consult(name), ws_.records) != nullptr
+                    ? at.type_in(type, p)
                     : std::nullopt) {
             return csharp_extensions(std::move(o), *cls, p, name, context, enclosing);
         }
         if (auto all = o.targets; o.certain() && self_.language == "kotlin" &&
-                                  at.kotlin_extensions(type, scope, name, &all)) {
+                                  at.kotlin_extensions(type.type, type.enclosing, name, &all)) {
             if (auto both = Outcome::of(std::move(all), Provenance::heuristic); !both.certain()) {
                 return both; // an extension is the member itself (`fun Json.str()`) otherwise
             }
@@ -344,13 +347,13 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
             return {};
         }
         if (held->type.data() == type.type.data()) {
-            return or_extensions(*this, type.type, enclosing);
+            return or_extensions(*this, *held);
         }
         Lookup there(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
         there.at_ = held->at;
         there.rust_value_ = rust_value_;
         there.call_ = call_;
-        return or_extensions(there, held->type, held->enclosing);
+        return or_extensions(there, *held);
     }
     auto* const call = std::exchange(call_, nullptr); // `a.f(1).f(1, 2)`: of the last alone
     const auto of = follow(hint.text, here, hint.via == extract::TypeVia::call_result);
@@ -373,7 +376,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     if (there.self_.language == "ruby") {
         there.ruby().ask_of(at->itself);
     }
-    return or_extensions(there, at->type, at->enclosing);
+    return or_extensions(there, *at);
 }
 
 } // namespace ulsp::analysis::resolve

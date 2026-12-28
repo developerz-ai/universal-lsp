@@ -2,12 +2,13 @@
 #include "analysis/resolve/family.hpp"
 #include "engine/core/error.hpp"
 #include "imports.hpp"
+#include "outcome.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "shared_packages.hpp"
 #include "workspace.hpp"
 
 #include <algorithm>
-#include <array>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,62 +16,58 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-/// When a saved file's part in the tables beside its definitions' names has to be in them.
-enum class Joins : std::uint8_t {
-    /// Its packages, extensions or crates are asked for by whoever resolves, by no name.
-    at_once,
-    /// When a name is asked for: all of it is under names its facts have (Saved::may_have).
-    by_name,
-    /// It has none.
-    never,
-};
-
-/// By the language alone, whose file is not read for it.
-Joins joins(std::string_view language) {
-    constexpr std::array<std::string_view, 14> plain{
-        "bash",     "cmake", "css", "dockerfile", "graphql", "hcl",  "json",
-        "markdown", "make",  "nix", "scss",       "sql",     "toml", "yaml"};
-    if (std::ranges::find(plain, language) != plain.end()) {
-        return Joins::never;
-    }
-    return writes_from_anywhere(language) ? Joins::by_name : Joins::at_once;
+/// Whether the files of `language` have, by the names in them, what Workspace::join_those_with
+/// brings: whom they include or inherit (FileRecord::mixins), and what they write of others.
+bool under_names(std::string_view language) {
+    return writes_from_anywhere(language) || language == "php";
 }
 
-/// Whether the file is in a table that no name of its own leads to, and nothing saved of it says
-/// so (Saved::sets_autoload, Saved::provides).
-bool found_by_no_name(const FileRecord& record) {
+/// What `record` adds to the tables that nothing saved of `file` leads to: an answer would miss
+/// the file. Empty where that is nothing.
+std::string_view not_saved(const Saved& saved, FileId file, const FileRecord& record) {
     const auto& facts = record.surface();
-    return !facts.package.empty() || !record.folded.empty() || !record.rust_moved.empty() ||
-           facts.cpp.allocated() || record.file_class.has_value() ||
-           std::ranges::any_of(
-               facts.defs.modifiers,
-               [](extract::Modifiers m) { return (m & extract::modifier::receiver) != 0; }) ||
-           std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; });
+    if (sets_autoload(facts) && !saved.sets_autoload(file)) {
+        return "where constants are loaded from";
+    }
+    if (std::ranges::any_of(facts.tests.kind, extract::provides) && !saved.provides(file)) {
+        return "what a framework hands on";
+    }
+    if (package_key(facts.package) != saved.package(file)) {
+        return "its package";
+    }
+    if ((!record.mixins.empty() || !record.mixed_into.empty() || !record.member_writes.empty() ||
+         !record.class_bases.empty()) &&
+        !under_names(record.language)) {
+        return "whom it inherits, or whose members it writes";
+    }
+    if ((!record.folded.empty() || !record.rust_moved.empty() || c_family(facts.language) ||
+         found_by_no_name(facts)) &&
+        !saved.found_by_no_name(file)) {
+        return "what no name of it leads to";
+    }
+    return {};
 }
 
-/// Throws where joins() is wrong about the language of `record`, or what is saved of `file`
-/// about its facts: an answer would miss the file.
-void check_joins(const Saved& saved, FileId file, const FileRecord& record) {
-    const std::string path(saved.path(file));
-    const bool sets = sets_autoload(record.surface());
-    const bool provides = std::ranges::any_of(record.surface().tests.kind, extract::provides);
-    if ((sets && !saved.sets_autoload(file)) || (provides && !saved.provides(file))) {
+void check_saved(const Saved& saved, FileId file, const FileRecord& record) {
+    if (const auto what = not_saved(saved, file, record); !what.empty()) {
         throw core::InvariantError("resolve::FileRecords",
-                                   "'" + path + "' " +
-                                       (provides ? "hands on what it was not saved to provide"
-                                                 : "has autoload settings it was not saved with"),
+                                   "'" + std::string(saved.path(file)) + "' says " +
+                                       std::string(what) +
+                                       ", and nothing that was saved of it does",
                                    "say of a file what its facts say (resolve::Saved)");
     }
-    const auto when = joins(record.surface().language);
-    const bool under_names = !record.mixins.empty() || !record.mixed_into.empty() ||
-                             !record.member_writes.empty() || !record.class_bases.empty();
-    if ((when != Joins::at_once && found_by_no_name(record)) ||
-        (when == Joins::never && under_names)) {
-        throw core::InvariantError("resolve::FileRecords",
-                                   "'" + path + "' adds more to the tables than its language does",
-                                   "say in joins() (saved_files.cpp) when '" +
-                                       record.surface().language + "' files have to be read");
+}
+
+/// The saved files of `key` in `waiting`, which are none from now on.
+template <class Map, class Key>
+std::vector<FileId> taken(Map& waiting, const Key& key) {
+    const auto at = waiting.find(key);
+    if (at == waiting.end()) {
+        return {};
     }
+    auto files = std::move(at->second);
+    waiting.erase(at);
+    return files;
 }
 
 } // namespace
@@ -91,7 +88,7 @@ std::unique_ptr<FileRecord> FileRecords::read(FileId file) {
                                        " imports of '" + std::string(path) + "'",
                                    "attach the resolutions saved beside the facts");
     }
-    check_joins(saved, file, *record);
+    check_saved(saved, file, *record);
     record->imports = std::move(resolution.imports);
     index_imports(ws_, *record);
     record->import_stems = std::move(resolution.import_stems);
@@ -129,7 +126,10 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
         }
     }
     cargo.files_changed();
-    strings.also_finds([this](std::string_view name) { return saved->knows(name); });
+    strings.also_finds([this](std::string_view name) {
+        return saved->knows(name) || joins.of_package.contains(package_key(name)) ||
+               joins.of_class.contains(name);
+    });
     names.attach(*saved);
     reverse.attach(*saved);
     for (FileId file = 0; file < count; ++file) {
@@ -140,14 +140,25 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
         if (saved->sets_autoload(file)) {
             autoload.set(file, Autoload::settings_of(saved->facts(file)->surface()));
         }
-        learn_autoload(*this, language(file));
-        if (const auto when = joins(saved->language(file)); when == Joins::at_once) {
+        const auto speech = language(file);
+        learn_autoload(*this, speech);
+        if (saved->found_by_no_name(file)) {
             join(file);
-        } else {
-            joined[file] = when == Joins::never;
-            if (saved->provides(file)) {
-                providing.push_back(file);
-            }
+            continue;
+        }
+        if (under_names(speech)) {
+            joins.under_names.push_back(file);
+        }
+        if (saved->provides(file)) {
+            joins.providing.push_back(file);
+        }
+        const auto& receivers = rules_of(*this, speech).receivers;
+        if (const auto package = saved->package(file);
+            package != 0 && receivers.unseen_names == extract::UnseenNames::package) {
+            joins.of_package[package].push_back(file);
+        }
+        if (const auto& ending = receivers.elsewhere.file_class) {
+            joins.of_class[resolve::file_class(saved->path(file), *ending)].push_back(file);
         }
     }
 }
@@ -181,14 +192,14 @@ std::optional<FileId> Workspace::join_one_with(Sid name) {
         return std::nullopt;
     }
     const auto text = strings.str(name);
-    for (auto file = joined_to[name]; file < joined.size(); ++file) {
+    auto& next = joins.looked_to[name];
+    while (next < joins.under_names.size()) {
+        const auto file = joins.under_names[next++];
         if (!joined[file] && saved->may_have(file, text)) {
             join(file);
-            joined_to[name] = file + 1;
             return file;
         }
     }
-    joined_to[name] = static_cast<FileId>(joined.size());
     return std::nullopt;
 }
 
@@ -204,10 +215,24 @@ std::span<const Inclusion> Workspace::mixed_into(Sid name) {
 
 std::span<const SymRef> Workspace::providers(Sid family, Sid name) {
     // Not by the name: every test that is handed a `client` has it, and few files provide one.
-    for (const auto file : std::exchange(providing, {})) {
+    for (const auto file : std::exchange(joins.providing, {})) {
         join(file);
     }
     return names.providers(family, name);
+}
+
+std::span<const FileId> Workspace::in_package(Sid package) {
+    for (const auto file : taken(joins.of_package, package_key(strings.str(package)))) {
+        join(file);
+    }
+    return names.in_package(package);
+}
+
+std::span<const FileId> Workspace::file_class(Sid name) {
+    for (const auto file : taken(joins.of_class, strings.str(name))) {
+        join(file);
+    }
+    return names.file_class(name);
 }
 
 } // namespace ulsp::analysis::resolve

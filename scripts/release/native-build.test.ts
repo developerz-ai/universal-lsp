@@ -9,6 +9,7 @@ import {
   configureDev,
   graphLiteEnvironment,
   hostProblem,
+  MACOS_DEV_OPTIONS,
   macosDevEnvironment,
   NATIVE_TARGETS,
   parseArgs,
@@ -148,6 +149,11 @@ describe('native release build', () => {
     },
     60_000,
   );
+
+  it('makes no debug info on macOS either, as every lane of CI that no sanitizer reports from', () => {
+    // It was 1,085 MB of the 10 GB that all of main's caches share, where 330 hold the objects.
+    expect(MACOS_DEV_OPTIONS).toEqual(['-DULSP_DEBUG_INFO=OFF']);
+  });
 
   it('compiles graph-lite alone through ccache where there is one', () => {
     const env = { PATH: '/bin' };

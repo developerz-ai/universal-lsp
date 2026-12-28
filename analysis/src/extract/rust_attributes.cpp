@@ -4,7 +4,7 @@
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
-#include "analysis/parse/ts_handles.hpp"
+#include "analysis/parse/tree_walk.hpp"
 #include "interner.hpp"
 #include "rust_macro_items.hpp"
 
@@ -275,52 +275,60 @@ std::string rust_restriction(TSNode item, std::string_view source) {
 }
 
 void rust_macro_blocks_into(FileFacts& facts, TSNode root, std::string_view source,
-                            std::pmr::memory_resource* scratch) {
+                            ProseFinder* prose, std::pmr::memory_resource* scratch) {
+    constexpr std::string_view kCall = "macro_invocation";
+    const TSSymbol macro = ts_language_symbol_for_name(ts_node_language(root), kCall.data(),
+                                                       std::uint32_t{kCall.size()}, true);
     Interner intern(facts.strings, scratch);
     std::vector<std::pair<Span, StrRef>> calls;
-    parse::TreeCursor cursor(root);
-    for (bool more = true; more;) {
-        const auto node = cursor.node();
-        if (type_of(node) == "macro_invocation") {
-            // Where an item may stand: a statement (`m!(..);`, `m! { .. }`). A block's
-            // value (`{ m!(..) }`) is an expression, and writes none.
-            auto around = parse::parent_of(node);
-            const auto list = parse::last_named_child(node);
-            if (type_of(around) == "expression_statement") {
-                around = parse::parent_of(around);
-            } else if (type_of(list) != "token_tree" ||
-                       source.substr(ts_node_start_byte(list), 1) != "{") {
-                const auto after = parse::siblings_after(node); // `m!(..);`
-                around = !after.empty() && type_of(after.front()) == "empty_statement" ? around
-                                                                                       : TSNode{};
-            }
-            std::vector<Text> name;
-            segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
-            const auto place = ts_node_is_null(around) ? parse::parent_of(node) : around;
-            const bool among_items =
-                type_of(place) == "source_file" || (type_of(place) == "declaration_list" &&
-                                                    type_of(parse::parent_of(place)) == "mod_item");
-            if ((type_of(around) == "block" || among_items) && !name.empty()) {
-                // `println!`, `tracing::info!`; any other path (`a::info!`) names its own.
-                const bool known = (name.size() == 1 || rust_macro_crate(name.front())) &&
-                                   rust_known_macro(name.back());
-                // One of the project may write none either, given nothing that declares one.
-                const bool bare = name.size() == 1 && !rust_may_declare(list, source);
-                const auto at = ts_node_start_byte(node);
-                calls.push_back({among_items
-                                     ? Span{at, at}
-                                     : Span{ts_node_start_byte(around), ts_node_end_byte(around)},
-                                 known || bare ? intern(name.back()) : StrRef{}});
-            }
+    const auto read = [&](TSNode node) {
+        // Where an item may stand: a statement (`m!(..);`, `m! { .. }`). A block's
+        // value (`{ m!(..) }`) is an expression, and writes none.
+        auto around = parse::parent_of(node);
+        const auto list = parse::last_named_child(node);
+        if (type_of(around) == "expression_statement") {
+            around = parse::parent_of(around);
+        } else if (type_of(list) != "token_tree" ||
+                   source.substr(ts_node_start_byte(list), 1) != "{") {
+            const auto after = parse::siblings_after(node); // `m!(..);`
+            around =
+                !after.empty() && type_of(after.front()) == "empty_statement" ? around : TSNode{};
         }
-        more = ts_tree_cursor_goto_first_child(cursor.get());
-        while (!more && !ts_tree_cursor_goto_next_sibling(cursor.get())) {
-            if (!ts_tree_cursor_goto_parent(cursor.get())) {
-                break;
-            }
+        std::vector<Text> name;
+        segments_of(ts_node_child_by_field_name(node, "macro", 5), source, name);
+        const auto place = ts_node_is_null(around) ? parse::parent_of(node) : around;
+        const bool among_items =
+            type_of(place) == "source_file" || (type_of(place) == "declaration_list" &&
+                                                type_of(parse::parent_of(place)) == "mod_item");
+        if ((type_of(around) == "block" || among_items) && !name.empty()) {
+            // `println!`, `tracing::info!`; any other path (`a::info!`) names its own.
+            const bool known = (name.size() == 1 || rust_macro_crate(name.front())) &&
+                               rust_known_macro(name.back());
+            // One of the project may write none either, given nothing that declares one.
+            const bool bare = name.size() == 1 && !rust_may_declare(list, source);
+            const auto at = ts_node_start_byte(node);
+            calls.push_back({among_items
+                                 ? Span{at, at}
+                                 : Span{ts_node_start_byte(around), ts_node_end_byte(around)},
+                             known || bare ? intern(name.back()) : StrRef{}});
         }
-        more = more || !ts_node_eq(cursor.node(), root);
-    }
+    };
+    (void)parse::walk_tree(
+        root,
+        [&](TSNode node) {
+            if (prose != nullptr) {
+                prose->enter(node);
+            }
+            if (ts_node_symbol(node) == macro) {
+                read(node);
+            }
+            return true;
+        },
+        [&] {
+            if (prose != nullptr) {
+                prose->leave();
+            }
+        });
     const auto key = [](const auto& call) {
         return std::tuple{call.first.begin, call.first.end, call.second.offset, call.second.length};
     };

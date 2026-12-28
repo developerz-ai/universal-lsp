@@ -175,7 +175,9 @@ endif()
 # Counts what `sources` of `library` (as its CMakeLists.txt names them) do in the suite `name`: it
 # gets them compiled a second time, with a call at the start of each basic block. The suite's own
 # copy is the one it calls, whether the library is shared or static; a source left out calls the
-# library's, so name every one between the call and the loop that counts.
+# library's, so name every one between the call and the loop that counts. But for one that keeps
+# something for sources that are not named, as parse/parent_cache.cpp does for the thread: what the
+# suite's copy was told, the library's does not know.
 function(ulsp_count_steps name library)
     get_target_property(dir ${library} SOURCE_DIR)
     set(sources ${ARGN})

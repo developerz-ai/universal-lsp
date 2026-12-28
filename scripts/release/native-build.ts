@@ -39,7 +39,7 @@ import { OWN_GROUP, run, track } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
-import { expectWholeThrows } from '../lib/windows-throws.ts';
+import { expectWholeThrows, LINKED_OBJECTS } from '../lib/windows-throws.ts';
 
 export const NATIVE_TARGETS = ['darwin-arm64', 'darwin-x64', 'windows-x64'] as const;
 export type NativeTarget = (typeof NATIVE_TARGETS)[number];
@@ -256,6 +256,14 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   await stream(['cmake', '--preset', 'release-static', ...options], env);
   // -k 0: one run names every file that does not compile. A second one costs half an hour.
   await stream(['cmake', '--build', '--preset', 'release-static', '--', '-k', '0'], env);
+  if (target === 'windows-x64') {
+    // cmake/ReleaseStatic.cmake has the linker leave them; none there is an error too.
+    const objects = await expectWholeThrows(
+      join(REPO_ROOT, 'build/release-static/lto'),
+      LINKED_OBJECTS,
+    );
+    ok(`every exception ${objects} objects throw can be copied`);
+  }
   const staged = await stage(target, env);
   // Rosetta runs either, so nothing below would tell the wrong one under the right name.
   const built = cpu && (await capture(['lipo', '-archs', join(REPO_ROOT, staged.binary)])).trim();
@@ -294,6 +302,9 @@ export const WINDOWS_DEV_OPTIONS = [
   '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW',
   '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=',
 ];
+
+/** Nor in the macOS ones: it was two thirds of their compiler cache. */
+export const MACOS_DEV_OPTIONS = ['-DULSP_DEBUG_INFO=OFF'];
 
 export function windowsDevEnvironment(
   env: Record<string, string>,
@@ -373,7 +384,7 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
   for (const { phase, suite, shard } of parts) {
     const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
     if (suite === 'platform') driver.push('--platform');
-    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
+    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : MACOS_DEV_OPTIONS;
     if (phase !== 'test')
       await configureDev(kind, join(REPO_ROOT, 'build/dev'), () =>
         stream(['cmake', '--preset', 'dev', ...options], env),

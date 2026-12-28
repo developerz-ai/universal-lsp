@@ -9,10 +9,11 @@
  *
  * Fix: `if (!keep) { x = std::move(y); }`.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,graph-lite,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
 const ASSIGNED = /(?<![\w.>])(\w+(?:(?:\.|->)\w+)*) = ([^;{}]*);/g;
@@ -31,9 +32,10 @@ const isOperand = (value: string, variable: string): boolean => {
 };
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const code = cppCode(tree.text(rel));
     if (!code.includes('std::move')) continue;
     for (const match of code.matchAll(ASSIGNED)) {
       const [, variable = '', value = ''] = match;

@@ -8,7 +8,8 @@
  * the secret `sign` uses (by name; values are never readable), that Actions may
  * open pull requests (release-please acts with GITHUB_TOKEN), and the
  * `npm-publish` environment, restricted to `v*` tags, that npm trusted publishing
- * is bound to.
+ * is bound to. And that GitHub looks for holes: its alerts were off for months, beside a
+ * dependabot.yml that spoke of security updates.
  *
  *   bun run scripts/repo-settings.ts --check                    reads, never writes
  *   bun run scripts/repo-settings.ts --create-npm-environment   creates npm-publish
@@ -23,6 +24,17 @@ export const REPO = 'developerz-ai/universal-lsp';
 
 export class RepoSettingsError extends Error {}
 
+/** What GitHub looks for by itself, for nothing in a public repository. */
+export interface SecuritySettings {
+  vulnerability_alerts: boolean;
+  automated_security_fixes: boolean;
+  private_vulnerability_reporting: boolean;
+  secret_scanning: boolean;
+  secret_scanning_push_protection: boolean;
+  /** The languages of CodeQL's default setup. */
+  code_scanning: string[];
+}
+
 export interface RepoSettings {
   description: string;
   homepage: string;
@@ -30,9 +42,10 @@ export interface RepoSettings {
   has_discussions: boolean;
   allow_squash_merge: boolean;
   squash_merge_commit_title: string;
+  security: SecuritySettings;
 }
 
-const KEYS: Array<keyof RepoSettings> = [
+const KEYS: Array<Exclude<keyof RepoSettings, 'security'>> = [
   'description',
   'homepage',
   'topics',
@@ -40,6 +53,24 @@ const KEYS: Array<keyof RepoSettings> = [
   'allow_squash_merge',
   'squash_merge_commit_title',
 ];
+
+/** Each switch of `security`, and the `gh api` call that turns it on. */
+const SWITCHES: Record<Exclude<keyof SecuritySettings, 'code_scanning'>, string> = {
+  vulnerability_alerts: `-X PUT repos/${REPO}/vulnerability-alerts`,
+  automated_security_fixes: `-X PUT repos/${REPO}/automated-security-fixes`,
+  private_vulnerability_reporting: `-X PUT repos/${REPO}/private-vulnerability-reporting`,
+  secret_scanning: `-X PATCH repos/${REPO} -f 'security_and_analysis[secret_scanning][status]=enabled'`,
+  secret_scanning_push_protection: `-X PATCH repos/${REPO} -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled'`,
+};
+const switchNames = Object.keys(SWITCHES) as Array<keyof typeof SWITCHES>;
+
+function expectKeys(what: string, found: object | undefined, wanted: readonly string[]): void {
+  const [keys, expected] = [Object.keys(found ?? {}), wanted].map((names) => [...names].sort());
+  if (keys?.join() !== expected?.join())
+    throw new RepoSettingsError(
+      `${SETTINGS_DOC}: ${what} lists [${keys}], expected exactly [${expected}]`,
+    );
+}
 
 /** The JSON block under `## Repo settings`, checked against GitHub's own limits. */
 export function intendedSettings(doc: string): RepoSettings {
@@ -52,12 +83,8 @@ export function intendedSettings(doc: string): RepoSettings {
     throw new RepoSettingsError(`${SETTINGS_DOC}: "Repo settings" holds no \`\`\`json block`);
   }
   const settings = JSON.parse(block) as RepoSettings;
-  const keys = Object.keys(settings).sort().join();
-  if (keys !== [...KEYS].sort().join()) {
-    throw new RepoSettingsError(
-      `${SETTINGS_DOC}: "Repo settings" lists [${keys}], expected exactly [${[...KEYS].sort().join()}]`,
-    );
-  }
+  expectKeys('"Repo settings"', settings, [...KEYS, 'security']);
+  expectKeys('"security" there', settings.security, [...switchNames, 'code_scanning']);
   if (settings.description.length > 350) {
     throw new RepoSettingsError(
       `${SETTINGS_DOC}: description is ${settings.description.length} characters; GitHub allows 350`,
@@ -131,6 +158,36 @@ export function settingsDrift(want: RepoSettings, live: Partial<RepoSettings>): 
   );
 }
 
+/** One line per security setting whose live value differs, with the command that sets it. */
+export function securityDrift(want: SecuritySettings, live: SecuritySettings): string[] {
+  const differs = (key: string, now: string, then: string, fix: string) =>
+    `security.${key}: live is ${now}, intended is ${then}. Fix: gh api ${fix}`;
+  const drift = switchNames
+    .filter((key) => live[key] !== want[key])
+    .map((key) => differs(key, `${live[key]}`, `${want[key]}`, SWITCHES[key]));
+  // GitHub also lists `javascript` and `typescript`, which are parts of that one.
+  const parts = ['javascript', 'typescript'];
+  const shown = (languages: string[]) =>
+    languages
+      .filter((name) => !(parts.includes(name) && languages.includes(parts.join('-'))))
+      .sort()
+      .join(' ');
+  const [now, then] = [shown(live.code_scanning), shown(want.code_scanning)];
+  if (now !== then) {
+    const languages = then.split(' ').map((name) => ` -f 'languages[]=${name}'`);
+    drift.push(
+      differs(
+        'code_scanning',
+        now || 'nothing',
+        then,
+        `-X PATCH repos/${REPO}/code-scanning/default-setup -f state=configured ` +
+          `-f query_suite=default${languages.join('')}`,
+      ),
+    );
+  }
+  return drift;
+}
+
 /** `gh api <args>`, parsed; a failure names the call and exits. */
 async function ghApi(args: string[]): Promise<unknown> {
   const res = await run(['gh', 'api', ...args]);
@@ -159,6 +216,34 @@ async function liveEnvironment(): Promise<[boolean | undefined, EnvironmentPolic
     branch_policies: EnvironmentPolicy[];
   };
   return [true, listed.branch_policies];
+}
+
+/** The live security settings; `repository` is the answer of `repos/<repo>`. */
+async function liveSecurity(repository: unknown): Promise<SecuritySettings> {
+  const { security_and_analysis: scans = {} } = repository as {
+    security_and_analysis?: Record<string, { status: string }>;
+  };
+  const on = async (path: string) =>
+    ((await ghApi([`repos/${REPO}/${path}`])) as { enabled: boolean }).enabled;
+  // Answers with a status alone: 204 when they are on, 404 when they are off.
+  const alerts = await run(['gh', 'api', `repos/${REPO}/vulnerability-alerts`]);
+  if (alerts.code !== 0 && !alerts.stderr.includes('HTTP 404')) {
+    fail(`gh api vulnerability-alerts exited ${alerts.code}: ${alerts.stderr.trim()}`);
+    process.exit(1);
+  }
+  const setup = (await ghApi([`repos/${REPO}/code-scanning/default-setup`])) as {
+    state: string;
+    languages: string[];
+  };
+  return {
+    vulnerability_alerts: alerts.code === 0,
+    automated_security_fixes: await on('automated-security-fixes'),
+    private_vulnerability_reporting: await on('private-vulnerability-reporting'),
+    secret_scanning: scans.secret_scanning?.status === 'enabled',
+    secret_scanning_push_protection: scans.secret_scanning_push_protection?.status === 'enabled',
+    // Not set up, it lists what it could look at.
+    code_scanning: setup.state === 'configured' ? setup.languages : [],
+  };
 }
 
 /** Writes: the environment, restricted to `v*` tags. Idempotent. */
@@ -221,6 +306,7 @@ if (import.meta.main) {
   };
   const drift = [
     ...settingsDrift(want, live),
+    ...securityDrift(want.security, await liveSecurity(live)),
     ...missingSecrets(secrets).map(
       (name) =>
         `secret ${name}: not visible to ${REPO} (neither a repository secret nor a granted organisation secret)`,
@@ -241,6 +327,6 @@ if (import.meta.main) {
     process.exit(1);
   }
   ok(
-    `${REPO}: description, homepage, topics, merge settings, release secret, Actions PR permission and ${NPM_ENVIRONMENT} match ${SETTINGS_DOC}`,
+    `${REPO}: description, homepage, topics, merge and security settings, release secret, Actions PR permission and ${NPM_ENVIRONMENT} match ${SETTINGS_DOC}`,
   );
 }

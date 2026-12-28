@@ -11,8 +11,8 @@ ask ulsp.
 - **What breaks if X changes? Which tests run it?** `impact` with its handle or the working
   diff (`ulsp impact <symbol>`, `git diff | ulsp impact --diff -`), before the change and on
   your diff. A bug in one caller is often in its siblings: fix the cause where they meet.
-  `git diff | ulsp affected --diff -` prints only the test files to run, all of them where
-  nothing bounds the change.
+  With `list: "tests"` it names only the test files to run (`git diff | ulsp affected --diff -`),
+  all of them where nothing bounds the change.
 - **How does A get to B?** `path`. **What is in this repository?** `map`. **Where is code of
   this shape?** `structural_search` (`ulsp sg '<pattern>' --lang <id>`), with `$X` and `$$$`.
 - Symbol lines carry a `#handle` that every tool accepts instead of a name.

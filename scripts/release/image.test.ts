@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { type RunResult, run } from '../lib/cmd.ts';
@@ -57,6 +57,8 @@ async function publish(world: World = {}, latest = true) {
       expect(after('--output')).toContain(`name=${IMAGE},push-by-digest=true`);
       const context = argv.at(-1) as string;
       const of = (cpu: string) => readFileSync(join(context, cpu, 'ulsp'), 'utf8');
+      // Whoever the container runs as writes the index there (docker/image.Dockerfile).
+      expect((statSync(join(context, 'root/cache')).mode & 0o7777).toString(8)).toBe('1777');
       pushed[BUILT] = world.serves ?? { amd64: of('amd64'), arm64: of('arm64') };
       const digest = BUILT.split('@')[1];
       await Bun.write(

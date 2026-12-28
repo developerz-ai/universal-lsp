@@ -92,6 +92,11 @@ std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::ui
     return ParameterRef{callee, it->parameter};
 }
 
+/// The node that owns the references in definition `def` of `file`: kNone, the file's.
+static std::uint32_t source_of(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t def) {
+    return def == kNone ? snap.file_node(file) : snap.row_node(snap.rows_of_file(file)[def]);
+}
+
 std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterRef parameter) {
     std::vector<ReferenceSite> out;
     const auto& facts = snap.files()[parameter.file]->extracted->facts();
@@ -105,22 +110,23 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
         }
     }
     if (owner_row != kNoIndex) {
-        const auto callee = snap.row_node(owner_row);
-        const auto callee_id = snap.graph().id(callee);
-        std::set<std::uint32_t> callers;
-        for (const QueryEdge& e : snap.graph().in(callee)) {
-            const NodeRef& caller = snap.graph().ref(e.node);
-            if (!callers.insert(caller.file).second || snap.files()[caller.file]->is_config()) {
+        // By the labels, not by who has an edge to it: `Till(limit=3)` has one to the class, or to
+        // one below that has this constructor.
+        const auto callee = snap.graph().id(snap.row_node(owner_row));
+        for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
+            const auto& there = snap.files()[file];
+            if (there->is_config()) {
                 continue;
             }
-            const auto& there = snap.files()[caller.file];
-            const auto& refs = there->extracted->facts().refs;
             for (const auto& t : there->resolved.keyword_targets) {
-                if (t.callee_node == callee_id && t.parameter == parameter.parameter) {
-                    const auto& range = refs.range[t.reference];
-                    out.push_back({caller.file, range.bytes.begin, range.bytes.end, true, e.node,
-                                   range.start_line, false, true, false});
+                if (t.callee_node != callee || t.parameter != parameter.parameter) {
+                    continue;
                 }
+                const auto& refs = there->extracted->facts().refs;
+                const auto& range = refs.range[t.reference];
+                out.push_back({file, range.bytes.begin, range.bytes.end, true,
+                               source_of(snap, file, refs.enclosing[t.reference]), range.start_line,
+                               false, true, false});
             }
         }
     }
@@ -224,15 +230,17 @@ std::vector<ReferenceSite> reference_sites(const IndexSnapshot& snap, std::uint3
             continue;
         }
         // A source that also reaches another symbol of this name cannot say which one a site means.
-        bool ambiguous = false;
-        for (const QueryEdge& o : snap.graph().out(e.node)) {
-            const NodeRef& other = snap.graph().ref(o.node);
-            ambiguous = ambiguous || (other.row != kNoIndex && is_dependency(o.kind) &&
-                                      !ours(o.node) && table.name(other.row) == name);
-        }
+        // A guess never does: what else it reaches, every candidate of its other guesses, is not
+        // gone through for it.
+        const bool ambiguous =
+            certain(e) && std::ranges::any_of(snap.graph().out(e.node), [&](const QueryEdge& o) {
+                const NodeRef& other = snap.graph().ref(o.node);
+                return other.row != kNoIndex && is_dependency(o.kind) && !ours(o.node) &&
+                       table.name(other.row) == name;
+            });
         const NodeRef& from = snap.graph().ref(e.node);
         const auto scope = from.row == kNoIndex ? kNone : snap.row_def(from.row);
-        files[from.file][scope] = {e.node, certain(e) && !ambiguous, certain(e) && ambiguous};
+        files[from.file][scope] = {e.node, certain(e) && !ambiguous, ambiguous};
     }
     std::vector<ReferenceSite> sites;
     for (const auto& [file, scopes] : files) {

@@ -32,13 +32,6 @@ struct Blocks {
     bool from_statement; // what stands before it does not see it
 };
 
-bool script(Text language) {
-    static constexpr std::array scripts{Text{"javascript"}, Text{"typescript"}, Text{"tsx"},
-                                        Text{"vue"},        Text{"svelte"},     Text{"astro"},
-                                        Text{"html"}};
-    return std::ranges::find(scripts, language) != scripts.end();
-}
-
 /// JavaScript's `var` belongs to its function, or to the whole script: no block holds
 /// it. A TypeScript `namespace N { }` (or `module N { }`) compiles to a function, so
 /// it holds its own.
@@ -95,13 +88,20 @@ Blocks blocks_of(Text language) {
     if (language == "gdscript") {
         return {godot, false};
     }
-    if (script(language)) {
+    if (holds_scripts(language)) {
         return {script_blocks, false};
     }
     return {{}, false};
 }
 
 } // namespace
+
+bool holds_scripts(Text language) {
+    static constexpr std::array scripts{Text{"javascript"}, Text{"typescript"}, Text{"tsx"},
+                                        Text{"vue"},        Text{"svelte"},     Text{"astro"},
+                                        Text{"html"}};
+    return std::ranges::find(scripts, language) != scripts.end();
+}
 
 Text PythonDeclarations::declared(TSNode body, Text name) {
     auto [at, fresh] = by_body_.try_emplace(body.id);
@@ -138,12 +138,12 @@ void PythonDeclarations::read(TSNode body, Names& out) const {
 }
 
 Span visible_span(TSNode statement, Text language, PythonDeclarations& python, Text name) {
-    if (script(language) && type_of(statement) == "variable_declaration") {
+    if (holds_scripts(language) && type_of(statement) == "variable_declaration") {
         return function_of(statement);
     }
     // `for (let x = ...;;)`: the loop's own, not the block's it stands in.
     if (const auto loop = parse::parent_of(statement);
-        script(language) && type_of(loop) == "for_statement") {
+        holds_scripts(language) && type_of(loop) == "for_statement") {
         return {ts_node_start_byte(loop), ts_node_end_byte(loop)};
     }
     const auto blocks = blocks_of(language);

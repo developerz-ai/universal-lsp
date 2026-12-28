@@ -64,9 +64,11 @@ add_library(ulsp_analysis
     src/extract/doc_text.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
+    src/extract/facts_places.cpp
     src/extract/file_facts.cpp
     src/extract/framework_runs.cpp
     src/extract/import_scopes.cpp
+    src/extract/script_blocks.cpp
     src/extract/java_switch.cpp
     src/extract/jvm_receiver.cpp
     src/extract/nested_spans.cpp
@@ -184,6 +186,7 @@ add_library(ulsp_analysis
     src/resolve/kotlin_extensions.cpp
     src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
+    src/resolve/extension_names.cpp
     src/resolve/extensions.cpp
     src/resolve/lookup.cpp
     src/resolve/lookup_global.cpp
@@ -191,6 +194,7 @@ add_library(ulsp_analysis
     src/resolve/outcome.cpp
     src/resolve/overloads.cpp
     src/resolve/package_paths.cpp
+    src/resolve/package_targets.cpp
     src/resolve/paths.cpp
     src/resolve/cargo_crates.cpp
     src/resolve/cargo_manifest.cpp
@@ -199,6 +203,7 @@ add_library(ulsp_analysis
     src/resolve/msbuild.cpp
     src/resolve/msbuild_items.cpp
     src/resolve/toml.cpp
+    src/resolve/written_types.cpp
     src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
@@ -215,6 +220,7 @@ add_library(ulsp_analysis
     src/resolve/proven_bases.cpp
     src/resolve/providers.cpp
     src/resolve/python_super.cpp
+    src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
@@ -293,6 +299,7 @@ add_library(ulsp_analysis
     src/types/parameters.cpp
     src/types/provided.cpp
     src/types/parts.cpp
+    src/types/places.cpp
     src/types/patterns.cpp
     src/types/rebinds.cpp
     src/types/receiver_methods.cpp

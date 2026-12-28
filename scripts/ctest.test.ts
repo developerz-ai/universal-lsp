@@ -151,6 +151,16 @@ describe('scripts/ctest.ts', () => {
     expect(got.stderr).toEndWith("--shuffle 2 -R '^(engine_pool_test)\\.'\n");
   });
 
+  it('refuses a regex of which a branch matches nothing: what it names is not proven', async () => {
+    const typo = await drive(['Pool.a'], ['-R', 'Pool|Pol\\.b']);
+    expect(typo).toMatchObject({ code: 1 });
+    expect(typo.stderr).toContain("no test matches 'Pol\\.b', a part of 'Pool|Pol\\.b'");
+    expect((await drive(['Pool.a'], ['-R', 'Pool|a$'])).code).toBe(0);
+    expect((await drive(['Pool.AB'], ['-R', '\\.Pool\\.(A|B)+$'])).code).toBe(0);
+    // Another flag may have taken its tests out on purpose.
+    expect((await drive(['Pool.a'], ['-R', 'Pool|gone', '-E', 'gone'])).code).toBe(0);
+  });
+
   it('refuses to be green over nothing, and arguments it does not know', async () => {
     expect(await drive([])).toMatchObject({ code: 1 });
     expect(await drive(['Pool.one'], ['--shuffle', '1'])).toMatchObject({ code: 1 });

@@ -1,5 +1,7 @@
 #include "analysis/extract/block_scopes.hpp"
 
+#include "import_scopes.hpp"
+
 #include <algorithm>
 #include <tuple>
 #include <utility>
@@ -71,12 +73,12 @@ std::uint32_t BlockScopes::depth(std::uint32_t scope) const {
 std::vector<std::uint32_t> confined(const FileFacts& facts) {
     auto out = titled_tests(facts);
     const BlockScopes blocks(facts);
-    if (facts.snippets.empty() && blocks.empty()) {
+    if (facts.snippets.empty() && blocks.empty() && facts.defs.block.empty()) {
         return out;
     }
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         const auto at = facts.defs.name_range[d].bytes.begin;
-        if (facts.quoted_at(at) != kNone ||
+        if (facts.quoted_at(at) != kNone || of_a_block(facts, d) ||
             (free_method(facts, d) && blocks.confines(blocks.at(at)))) {
             out.push_back(d);
         }
@@ -85,6 +87,13 @@ std::vector<std::uint32_t> confined(const FileFacts& facts) {
     const auto again = std::ranges::unique(out);
     out.erase(again.begin(), again.end());
     return out;
+}
+
+bool of_a_block(const FileFacts& facts, std::uint32_t def) {
+    const auto around = facts.defs.parent[def];
+    const bool of_a_value = around != kNone && holds_value(facts.defs.kind[around]);
+    return !facts.block_of(def).empty() && !of_a_value && detail::holds_scripts(facts.language) &&
+           facts.language != "javascript";
 }
 
 bool free_method(const FileFacts& facts, std::uint32_t def) {

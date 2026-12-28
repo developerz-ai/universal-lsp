@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { symlinkSync } from 'node:fs';
 
 import { fixture } from '../lib/fixture.ts';
 import { ROOT_CHARS, run } from './agent-docs.ts';
@@ -31,9 +32,20 @@ async function findings(docs: Record<string, string>) {
 
 describe('agent-docs', () => {
   it('holds CLAUDE.md to what every session can afford', async () => {
-    expect(await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS) })).toEqual([]);
-    const [over] = await findings({ 'CLAUDE.md': 'x'.repeat(ROOT_CHARS + 1) });
+    const both = (text: string) => ({ 'CLAUDE.md': text, 'AGENTS.md': text });
+    expect(await findings(both('x'.repeat(ROOT_CHARS)))).toEqual([]);
+    const [over] = await findings(both('x'.repeat(ROOT_CHARS + 1)));
     expect(over?.message).toContain(`${ROOT_CHARS + 1} characters`);
+  });
+
+  it('holds AGENTS.md to be CLAUDE.md, as a link, or as what a checkout without links makes of one', async () => {
+    const said = async (docs: Record<string, string>) => (await findings(docs)).map((f) => f.file);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'Rules.\n' })).toEqual([]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'CLAUDE.md' })).toEqual([]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n', 'AGENTS.md': 'Other rules.\n' })).toEqual([
+      'AGENTS.md',
+    ]);
+    expect(await said({ 'CLAUDE.md': 'Rules.\n' })).toEqual(['AGENTS.md']);
   });
 
   it('holds each agent, command and skill to its budget, and its frontmatter to YAML', async () => {
@@ -76,6 +88,23 @@ describe('agent-docs', () => {
     expect(f?.line).toBe(1);
     expect(f?.message).toContain('`bin/dev fuzz`');
     expect(f?.message).toContain('asan, build, tsan');
+  });
+
+  it('reads CLAUDE.md, once, whatever stands for it as AGENTS.md', async () => {
+    const text = 'Rules.\nRun `bin/dev fuzz` now.\n';
+    const at = async (docs: Record<string, string>, link = false) => {
+      const fx = await fixture({ ...REALITY, ...docs });
+      try {
+        if (link) symlinkSync('CLAUDE.md', `${fx.root}/AGENTS.md`);
+        return (await run(fx.root)).map(({ file, line }) => `${file}:${line}`);
+      } finally {
+        fx.dispose();
+      }
+    };
+    expect(await at({ 'CLAUDE.md': text, 'AGENTS.md': 'CLAUDE.md' })).toEqual(['CLAUDE.md:2']);
+    expect(await at({ 'CLAUDE.md': text, 'AGENTS.md': text })).toEqual(['CLAUDE.md:2']);
+    if (process.platform !== 'win32')
+      expect(await at({ 'CLAUDE.md': text }, true)).toEqual(['CLAUDE.md:2']);
   });
 
   it('accepts real subcommands and placeholders; a usage elsewhere is not a subcommand', async () => {

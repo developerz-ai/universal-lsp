@@ -524,7 +524,8 @@ does not prove the uses of its importers: they are listed, and `apply` is refuse
 `allow_heuristic` (`engine/src/index/handed_out.cpp`).
 
 A method is renamed with what it overrides and what overrides it (`overrides` edges), which the
-answer lists as `renamed with it`. A base that is not indexed and may declare the method stops the
+answer lists as `renamed with it`. So is an attribute that Python's `self.x = 1` makes in a class and
+in its base: the object has one. A base that is not indexed and may declare the method stops the
 rename and is named: a library calls it by the name it has there. That is any such base of a class
 in the family, but for a `private` or a compiled language's `static` method, and in Kotlin and for
 a C# class only where the method says `override`. `allow_heuristic: true` is how to say that the
@@ -695,9 +696,10 @@ test until one is proven.
 The proven ones are listed the nearest first, as many as have room beside the dependents, and the
 answer says how many more there are. `list: "tests"` has them all, a page at a time: the list
 `ulsp affected` prints ([cli.md](cli.md#test-selection-in-ci)), those that proven edges tie to the
-change first, and why, where it is every test file. A deadline that passes makes it every test file
-too, with `status: partial` and no cursor: the next answer has another list, so the `next:` is the
-same call from its start.
+change first, and why, where it is every test file. The answer names that call each time, for of the
+tests that run a function proven edges lead to under half ([evals.md](evals.md)). A deadline that
+passes makes it every test file too, with `status: partial` and no cursor: the next answer has
+another list, so the `next:` is the same call from its start.
 
 The search reads test files alone, for the names of the first 50 changed symbols, until the
 deadline. It parses 256 KiB of them, or 64 KiB where a test is proven; what it left is said:
@@ -786,7 +788,14 @@ again:
 ```
 
 A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
-`(uncertain, the only fit)` where no type proves the one definition it can mean.
+`(uncertain, the only fit)` where no type proves the one definition it can mean. Where four guesses
+or more of a symbol all say the same, the heading says it for them, `(301; 300 uncertain, each 1 of 7
+fits)`, and each reads `(uncertain)`.
+
+What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
+`unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
+says anything there. A deadline cuts the search for them all at one place, and namesakes have the same
+tests. The blast radius and the uses each begin anew, so what is `above` is never cut to the budget.
 
 `Till#open`, `Till::open`, `Till.open` and `Till open` all mean the `open` of `Till`. What else is
 called `open` is one line after the uses: how many, and where the first three are. A bare `open`
@@ -1029,6 +1038,12 @@ times as many: the first by the hash of their key, so that an index with more sy
 nearly the same ones. By row, 916 more symbols on django moved a hub into the 200 and the p99 of
 `impact` from 0.6 to 2.3 ms, while the same calls had become faster. Each line ends with the slowest
 call, which says whose change it is.
+
+`engine_mcp_replay <root> <calls> <answers> [passes]` (same build) puts the calls of a file to the
+tools, one a line, and writes down what each answers and what it took. Two builds over one index: `diff`
+of their answers is what a change did to them, and under callgrind, whose counts no load moves, what it
+saved. `bench/replay_calls.ts <checkout> <endings>` makes such a file, for a project in Go, Java, Kotlin,
+Python, Rust, Swift or TypeScript.
 
 `engine_structural_bench <root> <lang> <ext> <pattern> [inside-rule] [rounds]` (same
 build) times `structural_search`'s scan with and without the literal prefilter, and a

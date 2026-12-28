@@ -14,11 +14,10 @@
  * `std::pair`, `std::size_t`, `std::less`), where a finding would be a formality.
  */
 import { posix } from 'node:path';
-import { Glob } from 'bun';
-
 import { cppCodeLines } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 export const name = 'std-includes';
 export const describe =
@@ -143,12 +142,13 @@ function read(file: string, text: string, isOurs: (path: string) => boolean): So
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
-  const tracked = new Set(new Glob(SCAN).scanSync({ cwd: root }));
+  const tree = sourceTree(root);
+  const tracked = new Set(tree.files(SCAN));
   const sources = new Map<string, Source>();
   for (const file of tracked)
     sources.set(
       file,
-      read(file, await Bun.file(`${root}/${file}`).text(), (path) => tracked.has(path)),
+      read(file, tree.text(file), (path) => tracked.has(path)),
     );
 
   /** Every standard header `file` includes, through ours as well. */
@@ -164,7 +164,7 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
   };
 
   const findings: Finding[] = [];
-  for (const file of [...tracked].sort()) {
+  for (const file of tracked) {
     const std = reached(file);
     for (const [header, { line, name: used }] of sources.get(file)?.uses ?? [])
       if (!std.has(header))

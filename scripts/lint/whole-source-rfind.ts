@@ -17,10 +17,11 @@
  * Fix: keep the offset where the thing was read, or rfind within a bounded
  * window (`source.substr(line_start, n).rfind(...)`).
  */
-import { Glob } from 'bun';
-import { cppCodeLines } from '../lib/cpp-code.ts';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{analysis,engine}/{src,include}/**/*.{c,cc,cpp,h,hpp}';
 const CHAR_NEEDLE = String.raw`(?:u8|[uUL])?'[^'\n]*'\s*[,)]`; // its contents blanked; `L'/'` too
@@ -36,9 +37,10 @@ export const describe =
   'no substring rfind over whole-file text: libc++ scans it forward from byte 0';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
-    const text = cppCodeLines(await Bun.file(`${root}/${rel}`).text(), 'blank').join('\n');
+  for (const rel of tree.files(SCAN)) {
+    const text = cppCode(tree.text(rel), 'blank');
     for (const match of text.matchAll(BANNED)) {
       findings.push({
         file: rel,

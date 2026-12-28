@@ -1,51 +1,61 @@
 #include "index/scanned_files.hpp"
 
 #include "engine/index/queries.hpp"
+#include "index/index_layout.hpp"
 #include "index/name_verdict.hpp"
 
-#include <set>
+#include <algorithm>
+#include <cstddef>
 
 namespace ulsp::indexer {
 
 namespace {
 
-/// Whether its files share names with those of `group`, or use them as a page does a script's.
-bool at_home(std::string_view language, std::string_view group) {
-    return speech(language) == group || uses_names_of(language, group);
+/// Whether `pass` reads the files of `language`: at home are those that share names with its
+/// group's, or use them as a page does a script's.
+bool reads(std::string_view language, const Pass& pass) {
+    const bool home = speech(language) == pass.group || uses_names_of(language, pass.group);
+    return pass.abroad ? !home && !is_data(language) && speech(language) != speech("css") : home;
 }
 
 } // namespace
 
-bool can_spell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass) {
-    const auto& record = *snap.files()[file];
-    if (record.is_config()) {
-        return false;
+PassFiles::PassFiles(const IndexSnapshot& snap, const Pass& pass) {
+    const FileLanguages& files = snap.layout().languages(snap.files());
+    of_ = files.of;
+    says_.reserve(files.names.size());
+    for (const std::string& language : files.names) {
+        says_.push_back({.can_spell = !language.empty() && reads(language, pass),
+                         .words_tell = pass.abroad || speech(language) == pass.group ||
+                                       words_are_whole(language, pass.group)});
     }
-    const auto language = record.language();
-    const bool home = at_home(language, pass.group);
-    return pass.abroad ? !home && !is_data(language) && speech(language) != speech("css") : home;
-}
-
-bool words_tell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass) {
-    const auto language = snap.files()[file]->language();
-    return pass.abroad || speech(language) == pass.group || words_are_whole(language, pass.group);
 }
 
 std::vector<std::string> languages_read(const IndexSnapshot& snap, const ScannedFiles& files,
                                         const Pass& pass) {
-    std::set<std::string_view> read;
-    std::set<std::string_view> other;
+    const FileLanguages& all = snap.layout().languages(snap.files());
+    std::vector<bool> there(all.names.size());
     for (std::uint32_t at = 0; at < files.size(); ++at) {
-        const auto language = snap.files()[files[at]]->language();
-        if (language.empty() || read.contains(language) || other.contains(language)) {
+        there[all.of[files[at]]] = true;
+    }
+    std::vector<std::string> read;
+    bool others = false;
+    for (std::size_t i = 0; i < there.size(); ++i) {
+        const std::string& language = all.names[i];
+        if (!there[i] || language.empty()) {
             continue;
         }
-        const bool looked = can_spell(snap, files[at], {pass.group}) ||
-                            (pass.abroad && can_spell(snap, files[at], pass));
-        (looked ? read : other).insert(language);
+        if (reads(language, {pass.group}) || (pass.abroad && reads(language, pass))) {
+            read.push_back(language);
+        } else {
+            others = true;
+        }
     }
-    return other.empty() ? std::vector<std::string>{}
-                         : std::vector<std::string>(read.begin(), read.end());
+    if (!others) {
+        return {};
+    }
+    std::ranges::sort(read);
+    return read;
 }
 
 } // namespace ulsp::indexer

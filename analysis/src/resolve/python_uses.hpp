@@ -1,0 +1,50 @@
+// What a name means in Python where the class of it does not say: an attribute that an instance is
+// given beside a base, a value written where a type stands, a class called.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP
+
+#include "analysis/resolve/types.hpp"
+#include "outcome.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace ulsp::analysis::resolve {
+
+class Lookup;
+
+/// Asked from the file of a Lookup, which outlives it.
+class PythonUses {
+public:
+    explicit PythonUses(Lookup& lookup) : in_(lookup) {}
+
+    /// Whether `member` is an attribute that `self.x = 1` makes in a class with a base
+    /// (modifier::handed): of its instances, and never of the class.
+    bool of_instances(SymRef member) const;
+
+    /// Whether the body of a class says what one of `found`, its members or a base's, is: a value,
+    /// a type, a property, a method. What a class below assigns is that one then. Where a method
+    /// assigns it too and nothing says more, each class has its own, as in Ruby.
+    bool declared(std::span<const SymRef> found) const;
+
+    /// The variable that reference `ref` names where a type or a base is written: `a: IncEx` of
+    /// `IncEx = Union[int, str]`, `class Till(Base)` of `Base = declarative_base()`.
+    Outcome value(std::uint32_t ref);
+
+    /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
+    /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
+    /// that a decorator is given, of a base of such a one, or of one with a base that is not here.
+    std::optional<SymRef> constructor(SymRef cls, std::string_view keyword);
+
+private:
+    /// `self.x = 1` in a method of its class makes `member`.
+    bool assigned(SymRef member) const;
+
+    Lookup& in_;
+};
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_PYTHON_USES_HPP

@@ -1,5 +1,6 @@
 // The definitions that have to be called the same: a method, what it overrides, and what overrides
 // any of those (`overrides` edges). One of them renamed alone does not compile, or runs another.
+// So does an attribute that Python's `self.x = 1` makes in a class and in its base (callers.hpp).
 //
 // A rename takes the whole family, and cannot where a base that is not indexed may declare the
 // method too: a library calls it by the name it has there.

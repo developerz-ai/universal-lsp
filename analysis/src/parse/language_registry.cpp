@@ -249,6 +249,9 @@ Queries Language::queries() const {
         }
         c->locals = scope_locked();
         c->injections = injections_locked();
+        if (c->injections != nullptr) {
+            c->injection_nodes.emplace(*c->injections, lang);
+        }
         compiled_ = std::move(c);
     }
     return Queries(compiled_);

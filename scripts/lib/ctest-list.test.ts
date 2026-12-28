@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { listedTests, testsOf } from './ctest-list.ts';
+import { alternativesOf, listedTests, testsOf } from './ctest-list.ts';
 
 const property = (name: string, value: unknown) => ({ name, value });
 
@@ -116,5 +116,38 @@ describe('the tests ctest lists', () => {
   it('are refused when ctest printed something else', () => {
     expect(() => listedTests('{}')).toThrow('no `tests` array');
     expect(() => listedTests('CMake Error')).toThrow('what is no JSON');
+  });
+});
+
+describe('alternativesOf', () => {
+  it('reads each branch of a regex as a regex of its own', () => {
+    for (const [regex, branches] of [
+      ['Pool', ['Pool']],
+      ['Pool|PrivateDir', ['Pool', 'PrivateDir']],
+      ['^(engine_a|engine_b)\\.', ['^(engine_a)\\.', '^(engine_b)\\.']],
+      // The first group that has any: what is behind it is the same for each.
+      ['^(a|b)(\\.|_NOT_BUILT$)', ['^(a)(\\.|_NOT_BUILT$)', '^(b)(\\.|_NOT_BUILT$)']],
+      ['a(b(c|d)|e)', ['a(b(c|d))', 'a(e)']],
+      ['a[|(]b\\|c|d', ['a[|(]b\\|c', 'd']],
+      ['^engine_', ['^engine_']],
+      // Repeated, the others may stand beside it; left out, it is not there.
+      ['^(a|b)+$', ['^(a|b)*(a)(a|b)*$', '^(a|b)*(b)(a|b)*$']],
+      ['x(a|b)*', ['x(a|b)*(a)(a|b)*', 'x(a|b)*(b)(a|b)*']],
+      ['x(a|b)?y', ['x(a)y', 'x(b)y']],
+      ['((a|b)x)+y', ['((a|b)x)*((a)x)((a|b)x)*y', '((a|b)x)*((b)x)((a|b)x)*y']],
+    ] as const)
+      expect({ regex, branches: alternativesOf(regex) }).toEqual({
+        regex,
+        branches: [...branches],
+      });
+  });
+
+  it('finds a branch in a name that has several, and no branch that no name has', () => {
+    const dead = (regex: string, name: string) =>
+      alternativesOf(regex).filter((branch) => !new RegExp(branch).test(name));
+    expect(dead('^Pool\\.(A|B)+$', 'Pool.AB')).toEqual([]);
+    expect(dead('^Pool\\.((A|B)_?)+$', 'Pool.A_B')).toEqual([]);
+    for (const repeat of ['+', '*', '?'])
+      expect(dead(`^Pool\\.(A|C)${repeat}`, 'Pool.AB')).toHaveLength(1);
   });
 });

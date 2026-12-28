@@ -94,7 +94,9 @@ After `ulsp init`, in a shell that stops at a failure (`bash -e`, as CI runs one
 through a file for that: of a failed `git diff` in a pipe only "nothing changed" is left.
 
 **What is printed is a list that is safe to run.** Where the code bounds what the change can
-break, it is those tests, and no other test here can reach the change; one that only may is listed.
+break, it is those tests, and nothing here says that another can reach the change; one that only may
+is listed. A way to a test that no code says is missed: of 300 functions of django two lacked a test
+that a template leads to ([evals.md](evals.md#which-tests-run-it-held-to-what-ran-2026-12-28)).
 Where nothing bounds it, it is every test file, with one line on stderr that says why. Nothing
 printed, on stderr either, and exit 0: no test here can break.
 
@@ -165,6 +167,9 @@ then: the search ends with the first place where the program starts. A place tha
 to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and the line then says
 "may reach" and names what was guessed. `--json` stops at the same place, with the reasons found by
 then.
+
+A list that is not every test file and is over half of them, 20 or more, says so too: `ulsp: 33 of all
+40 test files are selected; --sure lists the 2 of 33 that proven edges tie to the change`.
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 

@@ -128,3 +128,47 @@ export function testsOf(listed: readonly ListedTest[]): Test[] {
     return [test];
   });
 }
+
+/**
+ * `regex` once for each branch of its first alternation, at the top or in a group, as what only
+ * the names that have this branch match: `^(a|b)\\.` is `^(a)\\.` and `^(b)\\.`. Where the group
+ * repeats, the others may stand around it, `ab` has both of `(a|b)+`: `(a|b)*(a)(a|b)*`. Of a regex
+ * with none, itself. A branch that matches nothing is a suite somebody named and never ran, and
+ * its absence among the failures reads as a pass.
+ */
+export function alternativesOf(regex: string): string[] {
+  interface Group {
+    from: number;
+    bars: number[];
+    to: number;
+    within?: Group;
+  }
+  const whole: Group = { from: 0, bars: [], to: regex.length };
+  const open = [whole];
+  const groups = [whole];
+  for (let i = 0; i < regex.length; i++) {
+    const c = regex[i];
+    if (c === '\\') i++;
+    else if (c === '[') i = Math.max(i, regex.indexOf(']', i + 2));
+    else if (c === '(') {
+      open.push({ from: i + 1, bars: [], to: regex.length, within: open.at(-1) });
+      groups.push(open.at(-1) as Group);
+    } else if (c === '|') open.at(-1)?.bars.push(i);
+    else if (c === ')' && open.length > 1) (open.pop() as Group).to = i;
+  }
+  const first = groups.find(({ bars }) => bars.length > 0);
+  if (first === undefined) return [regex];
+  return [first.from - 1, ...first.bars].map((bar, i) => {
+    let one = regex.slice(bar + 1, first.bars[i] ?? first.to);
+    // Outwards: a group around it can repeat too.
+    for (let group = first; group.within !== undefined; group = group.within) {
+      const { from, to, within } = group;
+      const [repeat = ''] = /^[?*+]/.exec(regex.slice(to + 1)) ?? [];
+      const others = repeat === '' || repeat === '?' ? '' : `(${regex.slice(from, to)})*`;
+      one =
+        `${regex.slice(within.from, from - 1)}${others}(${one})${others}` +
+        regex.slice(to + 1 + repeat.length, within.to);
+    }
+    return one;
+  });
+}

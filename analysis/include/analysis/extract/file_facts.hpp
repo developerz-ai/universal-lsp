@@ -62,8 +62,9 @@ struct Defs {
     /// takes. Empty when that is not plainly said; absent when it is for all.
     std::vector<StrRef> parameters;
     /// Rust, C, C++: the block an item of a function is written in, which alone sees it
-    /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). Empty for an item
-    /// in no block but the function's body; absent when every one is.
+    /// (`fn run() { { fn g() {} } g(); }` calls no `g` of its own). TypeScript, JavaScript: the
+    /// same of a callback's, which no definition is around, or one of several in a value. Empty
+    /// for an item in no block but the function's body; absent when every one is.
     std::vector<Span> block;
     /// An extension's receiver (modifier::receiver) as its file spells it, when one name
     /// does (`Store` of `fun Store.m()`, `this Store s`). The file a Rust module's
@@ -198,6 +199,8 @@ inline constexpr std::string_view kWholeModule = "*";
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
+    /// The statement; of `import a, b` and `const a = require("a"), b = require("b")`, which are
+    /// a row for each module, the part that names this one.
     std::vector<Range> range;
     /// Bound names of import i: bound_names[first_bound[i] .. first_bound[i] + bound_count[i]).
     std::vector<std::uint32_t> first_bound;

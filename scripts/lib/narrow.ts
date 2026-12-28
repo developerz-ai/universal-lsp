@@ -44,7 +44,8 @@ export function repoPaths(given: string[], root: string, cwd: string): string[] 
 }
 
 const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
-const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html|ya?ml|md)$/;
+/** What biome.json's formatter and linter take. */
+export const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html|ya?ml|md)$/;
 const FORMATTED_DIRS = /^(?:graph-lite|engine|analysis|daemon|cli|tests|plugins)\//;
 
 /** Script tests that cover `files`, sorted. `tests`: test path → its source text. */

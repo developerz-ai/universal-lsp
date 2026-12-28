@@ -48,6 +48,7 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   incomplete: [],
   retried: [],
   losses: [],
+  refused: 0,
   askedAfterKill: [
     { repo: 'ruby-small', killS: 100, atS: 101 },
     { repo: 'ruby-small', killS: 200, atS: 201 },
@@ -217,6 +218,10 @@ describe('daemon soak verdicts', () => {
       'fail: every branch switch settled',
     ]);
     expect(failed(measure({ lastPid: null }))).toEqual(['fail: a daemon serves at the end']);
+  });
+
+  it('fail a daemon that threw away what its cache had saved', () => {
+    expect(failed(measure({ refused: 2 }))).toEqual(['fail: what was saved is gone on from']);
   });
 
   it('fail an upgrade whose old daemon never left, or that changed nothing', () => {

@@ -149,7 +149,7 @@ INSTANTIATE_TEST_SUITE_P(
             "fun g(j: Jay): Int { return when (j) { Jay.RED -> 1\n else -> 2 } }\n",
             {"f -decorates[resolved]-> p/Jay.java:Mark", "f -references[resolved]-> p/Jay.java:Jay",
              "f -references[resolved]-> p/Jay.java:Jay.Kit",
-             "f -calls[heuristic]-> p/Jay.java:Jay.Kit.go",
+             "f -calls[resolved]-> p/Jay.java:Jay.Kit.go",
              "g -references[resolved]-> p/Jay.java:Jay",
              "g -reads[resolved]-> p/Jay.java:Jay.RED"}),
         kotlin("an interface it implements",

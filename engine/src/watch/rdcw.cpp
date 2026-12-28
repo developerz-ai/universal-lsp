@@ -76,9 +76,19 @@ public:
     AddResult add_directory(std::string_view /*dir*/) override { return AddResult::ok; }
 
     void poll(std::chrono::milliseconds timeout, std::vector<WatchEvent>& out) override {
+        // A request is complete with the first change. What comes after it the kernel keeps and
+        // gives to the next request, all of it: with two, no change from before this call is left.
+        if (take(timeout, out)) {
+            take(std::chrono::milliseconds(0), out);
+        }
+    }
+
+private:
+    /// What the request brought, if it is complete within `timeout`, and the next request.
+    bool take(std::chrono::milliseconds timeout, std::vector<WatchEvent>& out) {
         if (WaitForSingleObject(overlapped_.hEvent, static_cast<DWORD>(timeout.count())) !=
             WAIT_OBJECT_0) {
-            return;
+            return false;
         }
         DWORD bytes = 0;
         const BOOL ok = GetOverlappedResult(dir_.get(), &overlapped_, &bytes, FALSE);
@@ -93,9 +103,9 @@ public:
         }
         ResetEvent(overlapped_.hEvent);
         issue();
+        return true;
     }
 
-private:
     void issue() {
         if (!ReadDirectoryChangesW(dir_.get(), buffer_.data(), buffer_bytes, TRUE, notify_filter,
                                    nullptr, &overlapped_, nullptr)) {

@@ -195,7 +195,13 @@ return {
         type_parameters = "type_parameters",
         modifier = "static",
       },
-      { node = "init_declaration", role = "function", parameters = "parameter", body = "body" },
+      {
+        node = "init_declaration",
+        role = "function",
+        parameters = "parameter",
+        body = "body",
+        type_parameters = "type_parameters",
+      },
       {
         node = "lambda_literal",
         role = "function",

@@ -42,6 +42,52 @@ protected:
         return file;
     }
 
+    /// The files as they are now, resolved, with no cache of it.
+    std::unique_ptr<indexer::LiveIndex> indexed() {
+        const auto now = open()->settle().snapshot;
+        std::vector<std::shared_ptr<indexer::FileRecord>> all;
+        for (const auto& record : now->files()) {
+            all.push_back(std::make_shared<indexer::FileRecord>(*record));
+        }
+        auto live = std::make_unique<indexer::LiveIndex>(repo().string(), registry_);
+        live->apply(all, {});
+        return live;
+    }
+
+    /// The RESOLVE section a checkpoint of `live` has.
+    static std::string resolutions(const indexer::LiveIndex& live) {
+        indexer::LiveIndex::Resolutions encoded(live);
+        while (encoded.encode(live, 100)) {
+        }
+        return encoded.finish();
+    }
+
+    /// One that starts from what `saved` has, and from `section` for its resolutions.
+    std::unique_ptr<indexer::LiveIndex>
+    going_on_from(const indexer::LiveIndex& saved,
+                  const std::shared_ptr<const std::string>& section) {
+        auto live = std::make_unique<indexer::LiveIndex>(repo().string(), registry_);
+        live->adopt(
+            saved.model(),
+            [section] {
+                return std::make_shared<const cache::StoredResolutions>(*section, section);
+            },
+            saved.node_end());
+        const auto prepared = live->prepare();
+        EXPECT_TRUE(prepared.problems.empty()) << prepared.problems.front().what;
+        EXPECT_TRUE(prepared.restored) << "nothing has read what is wrong yet";
+        return live;
+    }
+
+    /// pkg/store.py with a function more.
+    std::shared_ptr<indexer::FileRecord> changed_store() {
+        spit(repo() / "pkg/store.py",
+             slurp(repo() / "pkg/store.py") + "\n\ndef extra():\n    pass\n");
+        const auto after = open()->settle().snapshot;
+        return std::make_shared<indexer::FileRecord>(
+            *after->files()[*after->file_index("pkg/store.py")]);
+    }
+
     static bool rejected(const std::function<void()>& read) {
         try {
             read();
@@ -204,37 +250,35 @@ TEST_F(DamagedCacheTest, AnOverlayBaseIsDroppedWithIt) {
 
 // How a file was resolved is read when a change comes by it, in the middle of the apply.
 TEST_F(DamagedCacheTest, AnApplyThatMeetsADamagedResolutionResolvesAnew) {
-    const auto before = open()->settle().snapshot;
-    const auto languages = analysis::parse::borrowed(analysis::parse::LanguageRegistry::builtin());
-    const auto copy = [](const indexer::RecordPtr& record) {
-        return std::make_shared<indexer::FileRecord>(*record);
-    };
-    std::vector<std::shared_ptr<indexer::FileRecord>> all;
-    for (const auto& record : before->files()) {
-        all.push_back(copy(record));
-    }
-    indexer::LiveIndex saved(repo().string(), languages);
-    saved.apply(all, {});
-    indexer::LiveIndex::Resolutions encoded(saved);
-    while (encoded.encode(saved, 100)) {
-    }
-    const auto section = damaged_part(encoded.finish(), source_ordinal(*saved.model()));
+    const auto saved = indexed();
+    const auto section = damaged_part(resolutions(*saved), source_ordinal(*saved->model()));
     ASSERT_NE(section, nullptr);
-    indexer::LiveIndex live(repo().string(), languages);
-    live.adopt(
-        saved.model(),
-        [section] { return std::make_shared<const cache::StoredResolutions>(*section, section); },
-        saved.node_end());
-    const auto prepared = live.prepare();
-    EXPECT_TRUE(prepared.problems.empty()) << prepared.problems.front().what;
-    EXPECT_TRUE(prepared.restored) << "nothing has read the damage yet";
-
-    spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef extra():\n    pass\n");
-    const auto after = open()->settle().snapshot;
-    const auto stats = live.apply({copy(after->files()[*after->file_index("pkg/store.py")])}, {});
+    const auto live = going_on_from(*saved, section);
+    const auto stats = live->apply({changed_store()}, {});
     EXPECT_TRUE(stats.materialized);
-    ASSERT_EQ(stats.problems.size(), 1U);
-    expect_fresh(*live.publish({}, nullptr));
+    EXPECT_NE(stats.resolved_anew, "");
+    EXPECT_TRUE(stats.problems.empty()) << "no answer lacks anything for it";
+    expect_fresh(*live->publish({}, nullptr));
+}
+
+// The same where the bytes are right and what is made of them is not: the resolutions of another
+// text. Whoever uses ulsp gets a right answer, later; whoever tests it has to hear of it.
+TEST_F(DamagedCacheTest, AMistakeOfOursStopsADebugBuildAndNoOther) {
+    const auto saved = indexed();
+    const auto text = slurp(repo() / "pkg/store.py");
+    spit(repo() / "pkg/store.py", "import pkg.service\n\n\n" + text);
+    const auto section = std::make_shared<const std::string>(resolutions(*indexed()));
+    spit(repo() / "pkg/store.py", text);
+    const auto live = going_on_from(*saved, section);
+    const auto change = changed_store();
+#if defined(NDEBUG)
+    const auto stats = live->apply({change}, {});
+    EXPECT_TRUE(stats.materialized);
+    EXPECT_NE(stats.resolved_anew, "");
+    expect_fresh(*live->publish({}, nullptr));
+#else
+    EXPECT_THROW(live->apply({change}, {}), core::InvariantError);
+#endif
 }
 
 // The seam itself: whatever an apply throws, half of it is never built upon.

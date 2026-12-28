@@ -1,14 +1,16 @@
 #!/usr/bin/env bun
 /**
  * bin/dev: build, run and inspect. Every command that writes a build tree holds
- * that tree's lock (scripts/lib/tree-lock.ts) and sizes its workers from the
- * memory this box may use (scripts/lib/mem-budget.ts).
+ * that tree's lock (scripts/lib/tree-lock.ts), takes this repository's turn to build
+ * (scripts/lib/build-turn.ts) and sizes its workers from the memory this box may use
+ * (scripts/lib/mem-budget.ts).
  */
 import { existsSync, mkdirSync, readdirSync, statSync } from 'node:fs';
 import { Glob } from 'bun';
 
+import { lockBuild, onRunner, takeTurn } from './lib/build-turn.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
-import { attach, run, runOrThrow } from './lib/cmd.ts';
+import { attach, quietly, run, runOrThrow, stillRunning } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
 import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
@@ -31,26 +33,24 @@ interface Command extends Usage {
 
 // Held until the program that reads the tree is done: its caller awaits that inside the
 // `using` scope. The name of the command only: an argument can be a credential.
-const lock = (tree: string) => lockTree(tree, `bin/dev ${process.argv[2]}`);
+const asked = () => `bin/dev ${process.argv[2]}`;
+/** The same on a GitHub runner, for whoever does not want to wait; not of arguments that are another program's. */
+const elsewhere = () =>
+  COMMANDS.find((c) => commandName(c) === process.argv[2])?.raw
+    ? undefined
+    : onRunner(['bin/dev', ...process.argv.slice(2)]);
+const lock = (tree: string) => lockBuild(tree, asked(), elsewhere());
 
 /** A script of its own, on this terminal, its exit code ours. */
 async function script(name: string, argv: string[]) {
   process.exit(await attach(['bun', 'run', `scripts/${name}.ts`, ...argv], REPO_ROOT));
 }
 
-/** A step whose output matters only when it fails. */
-async function quietly(argv: string[], held: TreeLock) {
-  const result = await run(argv, REPO_ROOT, undefined, undefined, held.fds);
-  if (result.code === 0) return;
-  console.error(`${result.stdout}${result.stderr}`.trimEnd());
-  fail(`${argv.join(' ')} exited ${result.code}`);
-  process.exit(result.code);
-}
-
 async function configure(preset: string, held: TreeLock) {
   if (!existsSync(`${REPO_ROOT}/build/${preset}/build.ninja`))
     step(`configuring build/${preset} for the first time`);
-  await quietly(['cmake', '--preset', preset], held);
+  using _alive = stillRunning('configuring');
+  await quietly(['cmake', '--preset', preset], REPO_ROOT, held.fds);
 }
 
 /**
@@ -65,18 +65,22 @@ async function ensureConfigured(preset: string, held: TreeLock) {
 }
 
 /**
+ * Twenty failures a round, not one: each fix that waits for the next error costs a build. On a
+ * runner all of them: nobody waits for its processors. Where
+ * nobody watches, only what fails is printed: a line for each of 785 objects is 84 KB to read.
+ *
  * No load limit (`-l`): it counts the load of every other process too, and starved the build
  * without a word. The memory budget (planWorkers) and `heavy` bound what a build takes.
  */
-const compile = (preset: string, held: TreeLock, targets: string[] = [], ninja: string[] = []) =>
-  runOrThrow(
-    [
-      ...['cmake', '--build', '--preset', preset, ...targets],
-      ...(ninja.length > 0 ? ['--', ...ninja] : []),
-    ],
+async function compile(preset: string, held: TreeLock, targets: string[] = []) {
+  const ninja = [...(process.stdout.isTTY ? [] : ['--quiet']), '-k', process.env.CI ? '0' : '20'];
+  using _alive = stillRunning('building');
+  await runOrThrow(
+    ['cmake', '--build', '--preset', preset, ...targets, '--', ...ninja],
     REPO_ROOT,
     held.fds,
   );
+}
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
@@ -90,7 +94,7 @@ async function test(
   { golden = false, rerun = false } = {},
 ): Promise<number> {
   using held = await lock(preset);
-  const before = golden ? await testFiles() : undefined;
+  const before = golden ? await goldenFiles() : undefined;
   await ensureConfigured(preset, held);
   const tree = `${REPO_ROOT}/build/${preset}`;
   let pattern = regex;
@@ -107,7 +111,7 @@ async function test(
   if (pattern !== undefined || golden) {
     // The database and the test files are only as new as the last configure.
     const refresh = ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'];
-    await quietly(refresh, held);
+    await quietly(refresh, REPO_ROOT, held.fds);
     const suites = suitesOf(`${tree}/compile_commands.json`);
     if (suites.length === 0) {
       fail(
@@ -122,7 +126,7 @@ async function test(
     const selected = selectTargets(pattern, suites, plainTests(tree), languageParams());
     if (selected.kind === 'none') {
       fail(
-        `no test in tests/ matches '${pattern}'. A name is <target>.<Suite>.<Test>, and case ` +
+        `no test in tests/ matches '${selected.regex}'. A name is <target>.<Suite>.<Test>, and case ` +
           `counts. Find it: grep -rnE 'TEST(_F|_P)?\\(.*<word>' tests/`,
       );
       process.exit(1);
@@ -138,13 +142,13 @@ async function test(
     [...TESTS, '--preset', preset, ...(rerun ? ['--rerun-failed'] : select)],
     REPO_ROOT,
   );
-  if (before !== undefined) await listChanges(before);
+  if (before !== undefined) await listChanges(before, held);
   return code;
 }
 
 /** Every file a golden suite may write, by content. */
-async function testFiles(): Promise<Map<string, string>> {
-  const files = (await workingTreeFiles()).filter((f) => f.startsWith('tests/'));
+async function goldenFiles(): Promise<Map<string, string>> {
+  const files = (await workingTreeFiles()).filter((f) => /^(?:tests|docs)\//.test(f));
   const hash = async (file: string) => {
     const at = Bun.file(`${REPO_ROOT}/${file}`);
     return (await at.exists()) ? Bun.hash(await at.bytes()).toString() : 'deleted';
@@ -152,14 +156,19 @@ async function testFiles(): Promise<Map<string, string>> {
   return new Map(await Promise.all(files.map(async (f) => [f, await hash(f)] as const)));
 }
 
-async function listChanges(before: Map<string, string>) {
-  const after = await testFiles();
-  const changed = [...after].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
-  if (changed.length === 0) ok('every golden file already matched: nothing changed under tests/');
+async function listChanges(before: Map<string, string>, held: TreeLock) {
+  const changedNow = async () =>
+    [...(await goldenFiles())].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
+  // A suite prints a page's tables without the padding ours have.
+  const pages = (await changedNow()).filter((file) => file.startsWith('docs/'));
+  if (pages.length > 0)
+    await quietly(['bun', 'run', 'scripts/format.ts', ...pages], REPO_ROOT, held.fds);
+  const changed = await changedNow();
+  if (changed.length === 0) ok('every golden file already matched: nothing changed');
   else {
-    step(`${changed.length} file(s) changed under tests/ while the goldens ran:`);
+    step(`${changed.length} file(s) changed under tests/ and docs/ while the goldens ran:`);
     for (const file of changed) console.log(`   ${file}`);
-    console.log('\nReview every line before you commit it: git diff -- tests/');
+    console.log('\nReview every line before you commit it: git diff -- tests/ docs/');
   }
 }
 
@@ -243,7 +252,7 @@ async function profile(argv: string[]) {
  * pinned one is fetched and checked like every other pin.
  */
 async function deps(offline: boolean) {
-  using held = await lock('deps');
+  using held = await lockTree('deps', asked());
   await runOrThrow(
     [
       ...['cmake', '--preset', 'dev', '--fresh', '-B', 'build/deps'],
@@ -280,6 +289,7 @@ export const COMMANDS: Command[] = [
       using held = await lock(preset);
       await configure(preset, held);
       await compile(preset, held);
+      ok(`build/${preset} is up to date`);
     },
   },
   {
@@ -332,9 +342,14 @@ export const COMMANDS: Command[] = [
     builds: true,
     async run(_, [target, ...argv]) {
       if (target === undefined) usageExit('a target is missing', this.usage);
-      using held = await lock('dev');
-      await ensureConfigured('dev', held);
-      await compile('dev', held, ['--target', target]);
+      using held = await lockTree('dev', asked());
+      {
+        // Given back before the program starts: it may be a server, and run for hours.
+        using turn = await takeTurn(asked());
+        const both = { ...held, fds: [...held.fds, ...turn.fds] };
+        await ensureConfigured('dev', both);
+        await compile('dev', both, ['--target', target]);
+      }
       process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT, held.fds));
     },
   },
@@ -369,7 +384,7 @@ export const COMMANDS: Command[] = [
     async run(_, argv) {
       using held = await lock('dev');
       await configure('dev', held);
-      await compile('dev', held, ['--target', 'ulsp_generated'], ['--quiet']);
+      await compile('dev', held, ['--target', 'ulsp_generated']);
       await script('tidy', argv);
     },
   },
@@ -402,7 +417,7 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/dev doctor [--fix] [--timings]',
     about:
-      'one row per thing that can drift; --fix quarantines merged worktrees, --timings times the loops',
+      'one row per thing that can drift; --fix writes a stale compile database anew and quarantines merged worktrees, --timings times the loops',
     raw: true,
     run: (_, argv) => script('doctor', argv),
   },
@@ -415,12 +430,20 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('worktree', argv),
   },
   {
-    usage: 'bin/dev remote [--preset dev|asan|release] <command>',
+    usage: 'bin/dev remote [--preset dev|asan|release] [--commit <branch>@<sha>] <command>',
     about:
       'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. ' +
       'All of it is public for good',
     raw: true,
     run: (_, argv) => script('remote', argv),
+  },
+  {
+    usage: 'bin/dev prove <file>',
+    about:
+      'a list of those, `[!] <branch> <sha> [--preset p] <command>` a line, each from its commit, side by side: ' +
+      'how each ended, and why a red one did',
+    raw: true,
+    run: (_, argv) => script('prove', argv),
   },
   {
     usage: 'bin/dev help',

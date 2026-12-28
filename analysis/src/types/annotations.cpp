@@ -3,8 +3,31 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace ulsp::analysis::types::detail {
+namespace {
+
+/// `Outer.Inner`, `p1.Base`: names and dots alone, for a hint has no place for anything else.
+bool plain_path(std::string_view spelled) {
+    return std::ranges::none_of(spelled, [](unsigned char c) {
+        return c < 0x80 && c != '.' && c != '_' && c != '$' && std::isalnum(c) == 0;
+    });
+}
+
+} // namespace
+
+TermId Generator::nominal_path(std::string_view path, std::size_t dot, int depth) {
+    if (!plain_path(path) || path.starts_with("Self.")) {
+        return store_.unknown();
+    }
+    // `T.Item`: of whatever `T` is given, not of a class called so.
+    const auto first = named_type(path.substr(0, dot), depth);
+    if (first != kNoId && store_.term(store_.shallow(first)).kind != TermKind::nominal) {
+        return store_.unknown();
+    }
+    return store_.nominal(store_.intern(path));
+}
 
 TermId Generator::annotation(TSNode n, int depth) {
     const auto* r = annotation_rule(n);
@@ -26,6 +49,11 @@ TermId Generator::annotation(TSNode n, int depth) {
             (name.find_first_of("< \t\r\n") != std::string_view::npos ||
              named_type(name.substr(0, cut), depth) != kNoId)) {
             return store_.unknown();
+        }
+        if (const auto dot = name.find('.'); classes_scope_types(rules_.style) &&
+                                             rules_.style != Style::csharp &&
+                                             dot != std::string_view::npos) {
+            return nominal_path(name, dot, depth);
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
             return store_.unknown();
@@ -89,15 +117,21 @@ TermId Generator::annotation(TSNode n, int depth) {
                 args.push_back(annotation(a, depth + 1));
             }
         }
-        const auto spelled = text(name);
+        std::string spelled(text(name));
         if (!r->name.empty()) {
-            // Kotlin's one node for `Repo`, `Box<Repo>`, `shop.data.Repo` and
-            // `shop.Box<Repo>`: a second name is a path, whose first is no class.
-            const auto names = std::ranges::count_if(inner, [&](TSNode c) {
-                return !ts_node_is_null(name) && ts_node_symbol(c) == ts_node_symbol(name);
-            });
-            if (names != 1) {
+            // Kotlin's and Swift's one node for `Repo`, `Box<Repo>`, `shop.data.Repo` and
+            // `shop.Box<Repo>`: each name is a child, the arguments behind the one they are of.
+            if (ts_node_is_null(name)) {
                 return store_.unknown();
+            }
+            for (const auto c : inner) {
+                if (ts_node_symbol(c) == ts_node_symbol(name) && !ts_node_eq(c, name)) {
+                    spelled += '.' + std::string(text(c));
+                }
+            }
+            if (spelled.find('.') != std::string::npos && !ts_node_is_null(list) &&
+                !ts_node_eq(list, inner.back())) {
+                return store_.unknown(); // `Outer<String>.Inner`
             }
             if (!r->arguments.empty() && ts_node_is_null(list)) {
                 return by_text(spelled);

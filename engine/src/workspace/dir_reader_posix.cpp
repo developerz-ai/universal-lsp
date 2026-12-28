@@ -1,4 +1,5 @@
 #include "engine/core/beneath.hpp"
+#include "engine/core/file_time.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 
@@ -7,10 +8,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <algorithm>
 #include <cerrno>
 #include <cstring>
-#include <limits>
 #include <utility>
 
 namespace ulsp::workspace::detail {
@@ -23,12 +22,6 @@ core::IoError io_error(const std::string& what, const std::string& path, int err
                          "check permissions; the entry is skipped and reported, never fatal");
 }
 
-std::int64_t in_ns(const timespec& ts) {
-    // `touch -d 3000-01-01`: past 2262 an int64 has no such number of nanoseconds.
-    constexpr std::int64_t last = (std::numeric_limits<std::int64_t>::max() / 1'000'000'000) - 1;
-    return (std::clamp<std::int64_t>(ts.tv_sec, -last, last) * 1'000'000'000) + ts.tv_nsec;
-}
-
 FileStat file_stat(const struct stat& st) {
 #if defined(__APPLE__)
     const timespec& modified = st.st_mtimespec;
@@ -37,8 +30,8 @@ FileStat file_stat(const struct stat& st) {
     const timespec& modified = st.st_mtim;
     const timespec& changed = st.st_ctim;
 #endif
-    return {static_cast<std::uint64_t>(st.st_size), in_ns(modified),
-            static_cast<std::uint64_t>(st.st_ino), in_ns(changed)};
+    return {static_cast<std::uint64_t>(st.st_size), core::file_time_ns(modified),
+            static_cast<std::uint64_t>(st.st_ino), core::file_time_ns(changed)};
 }
 
 EntryKind kind_of_mode(mode_t mode) {

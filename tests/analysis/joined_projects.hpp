@@ -84,7 +84,7 @@ inline const Project kModules{
                     "  held.boot(1);\n  new held.Item().go();\n  d.load();\n};\n"}};
 
 /// Names that their file alone has: a method of an example group, a test by its title, a
-/// program in a string. What another file calls so is another's.
+/// function of a callback, a program in a string. What another file calls so is another's.
 inline const Project kConfined{
     {"app/till.rb", "class Till\n  def total\n    store\n  end\n  def store\n  end\nend\n"},
     {"app/use.rb", "class Use\n  def go(x)\n    x.till\n    x.total\n    store\n    Till.new\n"
@@ -99,6 +99,12 @@ inline const Project kConfined{
                          "    end\n    Till.new.total\n  RUBY\nend\n"},
     {"web/till.test.ts", "import { total } from './total';\ndescribe('till', () => {\n"
                          "  it('total', () => {\n    total();\n  });\n});\n"},
+    {"web/stub.test.ts", "import { total } from './total';\ndescribe('a stub', () => {\n"
+                         "  function total() { return 1; }\n"
+                         "  class Till { saves() { total(); } }\n"
+                         "  it('stubs', () => {\n    total();\n    new Till().saves();\n  });\n"
+                         "});\ndescribe('another', () => {\n  it('has', () => {\n    total();\n"
+                         "  });\n});\n"},
     {"web/total.ts", "export function total() {\n  return db.saves();\n}\n"
                      "export const till = { total };\n"}};
 
@@ -121,6 +127,66 @@ inline const Project kSharedPackages{
      "package p\nfun top(): Int { return 1 }\nfun f(j: Jay): String { return j.name }\n"},
     {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
                   "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
+
+/// Code that a file shows and does not run, in fences and in a string, and a method that a block
+/// gives an object nobody names. What each says of a whole file (a package, a `global using`, an
+/// include, a `#[path]`, an extension) is of no file here: only of the ones that say it themselves.
+inline const Project kShown{
+    {"README.md",
+     "# Till\n\n```go\npackage till\n\nfunc Total() int { return 1 }\n```\n\n"
+     "```kotlin\npackage p\n\nfun Till.total(): Int { return 1 }\n```\n\n"
+     "```csharp\nglobal using Shop;\n\nstatic class More { static int Sum(this Till t) => 1; }\n"
+     "```\n\n```c\n#include <till.h>\n#define SUM(x) x\nint sum(void) { return SUM(1); }\n"
+     "```\n\n```rust\n#[path = \"other.rs\"]\nmod parts;\n```\n\n"
+     "```php\n<?php\nfunction Total() {}\n```\n"},
+    {"docs/java.md", "```java\npackage p;\nclass Till { int total() { return 1; } }\n```\n"},
+    {"p/Till.kt", "package p\nclass Till {}\nfun Till.total(): Int { return 2 }\n"},
+    {"q/Use.java",
+     "package q;\nimport p.*;\nclass Use { int go(Till t) { return TillKt.total(t); } }\n"},
+    {"q/Use.kt", "package q\nimport p.*\nfun go(t: Till): Int { return t.total() }\n"},
+    {"cs/Till.cs", "namespace Shop;\npublic class Till { }\n"},
+    {"cs/Use.cs", "namespace Web;\nclass Use { int Go(Till t) => t.Sum(); }\n"},
+    {"till/till.go", "package till\n\nfunc go_() int { return Total() }\n"},
+    {"src/till.c", "#include \"till.h\"\nint go(void) { return sum(); }\n"},
+    {"src/till.h", "int sum(void);\n"},
+    {"src/main.rs", "mod parts;\nfn main() { parts::go(); }\n"},
+    {"src/parts.rs", "pub fn go() {}\n"},
+    {"web/till.php", "<?php\nfunction go() { return total(); }\n"},
+    {"app/till.rb", "class Till\n  def total\n    1\n  end\nend\n"},
+    {"spec/till_spec.rb",
+     "def stub\n  Class.new(Till) do\n    def total\n      2\n    end\n  end\nend\n"
+     "Till.class_eval do\n  def more\n    total\n  end\nend\n"
+     "File.write('a.c', <<~C)\n  #include <till.h>\n  int sum(void) { return 1; }\nC\n"},
+    {"app/use.rb", "def go(till)\n  till.more\n  till.total\n  Till.new.more\nend\n"}};
+
+/// Types named by a path, and two called the same: which a value has is told by the class that
+/// writes the name, by what it is built on and by the definition's row (types/places.hpp).
+inline const Project kTypePlaces{
+    {"p/Kit.java", "package p;\nclass Kit { int size() { return 1; } }\n"},
+    {"p/Base.java", "package p;\nclass Base {\n  static class Kit { int size() { return 2; } }\n"
+                    "  static class Box { int size() { return 3; } }\n}\n"},
+    {"p/Spec.java", "package p;\nclass Helper {\n  Kit kit;\n"
+                    "  int run(Spec s) { return s.make().size(); }\n}\n"
+                    "class Spec extends Base {\n  Kit made;\n  Box box;\n"
+                    "  Kit make() { return made; }\n}\n"},
+    {"p/Use.java", "package p;\nclass Use {\n  Base.Box box;\n"
+                   "  int run(Spec s) { return s.made.size() + s.box.size() + box.size(); }\n"
+                   "  int go(p.Base.Kit k) { return k.size(); }\n}\n"},
+    {"q/Outer.kt", "package q\nopen class Outer {\n  class Inner { fun size(): Int { return 1 } }\n"
+                   "}\nclass Inner { fun size(): Int { return 2 } }\n"},
+    {"q/Use.kt", "package q\nclass Low : Outer() {\n  val inner: Inner? = null\n}\n"
+                 "class Use {\n  fun run(l: Low, i: Outer.Inner): Int { return i.size() }\n"
+                 "  fun go(l: Low): Int? { return l.inner?.size() }\n}\n"},
+    {"r/Base.cs", "namespace R { public class Base { public class Kit { public int Size() "
+                  "{ return 1; } } } }\n"},
+    {"r/Kit.cs", "namespace R { public class Kit { public int Size() { return 2; } } }\n"},
+    {"r/Spec.cs", "namespace R {\n  class Spec : Base { public Kit Make() { return null; } }\n"
+                  "  class Use { int Run(Spec s) { return s.Make().Size(); } }\n}\n"},
+    {"Out.swift", "class Out { class Kit { func size() -> Int { return 1 } } }\n"
+                  "extension Out {\n  func run(k: Kit) -> Int { return k.size() }\n}\n"},
+    {"More.swift", "class Kit { func size() -> Int { return 2 } }\n"
+                   "extension Out {\n  func go(k: Kit) -> Int { return k.size() }\n}\n"
+                   "func use(o: Out, k: Out.Kit) -> Int { return k.size() }\n"}};
 
 } // namespace ulsp::analysis::test
 

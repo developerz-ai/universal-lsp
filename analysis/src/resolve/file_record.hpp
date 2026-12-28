@@ -362,6 +362,8 @@ struct FileRecord : Resolved {
     ScopedRows<Sid> scoped_imports;
     // C# and PHP aliases are scoped by their namespace declaration.
     std::vector<std::uint32_t> import_scopes;
+    /// Of the same two: only_namespace() of it.
+    std::optional<std::uint32_t> only_namespace;
     std::vector<std::uint32_t> wildcard_imports;
     /// Kotlin: the packages a star import (`import p.*`) shows, sorted.
     std::vector<Sid> star_packages;

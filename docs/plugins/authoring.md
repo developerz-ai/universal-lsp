@@ -136,6 +136,11 @@ the Zed/Helix conventions, so existing query files port as they are.
 
 An `injections` query whose every pattern has a `#set! injection.text "~H|~L"` is run only on a
 file with one of the texts: a language that seldom holds another says so.
+Where the text is common, `#set! injection.node "call_expression/template_string"` says more: the
+node, right below the one before the slash, without which the pattern matches nothing. Most
+TypeScript has a backtick, and few files a tagged template. An index then searches only the files
+whose tree has one, if every pattern says it. A name that no node of the grammar is, is refused.
+Guard: `Injections.AFileWithoutTheNodesOfAPatternIsNotSearched`.
 
 Say whose the embedded text is. The `<script>` of a page and the C of LuaJIT's `ffi.cdef` are parts
 of the program around them. A string is not: a pattern for one (`<<~RUBY`, `R"sql(...)sql"`,
@@ -289,6 +294,10 @@ These captures say what a shape alone does not:
   list of what nothing uses, an answer about its uses says that such a run is not looked for, and
   `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
   their own.
+- A statement that names several modules: where they are children of the `@import`, or stand each in a
+  child of its own (Python's `import a, b as c`, ECMAScript's `const a = require("a"), b =
+  require("b")`), each is an import, with the names that its match or its part gives. Where they share
+  one child, a list, put `@import` on each source: Make's `include a.mk b.mk`, Julia's `using A, B`.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.
@@ -743,6 +752,7 @@ tests = {
     { files = { "conftest.py" }, to = "below" },       -- the tests in its directory and below
     { files = { "**/spec/support/**" }, to = "suite" }, -- those of the test/, tests/ or spec/ it is in
     { files = { "jest.setup.js" }, to = "all" },       -- those of the language, wherever they are
+    { files = { "**/templatetags/*.py" }, to = "all" }, -- found by its place, imported or not
     { functions = { "TestMain" }, to = "below" },
   },
 },

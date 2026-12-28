@@ -92,6 +92,8 @@ export interface SoakMeasure {
   retried: Array<{ repo: string; why: 'loading' | 'partial' }>;
   /** Sessions that ended under their agent. None may: not by a kill, not by the upgrade. */
   losses: string[];
+  /** How often a daemon threw away the resolutions its cache had saved. Its log names files. */
+  refused: number;
   events: EventRecord[];
   /** Each repository's first call (or retry) after each kill, run seconds: the answer it owes. */
   askedAfterKill: Array<{ repo: string; killS: number; atS: number }>;
@@ -312,6 +314,11 @@ export function soakChecks(m: SoakMeasure): Check[] {
           ),
         ),
     add('a daemon serves at the end', m.lastPid !== null, `pid ${m.lastPid ?? 'none'}`),
+    add(
+      'what was saved is gone on from',
+      m.refused === 0,
+      m.refused === 0 ? 'always' : `${m.refused} times not: the daemon's log beside this says why`,
+    ),
   ];
   const u = m.upgrade;
   if (u === null) checks.push(gap('upgrade with live sessions', 'no --upgrade-from binary'));

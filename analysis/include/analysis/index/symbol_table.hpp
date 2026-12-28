@@ -44,6 +44,8 @@ inline constexpr std::uint8_t exported = 1U << 3U;
 inline constexpr std::uint8_t quoted = 1U << 4U;
 /// No other file has a name for it (extract::confined).
 inline constexpr std::uint8_t confined = 1U << 5U;
+/// Called on a value of a type that is not around it (extract::modifier::receiver).
+inline constexpr std::uint8_t extension = 1U << 6U;
 } // namespace symbol_flags
 
 /// The rows of one file: contiguous, in definition order.

@@ -25,9 +25,13 @@ runs:
         NAME: ${{ inputs.name }}
         SHARD: ${{ inputs.shard }}
       run: echo "artifact=${NAME}-${SHARD%%/*}" >> "$GITHUB_OUTPUT"
+    # Through the environment, as everything a step is given: an input written into the script is
+    # code, whoever made it.
     - name: Compile this shard's part
       shell: bash
-      run: ${{ inputs.part }}
+      env:
+        PART: ${{ inputs.part }}
+      run: bash -eo pipefail -c "$PART"
     # What did compile, after an error too: the others then wait for nothing.
     - if: ${{ !cancelled() }}
       shell: bash
@@ -43,7 +47,9 @@ runs:
         if-no-files-found: error
     - name: Compile what no other shard needs
       shell: bash
-      run: ${{ inputs.own }}
+      env:
+        OWN: ${{ inputs.own }}
+      run: bash -eo pipefail -c "$OWN"
     - name: Take the other shards' parts
       shell: bash
       env:

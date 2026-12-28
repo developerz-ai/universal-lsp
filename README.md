@@ -22,7 +22,8 @@
 `ulsp` is a program that indexes a repository into a graph of its symbols and the calls, imports
 and references between them, and keeps it current as files change. Coding agents ask it over MCP,
 editors over LSP, people and CI on the command line. It is one file that reads 53 languages by
-itself: no language server to install, and your code stays on your machine.
+itself: no language server to install, and your code stays on your machine. **It is production
+ready**: [what stands behind that](#tested-on-real-projects).
 
 **`ulsp` is the program. Universal LSP (`universal-lsp`) is this repository, where it is made.**
 
@@ -139,6 +140,7 @@ files:
   tests/test_service.py
 tests: 1 proven
   tests/test_service.py
+  a wider list of tests to run: `ulsp affected`
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 $ ulsp path src/main.ts:main defaults
 2 hops from src/main.ts:main to defaults
@@ -178,7 +180,43 @@ Source: [`bench/baselines/django.json`](bench/baselines/django.json), the pins e
 measured against. Method, larger repositories and the gaps:
 [docs/engine/performance.md](docs/engine/performance.md).
 
+## What makes it fast
+
+**It works on many cores, for many agents at once.**
+
+- A first index parses and reads files on every core, or on as many as a container's limit or
+  `ULSP_MAX_THREADS` allows, at a low priority, so that your other work goes first.
+- One question that has to read thousands of files is split over several threads. The answer is the
+  one that a single thread gives.
+- One daemon serves every editor and agent on the machine. Each question reads an unchanging
+  snapshot of the index, so questions are answered side by side, and while files are being indexed:
+  an answer that lacks some says `partial`. A busy project does not hold up the answers of another.
+
+**It is written for the processor.** Where a number stands, it was measured when the change went in:
+
+| Technique                                                                                        | What for                                                                 | What it gave when it went in                                         |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [Compressed sparse rows](docs/graph-lite/README.md#storage)                                      | an edge is 32 bytes for both directions, and neighbours lie side by side | graph walks 2.1× as fast as the store before it                      |
+| [Software prefetch](graph-lite/src/prefetch.hpp)                                                 | scattered reads are asked for some 48 entries ahead                      | PageRank 1,700 → 1,100 ms                                            |
+| [2 MiB memory pages](graph-lite/src/huge_pages.hpp)                                              | fewer page faults and TLB misses on large arrays                         | PageRank 1,140 → 600 ms                                              |
+| [Direction-optimizing search](graph-lite/src/algo_reach.cpp)                                     | a breadth-first walk turns round when most of the graph is reached       |                                                                      |
+| [Rank bitmaps](graph-lite/src/id_rank.cpp)                                                       | from an id to its row with one `popcount` and no hash table              |                                                                      |
+| [Eight bytes at a time](analysis/src/search/posting_bytes.hpp) in a 64-bit word                  | saved search lists are checked without decoding them                     | with three more changes, a search −44%                               |
+| [Bit sets for each letter](analysis/src/search/fuzzy.cpp)                                        | fuzzy search looks only where the letter is                              | with its new lists, median 5.0 → 2.9 ms                              |
+| [An own query matcher](docs/engine/performance.md#measured-what-reading-a-file-costs-2026-12-28) | tree-sitter queries pass by the nodes that no pattern is about           | with two more changes, 5 to 20% fewer instructions to read a project |
+| [An arena for each job](engine/src/core/arena.cpp), and mimalloc                                 | thousands of small allocations are freed at once                         |                                                                      |
+| [Memory-mapped graph](docs/graph-lite/persistence.md)                                            | it is read where it lies, without a copy of it                           |                                                                      |
+| [Link-time optimization](cmake/ReleaseStatic.cmake) for x86-64-v2 and armv8                      | one static binary, optimized as a whole                                  |                                                                      |
+
+There is no hand-written AVX in it. That was measured too, and
+[no loop it fits is a tenth of the work around it](docs/engine/performance.md#measured-the-hot-loops-of-a-warm-query-a-save-and-a-cold-index-2026-12-16).
+
 ## Tested on real projects
+
+ulsp is production ready. What you build on stays as it is until 2.0
+([what 1.x promises](docs/engine/stability.md)), more than 10,000 tests pass before a release, the
+suites run on Linux, macOS and Windows, and every release is signed. graph-lite, the library under
+it, has its own version and is still 0.x.
 
 Before a release ulsp is run on 22 large public repositories, each at one commit: Rails, Django,
 Kubernetes, VS Code, TypeScript, Bun, Spark, Flutter, Godot, Redis and twelve more. It indexes each
@@ -195,9 +233,36 @@ In seven more a compiler's own index says what every edge has to be:
   needs none installed, reads edits straight from disk with no editor open, and answers for the
   whole repository. Where a compiler-grade answer matters, theirs is the more precise.
 - **With another code graph over MCP:** one static binary with no runtime and no telemetry. It says
-  `partial` when an answer is, and marks what it only guessed.
-  [Measured against CodeGraph](docs/engine/compared-with-codegraph.md), with where it is ahead;
-  [coming from CodeGraph](docs/engine/coming-from-codegraph.md).
+  `partial` when an answer is, and marks what it only guessed. Measured below, with where the other
+  is ahead; [coming from CodeGraph](docs/engine/coming-from-codegraph.md).
+
+<!-- compared: made of docs/engine/compared-with-codegraph.md by scripts/readme.test.ts -->
+
+ulsp 1.5.0 and [CodeGraph](https://github.com/colbymchenry/codegraph) 1.6.7, on six of the seven
+repositories CodeGraph's own README measures itself on. Measured 2026-12-28 on one machine with 4 processors.
+The better one of a row is bold, where the difference is more than a tenth.
+
+| What                                                    | ulsp                 | CodeGraph         |
+| ------------------------------------------------------- | -------------------- | ----------------- |
+| Memory with six projects open, already indexed          | **269 MB**           | 1,049 MB          |
+| First answer from no index, smallest project to largest | **0.37 s to 6.02 s** | 2.02 s to 29.66 s |
+| Processor time until that answer, on Django             | **16.6 s**           | 87.3 s            |
+| Processor time until that answer, on Alamofire          | 10.4 s               | **7.7 s**         |
+| Answers on Gin by the time of CodeGraph's first         | **986**              | 1                 |
+| Search once everything is indexed                       | **0.4 ms**           | 1.3 ms            |
+| Explore once everything is indexed                      | 9.0 ms               | **7.4 ms**        |
+| Who calls this? once everything is indexed              | 2.0 ms               | **0.9 ms**        |
+| Six agents at once, 348 questions                       | 0.55 s               | 0.57 s            |
+
+**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster for one agent. For
+six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
+quarter of the files. It also lists its uses without being asked, where ulsp leaves out the ones it only guessed
+(`--allow-heuristic` lists those, and was on here).
+
+<!-- /compared -->
+
+How it was measured, and what it does not show:
+[compared with CodeGraph](docs/engine/compared-with-codegraph.md).
 
 It never spawns, proxies to or depends on another server: each language is a set of declarative Lua
 rules over a tree-sitter grammar, compiled into the binary. A language with thin rules gives fewer
@@ -212,7 +277,7 @@ answers, never a "not installed" error.
 | Languages         | [the table below](#languages)                                   | 35 in its own table, some with no plugin here          | those with a language server it supports           | well over 100                                               |
 | Storage           | graph-lite: CSR adjacency, mmap                                 | one SQLite file, FTS5                                  | the language servers' own                          | a flat text file                                            |
 | Speaks            | LSP, MCP, CLI                                                   | MCP, CLI                                               | MCP                                                | CLI                                                         |
-| Maturity          | released; [a 1.x contract](docs/engine/stability.md)            | released, in daily use                                 | released, in daily use                             | decades                                                     |
+| Maturity          | production ready; [a 1.x contract](docs/engine/stability.md)    | released, in daily use                                 | released, in daily use                             | decades                                                     |
 
 Where the others are ahead: Serena's answers come from real compilers' front
 ends, so where a language server exists they are more precise than rule-based

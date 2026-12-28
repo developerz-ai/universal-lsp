@@ -28,7 +28,7 @@ if(ULSP_COUNT_STEPS)
         src/index/impact.cpp src/index/name_pages.cpp src/index/name_proven.cpp
         src/index/scan_misses.cpp src/index/scan_progress.cpp src/index/accessor_uses.cpp
         src/index/name_places.cpp src/index/name_subject.cpp src/index/name_types.cpp
-        src/index/file_judge.cpp src/index/name_uses.cpp src/index/scanned_files.cpp src/index/name_verdict.cpp src/index/name_imported.cpp src/index/open_uses.cpp
+        src/index/file_judge.cpp src/index/made_by_name.cpp src/index/name_uses.cpp src/index/scanned_files.cpp src/index/name_verdict.cpp src/index/name_imported.cpp src/index/open_uses.cpp
         src/index/override_uses.cpp src/index/program_starts.cpp src/index/query_graph.cpp
         src/index/reference_sites.cpp src/index/same_name.cpp src/index/site_meanings.cpp
         src/index/sure_tests.cpp
@@ -37,7 +37,7 @@ if(ULSP_COUNT_STEPS)
         src/index/through_bases.cpp
         src/index/test_files.cpp src/index/trace.cpp src/index/handed_out.cpp
         src/index/module_objects.cpp src/index/name_exports.cpp src/index/use_lines.cpp
-        src/index/whole_sets.cpp src/mcp/tools/explore_blast.cpp
+        src/index/whole_sets.cpp src/index/workspace_words.cpp src/index/index_layout.cpp src/mcp/tools/explore_blast.cpp
         src/mcp/tools/explore_sites.cpp)
     ulsp_count_steps(engine_steps_test ulsp_analysis
         src/parse/injections.cpp src/parse/local_captures.cpp src/parse/locals.cpp

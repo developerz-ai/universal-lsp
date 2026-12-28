@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -47,6 +48,9 @@ struct TypeIn {
     std::optional<Place> argument_in{};
     /// `type` is the library's, whatever a file calls so: made by the plugin's rules.
     bool library = false;
+    /// The other places of the file it is written in (extract::Written), in each of which it has to
+    /// mean the same.
+    std::string_view also{};
 };
 
 struct Outcome {
@@ -104,6 +108,15 @@ bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
 /// its type for a constructor of Haskell, OCaml or Elm. `kNone` is the whole file.
 std::uint32_t seen_in(const extract::FileFacts& facts, std::uint32_t def);
 
+/// How near a definition is that a bare name finds: how many are around it, then where the block
+/// begins that alone sees it (Defs::block).
+using Nearness = std::pair<int, std::uint32_t>;
+
+/// Of `def`, for a name at `at`. Nothing where it is of a TypeScript or JavaScript block that is
+/// not around `at`; the blocks of Rust and C are their own lookups'.
+std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t def,
+                                 std::uint32_t at);
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -132,6 +145,9 @@ std::optional<SymRef> getter_of(Workspace& ws, std::span<const SymRef> found, bo
 [[nodiscard]] bool package_only(const FileRecord& r, std::uint32_t def);
 /// Where a member reached on a class's name says it is the class's (typed_receivers.cpp).
 [[nodiscard]] bool marks_statics(std::string_view language) noexcept;
+/// `name` is a path of types, `Outer.Inner` or `p1.Base`, in a language that writes them so and
+/// whose imports bind no module: Java, Kotlin and Swift (type_names.cpp).
+[[nodiscard]] bool is_type_path(std::string_view language, std::string_view name) noexcept;
 /// The import statement that loads the module `type` is (extract::kModuleType; type_names.cpp).
 [[nodiscard]] std::optional<std::size_t> loads(const extract::FileFacts& facts,
                                                std::string_view type);

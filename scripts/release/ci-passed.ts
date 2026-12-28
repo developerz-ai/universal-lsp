@@ -114,6 +114,16 @@ async function main(argv: string[]): Promise<number> {
   return 0;
 }
 
+/**
+ * Says why the release stops here, in Actions on the run's own page: the builds beside this job may
+ * be green, and all that would have followed is only `skipped`.
+ */
+function refuse(why: string): void {
+  fail(`ci-passed: ${why}`);
+  if (process.env.GITHUB_ACTIONS)
+    console.log(`::error title=Nothing is released::${why}`.replaceAll('\n', ' '));
+}
+
 /** Wait for the verdict on one commit: 0 when it passed, 1 when it failed or never came. */
 async function judge(
   repo: string,
@@ -129,13 +139,18 @@ async function judge(
       return 0;
     }
     if (v === 'failed') {
-      fail(
-        `ci-passed: "${check}" failed on ${sha}. Fix main, then cut the next release; re-run CI with: gh run rerun <id> --failed`,
+      refuse(
+        `"${check}" failed on ${sha}. A flake: re-run that run, and once it is green and this one is ` +
+          `over, gh run rerun ${process.env.GITHUB_RUN_ID ?? '<this run>'} --failed goes on from here. ` +
+          'A defect: delete the draft release, fix main, and merge the next release PR.',
       );
       return 1;
     }
     if (Date.now() > deadline) {
-      fail(`ci-passed: no "${check}" verdict on ${sha} after ${timeoutMin} min`);
+      refuse(
+        `no "${check}" verdict on ${sha} after ${timeoutMin} min. Start or finish that run, then: ` +
+          `gh run rerun ${process.env.GITHUB_RUN_ID ?? '<this run>'} --failed`,
+      );
       return 1;
     }
     await Bun.sleep(30_000);

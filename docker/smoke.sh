@@ -8,7 +8,8 @@
 # Checks: `--version` prints a bare X.Y.Z (and the expected one, when given); without
 # arguments it speaks MCP over stdio on a fixture workspace with the network
 # removed, answers `status`, and exits by itself on EOF; with arguments it is the
-# command line, on a read-only checkout and a cache kept between two runs.
+# command line, on a read-only checkout and a cache kept between two runs. And it does so
+# for a user the image has never heard of, who is told nothing about a cache.
 set -euo pipefail
 
 image=${1:?usage: docker/smoke.sh <image> [expected-version]}
@@ -56,5 +57,17 @@ batch() {
 }
 batch init || fail "init on a read-only checkout exited $?"
 batch search greet | grep -q 'hello.py:1' || fail "search did not find greet"
+
+# `--user`, as Kubernetes's runAsNonRoot and most hardening guides ask: that user owns nothing in
+# the image. Up to 1.4.0 each tool call failed then: "cannot create cache directory '/.cache/ulsp'".
+# The last is a new volume, which takes the mode of the image's own directory.
+volume="ulsp-smoke-$$"
+trap 'rm -rf "$fixture" "$cache"; docker volume rm -f "$volume" >/dev/null' EXIT
+for options in "" "--read-only --tmpfs /cache" "-v $volume:/cache"; do
+  read -ra given <<<"$options"
+  docker run --rm --network none --user 12345:12345 ${given[@]+"${given[@]}"} \
+    -v "$fixture:/work:ro" -w /work "$image" init --no-marker ||
+    fail "init as another user, with '$options', exited $?"
+done
 
 echo "smoke: $image ok (ulsp $version)"

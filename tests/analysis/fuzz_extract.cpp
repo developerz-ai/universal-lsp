@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <string>
 #include <string_view>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -29,9 +30,15 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const std::string_view text(reinterpret_cast<const char*>(data + 1), size - 1);
 
     const ulsp::core::ArenaScope scope;
-    auto facts = extract::extract_file_facts(
-        language, text,
-        {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    std::string words; // as an index asks for both
+    std::string prose;
+    auto facts = extract::extract_file_facts(language, text,
+                                             {.registry = &registry,
+                                              .stop = {},
+                                              .scratch = scope.resource(),
+                                              .skip = {},
+                                              .words = &words,
+                                              .prose = &prose});
     const auto& f = facts.value();
     for (const auto& r : f.defs.range) {
         if (r.bytes.end > text.size() || r.bytes.begin > r.bytes.end) {

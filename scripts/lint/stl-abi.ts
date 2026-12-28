@@ -11,6 +11,7 @@
  */
 import { REPO_ROOT, trackedFiles } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const MACRO =
   /(?:\b|[-/]D)(_ITERATOR_DEBUG_LEVEL|_HAS_ITERATOR_DEBUGGING|_SECURE_SCL|_GLIBCXX_DEBUG|_GLIBCXX_USE_CXX11_ABI|_LIBCPP_ABI_\w+)\b/;
@@ -24,11 +25,12 @@ export const name = 'stl-abi';
 export const describe = 'what decides the ABI of the standard library is defined in one place';
 
 export async function run(root: string = REPO_ROOT, files?: string[]): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   for (const file of files ?? (await trackedFiles())) {
     const cmake = CMAKE.test(file);
     if (file.startsWith('third_party/') || !(cmake || SOURCE.test(file))) continue;
-    let text = await Bun.file(`${root}/${file}`).text();
+    let text = tree.text(file);
     const blank = (part: string) => part.replace(/[^\n]/g, '');
     if (cmake) text = text.replace(/#.*/g, '');
     if (file === HOME) text = text.replace(FUNCTION, blank);

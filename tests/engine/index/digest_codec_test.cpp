@@ -5,6 +5,7 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "index_fixture.hpp"
+#include "stored_body.hpp"
 
 #include <gtest/gtest.h>
 
@@ -116,16 +117,7 @@ TEST_F(DigestCodec, WhatDoesNotFollowIsSaid) {
 template <class Change>
 std::string rewritten(const std::string& bytes, Change&& change) {
     cache::ByteReader in(bytes, "entry");
-    for (int i = 0; i < 3; ++i) {
-        (void)in.u64(); // FactsKey
-    }
-    (void)in.str(); // summary: language, defs, flags
-    (void)in.u32();
-    (void)in.u8();
-    for (int i = 0; i < 4; ++i) {
-        (void)in.str(); // failure, words, docs, prose
-    }
-    const std::string_view stored = in.str();
+    const std::string_view stored = stored_body(in);
     std::string scratch;
     std::string body(cache::decode_cold_block(stored, scratch));
     change(body);

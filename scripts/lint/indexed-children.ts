@@ -15,10 +15,11 @@
  * (analysis/include/analysis/parse/children.hpp), a cursor; its iterator's
  * `field()` is the child's field name.
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCAN = '{engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
 const CALL = /\b(ts_node_child|ts_node_named_child|ts_node_field_name_for(?:_named)?_child)\s*\(/g;
@@ -47,10 +48,11 @@ function indexArgument(code: string, open: number): string | undefined {
 }
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
-  for await (const rel of new Glob(SCAN).scan({ cwd: root })) {
+  for (const rel of tree.files(SCAN)) {
     if (rel === HELPER) continue;
-    const code = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+    const code = cppCode(tree.text(rel));
     for (const match of code.matchAll(CALL)) {
       const index = indexArgument(code, match.index + match[0].length - 1);
       if (index === undefined || LITERAL.test(index)) continue;

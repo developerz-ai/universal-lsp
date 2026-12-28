@@ -109,16 +109,24 @@ ulsp_add_test(analysis_saved_files_test
     SOURCES saved_files_test.cpp
     LINK    ulsp::analysis)
 
+# The samples of every official plugin, saved and changed.
+ulsp_add_test(analysis_plugin_saves_test
+    LISTED_CASES
+    SOURCES plugin_saves_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_plugin_saves_test PRIVATE
+    ULSP_PLUGIN_SAMPLES="${PROJECT_SOURCE_DIR}/tests/plugins")
+
 # The same of names that half of a repository defines, and what an edit of one costs.
 ulsp_add_test(analysis_crowded_names_test
     LISTED_CASES
-    SOURCES crowded_names_test.cpp
+    SOURCES crowded_names_test.cpp crowded_members_test.cpp
     LINK    ulsp::analysis)
 
 # What it once found, a row each.
 ulsp_add_test(analysis_invalidation_test
     LISTED_CASES
-    SOURCES invalidation_test.cpp resolve_kotlin_saves_test.cpp
+    SOURCES invalidation_test.cpp build_file_saves_test.cpp resolve_kotlin_saves_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_routes_test
@@ -175,7 +183,7 @@ ulsp_add_test(analysis_resolve_test
             resolve_ruby_dsl_test.cpp resolve_mixin_overrides_test.cpp
             resolve_python_outside_test.cpp
             language_names_test.cpp known_limits_test.cpp resolve_member_or_else_test.cpp
-            scoped_rows_test.cpp import_bindings_test.cpp
+            scoped_rows_test.cpp import_bindings_test.cpp several_modules_test.cpp
             resolve_type_parameters_test.cpp resolve_kotlin_extensions_test.cpp
             resolve_kotlin_receivers_test.cpp resolve_kotlin_source_sets_test.cpp
             resolve_extension_methods_test.cpp resolve_extension_candidates_test.cpp
@@ -186,14 +194,18 @@ ulsp_add_test(analysis_resolve_test
             resolve_kinds_test.cpp resolve_limits_test.cpp resolve_constructors_test.cpp
             resolve_overloads_test.cpp resolve_scala_test.cpp
             resolve_constructor_names_test.cpp resolve_package_paths_test.cpp
+            package_targets_test.cpp
+            resolve_package_exports_test.cpp resolve_block_items_test.cpp
             resolve_shared_packages_test.cpp shared_packages_declared_test.cpp
             resolve_file_names_test.cpp
             resolve_imported_values_test.cpp resolve_literals_test.cpp resolve_loaded_modules_test.cpp
-            resolve_nested_types_test.cpp resolve_callable_fields_test.cpp
+            resolve_nested_types_test.cpp resolve_written_types_test.cpp
+            resolve_callable_fields_test.cpp
             resolve_getters_test.cpp ambient_modules_test.cpp resolve_destructured_test.cpp
             resolve_alias_members_test.cpp resolve_library_types_test.cpp
             resolve_loop_elements_test.cpp resolve_callable_references_test.cpp
             resolve_rust_aliases_test.cpp resolve_python_attributes_test.cpp
+            resolve_python_uses_test.cpp
             resolve_test_fixtures_test.cpp resolve_provided_test.cpp
     LINK    ulsp::analysis)
 
@@ -387,14 +399,14 @@ ulsp_add_test(analysis_cancellation_test
 # Two suites: what resolving a call costs is lost among the steps of parsing its file.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
-        SOURCES language_load_steps_test.cpp route_patterns_steps_test.cpp stop_steps_test.cpp
-                text_steps_test.cpp xml_doc_steps_test.cpp
+        SOURCES language_load_steps_test.cpp query_steps_test.cpp route_patterns_steps_test.cpp
+                stop_steps_test.cpp text_steps_test.cpp xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_steps_test ulsp_analysis
         src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
         src/extract/code_words.cpp src/extract/doc_text.cpp src/extract/file_facts.cpp
         src/extract/xml_doc.cpp src/parse/go_new.cpp src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
-        src/parse/query_runner.cpp src/parse/route_patterns.cpp)
+        src/parse/query_predicates.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
     get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
     ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
 
@@ -404,13 +416,16 @@ if(ULSP_COUNT_STEPS)
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
-        src/resolve/definition_readers.cpp src/resolve/extensions.cpp
+        src/resolve/definition_readers.cpp src/resolve/extension_names.cpp
+        src/resolve/extensions.cpp
         src/resolve/import_readers.cpp src/resolve/imported_names.cpp
-        src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
-        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
+        src/resolve/invalidation.cpp src/resolve/keyword_args.cpp
+        src/resolve/kotlin_lookup.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
         src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
-        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
-        src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/python_super.cpp
+        src/resolve/python_uses.cpp src/resolve/qualified_receivers.cpp
+        src/resolve/receiver_members.cpp src/resolve/receivers.cpp
+        src/resolve/record_entries.cpp src/resolve/records.cpp
         src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
         src/resolve/reverse_names.cpp src/resolve/rust_items.cpp src/resolve/rust_modules.cpp
         src/resolve/rust_moved.cpp src/resolve/rust_names.cpp src/resolve/rust_paths.cpp

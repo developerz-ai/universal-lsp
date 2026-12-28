@@ -15,10 +15,11 @@
  * condition variable with a generous hang-guard timeout). Waiting on another
  * process: `test::wait_until` (tests/engine/daemon/repo_fixture.hpp).
  */
-import { Glob } from 'bun';
+
+import { cppCode } from '../lib/cpp-code.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { stripComments } from './no-subprocess.ts';
+import { sourceTree } from '../lib/source-tree.ts';
 
 const SCANS = ['tests/**/*.{c,cc,cpp,h,hpp}', 'graph-lite/tests/**/*.{c,cc,cpp,h,hpp}'];
 
@@ -61,10 +62,11 @@ export const name = 'no-test-sleep';
 export const describe = 'tests/ never sleep: inject the clock or wait on the event';
 
 export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const tree = sourceTree(root);
   const findings: Finding[] = [];
   for (const scan of SCANS) {
-    for await (const rel of new Glob(scan).scan({ cwd: root })) {
-      const text = stripComments(await Bun.file(`${root}/${rel}`).text()).join('\n');
+    for (const rel of tree.files(scan)) {
+      const text = cppCode(tree.text(rel));
       const found = waits(text);
       const pinned = ALLOWLIST[rel]?.calls ?? [];
       const calls = found.map((w) => w.call);

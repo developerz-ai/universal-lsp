@@ -118,6 +118,21 @@ TEST_F(QueryRunner, HasFieldAsksForAChildInAField) {
         ulsp::core::ConfigError);
 }
 
+// What one climb found out is what the next ones say, each by its own predicate's types.
+TEST_F(QueryRunner, HasAncestorIsAnsweredForEachNodeAndPredicate) {
+    using V = std::vector<std::string>;
+    constexpr std::string_view text = "def f():\n    a(b)\n    class C:\n        c(d)\ne(g)\n";
+    EXPECT_EQ(names("((identifier) @name (#has-ancestor? @name class_definition))", text),
+              (V{"C", "c", "d"}));
+    EXPECT_EQ(names("((identifier) @name (#not-has-ancestor? @name class_definition))", text),
+              (V{"f", "a", "b", "e", "g"}));
+    EXPECT_EQ(names("((identifier) @name (#has-ancestor? @name class_definition))\n"
+                    "((identifier) @name"
+                    " (#not-has-ancestor? @name argument_list function_definition))",
+                    text),
+              (V{"C", "c", "d", "e"}));
+}
+
 TEST_F(QueryRunner, HasAncestorThroughSkipsOneNodeTypeOnly) {
     // The first ancestor not of the first type is of one of the rest: `a()()`
     // and `b()` stand in their statements, `c()` in an assignment, `e()` in an
@@ -212,6 +227,25 @@ TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
                                }
                            });
     EXPECT_EQ(docs, std::vector<std::string>{"# attached"});
+}
+
+TEST_F(QueryRunner, APatternOfAnyNodeCanBeTurnedOff) {
+    // Upstream's ts_query_disable_pattern goes on counting it: a run then reads an entry that was
+    // taken out of the query's array. A debug build stops at an assertion; a release build finds
+    // the entry still in memory, and spends time on it. No query we ship has such a pattern.
+    const std::vector<std::string_view> off{"local.reference"};
+    EXPECT_EQ(names("(_) @local.reference", kDefs), std::vector<std::string>{});
+    query_->disable_patterns_of(off);
+    int matches = 0;
+    const auto count = [&](const parse::Match&) { ++matches; };
+    (void)parse::run_query(*query_, ts_tree_root_node(tree_.get()), source_, {}, count);
+    EXPECT_EQ(matches, 0);
+
+    EXPECT_EQ(names("(_) @local.reference\n(function_definition name: (_) @name)", kDefs).size(),
+              3U);
+    query_->disable_patterns_of(off);
+    (void)parse::run_query(*query_, ts_tree_root_node(tree_.get()), source_, {}, count);
+    EXPECT_EQ(matches, 3); // the functions, and nothing of the other
 }
 
 TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {

@@ -62,11 +62,7 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
     // Most names are of no class's type, and nothing more is asked for them. Of a name with
     // more definitions than are looked through, that is not known.
     const auto name = in_.consult(text);
-    if (!too_many(name) &&
-        std::ranges::none_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
-            return e.family == in_.self_.family && extract::names_type(e.kind) &&
-                   in_class(in_.rec(e.ref.file).surface(), e.ref.def);
-        })) {
+    if (!of_a_class(name)) {
         return {};
     }
     const auto& defs = in_.facts_.defs;
@@ -115,28 +111,55 @@ Outcome InheritedTypes::named(std::string_view text, RefContext context, std::ui
         }
     }
     if (const auto owner = in_.self_.language == "swift" ? in_.owner_of(enclosing) : std::nullopt) {
-        return guess(
-            in_.member_of(*owner, text, RefContext::type, 0)); // `extension Out`: `Out.Kit`
+        // `extension Out`: `Out.Kit`. Which `Out` that is the module says, or this file.
+        auto types = in_.member_of(*owner, text, RefContext::type, 0);
+        const auto& home = in_.ws_.files.swift_home(in_.file_);
+        const bool proven =
+            owner->file == in_.file_ || in_.swift_imports(*owner) ||
+            (home.in_target() && in_.ws_.files.swift_home(owner->file).same_target(home));
+        return proven ? Outcome::of(std::move(types), Provenance::resolved)
+                      : guess(std::move(types));
     }
     return {};
 }
 
-bool InheritedTypes::only_type(Sid name, SymRef type) const {
-    return !too_many(name) &&
-           std::ranges::all_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
-               return e.family != in_.self_.family || !extract::names_type(e.kind) || e.ref == type;
+bool InheritedTypes::of_a_class(Sid name) const {
+    return too_many(name) ||
+           std::ranges::any_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
+               return e.family == in_.self_.family && extract::names_type(e.kind) &&
+                      in_class(in_.rec(e.ref.file).surface(), e.ref.def);
            });
 }
 
-bool InheritedTypes::leaves_doubt(std::string_view name, SymRef found, std::uint32_t enclosing) {
-    const auto inherited = named(name, RefContext::type, enclosing);
-    if (inherited.kind == Outcome::Kind::none) {
+bool InheritedTypes::has_other(Sid name, SymRef type) const {
+    return too_many(name) ||
+           std::ranges::any_of(in_.ws_.names.by_name(name), [&](const NameEntry& e) {
+               return e.family == in_.self_.family && extract::names_type(e.kind) && e.ref != type;
+           });
+}
+
+bool InheritedTypes::differs(const TypeIn& in, SymRef found) {
+    // A class gives a name another meaning by a type in it or in a base of it, which may be `found`
+    // while the others are the package's; a namespace of C# by one of its own.
+    const auto name = in_.consult(in.type.substr(0, in.type.find('.')));
+    const bool by_class = of_a_class(name);
+    const bool csharp = in_.self_.language == "csharp";
+    if (in.also == extract::kManyPlaces) {
+        const auto here = namespace_around(in_.facts_, in.enclosing);
+        return (by_class && has_other(name, found)) ||
+               (csharp && in_.self_.only_namespace != std::optional(here));
+    }
+    if (!by_class && !csharp) {
         return false;
     }
-    if (inherited.targets.size() != 1 || inherited.targets.front() != found) {
-        return true;
+    for (auto places = in.also; !places.empty();) {
+        const auto there = in_.types_named(in.type, extract::next_place(places));
+        if (!there.certain() || there.provenance != Provenance::resolved ||
+            there.targets.front() != found) {
+            return true;
+        }
     }
-    return inherited.certain() && !only_type(in_.consult(name), found);
+    return false;
 }
 
 } // namespace ulsp::analysis::resolve

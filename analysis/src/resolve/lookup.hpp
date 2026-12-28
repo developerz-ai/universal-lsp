@@ -79,6 +79,8 @@ public:
                                      graph::Provenance& provenance);
     /// What that name leads to, the candidates too.
     Outcome types_named(std::string_view name, std::uint32_t enclosing);
+    /// type_named() of `in`: heuristic where a place it is written in (TypeIn::also) says another.
+    std::optional<SymRef> type_in(const TypeIn& in, graph::Provenance& provenance);
 
 private:
     /// Whether a name can mean a definition.
@@ -114,6 +116,8 @@ private:
                              std::uint32_t enclosing);
     /// The macros called `text` of other files, none of which this one is seen to read.
     Outcome cpp_macros_elsewhere(std::string_view text) const;
+    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
+    Outcome cpp_macro_body(std::uint32_t ref);
     // cpp_given.cpp
     /// Reference `ref`, or where it starts an argument of a macro (CppFacts::given), what
     /// the macro makes of it.
@@ -125,9 +129,6 @@ private:
     /// The same of macro `row` of `facts`, which hands it to other ones.
     std::optional<extract::MacroArgument>
     cpp_hands(const extract::FileFacts& facts, std::uint32_t row, std::uint32_t index, int depth);
-    // cpp_bare.cpp
-    /// Reference `ref`, in the body of a `#define`: what no scope where that is used changes.
-    Outcome cpp_macro_body(std::uint32_t ref);
     CppLookup& cpp();
     KotlinLookup& kotlin();
     RubyLookup& ruby();
@@ -137,11 +138,6 @@ private:
     bool takes_arguments(SymRef target);
     /// `targets` without the overloads that cannot take the call, unless none can.
     void keep_viable(std::vector<SymRef>& targets);
-    // cpp_entities.cpp
-    /// One target for each C/C++ function. True when a C file's includes show a
-    /// declaration: `targets` is then what they show, for certain.
-    bool cpp_entities(std::vector<SymRef>& targets);
-    // cpp_overloads.cpp
     /// A base of `cls` this file does not prove, under whose name some class
     /// has a member `name`: a bare `name` in `cls` may be that one.
     /// `bare`: not the bases a template's parameter decides (Refs::guarded).
@@ -151,6 +147,10 @@ private:
     /// only a base that a parameter decides has.
     std::vector<SymRef> cpp_independent(SymRef cls, std::string_view name,
                                         extract::RefContext context, std::vector<SymRef> found);
+    // cpp_entities.cpp
+    /// One target for each C/C++ function. True when a C file's includes show a
+    /// declaration: `targets` is then what they show, for certain.
+    bool cpp_entities(std::vector<SymRef>& targets);
     /// `void ns::f() {}`: tagged a method, its owner a namespace.
     bool namespace_function(SymRef ref) const;
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
@@ -274,10 +274,8 @@ private:
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     std::optional<TypeIn> walk(const TypeIn& at, std::string_view path);
     std::optional<TypeIn> follow(std::string_view path, const TypeIn& here, bool called);
-    /// `or_module`: `type` may be a module instead, which the first step of a path starts from.
-    Outcome member_of_type(std::string_view type, std::string_view name,
-                           extract::RefContext context, std::uint32_t enclosing,
-                           bool or_module = false);
+    Outcome member_of_type(const TypeIn& in, std::string_view name, extract::RefContext context,
+                           bool or_module = false); // `in` may be one, which starts a path
     /// A C typedef as the struct it names: the one it defines, or the one its definition column
     /// holds (`typedef struct S *T;`); itself otherwise (an anonymous struct's fields are its).
     std::optional<SymRef> c_typedef_target(SymRef type, graph::Provenance& provenance);
@@ -285,6 +283,8 @@ private:
     std::optional<SymRef> named_base(const BaseRef& ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
+    /// member_of; where a call finds no method there, the field that may hold what it calls.
+    std::vector<SymRef> called_on(SymRef owner, std::string_view name, extract::RefContext context);
 
     /// What `base`, one of `parent_count`, gives is what Python finds first.
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
@@ -300,9 +300,8 @@ private:
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
     Tri same_java_parameters(SymRef derived, SymRef inherited);
-    /// The class a `self`/`this` inside `enclosing` means: a class-like
-    /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
-    /// receivers: `Foo::m`, `Foo.m`).
+    /// The class a `self`/`this` inside `enclosing` means: a class-like ancestor, or the owner
+    /// named by a qualified method (`impl Foo`, Go receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
     /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
     /// class-like def of this file: only through the language's implicit
@@ -457,6 +456,7 @@ private:
     friend class KotlinLookup;
     friend class RubyLookup;
     friend class PythonSuper;
+    friend class PythonUses;
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;

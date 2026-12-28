@@ -14,7 +14,7 @@ export interface Found {
 export type Symbols = Map<string, Found[]>;
 
 /** JSON lines end at a newline alone. `readline` ends one at U+2028 too, which a name may hold. */
-async function* linesOf(file: string): AsyncGenerator<string> {
+export async function* linesOf(file: string): AsyncGenerator<string> {
   let rest = '';
   for await (const chunk of createReadStream(file, 'utf8')) {
     const lines = (rest + chunk).split('\n');

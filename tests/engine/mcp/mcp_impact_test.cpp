@@ -146,10 +146,49 @@ TEST_F(EngineMcpImpactTests, NoTestFoundIsUnknownInEveryAnswer) {
     expect_no_zero(open);
 }
 
+// Of the tests that run a function, proven edges find under half in the projects where that was
+// recorded (docs/engine/evals.md), and "1 proven" was read as "that is the one to run".
+TEST_F(EngineMcpImpactTests, TheProvenTestsSayWhereTheOthersAre) {
+    index({{"tests/test_crew.py", "from pkg.crew import Crew\n\n\ndef test_it():\n"
+                                  "    assert Crew()._aid()\n"}});
+    const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
+    EXPECT_TRUE(has(impact,
+                    "tests (1 proven):\n- tests/test_crew.py\n- a wider list of tests to run: "
+                    "the same call with \"list\":\"tests\"\n"))
+        << impact.text;
+    // One that says it anyway says it once.
+    const auto listed = call("impact", R"({"handles":["Crew._aid"],"list":"tests"})");
+    EXPECT_FALSE(has(listed, "a wider list of tests to run")) << listed.text;
+}
+
+// Guesses alone lead to most of the tests there are, and the list read as if it were a short one.
+TEST_F(EngineMcpImpactTests, AListOfMostTestsSaysSo) {
+    std::vector<std::pair<std::string, std::string>> files{
+        {"pkg/till.py", "class Till(Desk):\n    def shut(self):\n        return 1\n"},
+        {"pkg/door.py", "class Door(Desk):\n    def shut(self):\n        return 2\n"},
+        {"tests/test_till.py", "from pkg.till import Till\n\n\n"
+                               "def test_till():\n    assert Till().shut()\n"}};
+    for (int i = 100; i < 130; ++i) { // the last eight have nothing to do with it
+        files.emplace_back("tests/test_any" + std::to_string(i) + ".py",
+                           i < 122 ? "def test_any(x):\n    assert x.shut()\n"
+                                   : "def test_any():\n    assert 1\n");
+    }
+    index(files);
+    const auto tests = call("impact", R"({"handles":["Till.shut"],"list":"tests"})");
+    EXPECT_TRUE(has(tests, "summary: 23 test files to run, 1 of them tied to the change by proven "
+                           "edges; 23 of all 31 test files are selected\n"))
+        << tests.text;
+    // No less are where the answer has room for five.
+    const auto few = call("impact", R"({"handles":["Till.shut"],"list":"tests","limit":5})");
+    EXPECT_TRUE(has(few, "; 23 of all 31 test files are selected\n")) << few.text;
+    EXPECT_TRUE(has(few, "\n- ... 18 more (the same call with cursor ")) << few.text;
+}
+
 TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
     index({});
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");
     EXPECT_TRUE(has(impact, "; tests: none in the index")) << impact.text;
+    EXPECT_FALSE(has(impact, "a wider list of tests to run")) << impact.text;
     const auto open = call("explore", R"({"query":"Crew._aid"})");
     EXPECT_TRUE(has(open, "; no test file in the index  #")) << open.text;
 }
@@ -235,6 +274,7 @@ TEST_F(EngineMcpImpactRoom, ManyTestsTakeNoRoomFromTheDependents) {
     EXPECT_TRUE(has(r, "tests (501 proven):\n- test/zz_nearest.test.ts\n")) << "the nearest first\n"
                                                                             << r.text;
     EXPECT_TRUE(has(r, " more (the same call with \"list\":\"tests\" has every one)")) << r.text;
+    EXPECT_FALSE(has(r, "a wider list of tests to run")) << "said once\n" << r.text;
     EXPECT_TRUE(has(r, "files (")) << r.text;
 }
 

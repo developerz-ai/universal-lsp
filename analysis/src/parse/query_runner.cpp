@@ -431,6 +431,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
     RunResult result;
     std::vector<Capture> captures;
     std::optional<LeadingRunIndex> leads; // built by the first match that needs it
+    detail::Ancestors ancestors;
     TSQueryMatch match{};
     while (ts_query_cursor_next_match(cursor, &match)) {
         if (token.stop_requested() || TimeLimit::reached()) {
@@ -448,7 +449,7 @@ RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view so
         }
         const auto predicates = query.predicates(match.pattern_index);
         const bool ok = std::ranges::all_of(predicates, [&](const Predicate& p) {
-            return detail::satisfies(p, captures, source, options.locals);
+            return detail::satisfies(p, captures, source, options.locals, ancestors);
         });
         if (!ok) {
             continue;

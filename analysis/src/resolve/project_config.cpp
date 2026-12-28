@@ -1,5 +1,6 @@
 #include "analysis/resolve/project_config.hpp"
 
+#include "package_targets.hpp"
 #include "paths.hpp"
 
 #include <yyjson.h>
@@ -38,25 +39,20 @@ Doc parse_json(std::string_view content) {
                                 nullptr, nullptr));
 }
 
-/// Conditions nested deeper name no target: Node's own nest two or three, and a
-/// file that nests a hundred thousand must not recurse the stack away.
-constexpr int kMaxConditions = 16;
+/// A name without a `*` first, then the longest text before it, then the longest, as Node looks.
+void most_specific_first(std::vector<PackageName>& names) {
+    std::ranges::stable_sort(names, std::greater<>{}, [](const PackageName& n) {
+        return std::pair{n.name.find('*'), n.name.size()};
+    });
+}
 
-// `exports` value -> the first usable target among the conditions a source
-// tree is most likely to point at.
-std::string_view export_target(yyjson_val* v, int depth = 0) {
-    if (yyjson_is_str(v)) {
-        return str(v);
-    }
-    if (!yyjson_is_obj(v) || depth == kMaxConditions) {
-        return {};
-    }
-    for (const char* cond : {"source", "import", "default", "require", "types", "node"}) {
-        if (const auto t = export_target(yyjson_obj_get(v, cond), depth + 1); !t.empty()) {
-            return t;
-        }
-    }
-    return {};
+/// Keeps `next` as what the document in `dir` says: whether that is anything else than before.
+template <class T>
+bool keep(std::map<std::string, T, std::less<>>& held, const std::string& dir, T next) {
+    const auto [at, added] = held.try_emplace(dir);
+    const bool changed = added || at->second != next;
+    at->second = std::move(next);
+    return changed;
 }
 
 std::vector<std::string> split_command(std::string_view command) {
@@ -147,12 +143,12 @@ void ProjectConfig::remove(std::string_view path) {
 }
 
 core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view content) {
-    remove(path);
     const std::string dir(paths::dirname(path));
     const auto base = paths::basename(path);
     const Doc doc = parse_json(content);
     yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
     if (root == nullptr) {
+        remove(path);
         return core::fail(bad(path, "not valid JSON"));
     }
     if (base == "tsconfig.json" || base == "jsconfig.json") {
@@ -166,9 +162,18 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             ts.has_base_url = true;
         }
         const std::string& from = ts.has_base_url ? ts.base_url : dir;
-        yyjson_val* key = nullptr;
-        yyjson_obj_iter it = yyjson_obj_iter_with(yyjson_obj_get(opts, "paths"));
-        while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+        yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
+        ts.has_conditions = conditions != nullptr;
+        auto each = yyjson_arr_iter_with(conditions);
+        for (auto* c = yyjson_arr_iter_next(&each); c != nullptr; c = yyjson_arr_iter_next(&each)) {
+            if (yyjson_is_str(c)) {
+                ts.conditions.emplace_back(str(c));
+            }
+        }
+        yyjson_val* const mapped = yyjson_obj_get(opts, "paths");
+        ts.has_paths = mapped != nullptr;
+        yyjson_obj_iter it = yyjson_obj_iter_with(mapped);
+        for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&it)) != nullptr;) {
             std::vector<std::string> targets;
             std::size_t i = 0;
             std::size_t n = 0;
@@ -178,51 +183,60 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
             ts.paths.emplace_back(std::string(str(key)), std::move(targets));
         }
-        tsconfigs_[dir] = std::move(ts);
-    } else if (base == "package.json") {
+        return keep(tsconfigs_, dir, std::move(ts));
+    }
+    if (base == "package.json") {
         PackageJson pkg;
         pkg.dir = dir;
         pkg.name = std::string(str(yyjson_obj_get(root, "name")));
+        const auto add = [&](std::vector<PackageName>& names, std::string_view name,
+                             std::vector<PackageTarget> targets) {
+            for (auto& target : targets) {
+                target.path = target.external ? std::string{} : relativize(dir, target.path);
+            }
+            if (!targets.empty()) {
+                names.push_back({.name = std::string(name), .targets = std::move(targets)});
+            }
+        };
         yyjson_val* exports = yyjson_obj_get(root, "exports");
-        if (const auto t = export_target(exports); !t.empty() && !yyjson_is_obj(exports)) {
-            pkg.exports.emplace_back(".", relativize(dir, t));
-        } else if (yyjson_is_obj(exports)) {
-            yyjson_val* key = nullptr;
-            yyjson_obj_iter it = yyjson_obj_iter_with(exports);
-            bool conditions_only = true;
-            while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
-                const auto sub = str(key);
-                if (sub.starts_with('.')) {
-                    conditions_only = false;
-                    if (const auto target = export_target(yyjson_obj_iter_get_val(key));
-                        !target.empty()) {
-                        pkg.exports.emplace_back(std::string(sub), relativize(dir, target));
-                    }
+        bool subpaths = false; // else the whole value is the target of "."
+        yyjson_val* key = nullptr;
+        yyjson_obj_iter it = yyjson_obj_iter_with(exports);
+        while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+            if (str(key).starts_with('.')) {
+                subpaths = true;
+                add(pkg.exports, str(key), package_targets(yyjson_obj_iter_get_val(key)));
+            }
+        }
+        if (!subpaths) {
+            add(pkg.exports, ".", package_targets(exports));
+        }
+        most_specific_first(pkg.exports);
+        yyjson_obj_iter own = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
+        while ((key = yyjson_obj_iter_next(&own)) != nullptr) {
+            if (str(key).starts_with('#')) {
+                auto targets = package_targets(yyjson_obj_iter_get_val(key));
+                for (auto& target : targets) {
+                    target.external = !target.path.starts_with('.');
                 }
-            }
-            if (conditions_only) {
-                pkg.exports.emplace_back(".", relativize(dir, export_target(exports)));
+                add(pkg.imports, str(key), std::move(targets));
             }
         }
-        yyjson_val* own = nullptr;
-        yyjson_obj_iter names = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
-        while ((own = yyjson_obj_iter_next(&names)) != nullptr) {
-            const auto target = export_target(yyjson_obj_iter_get_val(own));
-            if (str(own).starts_with('#') && target.starts_with('.')) { // else another package
-                pkg.imports.emplace_back(std::string(str(own)), relativize(dir, target));
-            }
-        }
+        most_specific_first(pkg.imports);
         for (const char* field : {"source", "module", "main", "types"}) {
             if (const auto m = str(yyjson_obj_get(root, field)); !m.empty()) {
                 pkg.main = relativize(dir, m);
                 break;
             }
         }
-        packages_[dir] = std::move(pkg);
-    } else if (base == "compile_commands.json") {
-        compile_dbs_[dir] = read_compile_db(dir, root);
+        return keep(packages_, dir, std::move(pkg));
+    }
+    if (base == "compile_commands.json") {
+        const bool changed = keep(compile_dbs_, dir, read_compile_db(dir, root));
         merge_include_dirs();
-    } else if (base == "composer.json") {
+        return changed;
+    }
+    if (base == "composer.json") {
         std::vector<Psr4> rules;
         for (const char* section : {"autoload", "autoload-dev"}) {
             yyjson_val* key = nullptr;
@@ -253,7 +267,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         }
         std::ranges::stable_sort(rules, std::greater<>{},
                                  [](const Psr4& r) { return r.prefix.size(); });
-        composer_[dir] = std::move(rules);
+        return keep(composer_, dir, std::move(rules));
     }
     return true;
 }
@@ -274,8 +288,13 @@ TsConfig ProjectConfig::tsconfig_for(std::string_view file) const {
                     merged.base_url = parent->second.base_url;
                     merged.has_base_url = true;
                 }
-                if (merged.paths.empty()) {
+                if (!merged.has_paths && parent->second.has_paths) {
                     merged.paths = parent->second.paths;
+                    merged.has_paths = true;
+                }
+                if (!merged.has_conditions && parent->second.has_conditions) {
+                    merged.conditions = parent->second.conditions;
+                    merged.has_conditions = true;
                 }
                 next = parent->second.extends;
             }

@@ -16,11 +16,11 @@
  */
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 
+import { lockBuild } from '../lib/build-turn.ts';
 import { cli } from '../lib/cli.ts';
 import { run, runOrThrow } from '../lib/cmd.ts';
 import { changedFiles, REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step, warn } from '../lib/log.ts';
-import { lockTree } from '../lib/tree-lock.ts';
 import { type Baseline, PerfGateError, parseBaseline } from './gate.ts';
 import { affectedKernels, KERNEL_SOURCES, type Measured, verdicts } from './micro.ts';
 
@@ -135,7 +135,7 @@ async function main(): Promise<number> {
     return 0;
   }
   step(`micro kernels this change can move: ${reached.join(', ')}`);
-  using _held = await lockTree('perf', 'micro-estimate.ts');
+  using _held = await lockBuild('perf', 'micro-estimate.ts');
   const now = await measure(await build(REPO_ROOT), commit);
   const pins = parseBaseline(await Bun.file(`${REPO_ROOT}/${PINS}`).json(), PINS) as Pins;
   const { binding, refused } = await verdictOf(now, pins, async () =>

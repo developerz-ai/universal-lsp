@@ -48,6 +48,20 @@ Windows has no such lock: there both commands warn, and one build at a time is u
 A bare `cmake --build` or `ninja` takes no lock: two of them in one tree overwrite
 each other's objects, and the failed link that follows is not a defect in your change.
 
+**One build at a time in a repository, over all of its worktrees.** A build and a suite take every
+core each. Ten worktrees that built at once (2026-12-28) lost 64% of the machine to its host, and
+indexed Rails in 385 s, which takes 21 alone. So what compiles or runs a suite under `bin/dev` and
+`bin/check` waits for its turn (`scripts/lib/build-turn.ts`), and says for whom and what else there is:
+
+```
+!  one build at a time in this repository: it is the turn of pid 4121 (bin/dev test in wip-cold-index), for 2 min. Waiting; Ctrl-C to stop.
+   Not here, and now: bin/dev remote 'bin/dev test ^engine_mcp'
+```
+
+Who goes next is chance, not order. `bin/check` gives its turn back after each tree, `bin/dev run` before
+the program starts. Alone, it says when the machine is busy with something else. A bare `cmake --build`
+and another clone take no turn, and a CI machine has nobody to wait for.
+
 **Workers follow memory, not cores.** Both commands size ninja, the tests and the link
 pool from the memory this process may use: the tightest cgroup cap, else the
 machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). The gate's other process

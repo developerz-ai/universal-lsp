@@ -14,6 +14,7 @@
  */
 import { existsSync } from 'node:fs';
 
+import { lockBuild } from './lib/build-turn.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { has, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -21,7 +22,6 @@ import { fail, step } from './lib/log.ts';
 import { parseNinjaLog, slowestCompiles } from './lib/ninja-log.ts';
 import { presetNames } from './lib/presets.ts';
 import { clearTraces, summariseTraces, traceFiles } from './lib/time-trace.ts';
-import { lockTree } from './lib/tree-lock.ts';
 
 const USAGE = 'bin/dev build-times [N] [preset | --trace]';
 const { args: positional, switches } = cli({
@@ -57,7 +57,7 @@ if (trace) {
   // A cache hit compiles nothing and so traces nothing.
   process.env.CCACHE_DISABLE = '1';
   const dir = `${REPO_ROOT}/build/trace`;
-  using lock = await lockTree('trace', 'bin/dev build-times --trace');
+  using lock = await lockBuild('trace', 'bin/dev build-times --trace');
   step('Rebuilding the trace preset with clang -ftime-trace');
   await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT, lock.fds);
   // After the configure, which is what creates the tree on a first run.

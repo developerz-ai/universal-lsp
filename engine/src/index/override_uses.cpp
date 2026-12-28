@@ -25,11 +25,12 @@ bool may_be_overridden(const IndexSnapshot& snap, std::uint32_t node) {
 }
 
 /// Whether `row` is a member of a Python class that one below it can have too: `__x` is written
-/// `_Till__x` by the compiler, and each class has its own.
+/// `_Till__x` by the compiler, and each class has its own. `__x__` stays as it is.
 bool shared_name(const IndexSnapshot& snap, Row row) {
     const auto& t = snap.symbols();
+    const auto name = t.name(row);
     return t.language(row) == "python" && t.parent[row] != SymbolTable::kNoRow &&
-           !t.name(row).starts_with("__");
+           (!name.starts_with("__") || name.ends_with("__"));
 }
 
 /// Whether `self.x = 1` in a class with a base makes `row`.

@@ -136,8 +136,8 @@ const std::vector<Case>& cases() {
          "class Crane {\n  void lift() {}\n}\n"
          "class Tower extends Crane {\n  Tower next;\n  void turn() {}\n}\n"
          "class N {\n  void run(Tower tower) {\n    tower.|\n  }\n}\n",
-         {"lift", "next", "turn"},
-         ""},
+         {"next", "turn", "lift"},
+         "Tower next; (Tower)"},
         {"Kotlin",
          "src/M.kt",
          "kotlin",

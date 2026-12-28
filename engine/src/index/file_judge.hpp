@@ -19,6 +19,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -48,6 +49,11 @@ struct JudgedFile {
     std::vector<FoundUse> found;
     /// The symbols with a place in it that ParseBudget did not reach to.
     std::vector<std::size_t> left;
+    /// What it took of the ParseBudget, and the symbols it would have taken that for alone, each
+    /// with how many uses of NameScan::limit were found in it before. Where the files before it
+    /// have as many as are looked for, nobody would have asked.
+    std::size_t parsed = 0;
+    std::vector<std::pair<std::size_t, std::size_t>> parsed_for;
     /// The time ran out before its end, or before it was opened.
     bool late = false;
     /// Every place in it was judged, for each symbol the scan was not done with.
@@ -71,11 +77,13 @@ class FileJudge {
 public:
     FileJudge(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
               const JudgedSymbols& symbols, const std::deque<AskedName>& asked,
-              WorkspaceWords& workspace, ParseBudget& budget, ScanTime& time);
+              WorkspaceWords& workspace, ScanTime& time);
 
-    /// From several threads at once, while nobody changes what this borrows.
+    /// From several threads at once, while nobody changes what this borrows. `budget`: what is
+    /// left for this file, whatever others take meanwhile.
     /// `anew`: whatever an earlier scan judged of it.
-    JudgedFile judge(std::uint32_t file, const ResumedScan& resumed, bool anew = false) const;
+    JudgedFile judge(std::uint32_t file, const ResumedScan& resumed, ParseBudget budget,
+                     bool anew = false) const;
 
     /// How many of `uses` NameScan::limit counts.
     static std::size_t counted(const NameScan& scan, const NameUses& uses) {
@@ -100,7 +108,6 @@ private:
     const std::deque<AskedName>& asked_;
     AskedWords written_;
     WorkspaceWords& workspace_;
-    ParseBudget& budget_;
     ScanTime& time_;
     /// By symbol: the first such file and one more, 0 for none. What is in the files before it is
     /// judged all the same, or the answer would go by which thread was faster.

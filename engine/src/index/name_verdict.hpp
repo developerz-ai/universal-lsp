@@ -69,13 +69,22 @@ public:
         if (bytes > left_) {
             return false;
         }
-        if (!endless()) { // several threads take from that one: not even the same number is written
+        if (!endless()) { // several threads take from that one: nothing is written
             left_ -= bytes;
         }
         return true;
     }
 
-    /// There is no limit: any number of threads may take from it.
+    /// Takes `bytes` that were parsed by a copy of it.
+    void spend(std::size_t bytes) noexcept {
+        if (!endless()) {
+            left_ -= std::min(left_, bytes);
+        }
+    }
+
+    std::size_t left() const noexcept { return left_; }
+
+    /// There is no limit.
     bool endless() const noexcept { return left_ == std::numeric_limits<std::size_t>::max(); }
 
 private:
@@ -140,6 +149,9 @@ public:
     /// (ReadPlaces), or `budget` has had enough left to parse the file. What costs nothing is
     /// not counted, so a question asked again gets to the files that were left.
     bool may_ask(std::uint32_t begin, ParseBudget& budget);
+
+    /// Whether something was known of the place at `begin` before anybody asked.
+    bool knows(std::uint32_t begin) { return syntax().knows(begin); }
 
     /// What the listed reference spelled at `begin` means; `certain`: by its edge. Nothing
     /// where the syntax has to tell and `budget` has not enough left to parse the file.

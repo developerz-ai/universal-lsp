@@ -3,6 +3,7 @@
 #include "engine/index/name_uses.hpp"
 
 #include "engine/core/helpers.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/scan_progress.hpp"
@@ -22,16 +23,36 @@
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <filesystem>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <set>
+#include <system_error>
 #include <tuple>
 #include <unordered_map>
 #include <utility>
 
 namespace ulsp::indexer {
 namespace {
+
+/// The bytes of files for which threads are started: to start and join one takes as long as
+/// looking for a word in this many.
+constexpr std::size_t worth_threads = std::size_t{32} << 10;
+
+/// Of a file that an editor may hold: to ask for its text is to copy it.
+constexpr std::size_t unknown_size = std::numeric_limits<std::size_t>::max();
+
+/// How many bytes the file at `path` has now, 0 where there is none.
+std::size_t size_of(const NameScan& scan, const std::string& path) {
+    if (scan.buffer) {
+        return unknown_size;
+    }
+    std::error_code gone;
+    const auto size = std::filesystem::file_size(scan.root / core::path_from_utf8(path), gone);
+    return gone ? 0 : static_cast<std::size_t>(size);
+}
 
 /// The files that import `file`, by index.
 std::set<std::uint32_t> importers(const IndexSnapshot& snap, std::uint32_t file) {
@@ -191,8 +212,8 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
     std::set<const void*> families;
     const ScannedFiles files(snap, scan);
     ParseBudget budget(scan.most_parsed);
-    // A budget goes to the files in their order: each has to know what those before it took.
-    core::Helpers helpers(budget.endless() ? scan.threads : 1);
+    core::Helpers helpers(scan.threads);
+    core::Helpers alone(1); // this thread, in order
     ScanTime time(scan);
     ResumedScan resumed(snap, nodes, scan);
     std::map<std::string_view, std::size_t> all; // the files of a group
@@ -269,8 +290,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
             return read.can_spell(file) && may_have_one(file) ? &snap.files()[file]->path : nullptr;
         };
         WorkspaceWords workspace(snap, scan.root, group);
-        const FileJudge judge(snap, scan, pass, {subjects, first, out}, asked, workspace, budget,
-                              time);
+        const FileJudge judge(snap, scan, pass, {subjects, first, out}, asked, workspace, time);
         std::size_t active = members.size();
         ScanMisses misses;
         std::vector<std::size_t> ended; // since the names were told
@@ -298,7 +318,13 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 return;
             }
             if (judged.kept) { // of other files before it
-                judged = judge.judge(judged.file, resumed, true);
+                judged = judge.judge(judged.file, resumed, budget, true);
+            }
+            if (std::ranges::any_of(judged.parsed_for, [&](const auto& asker) {
+                    const NameUses& uses = out[asker.first];
+                    return !uses.more && FileJudge::counted(scan, uses) + asker.second < scan.limit;
+                })) {
+                budget.spend(judged.parsed);
             }
             std::ranges::for_each(judged.found, [&](const auto& found) { add(found, true); });
             for (const auto i : judged.left) {
@@ -314,20 +340,23 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         // two of them together end the search for: few at first, more once such names are gone. And
         // many then, for each time the threads wait for the one that has the longest file.
         std::vector<std::uint32_t> together;
+        std::size_t together_bytes = 0;
         std::size_t most = helpers.threads();
         const auto judge_them = [&] {
-            std::vector<std::size_t> longest(together.size());
-            std::iota(longest.begin(), longest.end(), 0U);
-            if (helpers.threads() > 1) { // the first: what is begun last is waited for
-                std::ranges::stable_sort(longest, std::ranges::greater{}, [&](std::size_t i) {
+            const bool shared = helpers.threads() > 1 && together_bytes >= worth_threads;
+            std::vector<std::size_t> order(together.size());
+            std::iota(order.begin(), order.end(), 0U);
+            if (shared) { // the longest first: what is begun last is waited for
+                std::ranges::stable_sort(order, std::ranges::greater{}, [&](std::size_t i) {
                     return snap.files()[together[i]]->def_nodes.size(); // goes with its length
                 });
             }
             std::vector<JudgedFile> judged(together.size());
-            helpers.each(together.size(), [&](std::size_t i) {
-                judged[longest[i]] = judge.judge(together[longest[i]], resumed);
+            (shared ? helpers : alone).each(together.size(), [&](std::size_t i) {
+                judged[order[i]] = judge.judge(together[order[i]], resumed, budget);
             });
             together.clear();
+            together_bytes = 0;
             std::ranges::for_each(judged, [&](JudgedFile& each) { take(std::move(each)); });
             most = std::min(most * 2, helpers.threads() == 1 ? 1 : helpers.threads() * 256);
             std::set<std::size_t> shorter;
@@ -357,6 +386,18 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
                 continue;
             }
             ahead.before(at, files.size(), reads);
+            // A budget goes to the files in their order. Those that it has enough left for, all of
+            // them, get theirs in any other as well; one that it may not have is judged when it is
+            // known what those before it took.
+            const auto size = size_of(scan, snap.files()[file]->path);
+            if (!together.empty() && !budget.endless() &&
+                size > budget.left() - std::min(budget.left(), together_bytes)) {
+                judge_them();
+                if (active == 0) {
+                    break;
+                }
+            }
+            together_bytes += std::min(size, unknown_size - together_bytes);
             together.push_back(file);
             if (together.size() >= most) {
                 judge_them();
@@ -386,7 +427,7 @@ std::vector<NameUses> unexplained_uses(const IndexSnapshot& snap,
         const std::vector<std::pair<std::uint32_t, std::vector<Asking>>> declared(by_file.begin(),
                                                                                   by_file.end());
         std::vector<ScanMisses::Files> missed(declared.size());
-        helpers.each(declared.size(), [&](std::size_t i) {
+        (budget.endless() ? helpers : alone).each(declared.size(), [&](std::size_t i) {
             const auto& [file, asking] = declared[i];
             find_aliases(snap, scan, workspace, file, asking, budget, time, missed[i]);
         });

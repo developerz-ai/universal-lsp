@@ -22,8 +22,8 @@ std::vector<std::string_view> spelled(const std::deque<AskedName>& asked) {
 /// One file while it is read.
 class FileJudge::Reading {
 public:
-    Reading(const FileJudge& judge, std::string_view text, JudgedFile& out)
-        : j_(judge), text_(text), lines_(text), out_(out),
+    Reading(const FileJudge& judge, std::string_view text, ParseBudget budget, JudgedFile& out)
+        : j_(judge), text_(text), lines_(text), budget_(budget), out_(out),
           own_(speech(judge.snap_.files()[out.file]->language()) == judge.pass_.group) {}
 
     /// The place at `begin` writes `name`.
@@ -82,7 +82,7 @@ private:
             if (!by_facts && j_.scan_.imports_told && names.told_by_a_use(subject, begin, end)) {
                 by_facts = NameVerdict::known;
             }
-            return by_facts || !names.may_ask(begin, j_.budget_)
+            return by_facts || !may_ask(names, symbol, begin)
                        ? by_facts
                        : names.by_syntax(subject, begin, end);
         });
@@ -100,6 +100,25 @@ private:
                 }
             }
         }
+    }
+
+    /// FileNames::may_ask(), and who it is asked for where the file may be parsed for it.
+    bool may_ask(FileNames& names, std::size_t symbol, std::uint32_t begin) {
+        if (budget_.endless()) {
+            return names.may_ask(begin, budget_);
+        }
+        if (unknown_.contains(begin) || !names.knows(begin)) {
+            unknown_.insert(begin);
+            if (std::ranges::find(out_.parsed_for, symbol,
+                                  &std::pair<std::size_t, std::size_t>::first) ==
+                out_.parsed_for.end()) {
+                out_.parsed_for.emplace_back(symbol, counted_[symbol]);
+            }
+        }
+        const auto before = budget_.left();
+        const bool may = names.may_ask(begin, budget_);
+        out_.parsed += before - budget_.left();
+        return may;
     }
 
     /// Where `told` belongs; null for what no answer tells of.
@@ -125,6 +144,8 @@ private:
     const FileJudge& j_;
     std::string_view text_;
     Lines lines_;
+    ParseBudget budget_;
+    analysis::FlatSet<std::uint32_t> unknown_; // the places nothing was known of
     JudgedFile& out_;
     bool own_; // a file of the languages asked about
     std::optional<FileNames> names_;
@@ -133,9 +154,9 @@ private:
 
 FileJudge::FileJudge(const IndexSnapshot& snap, const NameScan& scan, const Pass& pass,
                      const JudgedSymbols& symbols, const std::deque<AskedName>& asked,
-                     WorkspaceWords& workspace, ParseBudget& budget, ScanTime& time)
+                     WorkspaceWords& workspace, ScanTime& time)
     : snap_(snap), scan_(scan), pass_(pass), symbols_(symbols), asked_(asked),
-      written_(spelled(asked)), workspace_(workspace), budget_(budget), time_(time),
+      written_(spelled(asked)), workspace_(workspace), time_(time),
       ended_(symbols.subjects.size()) {}
 
 void FileJudge::ends(std::size_t symbol, std::uint32_t file) const {
@@ -146,7 +167,8 @@ void FileJudge::ends(std::size_t symbol, std::uint32_t file) const {
     }
 }
 
-JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool anew) const {
+JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, ParseBudget budget,
+                            bool anew) const {
     JudgedFile out;
     out.file = file;
     if (time_.over()) {
@@ -166,7 +188,7 @@ JudgedFile FileJudge::judge(std::uint32_t file, const ResumedScan& resumed, bool
         }
     }
     const analysis::parse::TimeLimit limit(kNamesTime);
-    Reading reading(*this, text, out);
+    Reading reading(*this, text, budget, out);
     const bool read = written_.in(
         text, [&](std::size_t name, std::uint32_t begin) { reading.place(asked_[name], begin); });
     out.late = !read || time_.was_over();

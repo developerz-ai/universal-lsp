@@ -71,18 +71,21 @@ TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
     EXPECT_LE(run, 2 * walked) << "a cursor takes " << walked << " steps over the tree";
 }
 
-// Ruby asks of a call in 29 patterns that it has no receiver: one answer for all of them.
+// Ruby asks of a call in 29 patterns that it has no receiver: one answer for all of them. Against
+// patterns that ask it by two lists of fields in turn, each of which ends at the receiver: every
+// one of those looks for it.
 TEST(QuerySteps, AFieldThatANodeMustNotHaveIsLookedForOnce) {
-    std::string text;
+    std::string text = "run(1, b)\n";
     for (int i = 0; i < 300; ++i) {
-        text += "run(1, b)\n";
+        text += "a.run(1, b)\n";
     }
     const auto& ruby = test::language("ruby");
     const auto tree = parsed(ruby, text);
-    const auto cost = [&](const std::string& without) {
+    const auto cost = [&](const std::string& every_other) {
         std::string patterns;
         for (int i = 0; i < 32; ++i) {
-            patterns += "(call " + without + " method: (identifier) @c" + std::to_string(i) + ")\n";
+            patterns += "(call !receiver " + (i % 2 == 0 ? "" : every_other) +
+                        " method: (identifier) @c" + std::to_string(i) + ")\n";
         }
         const parse::CompiledQuery query(ruby.ts_language(), patterns, "query_steps_test");
         int matches = 0;
@@ -90,12 +93,12 @@ TEST(QuerySteps, AFieldThatANodeMustNotHaveIsLookedForOnce) {
             (void)parse::run_query(query, ts_tree_root_node(tree.get()), text, {},
                                    [&](const parse::Match&) { ++matches; });
         });
-        EXPECT_EQ(matches, 300 * 32);
+        EXPECT_EQ(matches, 32) << "the call without a receiver";
         return steps;
     };
-    const auto without = cost("!receiver");
-    const auto any = cost("");
-    EXPECT_LE(without, any + any / 10) << "without the field " << any << " steps";
+    const auto once = cost("");
+    const auto each = cost("!block");
+    EXPECT_LE(once, each - each / 20) << "looked for by each pattern " << each << " steps";
 }
 
 // `x` in backticks is a string like another. Only a tagged one (sql`...`) is of a language of its

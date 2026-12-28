@@ -12,10 +12,13 @@
 #    structural search (Ruby: 0.5 s of CPU, 0.1 s patched).
 # 3. A run looks whether a node concerns any pattern before it finds out about the node
 #    (query_walk.inc), finds the patterns that start at one in a table by its symbol, and looks
-#    once for the fields that several patterns say a node must not have.
+#    once for the fields that several patterns say a node must not have. A node is shown to the
+#    matches in progress that it can concern, not to each: in a chain of 4,000 calls that was
+#    every link for each node.
 #
 # All decide the same: query_analysis_test compares them with upstream's file, for shipped,
-# generated and rejected queries.
+# generated and rejected queries. But for a tree deeper than 65,535 nodes, where upstream's
+# 16 bits of a depth begin again and it matches nothing.
 #
 # Runs at configure time, or alone: cmake -DTREE_SITTER_SRC=… -DTREE_SITTER_PATCHED=… -P <this file>
 set(_query_c_sha256 "b2a0f2204cfa050b072b510a8299f919c2ec38ae1495c76174990ee2cafae707")
@@ -148,19 +151,30 @@ _ulsp_replace_query([=[
   } else if (!ts_query__analyze_patterns(self, error_offset)) {
 ]=])
 
-# --- 3. The walk. `states_changed`: a state went, or was compared for the first time.
+# --- 3. The walk. The depth a match began at takes the 32 bits of its list of captures, whose
+# number is one of 16.
+_ulsp_replace_query([=[
+  uint32_t capture_list_id;
+  uint16_t start_depth;
+]=] [=[
+  uint32_t start_depth;
+  uint16_t capture_list_id;
+]=])
 _ulsp_replace_query([=[
   Array(PatternEntry) pattern_map;
 ]=] [=[
   Array(PatternEntry) pattern_map;
   // By symbol, one more than the place in `pattern_map` of the first pattern that starts at it.
   Array(uint32_t) first_patterns;
+  uint16_t deepest_step; // the most levels between where a pattern starts and one of its steps
 ]=])
 _ulsp_replace_query([=[
   bool on_visible_node;
   bool ascending;
 ]=] [=[
-  bool states_changed;
+  // The least depth a state began at that went since the states were compared with each other:
+  // another of its pattern may be finished now. UINT32_MAX: none did.
+  uint32_t changed_depth;
   bool on_visible_node;
   bool ascending;
 ]=])
@@ -178,6 +192,13 @@ static void ts_query__index_first_patterns(TSQuery *self) {
     if (symbol < self->first_patterns.size) {
       *array_get(&self->first_patterns, symbol) = i;
     }
+  }
+}
+
+static void ts_query__find_deepest_step(TSQuery *self) {
+  for (uint32_t i = 0; i < self->steps.size; i++) {
+    uint16_t depth = array_get(&self->steps, i)->depth;
+    if (depth != PATTERN_DONE_MARKER && depth > self->deepest_step) self->deepest_step = depth;
   }
 }
 
@@ -209,6 +230,7 @@ _ulsp_replace_query([=[
 ]=] [=[
   array_delete(&self->string_buffer);
   ts_query__index_first_patterns(self);
+  ts_query__find_deepest_step(self);
   return self;
 }
 ]=])
@@ -244,7 +266,7 @@ _ulsp_replace_query([=[
   self->next_state_id = 0;
 ]=] [=[
   self->on_visible_node = true;
-  self->states_changed = false;
+  self->changed_depth = UINT32_MAX;
   self->next_state_id = 0;
 ]=])
 _ulsp_replace_query([=[
@@ -263,11 +285,37 @@ _ulsp_replace_query([=[
       self->query_options && self->query_options->progress_callback
     ) {
       self->query_state.current_byte_offset]=])
+# On the way up as down, only the states that the node can concern.
 _ulsp_replace_query([=[
-        self->states.size -= deleted_count;
+        for (unsigned i = 0, n = self->states.size; i < n; i++) {
+          QueryState *state = array_get(&self->states, i);
+          QueryStep *step = array_get(&self->query->steps, state->step_index);
+
+          // If a state completed]=] [=[
+        for (unsigned i = ts_query_cursor__first_concerned(self), n = self->states.size; i < n; i++) {
+          QueryState *state = array_get(&self->states, i);
+          QueryStep *step = array_get(&self->query->steps, state->step_index);
+
+          // If a state completed]=])
+_ulsp_replace_query([=[
+            array_push(&self->finished_states, *state);
+            did_match = true;
+            deleted_count++;
 ]=] [=[
-        self->states.size -= deleted_count;
-        if (deleted_count > 0) self->states_changed = true;
+            array_push(&self->finished_states, *state);
+            did_match = true;
+            ts_query_cursor__state_goes(self, state);
+            deleted_count++;
+]=])
+_ulsp_replace_query([=[
+              state->capture_list_id
+            );
+            deleted_count++;
+]=] [=[
+              state->capture_list_id
+            );
+            ts_query_cursor__state_goes(self, state);
+            deleted_count++;
 ]=])
 _ulsp_replace_query([=[
       TSNode parent_node = ts_tree_cursor_parent_node(&self->cursor);
@@ -308,11 +356,14 @@ _ulsp_replace_query([=[
 # same one: looked for once a node, and only where the rest of the step matches.
 _ulsp_replace_query([=[
         // Update all of the in-progress states with current node.
+        for (unsigned j = 0, copy_count = 0; j < self->states.size; j += 1 + copy_count) {
 ]=] [=[
         uint16_t absent_list_id = 0;
         bool fields_absent = true;
 
-        // Update all of the in-progress states with current node.
+        // Update the in-progress states that this node can concern.
+        const uint32_t first_told = ts_query_cursor__first_concerned(self);
+        for (unsigned j = first_told, copy_count = 0; j < self->states.size; j += 1 + copy_count) {
 ]=])
 _ulsp_replace_query([=[
           if (step->negated_field_list_id) {
@@ -330,42 +381,107 @@ _ulsp_replace_query([=[
         for (unsigned j = 0; j < self->states.size; j++) {
           QueryState *state = array_get(&self->states, j);
           if (state->dead) {
+            array_erase(&self->states, j);
 ]=] [=[
-        const uint32_t compared_count = self->states.size;
-        for (unsigned j = 0; j < self->states.size; j++) {
+        // Further up only where a state went, or was given up for another's captures just now.
+        const uint32_t first_compared = ts_query_cursor__first_concerned(self);
+        for (unsigned j = first_compared; j < first_told; j++) {
+          array_get(&self->states, j)->has_in_progress_alternatives = false;
+        }
+        self->changed_depth = UINT32_MAX;
+        for (unsigned j = first_compared; j < self->states.size; j++) {
           QueryState *state = array_get(&self->states, j);
           if (state->dead) {
+            ts_query_cursor__state_goes(self, state);
+            array_erase(&self->states, j);
 ]=])
 _ulsp_replace_query([=[
-                did_match = true;
-                j--;
-              }
-            }
-          }
-        }
+                capture_list_pool_release(&self->capture_list_pool, other_state->capture_list_id);
 ]=] [=[
-                did_match = true;
-                j--;
-              }
-            }
-          }
-        }
-        self->states_changed = self->states.size != compared_count;
+                capture_list_pool_release(&self->capture_list_pool, other_state->capture_list_id);
+                ts_query_cursor__state_goes(self, other_state);
+]=])
+_ulsp_replace_query([=[
+                capture_list_pool_release(&self->capture_list_pool, state->capture_list_id);
+                array_erase(&self->states, j);
+]=] [=[
+                capture_list_pool_release(&self->capture_list_pool, state->capture_list_id);
+                ts_query_cursor__state_goes(self, state);
+                array_erase(&self->states, j);
+]=])
+_ulsp_replace_query([=[
+                array_erase(&self->states, (uint32_t)(state - self->states.contents));
+]=] [=[
+                ts_query_cursor__state_goes(self, state);
+                array_erase(&self->states, (uint32_t)(state - self->states.contents));
+]=])
+_ulsp_replace_query([=[
+        other_state->capture_list_id = NONE;
+        other_state->dead = true;
+]=] [=[
+        other_state->capture_list_id = NONE;
+        other_state->dead = true;
+        ts_query_cursor__state_goes(self, other_state);
 ]=])
 # What else takes a state out: a match its caller removes, and one given up for a capture.
 _ulsp_replace_query([=[
       array_erase(&self->states, i);
       return;
 ]=] [=[
+      ts_query_cursor__state_goes(self, state);
       array_erase(&self->states, i);
-      self->states_changed = true;
       return;
 ]=])
 _ulsp_replace_query([=[
       array_erase(&self->states, first_unfinished_state_index);
 ]=] [=[
+      ts_query_cursor__state_goes(self, array_get(&self->states, first_unfinished_state_index));
       array_erase(&self->states, first_unfinished_state_index);
-      self->states_changed = true;
+]=])
+_ulsp_replace_query([=[
+static void ts_query_cursor__add_state(
+]=] [=[
+static void ts_query_cursor__state_goes(TSQueryCursor *self, const QueryState *state) {
+  if (state->start_depth < self->changed_depth) self->changed_depth = state->start_depth;
+}
+
+static void ts_query_cursor__add_state(
+]=])
+# A list of captures is looked for behind those that are known to be in use, and not from the first.
+_ulsp_replace_query([=[
+  uint32_t free_capture_list_count;
+} CaptureListPool;
+]=] [=[
+  uint32_t free_capture_list_count;
+  // No list before this one is free.
+  uint16_t first_free;
+} CaptureListPool;
+]=])
+_ulsp_replace_query([=[
+  self->free_capture_list_count = self->list.size;
+]=] [=[
+  self->free_capture_list_count = self->list.size;
+  self->first_free = 0;
+]=])
+_ulsp_replace_query([=[
+    for (uint16_t i = 0; i < (uint16_t)self->list.size; i++) {
+      if (array_get(&self->list, i)->size == UINT32_MAX) {
+        array_clear(array_get(&self->list, i));
+        self->free_capture_list_count--;
+]=] [=[
+    for (uint16_t i = self->first_free; i < (uint16_t)self->list.size; i++) {
+      if (array_get(&self->list, i)->size == UINT32_MAX) {
+        array_clear(array_get(&self->list, i));
+        self->free_capture_list_count--;
+        self->first_free = i + 1;
+]=])
+_ulsp_replace_query([=[
+  array_get(&self->list, id)->size = UINT32_MAX;
+  self->free_capture_list_count++;
+]=] [=[
+  array_get(&self->list, id)->size = UINT32_MAX;
+  self->free_capture_list_count++;
+  if (id < self->first_free) self->first_free = id;
 ]=])
 
 file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")

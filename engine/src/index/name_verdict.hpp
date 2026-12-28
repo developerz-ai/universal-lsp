@@ -297,7 +297,7 @@ private:
     bool brings(const NameSubject& subject, std::uint32_t import);
     /// The files import statement `import` may name; `sure`: only those its
     /// spelling names.
-    std::vector<std::uint32_t> targets(std::uint32_t import, bool sure = false) const;
+    const std::vector<std::uint32_t>& targets(std::uint32_t import, bool sure = false);
     bool outside(std::string_view spec);
     // name_bodies.cpp
     /// The types around `offset`, innermost first: a C++ out-of-line method's too, and the
@@ -361,9 +361,13 @@ private:
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare
-    std::map<Row, bool> stand_ins_;                     // stands_for_another(), by row asked of
-    std::optional<SpansAt> names_;                      // of the definitions
-    std::vector<std::uint32_t> titles_;                 // of those, the tests by their titles
+    /// Of the import statements, by row: a file may call what one brings ten thousand times.
+    mutable std::map<std::uint32_t, std::uint32_t> import_scopes_; // enclosing()
+    std::map<std::uint32_t, std::vector<std::uint32_t>> named_files_;
+    std::optional<std::vector<std::uint32_t>> imported_files_; // of all
+    std::map<Row, bool> stand_ins_;     // stands_for_another(), by row asked of
+    std::optional<SpansAt> names_;      // of the definitions
+    std::vector<std::uint32_t> titles_; // of those, the tests by their titles
     std::optional<SpansAt> heads_;      // of the callable ones, to the end of the name
     std::optional<SpansAt> parameters_; // of FileFacts::params
 

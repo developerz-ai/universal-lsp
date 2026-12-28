@@ -165,20 +165,21 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             continue;
         }
         const FileFacts& facts = snap.files()[file]->extracted->facts();
-        for (const auto& site : sites) {
-            const auto at = site.file == file
-                                ? std::ranges::find(facts.refs.range, site.begin,
-                                                    [](const analysis::extract::Range& r) {
-                                                        return r.bytes.begin;
-                                                    })
-                                : facts.refs.range.end();
-            if (at == facts.refs.range.end()) {
+        // In one pass: a file may have as many of them as references.
+        const auto here = std::ranges::equal_range(sites, file, {}, &indexer::ReferenceSite::file);
+        std::vector<bool> found(here.size());
+        for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
+            const auto begin = facts.refs.range[ref].bytes.begin;
+            const auto at =
+                std::ranges::lower_bound(here, begin, {}, &indexer::ReferenceSite::begin);
+            if (at == here.end() || at->begin != begin ||
+                found[static_cast<std::size_t>(at - here.begin())]) {
                 continue;
             }
-            const auto ref = static_cast<std::uint32_t>(at - facts.refs.range.begin());
+            found[static_cast<std::size_t>(at - here.begin())] = true;
             out.push_back({*text,
-                           {site.begin, site.end},
-                           site.certain,
+                           {at->begin, at->end},
+                           at->certain,
                            facts.refs.context[ref] == RefContext::write,
                            false});
         }

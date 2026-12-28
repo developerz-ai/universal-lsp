@@ -39,3 +39,4 @@ issue, `status.yml` `evidence` holds the PRs that closed them.
 | [2026/08/22/101-repo-foundation](2026/08/22/101-repo-foundation/overview.md)                                 | Repository, gates, CI and docs scaffolding (this one is complete)         |
 | [2026/12/07/101-finish-engine-replace-codegraph](2026/12/07/101-finish-engine-replace-codegraph/overview.md) | Finish engine + graph-lite v2, QA, 50+ languages, replace codegraph in dz |
 | [2026/12/28/101-proven-overloads-and-twins](2026/12/28/101-proven-overloads-and-twins/overview.md)           | Overloads, `const` twins, aliases: calls to prove after ulsp 1.5          |
+| [2026/12/28/102-after-1-5](2026/12/28/102-after-1-5/overview.md)                                             | What 1.5 measured and left, wrong answers first                           |

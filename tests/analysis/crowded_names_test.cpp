@@ -243,6 +243,13 @@ test::Project project() {
                            "  go() {\n    this.held.run();\n    this.held.held.id;\n  }\n}\n"
                            "function g(b: any) {\n  b.name = 1;\n  b.id = 2;\n}\n"},
         {"src/writes.ts", "function h(b: any) {\n  b.id = 3;\n  b.name = 2;\n  b.get = 1;\n}\n"},
+        {"src/placed.ts",
+         "import { Item } from './item';\nexport function make(): { held: Item; id: "
+         "number } {\n  throw 0;\n}\nexport const kept = make();\n"
+         "export type Held = { store: { held: Item } };\n"},
+        {"src/takes.ts", "import { kept, make, type Held } from './placed';\n"
+                         "const { held } = kept;\nheld.run();\nmake().held.run();\n"
+                         "export function give(by: Held) {\n  by.store.held.get();\n}\n"},
         {"src/twin.ts", "export namespace store {\n  export function run() {}\n  run();\n}\n"
                         "store.run();\n"},
         {"src/script.ts", "const state = 1;\nfunction run() {}\nrun();\nstate;\n"},

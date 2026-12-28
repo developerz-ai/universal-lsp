@@ -213,6 +213,8 @@ public:
 
     Parts parts(TermId t);
     bool null_like(TermId t) const;
+    /// Python: `Store()` and an annotation `Store`, of a class that another file has.
+    bool same_class(TermId a, TermId b) const;
     bool never(TermId t) const;
     bool null_like_or_never(TermId t) const;
     /// The members of `p` that may be null or false.
@@ -263,6 +265,9 @@ private:
     bool scan(TermId t, std::uint32_t level, VarId root);
     void bind(VarId root, TermId t, std::uint32_t reason);
     void poison(VarId root, std::uint32_t reason);
+    /// Python: `x` and `y`, one of which `owner` holds, differ in no more than None, which says
+    /// nothing of what else a variable is given: it holds the other then.
+    bool beside_none(TermId x, TermId y, VarId owner, std::uint32_t reason);
     /// The occurs check failed for `root` in `t`: every variable on the cycle
     /// becomes unknown.
     void poison_cycle(VarId root, TermId t, std::uint32_t reason);
@@ -346,6 +351,11 @@ private:
     bool made_by_metaclass(Sym klass);
     /// The `self` a method returned, seen from the call's receiver.
     TermId seen_from(std::uint32_t call, TermId result);
+    TermId seen_on(TermId object, TermId result);
+    /// `from` is the class, or one above it that this file has.
+    bool descends(Sym klass, Sym from, int depth);
+    /// Not told yet: it, or what a `Coroutine` of Python is of.
+    bool open(TermId result) const;
     /// An instance of `klass`, with `c`'s type arguments when it has them all.
     TermId instance(Sym klass, const Constraint& c);
     /// `member` of a type from another file; unknown past a few hops.

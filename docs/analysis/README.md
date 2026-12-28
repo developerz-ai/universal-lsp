@@ -422,8 +422,14 @@ count as changed.
   meant or none, never another called so, in a type, a base, a receiver and a `new`.
 - **Python's builtin decorators** (`types/decorators.cpp`): `@classmethod`, `@staticmethod` and
   `@property` say how a function is reached, so what it declares to give stands; any other
-  decorator makes its type unknown. `return cls()` with no declared result gives nothing: a
-  subclass makes its own.
+  decorator makes its type unknown, but `self` in it is the object all the same. `return cls()`
+  with no declared result gives nothing: a subclass makes its own. `return self` gives the object
+  the method is called on, of a class below too (`extract::kSelfType`), and `with store() as s`
+  what `__enter__` gives.
+- **None says nothing of a Python name** (`Solver::beside_none`): `self.api = None` before or after
+  `self.api = Api()` leaves it an Api. A name that an import binds and the same scope gives another
+  value (`except ImportError: api = make()`) is undecided, and the members of both are candidates
+  (`PythonUses::or_assigned`).
 - **C and C++ macros** (`resolve/cpp_macros.cpp`) come before any scope: the
   `#define` and `#undef` lines the translation unit reads before the use, in that
   order, say which macro the name is. An `#ifndef X` default is none where `X` is

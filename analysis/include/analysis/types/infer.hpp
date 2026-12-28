@@ -123,8 +123,9 @@ public:
     std::string render(TermId type) const;
     /// What `site`'s type is called means the same type where `site` is.
     bool readable(const Site& site) const;
-    /// `type` is `self`: an instance of whatever the method is called on.
-    bool is_self(TermId type) const;
+    /// The class whose `self` `type` is, an instance of whatever the method is called on; empty
+    /// for any other type.
+    std::string_view self_of(TermId type) const;
     /// Python: `api` of `try: from lib import api`, `except ImportError: api = make()`.
     bool beside_import(std::string_view name) const;
     /// The nominal name a receiver of `type` has ("Store" for

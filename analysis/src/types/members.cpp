@@ -172,7 +172,11 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         if (!classes_[owner].params.empty()) {
             return read_generic(obj, owner, found, c, index);
         }
-        unify(c.b, found, index);
+        const auto seen = builtins_.python_mro ? seen_on(obj, found) : found;
+        unify(c.b, seen, index);
+        if (seen != found) {
+            doubts_.told[index] = found;
+        }
         return true;
     }
     case TermKind::statics: {
@@ -205,6 +209,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         read_elsewhere(obj, c, index);
         return true;
     case TermKind::prim:
+        if (builtins_.python_mro && null_like(obj)) {
+            return false; // `self.api = None`: what it is given may still be found (beside_none)
+        }
+        [[fallthrough]];
     case TermKind::function:
         if (alternative) {
             read_missing(obj, c, index);
@@ -308,7 +316,8 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
                           std::uint32_t index) {
     const auto& params = classes_[owner].params;
     const auto args = store_.args(obj);
-    const bool own = store_.term(obj).name == owner;
+    const auto klass = real(store_.term(obj).name);
+    const bool own = klass == owner;
     if (own && std::ranges::equal(args, params)) {
         unify(c.b, found, index); // `this.value` inside `Box<T>`: T itself
         return true;
@@ -319,7 +328,7 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
     // Each parameter replaced by the use's argument, through the bases when
     // the member is inherited (`Shelf<number>` reads Box<number[]>'s).
     std::vector<TermId> seen;
-    if (!owner_args(store_.term(obj).name, args, owner, 0, seen)) {
+    if (!owner_args(klass, args, owner, 0, seen)) {
         seen.clear();
     }
     auto replace = substitution(owner, seen);
@@ -348,7 +357,9 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     auto slot = [&](FlatMap<Sym, TermId>& slots, bool declared) {
         if (const auto s = slots.find(c.member); s != slots.end()) {
             written(s->second);
-            if (declared) {
+            const bool none = builtins_.python_mro && null_like(store_.shallow(s->second)) &&
+                              !doubts_.declared.contains(store_.term(s->second).name);
+            if (declared && !none) {
                 flows(c.b, s->second, index);
             } else {
                 unify(s->second, c.b, index);
@@ -357,7 +368,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         }
         const auto fresh = store_.fresh_var(0);
         slots.emplace(c.member, fresh);
-        member_added(term.name, c.member);
+        member_added(real(term.name), c.member);
         written(fresh);
         unify(fresh, c.b, index);
     };
@@ -379,7 +390,7 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
         return true;
     }
     case TermKind::nominal:
-        if (const auto it = classes_.find(term.name); it != classes_.end()) {
+        if (const auto it = classes_.find(real(term.name)); it != classes_.end()) {
             // A write through `Box<string>` must not decide what T is for
             // every Box: only the class's own `this` writes its slots.
             const bool own = std::ranges::equal(store_.args(obj), it->second.params);

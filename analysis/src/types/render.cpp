@@ -108,7 +108,9 @@ public:
 
 private:
     /// C's `struct store` and a typedef of it read alike: `store`.
-    std::string_view shown(Sym name) const { return extract::untagged(store_.display_name(name)); }
+    std::string_view shown(Sym name) const {
+        return extract::untagged(store_.display_name(solver_.real(name)));
+    }
 
     bool consume(std::size_t bytes) {
         if (exhausted_ || bytes > remaining_) {
@@ -397,9 +399,11 @@ std::string FileTypes::hint(TermId type, int depth) const {
 
 std::uint32_t FileTypes::declared_at(TermId type) const {
     const auto& t = store_.term(present(type));
-    const bool written = t.kind == TermKind::nominal && store_.written_in(t.name) != kNoId;
-    return exhausted() || t.kind != TermKind::nominal || written ? kNoId
-                                                                 : store_.declared_at(t.name);
+    if (exhausted() || t.kind != TermKind::nominal) {
+        return kNoId;
+    }
+    const auto klass = solver_.real(t.name);
+    return store_.written_in(klass) != kNoId ? kNoId : store_.declared_at(klass);
 }
 
 std::string FileTypes::path_name(Sym name) const {
@@ -419,9 +423,11 @@ std::string FileTypes::path_name(Sym name) const {
     return (rooted ? "" : "::") + std::string(path);
 }
 
-bool FileTypes::is_self(TermId type) const {
+std::string_view FileTypes::self_of(TermId type) const {
     const auto& t = store_.term(present(type));
-    return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name);
+    return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name)
+               ? store_.display_name(solver_.real(t.name))
+               : std::string_view{};
 }
 
 bool FileTypes::beside_import(std::string_view name) const {
@@ -432,7 +438,7 @@ bool FileTypes::beside_import(std::string_view name) const {
 
 bool FileTypes::readable(const Site& site) const {
     const auto& t = store_.term(foreign_base(site.type));
-    const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;
+    const auto from = t.kind == TermKind::nominal ? store_.written_in(solver_.real(t.name)) : kNoId;
     return from == kNoId || from == store_.nesting(site.place);
 }
 

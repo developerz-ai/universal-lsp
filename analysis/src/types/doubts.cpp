@@ -211,17 +211,23 @@ private:
 
     /// `value`, written to a member that holds `slot`, says nothing else of it.
     bool agrees(TermId value, bool doubtful, TermId slot) {
-        const auto v = store_.shallow(value);
+        const auto held = [&](TermId t) { // Python: a Repo of `Repo() if on else None`
+            const auto s = style_ == Style::python ? solver_.subject(t) : store_.unknown();
+            return s == store_.unknown() ? store_.shallow(t) : s;
+        };
+        const auto v = held(value);
         if (solver_.null_like(v)) {
             return true; // `self.repo = None` when it is closed
         }
         if (doubtful) {
             return false;
         }
-        const auto s = store_.shallow(slot);
+        const auto s = held(slot);
         const Term& a = store_.term(v);
         const Term& b = store_.term(s);
-        return v == s || (a.kind == TermKind::nominal && b.kind == a.kind && a.name == b.name);
+        return v == s || solver_.same_class(v, s) ||
+               (a.kind == TermKind::nominal && b.kind == a.kind &&
+                solver_.real(a.name) == solver_.real(b.name));
     }
 
     void write(const Constraint& c, TermId told) {

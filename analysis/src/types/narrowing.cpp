@@ -36,11 +36,12 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         if (never(value)) {
             continue; // a path that never ends here
         }
-        if (value == store_.unknown() || (kept != kNoId && kept != value)) {
+        const bool same = kept != kNoId && same_class(kept, value);
+        if (value == store_.unknown() || (kept != kNoId && kept != value && !same)) {
             unify(c.b, store_.unknown(), index);
             return true;
         }
-        kept = value;
+        kept = same && t.kind == TermKind::nominal ? kept : value;
     }
     if (pending) {
         return false; // one never known leaves the result unknown
@@ -52,6 +53,14 @@ bool Solver::decide_agree(const Constraint& c, std::uint32_t index) {
         unify(c.b, store_.union_of(nulls), index);
     }
     return true;
+}
+
+bool Solver::same_class(TermId a, TermId b) const {
+    const Term& x = store_.term(a);
+    const Term& y = store_.term(b);
+    const bool one_made = (x.kind == TermKind::external && y.kind == TermKind::nominal) ||
+                          (x.kind == TermKind::nominal && y.kind == TermKind::external);
+    return builtins_.python_mro && one_made && x.name == y.name && x.count == y.count;
 }
 
 bool Solver::null_like(TermId t) const {

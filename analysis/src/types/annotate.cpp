@@ -469,7 +469,11 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
                 d.type[row] = add(held(site, std::move(hint)));
             }
         };
-        if (types.is_self(type) && !once) {
+        // Python: `box.held`, where a Repo wrote `box.held = self`, is of no Box.
+        const auto self = types.self_of(type);
+        const auto around = d.parent[i];
+        if (!self.empty() && !once &&
+            (!python || (around != extract::kNone && facts.str(d.name[around]) == self))) {
             d.type[i] = add(extract::kSelfType);
         } else if (auto name = types.hint(type); !name.empty()) {
             say(i, *it->second, seen(std::move(name)));

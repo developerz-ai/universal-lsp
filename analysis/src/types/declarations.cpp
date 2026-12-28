@@ -378,7 +378,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
     }
     auto& info = solver_.klass(sym);
-    const auto self = rules_.self_name.empty() ? store_.nominal(sym, info.params)
+    // Python's `self` is an object of the class or of one below it: what gives it gives that.
+    const auto own = rules_.style == Style::python ? solver_.self_type(sym) : sym;
+    const auto self = rules_.self_name.empty() ? store_.nominal(own, info.params)
                                                : declare_self(r.mixin ? kNoId : sym);
     if (!rules_.self_type.empty()) {
         // `Self`: the type in an annotation, the class in `Self::new()`. In a class that another

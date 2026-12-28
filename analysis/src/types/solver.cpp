@@ -215,6 +215,9 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             continue;
         }
         if (!same_shape(x, y)) {
+            if (beside_none(x, y, owner, reason)) {
+                continue;
+            }
             errors_.push_back({.kind = ErrorKind::mismatch, .constraint = reason});
             if (owner != kNoId) {
                 poison(owner, reason);

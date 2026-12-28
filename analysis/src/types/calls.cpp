@@ -7,32 +7,63 @@
 namespace ulsp::analysis::types {
 
 TermId Solver::seen_from(std::uint32_t call, TermId result) {
-    const Term self = store_.term(store_.shallow(result));
-    if (self.kind == TermKind::union_) { // `?static`
-        std::vector<TermId> members;
-        for (const auto m : store_.args(store_.shallow(result))) {
-            members.push_back(m);
-        }
+    const auto on = receivers_.find(call);
+    return on == receivers_.end() ? result : seen_on(on->second, result);
+}
+
+TermId Solver::seen_on(TermId object, TermId result) {
+    const auto shape = store_.shallow(result);
+    const Term self = store_.term(shape);
+    const bool nominal = self.kind == TermKind::nominal;
+    // `?static`, and what an `async` function of Python gives.
+    if (self.kind == TermKind::union_ ||
+        (builtins_.python_mro && nominal && self.name == builtins_.promise)) {
+        const auto args = store_.args(shape);
+        std::vector<TermId> members(args.begin(), args.end());
         bool changed = false;
         for (auto& m : members) {
-            const auto seen = seen_from(call, m);
+            const auto seen = seen_on(object, m);
             changed = changed || seen != m;
             m = seen;
         }
-        return changed ? store_.union_of(members) : result;
+        return !changed  ? result
+               : nominal ? store_.nominal(self.name, members)
+                         : store_.union_of(members);
     }
-    if (self.kind != TermKind::nominal || !is_self(self.name)) {
+    if (!nominal || !is_self(self.name)) {
         return result;
     }
-    const auto on = receivers_.find(call);
-    if (on == receivers_.end()) {
-        return result;
-    }
-    const Term receiver = store_.term(subject(on->second));
+    const auto on = subject(object);
+    const Term receiver = store_.term(on);
     if (receiver.kind == TermKind::statics) {
         return store_.nominal(receiver.name); // `def self.build = new`
     }
-    return receiver.kind == TermKind::nominal ? subject(on->second) : store_.unknown();
+    if (receiver.kind != TermKind::nominal) {
+        return store_.unknown();
+    }
+    if (builtins_.python_mro && !descends(real(receiver.name), real(self.name), 0)) {
+        const auto args = store_.args(shape); // `box.held`, where a Repo wrote `box.held = self`
+        return store_.nominal(real(self.name), std::vector<TermId>(args.begin(), args.end()));
+    }
+    return on;
+}
+
+bool Solver::open(TermId result) const {
+    const auto shape = store_.shallow_const(result);
+    const Term& t = store_.term(shape);
+    return t.kind == TermKind::var ||
+           (builtins_.python_mro && t.kind == TermKind::nominal && t.name == builtins_.promise &&
+            t.count == 1 && open(store_.args(shape).front()));
+}
+
+bool Solver::descends(Sym klass, Sym from, int depth) {
+    if (klass == from) {
+        return true;
+    }
+    const auto* info = find_class(klass);
+    return info != nullptr && depth < kMaxBaseDepth && step() &&
+           std::ranges::any_of(info->bases,
+                               [&](Sym base) { return descends(base, from, depth + 1); });
 }
 
 Solver::Constructor Solver::own_constructor(Sym klass) {
@@ -190,8 +221,8 @@ bool Solver::hands_on(TermId value, const Constraint& c, std::uint32_t index) {
 bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     const auto callee = subject(c.a);
     const Term term = store_.term(callee);
-    if (term.kind == TermKind::var) {
-        return false;
+    if (term.kind == TermKind::var || (builtins_.python_mro && null_like(callee))) {
+        return false; // None: what it is given may still be found (beside_none)
     }
     const bool foreign_type =
         term.kind == TermKind::foreign && store_.name(term.name) == kClassItself;
@@ -249,12 +280,15 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                      .count = 0,
                      .why = c.why});
             }
-            if (store_.term(store_.shallow(result)).kind == TermKind::var && !generic_reads_ &&
-                receivers_.contains(index)) {
+            if (open(result) && !generic_reads_ && receivers_.contains(index)) {
                 signatures_.insert_or_assign(index, signature);
                 return false; // it may be `self`: what it is decides what the call gives
             }
-            unify(c.b, seen_from(index, result), index);
+            const auto seen = seen_from(index, result);
+            unify(c.b, seen, index);
+            if (seen != result) {
+                doubts_.told[index] = result; // what it rests on is the method's own
+            }
         }
         return true;
     case ConstraintKind::construct:

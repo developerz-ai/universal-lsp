@@ -149,7 +149,7 @@ ref call float @59:23-59:28 in=Square.parse
 ref type Repo @61:32-61:36 in=Square.save
 ref type Row @61:41-61:44 in=Square.save
 ref call session @62:25-62:32 in=Square.save recv=repo rtype=Repo
-ref call add @63:34-63:37 in=Square.save recv=session
+ref call add @63:34-63:37 in=Square.save recv=session rpath=Repo session() __aenter__() 'await
 ref inherit Generic @66:13-66:20 in=Stack
 ref read T @66:21-66:22 in=Stack
 ref read collections @66:25-66:36 in=Stack

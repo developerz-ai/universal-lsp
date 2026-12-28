@@ -8,7 +8,9 @@
 // opened one by one, each by an agent of its own (`<tool> serve --mcp`, started in the project)
 // that asks one `explore` question and stays. After each, the memory of every process of that tool
 // is added up: launchers, helpers and daemons. Every round starts those processes anew. With all of them open the same kinds of question are
-// timed, 20 names a project; a question counts where both tools answered it.
+// timed, 20 names a project; a question counts where both tools answered it. Then all the agents ask
+// theirs at the same time, and the clock stops when the last one has its last answer. What a tool
+// uses of the processors is read for that, and for a minute in which nobody asks.
 //
 // `--from-nothing` opens them without any index, which ulsp then builds itself. CodeGraph is left
 // out there: it asks for `codegraph init` first, which is another process and ends.
@@ -23,7 +25,7 @@ import { cli } from '../scripts/lib/cli.ts';
 import { scratchDir } from '../scripts/lib/scratch.ts';
 import { median, percentile } from '../scripts/qa/lib/stats.ts';
 import { markdownTable } from '../scripts/qa/lib/table.ts';
-import { copyProject, envFor, freshHome, memoryOf, startRun } from './apart.ts';
+import { copyProject, cpuOfRunning, envFor, freshHome, memoryOf, startRun } from './apart.ts';
 import { type Arm, order, REPOS, versionOf } from './codegraph_bench.ts';
 import { definedOnce, readSources, WORDS } from './questions.ts';
 import { Session } from './session.ts';
@@ -67,6 +69,14 @@ interface Reading extends ReturnType<typeof memoryOf> {
   open: number;
   idle: boolean;
   load: number;
+}
+/** What one tool's processes used of the processors while the clock ran. */
+interface Used {
+  arm: Arm;
+  round: number;
+  of: 'a minute without a question' | 'all agents at once';
+  ms: number;
+  cpuMs: number;
 }
 interface Timed {
   arm: Arm;
@@ -112,6 +122,7 @@ if (import.meta.main) {
 
   const readings: Reading[] = [];
   const timed: Timed[] = [];
+  const used: Used[] = [];
   /** One tool's copies of the projects and its home, indexed unless ulsp is to do that itself. */
   const prepare = (arm: Arm, dir: string) => {
     const home = freshHome(join(dir, 'home'));
@@ -146,6 +157,12 @@ if (import.meta.main) {
             `${(now.bytes / MB).toFixed(0)} MB, ${now.processes} processes`,
         );
       };
+      const use = async (of: Used['of'], work: () => Promise<unknown>) => {
+        const [started, before] = [performance.now(), cpuOfRunning(run.mark)];
+        await work();
+        const ms = performance.now() - started;
+        used.push({ arm, round, of, ms, cpuMs: cpuOfRunning(run.mark) - before });
+      };
       const sessions: Session[] = [];
       for (const [i, { names }] of repos.entries()) {
         const session = await Session.open(bin[arm], copies[i] ?? '', environment(home, run.mark));
@@ -156,10 +173,10 @@ if (import.meta.main) {
         read(i + 1, false);
       }
       if (round === 1) {
-        await Bun.sleep(IDLE_MS);
+        await use('a minute without a question', () => Bun.sleep(IDLE_MS));
         read(repos.length, true);
       }
-      if (!fromNothing)
+      if (!fromNothing) {
         for (const [i, { dir, names }] of repos.entries())
           for (const name of names)
             for (const kind of KINDS) {
@@ -168,13 +185,22 @@ if (import.meta.main) {
               const answered = answers(arm, reply.text);
               timed.push({ arm, round, repo: dir, kind, name, ms: reply.ms, answered });
             }
+        await use('all agents at once', () =>
+          Promise.all(
+            repos.map(async ({ names }, i) => {
+              for (const name of names)
+                for (const kind of KINDS) await sessions[i]?.call(...question(arm, kind, name));
+            }),
+          ),
+        );
+      }
     }
 
   const versions = { ulsp: versionOf(bin.ulsp), codegraph: versionOf(bin.codegraph) };
   if (values['--json'])
     writeFileSync(
       values['--json'],
-      `${JSON.stringify({ started, rounds, fromNothing, versions, readings, timed }, null, 1)}\n`,
+      `${JSON.stringify({ started, rounds, fromNothing, versions, readings, timed, used }, null, 1)}\n`,
     );
   const memory = (arm: Arm, open: number, idle: boolean) => {
     const of = readings.filter((r) => r.arm === arm && r.open === open && r.idle === idle);
@@ -210,4 +236,19 @@ if (import.meta.main) {
         ]),
       )}`,
     );
+  const spent = (arm: Arm, of: Used['of']) => {
+    const runs = used.filter((u) => u.arm === arm && u.of === of);
+    const seconds = (each: (u: Used) => number) => (median(runs.map(each)) / 1000).toFixed(2);
+    return runs.length === 0
+      ? undefined
+      : `${seconds((u) => u.ms)} s, ${seconds((u) => u.cpuMs)} s of processor time`;
+  };
+  console.log(
+    `\n${markdownTable(
+      ['While', 'ulsp', 'CodeGraph'],
+      (['all agents at once', 'a minute without a question'] as const).map((of) => [
+        ...[of, spent('ulsp', of), spent('codegraph', of)],
+      ]),
+    )}`,
+  );
 }

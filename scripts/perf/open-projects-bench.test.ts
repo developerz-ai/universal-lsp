@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { pssOf } from '../../bench/apart.ts';
+import { cpuOf, cpuOfRunning, pssOf, startRun } from '../../bench/apart.ts';
 import {
   nothing,
   questionsFor,
@@ -47,6 +47,23 @@ describe('the memory bench', () => {
       'Rss:  900 kB\nPss:                 412 kB\nPss_Anon:  300 kB\nPss_File:  112 kB\n';
     expect(pssOf(rollup)).toBe(412 * 1024);
     expect(() => pssOf('Rss: 900 kB\n')).toThrow('without a Pss line');
+  });
+  it('reads the processor time of a process, whatever its name is, with that of its children', () => {
+    const rest = '1 1 1 0 -1 4194304 100 0 0 0 7 3 20 10 20 0 1 0 100 1000 10';
+    expect(cpuOf(`42 (node) S ${rest}`)).toBe(400);
+    expect(cpuOf(`42 (a) b (c) S ${rest}`)).toBe(400);
+    expect(() => cpuOf('42 (node) S 1')).toThrow('without its times');
+  });
+  it.skipIf(process.platform !== 'linux')('adds up what one run has running, and no other', () => {
+    using run = startRun();
+    using other = startRun();
+    const busy = 'i=0; while [ $i -lt 200000 ]; do i=$((i+1)); done; echo; read _';
+    const child = Bun.spawn(['sh', '-c', busy], {
+      ...{ env: { BENCH_RUN: run.mark }, stdin: 'pipe', stdout: 'pipe' },
+    });
+    while (cpuOfRunning(run.mark) === 0) Bun.sleepSync(5);
+    expect(cpuOfRunning(other.mark)).toBe(0);
+    child.kill();
   });
   it('asks both the same question', () => {
     expect(question('codegraph', 'callers', 'f')).toEqual(['codegraph_callers', { symbol: 'f' }]);

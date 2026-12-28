@@ -87,3 +87,30 @@ export function memoryOf(mark: string): { bytes: number; processes: number } {
   });
   return { bytes: each.reduce((sum, bytes) => sum + bytes, 0), processes: each.length };
 }
+
+/** Linux tells processor time in hundredths of a second, whatever the kernel counts in. */
+const TICK_MS = 10;
+
+/** The processor time in a `/proc/<pid>/stat`, in ms: its own and that of the children it waited for. */
+export function cpuOf(stat: string): number {
+  // The name is in brackets and may hold any character. Behind it comes the third field; the 14th
+  // to the 17th are utime, stime, cutime and cstime.
+  const times = stat
+    .slice(stat.lastIndexOf(')') + 2)
+    .split(' ')
+    .slice(11, 15)
+    .map(Number);
+  if (times.length !== 4 || times.some(Number.isNaN)) throw new Error('stat without its times');
+  return times.reduce((sum, ticks) => sum + ticks, 0) * TICK_MS;
+}
+
+/** The processor time of one run's processes, those that still run, in ms. */
+export const cpuOfRunning = (mark: string): number =>
+  running(mark).reduce((sum, pid) => {
+    try {
+      return sum + cpuOf(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code) return sum; // it ended just now
+      throw error;
+    }
+  }, 0);

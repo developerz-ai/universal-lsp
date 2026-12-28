@@ -370,6 +370,12 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   is still followed for a class with a base, a subclass or a decorator, a method that overrides one,
   an extension, and a Ruby class without an `initialize` (`class String` may be Ruby's). Test:
   `CliAffectedNamed`.
+- **What a decorator registers is run by who has the registry**, and the text there has the name the
+  decorator says: `{% localize %}` runs `localize_tag`. Neither a string nor a page that writes it is
+  a use. `affected` takes those who import the file for all that can run it, and for a file that a
+  framework finds by its place every test (`tests.given`, `**/templatetags/*.py`). A registry that
+  finds its files by a dotted path in a setting (`"builtins": ["shop.tags"]`) is not known: where
+  something imports such a file, a test that only renders a page is not listed.
 - **JSX runs the runtime of a project, and no edge says so.** The compiler imports `jsx` or `jsxDEV`
   by the `jsxImportSource`. `affected` takes every file with an element in it for one that runs a
   `jsx-runtime`, a `jsx-dev-runtime` or a function called `jsx`, `jsxs`, `jsxDEV` or `Fragment` of

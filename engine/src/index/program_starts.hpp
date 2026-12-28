@@ -38,13 +38,28 @@ public:
     /// `@shared_task`, `@Component`; any but the language's own (`entrypoints.private_decorators`).
     bool decorated(Row row);
 
+    /// Whether byte `at` of its file is in a decorator on `row` itself: `@task(name="price")` in
+    /// front of `price`.
+    bool in_a_decorator(Row row, std::uint32_t at);
+
     /// Whether a framework finds the file by its place: `app/controllers/`.
     bool found_by_place(Row row);
 
 private:
+    /// By definition of a file.
+    struct Decorators {
+        std::vector<bool> on; // on it, or on its class
+        /// Where the first one on it starts that stands before its name; kNoIndex: none does.
+        std::vector<std::uint32_t> first;
+    };
+
+    const Decorators& decorators(std::uint32_t file);
+    static Decorators decorators_in(const analysis::extract::FileFacts& facts,
+                                    Entrypoints& entrypoints);
+
     const IndexSnapshot& snap_;
     Entrypoints entrypoints_;
-    std::map<std::uint32_t, std::vector<bool>> decorated_; // by file asked of, then definition
+    std::map<std::uint32_t, Decorators> decorators_; // by file asked of
 };
 
 } // namespace ulsp::indexer

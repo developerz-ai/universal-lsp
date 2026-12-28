@@ -26,11 +26,11 @@ bool only_spells(const QueryEdge& e) {
 
 AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
                            const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask)
-    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), ask_(ask),
-      uses_(snap), names_(snap), made_(snap, starts, names_), seen_(g_.size(), kNoIndex),
-      guessed_(g_.size(), kNoIndex), used_(g_.size(), false), proven_(g_.size(), false),
-      touched_(snap.files().size(), false), left_(snap.files().size(), false),
-      paired_(snap.files().size(), false) {}
+    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests),
+      starts_(starts), ask_(ask), uses_(snap), names_(snap), made_(snap, starts, names_),
+      seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
+      proven_(g_.size(), false), touched_(snap.files().size(), false),
+      left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
 
 void AffectedWalk::start(std::uint32_t node) {
     reach(node, 0);
@@ -241,7 +241,11 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         // whose methods are looked for by its name alone.
         const Row row = g_.ref(asked[i]).row;
         if ((!proven_[asked[i]] || made_.holds(row)) && !holds_value(t_.kind[row])) {
-            used_at(asked[i], uses[i].quoted);
+            auto quoted = uses[i].quoted;
+            std::erase_if(quoted, [&](const NameUse& use) { // `@task(name="price")` on `price`
+                return use.file == g_.ref(asked[i]).file && starts_.in_a_decorator(row, use.begin);
+            });
+            used_at(asked[i], quoted);
         }
     }
 }

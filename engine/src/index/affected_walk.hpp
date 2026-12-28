@@ -116,6 +116,7 @@ private:
     const analysis::index::SymbolTable& t_;
     const std::filesystem::path& root_;
     const TestFiles& tests_;
+    ProgramStarts& starts_;
     const AffectedAsk& ask_;
     UsesWalk uses_;
     SameNames names_;

@@ -743,6 +743,7 @@ tests = {
     { files = { "conftest.py" }, to = "below" },       -- the tests in its directory and below
     { files = { "**/spec/support/**" }, to = "suite" }, -- those of the test/, tests/ or spec/ it is in
     { files = { "jest.setup.js" }, to = "all" },       -- those of the language, wherever they are
+    { files = { "**/templatetags/*.py" }, to = "all" }, -- found by its place, imported or not
     { functions = { "TestMain" }, to = "below" },
   },
 },

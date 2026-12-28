@@ -29,12 +29,16 @@ bool calls_at_its_top(const FileFacts& facts) {
     return false;
 }
 
-/// By definition of the file: whether a decorator, an annotation or an attribute that may hand it
-/// to somebody is on it (`@app.command()`), or on the class around it.
-std::vector<bool> decorated_in(const FileFacts& facts, Entrypoints& entrypoints) {
+} // namespace
+
+/// A decorator, an annotation or an attribute that may hand a definition to somebody:
+/// `@app.command()`.
+ProgramStarts::Decorators ProgramStarts::decorators_in(const FileFacts& facts,
+                                                       Entrypoints& entrypoints) {
     const auto& refs = facts.refs;
     const auto& defs = facts.defs;
-    std::vector<bool> out(defs.size(), false);
+    Decorators out{std::vector<bool>(defs.size(), false),
+                   std::vector<std::uint32_t>(defs.size(), kNoIndex)};
     // The definitions of each scope, by where the name stands: a file of a thousand has as many
     // references to look through.
     std::vector<std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>> inside;
@@ -51,21 +55,21 @@ std::vector<bool> decorated_in(const FileFacts& facts, Entrypoints& entrypoints)
         const auto at = refs.range[r].bytes.begin;
         const auto around = refs.enclosing[r];
         if (around != kNone && at < defs.name_range[around].bytes.begin) {
-            out[around] = true; // Java's stands in the declaration, Python's in front of it
+            out.on[around] = true; // Java's stands in the declaration, Python's in front of it
             continue;
         }
         const auto next = std::ranges::lower_bound(inside, std::tuple{around, at, 0U});
         if (next != inside.end() && std::get<0>(*next) == around) {
-            out[std::get<2>(*next)] = true;
+            const auto def = std::get<2>(*next);
+            out.on[def] = true;
+            out.first[def] = std::min(out.first[def], at);
         }
     }
     for (std::uint32_t d = 0; d < defs.size(); ++d) { // who has a class has its methods
-        out[d] = out[d] || (defs.parent[d] != kNone && out[defs.parent[d]]);
+        out.on[d] = out.on[d] || (defs.parent[d] != kNone && out.on[defs.parent[d]]);
     }
     return out;
 }
-
-} // namespace
 
 bool ProgramStarts::at(Row row) {
     const auto& t = snap_.symbols();
@@ -98,12 +102,24 @@ bool ProgramStarts::loaded(std::uint32_t file) const {
     });
 }
 
-bool ProgramStarts::decorated(Row row) {
-    const auto [at, fresh] = decorated_.try_emplace(snap_.row_file(row));
+const ProgramStarts::Decorators& ProgramStarts::decorators(std::uint32_t file) {
+    const auto [at, fresh] = decorators_.try_emplace(file);
     if (fresh) {
-        at->second = decorated_in(*snap_.files()[at->first]->extracted->full(), entrypoints_);
+        at->second = decorators_in(*snap_.files()[file]->extracted->full(), entrypoints_);
     }
-    return at->second[snap_.row_def(row)];
+    return at->second;
+}
+
+bool ProgramStarts::decorated(Row row) {
+    return decorators(snap_.row_file(row)).on[snap_.row_def(row)];
+}
+
+bool ProgramStarts::in_a_decorator(Row row, std::uint32_t at) {
+    const auto file = snap_.row_file(row);
+    const auto def = snap_.row_def(row);
+    const auto first = decorators(file).first[def];
+    const auto& names = snap_.files()[file]->extracted->surface().defs.name_range;
+    return first != kNoIndex && first <= at && at < names[def].bytes.begin;
 }
 
 bool ProgramStarts::found_by_place(Row row) {

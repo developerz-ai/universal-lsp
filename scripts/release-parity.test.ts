@@ -181,6 +181,36 @@ describe('release + image workflows', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('what a release ships comes from no cache', () => {
+    // An entry is what some earlier run of main left there, and the tag's own run cannot tell what
+    // that was. A compiler cache would save minutes too, and is left out for the same reason. The
+    // macOS suite ships nothing; `plan` and `rehearsed` run on a pull request alone.
+    const cached = RELEASE.flatMap((file) =>
+      jobsOf(file).flatMap(([id, job]) =>
+        job.steps
+          .filter(
+            ({ uses = '', with: input = {} }) =>
+              uses.startsWith('actions/cache') ||
+              (uses.startsWith('oven-sh/setup-bun@') && !input['no-cache']) ||
+              /type=gha|cache-from/.test(JSON.stringify(input)),
+          )
+          .map(() => `${file}:${id}`),
+      ),
+    );
+    expect([...new Set(cached)]).toEqual([
+      'release.yml:macos',
+      'release-build.yml:plan',
+      'release-build.yml:rehearsed',
+    ]);
+    const onPulls = [
+      parsed['release-build.yml'].jobs.plan?.steps.find(({ id }) => id === 'mark')?.if,
+      parsed['release-build.yml'].jobs.rehearsed?.if,
+    ];
+    expect(onPulls).toEqual(Array(2).fill("github.event_name == 'pull_request'"));
+    // And it takes: only main fills what every branch starts from.
+    expect(text['release.yml']).not.toContain('actions/cache/save@');
+  });
+
   it('builds every target the packager knows, and refuses to sign fewer', async () => {
     const { TARGETS } = await import('./release/package.ts');
     const { linux, native } = parsed['release-build.yml'].jobs;

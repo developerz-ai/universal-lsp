@@ -329,7 +329,7 @@ Where the shortcuts come from, and what holds them:
   `ccache.conf` there can name a command to run. What is left: who can push to the branch can
   forge an entry's content, and so a green check of that pull request, from a commit that stays
   in its list. `main` skips the lanes a green pull request ran, but compiles its own objects, runs
-  the gcc and Windows suites on them, and a release builds the tag from nothing.
+  the gcc and Windows suites on them, and a release builds what it ships from nothing.
 - **`main`'s caches hold only `main`'s own work.** `handover.ts` refuses to fetch outside a
   pull request, so nothing a PR made reaches a directory `main` saves. A proven merge compiles
   its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).

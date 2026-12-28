@@ -319,7 +319,7 @@ done.
 | · `installers`        | `install.sh`, `install.ps1` as release assets                                                                                              | read                       |
 | · `image`             | the container image of the two Linux tarballs, on both CPUs, to a registry of its own ([The image](#the-image))                            | read                       |
 | · `install`           | on each of the five systems, the files as a user installs them (`scripts/release/install-smoke.ts`)                                        | read                       |
-| `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux))                                                                                | read                       |
+| `macos`               | the engine's whole suite on macOS ([off Linux](#off-linux)), from the objects of main's compiler cache                                     | read                       |
 | `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                  | `id-token`, `attestations` |
 | `manifests`           | Homebrew formula, Scoop, winget and MCP registry manifests rendered from the signed `SHA256SUMS`                                           | read                       |
 | `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                        | read                       |
@@ -366,8 +366,12 @@ gh workflow run release-build.yml --ref main     # before the release PR, after 
 ```
 
 It needs no secret and publishes nothing. It costs about 70 machine minutes, 20 to 25 on the
-clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105. No compiler cache, as
-at the tag.
+clock: the five builds took 66 on 2026-12-25, where those of 1.1.0 took 105.
+
+**No cache, here or at the tag**, for anything that ships: not the compiler's, not the dependencies',
+not Bun's. An entry is what an earlier run of main left, and a release cannot tell what that was.
+It would save the builds little anyway: a fifth of the Linux one is the link, which no cache holds.
+The `macos` suite ships nothing and starts from main's objects (`scripts/release-parity.test.ts`).
 
 `install` runs on all five systems: `install.sh` or `install.ps1` from a local server over the
 built files, then `ulsp update` out of what that installed to a published release, and on Linux

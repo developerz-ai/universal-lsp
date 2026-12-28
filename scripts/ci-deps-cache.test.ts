@@ -44,7 +44,9 @@ function dependencyCacheProblems(
     // A job that configures without the cache re-downloads every archive on every
     // run, and so does one that restores it after the step that needed it.
     const consumer = steps.findIndex((s) =>
-      /cmake --preset|bin\/check|bin\/dev (deps|build|test|tsan|asan|bench|fuzz)/.test(s.run ?? ''),
+      /cmake --preset|native-build\.ts|bin\/check|bin\/dev (deps|build|test|tsan|asan|bench|fuzz)/.test(
+        s.run ?? '',
+      ),
     );
     if (consumer < 0) continue;
     const restore = steps.findIndex(
@@ -84,10 +86,9 @@ describe('CI dependency cache', () => {
   it('every job that configures restores the dependency cache first, by exact key', async () => {
     const workflow = Bun.YAML.parse(ci) as Workflow;
     expect(dependencyCacheProblems(workflow.env, workflow.jobs)).toEqual([]);
-    // release.yml: the tag's full gate on Linux. The macOS and Windows cells would
-    // never hit (only ubuntu writes the entry), so they just download.
+    // release.yml: its macOS suite. What it ships downloads (release-parity.test.ts).
     const tagged = Bun.YAML.parse(release) as Workflow;
-    expect(dependencyCacheProblems(tagged.env, { verify: tagged.jobs.verify as Job })).toEqual([]);
+    expect(dependencyCacheProblems(tagged.env, { macos: tagged.jobs.macos as Job })).toEqual([]);
     // Every other workflow's Linux jobs: 63 downloads each, and one GitHub 504 among
     // them failed a Micro run.
     for (const file of ['micro.yml', 'perf.yml', 'rust-truth.yml']) {

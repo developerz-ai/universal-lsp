@@ -1312,8 +1312,9 @@ generated queries with upstream's `query.c` and with ours.
 ## Measured: a warm answer (2026-12-28)
 
 The index is there and the process is warm: what an answer still costs. 1,613 calls on seven projects at
-fixed commits (django, okhttp, tokio, gin, hono, rack and this one), answered by the tools' own handlers
-(`engine_mcp_replay`, `bench/replay_calls.ts`). Release builds on a GitHub runner with 4 processors.
+fixed commits, answered by the tools' own handlers (`engine_mcp_replay`): 1,440 are from
+`bench/replay_calls.ts`, 40 names each of django, okhttp, tokio and gin, and 173 were written by hand, most
+of them about hono, rack and this one. Release builds on a GitHub runner with 4 processors.
 Instructions are callgrind's, one thread, a process for each kind of question: what the tools do for an
 answer, with what the index decodes when it is first asked for, and without opening it. In the run that the
 shares are from no parse was cut ([why that matters](../gotchas.md)), but for 2 of 455 of django's questions;

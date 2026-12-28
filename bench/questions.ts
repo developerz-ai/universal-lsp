@@ -27,11 +27,13 @@ export function readCode(text: string, path: string): { code: string; calls: Cal
 
 /** The text of every file git tracks in a checkout with one of a language's endings. */
 export function readSources(checkout: string, ext: RegExp): Map<string, string> {
-  const { stdout } = spawnSync('git', ['-C', checkout, 'ls-files'], {
+  const { status, error, stdout, stderr } = spawnSync('git', ['-C', checkout, 'ls-files'], {
     encoding: 'utf8',
     maxBuffer: 1 << 26,
   });
+  if (status !== 0) throw new Error(`git ls-files in ${checkout}: ${error?.message ?? stderr}`);
   const paths = stdout.split('\n').filter((path) => ext.test(path));
+  if (paths.length === 0) throw new Error(`no file of ${checkout} has a name like ${ext}`);
   return new Map(paths.map((path) => [path, readFileSync(join(checkout, path), 'utf8')]));
 }
 

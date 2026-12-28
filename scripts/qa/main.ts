@@ -37,6 +37,13 @@ export const COMMANDS: Command[] = [
     run: async (args) => (await import('./big.ts')).bigMain(args),
   },
   {
+    usage: 'bin/qa pull [project|directory...] [--commits N]',
+    about: 'index an old commit, edit, pull, switch back: every edge as a fresh index has it',
+    valued: ['--commits'],
+    args: MANY,
+    run: async (args) => (await import('./pull.ts')).pullMain(args),
+  },
+  {
     usage: 'bin/qa mcp [repo]',
     about: 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit',
     args: [0, 1],

@@ -83,8 +83,9 @@ export function classify(t: Timed, env: Envelope | null, allowed: Status[]): str
   }
   if (env.status === 'error') return `internal error: ${env.summary}`;
   if (!allowed.includes(env.status)) return `unexpected status "${env.status}": ${env.summary}`;
-  const { problems, resolved_anew: anew } = env.data;
-  return refusals([anew, ...(Array.isArray(problems) ? problems : [])].join('\n'))[0] ?? null;
+  const problems = at(env.data, 'problems');
+  const said = [at(env.data, 'resolved_anew'), ...(Array.isArray(problems) ? problems : [])];
+  return refusals(said.join('\n'))[0] ?? null;
 }
 
 export async function ulsp(

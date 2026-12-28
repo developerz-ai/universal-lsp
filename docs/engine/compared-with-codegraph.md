@@ -183,8 +183,8 @@ last one has its last answer. Median of 3 rounds.
 - **Questions** are picked by a rule in the bench, not by hand. For the first answer: of the functions defined
   exactly once, whose name has more than one word and stands for nothing else, the one the most files call, 20
   at most, a plain function before a method. That leaves only 2 to 4 files to find on Alamofire and OkHttp.
-- **CodeGraph's native parser** was confirmed to load on the machine of the earlier runs, in a run of its own.
-  It was not looked at again here.
+- **CodeGraph's native parser** is in use on such a runner: `codegraph-kernel.node` was mapped by its processes while
+  they indexed Django, in a run of its own with the same 63,061 nodes.
 - **The race in our video** is Gin, from an earlier run: the smallest by files indexed, among those both answered in full
   and where CodeGraph needed at least 2 s.
 

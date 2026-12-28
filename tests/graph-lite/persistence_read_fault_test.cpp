@@ -179,7 +179,11 @@ public:
     }
 
 private:
-    void save() { EXPECT_EQ(graph_lite_save(graph_.get(), path_.c_str(), nullptr), GRAPH_LITE_OK); }
+    // Without the file of the cut before: a save replaces none that others may write.
+    void save() {
+        std::filesystem::remove(path_);
+        EXPECT_EQ(graph_lite_save(graph_.get(), path_.c_str(), nullptr), GRAPH_LITE_OK);
+    }
 
     TempDirectory directory_;
     std::string path_;

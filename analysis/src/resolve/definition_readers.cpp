@@ -41,6 +41,17 @@ FlatMap<std::string_view, std::size_t> definitions(const extract::FileFacts* bef
     return most;
 }
 
+/// Whether a framework hands `def` on: to whoever has its name for a parameter, of any class.
+bool handed_on(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto& tests = facts.tests;
+    for (std::size_t t = 0; t < tests.size(); ++t) {
+        if (tests.def[t] == def && extract::provides(tests.kind[t])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Adds the files that both have: of `id` one is most of a repository, the other a few.
 void add_common(const FlatSet<FileId>& one, const FlatSet<FileId>& other, FlatSet<FileId>& dirty) {
     const auto& few = one.size() < other.size() ? one : other;
@@ -104,6 +115,10 @@ const PassedOn& EditedFiles::passed_on(Workspace& ws) {
 
 bool DefinitionReaders::of(const Workspace& ws, std::string_view language) {
     return ws.languages.family(language) == "javascript";
+}
+
+bool DefinitionReaders::of_members(const Workspace& ws, std::string_view language) {
+    return language == "python" || of(ws, language);
 }
 
 DefinitionReaders::Others& DefinitionReaders::others(Sid name) {
@@ -176,19 +191,24 @@ bool DefinitionReaders::add(const extract::FileFacts& facts, std::uint32_t def, 
     if (facts.ambient_module(def) != kNone) {
         return false; // an import of `bun` names no file
     }
+    const auto parent = defs.parent[def];
+    const bool ecmascript = of(ws_, facts.language);
+    if (!ecmascript &&
+        (parent == kNone || !extract::names_type(defs.kind[parent]) || handed_on(facts, def))) {
+        return false;
+    }
     const auto name = ws_.strings.intern(facts.str(defs.name[def]));
     const auto& there = others(name);
     if (extract::holds_value(kind) && !there.type_or_value) {
         return false; // the first of a name some class has for a base (written_elsewhere)
     }
     const bool crowded = there.definitions > kLookedThrough;
-    const auto parent = defs.parent[def];
     if (parent == kNone) {
         // `x.run()` may mean any function called so, a bare `run` only one of a script.
         return (crowded || (!extract::callable(kind) && !script)) && add_importing(name, dirty);
     }
     const bool local = nested_in_body(facts, def);
-    if (!crowded && !(local && there.definitions + there.here <= kLookedThrough)) {
+    if (!crowded && !(ecmascript && local && there.definitions + there.here <= kLookedThrough)) {
         return false;
     }
     const auto owner = ws_.strings.intern(facts.str(defs.name[parent]));

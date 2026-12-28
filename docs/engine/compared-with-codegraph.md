@@ -6,38 +6,37 @@ The better one of a row is bold, where the difference is more than a tenth.
 
 | What                                                                                          | ulsp                 | CodeGraph         |
 | --------------------------------------------------------------------------------------------- | -------------------- | ----------------- |
-| [Memory with six projects open](#memory-with-several-projects-open), already indexed          | **269 MB**           | 1,045 MB          |
-| [First answer from no index](#from-no-index-to-the-first-answer), smallest project to largest | **0.30 s to 4.93 s** | 1.76 s to 26.01 s |
-| [Processor time](#processor-time) until that answer, on Django                                | **13.3 s**           | 73.9 s            |
-| [Processor time](#processor-time) until that answer, on Alamofire                             | 8.1 s                | **6.3 s**         |
-| [Answers on Gin](#answers-before-codegraphs-first) by the time of CodeGraph's first           | **846**              | 1                 |
-| [Search](#once-everything-is-indexed) once everything is indexed                              | **0.4 ms**           | 1.2 ms            |
-| [Explore](#once-everything-is-indexed) once everything is indexed                             | 9.3 ms               | **6.6 ms**        |
-| [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 2.3 ms               | **0.8 ms**        |
-| [Six agents at once](#six-agents-at-once), 360 questions                                      | 0.62 s               | **0.53 s**        |
-| [A minute with nobody asking](#six-agents-at-once), processor time                            | 0.28 s               | 0.26 s            |
+| [Memory with six projects open](#memory-with-several-projects-open), already indexed          | **269 MB**           | 1,049 MB          |
+| [First answer from no index](#from-no-index-to-the-first-answer), smallest project to largest | **0.37 s to 6.02 s** | 2.02 s to 29.66 s |
+| [Processor time](#processor-time) until that answer, on Django                                | **16.6 s**           | 87.3 s            |
+| [Processor time](#processor-time) until that answer, on Alamofire                             | 10.4 s               | **7.7 s**         |
+| [Answers on Gin](#answers-before-codegraphs-first) by the time of CodeGraph's first           | **986**              | 1                 |
+| [Search](#once-everything-is-indexed) once everything is indexed                              | **0.4 ms**           | 1.3 ms            |
+| [Explore](#once-everything-is-indexed) once everything is indexed                             | 9.0 ms               | **7.4 ms**        |
+| [Who calls this?](#once-everything-is-indexed) once everything is indexed                     | 2.0 ms               | **0.9 ms**        |
+| [Six agents at once](#six-agents-at-once), 348 questions                                      | 0.55 s               | 0.57 s            |
 
-**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster, for one agent and
-for six at once. On Alamofire it needs less processor time for its index, which has a quarter of the files. It also lists
-its uses without being asked, where ulsp leaves out the ones it only guessed (`--allow-heuristic` lists those,
-and was on here).
+**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster for one agent. For
+six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
+quarter of the files. It also lists its uses without being asked, where ulsp leaves out the ones it only guessed
+(`--allow-heuristic` lists those, and was on here).
 
 ## Memory with several projects open
 
 One agent in each project, opened one after another, every project indexed earlier. Every process of a tool is
-counted. Median of 3 rounds; the last row is one reading, from the first round.
+counted. Median of 4 rounds; the last row is one reading, from the first round.
 
 | Projects open | Opened last                 | ulsp                 | CodeGraph              |
 | ------------- | --------------------------- | -------------------- | ---------------------- |
-| 1             | Gin                         | 76 MB, 3 processes   | 230 MB, 5 processes    |
-| 2             | Alamofire                   | 95 MB, 5 processes   | 374 MB, 10 processes   |
-| 3             | Excalidraw                  | 144 MB, 7 processes  | 533 MB, 15 processes   |
-| 4             | OkHttp                      | 177 MB, 9 processes  | 697 MB, 20 processes   |
+| 1             | Gin                         | 77 MB, 3 processes   | 230 MB, 5 processes    |
+| 2             | Alamofire                   | 96 MB, 5 processes   | 374 MB, 10 processes   |
+| 3             | Excalidraw                  | 145 MB, 7 processes  | 534 MB, 15 processes   |
+| 4             | OkHttp                      | 177 MB, 9 processes  | 693 MB, 20 processes   |
 | 5             | Tokio                       | 205 MB, 11 processes | 850 MB, 25 processes   |
-| 6             | Django                      | 269 MB, 13 processes | 1,045 MB, 30 processes |
-| 6             | a minute without a question | 270 MB, 13 processes | 1,038 MB, 30 processes |
+| 6             | Django                      | 269 MB, 13 processes | 1,049 MB, 30 processes |
+| 6             | a minute without a question | 271 MB, 13 processes | 1,047 MB, 30 processes |
 
-- No round was more than 9 MB from the median for CodeGraph, or 1 MB for ulsp.
+- No round was more than 3 MB from the median for CodeGraph, or 2 MB for ulsp.
 - **Why:** all agents share one ulsp daemon, and each adds two small processes that connect it. CodeGraph
   starts five processes for each project, one of them a daemon of its own.
 - **Right after indexing, ulsp holds more.** When nothing was indexed before, its daemon builds each index
@@ -47,18 +46,18 @@ counted. Median of 3 rounds; the last row is one reading, from the first round.
 
 ## From no index to the first answer
 
-**Where both named every file, ulsp answered first: 1.3x sooner on Alamofire to 5.9x on Gin.** The
+**Where both named every file, ulsp answered first: 1.2x sooner on Alamofire to 5.4x on Gin.** The
 time runs from the `init` command to the answer to one question, asked in a new process. Median of 5 rounds
 (fastest to slowest).
 
 | Repository                                                               | Language        | ulsp                      | CodeGraph                    | ulsp faster by |
 | ------------------------------------------------------------------------ | --------------- | ------------------------- | ---------------------------- | -------------- |
-| [Gin](https://github.com/gin-gonic/gin/tree/27797b155561)                | Go              | 0.30 s (0.30 s to 0.34 s) | 1.76 s (1.75 s to 1.85 s)    | 5.9x           |
-| [Alamofire](https://github.com/Alamofire/Alamofire/tree/e2b7fd322870)    | Swift           | 2.21 s (2.20 s to 2.25 s) | 2.77 s (2.75 s to 2.79 s)    | 1.3x           |
-| [Excalidraw](https://github.com/excalidraw/excalidraw/tree/c2afe49b0c37) | TypeScript      | 2.35 s (2.35 s to 2.40 s) | 11.18 s (10.76 s to 11.38 s) | 4.8x           |
-| [OkHttp](https://github.com/square/okhttp/tree/2fe847b8d81f)             | Kotlin and Java | 1.43 s (1.41 s to 1.44 s) | 8.07 s (7.90 s to 8.19 s)    | 5.6x           |
-| [Tokio](https://github.com/tokio-rs/tokio/tree/5b726c6fd0b0)             | Rust            | 2.08 s (2.07 s to 2.10 s) | 7.42 s (7.09 s to 7.53 s)    | not claimed    |
-| [Django](https://github.com/django/django/tree/bb4be85f88aa)             | Python          | 4.93 s (4.90 s to 5.10 s) | 26.01 s (25.69 s to 26.13 s) | 5.3x           |
+| [Gin](https://github.com/gin-gonic/gin/tree/27797b155561)                | Go              | 0.37 s (0.36 s to 0.41 s) | 2.02 s (1.98 s to 2.05 s)    | 5.4x           |
+| [Alamofire](https://github.com/Alamofire/Alamofire/tree/e2b7fd322870)    | Swift           | 2.82 s (2.81 s to 2.83 s) | 3.28 s (3.22 s to 3.40 s)    | 1.2x           |
+| [Excalidraw](https://github.com/excalidraw/excalidraw/tree/c2afe49b0c37) | TypeScript      | 2.96 s (2.95 s to 2.97 s) | 13.47 s (12.93 s to 13.91 s) | 4.5x           |
+| [OkHttp](https://github.com/square/okhttp/tree/2fe847b8d81f)             | Kotlin and Java | 1.75 s (1.74 s to 1.76 s) | 9.02 s (8.67 s to 9.07 s)    | 5.2x           |
+| [Tokio](https://github.com/tokio-rs/tokio/tree/5b726c6fd0b0)             | Rust            | 2.48 s (2.47 s to 2.49 s) | 8.21 s (8.14 s to 8.25 s)    | not claimed    |
+| [Django](https://github.com/django/django/tree/bb4be85f88aa)             | Python          | 6.02 s (6.00 s to 6.08 s) | 29.66 s (29.37 s to 29.88 s) | 4.9x           |
 
 The question is "what calls this function?". The files that call it are read from the source by a third way,
 neither tool's: a text search outside comments and strings.
@@ -82,19 +81,19 @@ neither tool's: a text search outside comments and strings.
 ## Processor time
 
 What all processes of a tool used of the processors in the runs above, from `init` to the first answer, a daemon
-it left running included. Median of 5 rounds; no round was more than 5% from it.
+it left running included. Median of 5 rounds; no round was more than 3% from it.
 
 | Repository | ulsp    | CodeGraph | CodeGraph's, as a multiple |
 | ---------- | ------- | --------- | -------------------------- |
-| Gin        | 0.79 s  | 3.26 s    | 4.2x                       |
-| Alamofire  | 8.08 s  | 6.27 s    | 0.8x                       |
-| Excalidraw | 6.22 s  | 28.00 s   | 4.5x                       |
-| OkHttp     | 3.86 s  | 18.45 s   | 4.8x                       |
-| Tokio      | 4.83 s  | 18.95 s   | 3.9x                       |
-| Django     | 13.25 s | 73.86 s   | 5.6x                       |
+| Gin        | 1.00 s  | 3.97 s    | 4.0x                       |
+| Alamofire  | 10.41 s | 7.71 s    | 0.7x                       |
+| Excalidraw | 8.02 s  | 34.67 s   | 4.3x                       |
+| OkHttp     | 4.86 s  | 22.18 s   | 4.6x                       |
+| Tokio      | 5.94 s  | 21.25 s   | 3.6x                       |
+| Django     | 16.61 s | 87.25 s   | 5.3x                       |
 
-- **Both work on several files at once.** Over the whole run ulsp kept 2.3 to 3.7 of the 4 processors busy, and
-  CodeGraph 1.9 to 2.8.
+- **Both work on several files at once.** Over the whole run ulsp kept 2.4 to 3.7 of the 4 processors busy, and
+  CodeGraph 2.0 to 2.9.
 - **Alamofire:** ulsp indexes 490 files there and CodeGraph 118. Most of the others are the generated HTML pages
   under `docs/`. ulsp indexes more files than CodeGraph on each of the six.
 
@@ -105,37 +104,37 @@ one agent's session, and answers one question after another, never two at once.
 
 | Round | CodeGraph's first answer | ulsp's first answer | Answers from ulsp by then |
 | ----- | ------------------------ | ------------------- | ------------------------- |
-| 1     | 1.76 s                   | 0.30 s              | 831                       |
-| 2     | 1.76 s                   | 0.30 s              | 826                       |
-| 3     | 1.78 s                   | 0.30 s              | **846** (the median)      |
-| 4     | 1.85 s                   | 0.32 s              | 869                       |
-| 5     | 1.92 s                   | 0.30 s              | 927                       |
+| 1     | 2.01 s                   | 0.39 s              | 979                       |
+| 2     | 1.99 s                   | 0.37 s              | **986** (the median)      |
+| 3     | 1.99 s                   | 0.37 s              | 985                       |
+| 4     | 2.03 s                   | 0.36 s              | 1,041                     |
+| 5     | 2.01 s                   | 0.36 s              | 1,023                     |
 
 - **The questions** are four kinds in turn, over every function Gin defines exactly once, in alphabetical
   order: where is it, show it, what calls it, what breaks if it changes. No question comes twice.
-- **"Nothing calls it" and "0 dependents" count as answers.** 331 of the 846 say so; the other 515 found
-  something. A text search finds the name nowhere else for 329 of the 331. For the other two (`IsType` and
+- **"Nothing calls it" and "0 dependents" count as answers.** 358 of the 986 say so; the other 628 found
+  something. A text search finds the name nowhere else for 356 of the 358. For the other two (`IsType` and
   `Number`) ulsp adds "+1 uncertain".
-- **Not counted:** 8 or 9 replies in each round that say several things share the name, and ask which one is
+- **Not counted:** 9 replies in each round that say several things share the name, and ask which one is
   meant.
-- [All 846 answers](early-answers-gin.tsv), with their times.
+- [All 986 answers](early-answers-gin.tsv), with their times.
 - This is one small project, starting from nothing. Once its index is there, CodeGraph answers in milliseconds
   too.
 
-How long one answer took in the median round, once ulsp had its index: 0.3 ms for "where is it", 2.2 ms for "show
-it", 1.8 ms for "what calls it" and 1.9 ms for "what breaks if it changes". This is Gin alone, the smallest of the
+How long one answer took in the median round, once ulsp had its index: 0.3 ms for "where is it", 1.9 ms for "show
+it", 1.7 ms for "what calls it" and 1.7 ms for "what breaks if it changes". This is Gin alone, the smallest of the
 six. The [next section](#once-everything-is-indexed) has the times over all six.
 
 ## Once everything is indexed
 
-With all six projects open, 20 functions in each, the same questions to both, three rounds. Median of the
+With all six projects open, 20 functions in each, the same questions to both, four rounds. Median of the
 questions that both answered.
 
 | Question            | ulsp                               | CodeGraph                          |
 | ------------------- | ---------------------------------- | ---------------------------------- |
-| Explore a name      | 9.3 ms, one in twenty over 38.4 ms | 6.6 ms, one in twenty over 17.6 ms |
-| Search for a name   | 0.4 ms, one in twenty over 0.8 ms  | 1.2 ms, one in twenty over 4.7 ms  |
-| Who calls this name | 2.3 ms, one in twenty over 7.7 ms  | 0.8 ms, one in twenty over 2.7 ms  |
+| Explore a name      | 9.0 ms, one in twenty over 44.4 ms | 7.4 ms, one in twenty over 20.3 ms |
+| Search for a name   | 0.4 ms, one in twenty over 1.0 ms  | 1.3 ms, one in twenty over 5.5 ms  |
+| Who calls this name | 2.0 ms, one in twenty over 5.7 ms  | 0.9 ms, one in twenty over 3.1 ms  |
 
 - **Left out:** 12 of the 120 "who calls this name" questions. To 10 of them ulsp says that several things
   share the name and asks which one is meant; for 2, CodeGraph does not know the name.
@@ -144,24 +143,26 @@ questions that both answered.
 
 ### Six agents at once
 
-After that each of the six agents asks its 60 questions again, all six at the same time. The clock stops when the
-last one has its last answer. Median of 3 rounds.
+From the second round on, each of the six agents then asks its questions again, all six at the same time: the 348 of
+the 360 that both tools answered in the first round, and every reply is checked to be an answer. The clock stops
+when the last agent has its last one. Median of 3 rounds.
 
-|                                               | ulsp   | CodeGraph |
-| --------------------------------------------- | ------ | --------- |
-| 360 questions of six agents at once           | 0.62 s | 0.53 s    |
-| Processor time for them                       | 1.65 s | 1.71 s    |
-| Processor time in a minute with nobody asking | 0.28 s | 0.26 s    |
+|                                               | ulsp       | CodeGraph |
+| --------------------------------------------- | ---------- | --------- |
+| 348 questions of six agents at once           | 0.55 s     | 0.57 s    |
+| Processor time for them                       | **1.56 s** | 1.87 s    |
+| Processor time in a minute with nobody asking | 0.18 s     | 0.24 s    |
 
 - **ulsp answers them all from one process,** on several threads. CodeGraph has a daemon for each project.
-- The minute was measured in the first round alone.
+- **The minute** was measured once, in the first round. A run of the same day had 0.28 s to 0.26 s, so there is no
+  winner in it.
 
 ## How it was measured
 
 - **Scripts:** [`codegraph_bench.ts`](../../bench/codegraph_bench.ts) for the first answer,
   [`open_projects_bench.ts`](../../bench/open_projects_bench.ts) for memory and the times once indexed,
   [`early_answers_bench.ts`](../../bench/early_answers_bench.ts) for the answers before CodeGraph's first.
-- **Machine:** a runner of GitHub's, AMD EPYC 9V74, 4 processors, 16 GB, Linux 7.0, with nothing else to do.
+- **Machine:** a runner of GitHub's, Intel Xeon Platinum 8573C, 4 processors, 16 GB, Linux 7.0, with nothing else to do.
   Neither tool was held to a number of processors, because CodeGraph sizes its workers to the machine it finds.
 - **Each run that starts from no index** gets a fresh copy of the repository, a home directory of its own and
   no process left from the run before. For memory and the times once indexed, each tool indexes the six

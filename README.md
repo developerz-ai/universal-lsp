@@ -238,21 +238,20 @@ The better one of a row is bold, where the difference is more than a tenth.
 
 | What                                                    | ulsp                 | CodeGraph         |
 | ------------------------------------------------------- | -------------------- | ----------------- |
-| Memory with six projects open, already indexed          | **269 MB**           | 1,045 MB          |
-| First answer from no index, smallest project to largest | **0.30 s to 4.93 s** | 1.76 s to 26.01 s |
-| Processor time until that answer, on Django             | **13.3 s**           | 73.9 s            |
-| Processor time until that answer, on Alamofire          | 8.1 s                | **6.3 s**         |
-| Answers on Gin by the time of CodeGraph's first         | **846**              | 1                 |
-| Search once everything is indexed                       | **0.4 ms**           | 1.2 ms            |
-| Explore once everything is indexed                      | 9.3 ms               | **6.6 ms**        |
-| Who calls this? once everything is indexed              | 2.3 ms               | **0.8 ms**        |
-| Six agents at once, 360 questions                       | 0.62 s               | **0.53 s**        |
-| A minute with nobody asking, processor time             | 0.28 s               | 0.26 s            |
+| Memory with six projects open, already indexed          | **269 MB**           | 1,049 MB          |
+| First answer from no index, smallest project to largest | **0.37 s to 6.02 s** | 2.02 s to 29.66 s |
+| Processor time until that answer, on Django             | **16.6 s**           | 87.3 s            |
+| Processor time until that answer, on Alamofire          | 10.4 s               | **7.7 s**         |
+| Answers on Gin by the time of CodeGraph's first         | **986**              | 1                 |
+| Search once everything is indexed                       | **0.4 ms**           | 1.3 ms            |
+| Explore once everything is indexed                      | 9.0 ms               | **7.4 ms**        |
+| Who calls this? once everything is indexed              | 2.0 ms               | **0.9 ms**        |
+| Six agents at once, 348 questions                       | 0.55 s               | 0.57 s            |
 
-**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster, for one agent and
-for six at once. On Alamofire it needs less processor time for its index, which has a quarter of the files. It also lists
-its uses without being asked, where ulsp leaves out the ones it only guessed (`--allow-heuristic` lists those,
-and was on here).
+**Where CodeGraph is ahead:** once everything is indexed, it finds callers and explores faster for one agent. For
+six that ask at once the two are level. On Alamofire it needs less processor time for its index, which has a
+quarter of the files. It also lists its uses without being asked, where ulsp leaves out the ones it only guessed
+(`--allow-heuristic` lists those, and was on here).
 
 <!-- /compared -->
 

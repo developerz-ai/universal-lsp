@@ -101,7 +101,8 @@ export interface PullRun {
   otherwise: number;
   edges: number;
   steps: Step[];
-  /** Against a fresh index of the older commit with the edits, before the pull. */
+  /** Against a fresh index of the older commit with the first edit, and with both, before the pull. */
+  edit: Difference;
   edits: Difference;
   /** Against a fresh index of the newer commit, and against the first index of the older one. */
   pulled: Difference;
@@ -117,6 +118,7 @@ export interface PullRun {
 
 /** The stops at which the index is held to a fresh one, in their order, and what each is called. */
 const HELD = [
+  ['first edit', 'edit'],
   ['edits', 'edits'],
   ['pull', 'pulled'],
   ['back', 'back'],
@@ -280,12 +282,15 @@ export async function pullOne(p: PullProject, out: string, daemon = served): Pro
   const edits = edited(modified).map(
     (path) => () => git(root, 'checkout', '--quiet', p.to, '--', path),
   );
+  let start = before;
+  const mixed: Difference[] = [];
   for (const [i, edit] of edits.entries()) {
     await edit();
     await index(i === 0 ? 'edit' : 'next edit', 'sync');
+    start = await graph(kept); // each time: the next sync may put right what this one missed
+    mixed.push(differenceOf(start, await fresh(`fresh-edit-${i}`), places));
   }
-  const start = await graph(kept);
-  const mixed = differenceOf(start, await fresh('fresh-edits'), places);
+  const [edit = { stale: [], missing: [] }, both = edit] = mixed;
   await checkout(p.to);
   await index('pull', 'sync');
   await index('again', 'sync');
@@ -306,7 +311,7 @@ export async function pullOne(p: PullProject, out: string, daemon = served): Pro
   await checkout(p.to);
   await index('put back', 'sync');
   const every = differenceOf(await graph(kept), wanted, places);
-  const held = { edits: mixed, pulled, back, served: taken, shifted, every };
+  const held = { edit, edits: both, pulled, back, served: taken, shifted, every };
   for (const [name, d] of Object.entries(held)) {
     const lines = [...d.stale.map((e) => `stale   ${e}`), ...d.missing.map((e) => `missing ${e}`)];
     if (lines.length > 0)

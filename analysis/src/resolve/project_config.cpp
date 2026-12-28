@@ -44,8 +44,8 @@ Doc parse_json(std::string_view content) {
 constexpr int kMaxConditions = 16;
 
 /// The conditions that Node and TypeScript know by themselves. Which of them an import meets is not
-/// known here, so they are tried in the order in which a tree of sources is most likely to have
-/// their file, not in the file's.
+/// known here, so those written up to `default` are tried in the order in which a tree of sources
+/// is most likely to have their file, not in the file's.
 constexpr std::array kConditions{std::string_view{"source"},  std::string_view{"import"},
                                  std::string_view{"default"}, std::string_view{"require"},
                                  std::string_view{"types"},   std::string_view{"node"}};
@@ -77,17 +77,25 @@ void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
     }
     // One of its own that counts is one the project names, which is no guess: those go first, in
     // the order of the file. None that is written after `default` is ever reached.
+    std::array<yyjson_val*, kConditions.size()> known{};
+    bool reached = true;
     yyjson_val* key = nullptr;
     yyjson_obj_iter it = yyjson_obj_iter_with(v);
-    while ((key = yyjson_obj_iter_next(&it)) != nullptr && str(key) != "default") {
-        if (std::ranges::find(kConditions, str(key)) == kConditions.end()) {
+    while (reached && (key = yyjson_obj_iter_next(&it)) != nullptr) {
+        yyjson_val* const value = yyjson_obj_iter_get_val(key);
+        const auto at = static_cast<std::size_t>(std::ranges::find(kConditions, str(key)) -
+                                                 kConditions.begin());
+        if (at < known.size()) {
+            known.at(at) = value;
+        } else {
             own.push_back(str(key));
-            add_targets(yyjson_obj_iter_get_val(key), own, depth + 1, out);
+            add_targets(value, own, depth + 1, out);
             own.pop_back();
         }
+        reached = str(key) != "default";
     }
-    for (const auto known : kConditions) {
-        add_targets(yyjson_obj_getn(v, known.data(), known.size()), own, depth + 1, out);
+    for (yyjson_val* const value : known) {
+        add_targets(value, own, depth + 1, out);
     }
 }
 
@@ -238,13 +246,17 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         std::size_t at = 0;
         std::size_t all = 0;
         yyjson_val* condition = nullptr;
-        yyjson_arr_foreach(yyjson_obj_get(opts, "customConditions"), at, all, condition) {
+        yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
+        ts.has_conditions = conditions != nullptr;
+        yyjson_arr_foreach(conditions, at, all, condition) {
             if (yyjson_is_str(condition)) {
                 ts.conditions.emplace_back(str(condition));
             }
         }
         yyjson_val* key = nullptr;
-        yyjson_obj_iter it = yyjson_obj_iter_with(yyjson_obj_get(opts, "paths"));
+        yyjson_val* const mapped = yyjson_obj_get(opts, "paths");
+        ts.has_paths = mapped != nullptr;
+        yyjson_obj_iter it = yyjson_obj_iter_with(mapped);
         while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
             std::vector<std::string> targets;
             std::size_t i = 0;
@@ -360,11 +372,13 @@ TsConfig ProjectConfig::tsconfig_for(std::string_view file) const {
                     merged.base_url = parent->second.base_url;
                     merged.has_base_url = true;
                 }
-                if (merged.paths.empty()) {
+                if (!merged.has_paths && parent->second.has_paths) {
                     merged.paths = parent->second.paths;
+                    merged.has_paths = true;
                 }
-                if (merged.conditions.empty()) {
+                if (!merged.has_conditions && parent->second.has_conditions) {
                     merged.conditions = parent->second.conditions;
+                    merged.has_conditions = true;
                 }
                 next = parent->second.extends;
             }

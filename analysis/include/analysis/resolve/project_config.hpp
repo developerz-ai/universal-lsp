@@ -31,8 +31,11 @@ struct TsConfig {
     bool has_base_url = false;
     /// `"@app/*": ["src/app/*"]`, targets already workspace-relative.
     std::vector<std::pair<std::string, std::vector<std::string>>> paths;
+    /// An empty one is said too: then nothing of the tsconfig that this one extends counts.
+    bool has_paths = false;
     /// `customConditions`: the conditions of a package's `exports` that this project has met.
     std::vector<std::string> conditions;
+    bool has_conditions = false;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
     std::string extends;
 

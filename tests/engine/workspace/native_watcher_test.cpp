@@ -44,7 +44,7 @@ TEST(EngineNativeWatcher, EachSettleHasEverySaveBeforeIt) {
             EXPECT_EQ(ws.files().hash(*id), hash) << name;
         }
     };
-    for (int round = 0; round < 20; ++round) {
+    for (int round = 0; round < 100; ++round) {
         SCOPED_TRACE(round);
         // One alone, and then one behind two others: a feed that gives what is left of the save
         // before for all there is misses it.

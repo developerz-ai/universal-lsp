@@ -126,7 +126,8 @@ describe('a run', () => {
     bytes: 0.25,
     otherwise: 22,
     edges: 4000,
-    ...{ edits: none, pulled: none, back: none, served: none, shifted: none, every: none },
+    ...{ edit: none, edits: none, pulled: none, back: none, served: none },
+    ...{ shifted: none, every: none },
     unread: 0,
     steps: [step('init', 1000), step('edit', 50), step('pull', 300, 19), step('again', 9, 0)],
   };
@@ -285,9 +286,12 @@ it('a pull is held to a fresh index at each stop, and counts what had to from th
       return (await ulsp(ctx, 'sync')).problem;
     });
     const wrong = (lines: string[]) => lines.map((line) => line.split(' ')[0]);
+    expect(wrong(run.edit.stale)).toContain('a.txt:1');
+    expect(wrong(run.edits.stale)).not.toContain('a.txt:1'); // the next sync put it right
     expect(wrong(run.edits.stale)).toContain('b.txt:1');
     expect(wrong(run.shifted.stale)).toContain('e.txt:1');
     expect(defectsOf(run).map((line) => line.split(':')[0])).toEqual([
+      'repo first edit',
       'repo edits',
       'repo every file moved',
     ]);

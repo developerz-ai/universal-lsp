@@ -72,7 +72,8 @@ answer is `partial`, not `ok` or `not_found`, and offers `settle` (`ulsp settle`
 
 "Queued" is a fact on Linux: inotify queues an event inside the writing syscall. Windows
 completes a request of `ReadDirectoryChangesW` with the first change and gives all that follow to
-the next request, so `RdcwWatcher::poll` reads two: up to 1.4.0 it read one, and a `settle` whose
+the next request, which is complete at once when there are any, so `RdcwWatcher::poll` reads two and
+waits for the first alone: up to 1.4.0 it read one, and a `settle` whose
 first request held what was left of the save before missed the last save
 (`EngineNativeWatcher.EachSettleHasEverySaveBeforeIt`). FSEvents
 delivers later, and `FSEventStreamFlushSync` only hands over what the system's daemon

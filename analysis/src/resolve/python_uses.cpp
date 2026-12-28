@@ -5,6 +5,7 @@
 #include "quoted_programs.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 
 namespace ulsp::analysis::resolve {
@@ -26,14 +27,10 @@ bool PythonUses::assigned(SymRef member) const {
     const auto& defs = in_.rec(member.file).surface().defs;
     const auto cls = defs.parent[member.def];
     const auto at = defs.name_range[member.def].bytes.begin;
-    // In document order: the method it is written in is the last of the class before it.
-    for (auto next = member.def; next > 0 && next - 1 != cls; --next) {
-        const auto d = next - 1;
-        if (defs.parent[d] == cls && extract::callable(defs.kind[d])) {
-            return at < defs.range[d].bytes.end;
-        }
-    }
-    return false;
+    // The method it is written in is the last of the class before it.
+    const auto& methods = in_.python_super().methods({member.file, cls});
+    const auto after = std::ranges::lower_bound(methods, member.def);
+    return after != methods.begin() && at < defs.range[*std::prev(after)].bytes.end;
 }
 
 Outcome PythonUses::value(std::uint32_t ref) {

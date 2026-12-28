@@ -55,6 +55,11 @@ INSTANTIATE_TEST_SUITE_P(
                  R"("exports": {"./*": {"@acme/source": "./src/*.js",
                      "types": "./dist/types/src/*.d.ts", "default": "./dist/prod/index.js"}})",
                  "@acme/clock/types", {"src/index.ts", "src/types.ts"}, "src/types.ts"),
+        exported("every star of its file", R"("exports": {"./*": "./src/*/*.ts"})",
+                 "@acme/clock/till", {"src/till/till.ts"}, "src/till/till.ts"),
+        exported("nothing written after its default",
+                 R"("exports": {".": {"default": "./all.ts", "import": "./esm.ts"}})",
+                 "@acme/clock", {"all.ts", "esm.ts"}, "all.ts"),
         exported("a condition in another",
                  R"("exports": {".": {"import": {"@acme/source": "./code/a.ts",
                      "default": "./dist/index.js"}}})",
@@ -114,21 +119,36 @@ INSTANTIATE_TEST_SUITE_P(
                       only_nested("no outer one, and the inner", R"("browser")", "web.ts"),
                       only_nested("the fewest that nobody names", "", "dev.ts")));
 
-// `extends`: what the nearest tsconfig does not say, the one it is built on does.
-INSTANTIATE_TEST_SUITE_P(Extended, PackageExports,
-                         ::testing::Values(EdgeCase{
-                             "the conditions of the base",
-                             {{"tsconfig.json", kSource},
-                              {"app/tsconfig.json", R"({"extends": "../tsconfig.json"})"},
-                              {"clock/package.json", R"({"name": "clock", "exports": {
+/// `app/use.ts` imports `now` of `spec`; the tsconfig beside it extends the one above, `base`, and
+/// has these `options` of its own.
+EdgeCase extended(const char* what, const std::string& base, const std::string& options,
+                  const std::string& spec, const std::string& to) {
+    return {
+        what,
+        {{"tsconfig.json", base},
+         {"app/tsconfig.json",
+          R"({"extends": "../tsconfig.json", "compilerOptions": {)" + options + "}}"},
+         {"clock/package.json", R"({"name": "clock", "exports": {
              "import": "./lib/index.js", "@acme/source": "./code/a.ts"}})"},
-                              {"clock/code/a.ts", kNow},
-                              {"clock/lib/index.js", kNow},
-                              {"app/use.ts",
-                               "import { now } from 'clock';\nexport const run = () => now();\n"}},
-                             "app/use.ts:run",
-                             "clock/code/a.ts:now",
-                             "certain"}));
+         {"clock/code/a.ts", kNow},
+         {"clock/lib/index.js", kNow},
+         {"app/use.ts", "import { now } from '" + spec + "';\nexport const run = () => now();\n"}},
+        "app/use.ts:run",
+        to + ":now",
+        "certain"};
+}
+
+// `extends`: what the nearest tsconfig does not say, the one it is built on does.
+const std::string kMapped = R"({"compilerOptions": {"paths": {"clock": ["./clock/code/a.ts"]}}})";
+INSTANTIATE_TEST_SUITE_P(
+    Extended, PackageExports,
+    ::testing::Values(extended("the conditions of the base", kSource, "", "clock",
+                               "clock/code/a.ts"),
+                      extended("none, which it says", kSource, R"("customConditions": [])", "clock",
+                               "clock/lib/index.js"),
+                      extended("the paths of the base", kMapped, "", "clock", "clock/code/a.ts"),
+                      extended("no path, which it says", kMapped, R"("paths": {})", "clock",
+                               "clock/lib/index.js")));
 
 INSTANTIATE_TEST_SUITE_P(Imports, PackageExports,
                          ::testing::Values(EdgeCase{
@@ -169,6 +189,10 @@ INSTANTIATE_TEST_SUITE_P(
                  R"("#db": {"@acme/source": "db-driver", "default": "./db.ts"})", "db.ts", "none"),
         internal("another package, where no condition of the file's is met",
                  R"("#db": {"browser": "./db.ts", "default": "db-driver"})", "db.ts", "none"),
+        internal("another package, behind a file that is not here",
+                 R"("#db": {"@acme/source": "./gen.js", "default": "db-driver",
+                     "require": "./db.ts"})",
+                 "db.ts", "none"),
         internal("a file, where all that says so is a condition nobody names",
                  R"("#db": {"browser": "./db.ts"})", "db.ts", "certain"),
         internal("another package, before a pattern", R"("#*": "./*.ts", "#db": "db-driver")",

@@ -128,10 +128,15 @@ std::optional<std::string_view> star_match(std::string_view pattern, std::string
     return text.substr(prefix.size(), text.size() - prefix.size() - suffix.size());
 }
 
+/// Every star: `./src/*/*.ts` names `./src/clock/clock.ts` for `clock`.
 std::string replace_star(std::string_view target, std::string_view with) {
-    std::string out(target);
-    if (const auto star = out.find('*'); star != std::string::npos) {
-        out.replace(star, 1, with);
+    std::string out;
+    for (const char c : target) {
+        if (c == '*') {
+            out += with;
+        } else {
+            out += c;
+        }
     }
     return out;
 }
@@ -170,13 +175,9 @@ JsModule internal_module(const ModuleFileLookup& lookup, const PackageJson& pkg,
             continue;
         }
         const std::string_view star = *matched;
-        const auto tried = choices(name, project);
-        if (tried.front().target->external) {
-            break;
-        }
-        for (const auto& [target, unmet] : tried) {
+        for (const auto& [target, unmet] : choices(name, project)) {
             if (target->external) {
-                continue;
+                return {.file = {}, .external = true};
             }
             if (const auto file =
                     package_file(lookup, pkg.dir, replace_star(target->path, star), typed)) {

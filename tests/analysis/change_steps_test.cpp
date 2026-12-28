@@ -231,6 +231,28 @@ TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
         << " for a function";
 }
 
+// Which fields the body of a Python class declares is asked for each keyword of `Till(f1=1, ..)`:
+// what one more of them costs says nothing of how many fields the class has.
+TEST(ChangeSteps, OfManyKeywordsOfAClassOfManyFields) {
+    const auto cost = [](int keywords, int fields) {
+        Change change{{{"use.py", "from lib import Till\n"}}, {}};
+        change.before["lib.py"] =
+            "class Base:\n    def __init__(self, **given):\n        pass\n\n\n@made\nclass "
+            "Till(Base):\n" +
+            each(fields, [](const std::string& i) { return "    f" + i + ": int = 0\n"; });
+        std::string call = "from lib import Till\nTill(";
+        for (int i = 1; i <= keywords; ++i) { // the last ones: every field is before them
+            call += "f" + std::to_string(fields - i) + "=1, ";
+        }
+        change.written["use.py"] = call + ")\n";
+        return steps_of_change(change, false, true);
+    };
+    const auto added = [&](int fields) { return cost(50, fields) - cost(1, fields); };
+    const auto of_few = added(100);
+    const auto of_many = added(10'000);
+    EXPECT_LE(of_many, 2 * of_few) << of_few << " steps with a hundred fields";
+}
+
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
     grows_with_its_size(
         [](int n) {

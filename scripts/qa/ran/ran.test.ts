@@ -74,6 +74,7 @@ describe('merge', () => {
           ],
         },
         { test: 'test/b.rb', ran: [['lib/till.rb', 5, 'open']] }, // written in two parts
+        { test: 'test/a.rb', ran: [['lib/till.rb', 5, 'shut']] }, // `def open = 1; def shut = 2`
       ],
       /^lib\//,
       lineOf,
@@ -81,7 +82,7 @@ describe('merge', () => {
     expect(files).toEqual(['test/a.rb', 'test/b.rb']);
     expect(methods).toEqual([
       { at: 'lib/till.rb:3', name: 'close', ran: [0, 1] },
-      { at: 'lib/till.rb:5', name: 'open', ran: [1] },
+      { at: 'lib/till.rb:5', name: 'open', ran: [0, 1] },
     ]);
   });
 });

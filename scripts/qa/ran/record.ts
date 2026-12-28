@@ -68,7 +68,8 @@ export interface Ran {
 }
 
 /**
- * The functions of `sources` that ran and the test files that ran each, by place. `lineOf` finds the
+ * The functions of `sources` that ran and the test files that ran each, by place. Those of one line
+ * are one, whatever they are called: `affected` is asked about a line that changed. `lineOf` finds the
  * line a function's name is on, from the one its recorder gave: Python gives the first decorator's.
  */
 export function merge(

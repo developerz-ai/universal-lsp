@@ -421,7 +421,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
         src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
         src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
-        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
+        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/python_super.cpp
+        src/resolve/python_uses.cpp src/resolve/qualified_receivers.cpp
         src/resolve/receiver_members.cpp src/resolve/receivers.cpp
         src/resolve/record_entries.cpp src/resolve/records.cpp
         src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp

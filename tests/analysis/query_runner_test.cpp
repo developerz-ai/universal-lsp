@@ -214,6 +214,23 @@ TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
     EXPECT_EQ(docs, std::vector<std::string>{"# attached"});
 }
 
+TEST_F(QueryRunner, APatternOfAnyNodeCanBeTurnedOff) {
+    // The release of tree-sitter goes on counting it, and reads a pattern that is not there.
+    const std::vector<std::string_view> off{"local.reference"};
+    EXPECT_EQ(names("(_) @local.reference", kDefs), std::vector<std::string>{});
+    query_->disable_patterns_of(off);
+    int matches = 0;
+    const auto count = [&](const parse::Match&) { ++matches; };
+    (void)parse::run_query(*query_, ts_tree_root_node(tree_.get()), source_, {}, count);
+    EXPECT_EQ(matches, 0);
+
+    EXPECT_EQ(names("(_) @local.reference\n(function_definition name: (_) @name)", kDefs).size(),
+              3U);
+    query_->disable_patterns_of(off);
+    (void)parse::run_query(*query_, ts_tree_root_node(tree_.get()), source_, {}, count);
+    EXPECT_EQ(matches, 3); // the functions, and nothing of the other
+}
+
 TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {
     std::string text;
     for (int i = 0; i < 20; ++i) {

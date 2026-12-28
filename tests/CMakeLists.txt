@@ -175,8 +175,9 @@ endif()
 # Counts what `library` does in the suite `name`, which gets every source of it compiled a second
 # time, with a call at the start of each basic block, and calls that copy, whether the library is
 # shared or static. Every source, and not those a suite names: one that was missing ran from the
-# library, uncounted, and the test of a fault in it was green with the fault (three times in one
-# day). Compiled once for all suites that count. Another library's work is not counted.
+# library, uncounted, and the test of a fault in it could be green with the fault, as that of a
+# loop over all definitions in resolve/receiver_members.cpp was. Compiled once for all suites that
+# count. Another library's work is not counted.
 #
 # UNCOUNTED <folder>...: folders of the library (src/parse) whose work would hide what the suite
 # measures. The library's own copy does it, and keeps to itself what it is told meanwhile, as

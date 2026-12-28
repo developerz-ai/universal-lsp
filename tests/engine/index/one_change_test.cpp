@@ -3,6 +3,7 @@
 // answers, and what it saves, has to be what an index of the same files made from nothing says.
 // tests/analysis/random_saves_test.cpp holds the graph to that for more languages and edits;
 // this has the cache between two edits.
+#include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -277,7 +278,9 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
 // then saved.
 TEST_P(OneChangeTest, EverySaveOfOneProcessAnswersAsIfItWereTheFirst) {
     open()->settle();
-    const auto daemon = open();
+    auto watched = options(); // without a watcher an index sees the disk once, as it starts
+    watched.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    const auto daemon = open(std::move(watched));
     Edits edits(GetParam());
     for (int round = 0; round < 12; ++round) {
         const auto what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());

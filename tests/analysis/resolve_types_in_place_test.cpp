@@ -157,12 +157,42 @@ INSTANTIATE_TEST_SUITE_P(
         moves("what one further down returns",
               "export function f(s: ReturnType<typeof own>) { s.move(1); }\n"
               "function own(): Scene { throw 0; }\n"),
+        moves("what one returns, in a member",
+              "export function f(h: Host) { h.made.scene.move(1); }\n"),
         moves("behind its promise",
               "export async function f(m: ReturnType<typeof load>) { (await m).scene.move(1); }\n"),
         moves("an object of a class",
               "export function f(a: InstanceType<typeof App>) { a.scene.move(1); }\n"),
         moves("one in a member", "export function f(h: Host) { h.app.scene.move(1); }\n"),
         moves("by its alias", "type S = App['scene'];\nexport function f(s: S) { s.move(1); }\n")));
+
+// What another file made by a call of a third one's function: that one says what it is.
+TEST(MadeElsewhere, AValueHasTheTypeOfTheCall) {
+    const std::string made = "import { again, make, ring } from './make';\n"
+                             "export const scene = make();\n"
+                             "export class Kept { scene = make(); }\n"
+                             "export function third() { return again(); }\n"
+                             "export const round = ring();\n"
+                             "export const some = (flag: boolean) => flag ? make() : ring();\n";
+    const auto sure = [&](const std::string& text) {
+        const Files files{
+            {"scene.ts", kScene},
+            {"make.ts", "import { Scene } from './scene';\nimport { back } from './back';\n"
+                        "export function make(): Scene { return new Scene(); }\n"
+                        "export function again() { return make(); }\n"
+                        "export function ring() { return back(); }\n"},
+            {"back.ts", "import { ring } from './make';\n"
+                        "export function back() { return ring(); }\n"},
+            {"made.ts", made},
+            {"use.ts", "import { Kept, round, scene, some, third } from './made';\n" + text}};
+        return used(files, "scene.ts:Scene.move");
+    };
+    EXPECT_EQ(sure("scene.move(1);\n"), "certain");
+    EXPECT_EQ(sure("new Kept().scene.move(1);\n"), "certain");
+    EXPECT_EQ(sure("third().move(1);\n"), "certain");
+    EXPECT_EQ(sure("round.move(1);\n"), "candidate"); // it leads to itself
+    EXPECT_EQ(sure("some(true).move(1);\n"), "candidate");
+}
 
 INSTANTIATE_TEST_SUITE_P(
     NothingIsSaid, InPlace,
@@ -225,6 +255,8 @@ INSTANTIATE_TEST_SUITE_P(
         save("WhatACallbackIsCalledWith",
              "export const f: Callback<number> = ({ scene }) => { scene.move(1); };\n",
              "by: number; scene: Scene", "by: number; scene: Other"),
+        save("WhatTheFunctionReturns", "export function f(h: Host) { h.made.scene.move(1); }\n",
+             "): { scene: Scene; deep", "): { scene: Other; deep"),
         save("TheTypeItIsAMemberOf", "export function f(h: Host) { h.scene.move(1); }\n",
              "  scene: Scene = new Scene();", "  scene: Other = new Other();")),
     [](const auto& each) { return each.param.name; });

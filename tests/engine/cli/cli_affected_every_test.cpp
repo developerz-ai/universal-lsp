@@ -392,5 +392,67 @@ TEST_F(CliAffectedEvery, AListOfMostTestsSaysSo) {
     EXPECT_EQ(run({"affected", "pkg/till.py", "--sure"}).out, "tests/test_till.py\n");
 }
 
+// A queue starts `price`, whether somebody wrote a test that calls it or not: with one the list was
+// that test, and with none it was every test.
+TEST_F(CliAffectedEvery, ATestOfItsOwnDoesNotBoundWhatAFrameworkStarts) {
+    Files files = leaf();
+    files.emplace_back("pkg/tasks.py",
+                       "from queue_of import task\n\n\n@task\ndef price():\n    return 1\n");
+    files.emplace_back("tests/test_price.py", "from pkg.tasks import price\n\n\n"
+                                              "def test_price():\n    assert price()\n");
+    index(files);
+    const std::string in_price = "--- a/pkg/tasks.py\n+++ b/pkg/tasks.py\n@@ -6 +6 @@\n-x\n+y\n";
+    const auto r = run({"affected", "--diff", "-"}, in_price);
+    EXPECT_EQ(r.out, "tests/test_price.py\ntests/test_leaf.py\ntests/test_other.py\n");
+    EXPECT_NE(r.err.find("the change reaches function price (pkg/tasks.py:5), which a request, a "
+                         "process or a framework may start"),
+              std::string::npos)
+        << r.err;
+
+    // The program calls it, or loads the file for what the decorator does: who runs that is known.
+    for (const auto& [code, name] : std::vector<std::pair<std::string, std::string>>{
+             {"from pkg.tasks import price\n\n\ndef buy():\n    return price()\n", "buy"},
+             {"import pkg.tasks\n\n\ndef run_all():\n    return 2\n", "run_all"}}) {
+        SCOPED_TRACE(name);
+        Files more = files;
+        more.emplace_back("pkg/shop.py", code);
+        more.emplace_back("tests/test_shop.py", "from pkg.shop import " + name +
+                                                    "\n\n\ndef test_shop():\n    assert " + name +
+                                                    "()\n");
+        index(more);
+        EXPECT_EQ(run({"affected", "--diff", "-"}, in_price).out,
+                  "tests/test_price.py\ntests/test_shop.py\n");
+    }
+}
+
+// What stands beside the tests is there for them: only they use it, and that says who.
+TEST_F(CliAffectedEvery, AHelperOfTheTestsUnderADecoratorIsTheirs) {
+    Files files = leaf();
+    files.emplace_back("tests/helpers.py",
+                       "from tools import traced\n\n\n@traced\ndef make():\n    return 1\n");
+    files.emplace_back("tests/test_made.py", "from tests.helpers import make\n\n\n"
+                                             "def test_made():\n    assert make()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "tests/helpers.py"}).out, "tests/test_made.py\n");
+}
+
+// `RUNNER = "pkg.runner.Runner"` starts it for whoever reads the setting, and a test of the class
+// hid that.
+TEST_F(CliAffectedEvery, AClassThatASettingNamesHasMoreThanItsOwnTest) {
+    Files files = leaf();
+    files.emplace_back("pkg/runner.py",
+                       "class Runner(Base):\n    def go(self):\n        return 1\n");
+    files.emplace_back("pkg/settings.py", "RUNNER = \"pkg.runner.Runner\"\n");
+    files.emplace_back("pkg/start.py", "from pkg import settings\n\n\ndef start():\n"
+                                       "    return load(settings.RUNNER)\n");
+    files.emplace_back("tests/test_runner.py", "from pkg.runner import Runner\n\n\n"
+                                               "def test_runner():\n    assert Runner().go()\n");
+    files.emplace_back("tests/test_start.py", "from pkg.start import start\n\n\n"
+                                              "def test_start():\n    assert start()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/runner.py"}).out,
+              "tests/test_runner.py\ntests/test_start.py\n");
+}
+
 } // namespace
 } // namespace ulsp::test

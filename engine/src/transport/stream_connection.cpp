@@ -200,8 +200,11 @@ void StreamConnection::write_next() {
                           unsent_ -= writes_.front().body;
                           writes_.pop_front();
                           if (error) {
-                              // The reader is gone; nothing queued can reach it.
-                              log_.log(core::LogLevel::warn,
+                              // The reader is gone; nothing queued can reach it. Whoever closes
+                              // an agent leaves like that.
+                              const bool left = error == std::errc::broken_pipe ||
+                                                error == std::errc::connection_reset;
+                              log_.log(left ? core::LogLevel::debug : core::LogLevel::warn,
                                        "output write failed: " + error.message());
                               writes_.clear();
                               last_.clear();

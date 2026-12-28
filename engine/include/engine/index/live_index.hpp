@@ -51,6 +51,8 @@ struct ApplyStats {
         std::string what;
         /// The path of a config document that did not parse; empty for any other.
         std::string config = {};
+        /// What is saved, or the code that reads it, is wrong, and not a file of the repository.
+        bool ours = false;
     };
 
     /// Config documents that did not parse, cache parts that could not be

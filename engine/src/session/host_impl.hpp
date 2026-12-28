@@ -7,6 +7,8 @@
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_host.hpp"
 
+#include <chrono>
+#include <cstddef>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -42,6 +44,11 @@ struct WorkspaceHost::Loaded {
     /// What `memory_bytes` was estimated of.
     std::size_t estimated_symbols = 0;
     bool estimated_live = false;
+    /// Since when files are to be read, and how many at the most; nullopt once none is.
+    std::optional<std::chrono::steady_clock::time_point> behind_since;
+    std::size_t most_behind = 0;
+    /// Logged already: that the index is whole.
+    bool told_whole = false;
 
     CacheRole role() const noexcept { return lock->held() ? CacheRole::writer : CacheRole::reader; }
 

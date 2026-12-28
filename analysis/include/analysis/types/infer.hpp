@@ -148,8 +148,11 @@ public:
     /// A foreign type as the path the resolver follows: the base — a type
     /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
     /// when called, space-separated: `Repo find()`. Empty for any other type, and
-    /// for a class itself (`Repo .`) unless `itself`.
-    std::string foreign_path(TermId type, bool itself = false) const;
+    /// for a class itself (`Repo .`) unless `itself`. `base_name` spells that type
+    /// where nominal_name() has no answer: a class in a function (declared_at).
+    std::string foreign_path(TermId type, bool itself = false, std::string base_name = {}) const;
+    /// What the path of a foreign type starts at; any other type itself.
+    TermId foreign_base(TermId type) const;
     /// The members with no declared type that `type` rests on, which code of another file
     /// may write, comma-separated: `Box.api,.client` (extract::kHeld).
     std::string rests_on(TermId type) const;

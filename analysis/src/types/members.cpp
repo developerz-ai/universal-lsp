@@ -137,8 +137,11 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         const auto klass = real(term.name);
         wakeup_.touched_classes.push_back(term.name); // a self type may name another class
         const auto found = find_member(klass, c.member, 0, local, owner);
-        if (found != kNoId && owner == kNoId) {
-            unify(c.b, found, index);
+        if (found != kNoId && owner == kNoId) { // Python: a base of another file comes first
+            if (!final_) {
+                return false; // this file may still give the class one of its own
+            }
+            read_elsewhere(store_.nominal(klass), c, index);
             return true;
         }
         if (found == kNoId && !local) {

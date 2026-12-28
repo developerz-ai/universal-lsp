@@ -206,6 +206,11 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
                 Sym owner = kNoId;
                 const auto create =
                     find_member(term.name, store_.intern("__new__"), 0, local, owner);
+                if (create != kNoId && owner == kNoId) { // a base of another file may have one
+                    const auto klass = real(term.name);
+                    unify(c.b, made_elsewhere(klass, foreign_class(klass)), index);
+                    return true;
+                }
                 if (create != kNoId) {
                     const auto signature = store_.shallow(create);
                     const auto kind = store_.term(signature).kind;

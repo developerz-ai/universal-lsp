@@ -220,10 +220,13 @@ private:
         if (receiver.empty() || refs.receiver_via[r] == TypeVia::none || type == kUndecided) {
             return RunOn{};
         }
-        // `Job .`, the class itself: what runs is of an instance.
+        // `Job .`, the class itself: what runs is of an instance. Python's `Job . __new__()~.` is
+        // one that it makes, where a base of it is in another file.
         const std::string itself = " " + std::string(kClassItself);
-        const bool on_class = type.ends_with(itself);
-        type.remove_suffix(on_class ? itself.size() : 0);
+        const std::string made = itself + " __new__()~" + std::string(kClassItself);
+        const bool instance = type.ends_with(made);
+        const bool on_class = instance || type.ends_with(itself);
+        type.remove_suffix(instance ? made.size() : on_class ? itself.size() : 0);
         const bool one = first_step(held(type).type) == held(type).type.size();
         return RunOn{std::string(type), on_class && one ? TypeVia::type : refs.receiver_via[r]};
     }

@@ -112,11 +112,12 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
     if (called.language == "python" &&
         extract::names_type(called.surface().defs.kind[target.def])) {
         consult("__new__");
+        // One of a base that is not here (`class Out(lib.Writer)`) makes an instance as well.
         const auto constructors = find_member(target, "__new__", RefContext::call, 0);
-        if (!constructors || constructors->size() > 1) {
+        if (constructors && constructors->size() > 1) {
             return std::nullopt;
         }
-        if (!constructors->empty()) {
+        if (constructors && !constructors->empty()) {
             target = constructors->front();
             if (rec(target.file).surface().defs.kind[target.def] != DefKind::method) {
                 return std::nullopt;

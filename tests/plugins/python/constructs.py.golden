@@ -36,7 +36,7 @@ language python
 def variable __all__ @14:1-14:39 name@14:1-14:8 type=held:.__all__;list sig="__all__ = [\"Shape\", \"Square\", \"total\"]"
 def constant LIMIT @16:1-16:10 name@16:1-16:6 sig="LIMIT = 8"
 def constant DEFAULT_NAME @17:1-17:28 name@17:1-17:13 sig="DEFAULT_NAME: str = \"shape\""
-def constant T @19:1-19:17 name@19:1-19:2 sig="T = TypeVar(\"T\")"
+def constant T @19:1-19:17 name@19:1-19:2 type=held:.T;TypeVar() sig="T = TypeVar(\"T\")"
 def variable Vector @20:1-20:21 name@20:1-20:7 sig="Vector = list[float]"
 def type Matrix @21:1-21:27 name@21:6-21:12 sig="type Matrix = list[Vector]"
 def type Box @22:1-22:22 name@22:6-22:9 sig="type Box[T] = list[T]"

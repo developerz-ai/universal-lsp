@@ -425,16 +425,20 @@ bool FileTypes::is_self(TermId type) const {
 }
 
 bool FileTypes::readable(const Site& site) const {
-    auto type = present(site.type);
-    while (store_.term(type).kind == TermKind::foreign) {
-        type = store_.shallow_const(store_.args(type)[0]);
-    }
-    const auto& t = store_.term(type);
+    const auto& t = store_.term(foreign_base(site.type));
     const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;
     return from == kNoId || from == store_.nesting(site.place);
 }
 
-std::string FileTypes::foreign_path(TermId type, bool itself) const {
+TermId FileTypes::foreign_base(TermId type) const {
+    type = present(type);
+    while (store_.term(type).kind == TermKind::foreign) {
+        type = store_.shallow_const(store_.args(type)[0]);
+    }
+    return type;
+}
+
+std::string FileTypes::foreign_path(TermId type, bool itself, std::string base_name) const {
     type = present(type); // a call through what may be nil is made on what else it is
     if (exhausted() || store_.term(type).kind != TermKind::foreign) {
         return {};
@@ -455,7 +459,7 @@ std::string FileTypes::foreign_path(TermId type, bool itself) const {
     if (const auto& base = store_.term(type); base.kind == TermKind::external) {
         out = std::string(store_.name(base.name)) + "()";
     } else if (base.kind == TermKind::nominal) {
-        out = hint(type);
+        out = base_name.empty() ? hint(type) : std::move(base_name);
         if (out.empty()) {
             return {};
         }

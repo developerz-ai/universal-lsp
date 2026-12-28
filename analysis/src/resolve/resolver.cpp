@@ -177,17 +177,38 @@ void Resolver::remove(std::string_view path) {
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
 }
 
-void Resolver::move_rows(FileId file, const MovedRows& moved) {
+void Resolver::move_rows(FileId file, MovedRows moved) {
+    if (!moved.readers.empty()) {
+        moved_.emplace_back(file, std::move(moved));
+    }
+}
+
+void Resolver::follow_moves(std::span<const FileId> dirty) {
+    FlatMap<FileId, std::vector<std::uint32_t>> rows; // before the first move of the file -> now
+    FlatSet<FileId> readers;
+    for (auto& [file, moved] : std::exchange(moved_, {})) {
+        for (const auto reader : moved.readers) {
+            if (live(reader) && !std::ranges::binary_search(dirty, reader)) {
+                readers.insert(reader);
+            }
+        }
+        if (const auto [at, first] = rows.try_emplace(file, moved.to); !first) {
+            for (auto& row : at->second) {
+                row = row < moved.to.size() ? moved.to[row] : row;
+            }
+        }
+    }
     const auto follow = [&](SymRef& at) {
-        if (at.file == file && at.def < moved.to.size()) {
-            at.def = moved.to[at.def];
+        const auto now = rows.find(at.file);
+        if (now != rows.end() && at.def < now->second.size()) {
+            at.def = now->second[at.def];
             return at.def != extract::kNone;
         }
         return true;
     };
-    for (const auto reader : moved.readers) {
+    for (const auto reader : readers) {
         auto& rec = ws_->records[reader];
-        // A definition that is gone was cut from the graph: the reader is dirty.
+        // A definition that is gone was cut from the graph: its readers are dirty.
         auto edges = rec.edges.edges();
         std::erase_if(edges, [&](ResolvedEdge& e) { return !follow(e.to); });
         std::erase_if(rec.keyword_targets, [&](KeywordTarget& k) { return !follow(k.callee); });
@@ -223,6 +244,7 @@ void Resolver::resolve(const EdgeSink& sink, std::chrono::milliseconds per_file)
     dirty_.erase(dup.begin(), dup.end());
     const auto files = std::move(dirty_);
     dirty_.clear();
+    follow_moves(files);
     // Every file's imports first: a reference can be resolved through another
     // file's scope (a type a callee there declares, Tier 3 member paths), and
     // that lookup must not depend on which file happened to come first.

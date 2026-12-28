@@ -810,7 +810,7 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   cache numbers only its bases where the same text just extracted numbers every
   reference (`reduce_to_surface`). Stored edges name targets
   by row: when definitions above a target come or go, its readers' edges take
-  the new rows (`Resolver::move_rows`) without re-resolving.
+  the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
   that one waits for. Every run is made on a graph extracted in place and on one

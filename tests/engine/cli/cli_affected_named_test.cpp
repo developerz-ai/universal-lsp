@@ -84,13 +84,14 @@ TEST_F(CliAffectedNamed, ASubclassIsHadThroughItsBase) {
 
 TEST_F(CliAffectedNamed, AClassWithAMarkIsHadThroughWhoTookIt) {
     EXPECT_EQ(affected({{"pkg/reg.py", "known = {}\n\n\ndef register(kind):\n"
-                                       "    known[kind.__name__] = kind\n    return kind\n\n\n"
-                                       "def made(name):\n    return known[name]()\n"},
+                                       "    known[kind.__name__] = kind\n    return kind\n"},
+                        {"pkg/find.py", "import pkg.till\nfrom pkg.reg import known\n\n\n"
+                                        "def made(name):\n    return known[name]()\n"},
                         {"pkg/till.py", "from pkg.reg import register\n\n\n@register\nclass Till:\n"
                                         "    def shut(self):\n        return 1\n"},
                         {"tests/test_till.py",
                          pytest("from pkg.till import Till", "till", "Till().shut()")},
-                        {"tests/test_made.py", pytest("from pkg.reg import made", "made",
+                        {"tests/test_made.py", pytest("from pkg.find import made", "made",
                                                       "made(\"T\" + \"ill\").shut()")},
                         other_},
                        "pkg/till.py", 6),

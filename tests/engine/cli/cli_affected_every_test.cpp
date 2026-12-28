@@ -330,13 +330,15 @@ TEST_F(CliAffectedEvery, ANameInItsOwnDecoratorIsNoUse) {
                              kOutside +
                              "; --sure lists the 1 of 2 that proven edges tie to the change\n");
     }
-    // Who writes the name anywhere else runs it, and is all that does.
+    // Where the program writes the name, who runs that is known.
     files.back().second = "from queue_of import task\n\nfrom pkg.leaf import leaf\n\n\n"
                           "@task(name=\"pkg.tasks.price\")\ndef price():\n    return leaf()\n";
-    files.emplace_back("tests/test_send.py", "from queue_of import send\n\n\ndef test_send():\n"
-                                             "    assert send(\"pkg.tasks.price\")\n");
+    files.emplace_back("pkg/later.py", "from queue_of import send\n\n\ndef later():\n"
+                                       "    return send(\"pkg.tasks.price\")\n");
+    files.emplace_back("tests/test_later.py", "from pkg.later import later\n\n\n"
+                                              "def test_later():\n    assert later()\n");
     index(files);
-    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_send.py\n");
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_later.py\n");
 }
 
 // Django finds a tag by the place of its file, and a page calls it by the name in the decorator.

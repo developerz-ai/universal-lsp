@@ -207,7 +207,7 @@ bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit adm
 bool MappedFile::Probe::cut_short() const noexcept {
     struct stat now {};
 
-    return file && ::fstat(file.get(), &now) == 0 && static_cast<uint64_t>(now.st_size) < size;
+    return file && (::fstat(file.get(), &now) != 0 || static_cast<uint64_t>(now.st_size) < size);
 }
 
 bool MappedFile::readable(uint64_t offset, uint64_t length) const noexcept {

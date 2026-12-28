@@ -56,7 +56,8 @@ public:
         Fd file; // out: the file itself, unless the image is a copy that has all of it
 #endif
 
-        // Whether the file is shorter now than `size`, asked again. A verdict on
+        // Whether the file is shorter now than `size`, asked again, or its size
+        // cannot be told any more, so that it may be. A verdict on
         // its bytes is void then: a read ends early, and a mapping shows zeros
         // from the cut to the end of that page, which is no signal. Never on
         // Windows, where the open handle keeps writers out.

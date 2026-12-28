@@ -140,6 +140,85 @@ TEST_F(LspConstructorKeywords, LeadToWhatTheInitializerTakesAndBack) {
                                                  {"pkg/tills.py", 2, 20}}));
 }
 
+/// `shop` has a `Till` of its own, beside the one it imports under another name.
+class LspPythonImports : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "store/__init__.py", "from .tills import Till as Till\n");
+        spit(repo() / "store/tills.py", "class Till:\n    pass\n");
+        spit(repo() / "store/parts/__init__.py", "");
+        spit(repo() / "store/parts/coins.py", "def mint():\n    pass\n");
+        spit(repo() / "store/shop.py", "from store.tills import Till as Base\n"
+                                       "from store import tills, Till as Handed\n"
+                                       "from .parts import coins\n"
+                                       "import store.parts.coins as money\n"
+                                       "from lib import Till as Theirs\n"
+                                       "class Till:\n"
+                                       "    pass\n"
+                                       "def run(tills_, mint):\n"
+                                       "    Base()\n"
+                                       "    Handed()\n"
+                                       "    tills.Till()\n"
+                                       "    coins.mint()\n"
+                                       "    money.mint()\n"
+                                       "    tills_.coins()\n");
+        LspNavigation::SetUp();
+        shop_ = uri("store/shop.py");
+        open(shop_, slurp(repo() / "store/shop.py"), "python");
+    }
+
+    std::vector<Loc> definition(std::uint32_t line, std::uint32_t character) {
+        const auto reply = request("textDocument/definition", at(shop_, line, character));
+        EXPECT_EQ(reply.error(), 0) << reply.message();
+        return reply.result().is_null() ? std::vector<Loc>{} : locations(reply);
+    }
+
+    std::string shop_;
+    const std::vector<Loc> till_{{"store/tills.py", 0, 6}};
+    const std::vector<Loc> tills_{{"store/tills.py", 0, 0}};
+    const std::vector<Loc> coins_{{"store/parts/coins.py", 0, 0}};
+};
+
+TEST_F(LspPythonImports, ANameLeadsToWhatTheModuleHasNotToItsNamesakeHere) {
+    EXPECT_EQ(definition(0, 24), till_); // `Till` of `import Till as Base`
+    EXPECT_EQ(definition(0, 32), till_); // `Base`
+    EXPECT_EQ(definition(8, 5), till_);  // `Base()`
+    EXPECT_EQ(definition(1, 25), till_); // through the package's own import
+    EXPECT_EQ(definition(9, 6), till_);
+    EXPECT_TRUE(definition(4, 17).empty()); // of a library: not this file's `Till`
+}
+
+class LspPythonLibraryNamesake : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "app/store.py", "class Till:\n    pass\n");
+        spit(repo() / "app/main.py", "import store\nfrom app import store as ours\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspPythonLibraryNamesake, ALibraryIsNotTheModuleOfItsNameHere) {
+    const auto main = uri("app/main.py");
+    open(main, slurp(repo() / "app/main.py"), "python");
+    EXPECT_TRUE(locations(request("textDocument/definition", at(main, 0, 8))).empty());
+    EXPECT_EQ(locations(request("textDocument/definition", at(main, 1, 17))),
+              (std::vector<Loc>{{"app/store.py", 0, 0}}));
+}
+
+TEST_F(LspPythonImports, AModuleIsItsFile) {
+    EXPECT_EQ(definition(0, 12), tills_); // `store.tills`, at its last name
+    EXPECT_EQ(definition(0, 5), (std::vector<Loc>{{"store/__init__.py", 0, 0}}));
+    EXPECT_EQ(definition(1, 19), tills_); // `from store import tills`
+    EXPECT_EQ(definition(10, 5), tills_); // `tills.Till()`
+    EXPECT_EQ(definition(2, 7), (std::vector<Loc>{{"store/parts/__init__.py", 0, 0}}));
+    EXPECT_EQ(definition(2, 20), coins_);
+    EXPECT_EQ(definition(3, 20), coins_); // `import store.parts.coins as money`
+    EXPECT_EQ(definition(3, 30), coins_);
+    EXPECT_EQ(definition(12, 5), coins_);
+    EXPECT_TRUE(definition(4, 6).empty()); // `lib` is not here
+    EXPECT_TRUE(definition(13, 12).empty()) << "a member of some value is no module";
+}
+
 class LspKeywordReceiverCollision : public LspNavigation {
 protected:
     void SetUp() override {

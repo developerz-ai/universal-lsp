@@ -69,6 +69,25 @@ TEST_F(QueryRunner, TextPredicatesFilterMatches) {
         (V{"alpha", "gamma"}));
 }
 
+TEST_F(QueryRunner, APatternOfWordsIsMatchedAsTheRegexItIs) {
+    using V = std::vector<std::string>;
+    constexpr std::string_view kCases =
+        "def set(): pass\ndef SET(): pass\ndef Set2(): pass\ndef list(): pass\ndef unset(): pass\n";
+    const auto matched = [&](const std::string& pattern) {
+        return names("((function_definition name: (identifier) @name) (#match? @name \"" + pattern +
+                         "\"))",
+                     kCases);
+    };
+    // Every letter in either case, as CMake's commands are written; a digit has none.
+    EXPECT_EQ(matched("^[sS][eE][tT]$"), (V{"set", "SET"}));
+    EXPECT_EQ(matched("^([sS][eE][tT]2|[lL][iI][sS][tT])$"), (V{"Set2", "list"}));
+    // Only some of them, or a class of two letters.
+    EXPECT_EQ(matched("^([sS]et|list)$"), (V{"set", "list"}));
+    EXPECT_EQ(matched("^[sl][eE]t$"), V{"set"});
+    // Without a group `^` is of the first alone, and `$` of the last.
+    EXPECT_EQ(matched("^S|set$"), (V{"set", "SET", "Set2", "unset"}));
+}
+
 TEST_F(QueryRunner, NeovimPredicatesTheBreadthGrammarsShip) {
     // Upstream highlights.scm files carry Neovim's #lua-match? (a Lua pattern)
     // and #has-ancestor?; semantic tokens compile every grammar's highlights.

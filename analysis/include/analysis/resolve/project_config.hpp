@@ -13,6 +13,7 @@
 #include "engine/core/error.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <optional>
 #include <string>
@@ -50,14 +51,20 @@ struct PackageTarget {
     /// The conditions around it that neither Node nor TypeScript knows by itself (`@acme/source`,
     /// `browser`), the outermost first. It is meant where every one of them is met.
     std::vector<std::string> conditions;
+    /// Those around it that Node or TypeScript knows (`import`), a bit each, and `default` left
+    /// out: whether they are met is not known here.
+    std::uint8_t unknown = 0;
+    /// The smaller, the more likely it is that a tree of sources has its file, as far as `unknown`
+    /// says.
+    std::string rank;
     /// Another package, which only a name of `imports` may stand for.
     bool external = false;
 
     bool operator==(const PackageTarget&) const = default;
 };
 
-/// A name of a package, with at most one `*`, and its targets, one at least: `choices` puts them in
-/// order.
+/// A name of a package, with at most one `*`, and its targets, one at least, in the order of the
+/// file and without those that are never taken: `choices` says which to try first.
 struct PackageName {
     std::string name;
     std::vector<PackageTarget> targets;
@@ -71,9 +78,10 @@ struct Choice {
     std::ptrdiff_t unmet;
 };
 
-/// The targets of `name`, never none, in the order in which a file of `project` tries them: under
-/// conditions its tsconfig names, under what Node and TypeScript know, then under others
-/// (`browser`, a bundler's), the fewest unmet first. They point into `name`.
+/// The targets of `name`, never none, in the order in which a file of `project` tries them. First
+/// those whose own conditions its tsconfig names, but of these the ones behind which another is
+/// always taken go last; then the others (`browser`, a bundler's), the fewest unmet first. They
+/// point into `name`.
 std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
 
 struct PackageJson {

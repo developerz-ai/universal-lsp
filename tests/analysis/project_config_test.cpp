@@ -44,9 +44,9 @@ TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
     EXPECT_EQ(exports[1].name, "./sub/*");
     EXPECT_EQ(exports[2].name, "./*");
     ASSERT_EQ(exports[1].targets.size(), 2U);
-    EXPECT_EQ(exports[1].targets[0].path, "p/types/*.d.ts");
-    EXPECT_EQ(exports[1].targets[1].path, "p/web/*.js");
-    EXPECT_EQ(exports[1].targets[1].conditions, std::vector<std::string>{"browser"});
+    EXPECT_EQ(exports[1].targets[0].path, "p/web/*.js");
+    EXPECT_EQ(exports[1].targets[0].conditions, std::vector<std::string>{"browser"});
+    EXPECT_EQ(exports[1].targets[1].path, "p/types/*.d.ts");
 }
 
 TEST(ProjectConfig, EveryConditionAroundATargetIsKept) {
@@ -62,7 +62,8 @@ TEST(ProjectConfig, EveryConditionAroundATargetIsKept) {
     EXPECT_EQ(targets[1].conditions, Conditions{"dev"});
 }
 
-// Each target is tried for each import of the name. The last to go is what every project may take.
+// Each target is tried for each import of the name. Those under the fewest conditions of the
+// project's own stay: what every project may take is the last to go.
 TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
     ProjectConfig config("/ws");
     std::string many;
@@ -75,8 +76,8 @@ TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
     ASSERT_EQ(config.package_named("p")->exports.size(), 1U);
     const auto& targets = config.package_named("p")->exports[0].targets;
     ASSERT_EQ(targets.size(), 32U);
-    EXPECT_EQ(targets[0].path, "all.js");
-    EXPECT_EQ(targets[31].path, "f30.js");
+    EXPECT_EQ(targets[30].path, "f30.js");
+    EXPECT_EQ(targets[31].path, "all.js");
 }
 
 TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {

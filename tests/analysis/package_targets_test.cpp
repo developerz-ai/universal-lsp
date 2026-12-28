@@ -1,7 +1,7 @@
-// The file that a name of a package stands for: the one that Node takes, on packages made at
-// random, wherever it takes one and the same whatever is met of the conditions of which that is not
-// known here. `taken` is Node's rule in a few lines; on 3,000 such packages Node 26.15 took the
-// same file as it, imported and required.
+// The file that a name of a package stands for, on packages made at random: one that Node takes, if
+// not for each import then for some, as whether `import`, `require` or `types` is met is not known
+// here. `taken` is Node's rule in a few lines; on 3,000 such packages Node 26.15 took the same file
+// as it, imported and required.
 #include "analysis/resolve/project_config.hpp"
 
 #include <gtest/gtest.h>
@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -82,36 +83,68 @@ std::optional<std::string> taken(const Value& value, unsigned met) {
     return std::nullopt;
 }
 
-TEST(PackageTargets, AreTakenAsNodeTakesThem) {
+/// What a project that names `dev` and `browser` tries first for a package with these `exports`.
+Choice first_of(ProjectConfig& config, const std::string& exports) {
     TsConfig project;
     project.conditions = {"dev", "browser"};
+    const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
+    EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
+    return choices(config.package_named("p")->exports.at(0), project).front();
+}
+
+TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
     std::mt19937 random(7); // the same packages each time
     int compared = 0;
+    int certain = 0; // those of which it takes the same file whatever is met
     for (int i = 0; i < 10'000; ++i) {
         int files = 0;
         const Value value = made(random, 3, files);
-        const auto expected = taken(value, 0);
-        if (!expected) {
+        std::set<std::string> each;
+        for (unsigned met = 0; met < 8; ++met) {
+            if (const auto path = taken(value, met)) {
+                each.insert(*path);
+            }
+        }
+        if (each.empty()) {
             continue; // Node refuses it, and a guess is no wrong answer to that
         }
-        bool same = true;
-        for (unsigned met = 1; met < 8; ++met) {
-            same = same && taken(value, met) == expected;
-        }
-        if (!same) {
-            continue;
-        }
-        const std::string json = R"({"name": "p", "exports": {".": )" + text(value) + "}}";
         ProjectConfig config("");
-        ASSERT_TRUE(config.set("package.json", json).has_value()) << json;
-        const auto* package = config.package_named("p");
-        ASSERT_TRUE(package != nullptr && package->exports.size() == 1) << json;
-        const auto first = choices(package->exports.front(), project).front();
-        ASSERT_EQ(first.target->path, *expected) << json;
-        ASSERT_EQ(first.unmet, 0) << json;
+        const auto first = first_of(config, text(value));
+        ASSERT_TRUE(each.contains(first.target->path)) << first.target->path << "\n" << text(value);
+        ASSERT_EQ(first.unmet, 0) << text(value);
         ++compared;
+        certain += each.size() == 1 ? 1 : 0;
     }
-    EXPECT_GT(compared, 2000);
+    EXPECT_GT(compared, 5000);
+    EXPECT_GT(certain, 2000);
+}
+
+TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {R"({"require": {"dev": "./a.ts"}, "import": {"dev": "./b.ts"}})", "b.ts"},
+        {R"({"require": "./a.ts", "import": "./b.ts"})", "b.ts"},
+        {R"({"types": "./a.ts", "default": "./b.ts"})", "b.ts"},
+        {R"({"node": {"import": "./a.ts"}, "import": "./b.ts"})", "b.ts"},
+        // Where `import` is met `default` has led to a file already.
+        {R"({"default": {"import": "./a.ts"}, "import": "./b.ts"})", "a.ts"},
+        {R"({"types": {"import": "./a.ts"}, "import": {"types": "./b.ts"}})", "a.ts"}};
+    for (const auto& [exports, expected] : cases) {
+        ProjectConfig config("");
+        EXPECT_EQ(first_of(config, exports).target->path, expected) << exports;
+    }
+}
+
+TEST(PackageTargets, ManyUnderConditionsThatNobodyNamesPushNoOtherOut) {
+    std::string many = R"({"dev": {"import": "./a.ts")";
+    for (int i = 0; i < 40; ++i) {
+        const auto n = std::to_string(i);
+        many += R"(, "other)" + n + R"(": "./f)" + n + R"(.ts")";
+    }
+    ProjectConfig config("");
+    const auto first = first_of(config, many + "}}");
+    EXPECT_EQ(first.target->path, "a.ts");
+    EXPECT_EQ(first.unmet, 0);
+    EXPECT_EQ(config.package_named("p")->exports.at(0).targets.size(), 32U);
 }
 
 } // namespace

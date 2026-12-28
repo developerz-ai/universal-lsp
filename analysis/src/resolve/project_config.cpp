@@ -85,20 +85,6 @@ std::vector<std::string> split_command(std::string_view command) {
 
 } // namespace
 
-std::vector<Choice> choices(const PackageName& name, const TsConfig& project) {
-    std::vector<Choice> out;
-    out.reserve(name.targets.size());
-    for (const auto& target : name.targets) {
-        const auto unmet = std::ranges::count_if(target.conditions, [&](const std::string& c) {
-            return std::ranges::find(project.conditions, c) == project.conditions.end();
-        });
-        out.push_back({.target = &target, .unmet = unmet});
-    }
-    std::ranges::stable_sort(
-        out, {}, [](const Choice& c) { return std::pair{c.unmet, c.target->conditions.empty()}; });
-    return out;
-}
-
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
     return base == "tsconfig.json" || base == "jsconfig.json" || base == "package.json" ||

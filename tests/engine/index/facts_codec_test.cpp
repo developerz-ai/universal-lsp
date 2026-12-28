@@ -112,6 +112,26 @@ TEST(FactsCodec, RoundTripsEveryReferenceFlag) {
     EXPECT_EQ(restored.mixin, facts.refs.mixin);
 }
 
+// Where a type's name is written is told by the row of a definition: one that the file does not
+// have fails as any other index does, for the resolver looks the name up from there.
+TEST(FactsCodec, RefusesATypeWrittenInNoDefinition) {
+    const auto with = [](std::string_view type) {
+        const auto* java = analysis::parse::LanguageRegistry::builtin().find("java");
+        auto facts =
+            analysis::extract::extract_file_facts(*java, "class A { int size; }\n", {}).value();
+        const auto at = static_cast<std::uint32_t>(facts.strings.size());
+        facts.strings += type;
+        facts.defs.type[1] = {at, static_cast<std::uint32_t>(type.size())};
+        return facts;
+    };
+    for (const auto* type : {"in:2:Kit", "in:0/1:Kit", "in:*:Kit", "List<in:1:Kit>"}) {
+        EXPECT_NO_THROW(RoundTrip{with(type)}) << type;
+    }
+    for (const auto* type : {"in:3:Kit", "in:1/9:Kit make()", "List<in:4:Kit>"}) {
+        EXPECT_THROW(RoundTrip{with(type)}, cache::CacheRejected) << type;
+    }
+}
+
 // Every C++ column, from real source, through the eager decode and the lazy
 // surface another file's lookup reads.
 TEST(FactsCodec, RoundTripsTheCppScopeColumns) {

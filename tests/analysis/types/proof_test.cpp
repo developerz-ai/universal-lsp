@@ -230,7 +230,8 @@ TEST(TypesHeaders, AnInitializerReadsTheParameter) {
     EXPECT_EQ(seen, "Store Store ");
     EXPECT_EQ(receiver_of("csharp",
                           "class Repo(IStore store) : IRepo { void F() { store.Put(); } }", "Put"),
-              "Repo store~IStore");
+              "in:0:Repo store~in:1:IStore")
+        << "Repo is the file's, whatever IRepo has";
     const std::string kotlin = "class Store\nclass Cache\nval plain = Cache()\n"
                                "class A(plain: Store) { val x = plain\n"
                                "  init { val y = plain }\n  fun f() { val z = plain } }\n";

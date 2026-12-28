@@ -122,6 +122,35 @@ inline const Project kSharedPackages{
     {"p/more.kt", "@file:JvmName(\"Tools\")\npackage p\nfun far(): Int { return 1 }\n"
                   "class Low : Jay() { override fun run(n: Int) { name = getName() } }\n"}};
 
+/// Types named by a path, and two called the same: which a value has is told by the class that
+/// writes the name, by what it is built on and by the definition's row (types/places.hpp).
+inline const Project kTypePlaces{
+    {"p/Kit.java", "package p;\nclass Kit { int size() { return 1; } }\n"},
+    {"p/Base.java", "package p;\nclass Base {\n  static class Kit { int size() { return 2; } }\n"
+                    "  static class Box { int size() { return 3; } }\n}\n"},
+    {"p/Spec.java", "package p;\nclass Helper {\n  Kit kit;\n"
+                    "  int run(Spec s) { return s.make().size(); }\n}\n"
+                    "class Spec extends Base {\n  Kit made;\n  Box box;\n"
+                    "  Kit make() { return made; }\n}\n"},
+    {"p/Use.java", "package p;\nclass Use {\n  Base.Box box;\n"
+                   "  int run(Spec s) { return s.made.size() + s.box.size() + box.size(); }\n"
+                   "  int go(p.Base.Kit k) { return k.size(); }\n}\n"},
+    {"q/Outer.kt", "package q\nopen class Outer {\n  class Inner { fun size(): Int { return 1 } }\n"
+                   "}\nclass Inner { fun size(): Int { return 2 } }\n"},
+    {"q/Use.kt", "package q\nclass Low : Outer() {\n  val inner: Inner? = null\n}\n"
+                 "class Use {\n  fun run(l: Low, i: Outer.Inner): Int { return i.size() }\n"
+                 "  fun go(l: Low): Int? { return l.inner?.size() }\n}\n"},
+    {"r/Base.cs", "namespace R { public class Base { public class Kit { public int Size() "
+                  "{ return 1; } } } }\n"},
+    {"r/Kit.cs", "namespace R { public class Kit { public int Size() { return 2; } } }\n"},
+    {"r/Spec.cs", "namespace R {\n  class Spec : Base { public Kit Make() { return null; } }\n"
+                  "  class Use { int Run(Spec s) { return s.Make().Size(); } }\n}\n"},
+    {"Out.swift", "class Out { class Kit { func size() -> Int { return 1 } } }\n"
+                  "extension Out {\n  func run(k: Kit) -> Int { return k.size() }\n}\n"},
+    {"More.swift", "class Kit { func size() -> Int { return 2 } }\n"
+                   "extension Out {\n  func go(k: Kit) -> Int { return k.size() }\n}\n"
+                   "func use(o: Out, k: Out.Kit) -> Int { return k.size() }\n"}};
+
 } // namespace ulsp::analysis::test
 
 #endif // ULSP_TESTS_ANALYSIS_JOINED_PROJECTS_HPP

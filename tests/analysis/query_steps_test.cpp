@@ -1,6 +1,8 @@
-// What a run of a query costs at the nodes it has nothing to say about, which are most of a tree:
-// little more than walking over them. In steps (steps.hpp), against a cursor's walk of the same
-// tree; the patched query.c (cmake/patches/query_walk.inc) is what is counted.
+// What the queries of an extraction cost at the nodes they have nothing to say about, which are
+// most of a tree. In steps (steps.hpp); the patched query.c (cmake/patches/tree-sitter-query.cmake)
+// is among what is counted.
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "analysis/parse/ts_handles.hpp"
@@ -11,6 +13,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace {
 
@@ -34,6 +37,16 @@ std::uint32_t walk(TSNode root) {
     }
 }
 
+parse::TreeHandle parsed(const parse::Language& language, std::string_view text) {
+    return parse::parse({.language = language.ts_language(),
+                         .bytes = text,
+                         .old_tree = nullptr,
+                         .included_ranges = {}},
+                        {})
+        .value();
+}
+
+// Against a cursor's walk of the same tree.
 TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
     std::string text;
     for (int i = 0; i < 300; ++i) {
@@ -41,12 +54,7 @@ TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
         text += "function f" + n + "(a, b) {\n  return g(a, " + n + ") + { b, c: [h(a)] }.c;\n}\n";
     }
     const auto& language = test::language("javascript");
-    const auto tree = parse::parse({.language = language.ts_language(),
-                                    .bytes = text,
-                                    .old_tree = nullptr,
-                                    .included_ranges = {}},
-                                   {})
-                          .value();
+    const auto tree = parsed(language, text);
     const TSNode root = ts_tree_root_node(tree.get());
     const auto walked = ulsp::test::steps_of([&] { EXPECT_GT(walk(root), 10000U); });
     // Several patterns, for a query has them, and none that a node of the text starts.
@@ -61,6 +69,64 @@ TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
     });
     EXPECT_EQ(matches, 0);
     EXPECT_LE(run, 2 * walked) << "a cursor takes " << walked << " steps over the tree";
+}
+
+// Ruby asks of a call in 29 patterns that it has no receiver: one answer for all of them.
+TEST(QuerySteps, AFieldThatANodeMustNotHaveIsLookedForOnce) {
+    std::string text;
+    for (int i = 0; i < 300; ++i) {
+        text += "run(1, b)\n";
+    }
+    const auto& ruby = test::language("ruby");
+    const auto tree = parsed(ruby, text);
+    const auto cost = [&](const std::string& without) {
+        std::string patterns;
+        for (int i = 0; i < 32; ++i) {
+            patterns += "(call " + without + " method: (identifier) @c" + std::to_string(i) + ")\n";
+        }
+        const parse::CompiledQuery query(ruby.ts_language(), patterns, "query_steps_test");
+        int matches = 0;
+        const auto steps = ulsp::test::steps_of([&] {
+            (void)parse::run_query(query, ts_tree_root_node(tree.get()), text, {},
+                                   [&](const parse::Match&) { ++matches; });
+        });
+        EXPECT_EQ(matches, 300 * 32);
+        return steps;
+    };
+    const auto without = cost("!receiver");
+    const auto any = cost("");
+    EXPECT_LE(without, any + any / 10) << "without the field " << any << " steps";
+}
+
+// `x` in backticks is a string like another. Only a tagged one (sql`...`) is of a language of its
+// own, and only a file with one is searched for them.
+TEST(QuerySteps, ATemplateWithoutATagCostsNoSearch) {
+    std::string code;
+    for (int i = 0; i < 300; ++i) {
+        const auto n = std::to_string(i);
+        code += "export function f" + n + "(a: number) { return g(a, " + n + ").c; }\n";
+    }
+    const auto cost = [&](std::string_view last) {
+        const auto text = code + std::string(last);
+        const ulsp::core::ArenaScope scope;
+        std::string words;
+        std::string prose;
+        return ulsp::test::steps_of([&] {
+            const auto facts =
+                extract::extract_file_facts(test::language("typescript"), text,
+                                            {.registry = &parse::LanguageRegistry::builtin(),
+                                             .stop = {},
+                                             .scratch = scope.resource(),
+                                             .skip = {},
+                                             .words = &words,
+                                             .prose = &prose});
+            EXPECT_TRUE(facts.has_value());
+        });
+    };
+    (void)cost("const s = 'x';\n"); // the first compiles the language's queries
+    const auto quoted = cost("const s = 'x';\n");
+    const auto untagged = cost("const s = `x`;\n");
+    EXPECT_LE(untagged, quoted + quoted / 50) << "with quotes " << quoted << " steps";
 }
 
 } // namespace

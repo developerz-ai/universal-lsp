@@ -685,6 +685,15 @@ Then:
 - **More is uncertain than has to be.** A `None` or a test's fake written into `box.api` makes every
   `box.api.run()` a guess. Declare the field (`api: Store`) and it is certain again. In Lua a
   `local api = make()` of another file counts as a write of the global `api`.
+- **Python: an object is taken for no module unless something says so.** A module's variable
+  (`apps = Apps()`) is written from outside by a name that an import binds (`registry.apps = x`), by
+  `import_module()` or by `sys.modules`, and the module goes by its own name. `config.apps = x` on a
+  parameter, an element or an attribute leaves the variable proven. Of 55,900 such writes in eight
+  projects (28,500 files, Home Assistant, Django, Spark and Wagtail among them) 24 were to a module,
+  which the code had out of a table (`module = cache["a.b"]`). Each gave it a function, none an object
+  for a variable. Not seen either: a module that another one hands on under a second name.
+- **Python: a class makes instances of itself where a base of it is not in the workspace**, whatever
+  the `__new__` of that base gives.
 - **A write that names no member** is not seen, and the edge stays certain: `setattr(box, name, x)`,
   `box.__dict__`, `mock.patch.object`, `Object.assign(box, all)`, `instance_variable_set`.
 - **A class whose base is a value** (`class Low(make_base())`, a base imported and then given another

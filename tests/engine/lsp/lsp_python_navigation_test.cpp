@@ -280,6 +280,87 @@ TEST_F(LspPythonImports, AModuleIsItsFile) {
     EXPECT_TRUE(definition(13, 12).empty()) << "a member of some value is no module";
 }
 
+/// `bank` takes names from the files beside it, one of them in a function alone, and `use` from it.
+class LspPythonPackage : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "bank/__init__.py", "from .till import till\n"
+                                          "import bank.impl as tools\n"
+                                          "from lib import parts\n"
+                                          "from . import coins\n"
+                                          "try:\n"
+                                          "    from .fast import run\n"
+                                          "except ImportError:\n"
+                                          "    from .slow import run\n"
+                                          "def load():\n"
+                                          "    from .tills import Till\n"
+                                          "    return Till\n");
+        spit(repo() / "bank/till.py", "def till():\n    pass\n");
+        spit(repo() / "bank/tills.py", "class Till:\n    pass\n");
+        spit(repo() / "bank/tills.pyi", "class Till: ...\n");
+        spit(repo() / "bank/impl.py", "def tools():\n    pass\n");
+        spit(repo() / "bank/parts.py", "");
+        spit(repo() / "bank/coins.py", "");
+        spit(repo() / "bank/fast.py", "def run():\n    pass\n");
+        spit(repo() / "bank/slow.py", "def run():\n    pass\n");
+        spit(repo() / "ledger.py", "def total():\n    pass\n");
+        spit(repo() / "bank/deep.py", "from ...ledger import total as summed\n");
+        spit(repo() / "use.py", "from bank import Till as Base\n"
+                                "from bank import tools as kit\n"
+                                "from bank import till as make\n"
+                                "from bank import parts as pieces\n"
+                                "from bank import run as go\n"
+                                "from bank import coins as money\n"
+                                "import bank.tills, bank.slow as slowly\n"
+                                "slowly.run()\n");
+        LspNavigation::SetUp();
+        for (const std::string path : {"use.py", "bank/deep.py"}) {
+            open(uri(path), slurp(repo() / path), "python");
+        }
+    }
+
+    std::vector<Loc> definition(const std::string& path, std::uint32_t line,
+                                std::uint32_t character) {
+        const auto reply = request("textDocument/definition", at(uri(path), line, character));
+        EXPECT_EQ(reply.error(), 0) << reply.message();
+        return reply.result().is_null() ? std::vector<Loc>{} : locations(reply);
+    }
+};
+
+TEST_F(LspPythonPackage, WhatAFunctionOfItImportsIsNoNameOfIt) {
+    EXPECT_EQ(definition("use.py", 0, 18), std::vector<Loc>{});
+    EXPECT_EQ(definition("use.py", 0, 26), std::vector<Loc>{});
+}
+
+TEST_F(LspPythonPackage, AModuleThatItImportsWholeIsTheFile) {
+    EXPECT_EQ(definition("use.py", 1, 18), (std::vector<Loc>{{"bank/impl.py", 0, 0}}));
+}
+
+TEST_F(LspPythonPackage, WhatItImportsIsNearerThanTheFileOfThatName) {
+    EXPECT_EQ(definition("use.py", 2, 18), (std::vector<Loc>{{"bank/till.py", 0, 4}}));
+    EXPECT_EQ(definition("use.py", 3, 18), std::vector<Loc>{}) << "it is the library's";
+    EXPECT_EQ(definition("use.py", 5, 18), (std::vector<Loc>{{"bank/coins.py", 0, 0}}));
+}
+
+TEST_F(LspPythonPackage, OfTwoImportsOfOneNameNeitherIsTaken) {
+    EXPECT_EQ(definition("use.py", 4, 18), std::vector<Loc>{});
+}
+
+// The words of a statement are kept for its first module alone.
+TEST_F(LspPythonPackage, TheSecondModuleOfAStatementIsNotTheFirst) {
+    EXPECT_EQ(definition("use.py", 7, 2), std::vector<Loc>{});
+}
+
+TEST_F(LspPythonPackage, AnImportFromAboveTheWorkspaceLeadsNowhere) {
+    EXPECT_EQ(definition("bank/deep.py", 0, 9), std::vector<Loc>{});  // `ledger`
+    EXPECT_EQ(definition("bank/deep.py", 0, 23), std::vector<Loc>{}); // `total`
+}
+
+// The index has the import at the source, as Python runs it.
+TEST_F(LspPythonPackage, AModuleWithAStubBesideItIsItsSource) {
+    EXPECT_EQ(definition("use.py", 6, 13), (std::vector<Loc>{{"bank/tills.py", 0, 0}}));
+}
+
 class LspKeywordReceiverCollision : public LspNavigation {
 protected:
     void SetUp() override {

@@ -312,12 +312,12 @@ const extract::FileFacts* facts_of(const FileSurface& surface) {
     return surface.source ? &surface.source->surface() : nullptr;
 }
 
-/// Whether DefinitionReaders tells of a change from `before` to `after`: `tells` of both.
-bool told_apart(const Workspace& ws, const FileSurface& before, const FileSurface& after,
-                bool (*tells)(const Workspace&, std::string_view)) {
+/// Whether DefinitionReaders tells of a change from `before` to `after`.
+bool told_apart(const Workspace& ws, const FileSurface& before, const FileSurface& after) {
     return std::ranges::all_of(
-        std::array{facts_of(before), facts_of(after)},
-        [&](const auto* facts) { return facts == nullptr || tells(ws, facts->language); });
+        std::array{facts_of(before), facts_of(after)}, [&](const auto* facts) {
+            return facts == nullptr || DefinitionReaders::of(ws, facts->language);
+        });
 }
 
 /// Those of the definitions `before` and `after` do not both have, and of the members they
@@ -326,7 +326,7 @@ void dependents_of_definitions(Workspace& ws, const FileSurface& before, const F
                                DefinitionReaders& readers, Askers& askers, FlatSet<FileId>& dirty) {
     const auto* was = facts_of(before);
     const auto* now = facts_of(after);
-    const bool known = told_apart(ws, before, after, DefinitionReaders::of_members);
+    const bool known = told_apart(ws, before, after);
     const auto one_side = [&](const extract::FileFacts* facts, std::span<const PlacedEntry> its,
                               std::span<const PlacedEntry> others) {
         std::vector<PlacedEntry> only;
@@ -456,7 +456,7 @@ void dependents_of_change(Workspace& ws, FileId id, const FileSurface& before,
     }
     if (after.reexports != before.reexports) {
         FlatSet<Sid> reexported;
-        const bool known = told_apart(ws, before, after, DefinitionReaders::of);
+        const bool known = told_apart(ws, before, after);
         // A barrel hands on thousands of names, and one statement of it changed.
         std::vector<std::string> kept;
         if (known) {

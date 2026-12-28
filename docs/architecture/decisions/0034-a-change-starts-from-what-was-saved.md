@@ -34,9 +34,7 @@
    the class or the object it is in, or an import of its file. A name with more definitions than
    are looked through is found by no other way, so one more changes nothing. Where that is not
    certain it is everyone who asked for the name, as before
-   (`analysis/src/resolve/definition_readers.hpp` has the argument, case by case). In Python it
-   holds of such a member of a class alone: a module is reached where no import names it, and
-   pytest hands a fixture to whoever has its name for a parameter.
+   (`analysis/src/resolve/definition_readers.hpp` has the argument, case by case).
 
 6. **What one file reads of another is found from what is saved, or the file is read at the
    start.** The table below has each way there is. A new one gets a row, and a project in
@@ -95,9 +93,7 @@ of a file.
 - Who resolves again is found in steps that grow with the change and with what it concerns, not
   with one times the other: a generated `.d.ts` has ten thousand names
   (`tests/analysis/change_steps_test.cpp`).
-- Rule 5 holds for ECMAScript, and for the crowded members of Python's classes. The others resolve
-  everyone who asked for the name. `bin/qa pull` counts both: files `resolved`, and those that
-  `had to`.
+- Rule 5 holds for ECMAScript alone. The others resolve everyone who asked for the name.
 
 ## Alternatives rejected
 

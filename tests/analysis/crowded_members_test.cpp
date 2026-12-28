@@ -1,13 +1,11 @@
-// The same as crowded_names_test.cpp for Python, where the rule holds of what is in a class alone:
-// `__init__`, or the `name` of a model. No import names the module of `pkg.mod.name`.
+// The same as crowded_names_test.cpp for members of Python's classes, `__init__` or the `name` of a
+// model. Whoever asked for such a name resolves again, as for any other: a rule that leaves some of
+// them out has these ways to get past.
 #include "one_save.hpp"
 #include "random_saves.hpp"
-#include "support.hpp"
 
 #include <gtest/gtest.h>
 
-#include <map>
-#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -133,23 +131,6 @@ TEST_P(CrowdedMembersReached, LeavesWhatAFreshGraphSaysOnceRestored) {
 INSTANTIATE_TEST_SUITE_P(Saves, CrowdedMembersReached, testing::ValuesIn(kReached),
                          [](const auto& save) { return save.param.name; });
 
-// Of a class without a name (`?`) a member of any class may be the member: news to more than those
-// that asked for its class. Python has none, but one that is being typed.
-TEST(ClassWithoutAName, NoTypeOfAPythonFileRestsOnIt) {
-    const std::string body = ":\n    def __init__(self):\n        self.held = Item()\n\n"
-                             "    def go(self):\n        at = self.held\n        at.run()\n"
-                             "        return at\n";
-    for (const std::string head :
-         {"class ", "class", "class (Item)", "x = class", "@dec\nclass "}) {
-        const auto facts = test::extract("python", kItem + "\n\n" + head + body);
-        for (const auto* hints : {&facts.refs.receiver_type, &facts.defs.type}) {
-            for (const auto hint : *hints) {
-                EXPECT_FALSE(facts.str(hint).starts_with("held:?")) << head;
-            }
-        }
-    }
-}
-
 /// Every way there is to a member, each to one of a crowded name.
 test::Project project() {
     return {
@@ -212,37 +193,5 @@ INSTANTIATE_TEST_SUITE_P(Seeds, CrowdedMembers,
                              return "seed" + std::to_string(std::get<0>(run.param)) + "_" +
                                     std::get<1>(run.param);
                          });
-
-/// The files that resolve again when `path` becomes `text`.
-std::set<std::string> resolved_for(const std::string& path, const std::string& text) {
-    graph::CodeGraph graph(parse::LanguageRegistry::builtin());
-    test::ExtractedFiles extracted;
-    test::load(graph, project(), extracted);
-    test::feed(graph, path, text, extracted);
-    std::set<std::string> out;
-    for (const auto file : graph.settle()) {
-        out.emplace(graph.resolver().path(file));
-    }
-    return out;
-}
-
-using Paths = std::set<std::string>;
-
-TEST(CrowdedMembersCost, ANewClassWithANameIsNewsToNobody) {
-    EXPECT_EQ(resolved_for("app/row.py", "class Row:\n    name = 'r'\n\n"
-                                         "    def __init__(self): ...\n\n    def get(self): ...\n"),
-              (Paths{"app/row.py"}));
-}
-
-TEST(CrowdedMembersCost, AMemberIsNewsToThoseWhoAskedForItsClass) {
-    EXPECT_EQ(resolved_for("crowd/b.py", "class Few:\n    def run(self): ...\n"),
-              (Paths{"crowd/b.py"}));
-    // Of an `Item` it is news to whoever asked for one, whichever they meant.
-    const auto again = resolved_for("app/other.py", "class Item:\n    def run(self): ...\n\n\n"
-                                                    "def get() -> Item:\n    return Item()\n");
-    EXPECT_TRUE(again.contains("use.py"));
-    EXPECT_FALSE(again.contains("chain.py"));
-    EXPECT_FALSE(again.contains("app/mixin.py"));
-}
 
 } // namespace

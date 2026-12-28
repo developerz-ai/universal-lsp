@@ -1,5 +1,4 @@
-// Who resolves again when a definition of an ECMAScript file comes, goes or changes, or a member of
-// a Python class.
+// Who resolves again when a definition of an ECMAScript file comes, goes or changes.
 //
 // Whoever asked for its name, at most. Of `id` or `body` that is most of a large repository, and
 // for nearly all of them nothing changed: a name with more definitions than are looked through
@@ -29,10 +28,6 @@ class DefinitionReaders {
 public:
     /// Whether the rules here hold of files of `language`: ECMAScript's.
     static bool of(const Workspace& ws, std::string_view language);
-
-    /// Whether they hold of a crowded member of a class there, at least: Python's too. What its
-    /// modules have is found where no import names the module, `pkg.mod.name` after `import pkg`.
-    static bool of_members(const Workspace& ws, std::string_view language);
 
     /// `file` goes from `before` to `after`, one of them null when it is new or goes.
     DefinitionReaders(Workspace& ws, FileId file, const extract::FileFacts* before,

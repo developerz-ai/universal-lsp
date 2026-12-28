@@ -2,14 +2,14 @@
   "tools": [
     {
       "name": "explore",
-      "description": "Who calls X, is X used, what breaks if X changes, how does Y work: one call answers it. Takes `Class.method`, names, paths, #handles or a question; returns every use as path:line, the tests and the source. A text search finds a name; this says which definition each use means, or that it is uncertain.",
+      "description": "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, names, paths, #handles or a question; returns every use as path:line, the tests and the source. A text search finds a name; this says which definition each use means, or that it is uncertain. What breaks if X changes: `impact`.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "query": {
             "type": "string",
             "maxLength": 2000,
-            "description": "A question, or names, paths, #handles"
+            "description": "A question or names"
           },
           "max_files": {
             "type": "integer",

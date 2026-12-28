@@ -60,7 +60,10 @@ TEST_P(InstallTest, WritesTheLaunchCommandEachClientExpects) {
               std::string::npos);
     EXPECT_NE(slurp(env_.config / "zed" / "settings.json").find("\"context_servers\""),
               std::string::npos);
-    EXPECT_NE(slurp(env_.home / ".claude" / "CLAUDE.md").find("explore"), std::string::npos);
+    const std::string told = slurp(env_.home / ".claude" / "CLAUDE.md");
+    EXPECT_NE(told.find("explore"), std::string::npos);
+    // `impact` names under half of the tests that run a change: what to run is asked of `affected`.
+    EXPECT_NE(told.find("`git diff | ulsp affected --diff -`"), std::string::npos) << told;
 }
 
 TEST_P(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {

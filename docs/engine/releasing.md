@@ -347,6 +347,21 @@ each job a tag of its kind asks for (`verify`, `build` and `macos`; for graph-li
 | a build fails, hangs or is cancelled | `sign` is skipped; the same command builds that one again                                                 |
 | one job is run again after the end   | what follows it runs again too; `publish` refuses other files than the public ones and accepts those same |
 
+**A red `verify` while the builds are green** is a failed run, not a finished one. Its page is red, with
+`CI passed on what is tagged` the one red job, and says "Nothing is released" with the check, the commit
+and the next command. The builds show green, and
+everything from `Checksums, signature, provenance` on is grey, `skipped`. The release is still a draft:
+`gh release view <tag> --json isDraft` says `true`. Nobody gets a mail, because a bot started the run, so
+look: `gh run watch <id> --exit-status` ends with the run and fails with it. Then:
+
+1. Open the run that is red: `Aggregate CI` of the commit that is named, or `Rust ground truth`.
+2. A flake: `gh run rerun <that run> --failed`, and wait until it is green.
+3. Wait until the release run is over, up to 25 minutes after `verify`: GitHub runs nothing again in a run that
+   goes on. Then `gh run rerun <release run> --failed`. It asks for the verdict again and signs what is
+   built already.
+4. A defect: `gh release delete <tag> --yes` deletes the draft and leaves the tag. Fix it on `main`, and
+   merge the next release PR.
+
 ### The rehearsal
 
 The release preset (LTO, musl, a static CRT, a deployment target) is

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
+import { chmodSync } from 'node:fs';
 
 import { run } from '../lib/cmd.ts';
+import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { commitsToJudge, verdict } from './ci-passed.ts';
 
@@ -22,6 +24,37 @@ describe('release CI verdict', () => {
   it('fails only when every run finished without success', () => {
     expect(verdict([done('failure')])).toBe('failed');
     expect(verdict([done('cancelled'), done('timed_out')])).toBe('failed');
+  });
+});
+
+describe('a red verdict', () => {
+  it('is said on the page of the release run, with what to do about it', async () => {
+    // The builds beside it are green and what follows is skipped: this line is what tells an
+    // operator that nothing was released, and why. A job's log is two clicks further.
+    using scratch = scratchDir('ulsp-ci-passed-');
+    await Bun.write(
+      `${scratch.dir}/gh`,
+      '#!/bin/sh\necho \'[{"status":"completed","conclusion":"failure"}]\'\n',
+    );
+    chmodSync(`${scratch.dir}/gh`, 0o755);
+    const sha = 'a'.repeat(40);
+    const argv = ['bun', 'run', 'scripts/release/ci-passed.ts', '--sha', sha, '--check', 'Truth'];
+    const env = {
+      ...process.env,
+      PATH: `${scratch.dir}:${process.env.PATH}`,
+      GITHUB_REPOSITORY: 'some/repo',
+      GITHUB_RUN_ID: '42',
+    };
+    const red = await run(argv, REPO_ROOT, { ...env, GITHUB_ACTIONS: 'true' });
+    expect(red.code).toBe(1);
+    const said = red.stdout.split('\n').filter((line) => line.startsWith('::error'));
+    expect(said).toHaveLength(1);
+    expect(said[0]).toStartWith(`::error title=Nothing is released::"Truth" failed on ${sha}`);
+    expect(said[0]).toContain('gh run rerun 42 --failed');
+    // On a developer's machine it is no annotation.
+    const local = await run(argv, REPO_ROOT, { ...env, GITHUB_ACTIONS: '' });
+    expect(local.stdout).not.toContain('::error');
+    expect(local.stderr).toContain(`"Truth" failed on ${sha}`);
   });
 });
 

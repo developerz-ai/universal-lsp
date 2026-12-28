@@ -64,7 +64,8 @@ manage software; the channel decides how you update.
   ```
 
   From 1.5.0 on `/cache` is where it looks without `-e`, and it runs under any `--user`
-  ([the image](releasing.md#the-image)).
+  ([the image](releasing.md#the-image)). A volume that an earlier version made there is root's alone, and
+  another user gets "cannot create cache directory": `docker volume rm ulsp-cache`, it holds only an index.
 
 - **Scoop** and **winget** manifests are rendered per release over
   `ulsp-windows-x64.zip` and attached to the release; winget-pkgs submission is manual.

@@ -206,22 +206,29 @@ TEST(ChangeSteps, OfManyClassesAmongManySavedFiles) {
 // What the extensions of a saved file are written on is told by its imports: they are read once for
 // all that have the name, not for each.
 TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
-    const auto cost = [](int imports, int extensions) {
+    const auto cost = [](int imports, const std::string& definitions) {
         const std::string use = "package shop\nclass Store\nfun f(s: Store) {\n";
         Change change{{{"Use.kt", use + "}\n"}}, {{"Use.kt", use + "  s.put()\n}\n"}}};
         change.before["Lib.kt"] =
             "package shop\n" +
             each(imports, [](const std::string& i) { return "import lib" + i + ".T" + i + "\n"; }) +
-            each(extensions, [](const std::string& i) { return "fun U" + i + ".put() {}\n"; });
+            definitions;
         return steps_of_change(change, true, true);
     };
-    // What a thousand imports add, whatever else the extensions cost.
-    const auto added = [&](int extensions) { return cost(1000, extensions) - cost(0, extensions); };
-    const std::uint64_t of_one = added(1);
-    const std::uint64_t of_many = added(100);
-    EXPECT_GT(of_one, 0U);
-    EXPECT_LE(of_many, 3 * of_one)
-        << of_one << " steps for one extension, " << of_many << " for a hundred";
+    // What a thousand imports add, whatever else the definitions cost.
+    const auto added = [&](const std::string& definitions) {
+        return cost(1000, definitions) - cost(0, definitions);
+    };
+    const auto extensions = [](int n) {
+        return each(n, [](const std::string& i) { return "fun U" + i + ".put() {}\n"; });
+    };
+    const std::uint64_t of_none = added("fun put() {}\n");
+    const std::uint64_t of_one = added(extensions(1));
+    const std::uint64_t of_many = added(extensions(100));
+    ASSERT_GE(of_one, of_none + 1000) << "the imports are read where no step is counted";
+    EXPECT_LE(of_many - of_none, 3 * (of_one - of_none))
+        << of_one << " steps for one extension, " << of_many << " for a hundred, " << of_none
+        << " for a function";
 }
 
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {

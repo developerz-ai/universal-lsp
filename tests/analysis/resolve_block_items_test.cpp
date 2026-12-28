@@ -156,6 +156,11 @@ INSTANTIATE_TEST_SUITE_P(
             "export function run(x: unknown) {\n  interface Till { size: number }\n"
             "  const till: Till = x;\n  return till;\n}\n",
             "use.ts:run.Till"),
+        // docs/analysis/known-limits.md: it is the imported class.
+        use("a base, which is read as a type",
+            "suite('one', () => {\n  interface Till { size: number }\n  class run extends Till {}\n"
+            "});\n",
+            "use.ts:Till"),
         use("the interface that declares what a constant of its name makes",
             "interface Row { size: number }\ndeclare const Row: { new (): Row };\n"
             "export function run() { return new Row(); }\n",

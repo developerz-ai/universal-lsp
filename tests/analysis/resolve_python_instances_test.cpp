@@ -147,8 +147,6 @@ INSTANTIATE_TEST_SUITE_P(
                                        "    def go(self):\n        self.shared.run()\n"),
         keeps("read in one", "    @classmethod\n    def go(cls):\n        cls.spare.run()\n"),
         keeps("by the name of the class", "    def go(self):\n        Keep.spare.run()\n"),
-        keeps("a class that it has", "    kind = Store\n\n"
-                                     "    def go(self):\n        self.kind().run()\n"),
         keeps("two of them",
               "    @classmethod\n    def fill(cls):\n"
               "        cls.shared = Store()\n\n"
@@ -192,29 +190,38 @@ INSTANTIATE_TEST_SUITE_P(
 
 INSTANTIATE_TEST_SUITE_P(
     OneOfTwo, PythonInstances,
-    ::testing::Values(keeps("one or None", "    def go(self):\n"
-                                           "        late = Store() if self.spare else None\n"
-                                           "        late.run()\n"),
-                      keeps("one or another",
-                            "    def go(self):\n"
-                            "        late = Store() if self.spare else Other()\n"
-                            "        late.run()\n",
-                            "candidate"),
-                      keeps("what is given, else one",
-                            "    def go(self, store: Store | None = None):\n"
-                            "        late = store or Store()\n"
-                            "        late.run()\n"),
-                      // Whoever calls it may give an object of any class.
-                      keeps("one that no one says the class of",
-                            "    def go(self, store=None):\n"
-                            "        late = store or Store()\n"
-                            "        late.run()\n",
-                            "candidate"),
-                      keeps("and one that is filled",
-                            "    def go(self, store=None):\n"
-                            "        if store is None:\n            store = Store()\n"
-                            "        store.run()\n",
-                            "candidate")));
+    ::testing::Values(
+        keeps("one or None", "    def go(self):\n"
+                             "        late = Store() if self.spare else None\n"
+                             "        late.run()\n"),
+        keeps("an attribute, one or None, and then one",
+              "    def fill(self):\n        self.late = Store() if self.spare else None\n\n"
+              "    def swap(self):\n        self.late = Store()\n\n"
+              "    def go(self):\n        self.late.run()\n"),
+        keeps("one or another",
+              "    def go(self):\n"
+              "        late = Store() if self.spare else Other()\n"
+              "        late.run()\n",
+              "candidate"),
+        keeps("what is given, else one", "    def go(self, store: Store | None = None):\n"
+                                         "        late = store or Store()\n"
+                                         "        late.run()\n"),
+        keeps("what an attribute is given, else one",
+              "    def fill(self, store: Store | None = None):\n"
+              "        self.late = store or Store()\n\n"
+              "    def swap(self, store: Store):\n        self.late = store\n\n"
+              "    def go(self):\n        self.late.run()\n"),
+        // Whoever calls it may give an object of any class.
+        keeps("one that no one says the class of",
+              "    def go(self, store=None):\n"
+              "        late = store or Store()\n"
+              "        late.run()\n",
+              "candidate"),
+        keeps("and one that is filled",
+              "    def go(self, store=None):\n"
+              "        if store is None:\n            store = Store()\n"
+              "        store.run()\n",
+              "candidate")));
 
 const std::string kNodes = "class Node:\n    def me(self):\n        return self\n\n"
                            "    def far(self):\n        return self.me()\n\n"

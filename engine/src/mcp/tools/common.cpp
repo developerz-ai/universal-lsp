@@ -65,7 +65,8 @@ indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
             .indexed_words = true,
             .imports_told = true,
             .progress = env.session == nullptr ? nullptr : &env.session->scanned(),
-            .reading = env.reading};
+            .reading = env.reading,
+            .looks = &env.looks};
 }
 
 std::function<bool()> half_the_time(const ToolEnv& env) {

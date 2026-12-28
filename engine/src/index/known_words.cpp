@@ -1,7 +1,6 @@
 #include "index/known_words.hpp"
 
 #include "analysis/extract/code_words.hpp"
-#include "engine/workspace/file_table.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -20,47 +19,33 @@ constexpr std::size_t most_names = 256;
 
 KnownWords::KnownWords(const IndexSnapshot& snap, const NameScan& scan,
                        std::vector<std::string_view> names)
-    : snap_(snap), names_(std::move(names)) {
+    : snap_(snap), root_(scan.root), names_(std::move(names)) {
     // An editor's buffer is what the file holds, whatever the disk says.
     if (!scan.indexed_words || scan.buffer || names_.size() > most_names ||
         snap.status().signatures == nullptr) {
         return;
     }
-    if (auto root = workspace::detail::RootHandle::open(scan.root)) {
-        root_.emplace(std::move(root.value()));
-        looked_.resize(snap.files().size());
-    }
+    looks_ = scan.looks != nullptr ? scan.looks : &own_;
+    known_.resize(snap.files().size());
 }
 
 bool KnownWords::may_have_one(std::uint32_t file) {
-    if (!root_) {
+    if (looks_ == nullptr) {
         return true;
     }
-    auto& known = looked_[file];
+    auto& known = known_[file];
     if (!known) {
-        known = look(*root_, file);
+        known = look(file);
     }
     return *known;
 }
 
-bool KnownWords::look(const workspace::detail::RootHandle& root, std::uint32_t file) const {
-    const auto& record = *snap_.files()[file];
-    const auto words = record.extracted->beside().words;
-    if (std::ranges::any_of(names_, [&](std::string_view name) {
-            return analysis::extract::may_have(words, name);
-        })) {
-        return true;
-    }
-    const auto indexed = (*snap_.status().signatures)[file];
-    if (indexed == 0) {
-        return true;
-    }
-    const auto found = workspace::detail::stat_in(root, record.path);
-    if (!found) {
-        return true; // one that cannot be looked at is the reader's to find out about
-    }
-    const auto& there = found.value();
-    return !there || workspace::signature_of(there->stat) != indexed;
+bool KnownWords::look(std::uint32_t file) const {
+    const auto words = snap_.files()[file]->extracted->beside().words;
+    return std::ranges::any_of(
+               names_,
+               [&](std::string_view name) { return analysis::extract::may_have(words, name); }) ||
+           !looks_->as_indexed(snap_, root_, file);
 }
 
 } // namespace ulsp::indexer

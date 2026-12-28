@@ -106,6 +106,14 @@ makes one, ``2 references in `b` `` where none does, `0 references proven, unexp
 neither. dz's parser reads all three: with a caller, its list of files goes on through the
 references; without one it has none, as it had of `0 callers`. `dz_format_test.cpp` holds that.
 
+## Amendment 2026-12-28 — what a line says again
+
+While files were pending, each of seven symbols said in a sentence of its own that the same 2,170 files
+were not read. So a line whose `unexplained:` or `tests:` part would repeat the last one above it reads
+`as above` there, and the heading of a list of uses says once what all its guesses have in common. The
+definition, the callers and their files stay on every line: that is what dz reads
+(`dz_format_test.cpp`).
+
 ## Consequences
 
 - dz cuts over by changing names and command, not parsers; shadow mode can diff

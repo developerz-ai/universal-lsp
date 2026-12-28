@@ -786,7 +786,14 @@ again:
 ```
 
 A use the resolver only guessed says how much of a guess it is: `(uncertain, 1 of 3 fits)`, or
-`(uncertain, the only fit)` where no type proves the one definition it can mean.
+`(uncertain, the only fit)` where no type proves the one definition it can mean. Where four guesses
+or more of a symbol all say the same, the heading says it for them, `(301; 300 uncertain, each 1 of 7
+fits)`, and each reads `(uncertain)`.
+
+What the line of one symbol says after `unexplained:` or `tests:` the next one does not say again:
+`unexplained: as above`, `tests: as above`, `tests unknown: as above` mean the last line above that
+says anything there. A deadline cuts the search for them all at one place, and namesakes have the same
+tests. The blast radius and the uses each begin anew, so what is `above` is never cut to the budget.
 
 `Till#open`, `Till::open`, `Till.open` and `Till open` all mean the `open` of `Till`. What else is
 called `open` is one line after the uses: how many, and where the first three are. A bare `open`

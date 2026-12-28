@@ -178,7 +178,8 @@ protected:
     }
 };
 
-// `fresh` in its place was a local variable, and `@fresh` no identifier.
+// `fresh` in its place was a local variable, and `@fresh` no identifier. An editor asks first
+// whether there is something to rename, and offers it where nothing refuses.
 TEST_F(LspInstanceVariable, IsNotRenamed) {
     const auto till = uri("one/till.rb");
     open(till, slurp(repo() / "one/till.rb"), "ruby");
@@ -189,6 +190,9 @@ TEST_F(LspInstanceVariable, IsNotRenamed) {
         EXPECT_NE(reply.error(), 0) << dump(reply);
         EXPECT_NE(reply.message().find("attr_reader"), std::string::npos) << reply.message();
     }
+    const auto prepared = request("textDocument/prepareRename", at(till, 4, 5));
+    EXPECT_NE(prepared.error(), 0) << dump(prepared);
+    EXPECT_NE(prepared.message().find("attr_reader"), std::string::npos) << prepared.message();
 }
 
 INSTANTIATE_TEST_SUITE_P(

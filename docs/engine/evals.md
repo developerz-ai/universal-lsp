@@ -309,10 +309,15 @@ What that says to somebody who asks:
 - **`affected` misses no test in rack and hono, and is short where the code is.** For 121 of the 479
   functions of rack it lists five files or fewer, mostly one, where 1.4.0 listed all 40. For a function
   that everything goes through (`Rack::Request`, `Rack::Utils`) it still lists them all.
-- **For django it is the whole suite**, for 58 of the 60, and says so with the reason. Not for the rule
-  that a framework may start what is reached: without it, by an estimate on the exported
-  graph, the lists would have some 615 files and lack 9 of 100 tests. A guess at a name like `register` or `handle` ties most of the framework
-  together, and a function in it is run by 23 files. `--sure` is short there, and misses six of seven.
+- **For django it is the whole suite**, for 58 of the 60, and the answer says so with the reason. The
+  walk to the tests is not at fault. All of them reach the same component of 588 places where a
+  program or a request starts, and 54 of the 56 that lead there do so over guesses alone: `register`,
+  `handle` or `execute` on a value that nothing types. To leave out the rule that a framework may
+  start what is reached is no way out: by an estimate on the exported graph the lists would still have
+  some 615 files, and lack 9 of 100 tests. **What would shorten them is fewer guesses at those
+  names**, which is a matter of types (what `self.handle()` and `site.register()` are called on), not
+  of `affected`. A function there is run by 23 files on average; `--sure` lists 15 and misses six of
+  seven.
 
 What was tried and is not worth it: to treat a class with its bases and subclasses, all in the project,
 like one that stands alone ([known-limits.md](../analysis/known-limits.md)). On the exported graph of

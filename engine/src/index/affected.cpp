@@ -15,6 +15,7 @@
 #include <ranges>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -46,8 +47,10 @@ public:
         out.all = ask_.unknown;
         walk(out);
         out.deeper = walk_.deeper();
+        auto every = tests_.all();
+        out.known = every.size();
         if (out.all) {
-            out.files = tests_.all();
+            out.files = std::move(every);
         } else {
             if (ask_.outside && !out.doubts.empty()) {
                 for (const auto file : *ask_.outside) {

@@ -29,6 +29,7 @@
 #include "engine/index/index_snapshot.hpp"
 #include "engine/workspace/config.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -91,6 +92,8 @@ struct AffectedTests {
     std::vector<std::string> files;
     /// `files` is every test file the index knows, for `doubts` or AffectedAsk::unknown.
     bool all = false;
+    /// How many test files the index knows.
+    std::size_t known = 0;
     /// Those of them that proven edges alone tie to the change, the nearest first. A test may
     /// break that is not among them.
     std::vector<std::string> sure;

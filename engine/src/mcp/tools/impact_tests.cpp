@@ -43,6 +43,8 @@ TestsToRun tests_to_run(const ToolEnv& env, std::span<const std::uint32_t> seeds
     if (tests.all) {
         f.summary +=
             ": " + render::why_every_test(snap, unknown, tests.doubts, ask.outside.has_value());
+    } else if (const auto most = render::most_tests(tests); !most.empty()) {
+        f.summary += "; " + most;
     }
     f.body = "tests (" + total + "; the first " + std::to_string(tests.sure.size()) +
              " are proven, the nearest first):\n";

@@ -27,7 +27,8 @@ namespace {
 
 using indexer::IndexSnapshot;
 
-/// What a reader of every test file may want instead: both numbers, and how to get the few.
+/// What a reader of every test file, or of most, may want instead: both numbers, and how to get the
+/// few.
 std::string fewer(const indexer::AffectedTests& tests) {
     return tests.sure.empty()
                ? "no proven edge ties one of them to the change"
@@ -162,6 +163,10 @@ Answer verb_affected(Session& s) {
         } else if (!read.empty()) {
             err << "ulsp: a test that reads " << others(read, "other changed document")
                 << " is not looked for\n";
+        }
+        if (const auto most = render::most_tests(tests); !most.empty()) {
+            a.summary += "; " + most;
+            err << "ulsp: " << most << "; " << fewer(tests) << '\n';
         }
         if (!tests.unlisted.empty()) {
             err << "ulsp: no test runner is given " << others(tests.unlisted, "other such program")

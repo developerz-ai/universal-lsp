@@ -23,6 +23,11 @@ std::string why_every_test(const indexer::IndexSnapshot& snap,
                            const std::vector<std::string>& unknown,
                            const std::vector<indexer::Doubt>& doubts, bool bounded);
 
+/// `33 of all 40 test files are listed`: said of a list that is not every test and nearly reads
+/// like it, 20 or more and over half of those there are, when proven edges lead to fewer. "" for
+/// any other.
+std::string most_tests(const indexer::AffectedTests& tests);
+
 } // namespace ulsp::render
 
 #endif // ULSP_ENGINE_RENDER_AFFECTED_HPP

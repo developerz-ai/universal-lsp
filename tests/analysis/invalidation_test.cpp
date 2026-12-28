@@ -5,6 +5,10 @@
 
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <set>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -308,5 +312,45 @@ const std::vector<Save> kSaves{
 
 INSTANTIATE_TEST_SUITE_P(Saves, Invalidation, testing::ValuesIn(kSaves),
                          [](const auto& save) { return save.param.name; });
+
+// Whoever uses what is below the edit keeps its answers, and has them at other rows: of a file
+// written twice before anybody asks, and of two files.
+TEST(MovedRows, AreFollowedThroughEverySaveOfABatch) {
+    const std::string pair = "export function hit() {}\nexport function run() {}\n";
+    const auto above = [&](int more) {
+        std::string out;
+        for (int i = 0; i < more; ++i) {
+            out += "function above" + std::to_string(i) + "() {}\n";
+        }
+        return out + pair;
+    };
+    for (const auto start : {test::Start::extracted, test::Start::restored}) {
+        test::Project files{{"a.ts", above(1)},
+                            {"b.ts", pair},
+                            {"use.ts",
+                             "import { hit, run } from './a';\nimport * as b from './b';\n"
+                             "hit();\nrun();\nb.hit();\nb.run();\n"}};
+        test::ExtractedFiles extracted;
+        auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+        test::load(*graph, files, extracted);
+        std::set<std::string> unlabelled;
+        if (start == test::Start::restored) {
+            graph = test::restored(*graph, files, extracted);
+            unlabelled = {"a.ts", "b.ts", "use.ts"};
+        }
+        const std::vector<std::pair<std::string, int>> saves{
+            {"a.ts", 3}, {"b.ts", 2}, {"a.ts", 0}, {"a.ts", 2}, {"b.ts", 1}};
+        for (const auto& [path, more] : saves) {
+            files[path] = above(more);
+            test::feed(*graph, path, files[path], extracted);
+        }
+        for (const auto file : graph->settle()) {
+            const std::string path(graph->resolver().path(file));
+            EXPECT_NE(path, "use.ts") << "it is resolved anew, and nothing of it is moved";
+            unlabelled.erase(path);
+        }
+        EXPECT_EQ(test::differs(*graph, files, unlabelled, extracted), "");
+    }
+}
 
 } // namespace

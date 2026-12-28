@@ -10,8 +10,10 @@
 
 #include <array>
 #include <chrono>
+#include <fstream>
 #include <functional>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -51,9 +53,15 @@ protected:
         return all;
     }
 
+    std::string logged() const {
+        std::stringstream lines;
+        lines << std::ifstream(scratch_.path() / "log").rdbuf();
+        return lines.str();
+    }
+
     test::EndpointDir scratch_;
     core::FakeClock clock_;
-    core::Logger log_{{}, clock_};
+    core::Logger log_{{.file = scratch_.path() / "log"}, clock_};
     asio::io_context io_;
     daemon::Listener listener_;
     std::optional<transport::StreamConnection> connection_;
@@ -142,6 +150,17 @@ TEST_F(StreamConnectionTest, AnAnswerOverTheLimitStillGoesOut) {
     daemon::close_write(client_.get());
     const std::jthread serving([this] { io_.run(); });
     EXPECT_EQ(everything().size(), 2 * (transport::max_unsent + 2));
+}
+
+// Each agent that is closed leaves like this: a warning for each is what hides the others.
+TEST_F(StreamConnectionTest, AClientThatLeavesIsNoWarning) {
+    start([](std::string_view) {}, [] {});
+    client_.reset();
+    while (!closed_) {
+        connection_->send(std::string(4096, 'x'));
+        io_.run_one();
+    }
+    EXPECT_EQ(logged(), "");
 }
 
 TEST_F(StreamConnectionTest, HeldByItsOwnerItReadsOnWhenResumed) {

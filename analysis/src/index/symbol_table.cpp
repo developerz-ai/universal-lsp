@@ -161,7 +161,8 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
             base_flags | (exported ? symbol_flags::exported : 0) |
             (std::ranges::binary_search(titles, i) ? symbol_flags::test : 0) |
             (quoted ? symbol_flags::quoted : 0) |
-            (std::ranges::binary_search(confined, i) ? symbol_flags::confined : 0)));
+            (std::ranges::binary_search(confined, i) ? symbol_flags::confined : 0) |
+            ((d.modifiers[i] & extract::modifier::receiver) != 0 ? symbol_flags::extension : 0)));
         const auto key =
             extract::SymbolKey::make(path, facts.str(d.qualified_name[i]), d.kind[i], d.ordinal[i]);
         key_prefix.push_back(static_cast<std::uint32_t>(key.hash().high >> 32U));

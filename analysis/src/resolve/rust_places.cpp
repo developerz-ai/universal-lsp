@@ -76,8 +76,14 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
         out.add(found);
         return crate.known;
     };
+    if (declared(name)) {
+        return out;
+    }
+    for (const auto root : roots) {
+        static_cast<void>(paths_.uses(root)); // read: a name that it alone binds has an id then
+    }
     const auto sid = ws_.strings.find(name);
-    if (declared(name) || !sid) {
+    if (!sid) {
         return out;
     }
     // `extern crate a as b;` at the root of a crate names `b` in all of it.

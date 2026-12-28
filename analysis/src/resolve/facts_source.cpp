@@ -2,8 +2,13 @@
 
 #include "autoload.hpp"
 #include "engine/core/error.hpp"
+#include "engine/core/hash.hpp"
+#include "file_record.hpp"
 #include "member_writes.hpp"
+#include "outcome.hpp"
+#include "qualified_names.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -81,6 +86,52 @@ void reduce_to_surface(extract::FileFacts& f) {
 
 bool sets_autoload(const extract::FileFacts& facts) {
     return !Autoload::settings_of(facts).empty();
+}
+
+bool found_by_no_name(const extract::FileFacts& facts) {
+    const auto& defs = facts.defs;
+    const auto any_def = [&](const auto& has) {
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            if (has(d)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const auto capital = [&](extract::StrRef name) {
+        return php_folded(facts.str(name)) != facts.str(name);
+    };
+    if (c_family(facts.language)) {
+        return true; // CppNames: macros, parameters, what a `using` shows
+    }
+    if (facts.language == "rust" && any_def([&](std::uint32_t d) { // FileRecord::rust_moved
+            return defs.parent[d] == extract::kNone &&
+                   (defs.modifiers[d] & extract::modifier::relocated) != 0;
+        })) {
+        return true;
+    }
+    if (facts.language == "php" && any_def([&](std::uint32_t d) { // FileRecord::folded
+            return defs.kind[d] == extract::DefKind::function &&
+                   (capital(defs.name[d]) || capital(defs.qualified_name[d]));
+        })) {
+        return true;
+    }
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        if (!project_namespace(facts, i).empty()) {
+            return true;
+        }
+    }
+    // A class that its path does not name (FileRecord::file_class).
+    return std::ranges::any_of(facts.namespace_aliases->target,
+                               [](extract::StrRef target) { return target.length == 0; });
+}
+
+std::uint32_t package_key(std::string_view package) {
+    if (package.empty()) {
+        return 0;
+    }
+    const auto key = static_cast<std::uint32_t>(core::hash64(package));
+    return key == 0 ? 1 : key;
 }
 
 std::shared_ptr<const FactsSource> in_memory(std::shared_ptr<const extract::FileFacts> facts) {

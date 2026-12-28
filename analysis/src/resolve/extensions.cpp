@@ -63,7 +63,7 @@ std::optional<SymRef> Lookup::extension_receiver(std::uint32_t def) {
 
 std::optional<std::vector<SymRef>> Lookup::receiver_members(SymRef owner, std::string_view name,
                                                             RefContext context) {
-    const auto* extensions = ws_.names.extensions(consult(name));
+    const auto* extensions = ws_.names.extensions(self_.family, consult(name), ws_.records);
     if (extensions == nullptr) {
         return std::vector<SymRef>{};
     }
@@ -102,7 +102,7 @@ std::optional<std::vector<SymRef>> Lookup::receiver_members(SymRef owner, std::s
 Outcome Lookup::csharp_extensions(Outcome members, SymRef cls, Provenance certain,
                                   std::string_view name, RefContext context,
                                   std::uint32_t enclosing) {
-    const auto* extensions = ws_.names.extensions(consult(name));
+    const auto* extensions = ws_.names.extensions(self_.family, consult(name), ws_.records);
     if (extensions == nullptr) {
         return members;
     }

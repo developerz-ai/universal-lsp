@@ -28,6 +28,9 @@ bool seen_bare(const FileRecord& reader, const FileRecord& there, std::uint32_t 
 /// The name of the class that the others of its family see what `record`, at `path`, declares
 /// outside its types in; empty when it declares nothing there, or nobody sees it.
 std::string file_class(const FileRecord& record, std::string_view path);
+/// The same by the path alone: `ending` is the language's (plugin::Elsewhere::file_class). What the
+/// file says of itself (`@file:JvmName`) is another one.
+std::string file_class(std::string_view path, std::string_view ending);
 
 /// `spec` names that class of `record`: `shop.UtilKt`.
 bool names_file_class(const Workspace& ws, const FileRecord& record, std::string_view spec);

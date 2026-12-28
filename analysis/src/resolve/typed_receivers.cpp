@@ -317,7 +317,8 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
         // C#: an extension method in scope here, where the type has none or beside one.
         auto p = Provenance::resolved;
         if (const auto cls =
-                self_.language == "csharp" && ws_.names.extensions(consult(name)) != nullptr
+                self_.language == "csharp" &&
+                        ws_.names.extensions(self_.family, consult(name), ws_.records) != nullptr
                     ? at.type_named(type, scope, p)
                     : std::nullopt) {
             return csharp_extensions(std::move(o), *cls, p, name, context, enclosing);

@@ -52,6 +52,12 @@ public:
 
     bool provides(resolve::FileId file) const override { return of_->provides(file); }
 
+    std::uint32_t package(resolve::FileId file) const override { return of_->package(file); }
+
+    bool found_by_no_name(resolve::FileId file) const override {
+        return of_->found_by_no_name(file);
+    }
+
     void add_named(std::string_view name, std::vector<Def>& out) const override {
         of_->add_named(name, out);
     }
@@ -110,6 +116,11 @@ struct Opened {
             std::make_shared<const test::SavedProject>(first, files, extracted));
         nodes = first.sink().node_count();
         edges = first.sink().edge_count();
+        for (const auto& [path, text] : files) {
+            if (resolve::Resolver::is_config(path)) {
+                (void)graph.restore_config(path, text).value();
+            }
+        }
         graph.attach(saved);
     }
 
@@ -190,6 +201,134 @@ TEST(SavedFiles, AWriteOfAMemberReadsThoseThatMayHaveIt) {
     EXPECT_LE(read.size(), 4U);
 }
 
+/// A function `run<n>` that calls `run<next>` in another file, as each language does it: the path
+/// of its file and the text.
+using Linked = std::pair<std::string, std::string> (*)(const std::string& n,
+                                                       const std::string& next);
+
+const std::map<std::string, Linked> kLinked{
+    {"clojure",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"src/r" + n + ".clj", "(ns r" + n + " (:require [r" + next +
+                                                    " :as other]))\n(defn run" + n +
+                                                    " [] (other/run" + next + "))\n"};
+     }},
+    {"csharp",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"R" + n + ".cs", "using N" + next + ";\nnamespace N" + n +
+                                               ";\npublic class R" + n +
+                                               " {\n  public static int run" + n + "() { return R" +
+                                               next + ".run" + next + "(); }\n  static int far" +
+                                               n + "(this R" + n + " r) => 1;\n}\n"};
+     }},
+    {"dart",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"lib/r" + n + ".dart", "import 'r" + next + ".dart';\nint run" + n +
+                                                     "() => run" + next + "();\n"};
+     }},
+    {"elixir",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"lib/r" + n + ".ex", "defmodule R" + n + " do\n  def run" + n +
+                                                   "(), do: R" + next + ".run" + next +
+                                                   "()\nend\n"};
+     }},
+    {"erlang",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"src/r" + n + ".erl", "-module(r" + n + ").\n-export([run" + n +
+                                                    "/0]).\nrun" + n + "() -> r" + next + ":run" +
+                                                    next + "().\n"};
+     }},
+    {"go",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"q" + n + "/r.go",
+                          "package q" + n + "\n\nimport \"m/q" + next + "\"\n\ntype Port" + n +
+                              " interface {\n\tstep" + n + "()\n}\n\nfunc Run" + n +
+                              "() int {\n\treturn q" + next + ".Run" + next + "()\n}\n"};
+     }},
+    {"haskell",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"src/R" + n + ".hs", "module R" + n + " where\nimport R" + next +
+                                                   "\nrun" + n + " = run" + next + "\n"};
+     }},
+    {"java",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"p" + n + "/R" + n + ".java",
+                          "package p" + n + ";\nimport p" + next + ".*;\npublic class R" + n +
+                              " {\n  public static int run" + n + "() { return R" + next + ".run" +
+                              next + "(); }\n}\n"};
+     }},
+    {"kotlin",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"p" + n + "/r" + n + ".kt", "package p" + n + "\nimport p" + next +
+                                                          ".run" + next + "\nfun String.far" + n +
+                                                          "(): Int = 1\nfun run" + n +
+                                                          "(): Int { return run" + next + "() }\n"};
+     }},
+    {"php",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"src/R" + n + ".php", "<?php\nnamespace App;\nuse App\\R" + next +
+                                                    ";\nclass R" + n + " {\n  static function run" +
+                                                    n + "() { return R" + next + "::run" + next +
+                                                    "(); }\n}\n"};
+     }},
+    {"rust",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"src/r" + n + ".rs", "use crate::r" + next + "::run" + next +
+                                                   ";\npub fn run" + n + "() -> i32 { run" + next +
+                                                   "() }\n"};
+     }},
+    {"scala",
+     [](const std::string& n, const std::string& next) {
+         return std::pair{"p" + n + "/R" + n + ".scala", "package p" + n + "\nimport p" + next +
+                                                             ".R" + next + "\nobject R" + n +
+                                                             " {\n  def run" + n + "(): Int = R" +
+                                                             next + ".run" + next + "()\n}\n"};
+     }},
+    {"swift", [](const std::string& n, const std::string& next) {
+         return std::pair{"Sources/App/R" + n + ".swift",
+                          "func run" + n + "() -> Int { return run" + next + "() }\n"};
+     }}};
+
+class SavedLanguages : public testing::TestWithParam<std::string> {};
+
+// A package, a crate's root, an extension's receiver: each leads from the file that asks to those
+// it means, and nobody else is read.
+TEST_P(SavedLanguages, AChangeReadsWhatItMeansAndNoOther) {
+    constexpr int kMany = 40;
+    const auto linked = kLinked.at(GetParam());
+    Files files{{"go.mod", "module m\n"},
+                {"Cargo.toml", "[package]\nname = \"m\"\nedition = \"2021\"\n"}};
+    std::string root;
+    for (int i = 0; i < kMany; ++i) {
+        files.insert(linked(std::to_string(i), std::to_string((i + 1) % kMany)));
+        root += "mod r" + std::to_string(i) + ";\n";
+    }
+    if (GetParam() == "rust") {
+        files["src/main.rs"] = root;
+    }
+    Opened opened(files);
+    EXPECT_EQ(opened.saved->read(), std::set<std::string>{});
+    const auto [path, text] = linked("7", "20");
+    const auto read = opened.read_by(path, text);
+    const std::set<std::string> expected{path, linked("8", "9").first, linked("20", "21").first,
+                                         linked("6", "7").first, "src/main.rs"};
+    for (const auto& each : read) {
+        EXPECT_TRUE(expected.contains(each)) << each;
+    }
+    files[path] = text;
+    std::set<std::string> unlabelled;
+    for (const auto& [other, unused] : files) {
+        unlabelled.insert(other);
+    }
+    EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "");
+}
+
+INSTANTIATE_TEST_SUITE_P(Each, SavedLanguages,
+                         testing::Values("clojure", "csharp", "dart", "elixir", "erlang", "go",
+                                         "haskell", "java", "kotlin", "php", "rust", "scala",
+                                         "swift"),
+                         [](const auto& run) { return run.param; });
+
 /// 40 classes that an application loads and as many tests of them, by the names of files.
 Files framework() {
     Files files{{"config/application.rb",
@@ -263,14 +402,30 @@ public:
     bool sets_autoload(FileId /*file*/) const override { return false; }
 
     bool provides(FileId /*file*/) const override { return false; }
+
+    std::uint32_t package(FileId /*file*/) const override { return 0; }
+
+    bool found_by_no_name(FileId /*file*/) const override { return false; }
 };
 
 // A cache that forgot it would have the change answered without that file.
 TEST(SavedFiles, AreRefusedWhenTheySayLessThanTheirFactsDo) {
     for (const auto& [path, text] :
          Files{{"config/application.rb", "config.autoload_paths << 'other'\n"},
-               {"py/conftest.py", "import pytest\n"}}) {
-        const auto files = framework();
+               {"cs/Usings.cs", "global using Other;\n"},
+               {"p/Till.java", "package p;\nclass Till { }\n"},
+               {"p/more.kt", "package p\nfun far(): Int { return 2 }\n"},
+               {"py/conftest.py", "import pytest\n"},
+               {"src/main.rs", "mod till;\n"},
+               {"src/till.h", "int till(void);\n"},
+               {"web/till.php", "<?php\nfunction till() {}\n"}}) {
+        auto files = framework();
+        files.insert({{"cs/Usings.cs", "global using Shop;\n"},
+                      {"p/Till.java", "package p;\nclass Till { int total() { return 1; } }\n"},
+                      {"p/more.kt", "@file:JvmName(\"Tools\")\nfun far(): Int { return 1 }\n"},
+                      {"src/main.rs", "#[path = \"other.rs\"]\nmod till;\n"},
+                      {"src/till.h", "int till(int n);\n"},
+                      {"web/till.php", "<?php\nfunction Till() {}\n"}});
         test::ExtractedFiles extracted;
         graph::CodeGraph first(parse::LanguageRegistry::builtin());
         test::load(first, files, extracted);

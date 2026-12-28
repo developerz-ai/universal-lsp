@@ -46,11 +46,14 @@ struct FactsSummary {
     bool tests = false;
     /// The same of what only its name calls one (TestKind::named).
     bool named_tests = false;
-    /// What a warm start asks of every file, for no name of the file leads to it: a literal says
-    /// where constants are autoloaded from, a framework hands on what a function gives
-    /// (analysis::resolve::Saved).
+    /// What a warm start asks of every file, for no name of the file leads to it
+    /// (analysis::resolve::Saved): a literal says where constants are autoloaded from, a framework
+    /// hands on what a function gives, and all else that is so.
     bool sets_autoload = false;
     bool provides = false;
+    bool found_by_no_name = false;
+    /// analysis::resolve::package_key.
+    std::uint32_t package = 0;
 
     friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
 };

@@ -93,7 +93,8 @@ public:
             });
         };
         return has(facts->defs.name) || has(facts->refs.name) || has(facts->refs.receiver_type) ||
-               has(facts->imports.bound_names) || has(facts->imports.exported_names);
+               has(facts->imports.bound_names) || has(facts->imports.exported_names) ||
+               has(facts->imports.spec);
     }
 
     bool sets_autoload(FileId file) const override {
@@ -102,6 +103,14 @@ public:
 
     bool provides(FileId file) const override {
         return std::ranges::any_of(files_.at(file).facts->surface().tests.kind, extract::provides);
+    }
+
+    std::uint32_t package(FileId file) const override {
+        return resolve::package_key(files_.at(file).facts->surface().package);
+    }
+
+    bool found_by_no_name(FileId file) const override {
+        return resolve::found_by_no_name(files_.at(file).facts->surface());
     }
 
     void add_named(std::string_view name, std::vector<Def>& out) const override {
@@ -226,7 +235,14 @@ private:
             if (std::ranges::binary_search(confined, d)) {
                 continue;
             }
-            const Def def{.ref = {id, d}, .kind = defs.kind[d], .global = !in_a_body(defs, d)};
+            const auto around = defs.parent[d];
+            const Def def{.ref = {id, d},
+                          .kind = defs.kind[d],
+                          .global = !in_a_body(defs, d),
+                          .extension = (defs.modifiers[d] & extract::modifier::receiver) != 0,
+                          .of_interface = defs.kind[d] == extract::DefKind::method &&
+                                          around != extract::kNone &&
+                                          defs.kind[around] == extract::DefKind::interface};
             named_[std::string(facts->surface().str(defs.name[d]))].push_back(def);
             qualified_[std::string(facts->surface().str(defs.qualified_name[d]))].push_back(def);
         }

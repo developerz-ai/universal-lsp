@@ -8,6 +8,7 @@
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -22,6 +23,10 @@ public:
         extract::DefKind kind = extract::DefKind::function;
         /// Nested in no function or method.
         bool global = false;
+        /// modifier::receiver.
+        bool extension = false;
+        /// A method that an interface declares.
+        bool of_interface = false;
     };
 
     Saved() = default;
@@ -44,11 +49,16 @@ public:
     /// reference or of what an import binds. Never false for a file that does.
     virtual bool may_have(FileId file, std::string_view name) const = 0;
 
-    /// Whether a literal of the file says where constants are autoloaded from (Autoload), and
-    /// whether a framework hands on what a function of it gives (extract::provides). What says
-    /// it is asked for by no name of the file: never false for one that does.
+    // What of a file is asked for by none of its names. Never false, or 0, for one that has it.
+
+    /// A literal of the file says where constants are autoloaded from (Autoload).
     virtual bool sets_autoload(FileId file) const = 0;
+    /// A framework hands on what a function of it gives (extract::provides).
     virtual bool provides(FileId file) const = 0;
+    /// package_key() of the package it says it is in.
+    virtual std::uint32_t package(FileId file) const = 0;
+    /// The same of all else (resolve::found_by_no_name).
+    virtual bool found_by_no_name(FileId file) const = 0;
 
     /// Adds the definitions called `name`, and those whose qualified name it is, by file and row,
     /// but for those that no other file has a name for (extract::confined).

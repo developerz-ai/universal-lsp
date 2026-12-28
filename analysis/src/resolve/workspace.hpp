@@ -51,9 +51,9 @@ struct Workspace {
     ~Workspace() = default;
 
     /// Starts out as `workspace`, which stays as it is and outlives this. Of a file of it
-    /// nothing is read before somebody asks for the file, for a name it has or for a file it
-    /// waits for. Only where no name leads to what a file adds to the tables below, its
-    /// language's rules being what they are, is it read at once.
+    /// nothing is read before somebody asks for the file, for a name or a package it has or for a
+    /// file it waits for. One that adds to the tables below what none of these leads to says so
+    /// (Saved::found_by_no_name), and is read at once.
     void attach(std::shared_ptr<const Saved> workspace);
 
     /// A saved file's part in the tables below that are not by the names of its definitions
@@ -66,7 +66,7 @@ struct Workspace {
     std::optional<FileId> join_one_with(Sid name);
 
     // What `names` has of files that no name of a definition leads to, each file that may have
-    // some of it joined first.
+    // some of it joined first. Good until a file changes.
 
     /// The references that include or inherit something called `name`, by the files of `family`.
     std::span<const Inclusion> included(Sid family, Sid name);
@@ -75,6 +75,10 @@ struct Workspace {
     /// The functions of a family's files whose result a framework hands on under `name`
     /// (`@provider`); under kEverywhere, those it hands to every test.
     std::span<const SymRef> providers(Sid family, Sid name);
+    /// The files that say they are in `package`, of the languages that ask for one.
+    std::span<const FileId> in_package(Sid package);
+    /// The files whose class is called `name` (FileRecord::file_class).
+    std::span<const FileId> file_class(Sid name);
 
     /// FileRecord::language of a live file, which is not read for it.
     std::string_view language(FileId file) const;
@@ -107,12 +111,22 @@ struct Workspace {
     CppNames cpp_names;
     MemberWrites member_writes;
     ReverseNames reverse;
-    /// By saved file: its part is in the tables (join()). And by name asked about, the first
-    /// file not looked at.
+    /// By saved file: its part is in the tables (join()).
     std::vector<bool> joined;
-    FlatMap<Sid, FileId> joined_to;
-    /// The saved files not joined yet whose functions a framework hands to others.
-    std::vector<FileId> providing;
+
+    /// Which saved files are joined when, beside those that were at the start.
+    struct Joins {
+        /// Those that may inherit, include or write what somebody asks for by its name, and by
+        /// that name, the first of them not looked at.
+        std::vector<FileId> under_names;
+        FlatMap<Sid, std::uint32_t> looked_to;
+        /// Those whose functions a framework hands to others.
+        std::vector<FileId> providing;
+        FlatMap<std::uint32_t, std::vector<FileId>> of_package; // package_key()
+        StringMap<std::vector<FileId>> of_class;                // file_class() of the path
+    };
+
+    Joins joins;
     WorkCount candidates_examined;
     EditedFiles edited;
     /// References resolved through a Tier 3 receiver type (cumulative).

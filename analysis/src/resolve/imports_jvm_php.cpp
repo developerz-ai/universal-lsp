@@ -166,7 +166,7 @@ std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, Sid fa
             out.push_back(entry.ref.file);
         }
     }
-    for (const auto file : ws.names.file_class(name)) { // `import shop.UtilKt;`
+    for (const auto file : ws.file_class(name)) { // `import shop.UtilKt;`
         ws.candidates_examined.step();
         const auto& target = ws.records[file];
         if (target.family == family && target.language != language &&
@@ -193,7 +193,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         spec.remove_suffix(2);
         std::vector<FileId> jvm;
         if (!static_import) {
-            const auto files = ws.names.in_package(ws.strings.intern(spec));
+            const auto files = ws.in_package(ws.strings.intern(spec));
             std::ranges::copy_if(files, std::back_inserter(jvm),
                                  [&](FileId file) { return ws.records[file].family == family; });
             out.targets = visible_files(ws, *roots, jvm, false);

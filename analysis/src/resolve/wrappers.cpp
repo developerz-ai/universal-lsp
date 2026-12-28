@@ -108,7 +108,8 @@ bool Wrappers::extended(const TypeIn& in, std::string_view name) {
     const auto whole =
         lookup_.ws_.strings.find(std::string(type) + std::string(record.sep) + std::string(name));
     // C#, Kotlin: an extension is written for any type, and which is not read here.
-    if (lookup_.ws_.names.extensions(lookup_.consult(name)) != nullptr) {
+    auto& ws = lookup_.ws_;
+    if (ws.names.extensions(record.family, lookup_.consult(name), ws.records) != nullptr) {
         return true;
     }
     return whole && std::ranges::any_of(lookup_.ws_.names.by_qname(*whole),

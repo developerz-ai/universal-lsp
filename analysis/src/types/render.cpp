@@ -424,6 +424,12 @@ bool FileTypes::is_self(TermId type) const {
     return !exhausted() && t.kind == TermKind::nominal && solver_.is_self(t.name);
 }
 
+bool FileTypes::beside_import(std::string_view name) const {
+    const auto& names = solver_.doubts().beside_import;
+    return !names.empty() &&
+           std::ranges::any_of(names, [&](Sym each) { return store_.name(each) == name; });
+}
+
 bool FileTypes::readable(const Site& site) const {
     const auto& t = store_.term(foreign_base(site.type));
     const auto from = t.kind == TermKind::nominal ? store_.written_in(t.name) : kNoId;

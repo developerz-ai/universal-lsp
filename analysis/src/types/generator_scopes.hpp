@@ -28,6 +28,9 @@ inline std::string passed_step(std::string_view method, std::size_t place) {
     return place == 1 ? named : named + ":" + std::to_string(place);
 }
 
+/// The variable that is the type of `member` of `klass`.
+TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
+
 struct Binding {
     TermId type = 0;
     bool annotated = false;
@@ -62,6 +65,9 @@ struct Scope {
     FlatSet<std::string_view> elsewhere;
     /// Python: the names it says are of a scope around it (`global`, `nonlocal`).
     FlatSet<std::string_view> outer;
+    /// Python: the names that an import binds here, and those that anything else does. None is
+    /// no value of a name: nothing is read of it.
+    FlatSet<std::string_view> imported, given;
     /// Where its own begin in Generator::variables_.
     std::size_t variables = 0;
     /// The local names around it are not seen from inside.

@@ -58,6 +58,8 @@ struct Doubts {
     std::vector<OpenMember> members;
     /// The constraints that read a member of a table written out: `{ api: new Api() }`.
     std::vector<std::uint32_t> entries;
+    /// Python: names that an import binds, and something else in the same scope.
+    FlatSet<Sym> beside_import;
     /// By VarId, as `found`: the bit `i % 64` for the member `i` its type rests on.
     std::vector<std::uint64_t> rests;
 

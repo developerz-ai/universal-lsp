@@ -125,6 +125,8 @@ public:
     bool readable(const Site& site) const;
     /// `type` is `self`: an instance of whatever the method is called on.
     bool is_self(TermId type) const;
+    /// Python: `api` of `try: from lib import api`, `except ImportError: api = make()`.
+    bool beside_import(std::string_view name) const;
     /// The nominal name a receiver of `type` has ("Store" for
     /// `Store | undefined`), or empty.
     std::string nominal_name(TermId type) const;

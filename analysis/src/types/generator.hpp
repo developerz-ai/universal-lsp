@@ -27,9 +27,6 @@
 
 namespace ulsp::analysis::types::detail {
 
-/// The variable that is the type of `member` of `klass`.
-TermId slot(Solver& solver, Sym klass, Sym member, bool is_static);
-
 class Generator {
 public:
     Generator(const RuleIndex& index, std::string_view source, Solver& solver,
@@ -266,6 +263,7 @@ private:
     /// The names in an assigned pattern hold something, not known what.
     void overwrite_unknown(TSNode pattern, int depth);
     void overwrite_name(TSNode n, std::string_view name);
+    void given(std::string_view name, bool by_import = false); ///< Python: Scope::given
     /// `for x in all`: the name holds `value`, a variable that nothing else holds, from there
     /// on; `declares`: it may be a new one.
     void overwrite_with(TSNode target, TermId value, bool declares, int depth);

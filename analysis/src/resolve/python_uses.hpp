@@ -33,6 +33,11 @@ public:
     /// `IncEx = Union[int, str]`, `class Till(Base)` of `Base = declarative_base()`.
     Outcome value(std::uint32_t ref);
 
+    /// `o`, the member `name` of what an import binds `receiver` to, and the ones of what else its
+    /// scope gives it: `try: from lib import api`, `except ImportError: api = Api()`.
+    Outcome or_assigned(Outcome o, std::string_view receiver, std::string_view name,
+                        extract::RefContext context, std::uint32_t enclosing);
+
     /// What `Till(limit=3)` runs of class `cls`: its `__init__`, or the nearest base's. None where
     /// a constructor may be made that takes a field `keyword`: `limit: int` in the body of a class
     /// that a decorator is given, of a base of such a one, or of one with a base that is not here.

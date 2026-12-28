@@ -149,6 +149,7 @@ Two things that are started without an edge are followed too:
 `mod tests`, `it "adds" do`), or its path is one that a runner is given (`*_test.go`, `test_x.py`,
 `x.test.ts`). A helper, a fixture and a `run.sh` beside them are not; a line on stderr, and `unlisted` of
 `--json`, name a program beside the tests that is left out, for it may be how some of them are run.
+What a framework loads for the tests (`conftest.py`, `spec/support/`, factories) is no such program.
 In a language whose plugin does not say which files are tests (C, Objective-C), every file of code
 with the path of a test is (`tests/`, `spec/`). `no_test_rule` of `--json` names the languages that
 have files here and no rule for what a test in one looks like.

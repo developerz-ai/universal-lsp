@@ -60,7 +60,8 @@ public:
             out.files = list();
         }
         out.unlisted = tests_.others([&](std::uint32_t file) {
-            return (out.all || walk_.touched(file)) && starts_.at_file(file);
+            return (out.all || walk_.touched(file)) && starts_.at_file(file) &&
+                   given(file).empty(); // a framework loads it for the tests
         });
         return out;
     }

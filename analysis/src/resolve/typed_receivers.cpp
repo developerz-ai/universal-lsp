@@ -32,6 +32,10 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
     const auto type = in.type;
     const auto enclosing = in.enclosing;
     if (type.starts_with(extract::kInPlace)) {
+        if (const auto holder = holder_in_place(self_, in);
+            holder != extract::kNone && file_ != ws_.asking) {
+            consult(facts_.str(facts_.defs.name[holder]));
+        }
         return member_in_place(self_, in, consult(name), context);
     }
     if (type == GlobalTypes::kOfWindow) {

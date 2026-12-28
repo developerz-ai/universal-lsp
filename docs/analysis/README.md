@@ -851,8 +851,10 @@ count as changed.
   asked for a class with such a base or member re-resolves
   (`dependents_of_open_imports`). In ECMAScript a name with more definitions than a
   lookup looks through (128) concerns fewer than all who asked for it: those that got to
-  the class or the object it is in, or import the file (`resolve/definition_readers.hpp`);
-  what an import binds concerns those that look through the file's types and bases
+  the class or the object it is in, or import the file (`resolve/definition_readers.hpp`).
+  A member of a type written in place concerns those that asked for the function or the value it
+  is written in: a hint that says only the place has them ask for that one (`holder_in_place`).
+  What an import binds concerns those that look through the file's types and bases
   (`resolve/import_readers.cpp`). Where that is not certain it is all who asked, and so it is
   past 64 names that would have to be looked for in every saved file. A body
   edit re-resolves none. A save

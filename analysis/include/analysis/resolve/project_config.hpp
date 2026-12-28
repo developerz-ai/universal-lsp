@@ -35,6 +35,8 @@ struct TsConfig {
     std::vector<std::string> conditions;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
     std::string extends;
+
+    bool operator==(const TsConfig&) const = default;
 };
 
 /// A file that a name of a package may stand for: which of them is meant, the conditions around
@@ -45,12 +47,16 @@ struct PackageTarget {
     /// The outermost condition around it that neither Node nor TypeScript knows by itself
     /// (`@acme/source`, `browser`); empty: none is.
     std::string condition;
+
+    bool operator==(const PackageTarget&) const = default;
 };
 
 /// A name of a package, with at most one `*`, and its targets in the order they are tried.
 struct PackageName {
     std::string name;
     std::vector<PackageTarget> targets;
+
+    bool operator==(const PackageName&) const = default;
 };
 
 struct PackageJson {
@@ -63,6 +69,8 @@ struct PackageJson {
     std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
+
+    bool operator==(const PackageJson&) const = default;
 };
 
 /// A composer.json PSR-4 rule: classes under `prefix` (`Acme\` as PHP spells it, with its
@@ -70,6 +78,8 @@ struct PackageJson {
 struct Psr4 {
     std::string prefix;
     std::string dir;
+
+    bool operator==(const Psr4&) const = default;
 };
 
 /// One compile_commands.json: file -> its include directories, in its command's
@@ -77,6 +87,8 @@ struct Psr4 {
 struct CompileDb {
     std::map<std::string, std::vector<std::string>, std::less<>> by_file;
     std::vector<std::string> all;
+
+    bool operator==(const CompileDb&) const = default;
 };
 
 class ProjectConfig {
@@ -88,7 +100,9 @@ public:
     /// True for the base names this class reads.
     static bool is_config(std::string_view path) noexcept;
 
-    /// Replaces the document at `path`. Fails with a ConfigError naming the
+    /// Replaces the document at `path`; false when it says what the previous version did, of
+    /// all that is kept here. So whatever else is read of one is a field of its struct, which
+    /// `==` compares, or an edit of it is taken for none. Fails with a ConfigError naming the
     /// file when it does not parse; the previous version is dropped either way.
     core::Result<bool> set(std::string_view path, std::string_view content);
     void remove(std::string_view path);

@@ -127,8 +127,8 @@ describe('a run', () => {
     const cells = row.split('|').map((cell) => cell.trim());
     expect(cells.slice(1, 5)).toEqual(['rack', '200', '20', '4000']);
     expect(cells.slice(5, -1)).toEqual([
-      ...['1.00 s', '50 ms', '—', '300 ms', '—'],
-      ...['25%', '30%', '25', '22', '0'],
+      ...['1.00 s', '50 ms, 5.0%', '—', '300 ms, 30.0%', '—'],
+      ...['25%', '25', '22', '0'],
     ]);
   });
 

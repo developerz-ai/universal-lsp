@@ -220,6 +220,9 @@ soon it does is counted in `stop_steps_test`. `fuzz_extract` is the open-ended v
 files as data (`set_config`: tsconfig.json, package.json, go.mod, go.work, Cargo.toml, composer.json,
 compile_commands.json, .csproj and Directory.Build.props/.targets — never a compiler
 or MSBuild), then `settle()` resolves the dirty files and rewrites only their edges.
+A build file that is saved makes every file resolve again, or none: what is read of it is kept
+as a value and compared (`ProjectConfig::set`), so a version that goes up is no news. C#'s always
+count as changed.
 
 - **C# projects** (`resolve/csharp_projects.hpp`): a `global using` (a source file's,
   a `<Using>` item, the SDK's `<ImplicitUsings>`) holds in the files its own project
@@ -812,14 +815,14 @@ or MSBuild), then `settle()` resolves the dirty files and rewrites only their ed
   cache numbers only its bases where the same text just extracted numbers every
   reference (`reduce_to_surface`). Stored edges name targets
   by row: when definitions above a target come or go, its readers' edges take
-  the new rows (`Resolver::move_rows`) without re-resolving.
+  the new rows (`Resolver::move_rows`) without re-resolving, once for all the files of a batch.
   `tests/analysis/random_saves_test.cpp` holds all of it to one rule: after any
   save, the updated graph says what a fresh one says, and waits for at least what
   that one waits for. Every run is made on a graph extracted in place and on one
   restored as a daemon starts (`restored.hpp`). Its seeds meet a rare case once in
   thousands of saves; what one ever found is a row in `invalidation_test.cpp`.
-  `crowded_names_test.cpp` does the same where 130 classes have each name, with a row
-  for each way an edit gets past that crowd.
+  `crowded_names_test.cpp` and, for Python, `crowded_members_test.cpp` do the same where 130
+  classes have each name, with a row for each way an edit gets past that crowd.
   `ResolveStats::files_resolved` is the counter the tests assert on.
 - **Synthesized**: test file → subject file by naming (`foo.test.ts`,
   `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an

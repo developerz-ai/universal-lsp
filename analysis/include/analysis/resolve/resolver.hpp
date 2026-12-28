@@ -23,6 +23,8 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -43,8 +45,8 @@ public:
 
     /// tsconfig.json, package.json, go.mod, go.work, compile_commands.json, composer.json,
     /// Rust's Cargo.toml, and C#'s .csproj, Directory.Build.props and .targets, read as data.
-    /// Every file re-resolves on the next resolve(), unless a Cargo.toml, go.mod or go.work
-    /// changed nothing that is read of it (false). A document that does not parse fails with
+    /// Every file re-resolves on the next resolve(), unless nothing changed that is read of the
+    /// document (false; C#'s always count as changed). A document that does not parse fails with
     /// ConfigError and is dropped, but for C#'s and Rust's: one is kept as a document of unknown
     /// content, whose projects compile any file perhaps and whose packages name no crate
     /// for certain, since dropping it would answer as if it did not exist.
@@ -69,9 +71,9 @@ public:
     bool as_saved(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
-    /// What the readers stored names `file`'s definitions by row: gives them
-    /// the new rows. No answer changes, so nothing resolves again for it.
-    void move_rows(FileId file, const MovedRows& moved);
+    /// What the readers stored names `file`'s definitions by row: the next resolve() gives
+    /// them the new rows. No answer changes, so nothing resolves again for it.
+    void move_rows(FileId file, MovedRows moved);
     /// Forces `file` to re-resolve (its edges were cut by a removal elsewhere).
     void mark_dirty(FileId file);
 
@@ -116,12 +118,17 @@ private:
     /// `path` is new or gone.
     void check_autoload_marker(std::string_view path);
     void mark_autoloading_dirty();
+    /// Gives whoever uses a definition that moved its new row, once for all of moved_: but for
+    /// the `dirty`, sorted, whose edges are told anew.
+    void follow_moves(std::span<const FileId> dirty);
 
     std::unique_ptr<Workspace> ws_;
     std::uint64_t files_resolved_ = 0;
     bool all_dirty_ = false;
     bool autoload_moved_ = false; // every file of the language that has it resolves again
     std::vector<FileId> dirty_;
+    /// Since the last resolve(), in their order.
+    std::vector<std::pair<FileId, MovedRows>> moved_;
     /// The paths of the files that are new or gone since the last resolve().
     std::vector<std::string> came_or_went_;
     std::vector<FileId> cut_short_;

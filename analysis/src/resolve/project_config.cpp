@@ -91,6 +91,15 @@ void most_specific_first(std::vector<PackageName>& names) {
                              [](const PackageName& n) { return n.name.find('*'); });
 }
 
+/// Keeps `next` as what the document in `dir` says: whether that is anything else than before.
+template <class T>
+bool keep(std::map<std::string, T, std::less<>>& held, const std::string& dir, T next) {
+    const auto [at, added] = held.try_emplace(dir);
+    const bool changed = added || at->second != next;
+    at->second = std::move(next);
+    return changed;
+}
+
 std::vector<std::string> split_command(std::string_view command) {
     std::vector<std::string> out;
     std::string cur;
@@ -179,12 +188,12 @@ void ProjectConfig::remove(std::string_view path) {
 }
 
 core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view content) {
-    remove(path);
     const std::string dir(paths::dirname(path));
     const auto base = paths::basename(path);
     const Doc doc = parse_json(content);
     yyjson_val* root = doc ? yyjson_doc_get_root(doc.get()) : nullptr;
     if (root == nullptr) {
+        remove(path);
         return core::fail(bad(path, "not valid JSON"));
     }
     if (base == "tsconfig.json" || base == "jsconfig.json") {
@@ -218,8 +227,9 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             }
             ts.paths.emplace_back(std::string(str(key)), std::move(targets));
         }
-        tsconfigs_[dir] = std::move(ts);
-    } else if (base == "package.json") {
+        return keep(tsconfigs_, dir, std::move(ts));
+    }
+    if (base == "package.json") {
         PackageJson pkg;
         pkg.dir = dir;
         pkg.name = std::string(str(yyjson_obj_get(root, "name")));
@@ -262,11 +272,14 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 break;
             }
         }
-        packages_[dir] = std::move(pkg);
-    } else if (base == "compile_commands.json") {
-        compile_dbs_[dir] = read_compile_db(dir, root);
+        return keep(packages_, dir, std::move(pkg));
+    }
+    if (base == "compile_commands.json") {
+        const bool changed = keep(compile_dbs_, dir, read_compile_db(dir, root));
         merge_include_dirs();
-    } else if (base == "composer.json") {
+        return changed;
+    }
+    if (base == "composer.json") {
         std::vector<Psr4> rules;
         for (const char* section : {"autoload", "autoload-dev"}) {
             yyjson_val* key = nullptr;
@@ -297,7 +310,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         }
         std::ranges::stable_sort(rules, std::greater<>{},
                                  [](const Psr4& r) { return r.prefix.size(); });
-        composer_[dir] = std::move(rules);
+        return keep(composer_, dir, std::move(rules));
     }
     return true;
 }

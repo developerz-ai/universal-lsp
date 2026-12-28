@@ -87,11 +87,12 @@ fails on:
   and all it says of itself. `tmp/qa/<date>/pull/<project>-*.txt` lists each;
 - **a `sync` with nothing to do that finds something**: what the one before it, or the daemon, missed.
 
-What it costs is a report, not a verdict: the CPU of the pull as a share of the first index, beside
-the share of the **bytes** that changed. By files it reads far worse than it is: what a pull changes
-are the large files, on django 3% of the source files and 19% of their bytes. `resolved` is how many
-files were looked up again (`ulsp sync --json`), `had to` how many have other edges for it: what
-separates the two is work for nothing. `bin/check --deep` runs four of the ten.
+What it costs is a report, not a verdict: the CPU of an edit and of the pull, with its share of the
+first index of the same run, which is what to compare where two machines are not alike. A pull's is
+to be read beside the share of the **bytes** that changed. By files it reads far worse than it is:
+what a pull changes are the large files, on django 3% of the source files and 19% of their bytes.
+`resolved` is how many files were looked up again (`ulsp sync --json`), `had to` how many have other
+edges for it: what separates the two is work for nothing. `bin/check --deep` runs four of the ten.
 
 ## The daemon soak
 

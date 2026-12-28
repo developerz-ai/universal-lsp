@@ -37,8 +37,10 @@ std::string crowd(const std::string& name) {
     });
 }
 
-/// `change(n)` is given to a graph that was `saved` or built from the text of its files.
-void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false) {
+/// `change(n)` is given to a graph that was `saved` or built from the text of its files. The cost
+/// is that of saying who resolves again, and of resolving them where it is `settled`.
+void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false,
+                         bool settled = false) {
     const auto cost = [&](int n) {
         const auto [before, written] = change(n);
         test::ExtractedFiles extracted;
@@ -50,6 +52,9 @@ void grows_with_its_size(const std::function<Change(int)>& change, int few, bool
         const auto steps = ulsp::test::steps_of([&] {
             for (const auto& [path, text] : written) {
                 test::feed(*graph, path, text, extracted);
+            }
+            if (settled) {
+                (void)graph->settle();
             }
         });
         (void)graph->settle();
@@ -130,6 +135,27 @@ TEST(ChangeSteps, OfManyFilesAtOnce) {
             return change;
         },
         25);
+}
+
+// The definitions that one file uses take other rows in each of those it imports: its edges
+// follow once, and not once for each.
+TEST(ChangeSteps, OfManyFilesThatOneFileUses) {
+    grows_with_its_size(
+        [](int n) {
+            Change change;
+            change.before["hub.ts"] = each(n, [](const std::string& i) {
+                return "import { f" + i + " } from './m" + i + "';\nf" + i + "();\n";
+            });
+            for (int i = 0; i < n; ++i) {
+                const auto name = std::to_string(i);
+                const std::string path = "m" + name + ".ts";
+                const std::string text = "export function f" + name + "() {}\n";
+                change.before[path] = text;
+                change.written[path] = "function above" + name + "() {}\n" + text;
+            }
+            return change;
+        },
+        60, false, true);
 }
 
 // Whether one of its names holds a module is asked once, not for each import.

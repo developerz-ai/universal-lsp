@@ -67,6 +67,7 @@ add_library(ulsp_analysis
     src/extract/file_facts.cpp
     src/extract/framework_runs.cpp
     src/extract/import_scopes.cpp
+    src/extract/script_blocks.cpp
     src/extract/java_switch.cpp
     src/extract/jvm_receiver.cpp
     src/extract/nested_spans.cpp

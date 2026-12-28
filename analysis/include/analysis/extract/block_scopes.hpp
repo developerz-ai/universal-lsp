@@ -42,12 +42,16 @@ private:
 
 /// The definitions of `facts` that no other file has a name for, sorted: those of a program that
 /// a string of it quotes (FileFacts::quoted_at), the methods of an example group, the tests that
-/// are known by their titles.
+/// are known by their titles, what a block of TypeScript alone sees.
 std::vector<std::uint32_t> confined(const FileFacts& facts);
 
 /// A method of Ruby that is in no other definition, nor in a class without a name: its scope is
 /// the block it is written in, or the file.
 bool free_method(const FileFacts& facts, std::uint32_t def);
+
+/// TypeScript: `def` is of a block (Defs::block), so no file can import it. Of JavaScript that is
+/// not said: a function in `(function () { ... })()` may be what the file hands on.
+bool of_a_block(const FileFacts& facts, std::uint32_t def);
 
 } // namespace ulsp::analysis::extract
 

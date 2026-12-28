@@ -415,7 +415,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         return {};
     }
     const auto& defs = facts_.defs;
-    int best_depth = -1;
+    std::optional<Nearness> nearest;
     std::vector<SymRef> best;
     for (const auto d : rows) {
         ws_.candidates_examined.step(); // each as deep as the file nests
@@ -440,17 +440,15 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
              python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;
         }
-        int depth = 0;
-        for (auto p = parent; p != extract::kNone; p = defs.parent[p]) {
-            ++depth;
+        const auto seen = nearness(facts_, d, place(enclosing));
+        if (!seen || seen < nearest) {
+            continue;
         }
-        if (depth > best_depth) {
+        if (seen > nearest) {
             best.clear();
-            best_depth = depth;
+            nearest = seen;
         }
-        if (depth == best_depth) {
-            best.push_back({file_, d});
-        }
+        best.push_back({file_, d});
     }
     if (context == RefContext::call) {
         move_miscounted(ws_, best, passed_, miscounted_);

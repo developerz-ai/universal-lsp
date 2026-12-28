@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { scratchDir } from '../lib/scratch.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { defectsOf, edited, PULL_LIST, type PullRun, parsePulls, pullReport } from './pull.ts';
-import { differenceOf, graphOf, Places } from './pull-edges.ts';
+import { differenceOf, graphOf, Places, saysOtherwise } from './pull-edges.ts';
 
 const [from, to] = ['a'.repeat(40), 'b'.repeat(40)];
 const project = { name: 'rack', url: 'https://github.com/rack/rack', from, to };
@@ -63,6 +63,22 @@ describe('two graphs of the same files', () => {
     expect(same).toEqual({ stale: [], missing: [] });
   });
 
+  it('have a file resolved for what its edges say, and not for the line they are on', async () => {
+    const places = new Places();
+    const read = (rows: object[]) => {
+      const file = join(scratch.dir, 'says');
+      writeFileSync(file, rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
+      return graphOf(file, places);
+    };
+    const all = (line: number, provenance = 'resolved') => [
+      { ...node(3, 'a.rb', 0), kind: 'file' },
+      ...[node(1, 'f', line), node(2, 'g', line + 5), edge(1, 2, provenance)],
+    ];
+    const before = await read(all(1));
+    expect(saysOtherwise(before, await read(all(9)))).toBe(0);
+    expect(saysOtherwise(before, await read(all(1, 'heuristic')))).toBe(1);
+  });
+
   it('differ by a line that moved, a doubt, and one call of two', async () => {
     const g = [node(1, 'f'), node(2, 'g', 5)];
     const call = 'a.rb:1 method f -calls/resolved/0-> a.rb:5 method g';
@@ -86,6 +102,7 @@ describe('a run', () => {
     name,
     cpuMs,
     changed,
+    resolved: 25,
     problem: null as string | null,
   });
   const none = { stale: [], missing: [] };
@@ -93,6 +110,8 @@ describe('a run', () => {
     project: 'rack',
     files: 200,
     changed: 20,
+    bytes: 0.25,
+    otherwise: 22,
     edges: 4000,
     pulled: none,
     back: none,
@@ -109,7 +128,7 @@ describe('a run', () => {
     expect(cells.slice(1, 5)).toEqual(['rack', '200', '20', '4000']);
     expect(cells.slice(5, -1)).toEqual([
       ...['1.00 s', '50 ms', '—', '300 ms', '—'],
-      ...['10%', '30%', '0'],
+      ...['25%', '30%', '25', '22', '0'],
     ]);
   });
 

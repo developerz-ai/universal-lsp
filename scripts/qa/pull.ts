@@ -32,7 +32,14 @@ import { corpusDir, REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from '
 import { QaError } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
 import { at, type Ctx, num, ulsp } from './lib/ulsp.ts';
-import { type Difference, differenceOf, type Graph, graphOf, Places } from './pull-edges.ts';
+import {
+  type Difference,
+  differenceOf,
+  type Graph,
+  graphOf,
+  Places,
+  saysOtherwise,
+} from './pull-edges.ts';
 import { served } from './pull-served.ts';
 
 export interface PullProject {
@@ -77,6 +84,8 @@ interface Step {
   name: string;
   cpuMs: number | null;
   changed: number | null;
+  /** Files whose references were looked up again; null of a release before 1.5. */
+  resolved: number | null;
   problem: string | null;
 }
 
@@ -85,6 +94,10 @@ export interface PullRun {
   files: number;
   /** Of them, or gone since: what differs between the two commits. */
   changed: number;
+  /** What the changed files have of the bytes of all: they are not of the average size. */
+  bytes: number;
+  /** Files whose edges are others for it. */
+  otherwise: number;
   edges: number;
   steps: Step[];
   /** Against a fresh index of the newer commit, and against the first index of the older one. */
@@ -123,21 +136,24 @@ export function defectsOf(r: PullRun): string[] {
   return out.map((what) => `${r.project} ${what}`);
 }
 
-/** Pure: a row each. What a pull costs is for reading beside the share of files that it changed. */
+/** Pure: a row each. What a pull costs is for reading beside what it changed: in bytes, not files. */
 export function pullReport(runs: PullRun[]): string {
   const share = (part: number | null | undefined, of: number | null | undefined) =>
     part == null || !of ? null : `${Math.round((100 * part) / of)}%`;
-  const cpu = (r: PullRun, name: string) => r.steps.find((s) => s.name === name)?.cpuMs;
+  const at = (r: PullRun, name: string) => r.steps.find((s) => s.name === name);
+  const cpu = (r: PullRun, name: string) => at(r, name)?.cpuMs;
   return markdownTable(
     [
       ...['project', 'files', 'changed', 'edges', 'init', 'one edit', 'the next', 'pull', 'back'],
-      ...['files changed', 'CPU of the pull', 'differ'],
+      ...['bytes changed', 'CPU of the pull', 'resolved', 'had to', 'differ'],
     ],
     runs.map((r) => [
       ...[r.project, r.files, r.changed, r.edges],
       ...['init', 'edit', 'next edit', 'pull', 'back'].map((name) => ms(cpu(r, name))),
-      share(r.changed, r.files),
+      `${Math.round(100 * r.bytes)}%`,
       share(cpu(r, 'pull'), cpu(r, 'init')),
+      at(r, 'pull')?.resolved,
+      r.otherwise,
       [r.pulled, r.back, r.served, r.every].reduce(
         (n, d) => n + d.stale.length + d.missing.length,
         0,
@@ -145,6 +161,9 @@ export function pullReport(runs: PullRun[]): string {
     ]),
   );
 }
+
+const bytesOf = (root: string, paths: Iterable<string>): number =>
+  [...paths].reduce((sum, path) => sum + statSync(join(root, path)).size, 0);
 
 /** A blank line on top of each of these files; a link and what is not text stay. How many moved. */
 function shift(root: string, paths: Iterable<string>): number {
@@ -213,7 +232,8 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
   const index = async (name: string, verb: 'init' | 'sync', where = kept) => {
     const { timed, envelope, problem } = await ulsp(where, verb, ['--no-marker']);
     const changed = num(at(envelope?.data, 'changed'));
-    steps.push({ name, cpuMs: timed.cpuMs, changed, problem });
+    const resolved = num(at(envelope?.data, 'resolved'));
+    steps.push({ name, cpuMs: timed.cpuMs, changed, resolved, problem });
     return changed ?? 0;
   };
   const places = new Places();
@@ -249,9 +269,10 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
   await index('back', 'sync');
   const back = differenceOf(await graph(kept), before, places);
   const problem = await served(kept, [...edits, () => checkout(p.to)]);
-  steps.push({ name: 'served', cpuMs: null, changed: null, problem });
+  steps.push({ name: 'served', cpuMs: null, changed: null, resolved: null, problem });
   await index('after the daemon', 'sync');
   const daemon = differenceOf(await graph(kept), wanted, places);
+  const size = bytesOf(root, wanted.files);
   const moved = shift(root, wanted.files);
   const unread = wanted.files.size - Math.min(moved, await index('every file', 'sync'));
   await checkout(p.to);
@@ -262,11 +283,19 @@ async function pullOne(p: PullProject, out: string): Promise<PullRun> {
     if (lines.length > 0)
       writeFileSync(join(out, `${p.name}-${name}.txt`), `${lines.join('\n')}\n`);
   }
-  const listed = async (...args: string[]) => (await git(root, ...args)).split('\0').length - 1;
+  const listed = async (...args: string[]) =>
+    (await git(root, ...args)).split('\0').filter(Boolean);
+  const touched = new Set(await listed('diff', '--name-only', '-z', ...range));
   return {
     project: p.name,
-    files: await listed('ls-tree', '-r', '-z', '--name-only', p.to),
-    changed: await listed('diff', '--name-only', '-z', ...range),
+    files: (await listed('ls-tree', '-r', '-z', '--name-only', p.to)).length,
+    changed: touched.size,
+    bytes:
+      bytesOf(
+        root,
+        [...wanted.files].filter((path) => touched.has(path)),
+      ) / size,
+    otherwise: saysOtherwise(before, wanted),
     edges: [...synced.edges.values()].reduce((a, b) => a + b, 0),
     ...{ steps, pulled, back, served: daemon, every, unread },
   };

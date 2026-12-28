@@ -126,6 +126,7 @@ where no edge says why, or whose files were not all read.
 | `index`            | [index](#index) | the index afterwards                                        |
 | `changed`          | integer         | files that differed                                         |
 | `parsed`, `reused` | integer         | files read again, and files another index had already       |
+| `resolved`         | integer         | files looked up again: a name they ask for changed too      |
 | `loaded_from`      | string          | `own`, `base` or `none`                                     |
 | `discarded`        | string          | why the index there was not usable; "" when it was          |
 | `checkpoint_bytes` | integer         | written to disk; 0 when nothing changed                     |

@@ -295,6 +295,9 @@ export const WINDOWS_DEV_OPTIONS = [
   '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=',
 ];
 
+/** Nor in the macOS ones: it was two thirds of their compiler cache. */
+export const MACOS_DEV_OPTIONS = ['-DULSP_DEBUG_INFO=OFF'];
+
 export function windowsDevEnvironment(
   env: Record<string, string>,
   workers: number,
@@ -373,7 +376,7 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
   for (const { phase, suite, shard } of parts) {
     const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
     if (suite === 'platform') driver.push('--platform');
-    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
+    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : MACOS_DEV_OPTIONS;
     if (phase !== 'test')
       await configureDev(kind, join(REPO_ROOT, 'build/dev'), () =>
         stream(['cmake', '--preset', 'dev', ...options], env),

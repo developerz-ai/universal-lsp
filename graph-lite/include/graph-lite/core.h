@@ -106,8 +106,9 @@ const char* graph_lite_status_string(graph_lite_status status);
  * ordinary tags), no validation.
  *
  * OOM      A mutating call that fails with GRAPH_LITE_ERR_OUT_OF_MEMORY leaves
- *          the graph as it was: no issued id, no removed edge, no changed
- *          property. The same call may be made again.
+ *          what the graph holds as it was: its nodes, edges, tags and properties,
+ *          and the ids it has issued. The same call may be made again. The memory
+ *          it keeps for them may differ (graph_lite_graph_memory_usage).
  *
  * ------------------------------------------------------------------------ */
 

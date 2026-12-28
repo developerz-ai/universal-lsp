@@ -371,8 +371,8 @@ TEST(StoreCsr, FootprintStaysWithinBudget) {
         << "a compacted store is its segment plus bitmaps";
 }
 
-// Ids that follow each other, as those of a graph nothing was removed from do,
-// are known from the first of them: they cost nothing until a gap comes.
+// Ids that follow each other, none removed and none reserved in vain, are known
+// from the first of them: they cost nothing until a gap comes.
 TEST(StoreCsr, IdsThatFollowEachOtherAreNotStored) {
     constexpr uint64_t kNodes = 20000;
     constexpr uint64_t kEdges = 100000;

@@ -61,9 +61,9 @@ struct SegmentRows {
     std::vector<uint32_t> edge_tags;
 };
 
-// The ids of a segment's nodes or edges, ascending. A graph nothing was removed
-// from has ids that follow each other: the first and their number say them all,
-// and nothing else is kept. Any others are a view of the list.
+// The ids of a segment's nodes or edges, ascending. Where none was removed, or
+// reserved and never used, they follow each other: the first and their number say
+// them all, and nothing else is kept. Any others are a view of the list.
 class IdColumn {
 public:
     IdColumn() = default;

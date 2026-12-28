@@ -90,10 +90,10 @@ here is ABI: persistence chooses its own format ([persistence.md](persistence.md
 
 Footprint, both directions materialized, properties excluded:
 
-- **Compacted base:** 24 B per node and 32 B per edge while ids follow each other,
-  as they do in a graph nothing was removed from: they are known from the first.
-  Once a removal leaves a gap, 8 B more for each node, or each edge, whose kind has
-  it. Plus a bit per slot for tombstones and the rank bitmap. That is the exact,
+- **Compacted base:** 24 B per node and 32 B per edge while ids follow each other:
+  they are known from the first. Once there is a gap, from a removal or from a
+  reserved id that was never used, 8 B more for each node, or each edge, whose kind
+  has it. Plus a bit per slot for tombstones and the rank bitmap. That is the exact,
   structural cost.
 - **Overlay, until the next compaction:** 16 B per added node and 32 B per added
   edge (one row each, with growth slack), plus a 24 B record for every node an

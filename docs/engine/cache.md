@@ -190,6 +190,11 @@ Not covered: a file of the cache that another program cuts short in place, or th
 server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
 ulsp does neither: it writes a file once, under a name of its own, and removes it.
 
+Known, and not tested: each write also holds `lock` for its own length, which keeps two writers of one
+moment apart. Where that file is deleted in the middle of a write (`rm -rf` once more), and another ulsp
+starts then, both write at once and may give their files the same names. A reader compares what it reads
+with the keys and checksums that `index.ulix` has, so the cost should be an index built anew.
+
 ### Before the first checkpoint
 
 A checkpoint comes when an index is done, so a first `ulsp init` that a time limit cut left

@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <optional>
@@ -78,8 +79,12 @@ std::string text(const Value& value) {
     return value.list ? "[" + out + "]" : "{" + out + "}";
 }
 
-/// Of what is not known here, `import`, `require` and `types` are met as the bits of `met` say;
-/// `acme` never is. "" is `null`, which ends the search; none is nothing met, and it goes on.
+/// Which conditions are met the bits of `met` say, in this order. "" is `null`, which ends the
+/// search; none is nothing met, and it goes on.
+constexpr std::array<std::string_view, 6> kMet{"import", "require", "types",
+                                               "dev",    "browser", "acme"};
+constexpr unsigned kDevAndBrowser = 8U + 16U;
+
 std::optional<std::string> taken(const Value& value, unsigned met) {
     if (value.null) {
         return "";
@@ -99,10 +104,8 @@ std::optional<std::string> taken(const Value& value, unsigned met) {
         return null ? std::optional<std::string>("") : std::nullopt;
     }
     for (const auto& [condition, inner] : value.branches) {
-        const bool goes_in = condition == "import"    ? (met & 1U) != 0
-                             : condition == "require" ? (met & 2U) != 0
-                             : condition == "types"   ? (met & 4U) != 0
-                                                      : condition != "acme";
+        const auto bit = std::ranges::find(kMet, condition) - kMet.begin();
+        const bool goes_in = condition == "default" || (met & (1U << unsigned(bit))) != 0;
         if (goes_in) {
             if (auto path = taken(inner, met)) {
                 return path;
@@ -112,13 +115,17 @@ std::optional<std::string> taken(const Value& value, unsigned met) {
     return std::nullopt;
 }
 
-/// What a project that names `dev` and `browser` tries first for a package with these `exports`.
-Choice first_of(ProjectConfig& config, const std::string& exports) {
+TsConfig naming_dev_and_browser() {
     TsConfig project;
     project.conditions = {"dev", "browser"};
+    return project;
+}
+
+/// What such a project tries first for a package with these `exports`.
+Choice first_of(ProjectConfig& config, const std::string& exports) {
     const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
     EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
-    return choices(config.package_named("p")->exports.at(0), project).front();
+    return choices(config.package_named("p")->exports.at(0), naming_dev_and_browser()).front();
 }
 
 TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
@@ -130,7 +137,7 @@ TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
         const Value value = made(random, 3, files);
         std::set<std::string> each;
         for (unsigned met = 0; met < 8; ++met) {
-            if (const auto path = taken(value, met); path && !path->empty()) {
+            if (const auto path = taken(value, met | kDevAndBrowser); path && !path->empty()) {
                 each.insert(*path);
             }
         }
@@ -139,13 +146,68 @@ TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
         }
         ProjectConfig config("");
         const auto first = first_of(config, text(value));
-        ASSERT_TRUE(each.contains(first.target->path)) << first.target->path << "\n" << text(value);
+        ASSERT_TRUE(each.contains(first.file->path)) << first.file->path << "\n" << text(value);
         ASSERT_EQ(first.unmet, 0) << text(value);
         ++compared;
         certain += each.size() == 1 ? 1 : 0;
     }
     EXPECT_GT(compared, 5000);
     EXPECT_GT(certain, 2000);
+}
+
+/// The files that a project which names no condition tries, in its order.
+std::vector<std::string> tried(const std::string& exports) {
+    ProjectConfig config("");
+    const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
+    EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
+    std::vector<std::string> out;
+    for (const auto& [file, unmet] : choices(config.package_named("p")->exports.at(0), {})) {
+        out.push_back(file->path);
+    }
+    return out;
+}
+
+TEST(PackageTargets, WhatNoProjectTakesIsNotTried) {
+    using Files = std::vector<std::string>;
+    EXPECT_EQ(tried(R"({"default": "./a.ts", "import": "./b.ts"})"), Files{"a.ts"});
+    EXPECT_EQ(tried(R"({"dev": {"dev": "./a.ts", "default": "./b.ts"}})"), Files{"a.ts"});
+    // One that names `dev` gets to the second entry, however deep the first says so,
+    EXPECT_EQ(tried(R"([[{"dev": null, "default": "./a.ts"}], "./b.ts"])"),
+              (Files{"a.ts", "b.ts"}));
+    // and with a file behind that `null` none does.
+    EXPECT_EQ(tried(R"([{"dev": [null, "./c.ts"], "default": "./a.ts"}, "./b.ts"])"),
+              (Files{"a.ts", "c.ts"}));
+}
+
+// Where the first one is not in the checkout another is tried: none is left out that some project
+// takes, whichever conditions that one names.
+TEST(PackageTargets, EachThatSomeProjectTakesIsTriedInAll) {
+    std::mt19937 random(23);
+    int compared = 0;
+    for (int i = 0; i < 3'000; ++i) {
+        int files = 0;
+        const Value value = made(random, 3, files);
+        const auto json = R"({"name": "p", "exports": {".": )" + text(value) + "}}";
+        ProjectConfig config("");
+        ASSERT_TRUE(config.set("package.json", json).has_value());
+        const auto* package = config.package_named("p");
+        for (unsigned met = 0; met < 64; ++met) {
+            const auto path = taken(value, met);
+            if (!path || path->empty()) {
+                continue;
+            }
+            ASSERT_EQ(package->exports.size(), 1U) << json;
+            const auto tried = choices(package->exports[0], TsConfig{});
+            if (tried.size() < 32) { // else some were too many
+                ASSERT_TRUE(std::ranges::any_of(
+                    tried, [&](const Choice& choice) { return choice.file->path == *path; }))
+                    << *path << " with " << met << "\n"
+                    << json;
+                ++compared;
+            }
+        }
+    }
+    EXPECT_GT(compared, 50'000);
 }
 
 TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
@@ -173,12 +235,12 @@ TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {
         {R"([{"dev": {"browser": null}, "browser": "./a.ts"}, {"browser": {"dev": "./b.ts"}}])",
          "b.ts"},
         {R"([{"dev": null, "default": "./a.ts"}, {"browser": "./b.ts"}, "./c.ts"])", "b.ts"},
-        // And the list, where no other entry leads to a file: `import` is taken away.
-        {R"({"import": [null, {"acme": "./a.ts"}], "types": "./b.ts", "import": "./c.ts"})",
+        // And the list, where no other entry leads to a file: with `import` nothing is found.
+        {R"({"import": [null, {"acme": "./a.ts"}], "types": {"import": "./a.ts", "node": "./b.ts"}})",
          "b.ts"}};
     for (const auto& [exports, expected] : cases) {
         ProjectConfig config("");
-        EXPECT_EQ(first_of(config, exports).target->path, expected) << exports;
+        EXPECT_EQ(first_of(config, exports).file->path, expected) << exports;
     }
 }
 
@@ -201,16 +263,24 @@ TEST(PackageTargets, ManyNullsHideNoneThatIsMet) {
              R"({"browser": null}], "browser": "./a.ts"}, "import": "./b.ts"})",
          "b.ts"},
         // others each time,
-        {R"({"import": {)" + repeated(100, R"("other#": null)") +
-             R"("browser": null, "default": "./a.ts"}, "default": "./b.ts"})",
-         "b.ts"},
-        // and more than are kept: what is behind them is not found, and no wrong file is.
         {R"({"import": {)" + repeated(5000, R"("other#": null)") +
              R"("browser": null, "default": "./a.ts"}, "default": "./b.ts"})",
-         "b.ts"}};
+         "b.ts"},
+        // and in an entry of a list, where none of them is met.
+        {"[{" + repeated(5000, R"("other#": null)") + R"("default": "./a.ts"}, "./b.ts"])", "a.ts"},
+        // What is behind too much is not read, and nothing is taken for it.
+        {R"([{"import": {)" + repeated(9000, R"("other#": null)") +
+             R"("browser": null, "default": "./a.ts"}, "default": "./b.ts"}, "./c.ts"])",
+         ""}};
     for (const auto& [exports, expected] : cases) {
         ProjectConfig config("");
-        EXPECT_EQ(first_of(config, exports).target->path, expected) << exports.substr(0, 60);
+        const auto json = R"({"name": "p", "exports": {"./a": "./a.ts", ".": )" + exports + "}}";
+        ASSERT_TRUE(config.set("package.json", json).has_value());
+        const auto& names = config.package_named("p")->exports;
+        const auto name = std::ranges::find(names, ".", &PackageName::name);
+        const auto first =
+            name == names.end() ? "" : choices(*name, naming_dev_and_browser()).front().file->path;
+        EXPECT_EQ(first, expected) << exports.substr(0, 60);
     }
 }
 
@@ -222,9 +292,8 @@ TEST(PackageTargets, ManyUnderConditionsThatNobodyNamesPushNoOtherOut) {
     }
     ProjectConfig config("");
     const auto first = first_of(config, many + "}}");
-    EXPECT_EQ(first.target->path, "a.ts");
+    EXPECT_EQ(first.file->path, "a.ts");
     EXPECT_EQ(first.unmet, 0);
-    EXPECT_EQ(config.package_named("p")->exports.at(0).targets.size(), 32U);
 }
 
 } // namespace

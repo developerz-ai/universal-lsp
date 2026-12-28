@@ -43,56 +43,49 @@ struct TsConfig {
     bool operator==(const TsConfig&) const = default;
 };
 
-/// A file that a name of a package may stand for: which of them is meant, the conditions around
-/// it say (`"exports": {".": {"@acme/source": "./src/index.ts", "import": "./dist/index.js"}}`).
-struct PackageTarget {
-    /// The conditions, as below, around a `null`: where they are met, the search ends there.
-    struct Null {
-        std::vector<std::string> conditions;
-        std::uint8_t unknown = 0;
-
-        bool operator==(const Null&) const = default;
+/// A value of a package.json's `exports` or `imports`, as it stands in the file.
+struct PackageValue {
+    enum class Kind : std::uint8_t {
+        file,
+        null,
+        conditions, // `{"@acme/source": "./src/index.ts", "import": "./dist/index.js"}`
+        list,       // the first entry that leads to a file
     };
 
-    /// Workspace-relative; empty when `external`.
+    Kind kind = Kind::null;
+    /// The one it is under, of the `conditions` that it is in.
+    std::string condition;
+    /// Of a `file`: workspace-relative; empty when `external`.
     std::string path;
-    /// The conditions around it that neither Node nor TypeScript knows by itself (`@acme/source`,
-    /// `browser`), the outermost first. It is meant where every one of them is met.
-    std::vector<std::string> conditions;
-    /// Those around it that Node or TypeScript knows (`import`), a bit each, and `default` left
-    /// out: whether they are met is not known here.
-    std::uint8_t unknown = 0;
-    /// Those before it, but for the ones of other entries of a list: `{"browser": null, "import":
-    /// "./index.js"}` leads to no file where `browser` is met.
-    std::vector<Null> unless;
-    /// The smaller, the more likely it is that a tree of sources has its file, as far as `unknown`
-    /// says.
-    std::string rank;
     /// Another package, which only a name of `imports` may stand for.
     bool external = false;
+    /// In a PackageName, the values from the one behind it up to here are in it.
+    std::size_t end = 0;
 
-    bool operator==(const PackageTarget&) const = default;
+    bool operator==(const PackageValue&) const = default;
 };
 
-/// A name of a package, with at most one `*`, and its targets, one at least, in the order of the
-/// file and without those that are never taken: `choices` says which to try first.
+/// A name of a package, with at most one `*`, and what it stands for: the value of it, behind that
+/// all that is in it, in the order of the file. One of them at least is a file. `choices` says
+/// which to try first.
 struct PackageName {
     std::string name;
-    std::vector<PackageTarget> targets;
+    std::vector<PackageValue> values;
 
     bool operator==(const PackageName&) const = default;
 };
 
-/// A target of a name, and how many of its conditions the importing project does not name.
+/// A file that a name may stand for, and how many of the conditions around it the importing project
+/// does not name (`browser`), of those that neither Node nor TypeScript knows by itself.
 struct Choice {
-    const PackageTarget* target;
+    const PackageValue* file;
     std::ptrdiff_t unmet;
 };
 
-/// The targets of `name`, never none, in the order in which a file of `project` tries them. First
-/// those whose own conditions its tsconfig names, but of these the ones that are never taken there,
-/// for another or a `null` before them always is, go last; then the others (`browser`, a
-/// bundler's), the fewest unmet first. They point into `name`.
+/// The files of `name` in the order in which a file of `project` tries them, without those that no
+/// project ever takes. First the ones whose own conditions its tsconfig names, but of these those
+/// that it never takes, for another or a `null` before them always is, go last; then the others,
+/// the fewest unmet first. They point into `name`.
 std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
 
 struct PackageJson {

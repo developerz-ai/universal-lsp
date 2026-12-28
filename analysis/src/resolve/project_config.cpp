@@ -190,12 +190,16 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         pkg.dir = dir;
         pkg.name = std::string(str(yyjson_obj_get(root, "name")));
         const auto add = [&](std::vector<PackageName>& names, std::string_view name,
-                             std::vector<PackageTarget> targets) {
-            for (auto& target : targets) {
-                target.path = target.external ? std::string{} : relativize(dir, target.path);
+                             std::vector<PackageValue> values) {
+            bool any = false;
+            for (auto& value : values) {
+                if (value.kind == PackageValue::Kind::file) {
+                    value.path = value.external ? std::string{} : relativize(dir, value.path);
+                    any = true;
+                }
             }
-            if (!targets.empty()) {
-                names.push_back({.name = std::string(name), .targets = std::move(targets)});
+            if (any) {
+                names.push_back({.name = std::string(name), .values = std::move(values)});
             }
         };
         yyjson_val* exports = yyjson_obj_get(root, "exports");
@@ -205,21 +209,22 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
             if (str(key).starts_with('.')) {
                 subpaths = true;
-                add(pkg.exports, str(key), package_targets(yyjson_obj_iter_get_val(key)));
+                add(pkg.exports, str(key), package_values(yyjson_obj_iter_get_val(key)));
             }
         }
         if (!subpaths) {
-            add(pkg.exports, ".", package_targets(exports));
+            add(pkg.exports, ".", package_values(exports));
         }
         most_specific_first(pkg.exports);
         yyjson_obj_iter own = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
         while ((key = yyjson_obj_iter_next(&own)) != nullptr) {
             if (str(key).starts_with('#')) {
-                auto targets = package_targets(yyjson_obj_iter_get_val(key));
-                for (auto& target : targets) {
-                    target.external = !target.path.starts_with('.');
+                auto values = package_values(yyjson_obj_iter_get_val(key));
+                for (auto& value : values) {
+                    value.external =
+                        value.kind == PackageValue::Kind::file && !value.path.starts_with('.');
                 }
-                add(pkg.imports, str(key), std::move(targets));
+                add(pkg.imports, str(key), std::move(values));
             }
         }
         most_specific_first(pkg.imports);

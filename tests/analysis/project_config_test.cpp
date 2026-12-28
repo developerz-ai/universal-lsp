@@ -20,6 +20,20 @@ std::string repeated(std::string_view unit, std::size_t times) {
     return out;
 }
 
+using Tried = std::vector<std::pair<std::string, std::ptrdiff_t>>;
+
+/// The files of `name` in the order in which a project that names `conditions` tries them, each
+/// with the number of its conditions that it does not name.
+Tried tried(const PackageName& name, std::vector<std::string> conditions = {}) {
+    TsConfig project;
+    project.conditions = std::move(conditions);
+    Tried out;
+    for (const auto& [file, unmet] : choices(name, project)) {
+        out.emplace_back(file->path, unmet);
+    }
+    return out;
+}
+
 TEST(ProjectConfig, ExportConditionsNameTheirFirstTarget) {
     ProjectConfig config("/ws");
     ASSERT_TRUE(config.set("p/package.json", R"({"name": "p", "exports": {
@@ -27,9 +41,7 @@ TEST(ProjectConfig, ExportConditionsNameTheirFirstTarget) {
     const auto* pkg = config.package_named("p");
     ASSERT_NE(pkg, nullptr);
     ASSERT_EQ(pkg->exports.size(), 1U);
-    ASSERT_EQ(pkg->exports[0].targets.size(), 1U);
-    EXPECT_EQ(pkg->exports[0].targets[0].path, "p/src/index.js");
-    EXPECT_TRUE(pkg->exports[0].targets[0].conditions.empty());
+    EXPECT_EQ(tried(pkg->exports[0]), (Tried{{"p/src/index.js", 0}}));
 }
 
 TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
@@ -43,23 +55,17 @@ TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
     EXPECT_EQ(exports[0].name, "./sub/a");
     EXPECT_EQ(exports[1].name, "./sub/*");
     EXPECT_EQ(exports[2].name, "./*");
-    ASSERT_EQ(exports[1].targets.size(), 2U);
-    EXPECT_EQ(exports[1].targets[0].path, "p/web/*.js");
-    EXPECT_EQ(exports[1].targets[0].conditions, std::vector<std::string>{"browser"});
-    EXPECT_EQ(exports[1].targets[1].path, "p/types/*.d.ts");
+    EXPECT_EQ(tried(exports[1]), (Tried{{"p/types/*.d.ts", 0}, {"p/web/*.js", 1}}));
+    EXPECT_EQ(tried(exports[1], {"browser"}), (Tried{{"p/web/*.js", 0}, {"p/types/*.d.ts", 0}}));
 }
 
 TEST(ProjectConfig, EveryConditionAroundATargetIsKept) {
     ProjectConfig config("/ws");
     ASSERT_TRUE(config.set("p/package.json", R"({"name": "p", "exports": {
         "dev": {"import": {"browser": "./web.ts"}, "default": "./server.ts"}}})"));
-    const auto& targets = config.package_named("p")->exports.at(0).targets;
-    using Conditions = std::vector<std::string>;
-    ASSERT_EQ(targets.size(), 2U);
-    EXPECT_EQ(targets[0].path, "p/web.ts");
-    EXPECT_EQ(targets[0].conditions, (Conditions{"dev", "browser"}));
-    EXPECT_EQ(targets[1].path, "p/server.ts");
-    EXPECT_EQ(targets[1].conditions, Conditions{"dev"});
+    const auto& name = config.package_named("p")->exports.at(0);
+    EXPECT_EQ(tried(name), (Tried{{"p/server.ts", 1}, {"p/web.ts", 2}}));
+    EXPECT_EQ(tried(name, {"browser"}), (Tried{{"p/web.ts", 1}, {"p/server.ts", 1}}));
 }
 
 // Each target is tried for each import of the name. Those under the fewest conditions of the
@@ -74,10 +80,10 @@ TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
     many += R"(, "default": "./all.js")";
     ASSERT_TRUE(config.set("package.json", R"({"name": "p", "exports": {)" + many + "}}"));
     ASSERT_EQ(config.package_named("p")->exports.size(), 1U);
-    const auto& targets = config.package_named("p")->exports[0].targets;
+    const auto targets = tried(config.package_named("p")->exports[0]);
     ASSERT_EQ(targets.size(), 32U);
-    EXPECT_EQ(targets[30].path, "f30.js");
-    EXPECT_EQ(targets[31].path, "all.js");
+    EXPECT_EQ(targets[0].first, "all.js");
+    EXPECT_EQ(targets[31].first, "f30.js");
 }
 
 TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {

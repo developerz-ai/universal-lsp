@@ -59,8 +59,9 @@ std::uint64_t steps_of_change(const Change& change, bool saved, bool settled) {
     return steps;
 }
 
-void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false) {
-    const auto cost = [&](int n) { return steps_of_change(change(n), saved, false); };
+void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false,
+                         bool settled = false) {
+    const auto cost = [&](int n) { return steps_of_change(change(n), saved, settled); };
     EXPECT_LE(ulsp::test::growth(cost, few), ulsp::test::linear);
 }
 

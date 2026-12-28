@@ -199,6 +199,8 @@ inline constexpr std::string_view kWholeModule = "*";
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
+    /// The statement; of `import a, b` and `const a = require("a"), b = require("b")`, which are
+    /// a row for each module, the part that names this one.
     std::vector<Range> range;
     /// Bound names of import i: bound_names[first_bound[i] .. first_bound[i] + bound_count[i]).
     std::vector<std::uint32_t> first_bound;

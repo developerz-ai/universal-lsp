@@ -346,9 +346,12 @@ TEST_F(LspPythonPackage, OfTwoImportsOfOneNameNeitherIsTaken) {
     EXPECT_EQ(definition("use.py", 4, 18), std::vector<Loc>{});
 }
 
-// The words of a statement are kept for its first module alone.
-TEST_F(LspPythonPackage, TheSecondModuleOfAStatementIsNotTheFirst) {
-    EXPECT_EQ(definition("use.py", 7, 2), std::vector<Loc>{});
+TEST_F(LspPythonPackage, EachModuleOfAStatementIsItsOwn) {
+    const std::vector<Loc> slow{{"bank/slow.py", 0, 0}};
+    EXPECT_EQ(definition("use.py", 6, 25), slow); // `bank.slow`, behind `bank.tills`
+    EXPECT_EQ(definition("use.py", 6, 33), slow); // `slowly`
+    EXPECT_EQ(definition("use.py", 7, 2), slow);
+    EXPECT_EQ(definition("use.py", 7, 8), (std::vector<Loc>{{"bank/slow.py", 0, 4}}));
 }
 
 TEST_F(LspPythonPackage, AnImportFromAboveTheWorkspaceLeadsNowhere) {

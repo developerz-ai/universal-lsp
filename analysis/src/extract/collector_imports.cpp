@@ -1,4 +1,4 @@
-// The import rows of a file: one per statement, its spec and bound names
+// The import rows of a file: one for each module a statement names, its spec and bound names
 // gathered from every match on it.
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
@@ -10,9 +10,11 @@
 #include "scala_imports.hpp"
 
 #include <algorithm>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -144,13 +146,58 @@ static bool loads(TSNode source) {
     return type_of(call) == "call_expression" && type_of(ts_node_child(call, 0)) == "import";
 }
 
+/// The child of `statement` that `node` is, or is in.
+static TSNode child_around(TSNode statement, TSNode node) {
+    for (auto up = parse::parent_of(node); !ts_node_is_null(up) && !ts_node_eq(up, statement);
+         up = parse::parent_of(up)) {
+        node = up;
+    }
+    return node;
+}
+
+// `import a, b`, `const a = require("a"), b = require("b")`: each module stands in a part of the
+// statement, and gets a row of its own with the names of that part. In every other the row is about
+// the whole: what one part has several of are pieces of one string, `"a/#{b}/c"`.
+void Collector::part_imports() {
+    const auto statement_of = [](const RawImportPiece& p) { return span_key(p.statement); };
+    std::ranges::stable_sort(imports_, {}, statement_of);
+    for (std::size_t i = 0; i < imports_.size();) {
+        const auto from = i;
+        TSNode first{}; // of its sources
+        bool several = false;
+        for (; i < imports_.size() && statement_of(imports_[i]) == statement_of(imports_[from]);
+             ++i) {
+            auto& p = imports_[i];
+            p.part = p.statement;
+            first = ts_node_is_null(first) ? p.of : first;
+            several = several || (!ts_node_is_null(p.of) && !ts_node_eq(p.of, first));
+        }
+        if (!several) {
+            continue;
+        }
+        const auto pieces = std::span(imports_).subspan(from, i - from);
+        for (auto& p : pieces) {
+            p.part = child_around(p.statement, ts_node_is_null(p.of) ? first : p.of);
+        }
+        std::ranges::stable_sort(
+            pieces, {}, [](const RawImportPiece& p) { return ts_node_start_byte(p.part); });
+        if (ts_node_eq(pieces.front().part, pieces.back().part)) {
+            for (auto& p : pieces) {
+                p.part = p.statement;
+            }
+        }
+    }
+}
+
 void Collector::add_imports(FileFacts& f, Interner& intern) {
     PythonDeclarations python(source_);
     ScalaImports scala(f, source_);
-    std::ranges::stable_sort(imports_, {},
-                             [](const RawImportPiece& p) { return span_key(p.statement); });
+    part_imports();
+    const auto row_of = [](const RawImportPiece& p) {
+        return std::pair(span_key(p.statement), span_key(p.part));
+    };
     for (std::size_t i = 0; i < imports_.size();) {
-        const auto key = span_key(imports_[i].statement);
+        const auto key = row_of(imports_[i]);
         std::string spec;
         bool reexport = false;
         bool project = false;
@@ -159,7 +206,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool called = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
-        for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
+        for (; i < imports_.size() && row_of(imports_[i]) == key; ++i) {
             const auto& p = imports_[i];
             reexport = reexport || p.reexport;
             project = project || p.project;
@@ -233,7 +280,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                     ? visible_span(statement, f.language, python, name.substr(0, name.find('.')))
                     : visible);
         }
-        f.imports.range.push_back(range_of(statement));
+        f.imports.range.push_back(range_of(imports_[i - 1].part));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
                                         first);

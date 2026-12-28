@@ -261,6 +261,7 @@ private:
     // collector_imports.cpp
     std::string import_spec(TSNode prefix, TSNode source) const;
     void add_imports(FileFacts& f, Interner& intern);
+    void part_imports();
     /// `export { make as open };`, a statement of ECMAScript that names no other module.
     static bool exports_own(TSNode statement);
     static void exported_aliases(FileFacts& f, TSNode statement, std::uint32_t first);
@@ -335,6 +336,8 @@ private:
         bool wildcard = false; // `a.b.*`: the spec gets `.*`
         parse::Cut name_cut{}; // `#strip! @import.name`
         bool project = false;  // @import.project: holds in every file of the project
+        TSNode of{};           // the source its match, or its part, has; may be null
+        TSNode part{};         // what its row is about (part_imports())
     };
 
     /// A name in an `@import.part`.
@@ -427,7 +430,8 @@ private:
     std::pmr::vector<RawRef> refs_;
     std::pmr::vector<RawParam> params_; // @parameter + @parameter.list
     std::pmr::vector<RawImportPiece> imports_;
-    std::pmr::unordered_map<const void*, TSNode> import_parts_; // by node id: its statement
+    /// By node id: its statement, and the source there.
+    std::pmr::unordered_map<const void*, std::pair<TSNode, TSNode>> import_parts_;
     std::pmr::vector<RawPartName> part_names_;
     std::pmr::unordered_set<const void*> no_defs_;  // `@definition.skip`, by node id
     std::pmr::unordered_set<const void*> implicit_; // `@definition.implicit`: names, by node id

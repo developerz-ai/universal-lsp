@@ -202,9 +202,8 @@ the imports of the packages between. It looks as Python does: at what the packag
 imports itself (not in a function of it), and then at the file beside it that is called so. A renamed
 name of a library leads nowhere, whatever is called so here. Of two modules that an import may mean,
 and of a name that `try` and `except ImportError` both import, here or in a package between, none is
-taken. Nowhere either lead `from ...tills`, where that is above the workspace, and `front` of
-`import store, shop as front`: the index has the words of a statement's first module alone. A
-package's `from .tills import *` is not followed.
+taken. Nowhere either leads `from ...tills`, where that is above the workspace. A package's
+`from .tills import *` is not followed.
 
 **Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
 references, rename.

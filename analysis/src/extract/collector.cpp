@@ -423,7 +423,7 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
         tests_.push_back({kind, test, titled ? last_title : name, &rules, title, fixture, titled});
     }
     if (!ts_node_is_null(part) && !ts_node_is_null(statement)) {
-        import_parts_.insert_or_assign(part.id, statement);
+        import_parts_.insert_or_assign(part.id, std::pair(statement, spec));
     } else if (!ts_node_is_null(part)) {
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
@@ -435,11 +435,12 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     }
     if (!ts_node_is_null(statement)) {
         imports_.push_back(
-            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, {}, project});
+            {statement, spec, TSNode{}, spec_prefix, reexport, wildcard, {}, project, spec});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
                 const auto cut = query.cut(match.pattern, c.id, parse::node_text(c.node, source_));
-                imports_.push_back({statement, TSNode{}, c.node, TSNode{}, reexport, false, cut});
+                imports_.push_back(
+                    {statement, TSNode{}, c.node, TSNode{}, reexport, false, cut, false, spec});
                 if (!exports_own(statement)) { // there it is a read, or a name for others
                     refs_.push_back({RefContext::import, c.node, {}, {}});
                 }

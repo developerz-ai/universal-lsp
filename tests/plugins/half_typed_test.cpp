@@ -1,9 +1,13 @@
 // What an editor sends while somebody types: every official sample cut off at many places, and
 // without one of its words or signs. What a grammar requires is missing in one of these, and
 // tree-sitter reads through a missing node (parse/node_parts.hpp): the test is that the facts are
-// extracted, whatever they are. 1.5.1 ended with `record Square(double` at the end of a Java file.
+// extracted and the names told apart, whatever they are. 1.5.1 ended with `record Square(double` at
+// the end of a Java file, and at `global $post;` where the function around it had no head yet.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/local_names.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/query_runner.hpp"
 
 #include <gtest/gtest.h>
 
@@ -58,6 +62,17 @@ void read_as(std::string_view language, std::string_view text) {
     context.words = &words;
     context.prose = &prose;
     EXPECT_TRUE(extract::extract_file_facts(*rules, text, context).has_value());
+    // And what the editor asks of it at every hover: which name is which variable's.
+    if (const auto names = rules->names_query()) {
+        const auto tree = parse::parse({.language = rules->ts_language(),
+                                        .bytes = text,
+                                        .old_tree = nullptr,
+                                        .included_ranges = {}},
+                                       {})
+                              .value();
+        parse::RunResult run;
+        (void)parse::LocalNames::build(*names, ts_tree_root_node(tree.get()), text, {}, run);
+    }
 }
 
 /// Where each word and each sign of `text` is.

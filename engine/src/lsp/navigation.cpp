@@ -52,10 +52,6 @@ bool proven(const indexer::QueryEdge& edge) noexcept {
            edge.provenance == Provenance::resolved;
 }
 
-} // namespace
-
-namespace {
-
 TSNode cursor_node(const analysis::parse::TreeHandle& tree, const Cursor& cursor) {
     return tree ? ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
                                                           cursor.begin, cursor.end)
@@ -67,7 +63,7 @@ bool python_attribute_selector(TSNode name) {
         return false;
     }
     const TSNode parent = ts_node_parent(name);
-    return !ts_node_is_null(parent) && std::string_view(ts_node_type(parent)) == "attribute" &&
+    return analysis::parse::type_of(parent) == "attribute" &&
            ts_node_eq(name, analysis::parse::field(parent, "attribute"));
 }
 

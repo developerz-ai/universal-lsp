@@ -177,6 +177,36 @@ TEST_F(NameThreads, ALimitToWhatIsParsedGoesByTheOrderOfTheFiles) {
     EXPECT_GE(unread.size(), 4U) << "the limits differ in what they leave";
 }
 
+// One answer looks several times. The first search here ends after the first of its files that has
+// to be parsed, while others read the next ones, and what they learn of those must not reach the
+// second: it would leave out less of what its limit has no room for, or as much, by which thread
+// was faster.
+TEST_F(NameThreads, WhatIsReadBeyondTheEndOfASearchTeachesNobody) {
+    auto files = parameters_called_run(6, [](int) { return 20'000; });
+    files.emplace_back("app/m0_end.py", "import app.core as c\n\nsetattr(c, \"run\", 1)\n");
+    load(files);
+    const auto left_out = [&](std::size_t threads) {
+        reopen();
+        const auto run = node("app/core.py:run");
+        const auto first = indexer::unexplained_uses(*snap_, run,
+                                                     {.root = repo(),
+                                                      .limit = 1,
+                                                      .strings_count = true,
+                                                      .threads = threads,
+                                                      .most_parsed = std::size_t{1} << 20});
+        EXPECT_TRUE(first.more);
+        EXPECT_EQ(first.quoted.size(), 1U);
+        const auto second = indexer::unexplained_uses(
+            *snap_, run, {.root = repo(), .threads = threads, .most_parsed = 50'000});
+        EXPECT_TRUE(second.left);
+        return second.unread;
+    };
+    EXPECT_EQ(left_out(1), 3U) << "of six files of 20 KB one is known and there is room for two";
+    for (int again = 0; again < 50; ++again) {
+        ASSERT_EQ(left_out(several), 3U) << again;
+    }
+}
+
 // Which files are on disk what was indexed is asked by the thread that has to answer: DiskLooks is
 // not for several at once, and those that judge the files are given the ones to open.
 TEST_F(NameThreads, NoneOfThemAsksTheDiskOfAFile) {

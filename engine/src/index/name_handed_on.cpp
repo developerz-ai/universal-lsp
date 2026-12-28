@@ -93,6 +93,7 @@ public:
         const bool other = std::ranges::binary_search(others_, file);
         const auto& imports = facts.imports;
         std::optional<Has> by_name; // before any `*`
+        bool for_itself = false;    // some of it imported, and not handed on in so many words
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
             for (std::uint32_t k = 0; k < imports.bound_count[i]; ++k) {
                 const auto at = imports.first_bound[i] + k;
@@ -100,12 +101,16 @@ public:
                     imports.bound_visible[at].empty()) { // else a function's own
                     const bool same = hops != 0 && taken_name(facts, i, k) == subject_.name;
                     by_name = both(by_name, same ? from(facts, file, i, hops - 1) : Has::untold);
+                    for_itself = for_itself || imports.reexport[i] == 0;
                 }
             }
         }
         if (by_name) {
             // `try: from other import Open`, `except ImportError: class Open`: either.
-            return ours || other ? Has::untold : *by_name;
+            if (ours || other || (for_itself && !handed_too(facts, file, *by_name, hops))) {
+                return Has::untold;
+            }
+            return *by_name;
         }
         if (ours || other) {
             return ours && other ? Has::untold : ours ? Has::subject : Has::another;
@@ -114,6 +119,14 @@ public:
     }
 
 private:
+    /// Whether what `file` imports by the name, `has`, is what it hands on by it. A script may
+    /// import one and `export * from './b'` another; in Python a later `*` binds it again.
+    bool handed_too(const FileFacts& facts, std::uint32_t file, Has has, int hops) {
+        const auto starred = hops == 0 ? Has::untold : by_star(facts, file, hops - 1);
+        return starred == has ||
+               (starred == Has::untold && (has == Has::subject || facts.language == "python"));
+    }
+
     Has gives(std::uint32_t file, int hops) {
         // Once: of a hundred barrels each may hand on all the others.
         const auto [known, fresh] = known_.try_emplace({file, hops}, Has::untold);

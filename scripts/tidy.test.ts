@@ -92,12 +92,25 @@ async function lint() {
 }
 
 describe('clang-tidy over a pull request that changes its driver', () => {
-  it('refuses to plan for a number of jobs that did not arrive', async () => {
+  it('rejects invalid shard limits without logging their values', async () => {
     await commit({ 'engine/src/a.cpp': 'int y;\n' });
-    const env = { ...process.env, BASE_REF: 'main', TIDY_MOST: '', TIDY_MOST_NARROW: '' };
-    const done = await run(['bun', 'scripts/tidy.ts', '--changed', '--plan'], repo.root, env);
-    expect(done.code).toBe(1);
-    expect(done.stderr).toContain("TIDY_MOST_NARROW='' is no number of jobs");
+    const synthetic = 'synthetic-shard-value-for-test';
+    for (const value of [synthetic, '']) {
+      const done = await run(
+        [process.execPath, 'scripts/tidy.ts', '--changed', '--plan'],
+        repo.root,
+        {
+          PATH: process.env.PATH,
+          BASE_REF: 'main',
+          TIDY_MOST_NARROW: value,
+        },
+      );
+      expect(done.code).toBe(1);
+      expect(done.stderr.includes(synthetic)).toBe(false);
+      expect(done.stderr.trimEnd()).toBe(
+        '✖  TIDY_MOST_NARROW must be a positive integer. Fix: tidy_most in scripts/changed.ts',
+      );
+    }
   });
 
   it('lints every source once, in the shards that takes, and replays them on the next push', async () => {

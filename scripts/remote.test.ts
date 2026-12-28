@@ -1,10 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT } from './lib/prereqs.ts';
 import { scratchDir } from './lib/scratch.ts';
+import { importClosure } from './lib/script-imports.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -76,6 +78,11 @@ const remote = (...args: string[]) =>
 const branches = () => git(`${base}/origin.git`, 'for-each-ref', '--format=%(refname:short)');
 const there = (path: string) => Bun.file(`${base}/there/${path}`).text();
 
+let remoteScripts: string[];
+beforeAll(async () => {
+  remoteScripts = await importClosure(REPO_ROOT, ['scripts/remote.ts']);
+});
+
 beforeEach(async () => {
   base = realpathSync(scratchDir('ulsp-remote-test-').dir);
   root = `${base}/repo`;
@@ -83,7 +90,11 @@ beforeEach(async () => {
   await git(base, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
   await git(base, 'clone', '-q', 'origin.git', 'repo');
   await git(root, 'checkout', '-q', '-B', 'main');
-  cpSync(`${REPO_ROOT}/scripts`, `${root}/scripts`, { recursive: true });
+  for (const path of remoteScripts) {
+    const target = `${root}/${path}`;
+    mkdirSync(dirname(target), { recursive: true });
+    cpSync(`${REPO_ROOT}/${path}`, target);
+  }
   await Bun.write(`${root}/.gitignore`, '/tmp/\n/secret\n');
   for (const name of ['kept', 'changed', 'gone'])
     await Bun.write(`${root}/${name}`, 'as committed');
@@ -137,28 +148,36 @@ describe('bin/dev remote', () => {
     expect(await Bun.file(`${root}/tmp/remote/7/given`).text()).toBe('it"s\n');
   });
 
-  it('pushes nothing when something that would go looks like a secret', async () => {
+  const token = ['ghp', 'a1B2'.repeat(9)].join('_');
+  const refusesSecret = async (what: string, command = 'true') => {
+    const done = await remote(command);
+    expect({ what, code: done.code }).toEqual({ what, code: 1 });
+    expect(done.stderr).toContain(`looks like a secret: ${what}. Nothing was pushed`);
+    expect(done.stdout + done.stderr).not.toContain(token);
+    expect(await branches()).toBe('main');
+    expect(existsSync(`${base}/asked`)).toBe(false);
+  };
+
+  it('pushes nothing when the command looks like a secret', async () => {
     await github();
-    const token = ['ghp', 'a1B2'.repeat(9)].join('_');
-    const refused = async (what: string, command = 'true') => {
-      const done = await remote(command);
-      expect({ what, code: done.code }).toEqual({ what, code: 1 });
-      expect(done.stderr).toContain(`looks like a secret: ${what}. Nothing was pushed`);
-      expect(done.stdout + done.stderr).not.toContain(token);
-    };
-    await refused('the command itself', `TOKEN=${token} ./run`);
+    await refusesSecret('the command itself', `TOKEN=${token} ./run`);
+  });
+
+  it('pushes nothing when an uncommitted edit looks like a secret', async () => {
+    await github();
     await Bun.write(`${root}/changed`, `token = ${token}`);
-    await refused('changed');
-    await git(root, 'checkout', '-q', 'changed');
+    await refusesSecret('changed');
+  });
+
+  it('refuses a secret in outgoing history until origin already has it', async () => {
+    await github();
     // Taken out again, and in a commit that would go along all the same.
     await Bun.write(`${root}/.env`, 'A=1');
     await git(root, 'add', '.env');
     await git(root, 'commit', '-qm', 'oops');
     await git(root, 'rm', '-q', '.env');
     await git(root, 'commit', '-qm', 'gone');
-    await refused('.env');
-    expect(await branches()).toBe('main');
-    expect(existsSync(`${base}/asked`)).toBe(false);
+    await refusesSecret('.env');
     // Known to origin, it is public already.
     await git(root, 'push', '-q', 'origin', 'feat/a');
     expect((await remote('true')).code).toBe(0);

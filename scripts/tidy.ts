@@ -172,9 +172,7 @@ if (plan) {
   const most = Number(process.env[name] ?? 8);
   // An empty one is 0: no shard, and a green check over files nobody linted.
   if (!Number.isInteger(most) || most < 1) {
-    fail(
-      `${name}='${process.env[name]}' is no number of jobs. Fix: tidy_most in scripts/changed.ts`,
-    );
+    fail(`${name} must be a positive integer. Fix: tidy_most in scripts/changed.ts`);
     process.exit(1);
   }
   const shards = planShards(files, runCosts(files, costs, stale), most);

@@ -25,6 +25,7 @@ extern "C" void graph_lite_test_fault_at_step(long target);
 extern "C" bool graph_lite_test_meddle(const char* name, long nth, void (*act)());
 extern "C" const char* graph_lite_test_faulted_call();
 extern "C" long graph_lite_test_count(const char* name);
+extern "C" void graph_lite_test_refuse_stats(int error);
 
 namespace {
 
@@ -103,10 +104,12 @@ TEST(GraphLitePersistenceReads, ARefusedReadIsNoVerdictOnTheFile) {
 // Loads `path` in a child, which a fault on a lost page would kill: the status,
 // or 128 plus the signal. `meddle` runs in it before the `nth` call of `call`;
 // false in *ran when the load made fewer. A child that a signal ended counts as
-// meddled with: its crash must not pass for the end of the calls.
+// meddled with: its crash must not pass for the end of the calls. No status is
+// returned for a load that gives a graph and a refusal, or neither.
 int load_in_child(const std::string& path, const char* call, long nth, void (*meddle)(),
                   bool* ran) {
     constexpr int kNeverRan = 64;
+    constexpr int kWrongGraph = 32;
     const pid_t child = ::fork();
     if (child < 0)
         throw std::runtime_error("fork failed");
@@ -115,7 +118,8 @@ int load_in_child(const std::string& path, const char* call, long nth, void (*me
         graph_lite_graph* raw = nullptr;
         const int status = graph_lite_load(path.c_str(), &raw, nullptr);
         const bool happened = graph_lite_test_meddle(call, 0, nullptr);
-        ::_exit(status | (happened ? 0 : kNeverRan));
+        const bool right = (raw != nullptr) == (status == GRAPH_LITE_OK);
+        ::_exit(status | (happened ? 0 : kNeverRan) | (right ? 0 : kWrongGraph));
     }
     int status = 0;
     if (::waitpid(child, &status, 0) != child)
@@ -247,6 +251,27 @@ TEST(GraphLitePersistenceReads, AFileCutShortBeforeItsHeaderIsReadIsARefusedRead
             SCOPED_TRACE(length);
             EXPECT_EQ(file.cut_at("pread", 1, length, extra), kRefused);
         }
+}
+
+// Cut when all was checked and the graph is there: it is taken back.
+TEST(GraphLitePersistenceReads, AFileCutShortAfterItsLastCheckIsARefusedReadToo) {
+    CutFile file;
+    for (const size_t length : {file.whole() - 1, size_t{0}}) {
+        SCOPED_TRACE(length);
+        EXPECT_EQ(file.cut_at("fstat", 2, length), kRefused);
+    }
+}
+
+// A size that cannot be told may be a smaller one.
+TEST(GraphLitePersistenceReads, AFileWhoseSizeIsNotToldAgainIsARefusedRead) {
+    TempDirectory directory;
+    const std::string path = directory.path + "/snapshot.bin";
+    ASSERT_EQ(graph_lite_save(small_graph().get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+    bool ran = false;
+    EXPECT_EQ(load_in_child(
+                  path, "fstat", 2, [] { graph_lite_test_refuse_stats(EIO); }, &ran),
+              GRAPH_LITE_ERR_IO);
+    EXPECT_TRUE(ran);
 }
 
 // A file others may write is copied, and the copy is whole: a cut after that

@@ -141,6 +141,9 @@ jobs:
     if: needs.plan.outputs.rehearsed != 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
+    env:
+      # On Windows beside the checkout, as in ci.yml: 87 s to configure and not 125.
+      CPM_SOURCE_CACHE: ${{ matrix.target == 'windows-x64' && github.workspace || '~' }}/.cache/CPM
     strategy:
       fail-fast: false
       matrix:

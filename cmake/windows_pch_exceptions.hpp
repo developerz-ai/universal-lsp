@@ -6,8 +6,8 @@
 // writes 0. std::exception_ptr then copies the exception's bytes, and what it owns is freed
 // twice (scripts/pch-exceptions.test.ts, which says when clang is fixed and this can go). So
 // each type a header throws is thrown here once more, as text and never run. No include guard,
-// for that reason. Nothing is left out unseen: the Windows build ends by looking for a table
-// without its constructor (scripts/lib/windows-throws.ts).
+// for that reason. Nothing is left out unseen: each Windows build, the published one too, ends by
+// looking for a table without its constructor (scripts/lib/windows-throws.ts).
 #include <any>
 #include <chrono>
 #include <exception>

@@ -1261,7 +1261,7 @@ below (the second then for 20 grammars) and none of the later ones:
 | universal-lsp, resolve (C++)   |  5.13 |     4.54 | −11.6% |
 | rails, activerecord/lib (Ruby) | 11.38 |     9.99 | −12.2% |
 
-GCC says more, −9 to −40% with all but the last change: with its optimiser off it makes far slower
+GCC says more, −9 to −40% with all of the changes: with its optimiser off it makes far slower
 code of a lexer than clang does. Nobody downloads a binary of GCC's. The `perf` preset, and so the
 gates of `perf.yml` and `micro.yml`, measure GCC without LTO: good for a comparison with themselves,
 not for what a user gets.
@@ -1282,7 +1282,8 @@ What changed. The facts were the same for each of 18,265 files of ten projects e
   says so: Ruby asks it of a call in 29.
 - **C, C++ and Rust read comments and strings on a walk they do anyway** and not on one of its own.
 - **Whether a name is somewhere in a node of a type** (`#has-ancestor?`) is found out once a node. Each
-  name climbed to the top of the file, and the names of a sum of N terms are up to N levels down.
+  name climbed to the top of the file, and the names of a sum of N terms are up to N levels down. C#
+  asks it of every name: 8,000 terms took 6.3 s with GCC and take 0.05, 4,000 chained calls 5.4 and 1.5.
 
 **The facts are not held in memory once they are on disk.** In an index of more than 256 files each
 record goes on with the encoded facts of its segment ([cache.md](cache.md#before-the-first-checkpoint)).
@@ -1294,12 +1295,12 @@ record goes on with the encoded facts of its segment ([cache.md](cache.md#before
 | rails   | 31.6 → 31.7 s (+0.5%) | 372 → 323 MiB (−13%) |
 | laravel | 14.0 → 14.2 s (+1.9%) | 217 → 186 MiB (−14%) |
 
-Left for later: a chain of 4,000 calls takes 0.2 to 9 s (GCC), for each link waits for its arguments and
+Left for later: a chain of 4,000 calls takes 0.3 to 8 s (GCC), for each link waits for its arguments and
 each node is shown to all that wait. `wip/query-cursor` shows it only to those it can concern: 3 to 15
-times as fast in Swift, Kotlin, Go, Python, PHP and Java, hardly faster in TypeScript, C++, C# and Ruby,
-where the limit of 2,048 matches in progress (`kDefaultMatchLimit`) seems to be the second cause. Its first
-form decided patterns with an optional root wrongly, which only the generated queries showed and not the
-facts of ten projects. It needs a Swift part in the table above first: Alamofire, timed once, gained most.
+times as fast in Swift, Kotlin, Go, Python, PHP and Java, hardly faster in TypeScript, C++ and Ruby, where
+the limit of 2,048 matches in progress (`kDefaultMatchLimit`) seems to be the second cause. Its first form
+decided patterns with an optional root wrongly, which only the generated queries showed and not the facts
+of ten projects. It needs a Swift part in the table above first: Alamofire, timed once, gained most.
 
 Also left: locals and references in one walk over the tree (the query for locals is 10 to 14% of the
 instructions), and what `RustGivenItems::read` does, 15% of tokio.

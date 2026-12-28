@@ -1,6 +1,7 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
-// (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `imports`, `main`),
-// composer.json (PSR-4 `autoload`) and compile_commands.json (include directories).
+// (`baseUrl`, `paths`, `customConditions`, `extends`), package.json (`name`, `exports`,
+// `imports`, `main`), composer.json (PSR-4 `autoload`) and compile_commands.json (include
+// directories).
 // Never a compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
 //
@@ -30,18 +31,36 @@ struct TsConfig {
     bool has_base_url = false;
     /// `"@app/*": ["src/app/*"]`, targets already workspace-relative.
     std::vector<std::pair<std::string, std::vector<std::string>>> paths;
+    /// `customConditions`: the conditions of a package's `exports` that this project has met.
+    std::vector<std::string> conditions;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
     std::string extends;
+};
+
+/// A file that a name of a package may stand for: which of them is meant, the conditions around
+/// it say (`"exports": {".": {"@acme/source": "./src/index.ts", "import": "./dist/index.js"}}`).
+struct PackageTarget {
+    /// Workspace-relative.
+    std::string path;
+    /// The outermost condition around it that neither Node nor TypeScript knows by itself
+    /// (`@acme/source`, `browser`); empty: none is.
+    std::string condition;
+};
+
+/// A name of a package, with at most one `*`, and its targets in the order they are tried.
+struct PackageName {
+    std::string name;
+    std::vector<PackageTarget> targets;
 };
 
 struct PackageJson {
     std::string dir;
     std::string name;
-    /// `exports` subpath ("." or "./sub") -> target, workspace-relative.
-    std::vector<std::pair<std::string, std::string>> exports;
-    /// `imports`, what the package's own files call `#sub` -> target, workspace-relative; none
-    /// for another package.
-    std::vector<std::pair<std::string, std::string>> imports;
+    /// `exports`: "." or "./sub", the most specific first.
+    std::vector<PackageName> exports;
+    /// `imports`, what the package's own files call `#sub`, the most specific first; none for
+    /// another package.
+    std::vector<PackageName> imports;
     /// `main` / `module` / `types`, first present, workspace-relative.
     std::string main;
 };

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <optional>
 #include <ranges>
 #include <string_view>
@@ -136,6 +137,36 @@ std::string replace_star(std::string_view target, std::string_view with) {
     return out;
 }
 
+/// Who knows the condition that a target of a package stands under: the importing project, which
+/// says so in its tsconfig, Node and TypeScript, or neither (`browser`, a bundler's).
+enum class Under : std::uint8_t { project, runtime, other };
+
+/// The file that a package calls `called`, by one of `names` and a target of it under `under`.
+std::optional<FileId> named_file(const ModuleFileLookup& lookup, std::string_view pkg_dir,
+                                 const std::vector<PackageName>& names, std::string_view called,
+                                 const TsConfig& project, Under under, bool typed) {
+    for (const auto& [name, targets] : names) {
+        const auto star = star_match(name, called);
+        if (!star) {
+            continue;
+        }
+        for (const auto& [path, condition] : targets) {
+            const bool met =
+                std::ranges::find(project.conditions, condition) != project.conditions.end();
+            const auto is = condition.empty() ? Under::runtime
+                            : met             ? Under::project
+                                              : Under::other;
+            if (is != under) {
+                continue;
+            }
+            if (const auto file = package_file(lookup, pkg_dir, replace_star(path, *star), typed)) {
+                return file;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
 } // namespace ulsp::analysis::resolve::detail
@@ -144,6 +175,7 @@ namespace ulsp::analysis::resolve {
 
 JsModule js_module(std::string_view importer, std::string_view spec, const ModuleFileLookup& lookup,
                    const ProjectConfig* config) {
+    using detail::Under;
     const auto ext = paths::extension(importer);
     const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
     const auto js_file = [&](std::string_view base) {
@@ -188,22 +220,25 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     }
     if (const auto* own = spec.starts_with('#') ? config->package_around(importer) : nullptr) {
         // `imports` of the package the file is in: `#internal/clock`.
-        for (const auto& [name, target] : own->imports) {
-            if (const auto star = detail::star_match(name, spec)) {
-                return {.file = detail::package_file(lookup, own->dir,
-                                                     detail::replace_star(target, *star), typed)};
+        for (const auto under : {Under::project, Under::runtime, Under::other}) {
+            if (const auto file =
+                    detail::named_file(lookup, own->dir, own->imports, spec, ts, under, typed)) {
+                return {.file = file};
             }
         }
-        return {.file = {}, .external = true};
+        const bool here = std::ranges::any_of(own->imports, [&](const PackageName& n) {
+            return detail::star_match(n.name, spec).has_value();
+        });
+        return {.file = {}, .external = !here};
     }
     const auto [name, sub] = detail::split_package(spec);
     if (const auto* pkg = config->package_named(name)) {
-        for (const auto& [subpath, target] : pkg->exports) {
-            if (const auto star = detail::star_match(subpath, sub)) {
-                if (const auto file = detail::package_file(
-                        lookup, pkg->dir, detail::replace_star(target, *star), typed)) {
-                    return {.file = file};
-                }
+        const auto exported = [&](Under under) {
+            return detail::named_file(lookup, pkg->dir, pkg->exports, sub, ts, under, typed);
+        };
+        for (const auto under : {Under::project, Under::runtime}) {
+            if (const auto file = exported(under)) {
+                return {.file = file};
             }
         }
         if (sub == "." && !pkg->main.empty()) {
@@ -217,9 +252,11 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
             }
         }
         if (sub == ".") {
-            return {.file = js_file(pkg->dir.empty() ? "src" : pkg->dir + "/src")};
+            if (const auto file = js_file(pkg->dir.empty() ? "src" : pkg->dir + "/src")) {
+                return {.file = file};
+            }
         }
-        return {.file = {}};
+        return {.file = exported(Under::other)};
     }
     return {.file = {}, .external = true};
 }
@@ -243,8 +280,8 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     };
     const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
     if (own != nullptr) {
-        for (const auto& [subpath, target] : own->imports) {
-            declare(target);
+        for (const auto& name : own->imports) {
+            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
         }
         std::erase(out, "");
         return out;
@@ -253,8 +290,8 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     if (pkg != nullptr) {
         out.emplace_back("index");
         declare(pkg->main);
-        for (const auto& [subpath, target] : pkg->exports) {
-            declare(target);
+        for (const auto& name : pkg->exports) {
+            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
         }
         std::erase(out, "");
     }

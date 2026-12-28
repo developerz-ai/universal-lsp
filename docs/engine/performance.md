@@ -1326,3 +1326,16 @@ have parsed the file for, and a store it never asks is dropped. Before it goes i
 3. Every answer of the replay is the same on one thread and on four.
 4. One in twenty first explores is at least a quarter faster on four threads, and the processor time of no
    project, swift-nio among them, grows by more than a fifth.
+
+Measured as it was written (2026-12-28, one runner of 4 CPUs, three rounds by turns), all first explores of a
+project on four threads against one: it fails the last condition.
+
+| Project   | Time by the clock | Processor time |
+| --------- | ----------------- | -------------- |
+| django    | -6%               | +24%           |
+| okhttp    | -9%               | +39%           |
+| tokio     | -12%              | +36%           |
+| swift-nio | -12%              | +36%           |
+| hono      | -14%              | +44%           |
+| rack      | -14%              | +32%           |
+| gin       | +7%               | +15%           |

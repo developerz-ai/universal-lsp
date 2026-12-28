@@ -161,6 +161,25 @@ TEST_F(EngineMcpImpactTests, TheProvenTestsSayWhereTheOthersAre) {
     EXPECT_FALSE(has(listed, "every test that may run it")) << listed.text;
 }
 
+// Guesses alone lead to most of the tests there are, and the list read as if it were a short one.
+TEST_F(EngineMcpImpactTests, AListOfMostTestsSaysSo) {
+    std::vector<std::pair<std::string, std::string>> files{
+        {"pkg/till.py", "class Till(Desk):\n    def shut(self):\n        return 1\n"},
+        {"pkg/door.py", "class Door(Desk):\n    def shut(self):\n        return 2\n"},
+        {"tests/test_till.py", "from pkg.till import Till\n\n\n"
+                               "def test_till():\n    assert Till().shut()\n"}};
+    for (int i = 100; i < 130; ++i) { // the last eight have nothing to do with it
+        files.emplace_back("tests/test_any" + std::to_string(i) + ".py",
+                           i < 122 ? "def test_any(x):\n    assert x.shut()\n"
+                                   : "def test_any():\n    assert 1\n");
+    }
+    index(files);
+    const auto tests = call("impact", R"({"handles":["Till.shut"],"list":"tests"})");
+    EXPECT_TRUE(has(tests, "summary: 23 test files to run, 1 of them tied to the change by proven "
+                           "edges; 23 of all 31 test files are listed\n"))
+        << tests.text;
+}
+
 TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {
     index({});
     const auto impact = call("impact", R"({"handles":["Crew._aid"]})");

@@ -2,6 +2,7 @@
 // is on it, what exit 1 says of it, and `sure`, the tests that proven edges tie to the change.
 #include "cli_fixture.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -362,6 +363,33 @@ TEST_F(CliAffectedEvery, ATemplateTagIsRunByMoreThanWhoImportsItsFile) {
     EXPECT_EQ(of_line("8"), "tests/test_money.py\ntests/test_leaf.py\ntests/test_other.py\n"
                             "tests/test_page.py\n");
     EXPECT_EQ(of_line("12"), "tests/test_money.py\n") << "no template can call this one";
+}
+
+// Most of the tests there are, for guesses alone: somebody who has a minute wants the other list,
+// and nothing said that there is one, or that this is nearly everything.
+TEST_F(CliAffectedEvery, AListOfMostTestsSaysSo) {
+    Files files{{"pkg/till.py", "class Till(Desk):\n    def shut(self):\n        return 1\n"},
+                {"pkg/door.py", "class Door(Desk):\n    def shut(self):\n        return 2\n"},
+                {"tests/test_till.py", "from pkg.till import Till\n\n\n"
+                                       "def test_till():\n    assert Till().shut()\n"}};
+    for (int i = 100; i < 122; ++i) { // `x` may be either
+        files.emplace_back("tests/test_any" + std::to_string(i) + ".py",
+                           "def test_any(x):\n    assert x.shut()\n");
+    }
+    for (int i = 100; i < 108; ++i) {
+        files.emplace_back("tests/test_other" + std::to_string(i) + ".py",
+                           "def test_other():\n    assert 1\n");
+    }
+    index(files);
+    const auto r = run({"affected", "pkg/till.py"});
+    EXPECT_EQ(std::ranges::count(r.out, '\n'), 23) << r.out;
+    EXPECT_EQ(r.err, "ulsp: 23 of all 31 test files are listed; --sure lists the 1 of 23 that "
+                     "proven edges tie to the change\n");
+    EXPECT_EQ(r.exit, Exit::ok) << "the list is whole";
+    const auto json = run({"affected", "pkg/till.py", "--json"}).json();
+    EXPECT_EQ(json.root().require("summary").as_string(),
+              "23 affected tests; 23 of all 31 test files are listed");
+    EXPECT_EQ(run({"affected", "pkg/till.py", "--sure"}).out, "tests/test_till.py\n");
 }
 
 } // namespace

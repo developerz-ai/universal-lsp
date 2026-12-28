@@ -335,5 +335,28 @@ TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
     EXPECT_LE(growth(cost, 100), in_order);
 }
 
+// Which function the label of a call stands in was looked for among all definitions of the file,
+// for each label.
+TEST_F(WalkSteps, ALabelIsOfItsFunctionWithoutASearch) {
+    const auto cost = [&](int calls) {
+        fs::remove_all(repo());
+        spit(repo() / "shop.py", "def till(limit=1):\n    return limit\n");
+        std::string text = "from shop import till\n";
+        for (int i = 0; i < calls; ++i) {
+            const auto n = std::to_string(i);
+            text += "\n\ndef c" + n + "():\n    return till(limit=" + n + ")\n";
+        }
+        spit(repo() / "use.py", text);
+        const auto snap = reopened("labels" + std::to_string(calls));
+        const indexer::ParameterRef limit{snap->file_index("shop.py").value(), 0};
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of([&] { sites = indexer::parameter_sites(*snap, limit); });
+        EXPECT_EQ(sites.size(), static_cast<std::size_t>(calls) + 1) << "and the one in its body";
+        EXPECT_EQ(sites.back().source, nodes(*snap, "c" + std::to_string(calls - 1)).front());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), in_order);
+}
+
 } // namespace
 } // namespace ulsp::test

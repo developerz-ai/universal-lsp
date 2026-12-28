@@ -94,12 +94,7 @@ std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::ui
 
 /// The node that owns the references in definition `def` of `file`: kNone, the file's.
 static std::uint32_t source_of(const IndexSnapshot& snap, std::uint32_t file, std::uint32_t def) {
-    for (const auto row : snap.rows_of_file(file)) {
-        if (def != kNone && snap.row_def(row) == def) {
-            return snap.row_node(row);
-        }
-    }
-    return snap.file_node(file);
+    return def == kNone ? snap.file_node(file) : snap.row_node(snap.rows_of_file(file)[def]);
 }
 
 std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterRef parameter) {

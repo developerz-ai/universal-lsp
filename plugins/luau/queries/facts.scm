@@ -10,10 +10,10 @@
 ; (require(script.Parent.Money)) is not a string and is left out.
 (variable_declaration
   (assignment_statement
-    (variable_list . name: (identifier) @import.name)
-    (expression_list . value: (function_call
+    (variable_list) @import.names
+    (expression_list value: (function_call
       name: (identifier) @_r (#eq? @_r "require")
-      arguments: (arguments . (string content: (string_content) @import.source)))))) @import
+      arguments: (arguments . (string content: (string_content) @import.source))) @import.part))) @import
 
 ; TestEZ / jest-lua.
 (function_call

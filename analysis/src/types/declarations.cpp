@@ -358,7 +358,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     if (const auto rebind = scopes_.back().rebinds.find(text(name));
         rebind != scopes_.back().rebinds.end() && rebind->second == ts_node_start_byte(n)) {
         scopes_.back().names.at(std::string(text(name))).type = store_.statics(sym);
-    } else if (rules_.style != Style::c && !scopes_.back().names.contains(text(name))) {
+    } else if (rules_.style != Style::c && !type_alone(n) &&
+               !scopes_.back().names.contains(text(name))) {
         // A C struct's tag is no value: `stat()` is not `struct stat`.
         declare(text(name), {.type = store_.statics(sym),
                              .annotated = true,

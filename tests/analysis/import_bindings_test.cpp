@@ -246,4 +246,76 @@ TEST(PythonNames, ANestedClassIsNoBareNameOfAMethod) {
     expect_no(found, "u.py:Outer.m -calls");
 }
 
+// `import A hiding (f)` says which name of A is not meant.
+TEST(HaskellImports, AHiddenNameIsNotTaken) {
+    const std::string both = "f :: Int -> Int\nf x = x\ng :: Int -> Int\ng x = x\n";
+    const std::string use = "one :: Int -> Int\none x = f x\ntwo :: Int -> Int\ntwo x = g x\n";
+    std::string note = "{- but\n";
+    for (int i = 0; i < 20'000; ++i) {
+        note += "  a note\n";
+    }
+    const auto found =
+        edges({{"A.hs", "module A where\n" + both},
+               {"B.hs", "module B where\n" + both},
+               {"U.hs", "module U where\nimport A hiding (f)\nimport B (f)\n" + use},
+               {"V.hs",
+                "module V where\nimport A as X " + note + "-}\n  hiding (f, h)\nimport B\n" + use},
+               {"W.hs", "module W where\nimport A (f, hiding)\nimport B hiding (f)\n" + use}});
+    expect(found, "U.hs:one -calls[resolved]-> B.hs:f");
+    expect_no(found, "U.hs:one -calls[resolved]-> A.hs:f");
+    expect_no(found, "V.hs:one -calls[resolved]");
+    expect(found, "W.hs:one -calls[resolved]-> A.hs:f");
+}
+
+// `import {Till as Box}`: `Box` is a name here, and `Till` is none.
+TEST(SolidityImports, AnotherNameIsTheOneThatIsBound) {
+    const std::string a = "contract Till {}\nlibrary Sums { function add() internal {} }\n";
+    const std::string b = "contract Desk {}\nlibrary Rows { function add() internal {} }\n";
+    const std::string use = "contract One is Till { function run() public { Sums.add(); } }\n"
+                            "contract Two is Box { function run() public { Rest.add(); } }\n";
+    const auto two = edges({{"a.sol", a},
+                            {"b.sol", b},
+                            {"u.sol", "import {Till as Box, Sums as Rest} from \"./a.sol\";\n"
+                                      "import {Desk as Till, Rows as Sums} from \"./b.sol\";\n" +
+                                          use}});
+    expect(two, "u.sol:One -extends[resolved]-> b.sol:Desk");
+    expect(two, "u.sol:One.run -calls[resolved]-> b.sol:Rows.add");
+    expect(two, "u.sol:Two -extends[resolved]-> a.sol:Till");
+    expect(two, "u.sol:Two.run -calls[resolved]-> a.sol:Sums.add");
+    // Each other's, of one file.
+    const auto swapped =
+        edges({{"a.sol", a + "contract Box {}\n"},
+               {"u.sol", "import {Till as Box, Box as Till, Sums} from \"./a.sol\";\n"
+                         "contract One is Till { function run() public { Sums.add(); } }\n"
+                         "contract Two is Box {}\n"}});
+    expect(swapped, "u.sol:One -extends[resolved]-> a.sol:Box");
+    expect(swapped, "u.sol:Two -extends[resolved]-> a.sol:Till");
+    expect(swapped, "u.sol:One.run -calls[resolved]-> a.sol:Sums.add");
+}
+
+// `import shop.Till as Desk`, where shop has a `Desk` too, in the same file: `Desk.open()` is
+// Till's.
+TEST(RenamedImports, AreNotWhatTheirModuleCallsByThatName) {
+    const auto kotlin = edges(
+        {{"shop.kt", "package shop\nobject Till { fun open() {} }\nobject Desk { fun open() {} }\n"
+                     "class Row { companion object { fun of() {} } }\n"
+                     "class Line { companion object { fun of() {} } }\n"},
+         {"use.kt", "package use\nimport shop.Till as Desk\nimport shop.Row as Line\n"
+                    "fun one() { Desk.open() }\nfun two() { Line.of() }\n"},
+         {"plain.kt", "package plain\nimport shop.Desk\nimport shop.Line\n"
+                      "fun one() { Desk.open() }\nfun two() { Line.of() }\n"}});
+    expect(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Till.open");
+    expect(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Row.of");
+    expect_no(kotlin, "use.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect_no(kotlin, "use.kt:two -calls[resolved]-> shop.kt:Line.of");
+    expect(kotlin, "plain.kt:one -calls[resolved]-> shop.kt:Desk.open");
+    expect(kotlin, "plain.kt:two -calls[resolved]-> shop.kt:Line.of");
+    const auto scala = edges({{"shop.scala", "package shop\nobject Till { def open(): Int = 1 }\n"
+                                             "object Desk { def open(): Int = 1 }\n"},
+                              {"use.scala", "package use\nimport shop.{Till => Desk}\n"
+                                            "class Use { def one(): Int = Desk.open() }\n"}});
+    expect(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Till.open");
+    expect_no(scala, "use.scala:Use.one -calls[resolved]-> shop.scala:Desk.open");
+}
+
 } // namespace

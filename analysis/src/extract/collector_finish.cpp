@@ -1,4 +1,6 @@
 // From what the queries matched to the facts of the file: the order in which its parts are made.
+#include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "bindings.hpp"
 #include "collector.hpp"
 #include "collector_nodes.hpp"
@@ -19,6 +21,23 @@
 
 namespace ulsp::analysis::extract::detail {
 
+/// What stands between the commas of `list`: `a` and `b` of `a <const>, b`. None of a list with an
+/// error in it, where a comma may be missing.
+static std::vector<TSNode> places(TSNode list) {
+    std::vector<TSNode> out(1);
+    for (const TSNode child : parse::children(list)) {
+        if (ts_node_is_error(child) || ts_node_is_missing(child)) {
+            return {};
+        }
+        if (std::string_view(ts_node_type(child)) == ",") {
+            out.emplace_back();
+        } else if (ts_node_is_null(out.back()) && !ts_node_is_extra(child)) {
+            out.back() = child;
+        }
+    }
+    return out;
+}
+
 void Collector::join_import_parts() {
     for (const auto& n : part_names_) {
         if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
@@ -30,6 +49,28 @@ void Collector::join_import_parts() {
     }
     part_names_.clear();
     import_parts_.clear();
+    // `local a, b = require("a"), require("b")`, list by list, and each in its order.
+    std::ranges::sort(listed_imports_, {}, [](const RawImportPiece& p) {
+        return std::pair(ts_node_start_byte(p.name), ts_node_start_byte(p.part));
+    });
+    for (std::size_t i = 0; i < listed_imports_.size();) {
+        const TSNode list = listed_imports_[i].name;
+        const auto names = places(list);
+        const auto modules = places(parse::parent_of(listed_imports_[i].part));
+        for (std::size_t at = 0;
+             i < listed_imports_.size() && ts_node_eq(listed_imports_[i].name, list); ++i) {
+            auto p = listed_imports_[i];
+            while (at < modules.size() && !ts_node_eq(modules[at], p.part)) {
+                ++at;
+            }
+            p.name = at < std::min(modules.size(), names.size()) ? names[at] : TSNode{};
+            imports_.push_back(p);
+            if (!ts_node_is_null(p.name)) {
+                refs_.push_back({RefContext::import, p.name, {}, {}});
+            }
+        }
+    }
+    listed_imports_.clear();
 }
 
 DocContext Collector::doc_context(const Rows& rows) const {

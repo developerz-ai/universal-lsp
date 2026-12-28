@@ -17,6 +17,14 @@
   command_name: (command_name) @_command
   command_elements: (command_elements
     . (command_argument_sep)
-    . (generic_token) @import.source)
+    . (generic_token) @import.source @import.part)
+  (#any-of? @_command "Import-Module" "import-module" "ipmo")
+  (#match? @import.source "^[.][.]?[/\\\\]")) @import
+; Import-Module ./a.psm1, ./b.psm1. The comma is captured so that each one is tried.
+(command
+  command_name: (command_name) @_command
+  command_elements: (command_elements
+    "," @_comma
+    . (generic_token) @import.source @import.part)
   (#any-of? @_command "Import-Module" "import-module" "ipmo")
   (#match? @import.source "^[.][.]?[/\\\\]")) @import

@@ -4,6 +4,8 @@
 #include "engine/workspace/file_table.hpp"
 #include "workspace/dir_reader.hpp"
 
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -11,7 +13,9 @@
 namespace ulsp::indexer {
 
 struct DiskLooks::State {
-    const IndexSnapshot* of = nullptr;
+    /// Of the version that was asked about, which made it for its files alone. Held and not only
+    /// compared: once it is gone the next version's may have its address.
+    std::shared_ptr<const std::vector<std::uint64_t>> of;
     std::optional<workspace::detail::RootHandle> root;
     std::vector<std::optional<bool>> same; // by file
     std::size_t taken = 0;
@@ -29,10 +33,10 @@ bool DiskLooks::as_indexed(const IndexSnapshot& snap, const std::filesystem::pat
     if (indexed == 0) {
         return false;
     }
-    if (!state_ || state_->of != &snap) {
+    if (!state_ || state_->of != signatures) {
         state_ = std::make_unique<State>();
-        state_->of = &snap;
-        state_->same.resize(snap.files().size());
+        state_->of = signatures;
+        state_->same.resize(signatures->size());
         if (auto opened = workspace::detail::RootHandle::open(root)) {
             state_->root.emplace(std::move(opened.value()));
         }

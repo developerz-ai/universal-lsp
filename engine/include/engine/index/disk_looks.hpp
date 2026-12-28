@@ -18,7 +18,7 @@ namespace ulsp::indexer {
 
 class IndexSnapshot;
 
-/// Used by one thread at a time.
+/// For the thread that has to answer alone: a scan's helpers judge the files it chose to open.
 class DiskLooks {
 public:
     DiskLooks() noexcept;
@@ -30,7 +30,7 @@ public:
 
     /// Whether `file` of `snap`, a workspace at `root`, is on disk what was indexed of it. False
     /// where no stat can tell: it was saved a moment before it was read, or cannot be looked at.
-    /// Another snapshot than the last one's is looked at anew.
+    /// Another version of the index than the last one's is looked at anew.
     bool as_indexed(const IndexSnapshot& snap, const std::filesystem::path& root,
                     std::uint32_t file);
 

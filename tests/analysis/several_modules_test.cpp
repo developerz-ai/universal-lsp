@@ -2,10 +2,12 @@
 // name has its own module. In Python and ECMAScript all of them had the first one's, so a call of
 // the second was an edge, certain, to what the first has of that name. In Lua and SCSS only the
 // first was an import, or none.
+#include "analysis/parse/query_runner.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -279,20 +281,46 @@ TEST(SeveralModules, OfALuaListHaveTheirOwnNames) {
     }
 }
 
-// As long a list as a generator writes.
-TEST(SeveralModules, OfALongLuaListAreEachFound) {
-    std::string names;
-    std::string modules;
-    for (int i = 0; i < 3000; ++i) {
-        const auto n = std::to_string(i);
-        names.append(i == 0 ? "m" : ", m").append(n);
-        modules.append(i == 0 ? "require 'm" : ", require 'm").append(n).append("'");
+// More names than a query may hold matches open (kDefaultMatchLimit, twice for these), each on a
+// line of its own, as a generator writes them: one long line is a minified file, which is not read
+// (skip_policy.hpp). And as many as Lua allows, 200, on one line of a file that is written by hand.
+TEST(SeveralModules, OfALongLuaListAreEachFoundAndCostTheFileNothing) {
+    struct Written {
+        std::uint32_t names;
+        std::string comma;
+        std::string rest; // of the file
+    };
+
+    std::string by_hand;
+    for (int i = 0; i < 40; ++i) {
+        by_hand += "after.go(" + std::to_string(i) + ")\n";
     }
-    const auto f = test::extract("lua", "local " + names + " = " + modules + "\n");
-    ASSERT_EQ(f.imports.size(), 3000U);
-    for (const std::uint32_t i : {0U, 1U, 1499U, 2999U}) {
-        ASSERT_EQ(f.imports.bound_count[i], 1U);
-        EXPECT_EQ(f.str(f.imports.bound_names[f.imports.first_bound[i]]), f.str(f.imports.spec[i]));
+    for (const auto& w : std::vector<Written>{{2 * parse::kDefaultMatchLimit + 1, ",\n  ", ""},
+                                              {200, ", ", by_hand}}) {
+        SCOPED_TRACE(w.names);
+        std::string names;
+        std::string modules;
+        for (std::uint32_t i = 0; i < w.names; ++i) {
+            const auto name = "m" + std::to_string(i);
+            names += (i == 0 ? "" : w.comma) + name;
+            modules += (i == 0 ? "" : w.comma) + "require '" + name + "'";
+        }
+        const auto f =
+            test::extract("lua", "local before = require 'before'\nlocal " + names + " = " +
+                                     modules + "\nlocal after = require 'after'\n" + w.rest +
+                                     "function run() after.go() end\n");
+        ASSERT_EQ(f.skip, extract::SkipReason::none);
+        EXPECT_FALSE(f.partial);
+        ASSERT_EQ(f.imports.size(), w.names + 2);
+        for (std::uint32_t i = 0; i < f.imports.size(); ++i) { // `before` and `after` too
+            ASSERT_EQ(f.imports.bound_count[i], 1U) << i;
+            ASSERT_EQ(f.str(f.imports.bound_names[f.imports.first_bound[i]]),
+                      f.str(f.imports.spec[i]));
+        }
+        EXPECT_EQ(f.str(f.imports.spec.front()), "before");
+        EXPECT_EQ(f.str(f.imports.spec.back()), "after");
+        ASSERT_EQ(f.defs.size(), 1U);
+        EXPECT_EQ(f.str(f.defs.name.front()), "run");
     }
 }
 

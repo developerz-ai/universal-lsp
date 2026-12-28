@@ -53,6 +53,21 @@ INSTANTIATE_TEST_SUITE_P(
             "  class Till extends Base { open() {} }\n"
             "  function run() { new Till().count(); }\n});\n",
             "use.ts:Base.count"),
+        use("a call on the callback's class",
+            "suite('one', () => {\n  class Till { static make() {} }\n"
+            "  function run() { Till.make(); }\n});\n",
+            "use.ts:Till.make"),
+        use("what the callback's class inherits, whatever the imported one has",
+            "suite('one', () => {\n  class Base { static open() {} }\n"
+            "  class Till extends Base {}\n  function run() { Till.open(); }\n});\n",
+            "use.ts:Base.open"),
+        use("a call on a function's class",
+            "export function run() {\n  class Till { static make() {} }\n  Till.make();\n}\n",
+            "use.ts:run.Till.make"),
+        use("the imported class, beside it",
+            "suite('one', () => {\n  class Till { static open() {} }\n});\n"
+            "export function run() { Till.open(); }\n",
+            "shop.ts:Till.open"),
         use("the class of another callback",
             "suite('one', () => {\n  class Till { open() {} }\n});\n"
             "suite('two', () => {\n  function run(t: Till) { t.open(); }\n});\n",

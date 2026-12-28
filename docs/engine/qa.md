@@ -25,6 +25,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa pull [project\|directory...]`     | Ten public projects at the two ends of a real pull ([`pulls.json`](../../tests/corpus/pulls.json)), or `--commits N` of a checkout's own history: index, two edits, the pull, the way back, then all of it under a daemon; every edge as a fresh index has it. [Below](#a-pull).                                                                                                                                                                                                                                                  |
 | `bin/qa mcp [repo]`                       | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
 | `bin/qa diff-codegraph [repo]`            | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
+| `bin/qa callers <dir> --as <language>`    | Who calls a function, asked of ulsp and codegraph and judged by neither: 2 × N functions drawn by a seed from the SCIP index of the project (`typescript`, `python`). Calling files found, files named wrongly, whole answers right. A measurement, no gate. [Below](#who-calls-it-binqa-callers).                                                                                                                                                                                                                                |
 | `bin/qa recall <repo...> [--names N]`     | Of the files that call a function, how many ulsp names and proves: the 50 functions and 50 methods called from the most files, against a text search outside comments and strings. A measurement, no gate. [Below](#files-that-call-a-function).                                                                                                                                                                                                                                                                                  |
 | `bin/qa soak [minutes]`                   | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
 | `bin/qa load [minutes]`                   | One shared daemon, generated repositories (100 to 4000 files) opened cold together, agents that write files and ask for every one of them in the next calls, a session killed mid-request every 5 s. p50/p99 per repository, daemon memory over time; fails on a stale answer, a lost call, a repository never served, a run without a kill, or a daemon that died or is gone at the end.                                                                                                                                         |
@@ -227,6 +228,21 @@ It gates nothing. A text search takes `x.starts_with()` on a string for a call o
 `starts_with`, so a method whose name a library has too looks missed in most of its files, rightly.
 Read each file it prints as missed before you call it one: the free functions are the cleaner
 number. `tmp/qa/<date>/recall.json` has every answer.
+
+## Who calls it (`bin/qa callers`)
+
+`bin/qa callers ../hono --as typescript --functions 150` is the comparison to quote, for neither tool made
+the questions or the answers: scip-typescript is the TypeScript compiler and scip-python is Pyright. Half
+of the questions are functions that another file calls, half are ones that no other file uses, where the
+right answer is nothing. Same `--seed`, same questions.
+
+- **An answer is a set of files**, without the defining one. A file is found when the index has a call there,
+  and wrong when it has no use of the function there, nor of one that overrides it or that it overrides.
+- **What only ulsp's guesses name has its own row.** ulsp marks them, so they are not counted as found.
+- **Not judged**: a file that the index did not read, and a call that the index itself cannot tell, through
+  `any` or an untyped Python argument. A tool that finds such a call is told that it is wrong.
+- **The answers of both, question by question**, are in `tmp/qa/<date>/callers-<project>.json`: read what was
+  missed there before you believe a percentage.
 
 ## Ground truth (`bin/qa scip`)
 

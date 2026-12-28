@@ -9,8 +9,8 @@ types python
 9:1-9:6 def NAMES: list[str]  <- binding@9:1
 9:1-9:6 declared NAMES: list[str]  <- binding@9:1
 12:7-12:11 name Item: type[Item]
-13:5-13:11 name weight: float  <- member@104:10 class.field@13:13
-13:5-13:11 def weight: float  <- member@104:10 class.field@13:13
+13:5-13:11 name weight: float  <- class.field@13:13
+13:5-13:11 def weight: float  <- class.field@13:13
 14:5-14:10 name label: str  <- member@103:9 class.field@14:13
 14:5-14:10 def label: str  <- member@103:9 class.field@14:13
 16:9-16:17 name __init__: (str, int) -> None
@@ -21,10 +21,12 @@ types python
 17:9-17:13 name self: Item  <- self@16:18
 17:14-17:17 member sku: str  <- member@17:9 parameter@16:29
 17:14-17:17 receiver sku: Item  <- self@16:18
+17:14-17:17 def sku: str  <- member@17:9 parameter@16:29
 17:20-17:23 name sku: str  <- parameter@16:29
 18:9-18:13 name self: Item  <- self@16:18
 18:14-18:19 member count: int  <- member@18:9 parameter@16:41
 18:14-18:19 receiver count: Item  <- self@16:18
+18:14-18:19 def count: int  <- member@18:9 parameter@16:41
 18:22-18:27 name count: int  <- parameter@16:41
 20:9-20:15 name scaled: (int) -> Item
 20:9-20:15 def scaled: Item  <- call@49:17 result@20:34
@@ -36,6 +38,10 @@ types python
 21:26-21:29 receiver sku: Item  <- self@20:16
 21:31-21:33 name by: int  <- parameter@20:26
 24:9-24:14 def total: float  <- result@24:24
+24:15-24:19 name self: Item  <- self@24:15
+25:16-25:20 name self: Item  <- self@24:15
+25:21-25:27 member weight: float  <- member@25:16 class.field@13:13
+25:21-25:27 receiver weight: Item  <- self@24:15
 28:7-28:12 name Order: type[Order]
 29:9-29:17 name __init__: (list[Item], Carrier, str | None, unknown, bool, unknown) -> None
 29:9-29:17 def __init__: None  <- result@38:10
@@ -47,14 +53,17 @@ types python
 40:9-40:13 name self: Order  <- self@30:9
 40:14-40:19 member items: list[Item]  <- member@40:9 parameter@31:16
 40:14-40:19 receiver items: Order  <- self@30:9
+40:14-40:19 def items: list[Item]  <- member@40:9 parameter@31:16
 40:22-40:27 name items: list[Item]  <- parameter@31:16
 41:9-41:13 name self: Order  <- self@30:9
 41:14-41:21 member carrier: Carrier  <- member@41:9 parameter@32:18
 41:14-41:21 receiver carrier: Order  <- self@30:9
+41:14-41:21 def carrier: Carrier  <- member@41:9 parameter@32:18
 41:24-41:31 name carrier: Carrier  <- parameter@32:18
 42:9-42:13 name self: Order  <- self@30:9
 42:14-42:18 member note: str | None  <- member@42:9 parameter@34:15
 42:14-42:18 receiver note: Order  <- self@30:9
+42:14-42:18 def note: str | None  <- member@42:9 parameter@34:15
 42:21-42:25 name note: str | None  <- parameter@34:15
 44:9-44:14 name first: () -> Item
 44:9-44:14 def first: Item  <- call@48:16 result@44:24
@@ -180,13 +189,13 @@ types python
 103:9-103:14 name order: Order  <- binding@99:1 call@99:9
 103:15-103:20 member label: str  <- class.field@14:13
 103:15-103:20 receiver label: Order  <- binding@99:1 call@99:9
-104:1-104:7 name weight: float  <- binding@104:1 class.field@13:13
-104:1-104:7 def weight: float  <- binding@104:1 class.field@13:13
-104:1-104:7 declared weight: float  <- binding@104:1 class.field@13:13
+104:1-104:7 name weight: float  <- binding@104:1 member@104:10 class.field@13:13
+104:1-104:7 def weight: float  <- binding@104:1 member@104:10 class.field@13:13
+104:1-104:7 declared weight: float  <- binding@104:1 member@104:10 class.field@13:13
 104:10-104:15 name order: Order  <- binding@99:1 call@99:9
 104:16-104:21 member first: () -> Item  <- member@104:10 class.method@44:9
 104:16-104:21 receiver first: Order  <- binding@99:1 call@99:9
-104:24-104:30 member weight: float  <- class.field@13:13
+104:24-104:30 member weight: float  <- member@104:10 class.field@13:13
 104:24-104:30 receiver weight: Item  <- call@104:10 result@44:24
 105:18-105:22 name Item: type[Item]
 105:41-105:46 name NAMES: list[str]  <- binding@9:1

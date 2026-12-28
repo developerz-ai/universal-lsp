@@ -19,6 +19,7 @@ export interface Check {
   status: string;
   completed: boolean;
   conclusion: string;
+  startedAt?: string;
 }
 
 export interface PrState {
@@ -52,6 +53,7 @@ const toCheck = (item: Rollup): Check => {
     status,
     completed: status === 'COMPLETED',
     conclusion: item.conclusion ?? '',
+    ...(item.startedAt ? { startedAt: item.startedAt } : {}),
   };
 };
 
@@ -90,6 +92,31 @@ export const failedChecks = (checks: Check[]) =>
 /** The newest check of that name: a re-run lists it again. */
 const named = (checks: Check[], name: string) => checks.findLast((check) => check.name === name);
 
+/** Rollup order breaks ties and is the fallback when reviews cannot be ordered by start time. */
+function newestReview(checks: Check[]): Check | undefined {
+  const last = named(checks, REVIEW_CHECK);
+  if (last?.startedAt === undefined) return last;
+  let newest = last;
+  let latestStart = last.startedAt;
+  for (const check of checks) {
+    if (check.name !== REVIEW_CHECK) continue;
+    if (check.startedAt === undefined) return last;
+    if (check.startedAt >= latestStart) {
+      newest = check;
+      latestStart = check.startedAt;
+    }
+  }
+  return newest;
+}
+
+/** A completed review is a passing verdict only if it succeeded. */
+function reviewBlocker(review: Check | undefined): string | undefined {
+  if (review?.completed !== true) return `${REVIEW_CHECK} has not completed`;
+  if (review.conclusion !== 'SUCCESS')
+    return `${REVIEW_CHECK} is ${review.conclusion}, not SUCCESS`;
+  return undefined;
+}
+
 /** Every check ended and the review spoke, or the aggregate already failed. */
 export function settled(checks: Check[]): boolean {
   const aggregate = named(checks, AGGREGATE_CHECK);
@@ -113,8 +140,9 @@ export interface Poll {
 }
 
 /**
- * What is not green, the open threads, the merge state, once CI settled. Judged from a
- * read taken now, not the snapshot that said "settled": a check can fail in between.
+ * Report non-green checks and open threads once CI settles. The named review must
+ * succeed on the fresh same-head read after the thread lookup, not just the settled
+ * snapshot. Print GitHub's merge state as reported, independently of the exit code.
  */
 async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): Promise<number> {
   const open = await openThreads(deps, repo, pr);
@@ -127,6 +155,10 @@ async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): P
   const red = notGreen(state.checks);
   for (const check of red)
     deps.out(`NOT GREEN ${check.name} ${check.status} ${check.conclusion || '-'}`);
+  const review = newestReview(state.checks);
+  const blocker = reviewBlocker(review);
+  if (blocker !== undefined && (review === undefined || !red.includes(review)))
+    deps.out(`NOT GREEN ${blocker}`);
   let last = state;
   if (failedChecks(state.checks).length > 0) {
     await ciReport(deps, repo, pr, { sha: state.head, rerun: false });
@@ -139,7 +171,7 @@ async function report(deps: Deps, repo: Repo, pr: number, settledOn: PrState): P
   }
   for (const line of formatThreads(open)) deps.out(line);
   deps.out(`MERGE STATE ${last.mergeState} ${last.head}`);
-  return red.length === 0 && open.length === 0 ? EXIT.ok : EXIT.refused;
+  return red.length === 0 && blocker === undefined && open.length === 0 ? EXIT.ok : EXIT.refused;
 }
 
 /**
@@ -202,11 +234,8 @@ function notReady(state: PrState): string | undefined {
   if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
   if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
     return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
-  // Skipped or neutral is no verdict: only a review that passed lets a PR merge.
-  const review = named(state.checks, REVIEW_CHECK);
-  if (review?.completed !== true) return `${REVIEW_CHECK} has not completed`;
-  if (review.conclusion !== 'SUCCESS')
-    return `${REVIEW_CHECK} is ${review.conclusion}, not SUCCESS`;
+  const blocker = reviewBlocker(named(state.checks, REVIEW_CHECK));
+  if (blocker !== undefined) return blocker;
   const running = state.checks.filter((check) => !check.completed).length;
   if (running > 0) return `${running} check(s) still running`;
   if (state.mergeState !== 'CLEAN') return `merge state is ${state.mergeState}, not CLEAN`;

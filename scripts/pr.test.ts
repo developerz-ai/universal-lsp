@@ -37,6 +37,29 @@ describe('bin/pr wait', () => {
     expect(code).toBe(EXIT.refused);
   });
 
+  for (const verdict of ['SKIPPED', 'NEUTRAL']) {
+    it(`refuses a ${verdict} required review even when CI passed and GitHub says CLEAN`, async () => {
+      const fake = fakeGh(
+        github({
+          checks: [run('Build'), run('Aggregate CI'), run('developerz.ai review', verdict)],
+        }),
+      );
+      expect(await wait(fake.deps, REPO, 7, { timeoutMs: POLL_MS })).toBe(EXIT.refused);
+      expect(fake.slept).toEqual([]);
+      expect(fake.out).toEqual([
+        `NOT GREEN developerz.ai review is ${verdict}, not SUCCESS`,
+        'OPEN THREADS: 0',
+        `MERGE STATE CLEAN ${HEAD}`,
+      ]);
+    });
+  }
+
+  it('succeeds with a successful required review and a skipped optional check', async () => {
+    const fake = fakeGh(github({ checks: [...GREEN, run('Optional', 'skipped')] }));
+    expect(await wait(fake.deps, REPO, 7, { timeoutMs: POLL_MS })).toBe(EXIT.ok);
+    expect(fake.out).toEqual(['OPEN THREADS: 0', `MERGE STATE CLEAN ${HEAD}`]);
+  });
+
   it('stops at a failed aggregate, and prints what is not green with the ci digest', async () => {
     const fake = fakeGh(
       github({
@@ -81,6 +104,15 @@ describe('bin/pr wait', () => {
     expect(await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: 3_600_000 })).toBe(EXIT.refused);
     expect(fake.out[0]).toBe('NOT GREEN Aggregate CI COMPLETED FAILURE');
     expect(fake.out.at(-1)).toBe(`MERGE STATE CLEAN ${HEAD}`);
+  });
+
+  it('judges from the final read: a newer skipped review supersedes a successful one', async () => {
+    const reads = () => called(fake.calls, 'pr view').length;
+    const checks = [...GREEN, run('developerz.ai review', 'skipped')];
+    const fake = fakeGh(github(() => (reads() <= 1 ? {} : { checks, mergeState: 'BLOCKED' })));
+    expect(await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: POLL_MS })).toBe(EXIT.refused);
+    expect(fake.out).toContain('NOT GREEN developerz.ai review is SKIPPED, not SUCCESS');
+    expect(fake.out.at(-1)).toBe(`MERGE STATE BLOCKED ${HEAD}`);
   });
 
   it('exits 4 when a push lands while the ci digest is fetched', async () => {
@@ -250,6 +282,16 @@ describe('bin/pr merge', () => {
 });
 
 describe('bin/pr main', () => {
+  it('wait returns exit 3 and reports a skipped required review', async () => {
+    const fake = fakeGh(
+      github({
+        checks: [run('Build'), run('Aggregate CI'), run('developerz.ai review', 'skipped')],
+      }),
+    );
+    expect(await main(['wait', '7'], fake.deps)).toBe(3);
+    expect(fake.out).toContain('NOT GREEN developerz.ai review is SKIPPED, not SUCCESS');
+  });
+
   const withFile = async (text: string, argv: (file: string) => string[], world: World) => {
     const dir = scratchDir('ulsp-pr-').dir;
     try {

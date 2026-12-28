@@ -26,25 +26,21 @@ since their edges say something else afterwards.
 | Project   | Resolved | Had to |     |
 | --------- | -------- | ------ | --- |
 | rails     | 3,673    | 2,067  | 56% |
-| laravel   | 3,334    | 379    | 11% |
-| django    | 2,034    | 105    | 5%  |
-| tokio     | 870      | 321    | 37% |
-| okhttp    | 602      | 60     | 10% |
+| laravel   | 2,393    | 355    | 15% |
+| django    | 2,041    | 100    | 5%  |
+| tokio     | 870      | 320    | 37% |
+| okhttp    | 602      | 58     | 10% |
 | hono      | 489      | 127    | 26% |
-| phoenix   | 482      | 36     | 7%  |
+| phoenix   | 148      | 35     | 24% |
 | alamofire | 127      | 83     | 65% |
 | rack      | 100      | 38     | 38% |
-| gin       | 72       | 36     | 50% |
-
-The files of "had to" are too many: it was counted from the older commit, so with those that only the two
-edits before the pull concerned, and "resolved" from after these edits. `bin/qa pull` counts both from
-there since. This column is to be measured again before anything here is built.
+| gin       | 72       | 35     | 49% |
 
 So there are two problems. In rails most files had to, for one call among many: the file is right and
-its size is wrong. In django, laravel, okhttp and phoenix nine of ten files are the wrong ones.
+its size is wrong. In django, okhttp, laravel and phoenix 76 to 95% of the files are the wrong ones.
 
-**A build file** is why laravel, phoenix, hono and tokio resolve all they have: a `package.json`, a
-`composer.json` or a `Cargo.toml` of theirs changed, and any change marked every file. For the first
+**A build file** is why hono and tokio resolve all they have, as laravel (3,334) and phoenix (482) did:
+a `package.json`, a `composer.json` or a `Cargo.toml` of theirs changed, and any change marked every file. For the first
 two it was a version, which is compared since (`ProjectConfig::set`). hono gets a new `tsconfig.json`
 in a directory of fixtures and tokio another dependency: those still mark all, though neither is of
 most files.
@@ -112,7 +108,7 @@ resolved whole, and the two have to say the same. `random_saves_test`, `one_chan
 
 ## Order, and where to stop
 
-1. The questions, on django: `resolved` from 2,034 to below 700 with `had to` at 105 and no edge
+1. The questions, on django: `resolved` from 2,041 to below 700 with `had to` at 100 and no edge
    other than a fresh index has, or stop. About a second of its 4.4 s of CPU is all there is to win.
 2. Units in memory, no format: a daemon has them after its first resolve. The guard, the caches one
    by one. Measured on rails, which is who needs it; if the resolve does not halve, stop.

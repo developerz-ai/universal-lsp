@@ -87,13 +87,13 @@ describe('scripts/ci/apt-install.sh', () => {
 });
 
 describe('the workflows that cache .debs', () => {
-  it('key them on the runner image, keep them out of the checkout, and save each once', async () => {
+  it('key them on the runner image, keep them out of the checkout, and save each', async () => {
     const users: string[] = [];
-    const saves: string[] = [];
+    const saves = new Set<string>();
     for (const file of ['ci.yml', 'micro.yml']) {
       const yaml = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
       const jobs = (Bun.YAML.parse(yaml) as { jobs: Record<string, { steps: Step[] }> }).jobs;
-      for (const [id, { steps }] of Object.entries(jobs)) {
+      for (const { steps } of Object.values(jobs)) {
         const at = steps.findIndex((s) => s.run?.startsWith('scripts/ci/apt-install.sh'));
         if (at < 0) {
           // Windows and macOS aside, no job reaches for apt on its own.
@@ -118,16 +118,12 @@ describe('the workflows that cache .debs', () => {
           expect(save.if).toStartWith(
             "github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'",
           );
-          // A matrix job saves from one cell: the others would race it for the key.
-          if (id === 'build') expect(save.if).toEndWith("&& matrix.compiler == 'gcc'");
-          if (id === 'tidy') expect(save.if).toEndWith('&& strategy.job-index == 0');
-          // The same entry as the release job's, on the pushes that skip that job.
-          if (id === 'fill') expect(save.if).toEndWith("&& matrix.cache == 'release'");
-          else saves.push(name);
+          // From one job, of all the cells of a run: scripts/ci-cache-saves.test.ts counts them.
+          saves.add(name);
         }
       }
     }
-    expect(saves.sort()).toEqual([...new Set(users)].sort());
-    expect(users.length).toBeGreaterThan(saves.length);
+    expect([...saves].sort()).toEqual([...new Set(users)].sort());
+    expect(users.length).toBeGreaterThan(saves.size);
   });
 });

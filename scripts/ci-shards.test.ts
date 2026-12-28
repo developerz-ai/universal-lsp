@@ -100,13 +100,7 @@ describe('a suite split across jobs', () => {
       expect(ccache(id)[0]?.with?.key).toBe('$' + '{{ steps.ccache.outputs.cache-primary-key }}');
     }
     expect(ccache('portability')[0]?.if).toContain(" && matrix.suite == 'whole' && ");
-    // The .debs and the dependency sources are one entry for every cell: two saving race.
-    const shared = (id: string) => saves(id).filter((s) => s.with?.path !== '.cache/ccache');
-    expect(shared('build')).toHaveLength(2);
-    for (const save of shared('build'))
-      expect(save.if).toContain(" && matrix.cache == 'dev-gcc-1'");
-    expect(shared('portability')).toHaveLength(1);
-    expect(shared('portability')[0]?.if).toContain(" && matrix.cache == 'dev-clang-1'");
+    // Who saves each entry, over the cells of a run: scripts/ci-cache-saves.test.ts.
   });
 });
 

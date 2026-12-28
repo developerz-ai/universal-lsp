@@ -1290,9 +1290,9 @@ replace this binary with a newer release, verified
 
 Downloads from GitHub, checks the signature and the sha256, and keeps the old
 binary for --rollback. A ulsp that no package manager owns does this by itself:
-at most once a day, when a session starts, to the newest release of its major
-version that is a day old. --version holds it at that one. Only `update`,
-`plugin install` and `plugin update` use the network.
+once a day, when a session starts, to the newest release of its major version
+that is a day old, and again within hours after it failed. --version holds it
+at that one. Only `update`, `plugin install` and `plugin update` use the network.
 
   --check              say whether there is a newer release, no more
   --dry-run            download and verify, replace nothing

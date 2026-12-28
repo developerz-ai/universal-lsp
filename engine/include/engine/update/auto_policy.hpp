@@ -17,8 +17,12 @@
 
 namespace ulsp::update {
 
-/// GitHub is asked at most once in this time, by whatever asks.
+/// GitHub is asked at most once in this time, by whatever asks, while automatic checks come to
+/// their end.
 inline constexpr std::chrono::hours check_interval{24};
+/// The wait after one that did not: what was in its way (no network, a binary somebody reads) is
+/// mostly gone by then.
+inline constexpr std::chrono::hours first_retry{1};
 /// A release this young waits: a bad one is pulled before it spreads.
 inline constexpr std::chrono::hours release_age{24};
 
@@ -66,9 +70,15 @@ struct Decision {
 
 Decision decide(const Situation& situation);
 
-/// Whether `check_interval` has passed since `last`. A clock set back a little is "asked
-/// lately", one set back further than that is not.
-bool check_due(const std::optional<WallTime>& last, WallTime now);
+/// How long after the last check the next one is due, `failures` as in the state: `first_retry`
+/// after one, and four times as long after each further one, up to `check_interval`. So what
+/// always fails is tried four times on the first day, and once a day from then on.
+std::chrono::hours wait_after(std::uint32_t failures);
+
+/// Whether `wait` has passed since `last`. A clock set back a little is "asked lately", one set
+/// back further than that is not.
+bool check_due(const std::optional<WallTime>& last, WallTime now,
+               std::chrono::hours wait = check_interval);
 
 } // namespace ulsp::update
 

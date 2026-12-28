@@ -32,9 +32,10 @@ turns it off.
    from `serve --no-daemon` (CI, sandboxes, hosts that verify the binary's digest), and not from
    any other command.
 3. **How often.** At most one request for the list of releases in 24 hours per user, counted
-   with the notice's. The time is written before the request, so a machine that is offline does
-   not try at every session. One update at a time, by a lock the system releases with its holder; a
-   person's `ulsp update` takes the same one.
+   with the notice's, and sooner after one that failed
+   ([amended](#amendment-2026-12-28-what-failed-is-tried-again-within-the-day)). The time is written
+   before the request, so a machine that is offline does not try at every session. One update at a
+   time, by a lock the system releases with its holder; a person's `ulsp update` takes the same one.
 4. **What.** The newest stable release of the same major version that was published at least 24
    hours ago. Never a prerelease, an older version or a new major version. A new major version
    is only reported.
@@ -57,7 +58,7 @@ turns it off.
    and 11.21.3 ran the newest. An entry with the bare name counts as outdated, and
    `ulsp install --client <name>` updates it.
 
-**What is sent.** To `api.github.com`, once a day at most:
+**What is sent.** To `api.github.com`, once a day, or after a failure as below:
 `GET /repos/developerz-ai/universal-lsp/releases?per_page=20`, with `User-Agent: ulsp/<version>`,
 `Accept` and `X-GitHub-Api-Version`. When there is something to install, a `GET` each for its
 `SHA256SUMS`, their signature and this platform's archive, with the same `User-Agent`. So GitHub
@@ -78,7 +79,7 @@ stays.
 - The release key now guards machines that nobody watches. It was the only guard before, too.
 - A binary with no commit stamped into it counts as a development build and never updates. The
   release build checks that its binary does not (`scripts/binary-smoke.ts --release`).
-- An update that fails does so every day until the cause is gone, and says it only in
+- An update that fails does so until the cause is gone, soon every day, and says it only in
   `doctor`, `daemon status` and the log.
 - A long session keeps the version it started with, and its daemon beside the new one, for as long as
   that daemon lives; then an agent's goes on at the new one.
@@ -99,3 +100,31 @@ stays.
 - **Update what npm or another manager installed.** Two updaters over one file (0016).
 - **An environment variable for the server or the key**, to test it by. It would be a way around the
   signature in every install; the tests build a program of their own.
+
+## Amendment (2026-12-28): what failed is tried again within the day
+
+**Context.** Whatever a check came to, the next one was a day later. A network that was away as the
+first session of the morning began, or a binary that a virus scanner had open for a second, cost the
+day.
+
+**Decision.** The state counts the automatic checks in a row that did not come to their end
+(`failures`). The next one is due an hour after the first of them, then 4, 16 and 24 hours after the
+one before. One that finds nothing newer, or installs what it found, sets the count back.
+
+- The count is written before the request, as the time is: a check that never comes back is one
+  that failed, and no session makes it again within the hour.
+- Every failure counts alike. Which of them pass is a guess (a bad checksum may be a proxy's error
+  page), and a wrong one costs a user the update or GitHub the downloads.
+- 1.5 and older read past the count, and wait their day.
+
+**Consequences.** With sessions all day, an update that always fails is tried ten times in the first
+week (after 0, 1, 5, 21, 45, 69, … hours), where it was seven times: ten requests for the list, and
+ten downloads of about 16 MB when it is the last step that fails. From the second day on it is once a
+day, as before. Without a network nothing is sent, and it costs a session nothing.
+
+**Rejected.**
+
+- **Again at the next session.** A machine that starts fifty a day would fetch fifty times 16 MB for a
+  release that does not run on it.
+- **A list of the errors that pass.** Three systems, a TLS library and GitHub's answers: it would be
+  wrong the first time something new fails.

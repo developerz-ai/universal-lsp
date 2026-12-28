@@ -79,14 +79,15 @@ These connect, over HTTPS, and nothing else does:
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | `ulsp update` (and `--check`, `--version`)                                               | the GitHub API and this repository's releases                | minisign signature of that very release, by the key in the binary, then sha256                |
 | `ulsp plugin install`, `ulsp plugin update`                                              | the forge in the plugin's URL                                | the commit and content hash pinned in `ulsp.lock`, once there                                 |
-| `ulsp update --auto=run`, a process of its own that a session starts, at most once a day | as `ulsp update`                                             | the same as `ulsp update`, and the release is a day old, stable and of the same major version |
+| `ulsp update --auto=run`, a process of its own that a session starts, usually once a day | as `ulsp update`                                             | the same as `ulsp update`, and the release is a day old, stable and of the same major version |
 | an interactive command, at most once a day                                               | the GitHub API, only after you ran `ulsp update --notice on` | nothing is installed: it prints that a release exists                                         |
 
 The third is the only one you did not ask for. `ulsp` starts it when an agent or an editor connects
 through the shared daemon, and only where it owns its binary: not from npm or another package manager,
 not in a container, not where your user cannot write it. **Turn it off** with `ulsp update --auto off`,
 or set `CI`, `DO_NOT_TRACK` or `ULSP_NO_UPDATE_CHECK`; `ulsp serve --no-daemon` never starts it.
-`ulsp doctor` says whether it is on, and what it did last. It sends
+`ulsp doctor` says whether it is on, and what it did last. On a day on which it fails it tries up to
+four times. It sends
 `GET /repos/developerz-ai/universal-lsp/releases?per_page=20` with `User-Agent: ulsp/<version>`, and
 fetches the files of the release it installs: GitHub learns your address, your version and platform and
 the time, and we learn nothing ([ADR 0033](docs/architecture/decisions/0033-ulsp-keeps-itself-up-to-date.md)).

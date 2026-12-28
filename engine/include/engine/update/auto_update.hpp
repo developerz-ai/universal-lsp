@@ -54,7 +54,7 @@ std::optional<Hold> hold_now(const Installed& here);
 /// One line in the daemon's log.
 using DaemonLog = std::function<void(core::LogLevel, std::string_view)>;
 
-/// `ulsp update --auto run`. Asks GitHub at most once in `check_interval`, and nobody else at
+/// `ulsp update --auto run`. Asks GitHub when a check is due (`wait_after`), and nobody else at
 /// the same time does; how it went is in the state, in `log` and in the answer.
 cli::Answer run_automatic(const Installed& here, WallTime now, cli::Output& out,
                           const DaemonLog& log);

@@ -328,36 +328,31 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     };
     // (node, weight): a candidate edge (`x.size()` → one of 30 `size`s) is
     // worth 1/candidates of a resolved one.
-    using Neighbours = std::vector<std::pair<std::uint32_t, double>>;
-    const auto neighbours_of = [&](std::uint32_t node) {
-        Neighbours found;
-        if (container(node)) {
-            return found;
-        }
-        for (const EdgeSide side : {out_side, in_side}) {
-            for (const QueryEdge& e :
-                 g.first(node, side, max_spread_edges - found.size(), [&](const QueryEdge& edge) {
-                     return dependency_or_structure(edge.kind) && !container(edge.node);
-                 })) {
-                found.emplace_back(
+    std::vector<std::pair<std::uint32_t, double>> neighbours; // per-call scratch
+    const auto collect = [&](const QueryEdges& edges) {
+        for (const QueryEdge& e : edges) {
+            if (neighbours.size() == max_spread_edges) {
+                return;
+            }
+            if (dependency_or_structure(e.kind) && !container(e.node)) {
+                neighbours.emplace_back(
                     e.node, e.candidates > 1 ? 1.0 / static_cast<double>(e.candidates) : 1.0);
             }
         }
-        return found;
     };
-    // Whoever has mass at one step has it at the next.
-    std::unordered_map<std::uint32_t, Neighbours> beside_it;
     for (int step = 0; step < walk_steps; ++step) {
         std::unordered_map<std::uint32_t, double> next;
         for (const auto& entry : restart_mass) {
             next[entry.first] += (1.0 - restart) * entry.second;
         }
         for (const auto& entry : x) {
-            const auto [known, fresh] = beside_it.try_emplace(entry.first);
-            if (fresh) {
-                known->second = neighbours_of(entry.first);
+            neighbours.clear();
+            if (!container(entry.first)) {
+                collect(g.out(entry.first));
+                if (neighbours.size() < max_spread_edges) {
+                    collect(g.in(entry.first));
+                }
             }
-            const Neighbours& neighbours = known->second;
             double total_weight = 0;
             for (const auto& [other, w] : neighbours) {
                 total_weight += w;

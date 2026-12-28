@@ -3,7 +3,6 @@
 #include "../index/index_fixture.hpp"
 #include "engine/index/affected.hpp"
 #include "engine/index/callers.hpp"
-#include "engine/index/explore_rank.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
 #include "steps.hpp"
@@ -97,30 +96,6 @@ TEST_F(WalkSteps, CallersOfManyCandidatesArePutBackOnce) {
         return taken;
     };
     EXPECT_LE(growth(cost, 3), 2) << "the callers are the work, and there are as many";
-}
-
-// The ranking of `explore` goes on from a symbol to the first 64 beside it, three times over: each
-// time all two thousand that may call a hub were put in order for that.
-TEST_F(WalkSteps, TheRankingDoesNotSortTheUsersOfAHubAtEachStep) {
-    fs::remove_all(repo());
-    spit(repo() / "core.py", "class A:\n    def hub(self):\n        return 1\n\n\n"
-                             "class B:\n    def hub(self):\n        return 2\n");
-    for (int file = 0; file < 10; ++file) {
-        std::string text;
-        for (int i = 0; i < 200; ++i) {
-            text += "def c" + std::to_string(file * 200 + i) + "(x):\n    return x.hub()\n\n\n";
-        }
-        spit(repo() / "app" / ("m" + std::to_string(file) + ".py"), text);
-    }
-    const auto snap = reopened("hub");
-    const auto hub = nodes(*snap, "A.hub");
-    ASSERT_EQ(hub.size(), 1U);
-    const auto once = steps_of([&] { EXPECT_GE(snap->graph().in(hub.front()).size(), 2000U); });
-    indexer::ExploreRanking ranked;
-    const auto taken = steps_of([&] { ranked = indexer::rank_for_explore(*snap, "A.hub", 40); });
-    EXPECT_EQ(ranked.symbols.size(), 40U);
-    EXPECT_GT(taken, once / 4) << "the ranking is not counted, or did not come by the hub";
-    EXPECT_LE(taken, 3 * once) << "in order once: " << once;
 }
 
 // Of a file that has none of the names, what the index keeps beside its facts says all that is

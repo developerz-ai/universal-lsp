@@ -1,5 +1,5 @@
 import { expect, it } from 'bun:test';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync } from 'node:fs';
 
 import { fixture } from './fixture.ts';
 import { REPO_ROOT } from './git.ts';
@@ -30,9 +30,32 @@ it('lists what a glob over the checkout does, less what is built, fetched or hid
       'engine/include/a.hpp',
       'engine/src/a.cpp',
     ]);
+    expect(tree.files('{engine/src,docs}/**/*.{cpp,md}', 'engine/include/**')).toEqual([
+      'docs/b.md',
+      'engine/include/a.hpp',
+      'engine/src/a.cpp',
+    ]);
     expect(tree.text('engine/src/a.cpp')).toBe('a');
     expect(() => tree.text('engine/src/gone.cpp')).toThrow(/ENOENT/);
   } finally {
+    fx.dispose();
+  }
+});
+
+it('is stopped by a directory it cannot read only where a pattern leads into it', async () => {
+  if (!process.getuid?.()) return; // Nothing stops root, and Windows has no such mode.
+  const fx = await fixture({ ...FILES, 'locked/x.cpp': '', 'engine/locked/x.cpp': '' });
+  const locked = ['locked', 'engine/locked'].map((dir) => `${fx.root}/${dir}`);
+  try {
+    for (const dir of locked) chmodSync(dir, 0);
+    const tree = sourceTree(fx.root);
+    expect(tree.files('{engine,cli}/src/**/*.{cc,cpp}')).toEqual(['engine/src/a.cpp']);
+    expect(tree.files('*.md')).toEqual(['c.md']);
+    // A guard that is about it says so: what it did not read it has not judged.
+    expect(() => tree.files('engine/**/*.cpp')).toThrow(/EACCES.*engine\/locked/);
+    expect(() => tree.files('**/*.md')).toThrow(/EACCES/);
+  } finally {
+    for (const dir of locked) chmodSync(dir, 0o700);
     fx.dispose();
   }
 });

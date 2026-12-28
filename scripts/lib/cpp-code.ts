@@ -65,12 +65,11 @@ function strip(text: string): Record<Literals, string> {
       continue;
     }
     if (text.startsWith('/*', i)) {
-      // A blank where it stood: `return/**/x` is two tokens.
+      // A blank where it stood: `return/**/x` is two tokens. Its line ends are looked for in it
+      // alone: to the end of the file, a long line of short comments took quadratic time.
       const end = text.indexOf('*/', i + 2);
       const stop = end < 0 ? text.length : end + 2;
-      put(' ', false);
-      for (let at = text.indexOf('\n', i); at >= 0 && at < stop; at = text.indexOf('\n', at + 1))
-        put('\n', false);
+      code(` ${text.slice(i, stop).replace(/[^\n]+/g, '')}`);
       i = stop;
       continue;
     }

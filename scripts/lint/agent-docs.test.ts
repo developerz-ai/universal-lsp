@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { symlinkSync } from 'node:fs';
 
 import { fixture } from '../lib/fixture.ts';
 import { ROOT_CHARS, run } from './agent-docs.ts';
@@ -87,6 +88,23 @@ describe('agent-docs', () => {
     expect(f?.line).toBe(1);
     expect(f?.message).toContain('`bin/dev fuzz`');
     expect(f?.message).toContain('asan, build, tsan');
+  });
+
+  it('reads CLAUDE.md, once, whatever stands for it as AGENTS.md', async () => {
+    const text = 'Rules.\nRun `bin/dev fuzz` now.\n';
+    const at = async (docs: Record<string, string>, link = false) => {
+      const fx = await fixture({ ...REALITY, ...docs });
+      try {
+        if (link) symlinkSync('CLAUDE.md', `${fx.root}/AGENTS.md`);
+        return (await run(fx.root)).map(({ file, line }) => `${file}:${line}`);
+      } finally {
+        fx.dispose();
+      }
+    };
+    expect(await at({ 'CLAUDE.md': text, 'AGENTS.md': 'CLAUDE.md' })).toEqual(['CLAUDE.md:2']);
+    expect(await at({ 'CLAUDE.md': text, 'AGENTS.md': text })).toEqual(['CLAUDE.md:2']);
+    if (process.platform !== 'win32')
+      expect(await at({ 'CLAUDE.md': text }, true)).toEqual(['CLAUDE.md:2']);
   });
 
   it('accepts real subcommands and placeholders; a usage elsewhere is not a subcommand', async () => {

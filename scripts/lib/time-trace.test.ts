@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync } from 'node:fs';
 
 import { has, run } from './cmd.ts';
 import { scratchDir } from './scratch.ts';
-import { clearTraces, summariseTraces, traceFiles } from './time-trace.ts';
+import { clearTraces, configureTraced, summariseTraces, traceFiles } from './time-trace.ts';
 
 // -ftime-trace is a clang flag; a box without clang cannot run build-times --trace either.
 const CLANG = await has('clang++');
@@ -64,6 +64,37 @@ describe('summariseTraces', () => {
       2,
     );
     expect(summary.headers.map((h) => h.header)).toEqual(['a.h', 'b.h']);
+  });
+});
+
+describe('configureTraced', () => {
+  it('leaves a -.json of the checkout alone, and what cmake drops goes to the build tree', async () => {
+    using scratch = scratchDir('ulsp-traces-');
+    const root = scratch.dir;
+    await Bun.write(`${root}/-.json`, 'mine');
+    // What CMake 4.5 does with -ftime-trace: a compiler started where cmake was, writing there.
+    await Bun.write(
+      `${root}/CMakeLists.txt`,
+      [
+        'cmake_minimum_required(VERSION 3.24)',
+        'project(traced LANGUAGES NONE)',
+        'execute_process(COMMAND ${CMAKE_COMMAND} -E echo {} OUTPUT_FILE -.json)',
+        '',
+      ].join('\n'),
+    );
+    await Bun.write(
+      `${root}/CMakePresets.json`,
+      JSON.stringify({
+        version: 5,
+        configurePresets: [
+          { name: 'trace', generator: 'Ninja', binaryDir: '${sourceDir}/build/${presetName}' },
+        ],
+      }),
+    );
+    const dir = await configureTraced(root);
+    expect(readFileSync(`${root}/-.json`, 'utf8')).toBe('mine');
+    expect(existsSync(`${dir}/-.json`)).toBe(true);
+    expect(existsSync(`${dir}/CMakeCache.txt`)).toBe(true);
   });
 });
 

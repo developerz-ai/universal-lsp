@@ -9,6 +9,8 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/made_by_name.hpp"
+#include "index/program_starts.hpp"
 #include "index/same_name.hpp"
 #include "index/test_files.hpp"
 
@@ -34,10 +36,10 @@ class AffectedWalk {
 public:
     using Row = analysis::index::Row;
 
-    /// `tests` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are read,
-    /// and that is `unread`.
+    /// `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are
+    /// read, and that is `unread`.
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 const TestFiles& tests, const AffectedAsk& ask);
+                 const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask);
 
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
@@ -69,6 +71,10 @@ public:
 
     /// Whether something but itself uses it, of a node reached.
     bool used(std::uint32_t node) const { return used_[node]; }
+
+    /// Whether a decorator gives `node`, a function or a type, to somebody, and nobody but tests is
+    /// seen to use it: the test that calls a task does not say who else starts it.
+    bool handed_out(std::uint32_t node);
 
     /// The same of a type or a module wherever it is opened again.
     bool used_by_name(Row type);
@@ -106,6 +112,8 @@ private:
     void run_by_jsx(std::uint32_t node);
     std::uint32_t around(std::uint32_t file, std::uint32_t begin);
     bool is_member(Row row) const;
+    bool had_by_name(std::uint32_t node);
+    bool by_its_path(std::uint32_t node, const NameUse& use) const;
     bool of_a_test(std::uint32_t node) const;
 
     const IndexSnapshot& snap_;
@@ -113,13 +121,16 @@ private:
     const analysis::index::SymbolTable& t_;
     const std::filesystem::path& root_;
     const TestFiles& tests_;
+    ProgramStarts& starts_;
     const AffectedAsk& ask_;
     UsesWalk uses_;
     SameNames names_;
+    MadeByName made_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it
     std::vector<bool> proven_;           // of those, by a certain edge
+    std::vector<bool> in_program_;       // of those, by something that is in no file of tests
     std::vector<bool> touched_;          // by file: something of it was reached
     std::vector<bool> left_;             // by file: something of another file uses it
     std::vector<bool> paired_;           // by file: its `tests` edges were followed

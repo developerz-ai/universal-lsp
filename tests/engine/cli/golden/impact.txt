@@ -9,4 +9,5 @@ files:
   tests/test_service.py
 tests: 1 proven
   tests/test_service.py
+  every test that may run it: `ulsp affected`
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains

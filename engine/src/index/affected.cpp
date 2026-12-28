@@ -15,6 +15,7 @@
 #include <ranges>
 #include <set>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -28,7 +29,7 @@ public:
     AffectedList(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), starts_(snap), tests_(snap),
-          given_(snap, tests_), named_(snap, root, tests_), walk_(snap, root, tests_, ask),
+          given_(snap, tests_), named_(snap, root, tests_), walk_(snap, root, tests_, starts_, ask),
           handed_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
@@ -46,8 +47,10 @@ public:
         out.all = ask_.unknown;
         walk(out);
         out.deeper = walk_.deeper();
+        auto every = tests_.all();
+        out.known = every.size();
         if (out.all) {
-            out.files = tests_.all();
+            out.files = std::move(every);
         } else {
             if (ask_.outside && !out.doubts.empty()) {
                 for (const auto file : *ask_.outside) {
@@ -152,6 +155,9 @@ private:
         const NodeKind kind = t_.kind[ref.row];
         const Row owner = walk_.owner_of(ref.row);
         const bool type = analysis::graph::names_type(kind);
+        if (walk_.handed_out(node) && !loaded_in_program(ref.file)) {
+            return !is_a_test(ref.row);
+        }
         if (walk_.used(node) || starts_.loaded(ref.file) || kind == NodeKind::module ||
             (owner != SymbolTable::kNoRow && t_.kind[owner] != NodeKind::module) ||
             (type && walk_.used_by_name(ref.row))) {
@@ -161,6 +167,14 @@ private:
         return (type || holds_value(kind) || starts_.found_by_place(ref.row) ||
                 starts_.decorated(ref.row)) &&
                !is_a_test(ref.row);
+    }
+
+    /// Whether another file imports it that is none of the tests.
+    bool loaded_in_program(std::uint32_t file) const {
+        return std::ranges::any_of(g_.in(snap_.file_node(file)), [&](const QueryEdge& e) {
+            const auto by = g_.ref(e.node).file;
+            return e.kind == analysis::graph::EdgeKind::imports && by != file && !tests_.either(by);
+        });
     }
 
     /// Doubt::from_outside. Every test runs with what a tool reads by its name (`Rakefile`,

@@ -13,6 +13,7 @@ dependents (2 certain; depth ≤ 5):
 
 tests (1 proven):
 - tests/test_service.py
+- every test that may run it: the same call with "list":"tests"
 
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 

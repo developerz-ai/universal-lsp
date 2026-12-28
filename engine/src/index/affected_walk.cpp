@@ -16,14 +16,22 @@ using analysis::index::SymbolTable;
 /// Places of one name that are followed. A name with more is a doubt.
 constexpr std::size_t most_uses = 200;
 
+/// Whether all that ties the two is a name: `x.call`, where nobody knows what `x` is.
+bool only_spells(const QueryEdge& e) {
+    return analysis::graph::is_candidate(e.kind) &&
+           !analysis::graph::means_one_of(e.kind, e.provenance);
+}
+
 } // namespace
 
 AffectedWalk::AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
-                           const TestFiles& tests, const AffectedAsk& ask)
-    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests), ask_(ask),
-      uses_(snap), names_(snap), seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex),
-      used_(g_.size(), false), proven_(g_.size(), false), touched_(snap.files().size(), false),
-      left_(snap.files().size(), false), paired_(snap.files().size(), false) {}
+                           const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask)
+    : snap_(snap), g_(snap.graph()), t_(snap.symbols()), root_(root), tests_(tests),
+      starts_(starts), ask_(ask), uses_(snap), names_(snap), made_(snap, starts, names_),
+      seen_(g_.size(), kNoIndex), guessed_(g_.size(), kNoIndex), used_(g_.size(), false),
+      proven_(g_.size(), false), in_program_(g_.size(), false),
+      touched_(snap.files().size(), false), left_(snap.files().size(), false),
+      paired_(snap.files().size(), false) {}
 
 void AffectedWalk::start(std::uint32_t node) {
     reach(node, 0);
@@ -67,6 +75,7 @@ void AffectedWalk::used_by(std::uint32_t node, std::uint32_t user, std::uint32_t
         return; // read_names() says why
     }
     used_[node] = true;
+    in_program_[node] = in_program_[node] || !tests_.either(g_.ref(user).file);
     if (g_.ref(user).file != g_.ref(node).file) {
         left_[g_.ref(node).file] = true;
     }
@@ -102,14 +111,17 @@ void AffectedWalk::follow() {
         const auto node = queue_.front();
         queue_.pop_front();
         reached_.push_back(node);
-        for (const QueryEdge& e : uses_.uses_of(node)) {
-            if (is_dependency(e.kind)) {
+        const bool by_name = had_by_name(node);
+        // A set of candidates is given once: who leaves it must not take it from who needs it.
+        for (const QueryEdge& e : uses_.uses_of(node, by_name ? 2U : 1U)) {
+            if (is_dependency(e.kind) && !(by_name && only_spells(e))) {
                 proven_[node] = proven_[node] || (certain(e) && !inside(e.node, node));
                 used_by(node, e.node, seen_[node], certain(e));
             }
         }
         for (const auto twin : g_.entity(node)) {
-            held_by(twin, seen_[node], proven_[node]);
+            // Who loads the file has what a decorator in it gave the node to.
+            held_by(twin, seen_[node], proven_[node] && !handed_out(node));
         }
         for (const auto other : names_.maybe_twins(node)) { // what uses it says so
             used_[node] = left_[g_.ref(node).file] = true;
@@ -161,6 +173,29 @@ bool AffectedWalk::is_member(Row row) const {
            (analysis::graph::names_type(t_.kind[owner]) || t_.kind[row] == NodeKind::method);
 }
 
+/// Whether who runs `node` reaches the name of its class, which the walk follows (held_by). Where
+/// its own name is spelled says nothing more then.
+bool AffectedWalk::had_by_name(std::uint32_t node) {
+    const Row row = g_.ref(node).row;
+    return is_member(row) && made_.of_member(node, owner_of(row));
+}
+
+bool AffectedWalk::handed_out(std::uint32_t node) {
+    const NodeRef ref = g_.ref(node);
+    return ref.row != kNoIndex && !in_program_[node] && !tests_.either(ref.file) &&
+           !is_member(ref.row) && starts_.decorated(ref.row);
+}
+
+/// Whether the string at `use` has the path of `node`, and not its name alone:
+/// `"pkg.runner.Runner"` for the `Runner` of pkg/runner.py.
+bool AffectedWalk::by_its_path(std::uint32_t node, const NameUse& use) const {
+    const NodeRef ref = g_.ref(node);
+    const std::string_view path = snap_.files()[ref.file]->path;
+    const auto file = path.substr(path.rfind('/') + 1); // npos + 1 is 0
+    const auto stem = std::string(file.substr(0, file.find('.')));
+    return use.code.find(stem + "." + std::string(t_.name(ref.row))) != std::string::npos;
+}
+
 AffectedWalk::Row AffectedWalk::owner_of(Row row) const {
     const Row type = member_of(snap_, row);
     return type != SymbolTable::kNoRow ? type : t_.parent[row];
@@ -177,9 +212,13 @@ bool AffectedWalk::read_names() {
             continue;
         }
         if (!of_a_test(node)) {
-            (is_member(row) ? members : others).push_back(node);
-            if (!is_member(row) && runs_jsx(snap_, row)) {
-                run_by_jsx(node);
+            if (!is_member(row)) {
+                others.push_back(node);
+                if (runs_jsx(snap_, row)) {
+                    run_by_jsx(node);
+                }
+            } else if (!had_by_name(node)) {
+                members.push_back(node);
             }
         } else if (!is_member(row)) {
             of_tests.push_back(node);
@@ -217,10 +256,21 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
                                    &uses[i].elsewhere, &uses[i].taken}) {
             used_at(asked[i], *places);
         }
-        // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it.
-        if (!proven_[asked[i]] && !holds_value(t_.kind[g_.ref(asked[i]).row])) {
-            used_at(asked[i], uses[i].quoted);
+        // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
+        // whose methods are looked for by its name alone, and what only tests are proven to use
+        // where its path is written.
+        const Row row = g_.ref(asked[i]).row;
+        if (holds_value(t_.kind[row])) {
+            continue;
         }
+        const bool any = !proven_[asked[i]] || made_.holds(row);
+        auto quoted = uses[i].quoted;
+        std::erase_if(quoted, [&](const NameUse& use) {
+            return (!any && (in_program_[asked[i]] || !by_its_path(asked[i], use))) ||
+                   (use.file == g_.ref(asked[i]).file && // `@task(name="price")` on `price`
+                    starts_.in_a_decorator(row, use.begin));
+        });
+        used_at(asked[i], quoted);
     }
 }
 

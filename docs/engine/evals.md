@@ -260,17 +260,17 @@ direction, not the figure.
 Seen on 1.2.0. The last column is what 1.4.0 answers to the same questions, asked on 2026-12-28 without a
 model, of both repositories as they were that day and not at the tasks' pins.
 
-| Seen                                                                                                                                                                                                                                 | Where                                              | In 1.4.0                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| haiku greps first: with the server alone it asked ulsp in 2 of 20 runs, and with our instructions in 16 of 30                                                                                                                        | the server's instructions, `explore`'s description | not asked again: it takes a model                                                                                                                                                                      |
-| `explore` was the only tool used, but for one `impact` in 101 runs: `impact` answers "which tests" and `relations` "who calls", and Claude Code shows both by name only until asked                                                  | the tool descriptions                              | not asked again                                                                                                                                                                                        |
-| All 13 runs that asked `explore` for callers grepped for them too: asked for `Rack::Request::Env#set_header`, it lists 12 of the 20 lines and "+8 more", and all 24 of the two namesakes in `Rack::Response`, 10 KB against grep's 3 | `engine/src/mcp/tools/explore_sites.cpp`           | **gone since 1.3.0.** All 34 uses are listed, the 16 outside tests with their code, and the namesakes are one line: 5 KB in all                                                                        |
-| `relations` gives a caller's definition line, not the line of the call                                                                                                                                                               | `engine/src/mcp/tools/relations.cpp`               | **gone since 1.3.0**: `at lines 219, 221` after each caller, a guessed one too                                                                                                                         |
-| A word of the question that is somebody's name wins: "(Node, Deno, Bun, …)" is answered with three classes `Node`, "too many files" with the CSS class `file` of `contrib/rdoc.css`                                                  | the ranking of `explore`                           | **gone since 1.3.0**, both of them: the words of a list count as one, and the classes of a style sheet rank below code. The answers are still not the right ones: see below                            |
-| `impact` stops at depth 3 and so leaves `test/spec_static.rb` out for `clean_path_info` (it is 4 deep) and names 8 of the 13 test files of `BodyProxy#close`, the guessed ones included                                              | the default depth of `impact`                      | the walk to the tests has no limit since 1.3.0, and guessed test files are listed apart as possible: 14 of them for `BodyProxy#close`. For `clean_path_info` it still names `test/spec_utils.rb` alone |
-| `affected` gives up on rack: for each of the three methods all 55 files under `test/`, fixtures too, because `test/cgi/sample_rackup.ru` might load it                                                                               | `engine/src/cli/verbs_affected.cpp`                | not asked again                                                                                                                                                                                        |
-| `c.req.header()` in hono: none of the 19 calls proven, each "candidate 1 of 8", though `Context.req` is a getter with a declared type                                                                                                | the TypeScript types                               | still so: 148 guesses, each "candidate 1 of 5"                                                                                                                                                         |
-| The tools and instructions add 1500 tokens to every turn, 2250 with the CLAUDE.md text                                                                                                                                               | the tool descriptions                              | not measured again                                                                                                                                                                                     |
+| Seen                                                                                                                                                                                                                                                                  | Where                                              | In 1.4.0                                                                                                                                                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| haiku greps first: with the server alone it asked ulsp in 2 of 20 runs, and with our instructions in 16 of 30                                                                                                                                                         | the server's instructions, `explore`'s description | not asked again: it takes a model                                                                                                                                                                      |
+| `explore` was the only tool used, but for one `impact` in 101 runs: `impact` answers "which tests" and `relations` "who calls", and Claude Code shows both by name only until asked                                                                                   | the tool descriptions                              | not asked again                                                                                                                                                                                        |
+| All 13 runs that asked `explore` for callers grepped for them too: asked for `Rack::Request::Env#set_header`, it lists 12 of the 20 lines and "+8 more", and all 24 of the two namesakes in `Rack::Response`, 10 KB against grep's 3                                  | `engine/src/mcp/tools/explore_sites.cpp`           | **gone since 1.3.0.** All 34 uses are listed, the 16 outside tests with their code, and the namesakes are one line: 5 KB in all                                                                        |
+| `relations` gives a caller's definition line, not the line of the call                                                                                                                                                                                                | `engine/src/mcp/tools/relations.cpp`               | **gone since 1.3.0**: `at lines 219, 221` after each caller, a guessed one too                                                                                                                         |
+| A word of the question that is somebody's name wins: "(Node, Deno, Bun, …)" is answered with three classes `Node`, "too many files" with the CSS class `file` of `contrib/rdoc.css`                                                                                   | the ranking of `explore`                           | **gone since 1.3.0**, both of them: the words of a list count as one, and the classes of a style sheet rank below code. The answers are still not the right ones: see below                            |
+| `impact` stops at depth 3 and so leaves `test/spec_static.rb` out for `clean_path_info` (it is 4 deep) and names 8 of the 13 test files of `BodyProxy#close`, the guessed ones included. Since then its tests have no depth, and the answer says where the others are | the default depth of `impact`                      | the walk to the tests has no limit since 1.3.0, and guessed test files are listed apart as possible: 14 of them for `BodyProxy#close`. For `clean_path_info` it still names `test/spec_utils.rb` alone |
+| `affected` gives up on rack: for each of the three methods all 55 files under `test/`, fixtures too. Since then [measured over whole projects](#which-tests-run-it-held-to-what-ran-2026-12-28)                                                                       | `engine/src/cli/verbs_affected.cpp`                | not asked again                                                                                                                                                                                        |
+| `c.req.header()` in hono: none of the 19 calls proven, each "candidate 1 of 8", though `Context.req` is a getter with a declared type                                                                                                                                 | the TypeScript types                               | still so: 148 guesses, each "candidate 1 of 5"                                                                                                                                                         |
+| The tools and instructions add 1500 tokens to every turn, 2250 with the CLAUDE.md text                                                                                                                                                                                | the tool descriptions                              | not measured again                                                                                                                                                                                     |
 
 What `explore` still misses in those two questions is the vocabulary. What "refuses" an upload with "too
 many" files is called `check_file_part_limit` there, and what "finds out" where the application "is running"
@@ -287,6 +287,54 @@ and with `runWithRenderContext`, and its summary names the words nothing here ha
 - The tasks have an answer that can be listed. Whether the change that follows is better is not
   measured.
 - One or two runs a task show a big difference, not a small one.
+
+## Which tests run it, held to what ran (2026-12-28)
+
+`bin/qa affected` asks for the tests of a function and holds the answer to the test files that ran it.
+Those were recorded once, by a run of each suite under a tracer (`evals/ran/*.json`, `scripts/qa/ran/`):
+479 functions of rack, 400 of hono, 6,800 of django, of which 60 were asked.
+
+- **Recall**: of the test files that run the function, how many are listed.
+- **Precision**: of those listed, how many run it. Running a function is less than failing when it
+  breaks, so no list can be held to 100%.
+
+| Project | Asked                           | Recall | Precision | Files listed, of all |
+| ------- | ------------------------------- | -----: | --------: | -------------------: |
+| rack    | `affected`, 1.4.0               |   100% |      9.6% |           39.9 of 40 |
+|         | `affected`                      |   100% |     14.2% |           28.4 of 40 |
+|         | `affected --sure`, `impact`     |  39.8% |     77.6% |                  2.1 |
+|         | `impact`, its possible ones too |  54.0% |     42.2% |                  5.2 |
+| hono    | `affected`, 1.4.0               |  99.2% |      8.3% |          64.1 of 105 |
+|         | `affected`                      |   100% |      8.3% |          64.3 of 105 |
+|         | `affected --sure`, `impact`     |  48.2% |     49.2% |                  5.2 |
+|         | `impact`, its possible ones too |  87.9% |     40.7% |                 11.5 |
+| django  | `affected`                      |  99.9% |      3.2% |           724 of 749 |
+|         | `affected --sure`, `impact`     |  14.1% |     22.2% |                 14.7 |
+|         | `impact`, its possible ones too |  48.6% |      9.1% |                  124 |
+
+What that says to somebody who asks:
+
+- **`impact` is where to start, and no list to rely on.** It names 14 to 48 of 100 test files that run
+  the change, and of those it names 22 to 78 of 100 do. So it says at the end how to get every one.
+- **`affected` misses no test in rack and hono, and is short where the code is.** For 121 of the 479
+  functions of rack it lists five files or fewer, mostly one, where 1.4.0 listed all 40. For a function
+  that everything goes through (`Rack::Request`, `Rack::Utils`) it still lists them all.
+- **For django it is the whole suite**, for 58 of the 60, and the answer says so with the reason. The
+  walk to the tests is not at fault. 56 of them reach the same component of 588 places where a
+  program or a request starts, and in 54 of the 58 no proven way leads to any such place, only
+  guesses: `register`, `handle` or `execute` on a value that nothing types. To leave out the rule that a framework may
+  start what is reached is no way out: by an estimate on the exported graph the lists would still have
+  some 615 files, and lack 9 of 100 tests. **What would shorten them is fewer guesses at those
+  names**, which is a matter of types (what `self.handle()` and `site.register()` are called on), not
+  of `affected`. A function there is run by 23 files on average; `--sure` lists 15 and misses six of
+  seven.
+
+What was tried and is not worth it: to treat a class with its bases and subclasses, all in the project,
+like one that stands alone ([known-limits.md](../analysis/known-limits.md)). On the exported graph of
+rack that gives 26.9 files where the rule as it is gives 26.6.
+
+Two functions of django miss one test each, both tags that a template calls by name. `localize_tag` is
+listed since (`CliAffectedEvery`, not measured again); `querystring` stands in a file that only a list in django's own engine names.
 
 ## Model-in-the-loop: sidekiq (defined, not yet run)
 

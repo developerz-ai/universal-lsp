@@ -4,6 +4,7 @@
 #include "engine/index/queries.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <tuple>
 #include <utility>
 
@@ -78,6 +79,16 @@ std::string why_every_test(const IndexSnapshot& snap, const std::vector<std::str
     return why(snap, first) + more +
            (first.from_outside && !bounded ? "; [affected] outside in ulsp.toml says which tests do"
                                            : "");
+}
+
+std::string most_tests(const indexer::AffectedTests& tests) {
+    constexpr std::size_t many = 20; // fewer are run before anybody looks for a shorter list
+    const auto listed = tests.files.size();
+    if (tests.all || listed < many || 2 * listed <= tests.known || tests.sure.size() == listed) {
+        return "";
+    }
+    return std::to_string(listed) + " of all " + std::to_string(tests.known) +
+           " test files are listed";
 }
 
 } // namespace ulsp::render

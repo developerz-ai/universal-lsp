@@ -72,7 +72,11 @@ return {
 
   tests = {
     files = { "test_*.py", "*_test.py", "tests.py", "*_tests.py" },
-    given = { { files = { "conftest.py" }, to = "below" } },
+    given = {
+      { files = { "conftest.py" }, to = "below" },
+      -- Django's tags and filters: a page calls one by its name, whoever imports the file.
+      { files = { "**/templatetags/*.py" }, to = "all" },
+    },
   },
 
   completion = {

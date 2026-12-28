@@ -60,7 +60,12 @@ TEST_P(InstallTest, WritesTheLaunchCommandEachClientExpects) {
               std::string::npos);
     EXPECT_NE(slurp(env_.config / "zed" / "settings.json").find("\"context_servers\""),
               std::string::npos);
-    EXPECT_NE(slurp(env_.home / ".claude" / "CLAUDE.md").find("explore"), std::string::npos);
+    const std::string told = slurp(env_.home / ".claude" / "CLAUDE.md");
+    EXPECT_NE(told.find("explore"), std::string::npos);
+    // `impact` alone names under half of the tests that run a change, and who started the server
+    // with npx or from a container has no `ulsp` in a shell.
+    EXPECT_NE(told.find("`list: \"tests\"`"), std::string::npos) << told;
+    EXPECT_EQ(told.find("ulsp affected"), std::string::npos) << told;
 }
 
 TEST_P(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {

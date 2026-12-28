@@ -392,7 +392,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im,
     for (const auto& f : tests.proven) {
         r.text += "  " + f + "\n";
     }
-    r.text += test_lines(snap, tests, "  ", possible_shown);
+    r.text += test_lines(snap, tests, "  ", possible_shown, "`ulsp affected`");
     out.doc.set(out.data, "depth", out.doc.integer(depth));
     out.doc.set(out.data, "changed", seeds);
     out.doc.set(out.data, "dependents", items);

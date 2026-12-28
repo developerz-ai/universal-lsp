@@ -327,6 +327,7 @@ add_library(ulsp_index
     src/index/outside_tests.cpp
     src/index/given_tests.cpp
     src/index/implied_uses.cpp
+    src/index/made_by_name.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
     src/index/association_users.cpp
@@ -476,6 +477,7 @@ add_library(ulsp_index
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
+    src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp

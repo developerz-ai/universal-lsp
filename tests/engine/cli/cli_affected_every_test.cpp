@@ -2,6 +2,7 @@
 // is on it, what exit 1 says of it, and `sure`, the tests that proven edges tie to the change.
 #include "cli_fixture.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -222,7 +223,9 @@ TEST_F(CliAffectedEvery, TheNearestProvenPlaceIsTheReason) {
 // framework loads, but not where only a guess leads to it.
 TEST_F(CliAffectedEvery, WhatTheTestsLoadComesBeforeAGuessedStart) {
     Files files = leaf();
-    files.emplace_back("pkg/gate.py", "class Gate:\n    def is_open(self):\n        return 1\n\n\n"
+    // Built on something, or no guess would lead on from it: who has one of these wrote its name.
+    files.emplace_back("pkg/gate.py", "class Gate(Hatch):\n    def is_open(self):\n"
+                                      "        return 1\n\n\n"
                                       "def gate():\n    return 1\n");
     files.emplace_back("pkg/door.py", "class Door:\n    def is_open(self):\n        return 1\n");
     files.emplace_back("bin/run.py", "import sys\n\n\ndef main():\n    sys.argv[0].is_open()\n");
@@ -306,6 +309,151 @@ TEST_F(CliAffectedEvery, SureIsProvenAndTheNearestFirst) {
     EXPECT_EQ(bounded, sure + "tests/test_guess.py\n") << "the proven ones first";
     EXPECT_NE(run({"affected", "pkg/leaf.py", "--json"}).out.find("\"all\":false"),
               std::string::npos);
+}
+
+// `name="shop.tasks.price"` in the decorator of `price` says what a queue calls it, and is no use
+// of it: taken for one, the list had the test that a proven edge finds, and said nothing of any
+// other.
+TEST_F(CliAffectedEvery, ANameInItsOwnDecoratorIsNoUse) {
+    Files files = leaf();
+    files.emplace_back("pkg/tasks.py", "");
+    for (const std::string mark : {"@task(bind=True)", "@task(name=\"price\")",
+                                   "@task(name=\"pkg.tasks.price\")", "@task(\"cost\")"}) {
+        SCOPED_TRACE(mark);
+        files.back().second = "from queue_of import task\n\nfrom pkg.leaf import leaf\n\n\n" +
+                              mark + "\ndef price():\n    return leaf()\n";
+        index(files);
+        const auto r = run({"affected", "pkg/leaf.py"});
+        EXPECT_EQ(r.out, "tests/test_leaf.py\ntests/test_other.py\n");
+        EXPECT_EQ(r.err, "ulsp: every test file is listed: the change reaches function price "
+                         "(pkg/tasks.py:7), which a request, a process or a framework may start" +
+                             kOutside +
+                             "; --sure lists the 1 of 2 that proven edges tie to the change\n");
+    }
+    // Where the program writes the name, who runs that is known.
+    files.back().second = "from queue_of import task\n\nfrom pkg.leaf import leaf\n\n\n"
+                          "@task(name=\"pkg.tasks.price\")\ndef price():\n    return leaf()\n";
+    files.emplace_back("pkg/later.py", "from queue_of import send\n\n\ndef later():\n"
+                                       "    return send(\"pkg.tasks.price\")\n");
+    files.emplace_back("tests/test_later.py", "from pkg.later import later\n\n\n"
+                                              "def test_later():\n    assert later()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_later.py\n");
+}
+
+// Django finds a tag by the place of its file, and a page calls it by the name in the decorator.
+// That a test imports the file, to call the function itself, does not make it the only one.
+TEST_F(CliAffectedEvery, ATemplateTagIsRunByMoreThanWhoImportsItsFile) {
+    Files files = leaf();
+    files.emplace_back("shop/templatetags/money.py",
+                       "from django import template\n\nregister = template.Library()\n\n\n"
+                       "@register.filter(\"euro\")\ndef euro_filter(value):\n    return value\n\n\n"
+                       "def plain(value):\n    return value\n");
+    files.emplace_back("tests/test_money.py",
+                       "from shop.templatetags.money import euro_filter, plain\n\n\n"
+                       "def test_money():\n    assert euro_filter(1) == plain(1)\n");
+    files.emplace_back("tests/test_page.py",
+                       "from django.template import Template\n\n\ndef test_page():\n"
+                       "    assert Template(\"{% load money %}{{ 1|euro }}\").render()\n");
+    index(files);
+    const auto of_line = [&](const std::string& line) {
+        return run({"affected", "--diff", "-"},
+                   "--- a/shop/templatetags/money.py\n+++ b/shop/templatetags/money.py\n@@ -" +
+                       line + " +" + line + " @@\n-x\n+y\n")
+            .out;
+    };
+    EXPECT_EQ(of_line("8"), "tests/test_money.py\ntests/test_leaf.py\ntests/test_other.py\n"
+                            "tests/test_page.py\n");
+    EXPECT_EQ(of_line("12"), "tests/test_money.py\n") << "no template can call this one";
+}
+
+// Most of the tests there are, for guesses alone: somebody who has a minute wants the other list,
+// and nothing said that there is one, or that this is nearly everything.
+TEST_F(CliAffectedEvery, AListOfMostTestsSaysSo) {
+    Files files{{"pkg/till.py", "class Till(Desk):\n    def shut(self):\n        return 1\n"},
+                {"pkg/door.py", "class Door(Desk):\n    def shut(self):\n        return 2\n"},
+                {"tests/test_till.py", "from pkg.till import Till\n\n\n"
+                                       "def test_till():\n    assert Till().shut()\n"}};
+    for (int i = 100; i < 122; ++i) { // `x` may be either
+        files.emplace_back("tests/test_any" + std::to_string(i) + ".py",
+                           "def test_any(x):\n    assert x.shut()\n");
+    }
+    for (int i = 100; i < 108; ++i) {
+        files.emplace_back("tests/test_other" + std::to_string(i) + ".py",
+                           "def test_other():\n    assert 1\n");
+    }
+    index(files);
+    const auto r = run({"affected", "pkg/till.py"});
+    EXPECT_EQ(std::ranges::count(r.out, '\n'), 23) << r.out;
+    EXPECT_EQ(r.err, "ulsp: 23 of all 31 test files are listed; --sure lists the 1 of 23 that "
+                     "proven edges tie to the change\n");
+    EXPECT_EQ(r.exit, Exit::ok) << "the list is whole";
+    const auto json = run({"affected", "pkg/till.py", "--json"}).json();
+    EXPECT_EQ(json.root().require("summary").as_string(),
+              "23 affected tests; 23 of all 31 test files are listed");
+    EXPECT_EQ(run({"affected", "pkg/till.py", "--sure"}).out, "tests/test_till.py\n");
+}
+
+// A queue starts `price`, whether somebody wrote a test that calls it or not: with one the list was
+// that test, and with none it was every test.
+TEST_F(CliAffectedEvery, ATestOfItsOwnDoesNotBoundWhatAFrameworkStarts) {
+    Files files = leaf();
+    files.emplace_back("pkg/tasks.py",
+                       "from queue_of import task\n\n\n@task\ndef price():\n    return 1\n");
+    files.emplace_back("tests/test_price.py", "from pkg.tasks import price\n\n\n"
+                                              "def test_price():\n    assert price()\n");
+    index(files);
+    const std::string in_price = "--- a/pkg/tasks.py\n+++ b/pkg/tasks.py\n@@ -6 +6 @@\n-x\n+y\n";
+    const auto r = run({"affected", "--diff", "-"}, in_price);
+    EXPECT_EQ(r.out, "tests/test_price.py\ntests/test_leaf.py\ntests/test_other.py\n");
+    EXPECT_NE(r.err.find("the change reaches function price (pkg/tasks.py:5), which a request, a "
+                         "process or a framework may start"),
+              std::string::npos)
+        << r.err;
+
+    // The program calls it, or loads the file for what the decorator does: who runs that is known.
+    for (const auto& [code, name] : std::vector<std::pair<std::string, std::string>>{
+             {"from pkg.tasks import price\n\n\ndef buy():\n    return price()\n", "buy"},
+             {"import pkg.tasks\n\n\ndef run_all():\n    return 2\n", "run_all"}}) {
+        SCOPED_TRACE(name);
+        Files more = files;
+        more.emplace_back("pkg/shop.py", code);
+        more.emplace_back("tests/test_shop.py", "from pkg.shop import " + name +
+                                                    "\n\n\ndef test_shop():\n    assert " + name +
+                                                    "()\n");
+        index(more);
+        EXPECT_EQ(run({"affected", "--diff", "-"}, in_price).out,
+                  "tests/test_price.py\ntests/test_shop.py\n");
+    }
+}
+
+// What stands beside the tests is there for them: only they use it, and that says who.
+TEST_F(CliAffectedEvery, AHelperOfTheTestsUnderADecoratorIsTheirs) {
+    Files files = leaf();
+    files.emplace_back("tests/helpers.py",
+                       "from tools import traced\n\n\n@traced\ndef make():\n    return 1\n");
+    files.emplace_back("tests/test_made.py", "from tests.helpers import make\n\n\n"
+                                             "def test_made():\n    assert make()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "tests/helpers.py"}).out, "tests/test_made.py\n");
+}
+
+// `RUNNER = "pkg.runner.Runner"` starts it for whoever reads the setting, and a test of the class
+// hid that.
+TEST_F(CliAffectedEvery, AClassThatASettingNamesHasMoreThanItsOwnTest) {
+    Files files = leaf();
+    files.emplace_back("pkg/runner.py",
+                       "class Runner(Base):\n    def go(self):\n        return 1\n");
+    files.emplace_back("pkg/settings.py", "RUNNER = \"pkg.runner.Runner\"\n");
+    files.emplace_back("pkg/start.py", "from pkg import settings\n\n\ndef start():\n"
+                                       "    return load(settings.RUNNER)\n");
+    files.emplace_back("tests/test_runner.py", "from pkg.runner import Runner\n\n\n"
+                                               "def test_runner():\n    assert Runner().go()\n");
+    files.emplace_back("tests/test_start.py", "from pkg.start import start\n\n\n"
+                                              "def test_start():\n    assert start()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/runner.py"}).out,
+              "tests/test_runner.py\ntests/test_start.py\n");
 }
 
 } // namespace

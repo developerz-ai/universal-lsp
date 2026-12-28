@@ -10,12 +10,14 @@
 //   - who has an instance of the type, or the module, that a method is of. `SyncJob` runs
 //     its `perform` through `perform_now`, a `Port` runs the `step` of what implements it:
 //     nobody there writes the name of the method;
-//   - who loads the file, for what nothing proven uses;
+//   - who loads the file, for what nothing proven uses, and for what a decorator gives to somebody
+//     where only tests are seen to use it;
 //   - each file with JSX in it, for the runtime the compiler has it call (index/implied_uses.hpp);
 //   - the C or C++ function of its name that may be the same one (index/same_name.hpp);
 //   - the test file called after the file (`tests`).
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
-// that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
+// that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it. So does
+// a method of any other class that is had by its name alone (index/made_by_name.hpp).
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
 // on: that is a Doubt, and with one doubt the list is every test file. Two things bound one:
 //   - what a test framework loads, by the plugin of its language (index/given_tests.hpp), leads to
@@ -28,6 +30,7 @@
 #include "engine/index/index_snapshot.hpp"
 #include "engine/workspace/config.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -90,6 +93,8 @@ struct AffectedTests {
     std::vector<std::string> files;
     /// `files` is every test file the index knows, for `doubts` or AffectedAsk::unknown.
     bool all = false;
+    /// How many test files the index knows.
+    std::size_t known = 0;
     /// Those of them that proven edges alone tie to the change, the nearest first. A test may
     /// break that is not among them.
     std::vector<std::string> sure;

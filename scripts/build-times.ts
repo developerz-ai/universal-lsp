@@ -12,7 +12,7 @@
  * Read the first when a build feels slow; reach for --trace when the slow unit
  * is slow because of what it includes.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, rmSync } from 'node:fs';
 
 import { lockBuild } from './lib/build-turn.ts';
 import { cli, usageExit } from './lib/cli.ts';
@@ -60,6 +60,8 @@ if (trace) {
   using lock = await lockBuild('trace', 'bin/dev build-times --trace');
   step('Rebuilding the trace preset with clang -ftime-trace');
   await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT, lock.fds);
+  // With CMake 4.5 clang leaves a trace of that name where cmake was started, in the checkout.
+  rmSync(`${REPO_ROOT}/-.json`, { force: true });
   // After the configure, which is what creates the tree on a first run.
   await clearTraces(dir);
   await runOrThrow(['cmake', '--build', '--preset', 'trace', '--clean-first'], REPO_ROOT, lock.fds);

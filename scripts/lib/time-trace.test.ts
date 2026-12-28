@@ -127,7 +127,8 @@ describe('traceFiles + clearTraces', () => {
           ].join('\n'),
         );
         const cmake = async (...args: string[]) => {
-          const res = await run(['cmake', ...args]);
+          // From there: with CMake 4.5 clang leaves a trace called `-.json` where cmake was started.
+          const res = await run(['cmake', ...args], dir);
           if (res.code !== 0)
             throw new Error(`cmake ${args.join(' ')}:\n${res.stdout}${res.stderr}`);
         };

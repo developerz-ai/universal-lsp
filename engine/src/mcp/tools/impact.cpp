@@ -177,9 +177,11 @@ std::string reached(const ToolEnv& env, std::span<const std::vector<std::uint32_
                     const std::vector<std::string>& unknown, std::size_t cap,
                     std::size_t& unproven) {
     const auto as_it_is = [](const std::string& text) { return text; };
-    std::string out = "\ntests (" + tests.describe() + "):\n" +
-                      some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is) +
-                      render::test_lines(*env.snap, tests, "- ", possible_shown);
+    const auto proven = some_of(tests.proven, cap / 6, std::string(all_tests), as_it_is);
+    const bool said = proven.find(all_tests) != std::string::npos;
+    std::string out = "\ntests (" + tests.describe() + "):\n" + proven +
+                      render::test_lines(*env.snap, tests, "- ", possible_shown,
+                                         said ? "" : R"(the same call with "list":"tests")");
     unproven = add_unexplained(env, changed, im, cap / 8, out);
     out += file_lines(*env.snap, im, cap / 12);
     if (!unknown.empty()) {

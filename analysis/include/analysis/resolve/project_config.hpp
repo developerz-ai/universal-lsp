@@ -34,7 +34,7 @@ struct TsConfig {
     std::vector<std::pair<std::string, std::vector<std::string>>> paths;
     /// An empty one is said too: then nothing of the tsconfig that this one extends counts.
     bool has_paths = false;
-    /// `customConditions`: the conditions of a package's `exports` that this project has met.
+    /// `customConditions`, sorted: those of a package's `exports` that this project has met.
     std::vector<std::string> conditions;
     bool has_conditions = false;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
@@ -82,10 +82,10 @@ struct Choice {
     std::ptrdiff_t unmet;
 };
 
-/// The files of `name` in the order in which a file of `project` tries them, without those that no
-/// project ever takes. First the ones whose own conditions its tsconfig names, but of these those
-/// that it never takes, for another or a `null` before them always is, go last; then the others,
-/// the fewest unmet first. They point into `name`.
+/// The files of `name` in the order in which a file of `project` tries them. First those that it
+/// takes with some set of the conditions nobody knows (`import`, `types`). Then guesses, for a
+/// checkout that has none of them: those under conditions of its own that it does not name, the
+/// fewest unmet first, but none behind a file that is taken without them. They point into `name`.
 std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
 
 struct PackageJson {

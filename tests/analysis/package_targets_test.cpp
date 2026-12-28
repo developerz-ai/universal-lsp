@@ -117,7 +117,7 @@ std::optional<std::string> taken(const Value& value, unsigned met) {
 
 TsConfig naming_dev_and_browser() {
     TsConfig project;
-    project.conditions = {"dev", "browser"};
+    project.conditions = {"browser", "dev"};
     return project;
 }
 
@@ -155,59 +155,76 @@ TEST(PackageTargets, TheFirstIsOneThatNodeTakes) {
     EXPECT_GT(certain, 2000);
 }
 
-/// The files that a project which names no condition tries, in its order.
-std::vector<std::string> tried(const std::string& exports) {
+/// The files that a project which names `conditions` tries for a package with these `exports`.
+std::vector<std::string> tried(const std::string& exports, std::vector<std::string> conditions) {
+    TsConfig project;
+    project.conditions = std::move(conditions);
     ProjectConfig config("");
     const auto json = R"({"name": "p", "exports": {".": )" + exports + "}}";
     EXPECT_TRUE(config.set("package.json", json).has_value()) << json;
     std::vector<std::string> out;
-    for (const auto& [file, unmet] : choices(config.package_named("p")->exports.at(0), {})) {
-        out.push_back(file->path);
+    for (const auto& name : config.package_named("p")->exports) { // none where there is no file
+        for (const auto& [file, unmet] : choices(name, project)) {
+            out.push_back(file->path);
+        }
     }
     return out;
 }
 
-TEST(PackageTargets, WhatNoProjectTakesIsNotTried) {
-    using Files = std::vector<std::string>;
-    EXPECT_EQ(tried(R"({"default": "./a.ts", "import": "./b.ts"})"), Files{"a.ts"});
-    EXPECT_EQ(tried(R"({"dev": {"dev": "./a.ts", "default": "./b.ts"}})"), Files{"a.ts"});
-    // One that names `dev` gets to the second entry, however deep the first says so,
-    EXPECT_EQ(tried(R"([[{"dev": null, "default": "./a.ts"}], "./b.ts"])"),
-              (Files{"a.ts", "b.ts"}));
-    // and with a file behind that `null` none does.
-    EXPECT_EQ(tried(R"([{"dev": [null, "./c.ts"], "default": "./a.ts"}, "./b.ts"])"),
-              (Files{"a.ts", "c.ts"}));
-}
-
-// Where the first one is not in the checkout another is tried: none is left out that some project
-// takes, whichever conditions that one names.
-TEST(PackageTargets, EachThatSomeProjectTakesIsTriedInAll) {
+TEST(PackageTargets, TheFirstOnesAreThoseThatTheProjectTakesAndNoOthers) {
     std::mt19937 random(23);
-    int compared = 0;
+    int several = 0;
     for (int i = 0; i < 3'000; ++i) {
         int files = 0;
         const Value value = made(random, 3, files);
-        const auto json = R"({"name": "p", "exports": {".": )" + text(value) + "}}";
-        ProjectConfig config("");
-        ASSERT_TRUE(config.set("package.json", json).has_value());
-        const auto* package = config.package_named("p");
-        for (unsigned met = 0; met < 64; ++met) {
-            const auto path = taken(value, met);
-            if (!path || path->empty()) {
-                continue;
+        for (unsigned named = 0; named < 8; ++named) {
+            std::vector<std::string> conditions;
+            for (const unsigned bit : {5U, 4U, 3U}) { // sorted: acme, browser, dev
+                if ((named & (1U << (bit - 3U))) != 0) {
+                    conditions.emplace_back(kMet.at(bit));
+                }
             }
-            ASSERT_EQ(package->exports.size(), 1U) << json;
-            const auto tried = choices(package->exports[0], TsConfig{});
-            if (tried.size() < 32) { // else some were too many
-                ASSERT_TRUE(std::ranges::any_of(
-                    tried, [&](const Choice& choice) { return choice.file->path == *path; }))
-                    << *path << " with " << met << "\n"
-                    << json;
-                ++compared;
+            std::set<std::string> takes;
+            for (unsigned met = 0; met < 8; ++met) {
+                if (const auto path = taken(value, met | named << 3U); path && !path->empty()) {
+                    takes.insert(*path);
+                }
             }
+            auto first = tried(text(value), conditions);
+            ASSERT_GE(first.size(), takes.size()) << text(value) << " " << named;
+            first.resize(takes.size());
+            ASSERT_EQ(std::set<std::string>(first.begin(), first.end()), takes)
+                << text(value) << " " << named;
+            several += takes.size() > 1 ? 1 : 0;
         }
     }
-    EXPECT_GT(compared, 50'000);
+    EXPECT_GT(several, 5000);
+}
+
+// Where none of those is in the checkout, a file under conditions that the project does not name is
+// a guess worth trying; but none behind a file that is taken without those conditions.
+TEST(PackageTargets, NothingBehindAFileThatIsTakenIsAGuess) {
+    using Files = std::vector<std::string>;
+    EXPECT_EQ(tried(R"({"dev": "./src.ts", "default": "./dist.js"})", {}),
+              (Files{"dist.js", "src.ts"}));
+    EXPECT_EQ(tried(R"({"default": "./a.ts", "import": "./b.ts"})", {}), Files{"a.ts"});
+    EXPECT_EQ(tried(R"({"dev": {"dev": "./a.ts", "default": "./b.ts"}})", {}), Files{"a.ts"});
+    EXPECT_EQ(
+        tried(R"([{"dev": null, "default": "./a.ts"}, {"dev": null, "default": "./b.ts"}])", {}),
+        Files{"a.ts"});
+    EXPECT_EQ(tried(R"([{"dev": null, "default": "./a.ts"}, {"dev": "./b.ts"}, "./c.ts"])", {}),
+              Files{"a.ts"});
+}
+
+TEST(PackageTargets, WhatIsNestedTooDeepTakesNothingAwayBesideIt) {
+    std::string deep = R"("./deep.ts")";
+    for (int i = 0; i < 20; ++i) {
+        deep = R"({"dev": )" + deep + "}";
+    }
+    const auto exports = R"({"dev": )" + deep + R"(, "default": "./a.ts"})";
+    EXPECT_EQ(tried(exports, {}), std::vector<std::string>{"a.ts"});
+    // Where it is met it is what Node takes, and `a.ts` is only a guess then.
+    EXPECT_EQ(tried(exports, {"dev"}), std::vector<std::string>{"a.ts"});
 }
 
 TEST(PackageTargets, OfThoseThatNodeMayTakeTheImportedOneIsFirst) {

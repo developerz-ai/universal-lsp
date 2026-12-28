@@ -59,6 +59,14 @@ TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
     EXPECT_EQ(tried(exports[1], {"browser"}), (Tried{{"p/web/*.js", 0}, {"p/types/*.d.ts", 0}}));
 }
 
+TEST(ProjectConfig, TheConditionsOfAProjectAreSorted) { // `choices` looks each one up
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set(
+        "tsconfig.json", R"({"compilerOptions": {"customConditions": ["dev", "browser", "a"]}})"));
+    EXPECT_EQ(config.tsconfig_for("src/a.ts").conditions,
+              (std::vector<std::string>{"a", "browser", "dev"}));
+}
+
 TEST(ProjectConfig, EveryConditionAroundATargetIsKept) {
     ProjectConfig config("/ws");
     ASSERT_TRUE(config.set("p/package.json", R"({"name": "p", "exports": {

@@ -170,6 +170,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 ts.conditions.emplace_back(str(c));
             }
         }
+        std::ranges::sort(ts.conditions);
         yyjson_val* const mapped = yyjson_obj_get(opts, "paths");
         ts.has_paths = mapped != nullptr;
         yyjson_obj_iter it = yyjson_obj_iter_with(mapped);

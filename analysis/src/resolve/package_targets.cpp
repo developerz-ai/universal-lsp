@@ -20,12 +20,13 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-/// Values nested deeper are not read: Node's own nest two or three, and a file that nests a
+/// What is nested deeper is read as `null`: Node's own nest two or three, and a file that nests a
 /// hundred thousand must not recurse the stack away.
 constexpr int kMaxDepth = 16;
 
 /// All values of a name are gone through for each import of it. Those behind that many are not
-/// read. The first that is met is taken, so another file is never tried for that, only none.
+/// read. The first that is met is taken, so none of the others is, only nothing. Of 38,774 names
+/// in installed packages the one with the most has 45 (solid-js), in 4 levels at most.
 constexpr std::size_t kMaxValues = 8192;
 
 /// Each choice is looked for in each import of a name.
@@ -59,10 +60,6 @@ std::string_view str(yyjson_val* v) {
                             : std::string_view{};
 }
 
-bool is_among(const auto& all, std::string_view one) {
-    return std::ranges::find(all, one) != all.end();
-}
-
 class Reader {
 public:
     std::vector<PackageValue> read(yyjson_val* v) && {
@@ -72,24 +69,31 @@ public:
 
 private:
     void read(yyjson_val* v, std::string_view condition, int depth) {
-        full_ = full_ || depth == kMaxDepth || values_.size() == kMaxValues;
+        full_ = values_.size() == kMaxValues;
         if (full_) {
             return;
         }
         const auto at = values_.size();
+        const bool deeper = depth < kMaxDepth;
         const auto path = str(v);
-        const auto kind = yyjson_is_obj(v)          ? PackageValue::Kind::conditions
-                          : yyjson_arr_size(v) != 0 ? PackageValue::Kind::list
-                          : path.empty()            ? PackageValue::Kind::null // or an empty list
-                                                    : PackageValue::Kind::file;
+        auto kind = PackageValue::Kind::null; // or an empty list
+        if (!path.empty()) {
+            kind = PackageValue::Kind::file;
+        } else if (deeper && yyjson_is_obj(v)) {
+            kind = PackageValue::Kind::conditions;
+        } else if (deeper && yyjson_arr_size(v) != 0) {
+            kind = PackageValue::Kind::list;
+        }
         values_.push_back(
             {.kind = kind, .condition = std::string(condition), .path = std::string(path)});
         yyjson_obj_iter it = yyjson_obj_iter_with(v);
-        for (yyjson_val* key = nullptr; !full_ && (key = yyjson_obj_iter_next(&it)) != nullptr;) {
+        for (yyjson_val* key = nullptr;
+             deeper && !full_ && (key = yyjson_obj_iter_next(&it)) != nullptr;) {
             read(yyjson_obj_iter_get_val(key), str(key), depth + 1);
         }
         yyjson_arr_iter each = yyjson_arr_iter_with(v);
-        for (yyjson_val* one = nullptr; !full_ && (one = yyjson_arr_iter_next(&each)) != nullptr;) {
+        for (yyjson_val* one = nullptr;
+             deeper && !full_ && (one = yyjson_arr_iter_next(&each)) != nullptr;) {
             read(one, {}, depth + 1);
         }
         values_[at].end = values_.size();
@@ -116,11 +120,12 @@ public:
     }
 
 private:
-    /// Where a value is reached, and under what.
+    /// The sets with which the search comes to a value: `here` in this project, `any` in one that
+    /// names the conditions `own_` around it and no others.
     struct Way {
-        Sets here = kEverySet; // the sets with which this project comes to it
-        Sets any = kEverySet;  // those with which one does that names no more conditions than `own`
-        std::ptrdiff_t unmet = 0; // of `own`, those that this project does not name
+        Sets here = kEverySet;
+        Sets any = kEverySet;
+        std::ptrdiff_t unmet = 0; // of `own_`, those that this project does not name
     };
 
     /// What came of a value: the sets with which the search found a file in it, or a `null`.
@@ -139,7 +144,6 @@ private:
     struct Result {
         Found here;
         Found any;
-        Sets doubt = 0; // the sets with which a project that names more may come to a `null`
     };
 
     struct Ranked {
@@ -179,12 +183,9 @@ private:
             const auto one = go(i, way);
             all.here.add(one.here);
             all.any.add(one.any);
-            all.doubt |= one.doubt;
             way.here &= ~one.here.file;
-            way.any &= ~(one.any.file & ~one.doubt);
+            way.any &= ~one.any.file;
         }
-        all.any.null &= ~all.any.file;
-        all.doubt &= way.any;
         return all;
     }
 
@@ -195,10 +196,9 @@ private:
             const std::string_view condition = values_[i].condition;
             const auto rank = static_cast<std::size_t>(std::ranges::find(kConditions, condition) -
                                                        kConditions.begin());
-            if (rank == kConditions.size() && !is_among(own_, condition)) {
+            if (rank == kConditions.size() && std::ranges::find(own_, condition) == own_.end()) {
                 const auto one = under_own(i, way);
                 all.here.add(one.here);
-                all.doubt |= one.any.null | one.doubt;
                 way.here &= ~one.here.ended();
                 continue;
             }
@@ -213,7 +213,6 @@ private:
             rank_.resize(ranks);
             all.here.add(one.here);
             all.any.add(one.any);
-            all.doubt |= one.doubt;
             way.here &= ~one.here.ended();
             way.any &= ~one.any.ended();
         }
@@ -223,7 +222,7 @@ private:
     /// The value at `i`, under a condition of the project's own.
     Result under_own(std::size_t i, Way way) {
         const std::string_view condition = values_[i].condition;
-        if (!is_among(project_.conditions, condition)) {
+        if (!std::ranges::binary_search(project_.conditions, condition)) {
             way.here = 0;
             ++way.unmet;
         }
@@ -236,7 +235,7 @@ private:
     /// Keeps the best: a name may have thousands.
     void offer(const PackageValue& file, const Way& way) {
         if ((way.here | way.any) == 0) {
-            return; // no project takes it
+            return;
         }
         Ranked ranked{.choice = {.file = &file, .unmet = way.unmet},
                       .behind = way.unmet == 0 && way.here == 0,

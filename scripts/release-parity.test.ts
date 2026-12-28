@@ -261,8 +261,10 @@ describe('release + image workflows', () => {
   const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
   it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
     // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
+    // A whole workflow may upload one too, unless it only starts when the release is public.
+    const called = (job: Job) => job.uses && !needsOf(job).includes('publish');
     const producers = Object.entries(release)
-      .filter(([id, job]) => id !== 'sign' && (uploads(job) || job.uses))
+      .filter(([id, job]) => id !== 'sign' && (uploads(job) || called(job)))
       .map(([id]) => id);
     expect(producers).toEqual(['build', 'graph-lite']);
     expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
@@ -376,6 +378,15 @@ describe('release + image workflows', () => {
 
   const imageSteps = (release.image as Job).steps;
   const placing = imageSteps.at(-1)?.run ?? '';
+
+  it('gets the release from every public place at the end, and holds no right for it', () => {
+    expect(needsOf(release.published)).toEqual(['publish', 'npm', 'image']);
+    const { permissions, jobs } = Bun.YAML.parse(everyWorkflow['published.yml'] ?? '') as Workflow;
+    expect(permissions).toEqual({ contents: 'read' });
+    const systems = (job?: Job) => job?.strategy?.matrix?.include?.map(({ target }) => target);
+    expect(systems(jobs.get)).toEqual(systems(parsed['release-build.yml'].jobs.install));
+    expect(Object.values(jobs).filter((job) => job.permissions)).toEqual([]);
+  });
 
   it('makes the image of the signed tarballs, and only once the release is published', () => {
     // vX.Y.Z never moves and `latest` is a channel: neither may name a release that stays a draft.

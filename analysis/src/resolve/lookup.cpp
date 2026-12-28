@@ -327,14 +327,21 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     const auto ends = [&](const Outcome& o) {
         return refused.found() ? o.found() && !overloads.refuses(o) : o.kind != Outcome::Kind::none;
     };
-    if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
-        if (context != RefContext::call || !overloads.refuses(o)) {
-            return o;
+    auto own = local(name, context, enclosing);
+    // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
+    const bool type_alone = self_.unseen_names == extract::UnseenNames::es_module &&
+                            of_value(context) && own.found() &&
+                            std::ranges::none_of(own.targets, [&](SymRef t) {
+                                return extract::names_value(facts_.defs.kind[t.def]);
+                            });
+    if (own.kind != Outcome::Kind::none && !type_alone) {
+        if (context != RefContext::call || !overloads.refuses(own)) {
+            return own;
         }
-        if (auto past = overloads.further(o, text); past.kind != Outcome::Kind::none) {
+        if (auto past = overloads.further(own, text); past.kind != Outcome::Kind::none) {
             return past;
         }
-        refused = std::move(o);
+        refused = own;
     }
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.
@@ -393,6 +400,9 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     if (auto o = nested(text, context, enclosing); ends(o)) {
         return o;
     }
+    if (type_alone) {
+        return own;
+    }
     if (self_.language == "csharp") {
         if (auto o = csharp_project_type(name, context, enclosing); o.found()) {
             return o;
@@ -407,59 +417,6 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
         }
     }
     return global(name, context, false, false, enclosing);
-}
-
-Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
-    const auto program = facts_.quoted_at(at_);
-    const auto rows = (program == extract::kNone ? self_.by_name : *self_.quoted).find(name);
-    if (rows.empty()) {
-        return {};
-    }
-    const auto& defs = facts_.defs;
-    std::optional<Nearness> nearest;
-    std::vector<SymRef> best;
-    for (const auto d : rows) {
-        ws_.candidates_examined.step(); // each as deep as the file nests
-        const auto kind = defs.kind[d];
-        const auto parent = defs.parent[d];
-        if (!accepts(context, kind) || constructor_unmeant(self_, d, context) ||
-            !same_language(SymRef{file_, d}) ||
-            facts_.quoted_at(defs.name_range[d].bytes.begin) != program) {
-            continue;
-        }
-        if (is_member(facts_, d) &&
-            (parent == extract::kNone || !bare_reaches_members(parent, enclosing))) {
-            continue;
-        }
-        if (self_.language == "php" && context == RefContext::read && in_class(facts_, d)) {
-            continue; // `TOP` is a constant of the namespace; a class's is `self::TOP`
-        }
-        if (!visible_from(scope_in(facts_, seen_in(facts_, d), program), enclosing) ||
-            (self_.language == "csharp" &&
-             detail::csharp_outside_namespace(facts_, d, enclosing)) ||
-            (self_.language == "python" &&
-             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
-            continue;
-        }
-        const auto seen = nearness(facts_, d, place(enclosing));
-        if (!seen || seen < nearest) {
-            continue;
-        }
-        if (seen > nearest) {
-            best.clear();
-            nearest = seen;
-        }
-        best.push_back({file_, d});
-    }
-    if (context == RefContext::call) {
-        move_miscounted(ws_, best, passed_, miscounted_);
-        if (auto refused = Overloads(*this).set_aside(best); !refused.empty()) {
-            best = std::move(refused); // chain() goes on from them
-        }
-    }
-    auto o = Outcome::of(std::move(best), Provenance::resolved);
-    ClosedSets(*this).of_scope(o, enclosing);
-    return o;
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {

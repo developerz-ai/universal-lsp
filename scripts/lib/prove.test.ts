@@ -6,12 +6,12 @@ import { ProveError, parseProofs, prove } from './prove.ts';
 const LIST = `
 # the engine first
 wip/a 0123456789abcdef0123456789abcdef01234567 bin/dev test '^engine_mcp'
-! wip/a 89abcde bin/dev test '^engine_mcp'
+PROVE ! wip/a 89abcde bin/dev test '^engine_mcp'
 wip/b fedcba9 --preset release bin/qa scip fmt && echo ok
 `;
 
 describe('parseProofs', () => {
-  it('reads a line for each: must it fail, branch, commit, tree and the whole command', () => {
+  it('reads a line for each, one of a report as it is: must it fail, branch, commit, tree and the whole command', () => {
     expect(parseProofs(LIST)).toEqual([
       {
         branch: 'wip/a',

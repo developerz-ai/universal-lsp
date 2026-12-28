@@ -48,6 +48,7 @@ UpdateState every_field() {
     UpdateState state;
     state.notice = true;
     state.last_check = WallTime{1'766'600'000s};
+    state.failures = 3;
     state.automatic = false;
     state.pinned = *parse_version("1.0.1");
     state.skipped = *parse_version("1.0.2-beta.1");
@@ -136,6 +137,9 @@ TEST(EngineUpdateState, WhatIsNoStateIsAnErrorThatNamesTheFileAndIsLeftAsItIs) {
                                   R"({"last_check":-1})",
                                   R"({"last_check":9223372036854775807})",
                                   R"({"last_check":18446744073709551615})",
+                                  R"({"failures":"3"})",
+                                  R"({"failures":-1})",
+                                  R"({"failures":4294967296})",
                                   R"({"pinned":"latest"})",
                                   R"({"pinned":1})",
                                   R"({"skipped":""})",

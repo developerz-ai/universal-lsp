@@ -50,11 +50,13 @@ export const TIDY_DRIVER = [
   'scripts/lib/cmake-rules.ts',
   'scripts/lib/cmd.ts',
   'scripts/lib/compile-commands.ts',
+  'scripts/lib/dev-database.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
   'scripts/lib/mem-budget.ts',
   'scripts/lib/pool.ts',
   'scripts/lib/prereqs.ts',
+  'scripts/lib/repo-paths.ts',
   'scripts/lib/scratch.ts',
   'scripts/lib/file-changed.ts',
   'scripts/lib/tidy-cache.ts',
@@ -371,14 +373,16 @@ export function enforcedChecks(config: string): string {
 export class TidyUsageError extends Error {
   constructor(problem: string) {
     super(
-      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [--shard I/N | --plan] [--enforced] [-j N] [-- <clang-tidy args>]`,
+      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all | --files <paths>] [--shard I/N | --plan] [--enforced] [-j N] [-- <clang-tidy args>]`,
     );
     this.name = 'TidyUsageError';
   }
 }
 
 export interface TidyArgs {
-  mode: '--changed' | '--all';
+  mode: '--changed' | '--all' | '--files';
+  /** What `--files` names, as it was typed. */
+  files?: string[];
   jobs: number;
   /** Lint only this slice of the selection. */
   shard?: Shard;
@@ -404,13 +408,16 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
   let shard: Shard | undefined;
   let plan = false;
   let enforced = false;
+  const files: string[] = [];
   for (let i = 0; i < own.length; i += 1) {
     const arg = own[i] as string;
-    if (arg === '--changed' || arg === '--all') {
+    if (arg === '--changed' || arg === '--all' || arg === '--files') {
       if (mode !== undefined && mode !== arg) {
-        throw new TidyUsageError('--changed and --all are exclusive');
+        throw new TidyUsageError(`${mode} and ${arg} are exclusive`);
       }
       mode = arg;
+    } else if (mode === '--files' && !arg.startsWith('-')) {
+      files.push(arg);
     } else if (arg === '-j') {
       i += 1;
       jobs = Number(own[i]);
@@ -436,6 +443,9 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
   if (plan && shard !== undefined) {
     throw new TidyUsageError('--plan and --shard are exclusive');
   }
+  if (mode === '--files' && (files.length === 0 || plan || shard !== undefined)) {
+    throw new TidyUsageError('--files needs at least one path, and no --plan or --shard');
+  }
   const response = extra.find((arg) => arg.startsWith('@'));
   if (response !== undefined) {
     throw new TidyUsageError(
@@ -452,6 +462,7 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
   }
   return {
     mode: mode ?? '--changed',
+    ...(files.length > 0 && { files }),
     jobs,
     ...(shard && { shard }),
     plan,

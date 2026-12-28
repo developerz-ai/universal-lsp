@@ -38,48 +38,46 @@ bool declares_nothing(std::string_view base) {
     return one_of(base, names);
 }
 
-/// The bases that the index has not, of the types above a method.
+/// The bases that the index has not, of the types above a method. A family is asked about as a
+/// whole, and what a type names is looked up once for all of it.
 class BasesOutside {
 public:
     explicit BasesOutside(const IndexSnapshot& snap) : snap_(snap) {}
 
-    /// Those that may declare the method of row `row`, each once.
-    std::vector<std::string> of(Row row) const {
+    /// The nearest that may declare the method of row `row`, "" for none.
+    std::string_view of(Row row) {
         const auto& facts = facts_of(row);
         const auto def = snap_.row_def(row);
-        std::vector<std::string> out;
         if (snap_.symbols().language(row) == "rust") {
             // `impl Trait for Row`: the trait has it, or this does not compile.
             const auto trait = facts.receiver_of(def);
-            if (!trait.empty() && overridden_by(snap_, snap_.row_node(row)).empty()) {
-                out.emplace_back(trait);
-            }
-            return out;
-        }
-        if (!may_answer_a_base(facts, def, snap_.symbols().language(row))) {
-            return out;
+            return overridden_by(snap_, snap_.row_node(row)).empty() ? trait : std::string_view{};
         }
         const Row type = member_of(snap_, row);
-        std::vector<Row> types;
-        if (type != SymbolTable::kNoRow) {
-            types.push_back(type);
+        if (type == SymbolTable::kNoRow ||
+            !may_answer_a_base(facts, def, snap_.symbols().language(row))) {
+            return {};
         }
-        std::set<Row> seen(types.begin(), types.end());
+        std::vector<Row> types{type};
+        std::set<Row> seen{type};
         for (std::size_t i = 0; i < types.size(); ++i) {
-            for (const Row part : parts(types[i])) {
-                above(part, seen, types, out);
+            const Named& named = named_by(types[i]);
+            if (!named.outside.empty()) {
+                return named.outside;
             }
+            std::ranges::copy_if(named.here, std::back_inserter(types),
+                                 [&](Row base) { return seen.insert(base).second; });
         }
-        if (snap_.symbols().language(row) == "csharp") { // a class's needs the word `override`
-            std::erase_if(out, [](std::string_view base) {
-                return base.size() < 2 || base[0] != 'I' ||
-                       std::isupper(static_cast<unsigned char>(base[1])) == 0;
-            });
-        }
-        return out;
+        return {};
     }
 
 private:
+    /// What a type names as its bases.
+    struct Named {
+        std::vector<Row> here;
+        std::string_view outside; // the first that is not
+    };
+
     const analysis::extract::FileFacts& facts_of(Row row) const {
         return snap_.files()[snap_.row_file(row)]->extracted->facts();
     }
@@ -114,35 +112,57 @@ private:
         return out;
     }
 
-    /// Adds the types that `type` names as its bases to `types`, and to `out` those that are
-    /// not here.
-    void above(Row type, std::set<Row>& seen, std::vector<Row>& types,
-               std::vector<std::string>& out) const {
-        std::set<std::string_view> known;
-        for (const QueryEdge& e : snap_.graph().out(snap_.row_node(type))) {
-            const Row base = snap_.graph().ref(e.node).row;
-            const auto kind = analysis::graph::certain_of(e.kind);
-            if (base == kNoIndex || (kind != EdgeKind::extends && kind != EdgeKind::implements)) {
-                continue;
+    const Named& named_by(Row type) {
+        const auto& t = snap_.symbols();
+        const auto [known, fresh] =
+            named_.try_emplace({t.qname_sid[type], t.language(type)}); // as parts() has them
+        Named& out = known->second;
+        for (const Row part : fresh ? parts(type) : std::vector<Row>{}) {
+            std::set<std::string_view> found;
+            for (const QueryEdge& e : snap_.graph().out(snap_.row_node(part))) {
+                const Row base = snap_.graph().ref(e.node).row;
+                const auto kind = analysis::graph::certain_of(e.kind);
+                if (base != kNoIndex &&
+                    (kind == EdgeKind::extends || kind == EdgeKind::implements)) {
+                    found.insert(t.name(base));
+                    out.here.push_back(base);
+                }
             }
-            known.insert(snap_.symbols().name(base));
-            if (seen.insert(base).second) {
-                types.push_back(base);
-            }
-        }
-        const auto& facts = facts_of(type);
-        const auto def = snap_.row_def(type);
-        for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
-            const auto name = facts.str(facts.refs.name[r]);
-            if (facts.refs.context[r] == RefContext::inherit && facts.refs.enclosing[r] == def &&
-                !known.contains(name) && !declares_nothing(name) &&
-                std::ranges::find(out, name) == out.end()) {
-                out.emplace_back(name);
+            for (const auto name : written_in(snap_.row_file(part))[snap_.row_def(part)]) {
+                if (out.outside.empty() && !found.contains(name) &&
+                    may_declare(name, t.language(part))) {
+                    out.outside = name;
+                }
             }
         }
+        return out;
+    }
+
+    /// Whether a method without a word for it may be one of `base`: in C# a class's needs the word
+    /// `override`.
+    static bool may_declare(std::string_view base, std::string_view language) {
+        return !declares_nothing(base) &&
+               (language != "csharp" || (base.size() > 1 && base[0] == 'I' &&
+                                         std::isupper(static_cast<unsigned char>(base[1])) != 0));
+    }
+
+    /// The names of bases as the types of a file write them, by the definition that does.
+    using Written = std::map<std::uint32_t, std::vector<std::string_view>>;
+
+    Written& written_in(std::uint32_t file) {
+        const auto [known, fresh] = written_.try_emplace(file);
+        const auto& facts = snap_.files()[file]->extracted->facts();
+        for (std::uint32_t r = 0; fresh && r < facts.refs.size(); ++r) {
+            if (facts.refs.context[r] == RefContext::inherit) {
+                known->second[facts.refs.enclosing[r]].push_back(facts.str(facts.refs.name[r]));
+            }
+        }
+        return known->second;
     }
 
     const IndexSnapshot& snap_;
+    std::map<std::pair<std::uint32_t, std::string_view>, Named> named_; // by full name, language
+    std::map<std::uint32_t, Written> written_;                          // by file
 };
 
 /// Whether `node`'s definition has the word `override`.
@@ -220,21 +240,27 @@ NameFamily name_family(const IndexSnapshot& snap, std::uint32_t node, const Name
         linked(attribute_above(snap, out.nodes[i]));
         linked(attribute_below(snap, out.nodes[i]));
     }
-    const BasesOutside bases(snap);
-    for (const auto each : out.nodes) {
-        const auto twins = g.entity(each);
-        out.together.insert(out.together.end(), twins.begin(), twins.end());
-        const auto row = g.ref(each).row;
-        for (const auto& part : other_parts(snap, row, scan)) {
+    std::vector<Row> rows;
+    rows.reserve(out.nodes.size());
+    std::ranges::transform(out.nodes, std::back_inserter(rows),
+                           [&](std::uint32_t each) { return g.ref(each).row; });
+    for (const auto& parts : other_parts(snap, rows, scan)) {
+        for (const auto& part : parts) {
             if (part.proven) {
                 out.together.push_back(snap.row_node(part.row));
             }
         }
-        const auto unseen = bases.of(row);
+    }
+    BasesOutside bases(snap);
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        const auto each = out.nodes[i];
+        const auto twins = g.entity(each);
+        out.together.insert(out.together.end(), twins.begin(), twins.end());
+        const auto unseen = bases.of(rows[i]);
         const bool said = says_it_overrides(snap, each) && overridden_by(snap, each).empty();
         if (said || !unseen.empty()) {
-            out.outside.push_back({each, unseen.empty() ? std::string{} : unseen.front(),
-                                   said || snap.symbols().language(row) == "rust"});
+            out.outside.push_back(
+                {each, std::string(unseen), said || t.language(rows[i]) == "rust"});
         }
     }
     std::ranges::sort(out.together);

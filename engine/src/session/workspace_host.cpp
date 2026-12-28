@@ -409,11 +409,12 @@ bool WorkspaceHost::background_step() {
         doing("reading what changed on disk");
         index.pump_events(0ms);
         // Lost events or a new skip change no file: still news. That the index could not be saved
-        // stays said until a request comes, or one is.
-        if (const auto now = status();
-            watch_health() != now.watch ||
-            config_problem() != (now.problem == loaded_->save_problem ? "" : now.problem) ||
-            !index.pending().empty() || now.files_pending != 0) {
+        // stays said until a request comes, or one is. Compared with what was published, which
+        // this thread alone writes: `status()` looks at the directory as well, and one that is
+        // gone would be news at every tick.
+        if (watch_health() != status_.watch ||
+            config_problem() != (status_.problem == loaded_->save_problem ? "" : status_.problem) ||
+            !index.pending().empty() || status_.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on
         } else {
             doing({});

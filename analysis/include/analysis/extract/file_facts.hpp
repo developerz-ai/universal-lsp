@@ -210,7 +210,7 @@ struct Imports {
     /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
     /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
     /// default import (`import d from`: kDefault), for `const ns = require()`, or when `spec`
-    /// says it: Python and ECMAScript only.
+    /// says it: Python and ECMAScript only, and `C` of Solidity's `import {C as K}`.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.

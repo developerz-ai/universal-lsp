@@ -6,7 +6,8 @@ allowed-tools: Bash, Read, Edit
 
 # /check
 
-`bin/fmt <paths>` and `bin/check --files <paths>` after an edit, `bin/check --changed` before a push. Stop at the
+`bin/fmt <paths>` and `bin/check --files <paths>` after an edit, `bin/dev parse` after one of C++,
+`bin/check --changed` before a push. Stop at the
 first failure, fix it, re-run **only** the command it names, then the one it says goes on from there.
 
 Report one line per step: `✓ <label>` or `✗ <label> — <error summary>`.

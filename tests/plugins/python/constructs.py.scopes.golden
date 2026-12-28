@@ -1,5 +1,5 @@
 module 1:1-113:1
-  bind os @4:8 <- 5:8 89:24
+  bind os @4:8 <- 89:24
   bind osp @5:19 <- 89:15
   bind collections @6:8 <- 66:25
   bind json @6:25 <- 90:9

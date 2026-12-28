@@ -22,6 +22,9 @@ export interface World {
   mergeState?: string;
   checks?: unknown[];
   threads?: Array<{ id: string; resolved?: boolean }>;
+  /** The title of the review's check: why there was none. */
+  reviewTitle?: string;
+  reviews?: Array<{ commit_id: string; state: string; body: string; user: { login: string } }>;
   runs?: unknown[];
   jobs?: Record<string, unknown[]>;
   log?: string;
@@ -37,6 +40,7 @@ export function github(world: World | (() => World)) {
       return {
         state: 'OPEN',
         headRefOid: w.head ?? HEAD,
+        baseRefName: 'main',
         mergeStateStatus: w.mergeState ?? 'CLEAN',
         statusCheckRollup: w.checks ?? GREEN,
       };
@@ -75,6 +79,9 @@ export function github(world: World | (() => World)) {
       if (!Number.isInteger(n)) throw new Error(`no page in ${joined}`);
       return list.slice((n - 1) * 100, n * 100);
     };
+    if (joined.includes('/pulls/7/reviews?')) return page(w.reviews ?? []);
+    if (joined.includes('/check-runs?check_name=developerz.ai%20review&'))
+      return { total_count: 1, check_runs: [{ output: { title: w.reviewTitle ?? null } }] };
     if (joined.includes('/actions/runs?head_sha='))
       return { total_count: (w.runs ?? []).length, workflow_runs: page(w.runs ?? []) };
     const jobs = /actions\/runs\/(\d+)\/jobs/.exec(joined)?.[1];

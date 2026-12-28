@@ -85,9 +85,8 @@ std::string_view FileNames::type_itself(std::uint32_t ref) {
 }
 
 NameVerdict FileNames::by_import(const NameSubject& subject, std::uint32_t import) {
-    const bool script_like =
-        language_->id() == "python" || speech(language_->id()) == speech("typescript");
-    if (script_like && std::ranges::count(binding(subject.name), import) == 0) {
+    if (files_are_modules(language_->id()) &&
+        std::ranges::count(binding(subject.name), import) == 0) {
         return NameVerdict::explained; // the module's name, not one it brings
     }
     // `import shop.{Till, Purse}` is several of one place; `import shop.Till.{run => go}`.
@@ -152,6 +151,25 @@ std::optional<SiteMeaning> FileNames::by_namespace(const NameSubject& subject, s
     return out;
 }
 
+SiteMeaning FileNames::listed_import(const NameSubject& subject, std::uint32_t begin) {
+    const auto end = begin + static_cast<std::uint32_t>(subject.name.size());
+    const bool another = handed(subject, {}, begin, end) == NameVerdict::explained;
+    if (!files_are_modules(language_->id())) {
+        return !imported(subject, begin).value_or(true) ? SiteMeaning::other
+               : another                                ? SiteMeaning::open
+                                                        : SiteMeaning::listed;
+    }
+    const auto import = import_at(begin, end);
+    if (!import || (!another && by_import(subject, *import) != NameVerdict::explained)) {
+        return SiteMeaning::listed;
+    }
+    // `try: from other import run`, `except ImportError: def run()`: it is either.
+    const bool defined = !subject.member && !subject.nested && subject.in_file(file_) &&
+                         enclosing(facts_->imports.range[*import].bytes.begin) == kNone;
+    return defined || binding(subject.name, begin).size() > 1 ? SiteMeaning::open
+                                                              : SiteMeaning::other;
+}
+
 std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::uint32_t begin,
                                               bool certain, ParseBudget& budget) {
     const auto& refs = facts_->refs;
@@ -163,12 +181,13 @@ std::optional<SiteMeaning> FileNames::meaning(const NameSubject& subject, std::u
         if (const auto told = elixir_meaning(subject, *ref)) {
             return told;
         }
-        if (import || refs.receiver[*ref].length == 0) {
-            if (!imported(subject, begin).value_or(true)) {
-                return SiteMeaning::other;
-            }
+        if (import) {
+            return listed_import(subject, begin);
         }
-        if (import || (certain && reach(subject, refs.enclosing[*ref]).ways <= 1)) {
+        if (refs.receiver[*ref].length == 0 && !imported(subject, begin).value_or(true)) {
+            return SiteMeaning::other;
+        }
+        if (certain && reach(subject, refs.enclosing[*ref]).ways <= 1) {
             return SiteMeaning::listed;
         }
         if (const auto told = by_namespace(subject, *ref)) {

@@ -73,6 +73,8 @@ struct Outcome {
     std::string line;
     std::optional<Version> next_major;
     std::optional<UpdateState::Update> update;
+    /// It looked at what there is, and has what it wanted of it.
+    bool finished = true;
     bool failed = false;
 };
 
@@ -97,7 +99,7 @@ std::string overtaken(const Installed& here, const fs::path& dir, WallTime now,
 }
 
 Outcome given_up(const std::string& why) {
-    return Outcome{"held", "given up: " + why, {}, {}};
+    return Outcome{"held", "given up: " + why, {}, {}, false};
 }
 
 /// Asks for the releases and installs the one the rules allow. After each wait the state is
@@ -165,32 +167,37 @@ cli::Answer run_in(const fs::path& dir, const Installed& here, WallTime now, cli
     }
     Situation s;
     Decision decision;
-    // Before the request: one that never comes back is not made again by the next session.
+    // Before the request: one that never comes back is not made again by the next session, and
+    // counts as one that failed.
     static_cast<void>(change_state(dir, [&](UpdateState& state) {
                           s = situation(here, state, now);
                           decision = decide(s);
                           if (decision.check) {
                               state.last_check = now;
                               state.last_result = kUnfinished;
+                              ++state.failures;
                           }
                       }).value());
     if (decision.hold != Hold::none) {
         return said(out, "held", "no automatic update: " + reason(s, here.request.target));
     }
     if (!decision.check) {
+        const WallTime last = s.state.last_check.value_or(now);
         return said(out, "not_due",
-                    "no automatic update: the last check was at " +
-                        utc_text(s.state.last_check.value_or(now)) + ", and there is one a day");
+                    "no automatic update: the last check was at " + utc_text(last) +
+                        ", the next one is due at " +
+                        utc_text(last + wait_after(s.state.failures)));
     }
     core::Result<Outcome> looked = look_and_install(here, dir, now, out.progress);
     const Outcome done =
         looked ? std::move(looked).value()
-               : Outcome{"failed", "failed: " + looked.error().problem(), {}, {}, true};
+               : Outcome{"failed", "failed: " + looked.error().problem(), {}, {}, false, true};
     log(done.failed ? core::LogLevel::warn : core::LogLevel::info,
         "automatic update: " + brief(done.line));
     static_cast<void>(change_state(dir, [&](UpdateState& state) {
                           state.last_result = brief(done.line);
-                          if (!done.failed) {
+                          if (done.finished) {
+                              state.failures = 0;
                               state.next_major = done.next_major;
                           }
                           if (done.update) {

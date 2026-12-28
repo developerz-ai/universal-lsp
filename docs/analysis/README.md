@@ -610,8 +610,8 @@ count as changed.
   that of the next (`const all = [() => { ... }, () => { ... }]`). No other file imports it; of
   JavaScript that is not said, where a function around the whole file may hand it on, nor of what is
   in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
-  which another file may call by a guess. An interface and an alias hide no value: `Api.load()`
-  beside a function's `interface Api {}` is of the imported class.
+  which another file may call by a guess. An interface and an alias hide no value: `Api.load()` and
+  `new Api()` beside a function's `interface Api {}` are of the imported class.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.
 - **Ruby constants through ancestors** (`resolve/ruby_constants.cpp`): a constant the nesting

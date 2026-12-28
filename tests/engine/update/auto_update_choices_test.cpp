@@ -54,6 +54,8 @@ TEST_F(AutoUpdate, ABinaryInstalledWhileItDownloadsIsNotReplaced) {
     EXPECT_EQ(run(here()), "held");
     EXPECT_EQ(slurp(binary()), "ulsp 1.0.3");
     EXPECT_EQ(state().last_result, "given up: " + binary().string() + " is another one by now");
+    EXPECT_FALSE(due(here("1.0.3"), 59min));
+    EXPECT_TRUE(due(here("1.0.3"), 1h)) << "it came to no end: the next one does not wait a day";
 }
 
 TEST_F(AutoUpdate, WhatAPersonRolledBackFromDoesNotComeBack) {

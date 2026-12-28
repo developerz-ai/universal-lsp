@@ -330,6 +330,7 @@ done.
 | `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))            | `id-token` (`npm` only)    |
 | `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                    | read                       |
 | `image`               | the same script as the rehearsal's, on the signed tarballs, to GHCR: `vX.Y.Z`, and `latest` for the newest release                         | `packages: write`          |
+| `published`           | gets the release from each public place on the five systems (`scripts/release/published.ts`); red: [a bad release](#a-bad-release)         | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tree's version, which `tag` compared with the tag, byte for byte, then parses every plugin sample with it and puts a few
@@ -507,6 +508,10 @@ tree that produced the binary (`--licenses <build>/licenses`, one notice per
 archives): the packager refuses a tarball missing any row's notice.
 
 ## Install and verify
+
+What users get is checked on all five systems at the end of each release, and by hand at any time with
+`gh workflow run published.yml -f version=X.Y.Z`, or here with `bun run scripts/release/published.ts X.Y.Z`:
+the install script, `ulsp update` out of 0.6.0, `npx` and `bunx`, and the image. What it does by hand:
 
 ```bash
 version=vX.Y.Z target=linux-x64        # or linux-arm64, darwin-arm64, darwin-x64

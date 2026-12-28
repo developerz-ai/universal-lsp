@@ -29,9 +29,12 @@ export class ProveError extends Error {
   }
 }
 
-const LINE = /^(!\s*)?(\S+)\s+([0-9a-f]{7,40})\s+(?:--preset\s+(\S+)\s+)?(\S.*)$/;
+const LINE = /^(?:PROVE\s+)?(!\s*)?(\S+)\s+([0-9a-f]{7,40})\s+(?:--preset\s+(\S+)\s+)?(\S.*)$/;
 
-/** One proof a line, `[!] <branch> <sha> [--preset <p>] <command>`; `#` starts a comment. */
+/**
+ * One proof a line, `[!] <branch> <sha> [--preset <p>] <command>`; `#` starts a comment. The word
+ * PROVE in front of it is what a workstream's report marks its lines with (large-work.md).
+ */
 export function parseProofs(text: string): Proof[] {
   const proofs = text.split('\n').flatMap((raw, at): Proof[] => {
     const line = raw.trim();

@@ -176,6 +176,9 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
+    /// TypeScript's `interface A {}` and `type A = {}` in a function: a type, and no value.
+    bool type_alone(TSNode n) const;
+    bool type_hides(std::string_view name) const; // one is nearer than any value of the name
     /// intersections.cpp: what stands in a body; the parts `A & B` names become bases of `sym`.
     std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
     /// Rust: the type of the alias itself, for whoever reads a value of it.

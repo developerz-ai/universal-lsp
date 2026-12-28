@@ -120,6 +120,10 @@ std::optional<Nearness> nearness(const extract::FileFacts& facts, std::uint32_t 
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
+/// What a name used as `context` is in ECMAScript: a value, and never an interface or an alias
+/// (extract::names_value). Not told of a base, which is a type behind `implements`.
+bool of_value(extract::RefContext context) noexcept;
+
 /// `def` of `r` is a constructor that has its class's name, and a use of the name as `context`
 /// is none of it: `Name` in `Name.get()` is the class. What runs one says so, and is asked of
 /// Constructors (constructors.hpp). A call by the name alone runs one in Dart and C++; in Java

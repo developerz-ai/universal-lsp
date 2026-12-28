@@ -284,6 +284,14 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                "rename at a definition, or wait for the index (ulsp/settle)");
     }
     Symbol& first = symbols.front();
+    const FileFacts& facts = view->facts(context.stop());
+    if (first.name != cursor->name &&
+        std::ranges::any_of(facts.imports.bound_names,
+                            [&](const auto& bound) { return facts.str(bound) == cursor->name; })) {
+        refuse("`" + cursor->name + "` is what an import calls `" + first.name +
+                   "` in this file; nothing was changed",
+               "edit the import and the uses here by hand, or rename `" + first.name + "` itself");
+    }
     if (!first.certain) {
         refuse("rename of `" + cursor->name + "` refused: it reaches " +
                    std::to_string(symbols.size()) +

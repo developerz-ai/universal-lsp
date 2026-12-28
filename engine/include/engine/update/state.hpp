@@ -13,6 +13,7 @@
 #include "engine/update/release.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -29,6 +30,9 @@ struct UpdateState {
     /// When GitHub was last asked for the newest release, by the notice or by an automatic
     /// update; written before the request.
     std::optional<WallTime> last_check;
+    /// Automatic checks in a row that did not come to their end, the one under way among them: it
+    /// may never come back.
+    std::uint32_t failures = 0;
     /// False after `--auto off`.
     bool automatic = true;
     /// `--version X.Y.Z`: a person wants this one.

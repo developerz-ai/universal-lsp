@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { lockBuild, mainCheckout, pressureOf, takeTurn } from './build-turn.ts';
+import { lockBuild, pressureOf, takeTurn } from './build-turn.ts';
 import { scratchDir } from './scratch.ts';
 import { HELD_ENV, lockCheckout } from './tree-lock.ts';
 
@@ -125,16 +125,6 @@ describe.skipIf(process.platform === 'win32')('one build at a time over all work
     const removal = lockCheckout(two);
     if (typeof removal === 'string') throw new Error(removal);
     removal[Symbol.dispose]();
-  });
-
-  it('finds the main checkout, or takes its own where there is none', () => {
-    expect(mainCheckout(one)).toBe(main);
-    expect(mainCheckout(main)).toBe(main);
-    writeFileSync(join(two, '.git'), 'gitdir: ../../../.git/worktrees/two\n'); // worktree.useRelativePaths
-    expect(mainCheckout(two)).toBe(main);
-    writeFileSync(join(two, '.git'), `gitdir: ${main}/.git/modules/two\n`); // a submodule
-    expect(mainCheckout(two)).toBe(two);
-    expect(existsSync(join(two, 'tmp'))).toBe(false);
   });
 });
 

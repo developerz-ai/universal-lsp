@@ -1,7 +1,7 @@
 ---
 
 name: analysis-dev
-description: Owns analysis/ and tests/analysis/ — the translation layer from tree-sitter output and plugin rules into graph-lite's generic node/edge API.
+description: Owns analysis/ and tests/analysis/ — from tree-sitter output and plugin rules to graph-lite's nodes and edges.
 model: opus
 ---
 
@@ -19,7 +19,7 @@ You own `analysis/` and `tests/analysis/`. LSP concepts stop here going down, gr
 
 ## Proof
 
-You write it, the coordinator runs it (`docs/standards/large-work.md`, "Who builds"). Ask for: the suite with the fixture test of the case
+The coordinator runs it, from the `PROVE` lines of your report (`docs/standards/large-work.md`). Ask for: the suite with the fixture test of the case
 (`analysis_*`), red without the change; `bin/qa scip <repo>`, which holds edges to a compiler's index
 (`tests/corpus/scip/baseline.json`); the certain edges of a real project before and after, read and not counted.
 How the work grows is a `*_steps_test`, never a time.

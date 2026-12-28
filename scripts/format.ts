@@ -27,9 +27,10 @@ import { attach, has, run, runOrThrow, shellWord } from './lib/cmd.ts';
 import { changedFiles, REPO_ROOT, UNKNOWN_BASE } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { planWorkers } from './lib/mem-budget.ts';
-import { BIOME, repoPaths } from './lib/narrow.ts';
+import { BIOME } from './lib/narrow.ts';
 import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_FORMAT, resolveClangFormat } from './lib/prereqs.ts';
+import { repoPaths } from './lib/repo-paths.ts';
 
 const SOURCES = '{graph-lite,engine,analysis,daemon,cli,tests,plugins}/**/*.{cpp,h,hpp,c,cc}';
 /** Named in the fix of a failed check; the whole list is seldom worth its length. */

@@ -120,6 +120,14 @@ ulsp_add_test(engine_daemon_stale_answers_test
     LINK    ulsp::daemon
     LABELS  integration concurrency)
 
+# A repository that is deleted and made again under an open session: the watch of Linux.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    ulsp_add_test(engine_daemon_root_returns_test
+        SOURCES root_returns_test.cpp
+        LINK    ulsp::daemon
+        LABELS  integration concurrency)
+endif()
+
 # What one save costs a host, phase by phase (not a ctest: see its header).
 if(NOT WIN32)
     add_executable(engine_save_bench save_bench.cpp)

@@ -185,6 +185,7 @@ TEST_F(EngineMcpUnfinished, FilesNotReadAreNamedOnlyWhenAllOfThemAre) {
         ulsp::test::spit(repo() / ("more_" + std::to_string(i) + ".py"), "x = 1\n");
     }
     start_cold();
+    call("search", R"({"query":"zzqqxx"})"); // opens the workspace, which may take 50 ms alone
     const auto r = call("settle", R"({"timeout_ms":50})");
     EXPECT_NE(line(r.text, "summary").find("cut short"), std::string::npos) << r.text;
     EXPECT_EQ(r.text.find("not in this answer"), std::string::npos) << r.text;

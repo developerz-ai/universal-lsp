@@ -290,7 +290,8 @@ export async function pullOne(p: PullProject, out: string, daemon = served): Pro
     start = await graph(kept); // each time: the next sync may put right what this one missed
     mixed.push(differenceOf(start, await fresh(`fresh-edit-${i}`), places));
   }
-  const [edit = { stale: [], missing: [] }, both = edit] = mixed;
+  const none = { stale: [], missing: [] };
+  const [edit = none, both = none] = mixed; // of one edit alone the first stop says it
   await checkout(p.to);
   await index('pull', 'sync');
   await index('again', 'sync');

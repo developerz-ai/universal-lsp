@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <unordered_set>
 
@@ -53,6 +54,14 @@ constexpr std::array kConditions{std::string_view{"source"},  std::string_view{"
 /// Each target of a name is looked for in each import of it.
 constexpr std::size_t kMaxTargets = 32;
 
+/// Whether each import that comes to `v` ends there: Node goes on where nothing in it is met.
+bool ends(yyjson_val* v) {
+    while (yyjson_is_obj(v)) {
+        v = yyjson_obj_get(v, "default");
+    }
+    return v != nullptr;
+}
+
 /// Adds every target in `v`, a value of `exports` or `imports`; `own` are the conditions around it
 /// that are not in kConditions.
 void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
@@ -76,23 +85,21 @@ void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
         return;
     }
     // One of its own that counts is one the project names, which is no guess: those go first, in
-    // the order of the file. None that is written after `default` is ever reached.
+    // the order of the file. None that is written after such a `default` is ever reached.
     std::array<yyjson_val*, kConditions.size()> known{};
     bool reached = true;
-    yyjson_val* key = nullptr;
     yyjson_obj_iter it = yyjson_obj_iter_with(v);
-    while (reached && (key = yyjson_obj_iter_next(&it)) != nullptr) {
+    for (yyjson_val* key = nullptr; reached && (key = yyjson_obj_iter_next(&it)) != nullptr;) {
         yyjson_val* const value = yyjson_obj_iter_get_val(key);
-        const auto at = static_cast<std::size_t>(std::ranges::find(kConditions, str(key)) -
-                                                 kConditions.begin());
-        if (at < known.size()) {
-            known.at(at) = value;
+        const auto at = std::ranges::find(kConditions, str(key)) - kConditions.begin();
+        if (at < std::ssize(known)) {
+            known.at(static_cast<std::size_t>(at)) = value;
         } else {
             own.push_back(str(key));
             add_targets(value, own, depth + 1, out);
             own.pop_back();
         }
-        reached = str(key) != "default";
+        reached = str(key) != "default" || !ends(value);
     }
     for (yyjson_val* const value : known) {
         add_targets(value, own, depth + 1, out);
@@ -243,21 +250,18 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             ts.has_base_url = true;
         }
         const std::string& from = ts.has_base_url ? ts.base_url : dir;
-        std::size_t at = 0;
-        std::size_t all = 0;
-        yyjson_val* condition = nullptr;
         yyjson_val* const conditions = yyjson_obj_get(opts, "customConditions");
         ts.has_conditions = conditions != nullptr;
-        yyjson_arr_foreach(conditions, at, all, condition) {
-            if (yyjson_is_str(condition)) {
-                ts.conditions.emplace_back(str(condition));
+        auto each = yyjson_arr_iter_with(conditions);
+        for (auto* c = yyjson_arr_iter_next(&each); c != nullptr; c = yyjson_arr_iter_next(&each)) {
+            if (yyjson_is_str(c)) {
+                ts.conditions.emplace_back(str(c));
             }
         }
-        yyjson_val* key = nullptr;
         yyjson_val* const mapped = yyjson_obj_get(opts, "paths");
         ts.has_paths = mapped != nullptr;
         yyjson_obj_iter it = yyjson_obj_iter_with(mapped);
-        while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+        for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&it)) != nullptr;) {
             std::vector<std::string> targets;
             std::size_t i = 0;
             std::size_t n = 0;

@@ -75,7 +75,8 @@ completes a request of `ReadDirectoryChangesW` with the first change and gives a
 the next request, which is complete at once when there are any, so `RdcwWatcher::poll` reads two and
 waits for the first alone: up to 1.4.0 it read one, and a `settle` whose
 first request held what was left of the save before missed the last save
-(`EngineNativeWatcher.EachSettleHasEverySaveBeforeIt`). FSEvents
+(`EngineNativeWatcher.EachSettleHasEverySaveBeforeIt`). On a network share the server completes the
+request, which no test here has seen. FSEvents
 delivers later, and `FSEventStreamFlushSync` only hands over what the system's daemon
 has already passed on. So `Watcher::flush` on macOS writes a marker into a private
 temporary directory the same stream watches, and waits for its event; after 2 s without

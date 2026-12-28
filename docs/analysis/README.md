@@ -274,7 +274,8 @@ count as changed.
   under nothing but what Node and TypeScript know next, any other (`browser`) where nothing else
   names a file, the fewest unmet conditions first; which of Node's and TypeScript's is met is not
   known, so they are tried as `source`, `import`, `default`, `require`, `types`, `node`, until one
-  has a file; none that is written after a `default` is read), its `imports` (`#db`: the
+  has a file; none that is written after a `default` is read, unless that has only conditions of
+  its own, which may all be unmet), its `imports` (`#db`: the
   most specific name alone; the first of its targets that has a file or is another package's), and
   re-exports followed through barrels (`export * from`, `export { a } from`,
   `export { f as run } from` to `f`, ≤ 8 deep; a barrel's own definition shadows what it

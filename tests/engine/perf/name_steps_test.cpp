@@ -381,5 +381,34 @@ TEST_F(NameSteps, AFileThatHandsOnThousandsIsGoneThroughOnce) {
     EXPECT_LE(growth(cost, 60), linear);
 }
 
+// Which file an import names was looked for at each call of what it brings, among the edges to all
+// that the file defines: of 8,000 calls in one file 4,800 were left unproven after two seconds,
+// and a rename refused.
+TEST_F(NameSteps, WhatAnImportNamesIsLookedForOnceAFile) {
+    const auto cost = [&](int calls) {
+        fs::remove_all(repo());
+        spit(repo() / "app/till.py", "def total():\n    return 1\n");
+        std::string code = "from app.till import total\n";
+        for (int i = 0; i < calls; ++i) {
+            code += "\n\ndef f" + std::to_string(i) + "():\n    return total()\n";
+        }
+        spit(repo() / "app/use.py", code);
+        const auto index = open(options(scratch_.path() / ("calls" + std::to_string(calls))));
+        const auto snap = index->settle().snapshot;
+        const auto total = snap->row_node(indexer::resolve_symbol(*snap, "total").front());
+        std::vector<indexer::SitePlace> places;
+        for (const auto& site : indexer::reference_sites(*snap, total)) {
+            places.push_back({site.file, site.begin, site.certain});
+        }
+        EXPECT_EQ(places.size(), static_cast<std::size_t>(calls) + 1);
+        std::vector<indexer::SiteMeaning> meanings;
+        const auto taken = steps_of(
+            [&] { meanings = indexer::site_meanings(*snap, total, places, {.root = repo()}); });
+        EXPECT_EQ(std::ranges::count(meanings, indexer::SiteMeaning::listed), calls + 1);
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), linear);
+}
+
 } // namespace
 } // namespace ulsp::test

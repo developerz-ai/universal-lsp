@@ -90,6 +90,11 @@ TEST(Signatures, TypeScriptSaysWhatAFunctionThatItTakesIsCalledWith) {
         {"function f<T extends Row>(one: T, cb: (x: T) => void) {}", "(Row,);"},
         {"function f(a: Row, cb: <T>(x: T, c: Ctx) => void) {}", "(Row,);"},
         {"function f(a: Row, b: A | any, c: A | M[\"x\"]) {}", "(Row,,);"},
+        // One written in place says where it is, from the name on, and how long.
+        {"function f(p: { a: Scene }) {}", "({}:+5:12);"},
+        {"const f = (p: { a: Scene }) => {};", "({}:+8:12);"},
+        {"function f(cb: (p: { a: Scene }, q: {}) => void) {}", "(()<{}:+10:12,>);"},
+        {"function f(a: A | { b: B } | { c: C }) {}", "(|<A,->);"},
         // The body of several signatures is none that a call sees.
         {"function f(a: Row): void;\nfunction f(a: any) {}", "(Row); (:-);"},
         {"export function f(a: Row): void;\n// both\nexport function f(a: any) {}", "(Row); (:-);"},

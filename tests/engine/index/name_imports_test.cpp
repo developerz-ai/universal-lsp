@@ -119,6 +119,28 @@ TEST_F(NameImports, AFileOfAnotherLanguageMayToo) {
     EXPECT_TRUE(sites("rb.rs:Coin").contains("ruse.rs:2"));
 }
 
+// `hand` uses one `Purse` itself and hands on the other; a package's later `*` binds `Coin` again.
+// Neither file that takes the name from there was the first one's, and its rename wrote both.
+TEST_F(NameImports, WhatAFileImportsIsNotAlwaysWhatItHandsOn) {
+    load({{"src/a.ts", "export class Purse {}\n"},
+          {"src/b.ts", "export class Purse {}\n"},
+          {"src/hand.ts", "import { Purse } from './a';\nexport * from './b';\n"
+                          "export const own = new Purse();\n"},
+          {"src/use.ts", "import { Purse } from './hand';\n"},
+          {"pk/a.py", "class Coin:\n    pass\n"},
+          {"pk/b.py", "class Coin:\n    pass\n"},
+          {"pk/__init__.py", "from .a import Coin\nfrom .b import *\n"},
+          {"use.py", "from pk import Coin\n"}});
+    EXPECT_EQ(taken("src/a.ts:Purse"), Lines{});
+    EXPECT_EQ(taken("pk/a.py:Coin"), Lines{"pk/__init__.py:1"});
+    for (const auto* purse : {"src/a.ts:Purse", "src/b.ts:Purse"}) {
+        EXPECT_TRUE(unexplained(purse).contains("src/use.ts:1")) << purse;
+    }
+    for (const auto* coin : {"pk/a.py:Coin", "pk/b.py:Coin"}) {
+        EXPECT_TRUE(unexplained(coin).contains("use.py:1")) << coin;
+    }
+}
+
 // `from fast import Drawer` fails, and what stands below it is defined for another reason.
 TEST_F(NameImports, ANameThatIsImportedOrElseDefinedIsNotProven) {
     load({{"above.py", "try:\n    from fast import pack\nexcept ImportError:\n"

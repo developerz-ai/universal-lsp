@@ -428,12 +428,20 @@ export const COMMANDS: Command[] = [
     run: (_, argv) => script('worktree', argv),
   },
   {
-    usage: 'bin/dev remote [--preset dev|asan|release] <command>',
+    usage: 'bin/dev remote [--preset dev|asan|release] [--commit <branch>@<sha>] <command>',
     about:
       'one command on a GitHub runner, on this checkout with its uncommitted changes; what it writes to $OUT comes back. ' +
       'All of it is public for good',
     raw: true,
     run: (_, argv) => script('remote', argv),
+  },
+  {
+    usage: 'bin/dev prove <file>',
+    about:
+      'a list of those, `[!] <branch> <sha> [--preset p] <command>` a line, each from its commit, side by side: ' +
+      'how each ended, and why a red one did',
+    raw: true,
+    run: (_, argv) => script('prove', argv),
   },
   {
     usage: 'bin/dev help',

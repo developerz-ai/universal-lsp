@@ -88,7 +88,18 @@ bin/dev remote --preset release 'bin/dev build release && cp build/release/ulsp 
 ```
 
 It exits as the command did, and what that wrote to `$OUT` is in `tmp/remote/<run>/`. The next run from
-the branch starts with the objects of this one.
+the branch starts with the objects of this one. `--commit <branch>@<sha>` runs that commit and nothing
+of the checkout.
+
+**A list of them, for several branches at once**: `bin/dev prove <file>` runs each line on a runner of its
+own, eight side by side, and says in a line how it ended, with the digest of what is red. `!` marks a
+commit that has the test and not the fix: it has to fail.
+
+```
+wip/warm-latency 1a2b3c4 bin/dev test '^engine_mcp'
+! wip/warm-latency 9f8e7d6 bin/dev test '^engine_mcp'
+wip/type-paths 5c6d7e8 --preset release bin/qa corpus fetch fmt && ULSP_BIN=build/release/ulsp bin/qa scip fmt
+```
 
 **What goes is public, and deleting the branch, which it does at the end, takes nothing back**: your
 commits that origin does not have, your uncommitted changes to files git knows, the command and its log.

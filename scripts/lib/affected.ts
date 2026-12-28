@@ -204,7 +204,15 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/presets.ts',
   'scripts/lib/verified-tree.ts',
   'scripts/lib/windows-throws.ts',
+  'scripts/perf/answer-cost.ts',
+  'scripts/perf/gate.ts',
   'scripts/perf/query-growth.ts',
+  'scripts/qa/corpus-manifest.ts',
+  'scripts/qa/corpus.ts',
+  'scripts/qa/lib/paths.ts',
+  'scripts/qa/lib/stats.ts',
+  'scripts/qa/lib/table.ts',
+  'scripts/qa/project-build.ts',
   'scripts/release/graph-lite-archive.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',
@@ -277,6 +285,9 @@ const OWNERS: Array<[string, Subsystem]> = [
   ['packaging/launchd/', 'engine'],
   ['packaging/systemd/', 'engine'],
   ['packaging/minisign.pub', 'engine'],
+  // What the release lane compares with, and on (scripts/perf/answer-cost.ts).
+  ['bench/baselines/answers.json', 'cli'],
+  ['tests/corpus/manifest.json', 'cli'],
 ];
 
 export interface Affected {

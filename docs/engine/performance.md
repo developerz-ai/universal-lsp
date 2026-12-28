@@ -88,10 +88,19 @@ What runs today:
 - **Query cost (PR gate)**: `scripts/perf/query-growth.ts`, in `bin/check` and CI's release
   job. It runs `symbol`, `search`, `relations`, `impact` and `explore` on generated
   projects of 100 and 800 files under callgrind and bounds the instructions each further
-  file adds at 45k. Measured 22k to 36k; the `symbol` of #150, 30 times slower on a large
+  file adds at 40k. Measured 20k to 34k; the `symbol` of #150, 30 times slower on a large
   repository, 72k to 80k. The macro bench saw that one only after the merge. Nearly all of it is
   opening the index and comparing it with the disk. That an answer about tests decodes no file
   that has nothing to do with it is held in every suite, by `engine_steps_test` (`WalkSteps`).
+- **What an answer costs (PR gate)**: `scripts/perf/answer-cost.ts`, in `bin/check` and CI's release
+  job, some 20 s of it. The instructions of `impact Searcher`, `relations GlobSet` and
+  `explore DecompressionMatcher` on ripgrep, on one thread, are within 10 % of
+  `bench/baselines/answers.json`, or it fails; a count that moved, either way, is pinned again in the
+  PR that says why. `ulsp impact` was 31 % slower in 1.5, and passed, for its time has room for 50 %.
+  Here it is 14 % dearer (104.6 → 119.2 M, 1.4.0 and 1.5.1 as published), because one more file is
+  parsed; two runs of one binary are within 0.1 %, and the generated projects above count the same
+  in both versions. Not django, nor `explore Searcher` here: under callgrind they reach the eight
+  seconds an answer has and are cut. Another compiler's counts are not compared; in CI that fails.
 - **Trend (release dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs at an engine tag (their `perf` artifacts, kept 90
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%

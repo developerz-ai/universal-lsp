@@ -1,0 +1,10 @@
+{
+  "corpus": "answers",
+  "box": "ulsp-linux-x64 1.5.1 as published, not yet pinned for the compiler of CI's release job: its first run fails and prints the block that replaces this one",
+  "toolchain": "clang 21.1.2, gcc 15.2.0",
+  "metrics": {
+    "impact Searcher": { "value": 119222257, "tolerance": 0.1, "better": "lower" },
+    "relations GlobSet": { "value": 65051173, "tolerance": 0.1, "better": "lower" },
+    "explore DecompressionMatcher": { "value": 56669220, "tolerance": 0.1, "better": "lower" }
+  }
+}

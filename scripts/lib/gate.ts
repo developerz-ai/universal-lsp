@@ -277,6 +277,14 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'full',
   },
   {
+    // `ulsp impact` became 31% slower in 1.5, and the pin on its time had room for it.
+    id: 'answer-cost',
+    label: 'cost of three answers on ripgrep (release)',
+    tree: 'release',
+    argv: ['bun', 'run', 'scripts/perf/answer-cost.ts'],
+    scope: 'full',
+  },
+  {
     id: 'asan-configure',
     label: 'cmake configure (asan)',
     tree: 'asan',

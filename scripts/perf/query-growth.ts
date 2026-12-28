@@ -39,7 +39,7 @@ export const MAX_PER_FILE = 40_000;
  * racy_window_ns): a younger one is read again by each command. That cost was half of what this
  * measured, or none, by how fast the machine was.
  */
-const SETTLED_MS = 2_200;
+export const SETTLED_MS = 2_200;
 
 export interface Query {
   args: string[];
@@ -119,6 +119,22 @@ export function checkAnswer({ args, answer }: Query, stdout: string): void {
     );
 }
 
+/** The instructions of `ulsp` with `query` in `root`, once its answer is the right one. */
+export async function countAnswer(
+  ulsp: string,
+  query: Query,
+  root: string,
+  env: Record<string, string | undefined>,
+): Promise<number> {
+  const { args } = query;
+  const callgrind = ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null'];
+  const result = await run([...callgrind, ulsp, ...args, '--json'], root, env);
+  if (result.code !== 0)
+    throw new QueryGrowthError(`ulsp ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
+  checkAnswer(query, result.stdout);
+  return collected(result.stderr);
+}
+
 export interface Growth {
   query: string;
   few: number;
@@ -156,15 +172,9 @@ async function measure(ulsp: string): Promise<Growth[]> {
       throw new QueryGrowthError(`ulsp init exited ${init.code}: ${init.stderr}`);
   }
   const jobs = QUERIES.flatMap((query) => roots.map((root) => ({ query, root })));
-  const counts = await runPool(jobs, planWorkers().aux, async ({ query, root }) => {
-    const { args } = query;
-    const callgrind = ['valgrind', '--tool=callgrind', '--callgrind-out-file=/dev/null'];
-    const result = await run([...callgrind, ulsp, ...args, '--json'], root, env);
-    if (result.code !== 0)
-      throw new QueryGrowthError(`ulsp ${args.join(' ')} exited ${result.code}: ${result.stderr}`);
-    checkAnswer(query, result.stdout);
-    return collected(result.stderr);
-  });
+  const counts = await runPool(jobs, planWorkers().aux, ({ query, root }) =>
+    countAnswer(ulsp, query, root, env),
+  );
   return QUERIES.map(({ args }, i) =>
     growth(args.join(' '), counts[2 * i] ?? 0, counts[2 * i + 1] ?? 0),
   );

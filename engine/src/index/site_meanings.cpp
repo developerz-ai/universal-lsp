@@ -232,7 +232,7 @@ InDoubt in_doubt(const IndexSnapshot& snap, std::uint32_t node,
                  const std::vector<ReferenceSite>& sites, const NameScan& scan, bool guesses) {
     InDoubt out;
     const auto row = snap.graph().ref(node).row;
-    if (row == kNoIndex) {
+    if (row == kNoIndex || sites.empty()) {
         return out;
     }
     const std::string name(snap.symbols().name(row));

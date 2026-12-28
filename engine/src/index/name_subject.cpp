@@ -246,10 +246,7 @@ NameSubject::NameSubject(const IndexSnapshot& snap, std::uint32_t node, Namesake
 
 const Namesake* NameSubject::namesake(Row row) const {
     const auto found = std::ranges::lower_bound(*family_.others, row, {}, &Namesake::first);
-    return found == family_.others->end() || found->first != row ||
-                   std::ranges::binary_search(rows_, row)
-               ? nullptr
-               : &*found;
+    return found == family_.others->end() || found->first != row || own(row) ? nullptr : &*found;
 }
 
 bool NameSubject::namesake_in(std::string_view name_of_type) const {

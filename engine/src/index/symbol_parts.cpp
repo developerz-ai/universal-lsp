@@ -13,6 +13,7 @@
 #include <iterator>
 #include <map>
 #include <span>
+#include <utility>
 
 namespace ulsp::indexer {
 namespace {
@@ -363,8 +364,11 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
     }
     last_ = row;
     family_.called = called;
-    family_.others = {called, &called->all}; // shared by the most symbols: those defined once
-    if (parts.size() > 1) {
+    // Shared, and the parts are left out by who goes through them (NameSubject::namesakes): of
+    // thousands of classes with a getter and a setter each would keep all others. But nobody goes
+    // through a namespace opened in a thousand files to find nothing else.
+    family_.others = {called, &called->all};
+    if (parts.size() > 1 && parts.size() * 2 > called->all.size()) {
         std::vector<Namesake> others;
         std::ranges::copy_if(called->all, std::back_inserter(others), [&](const Namesake& other) {
             return !std::ranges::binary_search(parts, other.first, {}, &SymbolPart::row);
@@ -375,16 +379,26 @@ const SymbolParts::Family& SymbolParts::of(Row row, const NamesakeLists::List& c
     return family_;
 }
 
-std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+std::vector<std::vector<SymbolPart>> other_parts(const IndexSnapshot& snap,
+                                                 std::span<const Row> rows, const NameScan& scan) {
     const auto& t = snap.symbols();
     NamesakeLists lists;
     SymbolParts parts(snap, scan);
-    auto out = *parts.of(row, lists.of(snap, t.name(row), speech(t.language(row)))).parts;
-    const auto entity = snap.graph().entity(snap.row_node(row));
-    std::erase_if(out, [&](const SymbolPart& part) {
-        return std::ranges::find(entity, snap.row_node(part.row)) != entity.end();
-    });
+    std::vector<std::vector<SymbolPart>> out;
+    out.reserve(rows.size());
+    for (const Row row : rows) {
+        const auto called = lists.of(snap, t.name(row), speech(t.language(row)));
+        auto& others = out.emplace_back(*parts.of(row, called).parts);
+        const auto entity = snap.graph().entity(snap.row_node(row));
+        std::erase_if(others, [&](const SymbolPart& part) {
+            return std::ranges::find(entity, snap.row_node(part.row)) != entity.end();
+        });
+    }
     return out;
+}
+
+std::vector<SymbolPart> other_parts(const IndexSnapshot& snap, Row row, const NameScan& scan) {
+    return std::move(other_parts(snap, std::array{row}, scan).front());
 }
 
 } // namespace ulsp::indexer

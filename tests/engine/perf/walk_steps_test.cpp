@@ -341,19 +341,18 @@ TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
     EXPECT_LE(growth(cost, 40), linear);
 }
 
-// Whether a class names a base was looked for among all references of its file, for each class of
-// it that a walk came by: what the next one costs says nothing of the file.
+// Whether a class names a base was looked for among all classes of its file that do, for each class
+// of it that a walk came by: what the next one costs says nothing of them.
 TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
-    const auto cost = [&](int calls) {
+    const auto cost = [&](int others) {
         fs::remove_all(repo());
         std::string text = "class First:\n    def go(self):\n        return 1\n\n\n"
-                           "class Next:\n    def run(self):\n        return 1\n\n\n"
-                           "def many(x):\n";
-        for (int i = 0; i < calls; ++i) {
-            text += "    len(str(abs(x)))\n";
+                           "class Next:\n    def run(self):\n        return 1\n";
+        for (int i = 0; i < others; ++i) {
+            text += "\n\nclass Of" + std::to_string(i) + "(Elsewhere):\n    pass\n";
         }
         spit(repo() / "shop.py", text);
-        const auto snap = reopened("alone" + std::to_string(calls));
+        const auto snap = reopened("alone" + std::to_string(others));
         indexer::ProgramStarts starts(*snap);
         indexer::SameNames names(*snap);
         indexer::MadeByName made(*snap, starts, names);
@@ -369,7 +368,9 @@ TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
         holds("First");
         return holds("Next");
     };
-    EXPECT_LE(growth(cost, 1000), 2);
+    const auto few = cost(10);
+    const auto many = cost(2000);
+    EXPECT_LE(many, few + 500) << few << " steps beside 10 others";
 }
 
 // Which function the label of a call stands in was looked for among all definitions of the file,

@@ -37,29 +37,30 @@ std::string crowd(const std::string& name) {
     });
 }
 
-/// `change(n)` is given to a graph that was `saved` or built from the text of its files. The cost
+/// The change is given to a graph that was `saved` or built from the text of its files. The cost
 /// is that of saying who resolves again, and of resolving them where it is `settled`.
-void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false,
-                         bool settled = false) {
-    const auto cost = [&](int n) {
-        const auto [before, written] = change(n);
-        test::ExtractedFiles extracted;
-        auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
-        test::load(*graph, before, extracted);
-        if (saved) {
-            graph = test::restored(*graph, before, extracted);
+std::uint64_t steps_of_change(const Change& change, bool saved, bool settled) {
+    const auto& [before, written] = change;
+    test::ExtractedFiles extracted;
+    auto graph = std::make_unique<graph::CodeGraph>(parse::LanguageRegistry::builtin());
+    test::load(*graph, before, extracted);
+    if (saved) {
+        graph = test::restored(*graph, before, extracted);
+    }
+    const auto steps = ulsp::test::steps_of([&] {
+        for (const auto& [path, text] : written) {
+            test::feed(*graph, path, text, extracted);
         }
-        const auto steps = ulsp::test::steps_of([&] {
-            for (const auto& [path, text] : written) {
-                test::feed(*graph, path, text, extracted);
-            }
-            if (settled) {
-                (void)graph->settle();
-            }
-        });
-        (void)graph->settle();
-        return steps;
-    };
+        if (settled) {
+            (void)graph->settle();
+        }
+    });
+    (void)graph->settle();
+    return steps;
+}
+
+void grows_with_its_size(const std::function<Change(int)>& change, int few, bool saved = false) {
+    const auto cost = [&](int n) { return steps_of_change(change(n), saved, false); };
     EXPECT_LE(ulsp::test::growth(cost, few), ulsp::test::linear);
 }
 
@@ -204,17 +205,22 @@ TEST(ChangeSteps, OfManyClassesAmongManySavedFiles) {
 // What the extensions of a saved file are written on is told by its imports: they are read once for
 // all that have the name, not for each.
 TEST(ChangeSteps, OfACallOfANameThatOneSavedFileHasManyExtensionsOf) {
-    grows_with_its_size(
-        [](int n) {
-            const std::string use = "package shop\nclass Store\nfun f(s: Store) {\n";
-            Change change{{{"Use.kt", use + "}\n"}}, {{"Use.kt", use + "  s.put()\n}\n"}}};
-            change.before["Lib.kt"] =
-                "package shop\n" +
-                each(n, [](const std::string& i) { return "import lib" + i + ".T" + i + "\n"; }) +
-                each(n, [](const std::string& i) { return "fun T" + i + ".put() {}\n"; });
-            return change;
-        },
-        300, true, true); // at 60 the rest of the work hides it
+    const auto cost = [](int imports, int extensions) {
+        const std::string use = "package shop\nclass Store\nfun f(s: Store) {\n";
+        Change change{{{"Use.kt", use + "}\n"}}, {{"Use.kt", use + "  s.put()\n}\n"}}};
+        change.before["Lib.kt"] =
+            "package shop\n" +
+            each(imports, [](const std::string& i) { return "import lib" + i + ".T" + i + "\n"; }) +
+            each(extensions, [](const std::string& i) { return "fun U" + i + ".put() {}\n"; });
+        return steps_of_change(change, true, true);
+    };
+    // What a thousand imports add, whatever else the extensions cost.
+    const auto added = [&](int extensions) { return cost(1000, extensions) - cost(0, extensions); };
+    const std::uint64_t of_one = added(1);
+    const std::uint64_t of_many = added(100);
+    EXPECT_GT(of_one, 0U);
+    EXPECT_LE(of_many, 3 * of_one)
+        << of_one << " steps for one extension, " << of_many << " for a hundred";
 }
 
 TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {

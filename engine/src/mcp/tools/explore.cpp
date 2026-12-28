@@ -334,12 +334,11 @@ ToolSpec explore_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "explore",
         .description =
-            "Who calls X, is X used, what breaks if X changes, how does Y work: one call answers "
-            "it. Takes `Class.method`, names, paths, #handles or a question; returns every "
-            "use as path:line, the tests and the source. A text search finds a name; this says "
-            "which definition each use means, or that it is uncertain.",
-        .arguments = {arg::required(
-                          arg::text("query", "A question, or names, paths, #handles", 2000)),
+            "Who calls X, is X used, how does Y work: one call answers it. Takes `Class.method`, "
+            "names, paths, #handles or a question; returns every use as path:line, the tests and "
+            "the source. A text search finds a name; this says which definition each use means, "
+            "or that it is uncertain. What breaks if X changes: `impact`.",
+        .arguments = {arg::required(arg::text("query", "A question or names", 2000)),
                       arg::integer("max_files", 1, 20, std::nullopt,
                                    "Files with source; default 4, 5 or 8 by repository size"),
                       detail::budget_argument(),

@@ -18,11 +18,11 @@ constexpr std::string_view kInstructions =
     "The `ulsp` MCP server answers code questions from a resolved symbol graph. Call its\n"
     "`explore` tool before a grep/read loop: one call returns the relevant symbols' source\n"
     "and the call paths between them. Use it for \"where is X\", \"what calls X\" and\n"
-    "\"what breaks if I change X\".\n"
+    "\"how does Y work\".\n"
     "\n"
-    "Before changing a symbol, call `impact`. Fix the cause where its callers meet, not in\n"
-    "the one caller that failed; check the other callers for the same problem, and run the\n"
-    "tests it lists.\n";
+    "Before changing a symbol, call `impact`: what breaks if it changes. Fix the cause where\n"
+    "its callers meet, not in the one caller that failed, and check the other callers for the\n"
+    "same problem. `git diff | ulsp affected --diff -` prints the tests to run.\n";
 
 std::string toml_string(std::string_view text) {
     // TOML basic strings share JSON's escapes for everything a path can hold.

@@ -1,11 +1,16 @@
-// A bare name in a type or a namespace: what the ones around it declare, from the inside out.
+// A bare name by the scopes around it, from the inside out: what the file declares, and what the
+// types and namespaces it stands in do, wherever they are written.
 #include "closed_sets.hpp"
 #include "counted_calls.hpp"
+#include "imports.hpp"
 #include "lookup.hpp"
+#include "overloads.hpp"
 #include "python_scopes.hpp"
+#include "quoted_programs.hpp"
 #include "records.hpp"
 #include "ruby_lookup.hpp"
 
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,6 +30,59 @@ bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
     }
     // A Ruby class does not see the methods of the one around it.
     return self_.language != "ruby" || owner_of(enclosing) == SymRef{file_, cls};
+}
+
+Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
+    const auto program = facts_.quoted_at(at_);
+    const auto rows = (program == extract::kNone ? self_.by_name : *self_.quoted).find(name);
+    if (rows.empty()) {
+        return {};
+    }
+    const auto& defs = facts_.defs;
+    std::optional<Nearness> nearest;
+    std::vector<SymRef> best;
+    for (const auto d : rows) {
+        ws_.candidates_examined.step(); // each as deep as the file nests
+        const auto kind = defs.kind[d];
+        const auto parent = defs.parent[d];
+        if (!accepts(context, kind) || constructor_unmeant(self_, d, context) ||
+            !same_language(SymRef{file_, d}) ||
+            facts_.quoted_at(defs.name_range[d].bytes.begin) != program) {
+            continue;
+        }
+        if (is_member(facts_, d) &&
+            (parent == extract::kNone || !bare_reaches_members(parent, enclosing))) {
+            continue;
+        }
+        if (self_.language == "php" && context == RefContext::read && in_class(facts_, d)) {
+            continue; // `TOP` is a constant of the namespace; a class's is `self::TOP`
+        }
+        if (!visible_from(scope_in(facts_, seen_in(facts_, d), program), enclosing) ||
+            (self_.language == "csharp" &&
+             detail::csharp_outside_namespace(facts_, d, enclosing)) ||
+            (self_.language == "python" &&
+             python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
+            continue;
+        }
+        const auto seen = nearness(facts_, d, place(enclosing));
+        if (!seen || seen < nearest) {
+            continue;
+        }
+        if (seen > nearest) {
+            best.clear();
+            nearest = seen;
+        }
+        best.push_back({file_, d});
+    }
+    if (context == RefContext::call) {
+        move_miscounted(ws_, best, passed_, miscounted_);
+        if (auto refused = Overloads(*this).set_aside(best); !refused.empty()) {
+            best = std::move(refused); // chain() goes on from them
+        }
+    }
+    auto o = Outcome::of(std::move(best), Provenance::resolved);
+    ClosedSets(*this).of_scope(o, enclosing);
+    return o;
 }
 
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {

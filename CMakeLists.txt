@@ -49,6 +49,7 @@ include(CompilerWarnings)
 include(Sanitizers)
 include(ThirdParty)
 
+set(GRAPH_LITE_PRIVATE_LIBRARIES ulsp_warnings ulsp_sanitizers)
 add_subdirectory(graph-lite)
 add_subdirectory(engine)
 add_subdirectory(analysis)

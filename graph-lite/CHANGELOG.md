@@ -8,6 +8,14 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.7](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.6...graph-lite-v0.2.7) (2026-12-28)
+
+
+### Bug Fixes
+
+* **graph-lite:** a project that vendors the library with `add_subdirectory` links; what to compile it with is named in `GRAPH_LITE_PRIVATE_LIBRARIES` ([75fddd6](https://github.com/developerz-ai/universal-lsp/commit/75fddd6f2d2dead0146f19f21b4305125d8fc139))
+* **graph-lite:** the release archive holds all that its build needs: up to 0.2.6 CMake refused it ([75fddd6](https://github.com/developerz-ai/universal-lsp/commit/75fddd6f2d2dead0146f19f21b4305125d8fc139))
+
 ## [0.2.6](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.5...graph-lite-v0.2.6) (2026-12-28)
 
 

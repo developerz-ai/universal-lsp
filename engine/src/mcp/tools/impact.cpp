@@ -15,14 +15,12 @@
 #include "engine/render/choices.hpp"
 #include "engine/render/tests.hpp"
 #include "mcp/tools/common.hpp"
+#include "mcp/tools/impact_lists.hpp"
 #include "mcp/tools/impact_tests.hpp"
 
 #include <algorithm>
 #include <charconv>
-#include <functional>
-#include <map>
 #include <optional>
-#include <ranges>
 #include <set>
 #include <span>
 #include <utility>
@@ -33,9 +31,6 @@ namespace {
 constexpr std::size_t max_diff = std::size_t{8} << 20;
 /// Possible tests that are listed; the others are counted.
 constexpr std::size_t possible_shown = 20;
-
-/// A list longer than this is told by file: a hub's names each path dozens of times.
-constexpr std::size_t by_file_from = 20;
 
 struct ImpactParams {
     std::vector<std::string> handles;
@@ -155,105 +150,6 @@ std::optional<render::Call> tests_asked_again(const ToolEnv& env, const ImpactPa
     }
     return asked_again(env, p, seeds, name, std::move(json));
 }
-
-/// A line for each of `items` while they take at most `room` bytes, and then how many more there
-/// are, with `rest`: how to get them.
-template <class Items, class Line>
-std::string some_of(const Items& items, std::size_t room, const std::string& rest, Line&& line) {
-    std::string out;
-    std::size_t listed = 0;
-    for (const auto& item : items) {
-        const std::string next = "- " + line(item) + "\n";
-        if (out.size() + next.size() > room) {
-            out.append("- ... ").append(std::to_string(items.size() - listed));
-            return out.append(" more").append(rest).append("\n");
-        }
-        out += next;
-        ++listed;
-    }
-    return out;
-}
-
-/// The files of the change and of what depends on it, in `room` bytes. Of a long list those with
-/// the most dependents come first, with how many each has.
-std::string file_lines(const indexer::IndexSnapshot& snap, const indexer::Impact& im,
-                       std::size_t room) {
-    const std::string head = "\nfiles (" + std::to_string(im.files.size()) + "):\n";
-    if (im.items.size() <= by_file_from) {
-        return head + some_of(im.files, room, "", [](const std::string& path) { return path; });
-    }
-    std::map<std::string_view, std::size_t> dependents;
-    for (const std::string& path : im.files) {
-        dependents.emplace(path, 0); // a changed file may have none
-    }
-    for (const auto& item : im.items) {
-        ++dependents[snap.files()[snap.graph().ref(item.node).file]->path];
-    }
-    std::vector<std::pair<std::string_view, std::size_t>> most(dependents.begin(),
-                                                               dependents.end());
-    std::ranges::stable_sort(most, std::greater<>{}, [](const auto& file) { return file.second; });
-    return head + some_of(most, room, "", [](const auto& file) {
-               return std::string(file.first) + " (" + std::to_string(file.second) + ")";
-           });
-}
-
-/// The dependents as the answer lists them, the certain ones first.
-class Dependents {
-public:
-    Dependents(const indexer::IndexSnapshot& snap, const indexer::Impact& im)
-        : snap_(snap), items_(im.items), by_file_(im.items.size() > by_file_from) {
-        const auto guesses = std::ranges::stable_partition(
-            items_, [](const indexer::ImpactItem& item) { return !item.heuristic; });
-        certain_ = items_.size() - guesses.size();
-        if (by_file_) {
-            // A file stands where its nearest dependent does.
-            std::map<std::pair<bool, std::uint32_t>, std::size_t> place;
-            for (const auto& item : items_) {
-                place.try_emplace(group(item), place.size());
-                ++count_[group(item)];
-            }
-            std::ranges::stable_sort(items_, {},
-                                     [&](const auto& item) { return place[group(item)]; });
-        }
-    }
-
-    std::size_t size() const noexcept { return items_.size(); }
-
-    std::size_t certain() const noexcept { return certain_; }
-
-    /// The line of item `at`, on a page that starts at `begin`.
-    std::string line(std::size_t at, std::size_t begin) const {
-        const auto& item = items_[at];
-        const std::string end =
-            (item.heuristic ? " (uncertain)" : "") + render::whole_set(item.whole_set) + "\n";
-        const std::string start = "  " + std::to_string(item.depth) + " " +
-                                  std::string(analysis::graph::to_string(item.via)) + "  ";
-        if (!by_file_) {
-            return start + detail::node_line(snap_, item.node) + end;
-        }
-        const auto v = indexer::view(snap_, item.node);
-        const std::string head =
-            at == begin || group(items_[at - 1]) != group(item)
-                ? v.path + " (" + std::to_string(count_.at(group(item))) + ")\n"
-                : "";
-        return head + start +
-               (v.row ? v.kind + " " + v.name + " :" + std::to_string(v.line) + " " +
-                            indexer::symbol_handle(snap_, *v.row)
-                      : "file") +
-               end;
-    }
-
-private:
-    std::pair<bool, std::uint32_t> group(const indexer::ImpactItem& item) const {
-        return {item.heuristic, snap_.graph().ref(item.node).file};
-    }
-
-    const indexer::IndexSnapshot& snap_;
-    std::vector<indexer::ImpactItem> items_;
-    bool by_file_;
-    std::size_t certain_ = 0;
-    std::map<std::pair<bool, std::uint32_t>, std::size_t> count_;
-};
 
 /// What stands before the dependents: the `changed` symbols, and the risk.
 std::string change(const ToolEnv& env, std::span<const std::vector<std::uint32_t>> changed,

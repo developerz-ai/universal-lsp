@@ -475,6 +475,7 @@ add_library(ulsp_index
     src/mcp/tools/explore_sites.cpp
     src/mcp/tools/explore_source.cpp
     src/mcp/tools/impact.cpp
+    src/mcp/tools/impact_lists.cpp
     src/mcp/tools/impact_tests.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp

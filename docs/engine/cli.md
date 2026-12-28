@@ -169,7 +169,7 @@ to comes before one of a guess: `x.empty?` may be the `empty?` of any class, and
 then.
 
 A list that is not every test file and is over half of them, 20 or more, says so too: `ulsp: 33 of all
-40 test files are listed; --sure lists the 2 of 33 that proven edges tie to the change`.
+40 test files are selected; --sure lists the 2 of 33 that proven edges tie to the change`.
 
 **Exit 1 says that the list may miss a test all the same**, and stderr which:
 

@@ -88,7 +88,7 @@ std::string most_tests(const indexer::AffectedTests& tests) {
         return "";
     }
     return std::to_string(listed) + " of all " + std::to_string(tests.known) +
-           " test files are listed";
+           " test files are selected";
 }
 
 } // namespace ulsp::render

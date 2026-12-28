@@ -176,8 +176,12 @@ TEST_F(EngineMcpImpactTests, AListOfMostTestsSaysSo) {
     index(files);
     const auto tests = call("impact", R"({"handles":["Till.shut"],"list":"tests"})");
     EXPECT_TRUE(has(tests, "summary: 23 test files to run, 1 of them tied to the change by proven "
-                           "edges; 23 of all 31 test files are listed\n"))
+                           "edges; 23 of all 31 test files are selected\n"))
         << tests.text;
+    // No less are where the answer has room for five.
+    const auto few = call("impact", R"({"handles":["Till.shut"],"list":"tests","limit":5})");
+    EXPECT_TRUE(has(few, "; 23 of all 31 test files are selected\n")) << few.text;
+    EXPECT_TRUE(has(few, "\n- ... 18 more (the same call with cursor ")) << few.text;
 }
 
 TEST_F(EngineMcpImpactTests, AnIndexWithoutATestSaysSo) {

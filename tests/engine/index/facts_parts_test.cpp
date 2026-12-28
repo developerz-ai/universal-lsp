@@ -191,6 +191,28 @@ TEST_F(FactsPartsTest, AnIndexThatIsNotKilledEncodesItsFactsOnce) {
     EXPECT_EQ(keys, contents.size()) << "files of the same bytes have the same facts";
 }
 
+// The facts of every file at once are what a large first index was mostly made of. On disk, they
+// are read from there as after a warm start: a file at a time, and none is kept.
+TEST_F(FactsPartsTest, AnIndexOfManyFilesHoldsNoFactsThatAreOnDisk) {
+    const Answers wanted = undisturbed();
+    auto index = open();
+    const auto report = index->settle();
+    EXPECT_EQ(report.parsed, wanted.parsed);
+    std::size_t files = 0;
+    std::size_t decoded = 0;
+    std::set<std::string> contents;
+    for (const auto& record : report.snapshot->files()) {
+        if (!record->is_config()) {
+            ++files;
+            decoded += record->extracted->decoded() ? 1U : 0U;
+            contents.insert(std::string(record->language()) + "\n" + slurp(repo() / record->path));
+        }
+    }
+    EXPECT_LE(decoded, files - contents.size()) << "one of two files of the same bytes is stored";
+    EXPECT_EQ(symbols(*report.snapshot), wanted.symbols);
+    EXPECT_EQ(edges(*report.snapshot), wanted.edges);
+}
+
 // An index is killed again and again: each one comes further.
 TEST_F(FactsPartsTest, EveryKilledIndexLeavesTheNextOneLess) {
     const Answers wanted = undisturbed();
@@ -304,7 +326,9 @@ TEST_F(FactsPartsTest, APartAnotherWriterRemovedIsWrittenAgain) {
         const auto parts = segments();
         ASSERT_EQ(parts.size(), 2U);
         fs::remove(parts[0]);
-        spit(parts[1], "another segment by that name");
+        // As a writer does it: another file by the name. This one's bytes are in use here.
+        spit(cache() / "other", "another segment by that name");
+        fs::rename(cache() / "other", parts[1]);
         ASSERT_TRUE(index->checkpoint().has_value());
         EXPECT_GT(index->last_written().facts_bytes, 0U);
     }

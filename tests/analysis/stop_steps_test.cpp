@@ -73,8 +73,8 @@ TEST(StopSteps, AParseStopsWhereverItIs) {
 
 // The parse and the queries stop when asked. What is made of their matches does not ask, nor do the
 // types of a file this small, but between the two it is asked. A superseded job may hold its worker
-// for as long as the longer of them: some 0.15 ms a KB in a release build, so over half a second for
-// the largest file that is read (SkipPolicy::max_bytes); the types ask every few ms.
+// for as long as the longer of them: some 0.15 ms a KB in a release build, so over half a second
+// for the largest file that is read (SkipPolicy::max_bytes); the types ask every few ms.
 TEST(StopSteps, AnExtractionStopsWhereverItIs) {
     const std::string text = functions(4'000);
     const auto& language = test::language("javascript");

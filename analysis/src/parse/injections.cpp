@@ -48,11 +48,12 @@ TSSymbol symbol_named(const CompiledQuery& injections, const TSLanguage* languag
 } // namespace
 
 InjectionNodes::InjectionNodes(const CompiledQuery& injections, const TSLanguage* language) {
+    bool every = true;
     for (std::uint32_t pattern = 0; pattern < injections.pattern_count(); ++pattern) {
         const auto said = injections.property(pattern, "injection.node");
         if (!said) {
-            wanted_.clear();
-            return;
+            every = false; // and what the patterns after it say is checked all the same
+            continue;
         }
         const auto slash = said->find('/');
         const bool below = slash != std::string_view::npos;
@@ -60,6 +61,9 @@ InjectionNodes::InjectionNodes(const CompiledQuery& injections, const TSLanguage
             {.node = symbol_named(injections, language, below ? said->substr(slash + 1) : *said),
              .parent =
                  below ? symbol_named(injections, language, said->substr(0, slash)) : TSSymbol{0}});
+    }
+    if (!every) {
+        wanted_.clear();
     }
 }
 

@@ -123,9 +123,12 @@ TEST(Injections, AFileWithoutTheNodesOfAPatternIsNotSearched) {
 
 TEST(Injections, ANodeThatNoNodeIsIsRefused) {
     const auto* typescript = test::language("typescript").ts_language();
+    // The language is said first, as in every rule: tree-sitter hands strncmp a null pointer for an
+    // empty string that is the first of a query.
     const auto nodes = [&](const std::string& said) {
         const parse::CompiledQuery query(typescript,
                                          "((template_string) @injection.content"
+                                         " (#set! injection.language \"sql\")"
                                          " (#set! injection.node \"" +
                                              said + "\"))",
                                          "injections.scm");

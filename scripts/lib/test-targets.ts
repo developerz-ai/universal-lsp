@@ -139,14 +139,10 @@ export function selectTargets(
   }
   const plain = plainTests.find((name) => pattern.test(name));
   if (plain !== undefined) return { kind: 'all', reason: `${plain} is not a gtest suite` };
-  const chosen = new Set<string>();
-  for (const branch of alternativesOf(regex)) {
-    const one = new RegExp(branch);
-    const holds = (suite: Suite) =>
-      testNames(suite, params)?.some((name) => one.test(name)) ?? true;
-    const targets = suites.filter(holds).map((suite) => suite.target);
-    if (targets.length === 0) return { kind: 'none', regex: branch };
-    for (const target of targets) chosen.add(target);
-  }
-  return { kind: 'targets', targets: [...chosen].sort() };
+  const named = suites.map((suite) => ({ target: suite.target, names: testNames(suite, params) }));
+  const holding = (one: RegExp) =>
+    named.filter(({ names }) => names?.some((name) => one.test(name)) ?? true);
+  const dead = alternativesOf(regex).find((branch) => holding(new RegExp(branch)).length === 0);
+  if (dead !== undefined) return { kind: 'none', regex: dead };
+  return { kind: 'targets', targets: [...new Set(holding(pattern).map((s) => s.target))].sort() };
 }

@@ -156,6 +156,7 @@ describe('scripts/ctest.ts', () => {
     expect(typo).toMatchObject({ code: 1 });
     expect(typo.stderr).toContain("no test matches 'Pol\\.b', a part of 'Pool|Pol\\.b'");
     expect((await drive(['Pool.a'], ['-R', 'Pool|a$'])).code).toBe(0);
+    expect((await drive(['Pool.AB'], ['-R', '\\.Pool\\.(A|B)+$'])).code).toBe(0);
     // Another flag may have taken its tests out on purpose.
     expect((await drive(['Pool.a'], ['-R', 'Pool|gone', '-E', 'gone'])).code).toBe(0);
   });

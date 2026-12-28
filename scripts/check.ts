@@ -21,7 +21,7 @@ import { computeAffected, UNKNOWN_BASE } from './lib/affected.ts';
 import { lockBuild, onRunner } from './lib/build-turn.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
-import { run, shellWord } from './lib/cmd.ts';
+import { run, shellWord, stillRunning } from './lib/cmd.ts';
 import { DEEP_STEPS } from './lib/deep.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import {
@@ -179,15 +179,11 @@ for (const s of steps) {
     holding = s.tree;
   }
   const at = Date.now();
-  // A step's output comes at its end: without a line now and then, a long one looks hung.
-  const alive = setInterval(
-    () =>
-      console.log(dim(`   ${s.label}: still running, ${Math.round((Date.now() - at) / 1000)}s`)),
-    STILL_RUNNING_MS,
-  );
   const fds = s.argv[0] === 'cmake' ? held?.fds : undefined;
+  // A step's output comes at its end: without a line now and then, a long one looks hung.
+  const alive = stillRunning(s.label, STILL_RUNNING_MS);
   const result = await run(s.argv, REPO_ROOT, undefined, undefined, fds);
-  clearInterval(alive);
+  alive[Symbol.dispose]();
   const secs = ((Date.now() - at) / 1000).toFixed(1);
   log.write(
     `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,

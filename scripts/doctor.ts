@@ -4,7 +4,7 @@
  * answered, never that a file happens to exist — half of "the agent is broken"
  * is "the box is wrong", and a doctor that lies costs more than no doctor.
  *
- * `--fix` moves the stale agent worktrees that are clean and merged into a
+ * `--fix` writes a stale compile database anew and moves the stale agent worktrees that are clean and merged into a
  * quarantine directory (scripts/lib/worktrees.ts) and reports local branches
  * for manual review. A squash merge also qualifies when the exact merged PR
  * head matches and its merge commit is still reachable from origin/main.
@@ -15,13 +15,14 @@ import { existsSync, statSync } from 'node:fs';
 import { inspectBranches } from './lib/branches.ts';
 import { lockBuild } from './lib/build-turn.ts';
 import { cli } from './lib/cli.ts';
-import { has, run } from './lib/cmd.ts';
+import { has, quietly, run } from './lib/cmd.ts';
 import { buildHoldings, freeSpace, gib, pressure, total } from './lib/disk.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
 import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
+import { lockTree } from './lib/tree-lock.ts';
 import {
   githubRepoOf,
   inspectWorktrees,
@@ -34,7 +35,8 @@ import {
 const { switches } = cli({
   usage: 'bin/dev doctor [--fix] [--timings]',
   about:
-    'One row per thing that can drift. --fix quarantines the worktrees that are clean and merged;\n' +
+    'One row per thing that can drift. --fix writes a stale compile database anew, and quarantines\n' +
+    'the worktrees that are clean and merged;\n' +
     '--timings also times the inner loops against docs/standards/dev-loop.md.',
   switches: ['--fix', '--timings'],
 });
@@ -118,7 +120,16 @@ const ROWS: Row[] = [
       if (!(await has('ccache'))) {
         return { good: false, optional: true, detail: 'missing — rebuilds recompile from scratch' };
       }
-      const summary = ccacheSummary((await run(['ccache', '--print-stats'])).stdout);
+      // The size our builds give it where nobody chose one (cmake/ccache.sh), not ccache's own.
+      const ours = /CCACHE_MAXSIZE=(\S+)/.exec(
+        await Bun.file(`${REPO_ROOT}/cmake/ccache.sh`).text(),
+      )?.[1];
+      const chosen = !(await run(['ccache', '--show-config'])).stdout.includes(
+        '(default) max_size',
+      );
+      const env = chosen ? process.env : { ...process.env, CCACHE_MAXSIZE: ours };
+      const stats = await run(['ccache', '--print-stats'], undefined, env);
+      const summary = ccacheSummary(stats.stdout);
       return {
         good: true,
         detail: `${await version('ccache')} — ${summary ?? 'no statistics (ccache older than 4.0)'}`,
@@ -134,13 +145,13 @@ const ROWS: Row[] = [
         ? cmakeCacheValue(await cache.text(), 'ULSP_LINKER')
         : null;
       if (linker === null) {
-        return { good: false, optional: true, detail: 'unknown — run cmake --preset dev' };
+        return { good: false, optional: true, detail: 'unknown — run bin/setup' };
       }
       return linker === 'default'
         ? {
             good: false,
             optional: true,
-            detail: 'default ld (bfd) — install mold, then cmake --preset dev, for faster links',
+            detail: 'default ld (bfd) — install mold, then bin/setup, for faster links',
           }
         : {
             good: true,
@@ -182,11 +193,14 @@ const ROWS: Row[] = [
         .filter((path) => existsSync(`${REPO_ROOT}/${path}`))
         .map((path) => ({ path, mtimeMs: statSync(`${REPO_ROOT}/${path}`).mtimeMs }));
       const newer = newerThanDb(statSync(`${REPO_ROOT}/${COMPILE_DB}`).mtimeMs, inputs);
+      databaseIsStale = newer !== null;
       return newer
         ? {
             good: false,
             optional: true,
-            detail: `stale — ${newer.path} changed after it was written. Run: cmake --preset dev`,
+            detail:
+              `stale: ${newer.path} changed after it was written, as after a pull. ` +
+              'Fix: bin/dev doctor --fix, or any bin/dev build',
           }
         : { good: true, detail: `${COMPILE_DB} present and fresh` };
     },
@@ -250,6 +264,8 @@ const ROWS: Row[] = [
   },
 ];
 
+/** Set by its row; a tree that was never configured is for bin/setup to make. */
+let databaseIsStale = false;
 let bad = 0;
 for (const row of ROWS) {
   const { good, detail, optional } = await row.probe();
@@ -262,6 +278,11 @@ for (const row of ROWS) {
 }
 
 if (switches.has('--fix')) {
+  if (databaseIsStale) {
+    using lock = await lockTree('dev', 'bin/dev doctor --fix');
+    await quietly(['cmake', '--preset', 'dev'], REPO_ROOT, lock.fds);
+    ok(`${COMPILE_DB} written anew`);
+  }
   step(`Quarantining stale worktrees (${staleWorktrees.length})`);
   for (const r of await removeStale(REPO_ROOT, staleWorktrees, merged.prs)) {
     if (r.removed) ok(`moved   ${r.path} — ${r.note}`);

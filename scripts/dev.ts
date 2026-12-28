@@ -10,7 +10,7 @@ import { Glob } from 'bun';
 
 import { lockBuild, onRunner, takeTurn } from './lib/build-turn.ts';
 import { cli, type Parsed, type Usage, usageExit, wantsHelp } from './lib/cli.ts';
-import { attach, run, runOrThrow } from './lib/cmd.ts';
+import { attach, quietly, run, runOrThrow, stillRunning } from './lib/cmd.ts';
 import { fuzzTargets } from './lib/fuzz.ts';
 import { TESTS } from './lib/gate.ts';
 import { REPO_ROOT, workingTreeFiles } from './lib/git.ts';
@@ -46,19 +46,11 @@ async function script(name: string, argv: string[]) {
   process.exit(await attach(['bun', 'run', `scripts/${name}.ts`, ...argv], REPO_ROOT));
 }
 
-/** A step whose output matters only when it fails. */
-async function quietly(argv: string[], held: TreeLock) {
-  const result = await run(argv, REPO_ROOT, undefined, undefined, held.fds);
-  if (result.code === 0) return;
-  console.error(`${result.stdout}${result.stderr}`.trimEnd());
-  fail(`${argv.join(' ')} exited ${result.code}`);
-  process.exit(result.code);
-}
-
 async function configure(preset: string, held: TreeLock) {
   if (!existsSync(`${REPO_ROOT}/build/${preset}/build.ninja`))
     step(`configuring build/${preset} for the first time`);
-  await quietly(['cmake', '--preset', preset], held);
+  using _alive = stillRunning('configuring');
+  await quietly(['cmake', '--preset', preset], REPO_ROOT, held.fds);
 }
 
 /**
@@ -81,18 +73,12 @@ async function ensureConfigured(preset: string, held: TreeLock) {
  */
 async function compile(preset: string, held: TreeLock, targets: string[] = []) {
   const ninja = [...(process.stdout.isTTY ? [] : ['--quiet']), '-k', '20'];
-  const began = Date.now();
-  // Else a long build looks hung.
-  const alive = setInterval(
-    () => step(`still building, ${Math.round((Date.now() - began) / 1000)} s`),
-    60_000,
-  );
+  using _alive = stillRunning('building');
   await runOrThrow(
     ['cmake', '--build', '--preset', preset, ...targets, '--', ...ninja],
     REPO_ROOT,
     held.fds,
   );
-  clearInterval(alive);
 }
 
 /**
@@ -124,7 +110,7 @@ async function test(
   if (pattern !== undefined || golden) {
     // The database and the test files are only as new as the last configure.
     const refresh = ['cmake', '--build', '--preset', preset, '--target', 'build.ninja'];
-    await quietly(refresh, held);
+    await quietly(refresh, REPO_ROOT, held.fds);
     const suites = suitesOf(`${tree}/compile_commands.json`);
     if (suites.length === 0) {
       fail(
@@ -425,7 +411,7 @@ export const COMMANDS: Command[] = [
   {
     usage: 'bin/dev doctor [--fix] [--timings]',
     about:
-      'one row per thing that can drift; --fix quarantines merged worktrees, --timings times the loops',
+      'one row per thing that can drift; --fix writes a stale compile database anew and quarantines merged worktrees, --timings times the loops',
     raw: true,
     run: (_, argv) => script('doctor', argv),
   },

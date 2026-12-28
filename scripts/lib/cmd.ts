@@ -1,7 +1,7 @@
 /** Subprocess helpers. Every shell-out in scripts/ goes through here. */
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { fail } from './log.ts';
+import { fail, step } from './log.ts';
 
 export interface RunResult {
   code: number;
@@ -133,6 +133,25 @@ export async function runOrThrow(argv: string[], cwd?: string, fds: number[] = [
     fail(`${argv.join(' ')} exited ${code}`);
     process.exit(code);
   }
+}
+
+/** Says every `everyMs` that `what` goes on: a long silence looks like a hang. */
+export function stillRunning(what: string, everyMs = 60_000): Disposable {
+  const began = Date.now();
+  const timer = setInterval(
+    () => step(`${what}: still running, ${Math.round((Date.now() - began) / 1000)} s`),
+    everyMs,
+  );
+  return { [Symbol.dispose]: () => clearInterval(timer) };
+}
+
+/** Run a step whose output matters only when it fails; then print all of it and exit as it did. */
+export async function quietly(argv: string[], cwd?: string, fds: number[] = []): Promise<void> {
+  const result = await run(argv, cwd, undefined, undefined, fds);
+  if (result.code === 0) return;
+  console.error(`${result.stdout}${result.stderr}`.trimEnd());
+  fail(`${argv.join(' ')} exited ${result.code}`);
+  process.exit(result.code);
 }
 
 export async function has(bin: string): Promise<boolean> {

@@ -11,7 +11,8 @@
 #    every analysis state. That is for the build itself, an installed plugin's queries and a
 #    structural search (Ruby: 0.5 s of CPU, 0.1 s patched).
 # 3. A run looks whether a node concerns any pattern before it finds out about the node
-#    (query_walk.inc), and finds the patterns that start at one in a table by its symbol.
+#    (query_walk.inc), finds the patterns that start at one in a table by its symbol, and looks
+#    once for the fields that several patterns say a node must not have.
 #
 # All decide the same: query_analysis_test compares them with upstream's file, for shipped,
 # generated and rejected queries.
@@ -303,6 +304,28 @@ _ulsp_replace_query([=[
         unsigned i = first_pattern;
         if (starts_pattern) {
 ]=])
+# Which fields a node must not have (`!receiver`), a list for each pattern that says so, mostly the
+# same one: looked for once a node, and only where the rest of the step matches.
+_ulsp_replace_query([=[
+        // Update all of the in-progress states with current node.
+]=] [=[
+        uint16_t absent_list_id = 0;
+        bool fields_absent = true;
+
+        // Update all of the in-progress states with current node.
+]=])
+_ulsp_replace_query([=[
+          if (step->negated_field_list_id) {
+]=] [=[
+          if (node_does_match && step->negated_field_list_id) {
+            if (step->negated_field_list_id != absent_list_id) {
+              absent_list_id = step->negated_field_list_id;
+              fields_absent = ts_query_cursor__lacks_fields(self, node, absent_list_id);
+            }
+            node_does_match = fields_absent;
+          }
+
+]=] "          // Remove states immediately if it is ever clear that they cannot match.")
 _ulsp_replace_query([=[
         for (unsigned j = 0; j < self->states.size; j++) {
           QueryState *state = array_get(&self->states, j);

@@ -70,3 +70,16 @@ static void ts_query_cursor__intersect_range(
   *parent_intersects_range = !parent_precedes_range && !parent_follows_range;
   *node_intersects_range = !node_precedes_range && !node_follows_range;
 }
+
+// Whether `node` has none of the fields of a list in the query's `negated_fields`.
+static bool ts_query_cursor__lacks_fields(
+  const TSQueryCursor *self,
+  TSNode node,
+  uint16_t negated_field_list_id
+) {
+  const TSFieldId *field_id = array_get(&self->query->negated_fields, negated_field_list_id);
+  for (; *field_id; field_id++) {
+    if (ts_node_child_by_field_id(node, *field_id).id) return false;
+  }
+  return true;
+}

@@ -135,6 +135,23 @@ INSTANTIATE_TEST_SUITE_P(
             "export function run() {\n  interface make { size: number }\n  return "
             "[1].map(make);\n}\n",
             "shop.ts:make"),
+        // The variable's type is looked up by its name, which is the interface's here.
+        use("no more than a guess at what has that name as a type, for what is made",
+            "export function run() {\n  interface Till { open(): void }\n"
+            "  const till = new Till();\n  till.open();\n}\n",
+            "use.ts:run.Till.open", "candidate"),
+        use("nor in a callback",
+            "suite('one', () => {\n  interface Till { open(): void }\n"
+            "  function run() { const till = new Till(); till.open(); }\n});\n",
+            "use.ts:Till.open", "candidate"),
+        use("nor of the file's class, where the interface is nearer",
+            "class Fake { open() {} }\nsuite('one', () => {\n  interface Fake { open(): void }\n"
+            "  function run() { const fake = new Fake(); fake.open(); }\n});\n",
+            "use.ts:Fake.open", "candidate"),
+        use("the interface's method, where a type is written",
+            "export function run(x: unknown) {\n  interface Till { open(): void }\n"
+            "  const till: Till = x;\n  till.open();\n}\n",
+            "use.ts:run.Till.open"),
         use("the interface where a type is written",
             "export function run(x: unknown) {\n  interface Till { size: number }\n"
             "  const till: Till = x;\n  return till;\n}\n",

@@ -363,6 +363,13 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
   `Spec` or `Case` in its name or its superclass's is one of tests (Python: called `Test...`, or
   built on something).
+- **A class that stands alone is had by who names it**, so a guess at its method (`x.call`) lists no
+  test that does not reach that name. Not found is a test that has an instance by a name put together
+  (`getattr(module, "T" + kind)`), from a file of another language (a bean in XML) or from saved
+  bytes, where nothing else in it names the class, and the class has another, proven use. Every guess
+  is still followed for a class with a base, a subclass or a decorator, a method that overrides one,
+  an extension, and a Ruby class without an `initialize` (`class String` may be Ruby's). Test:
+  `CliAffectedNamed`.
 - **JSX runs the runtime of a project, and no edge says so.** The compiler imports `jsx` or `jsxDEV`
   by the `jsxImportSource`. `affected` takes every file with an element in it for one that runs a
   `jsx-runtime`, a `jsx-dev-runtime` or a function called `jsx`, `jsxs`, `jsxDEV` or `Fragment` of

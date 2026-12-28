@@ -15,7 +15,8 @@
 //   - the C or C++ function of its name that may be the same one (index/same_name.hpp);
 //   - the test file called after the file (`tests`).
 // What a test file defines leads to other tests alone, and the method of a class in it to who names
-// that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it.
+// that class, but by a proven edge: `x.run` is a test's `run` where somebody has one of it. So does
+// a method of any other class that is had by its name alone (index/made_by_name.hpp).
 // Where a route leaves the code (a request, a process, a runner that loads a file) no walk goes
 // on: that is a Doubt, and with one doubt the list is every test file. Two things bound one:
 //   - what a test framework loads, by the plugin of its language (index/given_tests.hpp), leads to

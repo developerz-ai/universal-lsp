@@ -9,6 +9,8 @@
 #include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
 #include "index/innermost_rows.hpp"
+#include "index/made_by_name.hpp"
+#include "index/program_starts.hpp"
 #include "index/same_name.hpp"
 #include "index/test_files.hpp"
 
@@ -34,10 +36,10 @@ class AffectedWalk {
 public:
     using Row = analysis::index::Row;
 
-    /// `tests` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are read,
-    /// and that is `unread`.
+    /// `tests`, `starts` and `ask` have to outlive it. Once AffectedAsk::expired, no more names are
+    /// read, and that is `unread`.
     AffectedWalk(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 const TestFiles& tests, const AffectedAsk& ask);
+                 const TestFiles& tests, ProgramStarts& starts, const AffectedAsk& ask);
 
     /// `node` was changed, and what overrides it has to change along.
     void start(std::uint32_t node);
@@ -106,6 +108,7 @@ private:
     void run_by_jsx(std::uint32_t node);
     std::uint32_t around(std::uint32_t file, std::uint32_t begin);
     bool is_member(Row row) const;
+    bool had_by_name(std::uint32_t node);
     bool of_a_test(std::uint32_t node) const;
 
     const IndexSnapshot& snap_;
@@ -116,6 +119,7 @@ private:
     const AffectedAsk& ask_;
     UsesWalk uses_;
     SameNames names_;
+    MadeByName made_;
     std::vector<std::uint32_t> seen_;    // by node: how far from the change
     std::vector<std::uint32_t> guessed_; // by node reached: Doubt::guessed
     std::vector<bool> used_;             // by node reached: something but itself uses it

@@ -327,6 +327,7 @@ add_library(ulsp_index
     src/index/outside_tests.cpp
     src/index/given_tests.cpp
     src/index/implied_uses.cpp
+    src/index/made_by_name.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
     src/index/association_users.cpp

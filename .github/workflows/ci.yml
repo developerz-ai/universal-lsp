@@ -603,6 +603,8 @@ jobs:
         run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build graph-lite standalone
         run: cmake --build build/graph-lite-standalone
+      - name: Build graph-lite from its release archive
+        run: bun run scripts/release/graph-lite-archive.ts
       # What an embedder builds: GCC at -O3 (the release preset is -O2, the dev
       # cells -O0), whose flow warnings are errors no other cell sees.
       # The standalone build sets no warnings of its own.

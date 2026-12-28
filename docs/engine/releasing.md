@@ -441,7 +441,8 @@ script from the tree and restores no cache; its only inputs are the artifacts
 uploaded earlier in the same run. `scripts/release-parity.test.ts` asserts that shape,
 along with SHA-pinned actions, per-job permissions, timeouts and the runner set.
 
-A `graph-lite-v*` tag runs `tag` and `verify`, packages the library's sources, and goes
+A `graph-lite-v*` tag runs `tag` and `verify`, packages the library's sources and builds that
+package as its users will (`scripts/release/graph-lite-archive.ts`), and goes
 through the same `sign`, `notes` and `publish`. It builds no engine binary.
 
 ### The release body

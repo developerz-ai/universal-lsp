@@ -187,24 +187,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Build (graph-lite standalone)
-        run: |
-          cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release
-          cmake --build build/graph-lite-standalone
-      - name: Package
+      # What is published is what is built: unpacked, on its own and vendored.
+      - name: Package, and build from the package
         env:
           REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          out="graph-lite-${REF_NAME#graph-lite-}"
-          mkdir -p "dist/${out}"
-          cp -r graph-lite/include graph-lite/src graph-lite/CMakeLists.txt \
-                graph-lite/CMakePresets.json graph-lite/LICENSE graph-lite/README.md \
-                graph-lite/CHANGELOG.md \
-                "dist/${out}/"
-          tar -C dist -czf "dist/${out}.tar.gz" "${out}"
+        run: bun run scripts/release/graph-lite-archive.ts "dist/${REF_NAME}.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist-graph-lite

@@ -189,6 +189,13 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'build',
   },
   {
+    // Seven releases published an archive that CMake refused: what was built was the checkout.
+    id: 'standalone-archive',
+    label: "graph-lite's release archive builds, alone and vendored",
+    argv: ['bun', 'run', 'scripts/release/graph-lite-archive.ts'],
+    scope: 'full',
+  },
+  {
     // What an embedder builds: GCC's flow warnings at -O3, which no other tree compiles at.
     // GCC by name: with CXX=clang++ the tree would compile clean of the warnings CI fails on.
     id: 'optimised',

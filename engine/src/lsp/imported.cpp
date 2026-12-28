@@ -1,5 +1,6 @@
 #include "lsp/imported.hpp"
 
+#include "lsp/imported_python.hpp"
 #include "lsp/module_exports.hpp"
 
 #include <algorithm>
@@ -178,6 +179,9 @@ bool script(std::string_view language) {
 
 std::optional<std::vector<Symbol>> module_named(Service& service, const DocView& view,
                                                 std::uint32_t offset, const std::stop_token& stop) {
+    if (view.facts(stop).language == "python") {
+        return python_module(service, view, offset, stop);
+    }
     const auto tree =
         script(view.facts(stop).language) ? view.tree() : analysis::parse::TreeHandle{};
     if (!tree) {
@@ -205,6 +209,9 @@ std::optional<std::vector<Symbol>> module_named(Service& service, const DocView&
 std::optional<std::vector<Symbol>> imported(Service& service, const DocView& view,
                                             const Cursor& cursor, const std::stop_token& stop) {
     const FileFacts& facts = view.facts(stop);
+    if (facts.language == "python") {
+        return python_imported(service, view, cursor, stop);
+    }
     const auto tree = script(facts.language) ? view.tree() : analysis::parse::TreeHandle{};
     if (!tree) {
         return std::nullopt;

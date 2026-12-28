@@ -199,9 +199,9 @@ cmake -S graph-lite -B build/graph-lite -G Ninja
 cmake --build build/graph-lite
 ```
 
-Or vendor the directory and `add_subdirectory(graph-lite)`. It configures
-standalone, so neither path needs anything else from the repository it currently
-lives in.
+Or vendor the directory and `add_subdirectory(graph-lite)`, in a project that enables
+C++ as well as its own language. Neither path needs anything else from the repository
+it currently lives in.
 
 Wrappers for Python, Ruby, JavaScript (Bun) and Rust are in
 [`../../bindings/`](../../bindings/) and load this shared library directly; see

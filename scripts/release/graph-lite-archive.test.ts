@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { statSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -11,20 +12,26 @@ import { ArchiveError, pack } from './graph-lite-archive.ts';
  * CI's own step: it compiles the library twice.
  */
 describe("graph-lite's release archive", () => {
-  it('has each file under one directory of its name', async () => {
+  const time = new Date('2026-02-03T04:05:06Z');
+
+  it('has each file under one directory of its name, as of the time given', async () => {
     using scratch = scratchDir('graph-lite-archive-test-');
     const archive = join(scratch.dir, 'dist/graph-lite-v1.2.3.tar.gz');
-    await pack(archive, ['graph-lite/LICENSE', 'graph-lite/third_party/xxhash/xxhash.h']);
+    const files = ['graph-lite/LICENSE', 'graph-lite/third_party/xxhash/xxhash.h'];
+    await pack(archive, files, time);
     const listed = await run(['tar', '-tzf', archive], scratch.dir);
-    const files = listed.stdout.split(/\r?\n/).filter((path) => path !== '' && !path.endsWith('/'));
-    expect(files.sort()).toEqual([
-      'graph-lite-v1.2.3/LICENSE',
-      'graph-lite-v1.2.3/third_party/xxhash/xxhash.h',
-    ]);
+    const packed = ['graph-lite-v1.2.3/LICENSE', 'graph-lite-v1.2.3/third_party/xxhash/xxhash.h'];
+    expect(listed.stdout.trim().split(/\r?\n/)).toEqual(packed);
+    expect((await run(['tar', '-xzf', archive], scratch.dir)).code).toBe(0);
+    for (const file of packed) expect(statSync(join(scratch.dir, file)).mtime).toEqual(time);
+    // Nothing else in it tells when it was made: a second one is the same to the byte.
+    const again = join(scratch.dir, 'again/graph-lite-v1.2.3.tar.gz');
+    await pack(again, files, time);
+    expect(await Bun.file(again).bytes()).toEqual(await Bun.file(archive).bytes());
   });
 
   it('is refused under a name that is no archive', async () => {
-    await expect(pack('/nowhere/graph-lite.zip', [])).rejects.toThrow(ArchiveError);
+    await expect(pack('/nowhere/graph-lite.zip', [], time)).rejects.toThrow(ArchiveError);
   });
 
   it('is the one that release.yml publishes: no step packs another', async () => {

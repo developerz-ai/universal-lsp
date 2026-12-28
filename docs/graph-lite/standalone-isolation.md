@@ -13,11 +13,11 @@ Both absences are themselves the evidence: nothing in this repo records a failed
 
 ### Build (library)
 
-When `graph-lite/` is configured standalone (`cmake -S graph-lite`), it depends on nothing outside its own directory: `graph-lite/CMakeLists.txt` defines the `ulsp_warnings` and `ulsp_sanitizers` INTERFACE targets inline when `CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR`.
+When `graph-lite/` is configured standalone (`cmake -S graph-lite`), it depends on nothing outside its own directory.
 
-When embedded via `add_subdirectory(graph-lite)` from the root build, graph-lite's `target_link_libraries(graph-lite PRIVATE ulsp_warnings ulsp_sanitizers)` resolves targets defined by the parent:
+When embedded via `add_subdirectory(graph-lite)`, it is compiled with the targets that `GRAPH_LITE_PRIVATE_LIBRARIES` names, none by default, and refuses a project that has not enabled C++. The root build names two:
 
-- root `CMakeLists.txt` — calls `add_subdirectory(graph-lite)`, `include(CompilerWarnings)`, `include(Sanitizers)`, and sets `ULSP_WERROR`/`ULSP_SANITIZE`
+- root `CMakeLists.txt` — sets `GRAPH_LITE_PRIVATE_LIBRARIES` to `ulsp_warnings ulsp_sanitizers`, calls `add_subdirectory(graph-lite)`, `include(CompilerWarnings)`, `include(Sanitizers)`, and sets `ULSP_WERROR`/`ULSP_SANITIZE`
 - `cmake/CompilerWarnings.cmake` — defines `ulsp_warnings`
 - `cmake/Sanitizers.cmake` — defines `ulsp_sanitizers`
 
@@ -33,7 +33,7 @@ The suites are the `ulsp_add_test` calls of that file; some are for Linux, for P
 
 ### CI
 
-- `.github/workflows/ci.yml` — `standalone` job runs `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug` then `cmake --build build/graph-lite-standalone`; the aggregate `ci` job needs `standalone`, so a red standalone job fails CI
+- `.github/workflows/ci.yml` — the `release` job (Release build smoke) runs `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug` then `cmake --build build/graph-lite-standalone`; the aggregate `ci` job needs it, so a red one fails CI
 - the same job runs `scripts/release/graph-lite-archive.ts`, which packs the library as a release publishes it and builds that archive outside the checkout: alone, with its tests and its install, and vendored by `add_subdirectory` in a project of C
 - `.github/workflows/release.yml` — publishes the archive that this script packed and built. Up to 0.2.6 it built the checkout and packed a list of directories, and no published archive could be configured
 

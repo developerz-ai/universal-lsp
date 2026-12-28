@@ -37,10 +37,19 @@ cmake -S . -B build -G Ninja
 cmake --build build
 ```
 
-Or vendor the directory and `add_subdirectory(graph-lite)`, then link
-`graph-lite::graph-lite`. Both ways are built from the release archive on every
-change. `GRAPH_LITE_PRIVATE_LIBRARIES` names targets of yours to compile it with, such
-as a sanitizer's flags.
+Or vendor the directory. A project of C enables C++ too: the library is compiled as
+C++, and C++ links it.
+
+```cmake
+project(app LANGUAGES C CXX)
+add_subdirectory(graph-lite)
+target_link_libraries(app PRIVATE graph-lite::graph-lite)
+```
+
+`GRAPH_LITE_LIBRARY_TYPE` is `SHARED` or `STATIC`. `GRAPH_LITE_PRIVATE_LIBRARIES` names
+targets of yours to compile the library with, such as a sanitizer's flags. A release is
+published only after its archive has been built on its own (shared) and vendored in a
+project of C (static).
 
 The resulting shared artifact is the C ABI for foreign runtimes. Tested wrappers
 for Python, Ruby, JavaScript (Bun) and Rust live in [`../bindings/`](../bindings/),

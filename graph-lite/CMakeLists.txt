@@ -14,6 +14,13 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
 
+# A language that is enabled here is not enabled for the project around, which links the library.
+get_property(graph_lite_languages GLOBAL PROPERTY ENABLED_LANGUAGES)
+if(NOT CXX IN_LIST graph_lite_languages)
+    message(FATAL_ERROR "graph-lite is compiled as C++, whatever uses it. "
+        "Enable that in the project that adds it: project(<name> LANGUAGES C CXX)")
+endif()
+
 # Versioned independently of the LSP engine, per docs/spec.md §2.
 set(GRAPH_LITE_VERSION 0.2.6) # x-release-please-version
 set(GRAPH_LITE_VERSION_MAJOR 0) # x-release-please-major

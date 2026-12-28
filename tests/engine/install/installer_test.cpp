@@ -62,8 +62,10 @@ TEST_P(InstallTest, WritesTheLaunchCommandEachClientExpects) {
               std::string::npos);
     const std::string told = slurp(env_.home / ".claude" / "CLAUDE.md");
     EXPECT_NE(told.find("explore"), std::string::npos);
-    // `impact` names under half of the tests that run a change: what to run is asked of `affected`.
-    EXPECT_NE(told.find("`git diff | ulsp affected --diff -`"), std::string::npos) << told;
+    // `impact` alone names under half of the tests that run a change, and who started the server
+    // with npx or from a container has no `ulsp` in a shell.
+    EXPECT_NE(told.find("`list: \"tests\"`"), std::string::npos) << told;
+    EXPECT_EQ(told.find("ulsp affected"), std::string::npos) << told;
 }
 
 TEST_P(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {

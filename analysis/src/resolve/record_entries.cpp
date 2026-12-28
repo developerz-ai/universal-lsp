@@ -159,7 +159,7 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
         entry(f.def, f.name, f.qname);
     }
     for (const auto& [def, name] : r.provided_as) {
-        entry(def, name, name);
+        entry(def, name, r.def_qname[def]); // where it stands says what its type means
     }
     std::ranges::sort(out, {}, &PlacedEntry::entry);
     return out;

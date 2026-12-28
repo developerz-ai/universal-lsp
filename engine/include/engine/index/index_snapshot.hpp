@@ -37,6 +37,7 @@ class Config;
 
 namespace ulsp::indexer {
 
+class IndexLayout;
 class ReadPlaces;
 
 /// Carried by every answer: how far the snapshot is from the disk.
@@ -111,6 +112,9 @@ public:
 
     std::span<const RecordPtr> files() const noexcept { return model().records(); }
 
+    /// What the paths and languages of files() say (index/index_layout.hpp).
+    IndexLayout& layout() const noexcept { return *body_->layout; }
+
     std::optional<std::uint32_t> file_index(std::string_view path) const {
         return model().file_index(path);
     }
@@ -172,6 +176,7 @@ private:
         std::shared_ptr<const ReadModel> model;
         std::shared_ptr<const analysis::parse::LanguageRegistry> languages;
         std::shared_ptr<ReadPlaces> read_places; // goes before `languages`, which it borrows
+        std::shared_ptr<IndexLayout> layout;     // of every version until a file comes or goes
         /// What the last search made in this lineage shares; null: none was.
         analysis::search::SymbolSearch::Shared earlier_search;
         mutable core::Once search_once;

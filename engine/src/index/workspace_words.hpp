@@ -12,10 +12,11 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 #include <vector>
 
 namespace ulsp::indexer {
+
+struct PathWords;
 
 /// The languages whose files can spell each other's names, by the name of the
 /// group: wider than Language::family, which is what the resolver binds across.
@@ -35,9 +36,6 @@ public:
     const std::filesystem::path& root() const noexcept { return root_; }
 
 private:
-    /// Reads the paths and the config documents, once.
-    void read();
-    void read_config(const FileRecord& record);
     /// A package, module or type of the workspace is called `word` (normalized).
     bool scope_named(std::string_view word) const;
     /// Something in the workspace may be called `parts` (normalized).
@@ -47,12 +45,7 @@ private:
     std::filesystem::path root_;
     std::string_view speech_;
     core::Once read_;
-    std::unordered_set<std::string> stems_;
-    std::unordered_set<std::string> dirs_;
-    std::unordered_set<std::string> pairs_; // `a/b`: b directly in the directory a
-    /// Names config documents give: npm packages, tsconfig aliases, crates.
-    std::unordered_set<std::string> declared_;
-    std::vector<std::string> go_modules_;
+    const PathWords* paths_ = nullptr; // the snapshot's
 };
 
 } // namespace ulsp::indexer

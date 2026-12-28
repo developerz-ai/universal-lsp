@@ -45,12 +45,28 @@ struct Pass {
     friend auto operator<=>(const Pass&, const Pass&) = default;
 };
 
-/// Whether `pass` reads `file`.
-bool can_spell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass);
+/// Which files `pass` reads. That follows from their language, so it is worked out for each
+/// language and looked up for each file.
+class PassFiles {
+public:
+    PassFiles(const IndexSnapshot& snap, const Pass& pass);
 
-/// Whether the code words of `file` say that it has no name that `pass` reads it for: what stands
-/// in a string of a program is not among them.
-bool words_tell(const IndexSnapshot& snap, std::uint32_t file, const Pass& pass);
+    /// Whether `pass` reads `file`.
+    bool can_spell(std::uint32_t file) const { return says_[of_[file]].can_spell; }
+
+    /// Whether the code words of `file` say that it has no name that `pass` reads it for: what
+    /// stands in a string of a program is not among them.
+    bool words_tell(std::uint32_t file) const { return says_[of_[file]].words_tell; }
+
+private:
+    struct Says {
+        bool can_spell = false;
+        bool words_tell = false;
+    };
+
+    std::span<const std::uint16_t> of_; // the language of each file
+    std::vector<Says> says_;            // by language
+};
 
 /// The languages of the files in which a name of `pass` was looked for, before one `abroad` too;
 /// none where the workspace has files of no other.

@@ -45,12 +45,34 @@ describe('parseProofs', () => {
 });
 
 describe('prove', () => {
-  const LOG =
-    '✖  test engine_x_test.X.Fails: failed\n   x_test.cpp:3: Failure\n✖  1 of 9 tests failed\n';
-  /** What `bin/dev remote` ends with: its exit, and whether the command's log came back. */
+  const GREEN =
+    '✔  engine_x_test: 9 tests, 0.1 s in 1 process\n✔  engine_y_test: 1 test, 0.1 s in 1 process\n' +
+    '✔  10 tests passed in 2 s: 1 s of tests in 2 processes\n';
+  const RED =
+    '✖  test engine_x_test.X.Fails: failed\n   x_test.cpp:3: Failure\n✖  1 of 9 tests failed in 2 s\n';
+  const BROKEN = 'FAILED: a.o\nx.cpp:3:1: error: no member named finish\nninja: build stopped.\n';
+  const logs: Record<string, string> = {
+    '/out/6/log.txt': GREEN,
+    '/logs/7': RED,
+    '/logs/8': BROKEN,
+    '/out/9/log.txt': 'nothing of tests\n',
+  };
+  const passes = (n: number) => ({
+    code: 0,
+    stdout: `✔  done; what it wrote to $OUT is in /out/${n}\n`,
+  });
+  const fails = (n: number) => ({
+    code: 1,
+    stderr: `✖  failure: https://run/${n}\n   its log: /logs/${n}\n`,
+  });
+  /** What `bin/dev remote` ends with: its exit, and where the command's log came back. */
   const answers: Record<string, Partial<RunResult>> = {
-    green: { code: 0 },
-    red: { code: 1, stderr: '✖  failure: https://run/7\n   its log: /logs/7\n' },
+    green: passes(6),
+    red: fails(7),
+    'bin/dev test X': passes(6),
+    'bin/dev test Red': fails(7),
+    'bin/dev test Broken': fails(8),
+    'bin/dev test Nothing': passes(9),
     refused: { code: 1, stderr: '✖  looks like a secret: .env. Nothing was pushed.\n' },
   };
   const said: string[] = [];
@@ -62,7 +84,7 @@ describe('prove', () => {
         argvs.push(argv);
         return { code: 0, stdout: '', stderr: '', ...answers[argv.at(-1) as string] };
       },
-      log: async (path) => (path === '/logs/7' ? LOG : ''),
+      log: async (path) => logs[path] ?? '',
       say: (line) => said.push(line),
     });
     return { wrong, argvs, said: said.join('\n') };
@@ -83,9 +105,26 @@ describe('prove', () => {
   it('holds a commit with the test alone to a failure, and shows of what', async () => {
     const done = await run('! wip/a 0123456 red\n! wip/a 0123456 green');
     expect(done.wrong).toBe(1);
-    expect(done.said).toMatch(/✔ {2}wip\/a 0123456 {2}red: failed, as it had to/);
+    expect(done.said).toMatch(
+      /✔ {2}wip\/a 0123456 {2}red: 1 of 9 tests failed, of engine_x_test, as it had to/,
+    );
     expect(done.said).toContain('x_test.cpp:3: Failure');
     expect(done.said).toMatch(/✖ {2}wip\/a 0123456 {2}green: passed, and had to fail/);
+  });
+
+  it('says how many tests of which suites ran, and takes none for no proof', async () => {
+    const done = await run('wip/a 0123456 bin/dev test X\nwip/a 0123456 bin/dev test Nothing');
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✔ .*test X: 10 tests ran, of engine_x_test engine_y_test/);
+    expect(done.said).toMatch(/✖ .*test Nothing: no test ran/);
+  });
+
+  it('takes a build that broke for no test that failed', async () => {
+    const done = await run('! wip/a 0123456 bin/dev test Red\n! wip/a 0123456 bin/dev test Broken');
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✔ .*test Red: 1 of 9 tests failed, of engine_x_test, as it had to/);
+    expect(done.said).toMatch(/✖ .*test Broken: no test ran/);
+    expect(done.said).toContain('error: no member named finish');
   });
 
   it('takes a command that never ran for no failure of it', async () => {

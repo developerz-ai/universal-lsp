@@ -53,22 +53,56 @@ export interface World {
   say(line: string): void;
 }
 
+/** What a log says of tests, in the words of scripts/ctest.ts and of bun. */
+function testsIn(log: string): { ran: number; failed: number; suites: string[] } {
+  const count = (pattern: RegExp) =>
+    [...log.matchAll(pattern)].reduce((sum, [, n]) => sum + Number(n), 0);
+  const bunFailed = count(/^\s*(\d+) fail$/gm);
+  const named = log.matchAll(/^(?:✔ {2}(\w+): \d+ tests?,|✖ {2}test (\w+)\.)/gm);
+  return {
+    ran:
+      count(/^✔ {2}(\d+) tests? passed/gm) +
+      count(/^✖ {2}\d+ of (\d+) tests? failed/gm) +
+      count(/^\s*(\d+) pass$/gm) +
+      bunFailed,
+    failed: count(/^✖ {2}(\d+) of \d+ tests? failed/gm) + bunFailed,
+    suites: [...new Set([...named].map(([, green, red]) => (green ?? red) as string))].sort(),
+  };
+}
+
+/** A command that is there to run tests: a pass without one, or a build that broke, proves nothing. */
+const RUNS_TESTS = /\bbin\/dev (?:test|asan|tsan)\b|\bbun test\b|\bscripts\/ctest\.ts\b/;
+const SUITES_NAMED = 6;
+
+/** How it ended, and whether that is what had to happen. */
+function judge({ command, fails }: Proof, passed: boolean, log: string | undefined) {
+  if (log === undefined) return { good: passed && !fails, how: passed ? '' : ': did not run' };
+  const { ran, failed, suites } = testsIn(log);
+  if (RUNS_TESTS.test(command) && ran === 0) return { good: false, how: ': no test ran' };
+  const more = suites.length > SUITES_NAMED ? ` and ${suites.length - SUITES_NAMED} more` : '';
+  const of = suites.length > 0 ? `, of ${suites.slice(0, SUITES_NAMED).join(' ')}${more}` : '';
+  if (passed && fails) return { good: false, how: `: passed, and had to fail${of}` };
+  if (passed) return { good: true, how: ran > 0 ? `: ${ran} tests ran${of}` : '' };
+  const how = failed > 0 ? `: ${failed} of ${ran} tests failed${of}` : ': failed';
+  return { good: fails, how: `${how}${fails ? ', as it had to' : ''}` };
+}
+
 /** Runs them side by side, says how each ended as it does, and returns how many did not as they had to. */
 export async function prove(proofs: Proof[], { remote, log, say }: World): Promise<number> {
   const right = await runPool(proofs, AT_ONCE, async (proof) => {
-    const { branch, sha, preset, command, fails } = proof;
+    const { branch, sha, preset, command } = proof;
     const done = await remote(['--preset', preset, '--commit', `${branch}@${sha}`, command]);
     const passed = done.code === 0;
-    // Its log is there when the command ran and failed. Without one nothing is known of it.
-    const path = /^\s+its log: (.+)$/m.exec(done.stderr)?.[1];
-    const good = passed ? !fails : fails && path !== undefined;
-    let how = '';
-    if (!passed && path === undefined) how = ': did not run';
-    else if (fails) how = passed ? ': passed, and had to fail' : ': failed, as it had to';
+    // Its log is there when the command ran, however that ended. Without one nothing is known of it.
+    const out = /what it wrote to \$OUT is in (.+)$/m.exec(done.stdout)?.[1];
+    const path =
+      out === undefined ? /^\s+its log: (.+)$/m.exec(done.stderr)?.[1] : `${out}/log.txt`;
+    const text = path === undefined ? undefined : await log(path);
+    const { good, how } = judge(proof, passed, text);
     const url = passed ? '' : ` ${/https:\/\/\S+/.exec(done.stderr)?.[0] ?? ''}`;
     say(`${good ? '✔' : '✖'}  ${branch} ${sha.slice(0, 9)}  ${command}${how}${url}`);
     if (passed) return good;
-    const why = path === undefined ? done.stderr.trim().split('\n') : digest(await log(path)).lines;
+    const why = text === undefined ? done.stderr.trim().split('\n') : digest(text).lines;
     for (const line of why.slice(0, DIGEST_LINES)) say(`   ${line}`);
     if (path !== undefined) say(`   ${path}`);
     return good;

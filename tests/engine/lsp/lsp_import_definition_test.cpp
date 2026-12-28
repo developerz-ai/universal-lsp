@@ -228,5 +228,52 @@ TEST_F(LspImportDefinition, AnInstanceIsOfAClassAndRunsItsConstructor) {
     EXPECT_EQ(jump(17, "A()", 1, 0, "src/chain.ts"), (Locs{{"src/chain.ts", 15, 6}}));
 }
 
+/// Two modules in one declaration, and in two whose names stand at the same places.
+class LspSeveralRequires : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "src/purse.js", "export function openPurse() {}\n");
+        spit(repo() / "src/coins.js", "export function mintCoin() {}\n");
+        const std::string first = "const { openPurse } = require('./purse')";
+        const std::string second =
+            "{ mintCoin } = require('./coins');\nopenPurse();\nmintCoin();\n";
+        spit(repo() / "src/apart.js", first + "; const " + second);
+        spit(repo() / "src/together.js", first + ",       " + second);
+        LspNavigation::SetUp();
+        for (const std::string path : {"src/coins.js", "src/together.js"}) {
+            open(uri(path), slurp(repo() / path), "javascript");
+        }
+    }
+};
+
+TEST_F(LspSeveralRequires, EachNameLeadsToItsModuleAndIsRenamedFromThere) {
+    const std::vector<Loc> coin{{"src/coins.js", 0, 16}};
+    EXPECT_EQ(locations(request("textDocument/definition", at(uri("src/together.js"), 2, 2))),
+              coin);
+    const auto renamed =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + uri("src/coins.js") +
+                                           R"("},"position":)" + position(0, 18) +
+                                           R"(,"newName":"strike"})");
+    ASSERT_EQ(renamed.error(), 0) << renamed.message();
+    const auto places = [&](const std::string& path) {
+        std::vector<Loc> out;
+        const auto edits = renamed.result().require("changes").field(uri(path));
+        if (!edits.present()) {
+            return out;
+        }
+        for (const auto& edit : edits.elements()) {
+            const auto start = edit.require("range").require("start");
+            out.emplace_back("", start.require("line").as_uint32(),
+                             start.require("character").as_uint32());
+        }
+        std::ranges::sort(out);
+        return out;
+    };
+    EXPECT_EQ(places("src/coins.js").size(), 1U) << dump(renamed);
+    EXPECT_EQ(places("src/together.js"), (std::vector<Loc>{{"", 0, 50}, {"", 2, 0}}))
+        << dump(renamed);
+    EXPECT_EQ(places("src/apart.js"), places("src/together.js")) << dump(renamed);
+}
+
 } // namespace
 } // namespace ulsp::test

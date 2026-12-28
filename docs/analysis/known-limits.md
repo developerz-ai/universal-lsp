@@ -487,6 +487,8 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   argument (`@include fade((opacity, color))`) are parse errors: the names beside them are read.
   Of 691 sheets of six repositories 75 have one of these or another error; with the grammar
   before, which had no `@use ... as`, 457 did. Pinned: `PinnedAMediaRangeWithACallIsAnError`.
+- **SCSS: `@import "a", "b"`** is a parse error too, the grammar having no list there: neither is an
+  import. Pinned: `SeveralModules`.
 - **SCSS: `@use 'tokens'` for `_tokens.scss`** names no file, a partial's `_` being no suffix a
   plugin can declare: what is used through it is a candidate or an unexplained use.
 - **A template no plugin reads**: Haml, Slim, Twig, Handlebars, Razor, JSP, EJS. Such a file is not
@@ -553,6 +555,9 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   `g.go` of a.lua as candidates, and `data.size` a lone `d.size`: the facts hold no `return d`,
   which would say that the table is `d`. Under its own name it is certain. Pinned: `LuaTables`,
   `resolve_reads_more_test.cpp`.
+- **Lua: of `local a, b = require("a"), require("b")` only `a` is an import.** The names stand in one
+  list and the modules in another, and a query pairs the first of each. `b.f()` is a guess, at every
+  `f`. Pinned: `SeveralModules`.
 
 - **C: a name read through a field of a struct with no tag, or through an array field of
   another file, is a candidate.** `q->i->n` with `typedef struct { struct in *i; } out_t;`:

@@ -22,7 +22,9 @@ namespace ulsp::analysis::extract::detail {
 void Collector::join_import_parts() {
     for (const auto& n : part_names_) {
         if (const auto of = import_parts_.find(n.part); of != import_parts_.end()) {
-            imports_.push_back({of->second, TSNode{}, n.name, TSNode{}, false, false, n.name_cut});
+            const auto& [statement, source] = of->second;
+            imports_.push_back(
+                {statement, TSNode{}, n.name, TSNode{}, false, false, n.name_cut, false, source});
             refs_.push_back({RefContext::import, n.name, {}, {}});
         }
     }

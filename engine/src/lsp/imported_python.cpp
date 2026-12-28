@@ -69,16 +69,14 @@ std::vector<Taken> brought(const FileFacts& facts, std::string_view name, const 
     const auto& imports = facts.imports;
     std::vector<Taken> out;
     for (std::uint32_t i = 0; i < imports.size(); ++i) {
-        const auto first = imports.first_bound[i];
-        for (auto k = first; k < first + imports.bound_count[i]; ++k) {
+        for (auto k = imports.first_bound[i]; k < imports.first_bound[i] + imports.bound_count[i];
+             ++k) {
             if (facts.str(imports.bound_names[k]) != name || !sees(imports.bound_visible[k])) {
                 continue;
             }
-            // `import store.tills as tills` says no item: the module. `import store, shop` is one
-            // row and has the words of the first, so the next goes by its own name.
-            const auto item = facts.str(imports.exported_names[k]);
-            const auto spec = item.empty() && k != first ? name : facts.str(imports.spec[i]);
-            Taken one{std::string(spec), std::string(item)};
+            // `import store.tills as tills` says no item: the module.
+            Taken one{std::string(facts.str(imports.spec[i])),
+                      std::string(facts.str(imports.exported_names[k]))};
             if (std::ranges::find(out, one) == out.end()) {
                 out.push_back(std::move(one));
             }

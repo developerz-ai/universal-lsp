@@ -155,7 +155,9 @@
 //                                         names it (Kotlin's `@file:JvmName("Util")`)
 //   @name.elsewhere + @name.here          a string: what they call the definition named
 //                                         there, where it says so (`@JvmName("other")`)
-//   @import + @import.source + @import.name   one statement, its spec, bound names;
+//   @import + @import.source + @import.name   one statement, its spec, bound names, or for
+//                                         each child with a source of its own
+//                                         (Python's `import a, b`) one import;
 //                                         `#strip! @import.name` cuts the front
 //                                         (Elixir's `alias A.B` binds `B`)
 //   @import.part                          a part of a statement: with @import, its

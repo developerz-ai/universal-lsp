@@ -294,6 +294,10 @@ These captures say what a shape alone does not:
   list of what nothing uses, an answer about its uses says that such a run is not looked for, and
   `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
   their own.
+- A statement that names several modules: where they are children of the `@import`, or stand each in a
+  child of its own (Python's `import a, b as c`, ECMAScript's `const a = require("a"), b =
+  require("b")`), each is an import, with the names that its match or its part gives. Where they share
+  one child, a list, put `@import` on each source: Make's `include a.mk b.mk`, Julia's `using A, B`.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.

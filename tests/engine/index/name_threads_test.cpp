@@ -11,11 +11,16 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <mutex>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace ulsp::test {
@@ -42,6 +47,16 @@ protected:
         index_ = open();
         snap_ = index_->settle().snapshot;
         ASSERT_GT(snap_->files().size(), 100U);
+    }
+
+    /// The index from its cache, which knows nothing yet of what the syntax says.
+    void reopen() {
+        snap_.reset();
+        index_.reset();
+        index_ = open();
+        index_->reconcile();
+        index_->load_answers();
+        snap_ = index_->snapshot();
     }
 
     std::vector<std::uint32_t> every_symbol() const {
@@ -94,6 +109,73 @@ TEST_P(NameThreadsLimit, SeveralSayWhatOneDoes) {
 }
 
 INSTANTIATE_TEST_SUITE_P(Limits, NameThreadsLimit, testing::Values(1U, 3U, 50U));
+
+/// A function `run` and `files` files of about `bytes` each that call a parameter of theirs so:
+/// that it is one, the syntax alone tells.
+Files parameters_called_run(int files, const std::function<std::size_t(int)>& bytes) {
+    Files out{{"app/core.py", "def run():\n    return 1\n"}};
+    for (int i = 0; i < files; ++i) {
+        const auto n = std::to_string(i);
+        std::string text = "def g" + n + "(run):\n    return run\n";
+        while (text.size() < bytes(i)) {
+            text += "\n\ndef p" + std::to_string(text.size()) + "(a, b):\n    return a + b\n";
+        }
+        out.emplace_back("app/m" + n + ".py", text);
+    }
+    return out;
+}
+
+// `explore` looks with a limit to what is parsed, and parsed one file after the other.
+TEST_F(NameThreads, SeveralParseWhatALimitHasRoomFor) {
+    load(parameters_called_run(8, [](int) { return 20'000; }));
+    std::mutex mutex;
+    std::condition_variable met;
+    std::set<std::thread::id> on;
+    bool alone = false;
+    const auto uses = indexer::unexplained_uses(
+        *snap_, node("app/core.py:run"),
+        {.root = repo(),
+         .threads = several,
+         .most_parsed = std::size_t{1} << 20,
+         .settled = [&](std::uint32_t file, std::uint32_t) {
+             if (file < 2) { // core.py, and the first that has to be parsed
+                 return false;
+             }
+             std::unique_lock lock(mutex);
+             on.insert(std::this_thread::get_id());
+             met.notify_all();
+             alone = alone || !met.wait_for(lock, std::chrono::seconds{10},
+                                            [&] { return on.size() > 1 || alone; });
+             return false;
+         }});
+    EXPECT_TRUE(uses.complete);
+    EXPECT_TRUE(uses.unexplained.empty());
+    EXPECT_FALSE(alone) << "one thread read them all";
+}
+
+// Which of two files gets what is left of the limit their order decides, however many read them.
+TEST_F(NameThreads, ALimitToWhatIsParsedGoesByTheOrderOfTheFiles) {
+    load(parameters_called_run(
+        40, [](int i) { return static_cast<std::size_t>(1'000 + 7'919 * i % 17'000); }));
+    std::set<std::size_t> unread;
+    for (const std::size_t most : {std::size_t{0}, std::size_t{9'000}, std::size_t{70'000},
+                                   std::size_t{200'000}, std::size_t{1} << 20}) {
+        const auto by = [&](std::size_t threads) {
+            reopen();
+            return indexer::unexplained_uses(
+                *snap_, node("app/core.py:run"),
+                {.root = repo(), .threads = threads, .most_parsed = most});
+        };
+        const auto one = by(1);
+        const auto of_several = by(several);
+        EXPECT_EQ(one.unread, of_several.unread) << most;
+        EXPECT_EQ(one.left, of_several.left) << most;
+        EXPECT_EQ(one.complete, of_several.complete) << most;
+        EXPECT_EQ(one.unexplained, of_several.unexplained) << most;
+        unread.insert(one.unread);
+    }
+    EXPECT_GE(unread.size(), 4U) << "the limits differ in what they leave";
+}
 
 // Which files are on disk what was indexed is asked by the thread that has to answer: DiskLooks is
 // not for several at once, and those that judge the files are given the ones to open.

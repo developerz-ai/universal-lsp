@@ -53,6 +53,31 @@ constexpr bool names_type(DefKind kind) noexcept {
     return role_of(kind) == KindRole::type;
 }
 
+/// The name is one of a value, `Till` in `Till.open()`. TypeScript's interface and alias are types
+/// alone, and beside one of them the name still means the value called so.
+constexpr bool names_value(DefKind kind) noexcept {
+    switch (kind) {
+    case DefKind::module:
+    case DefKind::class_:
+    case DefKind::struct_:
+    case DefKind::enum_:
+    case DefKind::function:
+    case DefKind::method:
+    case DefKind::enum_member:
+    case DefKind::constant:
+    case DefKind::variable:
+    case DefKind::field:
+        return true;
+    case DefKind::interface:
+    case DefKind::type:
+    case DefKind::macro:
+    case DefKind::section:
+    case DefKind::route:
+        return false;
+    }
+    return false;
+}
+
 /// What is defined in it is reached through it: a type, or a module.
 constexpr bool owns_members(DefKind kind) noexcept {
     return names_type(kind) || role_of(kind) == KindRole::space;

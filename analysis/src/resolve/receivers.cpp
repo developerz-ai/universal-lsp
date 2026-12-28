@@ -268,11 +268,16 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                              ? local(receiver_sid, RefContext::type, enclosing)
                              : Outcome{};
     const bool imported_too = !self_.imports_by_name.find(receiver_sid).empty();
-    const bool own = std::ranges::any_of(nearest.targets, [&](SymRef t) {
+    const bool inner = std::ranges::any_of(nearest.targets, [&](SymRef t) {
         return extract::names_type(facts_.defs.kind[t.def]) && // a namespace has parts elsewhere
                (imported_too || facts_.defs.parent[t.def] != extract::kNone ||
                 !facts_.block_of(t.def).empty());
     });
+    // `interface Till {}`, `type Till = ..`: no value, and none is hidden by it.
+    const bool no_value = inner && std::ranges::none_of(nearest.targets, [&](SymRef t) {
+                              return extract::names_value(facts_.defs.kind[t.def]);
+                          });
+    const bool own = inner && !no_value;
     if (self_.language != "csharp" && !rust && !own) { // a Rust value is no module of its name
         if (auto imported = imported_member(receiver_sid, name, context, enclosing);
             imported.kind != Outcome::Kind::none) {
@@ -374,7 +379,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return Outcome::park(); // no other class of the name has it for this one
     }
     if (!rust) {
-        auto o = qualified(receiver, name, context, enclosing);
+        auto o = qualified(receiver, name, context, no_value ? extract::kNone : enclosing);
         if (!path) {
             o = members(std::move(o));
         }
@@ -389,7 +394,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
     // where `m` lives. Not found there — an external or unresolved T, or a T
     // without an m — is unknown: never a candidate on some other type.
-    if (!scoped) {
+    if (!scoped && !no_value) {
         types = self_.language == "scala" ? by_name(receiver, RefContext::read, enclosing)
                                           : types_named(receiver, enclosing);
         const auto module = [&](SymRef t) {

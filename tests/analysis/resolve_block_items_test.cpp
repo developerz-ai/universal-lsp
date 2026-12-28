@@ -92,6 +92,28 @@ INSTANTIATE_TEST_SUITE_P(
             "  class Base { static shut() {} }\n  class Fake extends Base {}\n"
             "  Fake.shut();\n}\n",
             "use.ts:run.Base.shut"),
+        // An interface and an alias are no values: `Till` is what it is without them.
+        use("the imported class, beside an interface of the function",
+            "export function run() {\n  interface Till { size: number }\n  Till.open();\n}\n",
+            "shop.ts:Till.open"),
+        use("whatever that interface has",
+            "export function run() {\n  interface Till { open(): void }\n  Till.open();\n}\n",
+            "shop.ts:Till.open"),
+        use("and not what it has",
+            "export function run() {\n  interface Till { open(): void }\n  Till.open();\n}\n",
+            "use.ts:run.Till.open", "none"),
+        use("the imported class, beside an alias of the callback",
+            "suite('one', () => {\n  type Till = { size: number };\n"
+            "  function run() { Till.open(); }\n});\n",
+            "shop.ts:Till.open"),
+        use("the file's class, beside an interface of the function",
+            "class Fake { static shut() {} }\nexport function run() {\n"
+            "  interface Fake { shut(): void }\n  Fake.shut();\n}\n",
+            "use.ts:Fake.shut"),
+        use("and not the interface's",
+            "class Fake { static shut() {} }\nexport function run() {\n"
+            "  interface Fake { shut(): void }\n  Fake.shut();\n}\n",
+            "use.ts:run.Fake.shut", "none"),
         use("the block of a function",
             "export function run() {\n  { function make() { return 2; } }\n  return make();\n}\n",
             "shop.ts:make"),

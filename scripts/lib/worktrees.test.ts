@@ -8,7 +8,6 @@ import {
   inspectWorktrees,
   judge,
   mergedPrsArgv,
-  parseWorktrees,
   QUARANTINE,
   removeStale,
   type Worktree,
@@ -18,63 +17,6 @@ import {
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
 // for them on a machine with a build in every core.
 setDefaultTimeout(60_000);
-
-const PORCELAIN = [
-  'worktree /repo',
-  'HEAD d44b49b9a5d987b1cad5ccdb3d448b06b44f7633',
-  'branch refs/heads/main',
-  '',
-  'worktree /repo/.claude/worktrees/agent-a',
-  'HEAD 59467ba678fbd5e0528f8ca835e89fc4f1f54fad',
-  'branch refs/heads/feat/parsing',
-  'locked claude agent agent-a (pid 405381 start 2254014)',
-  '',
-  'worktree /repo/.claude/worktrees/agent-b',
-  'HEAD f1697e72d86f6c31ebefe2327deb2ed148cc15e7',
-  'detached',
-  '',
-  'worktree /repo/.claude/worktrees/agent\nc',
-  'HEAD 5a5c9338a0a530e34a4745f5fd234732e5cf417e',
-  'branch refs/heads/fix/x',
-  'locked',
-  '',
-].join('\0');
-
-describe('parseWorktrees', () => {
-  it('reads path, head, branch and lock from the porcelain blocks', () => {
-    expect(parseWorktrees(PORCELAIN)).toEqual([
-      {
-        path: '/repo',
-        head: 'd44b49b9a5d987b1cad5ccdb3d448b06b44f7633',
-        branch: 'main',
-        locked: null,
-      },
-      {
-        path: '/repo/.claude/worktrees/agent-a',
-        head: '59467ba678fbd5e0528f8ca835e89fc4f1f54fad',
-        branch: 'feat/parsing',
-        locked: 'claude agent agent-a (pid 405381 start 2254014)',
-      },
-      {
-        path: '/repo/.claude/worktrees/agent-b',
-        head: 'f1697e72d86f6c31ebefe2327deb2ed148cc15e7',
-        branch: null,
-        locked: null,
-      },
-      // A path with a space, and a lock with no reason: still locked.
-      {
-        path: '/repo/.claude/worktrees/agent\nc',
-        head: '5a5c9338a0a530e34a4745f5fd234732e5cf417e',
-        branch: 'fix/x',
-        locked: '',
-      },
-    ]);
-  });
-
-  it('returns nothing for empty output', () => {
-    expect(parseWorktrees('')).toEqual([]);
-  });
-});
 
 describe('judge', () => {
   const wt: Worktree = {
@@ -89,6 +31,7 @@ describe('judge', () => {
     upstreamGone: false,
     mergedPr: null,
     partOfPr: null,
+    recent: false,
     unclean: null,
   };
 
@@ -173,9 +116,14 @@ describe('judge', () => {
 async function repository(gitignore: string) {
   const root = realpathSync(scratchDir('ulsp-worktrees-').dir);
   const git = async (...args: string[]) => {
+    // Of last month: a worktree made just now is somebody's who has not committed yet.
     const res = await run(
       ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
       root,
+      {
+        ...process.env,
+        GIT_COMMITTER_DATE: `@${Math.floor(Date.now() / 1000) - 30 * 86400} +0000`,
+      },
     );
     if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
     return res.stdout;

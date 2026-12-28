@@ -11,7 +11,7 @@ rounded up; nothing runs on a schedule.
 | ------------------------------------------ | --------------------------------------------------------------------------------------------- |
 | a docs-only change                         | detect, the guards, the script tests, the aggregate                                           |
 | a pull request that builds                 | + clang dev suite in 2 jobs, 4 ASan shards, the release build, clang-tidy as needed           |
-| … with most of the engine to compile again | the same in more jobs: 2 for macOS, one for objects                                           |
+| … with most of the engine to compile again | the same in more jobs: one for objects, and 2 for macOS if it runs at all                     |
 | … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                                     |
 | … naming code macOS runs differently       | + the same on macOS                                                                           |
 | … touching graph-lite                      | + Windows, and graph-lite standalone on both                                                  |

@@ -21,7 +21,7 @@ Goal: $ARGUMENTS
 3. **Write `overview.md` plus one `<NN>-<aspect>.md` per separable area of work.** Split by area, not by chapter: the
    slice boundary is the file-set boundary an executor locks on. Slices are not PRs: they become the workstreams of
    one, [`docs/standards/large-work.md`](../../docs/standards/large-work.md).
-4. **Write `status.yml`**, the one tracker: `owner` from `git config user.name`, `worked_by: ""`.
+4. **Write `status.yml`**, the one tracker: `created_by` from `git config user.name`, `worked_by: ""`.
 
 Compact English, fragments, tables. Reference `file:line` and `Class::method`, never paste. Assume `CLAUDE.md`. If a
 slice touches `graph-lite/`, say which vocabulary the executor may **not** use: that guard fires late otherwise.

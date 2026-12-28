@@ -2,15 +2,16 @@
 // (docs/engine/compared-with-codegraph.md).
 //
 //   bun run bench/open_projects_bench.ts <folder of checkouts> --ulsp <ulsp> --codegraph <codegraph> \
-//       [--repos gin,okhttp] [--rounds 3] [--from-nothing] [--json <out.json>]
+//       [--repos gin,okhttp] [--rounds 4] [--from-nothing] [--json <out.json>]
 //
 // An ordinary day: every project was indexed earlier, and nothing runs. Then the projects are
 // opened one by one, each by an agent of its own (`<tool> serve --mcp`, started in the project)
 // that asks one `explore` question and stays. After each, the memory of every process of that tool
 // is added up: launchers, helpers and daemons. Every round starts those processes anew. With all of them open the same kinds of question are
 // timed, 20 names a project; a question counts where both tools answered it. Then all the agents ask
-// theirs at the same time, and the clock stops when the last one has its last answer. What a tool
-// uses of the processors is read for that, and for a minute in which nobody asks.
+// theirs at the same time, and the clock stops when the last one has its last answer: from the second
+// round on, when it is known which questions both answer, and no others. What a tool uses of the
+// processors is read for that, and for a minute in which nobody asks.
 //
 // `--from-nothing` opens them without any index, which ulsp then builds itself. CodeGraph is left
 // out there: it asks for `codegraph init` first, which is another process and ends.
@@ -95,21 +96,48 @@ export function answeredByBoth<T extends Pick<Timed, 'repo' | 'kind' | 'name' | 
   const not = new Set(timed.filter((t) => !t.answered).map(key));
   return timed.filter((t) => !not.has(key(t)));
 }
+/**
+ * Each agent asks its own questions one after the other, all agents at once. A reply that is no
+ * answer ends the run: it is a fast one, and the time would be of fewer questions than it says.
+ */
+export async function askAtOnce(
+  arm: Arm,
+  agents: ReadonlyArray<{
+    session: Pick<Session, 'call'>;
+    asked: ReadonlyArray<Pick<Timed, 'kind' | 'name'>>;
+  }>,
+): Promise<void> {
+  await Promise.all(
+    agents.map(async ({ session, asked }) => {
+      for (const { kind, name } of asked) {
+        const { text } = await session.call(...question(arm, kind, name));
+        if (!answers(arm, text)) {
+          throw new Error(`${arm} answered ${kind} ${name} before, and now: ${text.slice(0, 200)}`);
+        }
+      }
+    }),
+  );
+}
 const MB = 1e6;
 
 if (import.meta.main) {
   const { args, values, switches } = cli({
     usage:
       'bun run bench/open_projects_bench.ts <folder of checkouts> --ulsp <ulsp> ' +
-      '--codegraph <codegraph> [--repos gin,okhttp] [--rounds 3] [--from-nothing] [--json <out.json>]',
+      '--codegraph <codegraph> [--repos gin,okhttp] [--rounds 4] [--from-nothing] [--json <out.json>]',
     about: 'Reads the memory of ulsp and CodeGraph as projects are opened one by one.',
     switches: ['--from-nothing'],
     valued: ['--ulsp', '--codegraph', '--repos', '--rounds', '--json'],
     args: [1, 1],
   });
   const bin = { ulsp: values['--ulsp'] ?? 'ulsp', codegraph: values['--codegraph'] ?? 'codegraph' };
-  const rounds = Number(values['--rounds'] ?? 3);
+  const rounds = Number(values['--rounds'] ?? 4);
   const fromNothing = switches.has('--from-nothing');
+  if (!fromNothing && !(rounds >= 2)) {
+    throw new Error(
+      `--rounds is ${rounds}: the agents ask at once from the second on (fix: 2 or more)`,
+    );
+  }
   const wanted = values['--repos']?.split(',');
   const repos = REPOS.filter((r) => !wanted || wanted.includes(r.dir)).map(({ dir, ext }) => {
     const from = realpathSync(join(args[0] ?? '', dir));
@@ -185,14 +213,15 @@ if (import.meta.main) {
               const answered = answers(arm, reply.text);
               timed.push({ arm, round, repo: dir, kind, name, ms: reply.ms, answered });
             }
-        await use('all agents at once', () =>
-          Promise.all(
-            repos.map(async ({ names }, i) => {
-              for (const name of names)
-                for (const kind of KINDS) await sessions[i]?.call(...question(arm, kind, name));
-            }),
-          ),
-        );
+        if (round > 1) {
+          const both = answeredByBoth(timed.filter((t) => t.round === 1));
+          const agents = repos.map(({ dir }, i) => {
+            const session = sessions[i];
+            if (!session) throw new Error(`no session in ${dir}`);
+            return { session, asked: both.filter((t) => t.arm === arm && t.repo === dir) };
+          });
+          await use('all agents at once', () => askAtOnce(arm, agents));
+        }
       }
     }
 
@@ -220,8 +249,8 @@ if (import.meta.main) {
     ),
   );
   const both = answeredByBoth(timed);
-  const questions = (of: Timed[], kind: Kind) =>
-    of.filter((t) => t.kind === kind && t.arm === 'ulsp' && t.round === 1).length;
+  const questions = (of: Timed[], kind?: Kind) =>
+    of.filter((t) => (kind ?? t.kind) === t.kind && t.arm === 'ulsp' && t.round === 1).length;
   if (timed.length > 0)
     console.log(
       `\n${markdownTable(
@@ -236,6 +265,7 @@ if (import.meta.main) {
         ]),
       )}`,
     );
+  const atOnce = questions(answeredByBoth(timed.filter((t) => t.round === 1)));
   const spent = (arm: Arm, of: Used['of']) => {
     const runs = used.filter((u) => u.arm === arm && u.of === of);
     const seconds = (each: (u: Used) => number) => (median(runs.map(each)) / 1000).toFixed(2);
@@ -247,7 +277,8 @@ if (import.meta.main) {
     `\n${markdownTable(
       ['While', 'ulsp', 'CodeGraph'],
       (['all agents at once', 'a minute without a question'] as const).map((of) => [
-        ...[of, spent('ulsp', of), spent('codegraph', of)],
+        of === 'all agents at once' ? `${of}, ${atOnce} questions` : of,
+        ...[spent('ulsp', of), spent('codegraph', of)],
       ]),
     )}`,
   );

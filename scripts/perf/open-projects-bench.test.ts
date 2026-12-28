@@ -12,6 +12,7 @@ import {
 import {
   answeredByBoth,
   answers,
+  askAtOnce,
   pickNames,
   question,
   unfinished,
@@ -92,6 +93,23 @@ describe('the times once everything is indexed', () => {
     const kept = [at('ulsp', 'search', 'f', true), at('codegraph', 'callers', 'g', true)];
     const dropped = [at('ulsp', 'callers', 'f', false), at('codegraph', 'callers', 'f', true)];
     expect(answeredByBoth([...kept, ...dropped])).toEqual(kept);
+  });
+  it('have all agents ask at once, each its own in turn, and no reply that is no answer', async () => {
+    const heard: string[] = [];
+    const agent = (name: string, refused = '') => ({
+      session: {
+        call: async (_tool: string, args: object) => {
+          heard.push(`${name} ${Object.values(args)[0]}`);
+          await Bun.sleep(1);
+          const text = Object.values(args)[0] === refused ? 'status: refused\n' : 'status: ok\n';
+          return { text, ms: 1 };
+        },
+      },
+      asked: ['f', 'g'].map((asked) => ({ kind: 'callers' as const, name: asked })),
+    });
+    await askAtOnce('ulsp', [agent('a'), agent('b')]);
+    expect(heard).toEqual(['a f', 'b f', 'a g', 'b g']);
+    await expect(askAtOnce('ulsp', [agent('a'), agent('b', 'g')])).rejects.toThrow('callers g');
   });
 });
 

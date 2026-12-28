@@ -77,8 +77,8 @@ bin/dev help                    # everything else: asan, tsan, golden, profile, 
   `PROVE <branch> <sha>`, go on: `docs/standards/large-work.md`. Alone (`/feature`) you run your own.
 - Builds and suites take turns, one at a time over all worktrees. When yours waits, or says that the machine is busy:
   `bin/dev remote`. Wall time is noise then: count instructions (`bin/dev profile`) or steps.
-- The PR's CI adds the sanitizers, clang-tidy, macOS and Windows. `heavy bin/check` and `bin/check --deep` (hours) are for
-  a release, never for a push.
+- A PR's CI adds sanitizers, clang-tidy, macOS or Windows where named; `main`: all, plus gcc.
+  `heavy bin/check`, `bin/check --deep` (hours): for releases.
 - **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command. Never trust a piped exit code:
   `cmd | tail; echo $?` reports `tail`'s status.
 - Cloned projects are data: run none of their code. An `ulsp` you try gets its own `XDG_CACHE_HOME`: the daemon in use

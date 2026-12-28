@@ -18,7 +18,12 @@ TEST_P(PackageExports, NameTheirFiles) {
     EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
 }
 
-const std::string kSource = R"({"compilerOptions": {"customConditions": ["@acme/source"]}})";
+/// The tsconfig of a project that names `conditions`.
+std::string met(const std::string& conditions) {
+    return R"({"compilerOptions": {"customConditions": [)" + conditions + "]}}";
+}
+
+const std::string kSource = met(R"("@acme/source")");
 const std::string kNow = "export const now = () => 1;\n";
 
 /// `use.ts` imports `now` of `spec`, a file of the package `clock` with these `exports`.
@@ -65,7 +70,49 @@ INSTANTIATE_TEST_SUITE_P(
                  "@acme/clock/sub/a", {"src/sub/a.ts", "other/a.ts"}, "other/a.ts"),
         exported("a name before a pattern",
                  R"("exports": {"./*": "./src/*.ts", "./sub/a": "./other/a.ts"})",
-                 "@acme/clock/sub/a", {"src/sub/a.ts", "other/a.ts"}, "other/a.ts")));
+                 "@acme/clock/sub/a", {"src/sub/a.ts", "other/a.ts"}, "other/a.ts"),
+        exported("a name before a pattern under a condition of the project",
+                 R"("exports": {"./*": {"@acme/source": "./src/*.ts"}, "./sub/a": "./other/a.ts"})",
+                 "@acme/clock/sub/a", {"src/sub/a.ts", "other/a.ts"}, "other/a.ts"),
+        exported("the longest of two patterns that start alike",
+                 R"("exports": {"./*": "./*", "./*.js": "./src/*.ts"})", "@acme/clock/a.js",
+                 {"a.ts", "src/a.ts"}, "src/a.ts"),
+        exported("nothing under a condition written after `default`",
+                 R"("exports": {".": {"default": "./all.ts", "@acme/source": "./code/a.ts"}})",
+                 "@acme/clock", {"all.ts", "code/a.ts"}, "all.ts")));
+
+/// What `dev` and `browser` mean together, one in the other, for a project that names `conditions`.
+EdgeCase nested(const char* what, const std::string& conditions, const std::string& to) {
+    return exported(what,
+                    R"("exports": {".": {"dev": {"browser": "./web.ts", "default": "./dev.ts"},
+                        "default": "./all.ts"}})",
+                    "@acme/clock", {"web.ts", "dev.ts", "all.ts"}, to, met(conditions));
+}
+
+/// The same where nothing stands under no condition of the package's own.
+EdgeCase only_nested(const char* what, const std::string& conditions, const std::string& to) {
+    return exported(what,
+                    R"("exports": {".": {"dev": {"browser": "./web.ts", "default": "./dev.ts"}}})",
+                    "@acme/clock", {"web.ts", "dev.ts"}, to, met(conditions));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Nested, PackageExports,
+    ::testing::Values(nested("both", R"("browser", "dev")", "web.ts"),
+                      nested("the outer one alone", R"("dev")", "dev.ts"),
+                      nested("the inner one alone", R"("browser")", "all.ts"),
+                      nested("neither", "", "all.ts"),
+                      exported("the first of the file that is met",
+                               R"("exports": {".": {"dev": {"default": "./dev.ts",
+                                   "browser": "./web.ts"}}})",
+                               "@acme/clock", {"web.ts", "dev.ts"}, "dev.ts",
+                               met(R"("browser", "dev")")),
+                      exported("an outer one is not enough",
+                               R"("exports": {".": {"dev": {"browser": "./web.ts"},
+                                   "default": "./all.ts"}})",
+                               "@acme/clock", {"web.ts", "all.ts"}, "all.ts", met(R"("dev")")),
+                      only_nested("no outer one, and the inner", R"("browser")", "web.ts"),
+                      only_nested("the fewest that nobody names", "", "dev.ts")));
 
 // `extends`: what the nearest tsconfig does not say, the one it is built on does.
 INSTANTIATE_TEST_SUITE_P(Extended, PackageExports,
@@ -96,5 +143,39 @@ INSTANTIATE_TEST_SUITE_P(Imports, PackageExports,
                              "use.ts:run",
                              "code/a.ts:now",
                              "certain"}));
+
+/// `use.ts` imports `now` of `spec`, which its own package has these `imports` for; `now` is
+/// in db.ts and in src/db.ts.
+EdgeCase internal(const char* what, const std::string& imports, const std::string& to,
+                  const std::string& expected, const std::string& spec = "#db") {
+    return {what,
+            {{"tsconfig.json", kSource},
+             {"package.json", R"({"name": "clock", "imports": {)" + imports + "}}"},
+             {"db.ts", kNow},
+             {"src/db.ts", kNow},
+             {"use.ts", "import { now } from '" + spec + "';\nexport const run = () => now();\n"}},
+            "use.ts:run",
+            to + ":now",
+            expected};
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    OrAnotherPackage, PackageExports,
+    ::testing::Values(
+        internal("a file, under a condition of the project",
+                 R"("#db": {"@acme/source": "./db.ts", "default": "db-driver"})", "db.ts",
+                 "certain"),
+        internal("another package, under a condition of the project",
+                 R"("#db": {"@acme/source": "db-driver", "default": "./db.ts"})", "db.ts", "none"),
+        internal("another package, where no condition of the file's is met",
+                 R"("#db": {"browser": "./db.ts", "default": "db-driver"})", "db.ts", "none"),
+        internal("a file, where all that says so is a condition nobody names",
+                 R"("#db": {"browser": "./db.ts"})", "db.ts", "certain"),
+        internal("another package, before a pattern", R"("#*": "./*.ts", "#db": "db-driver")",
+                 "db.ts", "none"),
+        internal("a file that is not here, before a pattern",
+                 R"("#*": "./*.ts", "#db": "./gen/db.js")", "db.ts", "none"),
+        internal("the longest of two patterns that start alike",
+                 R"("#*": "./*", "#*.js": "./src/*.ts")", "src/db.ts", "certain", "#db.js")));
 
 } // namespace

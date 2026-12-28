@@ -29,7 +29,7 @@ TEST(ProjectConfig, ExportConditionsNameTheirFirstTarget) {
     ASSERT_EQ(pkg->exports.size(), 1U);
     ASSERT_EQ(pkg->exports[0].targets.size(), 1U);
     EXPECT_EQ(pkg->exports[0].targets[0].path, "p/src/index.js");
-    EXPECT_EQ(pkg->exports[0].targets[0].condition, "");
+    EXPECT_TRUE(pkg->exports[0].targets[0].conditions.empty());
 }
 
 TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
@@ -46,10 +46,23 @@ TEST(ProjectConfig, ExportConditionsOfItsOwnAreTold) {
     ASSERT_EQ(exports[1].targets.size(), 2U);
     EXPECT_EQ(exports[1].targets[0].path, "p/types/*.d.ts");
     EXPECT_EQ(exports[1].targets[1].path, "p/web/*.js");
-    EXPECT_EQ(exports[1].targets[1].condition, "browser");
+    EXPECT_EQ(exports[1].targets[1].conditions, std::vector<std::string>{"browser"});
 }
 
-// Each target is tried for each import of the name.
+TEST(ProjectConfig, EveryConditionAroundATargetIsKept) {
+    ProjectConfig config("/ws");
+    ASSERT_TRUE(config.set("p/package.json", R"({"name": "p", "exports": {
+        "dev": {"import": {"browser": "./web.ts"}, "default": "./server.ts"}}})"));
+    const auto& targets = config.package_named("p")->exports.at(0).targets;
+    using Conditions = std::vector<std::string>;
+    ASSERT_EQ(targets.size(), 2U);
+    EXPECT_EQ(targets[0].path, "p/web.ts");
+    EXPECT_EQ(targets[0].conditions, (Conditions{"dev", "browser"}));
+    EXPECT_EQ(targets[1].path, "p/server.ts");
+    EXPECT_EQ(targets[1].conditions, Conditions{"dev"});
+}
+
+// Each target is tried for each import of the name. The last to go is what every project may take.
 TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
     ProjectConfig config("/ws");
     std::string many;
@@ -57,9 +70,13 @@ TEST(ProjectConfig, TheTargetsOfAnExportAreCapped) {
         const auto n = std::to_string(i);
         many += (i == 0 ? "\"c" : ", \"c") + n + "\": \"./f" + n + ".js\"";
     }
+    many += R"(, "default": "./all.js")";
     ASSERT_TRUE(config.set("package.json", R"({"name": "p", "exports": {)" + many + "}}"));
     ASSERT_EQ(config.package_named("p")->exports.size(), 1U);
-    EXPECT_EQ(config.package_named("p")->exports[0].targets.size(), 32U);
+    const auto& targets = config.package_named("p")->exports[0].targets;
+    ASSERT_EQ(targets.size(), 32U);
+    EXPECT_EQ(targets[0].path, "all.js");
+    EXPECT_EQ(targets[31].path, "f30.js");
 }
 
 TEST(ProjectConfig, ExportConditionsNestedWithoutEndNameNoTarget) {

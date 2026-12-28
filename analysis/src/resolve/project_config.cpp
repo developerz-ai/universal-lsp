@@ -43,8 +43,9 @@ Doc parse_json(std::string_view content) {
 /// file that nests a hundred thousand must not recurse the stack away.
 constexpr int kMaxConditions = 16;
 
-/// The conditions that Node and TypeScript know by themselves, in the order in which a tree of
-/// sources is most likely to have their file.
+/// The conditions that Node and TypeScript know by themselves. Which of them an import meets is not
+/// known here, so they are tried in the order in which a tree of sources is most likely to have
+/// their file, not in the file's.
 constexpr std::array kConditions{std::string_view{"source"},  std::string_view{"import"},
                                  std::string_view{"default"}, std::string_view{"require"},
                                  std::string_view{"types"},   std::string_view{"node"}};
@@ -52,43 +53,56 @@ constexpr std::array kConditions{std::string_view{"source"},  std::string_view{"
 /// Each target of a name is looked for in each import of it.
 constexpr std::size_t kMaxTargets = 32;
 
-/// Adds every target in `v`, a value of `exports` or `imports`; `condition` is the project's own
-/// around it (PackageTarget::condition).
-void add_targets(yyjson_val* v, const std::string& condition, int depth,
+/// Adds every target in `v`, a value of `exports` or `imports`; `own` are the conditions around it
+/// that are not in kConditions.
+void add_targets(yyjson_val* v, std::vector<std::string_view>& own, int depth,
                  std::vector<PackageTarget>& out) {
-    if (out.size() == kMaxTargets) {
+    if (out.size() == kMaxTargets && !own.empty()) {
         return;
     }
     if (const auto path = str(v); !path.empty()) {
-        out.push_back({.path = std::string(path), .condition = condition});
+        // One under no condition of its own goes before the others, so the cap takes it last.
+        const auto conditional = [](const PackageTarget& t) { return !t.conditions.empty(); };
+        const auto at = own.empty() ? std::ranges::find_if(out, conditional) : out.end();
+        out.insert(at,
+                   PackageTarget{.path = std::string(path),
+                                 .conditions = std::vector<std::string>(own.begin(), own.end())});
+        if (out.size() > kMaxTargets) {
+            out.pop_back();
+        }
         return;
     }
     if (!yyjson_is_obj(v) || depth == kMaxConditions) {
         return;
     }
-    for (const auto known : kConditions) {
-        add_targets(yyjson_obj_getn(v, known.data(), known.size()), condition, depth + 1, out);
-    }
+    // One of its own that counts is one the project names, which is no guess: those go first, in
+    // the order of the file. None that is written after `default` is ever reached.
     yyjson_val* key = nullptr;
     yyjson_obj_iter it = yyjson_obj_iter_with(v);
-    while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+    while ((key = yyjson_obj_iter_next(&it)) != nullptr && str(key) != "default") {
         if (std::ranges::find(kConditions, str(key)) == kConditions.end()) {
-            add_targets(yyjson_obj_iter_get_val(key),
-                        condition.empty() ? std::string(str(key)) : condition, depth + 1, out);
+            own.push_back(str(key));
+            add_targets(yyjson_obj_iter_get_val(key), own, depth + 1, out);
+            own.pop_back();
         }
+    }
+    for (const auto known : kConditions) {
+        add_targets(yyjson_obj_getn(v, known.data(), known.size()), own, depth + 1, out);
     }
 }
 
 std::vector<PackageTarget> targets_of(yyjson_val* v) {
     std::vector<PackageTarget> out;
-    add_targets(v, {}, 0, out);
+    std::vector<std::string_view> own;
+    add_targets(v, own, 0, out);
     return out;
 }
 
-/// A name without a `*` first, then the longest text before it, as Node looks.
+/// A name without a `*` first, then the longest text before it, then the longest, as Node looks.
 void most_specific_first(std::vector<PackageName>& names) {
-    std::ranges::stable_sort(names, std::greater<>{},
-                             [](const PackageName& n) { return n.name.find('*'); });
+    std::ranges::stable_sort(names, std::greater<>{}, [](const PackageName& n) {
+        return std::pair{n.name.find('*'), n.name.size()};
+    });
 }
 
 /// Keeps `next` as what the document in `dir` says: whether that is anything else than before.
@@ -129,6 +143,20 @@ std::vector<std::string> split_command(std::string_view command) {
 }
 
 } // namespace
+
+std::vector<Choice> choices(const PackageName& name, const TsConfig& project) {
+    std::vector<Choice> out;
+    out.reserve(name.targets.size());
+    for (const auto& target : name.targets) {
+        const auto unmet = std::ranges::count_if(target.conditions, [&](const std::string& c) {
+            return std::ranges::find(project.conditions, c) == project.conditions.end();
+        });
+        out.push_back({.target = &target, .unmet = unmet});
+    }
+    std::ranges::stable_sort(
+        out, {}, [](const Choice& c) { return std::pair{c.unmet, c.target->conditions.empty()}; });
+    return out;
+}
 
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
@@ -236,7 +264,7 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         const auto add = [&](std::vector<PackageName>& names, std::string_view name,
                              std::vector<PackageTarget> targets) {
             for (auto& target : targets) {
-                target.path = relativize(dir, target.path);
+                target.path = target.external ? std::string{} : relativize(dir, target.path);
             }
             if (!targets.empty()) {
                 names.push_back({.name = std::string(name), .targets = std::move(targets)});
@@ -258,10 +286,11 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
         most_specific_first(pkg.exports);
         yyjson_obj_iter own = yyjson_obj_iter_with(yyjson_obj_get(root, "imports"));
         while ((key = yyjson_obj_iter_next(&own)) != nullptr) {
-            const auto in_package = [](const PackageTarget& t) { return t.path.starts_with('.'); };
-            auto targets = targets_of(yyjson_obj_iter_get_val(key));
-            if (str(key).starts_with('#') && !targets.empty() && in_package(targets.front())) {
-                std::erase_if(targets, std::not_fn(in_package));
+            if (str(key).starts_with('#')) {
+                auto targets = targets_of(yyjson_obj_iter_get_val(key));
+                for (auto& target : targets) {
+                    target.external = !target.path.starts_with('.');
+                }
                 add(pkg.imports, str(key), std::move(targets));
             }
         }

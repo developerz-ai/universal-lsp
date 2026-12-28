@@ -11,7 +11,7 @@ ulsp_add_test(engine_beneath_test
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_units_test
-    SOURCES units_test.cpp
+    SOURCES units_test.cpp file_time_test.cpp
     LINK    ulsp::engine)
 
 ulsp_add_test(engine_utf8_test

@@ -26,7 +26,8 @@ bool PythonUses::assigned(SymRef member) const {
     const auto cls = defs.parent[member.def];
     const auto at = defs.name_range[member.def].bytes.begin;
     // In document order: the method it is written in is the last of the class before it.
-    for (auto d = member.def; d-- > 0 && d != cls;) {
+    for (auto next = member.def; next > 0 && next - 1 != cls; --next) {
+        const auto d = next - 1;
         if (defs.parent[d] == cls && extract::callable(defs.kind[d])) {
             return at < defs.range[d].bytes.end;
         }

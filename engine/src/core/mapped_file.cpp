@@ -2,6 +2,7 @@
 
 #include "core/meddle_with_read.hpp"
 #include "engine/core/beneath.hpp"
+#include "engine/core/file_time.hpp"
 #include "engine/core/handles.hpp"
 
 #include <algorithm>
@@ -103,10 +104,6 @@ std::string last_error() {
     return std::generic_category().message(errno);
 }
 
-std::int64_t nanoseconds(const timespec& time) {
-    return static_cast<std::int64_t>(time.tv_sec) * 1'000'000'000 + time.tv_nsec;
-}
-
 Result<Stamp> stamp_of(Native file, const std::filesystem::path& path) {
     struct stat info {};
 
@@ -123,8 +120,8 @@ Result<Stamp> stamp_of(Native file, const std::filesystem::path& path) {
     const timespec& written = info.st_mtim;
     const timespec& changed = info.st_ctim;
 #endif
-    return Stamp{static_cast<std::uint64_t>(info.st_size), nanoseconds(written),
-                 nanoseconds(changed)};
+    return Stamp{static_cast<std::uint64_t>(info.st_size), file_time_ns(written),
+                 file_time_ns(changed)};
 }
 
 /// How many bytes from `offset` on came to `into`, 0 at the end; -1: it cannot be read.

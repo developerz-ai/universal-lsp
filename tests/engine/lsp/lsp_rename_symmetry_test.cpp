@@ -155,7 +155,7 @@ TEST_P(LspRenameSymmetry, EachPlaceThatARenameWritesWritesTheSame) {
     std::size_t renamed = 0;
     for (const Loc& definition : definitions) {
         const auto places = written(definition);
-        renamed += places ? 1 : 0;
+        renamed += places ? 1U : 0U;
         for (const Loc& place : places.value_or(std::set<Loc>{})) {
             if (const auto& from = written(place); from && *from != *places) {
                 wrong.insert(std::get<0>(definition) + ":" +

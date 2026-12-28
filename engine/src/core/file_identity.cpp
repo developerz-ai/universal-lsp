@@ -1,5 +1,7 @@
 #include "engine/core/file_identity.hpp"
 
+#include "engine/core/file_time.hpp"
+
 #include <system_error>
 
 #if !defined(_WIN32)
@@ -29,8 +31,7 @@ std::optional<FileIdentity> identify(const std::filesystem::path& file) {
     const auto& mtime = st.st_mtim;
 #endif
     return FileIdentity{static_cast<std::uint64_t>(st.st_ino),
-                        static_cast<std::uint64_t>(st.st_size),
-                        static_cast<std::int64_t>(mtime.tv_sec) * 1'000'000'000 + mtime.tv_nsec};
+                        static_cast<std::uint64_t>(st.st_size), file_time_ns(mtime)};
 #endif
 }
 

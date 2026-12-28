@@ -41,17 +41,21 @@ bool DiskLooks::as_indexed(const IndexSnapshot& snap, const std::filesystem::pat
             state_->root.emplace(std::move(opened.value()));
         }
     }
-    if (!state_->root) {
+    const auto& opened = state_->root;
+    if (!opened) {
         return false;
     }
-    auto& same = state_->same[file];
-    if (!same) {
-        ++state_->taken;
-        const auto found = workspace::detail::stat_in(*state_->root, snap.files()[file]->path);
-        // One that cannot be looked at is the reader's to find out about.
-        same = found && found.value() && workspace::signature_of(found.value()->stat) == indexed;
+    auto& known = state_->same[file];
+    if (known) {
+        return *known;
     }
-    return *same;
+    ++state_->taken;
+    const auto found = workspace::detail::stat_in(*opened, snap.files()[file]->path);
+    // One that cannot be looked at is the reader's to find out about.
+    const auto entry = found ? found.value() : std::nullopt;
+    const bool same = entry && workspace::signature_of(entry->stat) == indexed;
+    known = same;
+    return same;
 }
 
 std::size_t DiskLooks::taken() const noexcept {

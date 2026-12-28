@@ -262,6 +262,36 @@ TEST(QueryWalk, InADeepTreeFindsWhatUpstreamFinds) {
     EXPECT_GT(accepted, 30);
 }
 
+// `(a)?` matches nothing at every node too: such a match begins at the pattern's end, whose depth
+// is no depth, and what upstream reckons with it fits in 16 bits.
+TEST(QueryWalk, APatternWhoseRootIsOptionalMatchesAsUpstreams) {
+    const std::string text = "f(g(1), [a, h(2)]);\nif (a) { b(); }\n";
+    const auto tree = parsed("typescript", text);
+    const auto root = ts_tree_root_node(tree.get());
+    ASSERT_FALSE(ts_node_has_error(root));
+    for (const char* const query :
+         {"(call_expression (arguments))? @c", "(identifier)* @all", "(call_expression)?\n(_) @any",
+          "(_) @any\n(call_expression (arguments (_)* @a))?",
+          "[(identifier) (number)]? @one\n(array (_)? @first)", "((identifier) (arguments))?"}) {
+        const auto said = same(language("typescript").ts_language(), query, {root});
+        EXPECT_FALSE(said.starts_with("error")) << query;
+        EXPECT_NE(said.find("pattern 0:"), std::string::npos) << query;
+    }
+}
+
+// 16 bits of a depth begin again at 65,536 levels: a match that begins there stands behind one
+// from further up, with a smaller number. The one from further up still has to be found.
+TEST(QueryWalk, AMatchAroundATreeOf65000LevelsIsFound) {
+    const std::string text =
+        std::string(96, '!') + "[a, " + std::string(65447, '!') + "[b, 2], 1];\n";
+    const auto tree = parsed("typescript", text);
+    const auto root = ts_tree_root_node(tree.get());
+    ASSERT_FALSE(ts_node_has_error(root));
+    const auto said =
+        same(language("typescript").ts_language(), "(array (identifier) @i (number) @n)", {root});
+    EXPECT_NE(said.find("pattern 0: 0=identifier[97,98)"), std::string::npos);
+}
+
 std::vector<std::string> builtin_ids() {
     std::vector<std::string> out;
     for (const auto& grammar : grammars()) {

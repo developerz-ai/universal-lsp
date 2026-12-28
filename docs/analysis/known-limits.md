@@ -327,8 +327,8 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   signatures each has a say, for which of them a call means depends on the types of all it is given:
   where two of those that have the place say two things, or one says nothing that a name says, `c`
   has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
-  a parameter of a type written in place (`(cb: (x: Row["owner"]) => void)`), that of a function
-  given behind a spread argument, and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
+  that of a function given behind a spread argument, one whose type is a member's in the list itself
+  (`(cb: (x: Row["owner"]) => void)`), and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
   In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
 - **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
   is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
@@ -825,7 +825,9 @@ the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explai
     1 188. It has a type since (`Callbacks`), and these numbers are from before;
   - an entry of an object literal, at its key and where it is read (`KEYS.ENTER` of
     `export const KEYS = { ENTER: "Enter" } as const`): some 3 800 of excalidraw's 8 642;
-  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807.
+  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807: both have a type
+    since, as has what is written in place (`InPlace`), but not `Row["name"]` through an alias of
+    another file (`export type Name = Row["name"]`) nor a member of `A & { b: B }` in an annotation.
 
   `import "./till.scss"` goes to that file, where the compiler goes to `declare module "*.scss"`.
   **Definitions** 50.9% found. Of the 2 369 not listed, 1 568 are members of object and type literals

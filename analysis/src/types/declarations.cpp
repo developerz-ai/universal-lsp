@@ -347,6 +347,8 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
             }
         } else if (rules_.style == Style::rust) {
             alias_type(n, r, depth);
+        } else if (script()) {
+            unnamed_.of_alias(n, r, depth);
         }
         return;
     }
@@ -412,7 +414,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     }
     const auto outer = std::exchange(header_, {});
     solver_.enter_class(sym);
-    const auto members = own_members_of(body, sym, depth);
+    const auto members = unnamed_.own_members_of(body, sym, depth);
     hoist_types(members);
     header_members(n, r, sym, self, depth);
     declare_fields(members, sym);

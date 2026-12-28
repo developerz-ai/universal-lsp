@@ -14,9 +14,10 @@
 
 namespace ulsp::analysis::extract::detail {
 
-/// Defs::parameters of `method`. Empty in a language where a class has one method of a name,
-/// and where they are not plainly said.
-std::string parameters_of(std::string_view language, TSNode method, std::string_view source);
+/// Defs::parameters of `method`, whose name is at byte `at`. Empty in a language where a class has
+/// one method of a name, and where they are not plainly said.
+std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
+                          std::uint32_t at);
 
 /// modifier::virtual_, override_ and final_ of a C++ member function: they stand before and
 /// behind its declarator, and `method` may be that declarator alone.

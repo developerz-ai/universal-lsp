@@ -454,9 +454,10 @@ void Collector::add_defs(FileFacts& f, Interner& intern, Rows& rows) const {
                                      : script_blocks.around(d.node, outer));
             const bool kotlin =
                 f.language == "kotlin" && (kind == DefKind::function || kind == DefKind::type);
-            auto called = kind == DefKind::method || script || kotlin
-                              ? parameters_of(f.language, d.node, source_)
-                              : std::string{};
+            auto called =
+                kind == DefKind::method || script || kotlin
+                    ? parameters_of(f.language, d.node, source_, defs.name_range.back().bytes.begin)
+                    : std::string{};
             if (called.empty()) {
                 called = f.language == "rust" && kind == DefKind::macro
                              ? std::string(rust_hands_on(d.node, source_))

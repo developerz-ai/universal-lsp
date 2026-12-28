@@ -41,6 +41,11 @@ struct Binding {
     bool overloaded = false;
     /// Read, so in Doubts::handed.
     bool handed = false;
+    /// A function that is declared further down (TypeScript): its arity is not read yet.
+    bool hoisted = false;
+
+    /// A function by declaration, and no variable that may hold one.
+    bool function() const noexcept { return arity != kNoId || overloaded || hoisted; }
 };
 
 struct Scope {

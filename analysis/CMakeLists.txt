@@ -170,6 +170,7 @@ add_library(ulsp_analysis
     src/resolve/ambient_modules.cpp
     src/resolve/shared_packages.cpp
     src/resolve/imports.cpp
+    src/resolve/in_place.cpp
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/variable_receivers.cpp
@@ -313,6 +314,7 @@ add_library(ulsp_analysis
     src/types/solver.cpp
     src/types/switches.cpp
     src/types/term.cpp
+    src/types/unnamed_types.cpp
     src/types/values.cpp
     src/types/wakeup.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)

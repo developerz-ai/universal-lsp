@@ -360,6 +360,13 @@ count as changed.
   given. An interface with several call signatures takes in each place what any of them does, and
   the resolver asks each: they have to say one type, or there is none. The body behind the
   signatures of an overloaded function has no say (`(:-)`), for no call sees it.
+- **A TypeScript type that no name says** (`types/unnamed_types.cpp`, `resolve/in_place.cpp`). One
+  that is written in place, `{ scene: Scene }`, is a class without a name to Tier 3, whose members
+  are the definitions it has anyway (`create.scene`). Its hint says where it is, `{}:+30:16`: from the
+  name of the definition around the hint on, and how long, so that a save that moves the text changes
+  none. `App["scene"]` is the member's type, `ReturnType<typeof make>` what a call of `make` gives,
+  `InstanceType<typeof App>` an `App`. A member whose type is a type parameter of the function around
+  has none, for each call makes another of it.
 - **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
   `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
   whole, a constant's or a field's, the member is that type's, but one of a body of its own comes

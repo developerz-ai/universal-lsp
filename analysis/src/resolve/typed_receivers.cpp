@@ -3,6 +3,7 @@
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
 #include "function_types.hpp"
+#include "in_place.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
@@ -29,6 +30,9 @@ Outcome Lookup::member_of_type(const TypeIn& in, std::string_view name, RefConte
                                bool or_module) {
     const auto type = in.type;
     const auto enclosing = in.enclosing;
+    if (type.starts_with(extract::kInPlace)) {
+        return member_in_place(self_, in, consult(name), context);
+    }
     if (const auto row = loads(facts_, type)) { // `(await import("./cmd")).run()`
         const auto& from = self_.imports[*row];
         auto o = in_exports(from.targets, name, context);

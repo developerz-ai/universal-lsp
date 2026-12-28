@@ -5,6 +5,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -15,7 +16,8 @@ namespace ulsp::analysis::extract::detail {
 /// (extract::kFunctionType), and `|<Handler,Middleware>` that it is one of two (kOneOf). An
 /// interface with several call signatures takes in each place what any of them does. Of a type
 /// that is another one, that one: `(:Handler<=>)` (kCalledAs).
-std::string typescript_parameters(TSNode definition, std::string_view source);
+/// What is written in place is counted from `at`, where the definition's name is (kInPlace).
+std::string typescript_parameters(TSNode definition, std::string_view source, std::uint32_t at);
 
 } // namespace ulsp::analysis::extract::detail
 

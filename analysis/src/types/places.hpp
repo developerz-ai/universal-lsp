@@ -45,6 +45,10 @@ private:
     StringMap<std::vector<std::uint32_t>> words_; // where each first name of a path stands, sorted
 };
 
+/// `hint`, whose types written in place (extract::kInPlace, TypeScript's) are counted from the
+/// start of the file, as said in definition `in`.
+std::string counted_from(const extract::FileFacts& facts, std::uint32_t in, std::string hint);
+
 } // namespace ulsp::analysis::types
 
 #endif // ULSP_ANALYSIS_SRC_TYPES_PLACES_HPP

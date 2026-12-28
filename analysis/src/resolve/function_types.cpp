@@ -61,11 +61,23 @@ std::optional<TypeIn> FunctionTypes::same(TypeIn a, const TypeIn& b) {
                    : in_.rec(in.file).surface().defs.parent[in.enclosing];
     };
     const bool spelled = a.file == b.file && a.type == b.type && parent(a) == parent(b);
+    // A type written in place is counted from the definition that says it.
+    const auto in_place = [](std::string_view hint) {
+        return hint.find(extract::kInPlace) != std::string_view::npos;
+    };
+    const auto given_by = [](const TypeIn& in) {
+        return in.given_in ? in.given_in->enclosing : in.enclosing;
+    };
+    if (((in_place(a.type) || in_place(a.argument)) && a.enclosing != b.enclosing) ||
+        (in_place(a.given) && given_by(a) != given_by(b))) {
+        return std::nullopt;
+    }
     const bool holds = a.argument == b.argument && a.given == b.given && a.library == b.library;
     if (spelled && holds) {
         return a;
     }
-    if (a.type == extract::kFunctionType || a.type == extract::kOneOf) {
+    if (a.type == extract::kFunctionType || a.type == extract::kOneOf || in_place(a.type) ||
+        in_place(b.type)) {
         return std::nullopt;
     }
     if (!spelled) {
@@ -157,6 +169,9 @@ FunctionTypes::Said FunctionTypes::of(const TypeIn& type, std::uint32_t at, int 
             rest.remove_prefix(std::min(end + 1, rest.size()));
         }
         return out;
+    }
+    if (type.type.starts_with(extract::kInPlace)) {
+        return {.told = true}; // its members say how it is used, none that it is called
     }
     if (const auto named = definition(type)) {
         return of_definition(*named, inside(*named, type), at, depth);

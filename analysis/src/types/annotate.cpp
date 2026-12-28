@@ -345,8 +345,8 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
             continue;
         }
         const auto hint = hint_of(types, locals, each.type, each.name.begin, method->second);
-        if (hint.empty() || hint == extract::kUndecided) {
-            continue;
+        if (hint.empty() || hint == extract::kUndecided || hint.starts_with(extract::kInPlace)) {
+            continue; // one written in place: its members are no type's, to be implemented
         }
         facts.defs.receiver.resize(facts.defs.size());
         facts.defs.receiver[method->second] = add(hint);
@@ -415,7 +415,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             if (as_path && hint == extract::kUndecided) {
                 return;
             }
-            refs.receiver_type[r] = add(held(*it->second, hint));
+            refs.receiver_type[r] = add(held(*it->second, counted_from(facts, in, hint)));
             refs.receiver_via[r] = via;
         };
         const auto type = it->second->type;
@@ -454,7 +454,10 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         // C's column says a typedef's struct as it is spelled.
         const auto seen = [&](std::string hint) {
-            return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint));
+            return c ? hint
+                     : counted_from(
+                           facts, i,
+                           locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint)));
         };
         const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
             if (hint != extract::kUndecided) {

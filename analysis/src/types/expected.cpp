@@ -186,8 +186,7 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         }
         return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
-    if (cr->role == Role::identifier &&
-        (bound == nullptr || bound->arity != kNoId || bound->overloaded)) {
+    if (cr->role == Role::identifier && (bound == nullptr || bound->function())) {
         return walk_->store_.nominal(walk_->store_.intern(takes(walk_->text(callee), parameter)));
     }
     if (cr->role == Role::identifier && walk_->rules_.closed_classes) {

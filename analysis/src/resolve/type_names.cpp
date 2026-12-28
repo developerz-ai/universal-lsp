@@ -66,6 +66,9 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 }
 
 std::optional<SymRef> Lookup::type_in(const TypeIn& in, Provenance& provenance) {
+    if (in.type.starts_with(extract::kInPlace)) {
+        return std::nullopt; // no definition: member_of_type() knows its members
+    }
     const auto here = std::exchange(at_, in.at);
     const auto found = type_named(in.type, in.enclosing, provenance);
     if (found && !in.also.empty() && InheritedTypes(*this).differs(in, *found)) {

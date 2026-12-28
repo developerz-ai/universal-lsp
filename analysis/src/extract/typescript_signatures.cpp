@@ -77,6 +77,9 @@ bool behind_signatures(TSNode definition, std::string_view source) {
                parse::node_text(field(definition, "name"), source);
 }
 
+/// Of what no call reaches: kCalledAs a kNoFunction.
+constexpr std::string_view kNothingCalls = "(:-)";
+
 bool one_name(TSNode type) {
     constexpr std::array names{std::string_view{"type_identifier"},
                                std::string_view{"nested_type_identifier"},
@@ -107,6 +110,11 @@ std::string one_of(std::span<const std::string> said) {
             const auto end = first_step(rest);
             add(rest.substr(0, end));
             rest.remove_prefix(std::min(end + 1, rest.size()));
+        }
+    }
+    if (each.size() > 1) { // which of several is written in place, nobody asks
+        for (const auto type : std::exchange(each, {})) {
+            add(type.starts_with(kInPlace) ? kNoFunction : type);
         }
     }
     if (each.size() < 2 || each.size() > kMost) {
@@ -191,8 +199,9 @@ List merged(const std::vector<List>& all) {
 /// Types as far as one name says whose members a value of one has.
 class Spelling {
 public:
-    /// As seen from `node`, in all the type parameters around it.
-    Spelling(TSNode node, std::string_view source) : source_(source) {
+    /// As seen from `node`, in all the type parameters around it. `at`: see
+    /// typescript_parameters().
+    Spelling(TSNode node, std::string_view source, std::uint32_t at) : source_(source), at_(at) {
         bool typed = false; // the type that `=` is about is known
         for (auto around = node; !ts_node_is_null(around); around = parse::parent_of(around)) {
             const auto kind = type_of(around);
@@ -241,7 +250,7 @@ public:
         }
         if (kind == "object_type") {
             const auto called = signatures(node, depth);
-            return called ? function(called->text()) : std::string(kNoFunction);
+            return called ? function(called->text()) : in_place(node);
         }
         if (kind == "predefined_type") {
             const auto name = parse::node_text(node, source_);
@@ -322,6 +331,17 @@ private:
         }
     }
 
+    std::string in_place(TSNode node) const {
+        bool any = false; // `{}` and `{ [id: string]: Row }` have none to speak of
+        for (const TSNode member : parse::named_children(node)) {
+            any = any || type_of(member) == "property_signature" ||
+                  type_of(member) == "method_signature";
+        }
+        const auto begin = ts_node_start_byte(node);
+        return any ? spelled_in_place(std::int64_t{begin} - at_, ts_node_end_byte(node) - begin)
+                   : std::string(kNoFunction);
+    }
+
     static std::string told(std::string type) { return type == kNoFunction ? std::string{} : type; }
 
     static std::string function(const std::string& takes) {
@@ -341,7 +361,7 @@ private:
         if (ts_node_is_null(free->bound)) {
             return {};
         }
-        Spelling outside(source_); // `T extends Tool`: another of them there is not told
+        Spelling outside(source_, at_); // `T extends Tool`: another of them there is not told
         std::ranges::transform(free_, std::back_inserter(outside.free_), [](Free each) {
             return Free{.name = each.name, .bound = {}, .given = false};
         });
@@ -401,9 +421,10 @@ private:
         }
     }
 
-    explicit Spelling(std::string_view source) : source_(source) {}
+    Spelling(std::string_view source, std::uint32_t at) : source_(source), at_(at) {}
 
     std::string_view source_;
+    std::uint32_t at_;
     std::vector<Free> free_; // the innermost first
 };
 
@@ -424,7 +445,7 @@ std::string called_as(const std::string& type, bool named) {
 
 } // namespace
 
-std::string typescript_parameters(TSNode definition, std::string_view source) {
+std::string typescript_parameters(TSNode definition, std::string_view source, std::uint32_t at) {
     if (type_of(definition) == "export_statement") {
         definition = field(definition, "declaration");
     }
@@ -433,20 +454,21 @@ std::string typescript_parameters(TSNode definition, std::string_view source) {
     }
     const auto kind = type_of(definition);
     if (kind == "interface_declaration") {
-        const auto takes = Spelling(definition, source).signatures(field(definition, "body"));
+        const auto takes = Spelling(definition, source, at).signatures(field(definition, "body"));
         return takes ? listed(takes->text()) : std::string{};
     }
     if (kind == "type_alias_declaration") {
-        const auto type = Spelling(definition, source).type(field(definition, "value"), false);
-        return type == kNoFunction ? std::string(kCalledAs) + type + ')'
-                                   : called_as(type, type.ends_with('>'));
+        const auto type = Spelling(definition, source, at).type(field(definition, "value"), false);
+        const bool shape = type == kNoFunction || type.starts_with(kInPlace);
+        return shape ? std::string(kNothingCalls) : called_as(type, type.ends_with('>'));
     }
     if (behind_signatures(definition, source)) {
-        return std::string(kCalledAs) + std::string(kNoFunction) + ")";
+        return std::string(kNothingCalls);
     }
     const auto function = held_function(definition);
     if (!ts_node_is_null(function)) {
-        const auto takes = Spelling(function, source).list(field(function, "parameters"), false);
+        const auto takes =
+            Spelling(function, source, at).list(field(function, "parameters"), false);
         if (const auto text = takes.text(); !text.empty()) {
             return listed(text);
         }
@@ -457,7 +479,7 @@ std::string typescript_parameters(TSNode definition, std::string_view source) {
     if (ts_node_is_null(written) || (!held && one_name(ts_node_named_child(written, 0)))) {
         return {}; // of most members its Defs::type says all
     }
-    return called_as(Spelling(definition, source).type(written, false), held);
+    return called_as(Spelling(definition, source, at).type(written, false), held);
 }
 
 } // namespace ulsp::analysis::extract::detail

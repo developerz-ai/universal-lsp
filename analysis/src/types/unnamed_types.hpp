@@ -1,0 +1,54 @@
+// TypeScript's types that no name says: one written in place, `{ scene: Scene }`, a member of
+// another, `App["scene"]`, what a function returns, `ReturnType<typeof make>`, and several at
+// once, `A & { at: Date }` (intersections.cpp).
+#ifndef ULSP_ANALYSIS_SRC_TYPES_UNNAMED_TYPES_HPP
+#define ULSP_ANALYSIS_SRC_TYPES_UNNAMED_TYPES_HPP
+
+#include "analysis/support/strings.hpp"
+#include "analysis/types/term.hpp"
+
+#include <tree_sitter/api.h>
+
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::types {
+
+struct NodeRule;
+
+namespace detail {
+
+class Generator;
+
+class UnnamedTypes {
+public:
+    explicit UnnamedTypes(Generator& walk) : walk_(&walk) {}
+
+    /// The type `n`, a node that no row of the plugin describes.
+    TermId read(TSNode n, int depth);
+    /// `ReturnType<typeof make>`, `InstanceType<typeof App>`: the type that `name` works out of
+    /// what `arguments` holds; kNoId for any other name.
+    TermId worked_out(std::string_view name, TSNode arguments, int depth);
+    /// The alias `n` of a type that has a name or a shape of its own: what is written in place in
+    /// it has members with types, whoever reads them.
+    void of_alias(TSNode n, const NodeRule& r, int depth);
+    /// What stands in the body `body` of `sym`; the parts of `A & B` that have a name become
+    /// bases of it.
+    std::vector<TSNode> own_members_of(TSNode body, Sym sym, int depth);
+
+private:
+    /// `{ scene: Scene }`: a class without a name, one for each place where one is written.
+    TermId in_place(TSNode n, int depth);
+    /// `(props: { scene: Scene }) => void`: what is written in place in it has members with types.
+    void of_function(TSNode n, int depth);
+    /// `App["scene"]`, `Rows[number]`.
+    TermId member_of(TSNode n, int depth);
+
+    Generator* walk_;
+    FlatMap<const void*, TermId> in_place_; // by the id of the node
+};
+
+} // namespace detail
+} // namespace ulsp::analysis::types
+
+#endif // ULSP_ANALYSIS_SRC_TYPES_UNNAMED_TYPES_HPP

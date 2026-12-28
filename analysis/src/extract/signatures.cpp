@@ -262,7 +262,8 @@ std::string rust(TSNode function, std::string_view source) {
 
 } // namespace
 
-std::string parameters_of(std::string_view language, TSNode method, std::string_view source) {
+std::string parameters_of(std::string_view language, TSNode method, std::string_view source,
+                          std::uint32_t at) {
     const auto kind = type_of(method);
     std::string out;
     if (language == "java" && kind == "method_declaration") {
@@ -280,7 +281,7 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
     } else if (language == "rust" && kind.starts_with("function_")) {
         out = rust(method, source);
     } else if (language == "typescript" || language == "tsx") {
-        out = typescript_parameters(method, source);
+        out = typescript_parameters(method, source, at);
     }
     return out.size() > kLongestList ? std::string{} : out;
 }

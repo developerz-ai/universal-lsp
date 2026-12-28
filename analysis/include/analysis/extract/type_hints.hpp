@@ -3,9 +3,11 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 #define ULSP_ANALYSIS_EXTRACT_TYPE_HINTS_HPP
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 
 namespace ulsp::analysis::extract {
@@ -242,6 +244,39 @@ inline constexpr std::string_view kCalledAs = "(:";
 /// The step `'(0)`: what the function, which the type is, is called with first.
 constexpr bool calls_with(std::string_view step) noexcept {
     return step.starts_with("'(");
+}
+
+/// A type that is written in place, `{ scene: Scene }`, and that no name says: where it begins and
+/// how long it is, `{}:+9:16`, `{}:-300:16`. It is counted from the name of the definition around
+/// the hint, which is the one that says it, or the one a reference is in; from the start of the
+/// file where there is none. So a hint is the same after a save that only moves the text.
+inline constexpr std::string_view kInPlace = "{}:";
+
+inline std::string spelled_in_place(std::int64_t from, std::uint32_t length) {
+    return std::string(kInPlace) + (from < 0 ? "" : "+") + std::to_string(from) + ":" +
+           std::to_string(length);
+}
+
+struct InPlace {
+    std::int64_t from = 0;
+    std::uint32_t length = 0;
+};
+
+/// Of a type that starts with kInPlace.
+constexpr InPlace in_place(std::string_view type) noexcept {
+    type.remove_prefix(kInPlace.size());
+    const bool before = type.starts_with('-');
+    const auto number = [](std::string_view digits) {
+        std::int64_t out = 0;
+        for (const char c : digits.substr(0, 12)) {
+            out = c < '0' || c > '9' ? out : out * 10 + (c - '0');
+        }
+        return out;
+    };
+    const auto colon = std::min(type.find(':'), type.size());
+    const auto from = number(type.substr(0, colon));
+    return {.from = before ? -from : from,
+            .length = static_cast<std::uint32_t>(number(type.substr(colon)))};
 }
 
 /// The name in a hint, whatever stands in front of it.

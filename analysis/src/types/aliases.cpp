@@ -10,7 +10,8 @@ namespace ulsp::analysis::types::detail {
 
 bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    if (!r.field.empty() || annotation_rule(body) == nullptr) {
+    const bool member = script() && std::string_view(ts_node_type(body)) == "lookup_type";
+    if (!r.field.empty() || (annotation_rule(body) == nullptr && !member)) {
         return false; // an object type: members, read like a class body
     }
     if (rules_.style == Style::rust) {

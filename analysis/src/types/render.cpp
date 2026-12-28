@@ -1,11 +1,13 @@
-// Types spelled for people, the way each language's own tools spell them
-// (LuaLS for Lua, RBS for Ruby). Unknown is spelled `unknown` in all; past a
-// nesting depth, `…`.
+// Types spelled for people, the way each language's own tools spell them (LuaLS for Lua, RBS for
+// Ruby). Unknown is spelled `unknown` in all; past a nesting depth, `…`.
 #include "analysis/extract/type_hints.hpp"
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
 #include <optional>
+#include <span>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::types {
 namespace {
@@ -28,10 +30,9 @@ struct Spelling {
     /// A function's result before its parameters, `function_result` after
     /// them (C `Store (char)`).
     bool result_first = false;
-    /// A function hovered at its name, the way the language declares one:
-    /// the keyword before the name (`func `) and what stands between its
-    /// parameters and its result (`) -> `); without the keyword, the result
-    /// comes first (`Store find(String)`). Both empty: spelled as a type.
+    /// A function hovered at its name, the way the language declares one: the keyword before the
+    /// name (`func `) and what stands between its parameters and its result (`) -> `); without the
+    /// keyword, the result comes first (`Store find(String)`). Both empty: spelled as a type.
     std::string_view named_open = "";
     std::string_view named_result = "";
 };
@@ -162,18 +163,14 @@ private:
         case TermKind::record: {
             const auto labels = store_.labels(t);
             const auto args = store_.args(t);
-            std::string out = "{ ";
-            for (std::size_t i = 0; i < labels.size() && !exhausted_; ++i) {
-                const auto label = store_.name(labels[i]);
-                if (!consume(label.size())) {
+            std::vector<std::pair<std::string_view, TermId>> members;
+            for (std::size_t i = 0; i < labels.size(); ++i) {
+                if (!consume(store_.name(labels[i]).size())) {
                     return {};
                 }
-                out += std::string(i == 0 ? ""
-                                   : ts_  ? "; "
-                                          : ", ") +
-                       std::string(label) + ": " + spell(args[i], depth + 1);
+                members.emplace_back(store_.name(labels[i]), args[i]);
             }
-            return labels.empty() ? "{}" : out + " }";
+            return shape(members, depth);
         }
         case TermKind::table: {
             if (std::ranges::find(open_tables_, term.name) != open_tables_.end()) {
@@ -190,13 +187,9 @@ private:
                 fields.emplace_back(label, type);
             }
             std::ranges::sort(fields);
-            std::string out = "{ ";
-            for (std::size_t i = 0; i < fields.size() && !exhausted_; ++i) {
-                out += (i == 0 ? "" : ", ") + std::string(fields[i].first) + ": " +
-                       spell(fields[i].second, depth + 1);
-            }
+            auto out = shape(fields, depth);
             open_tables_.pop_back();
-            return fields.empty() ? "{}" : out + " }";
+            return out;
         }
         case TermKind::union_: {
             // Sorted, the null-like last: `Store | None`, `number | undefined`.
@@ -233,6 +226,17 @@ private:
         const Term& term = store_.term(t);
         const auto args = store_.args(t);
         std::string name(shown(term.name));
+        if (name.starts_with(extract::kInPlace)) { // a type written in place: what it says
+            std::vector<std::pair<std::string_view, TermId>> members;
+            for (const auto& [member, type] : solver_.find_class(term.name)->members) {
+                if (!consume(store_.name(member).size())) {
+                    return {};
+                }
+                members.emplace_back(store_.name(member), type);
+            }
+            std::ranges::sort(members);
+            return shape(members, depth);
+        }
         if (args.empty()) {
             return name;
         }
@@ -251,6 +255,17 @@ private:
             out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
         }
         return out + std::string(how_.arguments_close);
+    }
+
+    /// `{ at: Date; scene: Scene }`, whose names are paid for.
+    std::string shape(std::span<const std::pair<std::string_view, TermId>> members, int depth) {
+        const std::string_view between = ts_ ? "; " : ", ";
+        std::string out;
+        for (const auto& [name, type] : members) {
+            out += out.empty() ? std::string_view("{ ") : between;
+            out += std::string(name) + ": " + spell(type, depth + 1);
+        }
+        return out.empty() ? "{}" : out + " }";
     }
 
     const TypeStore& store_;
@@ -409,7 +424,8 @@ std::string FileTypes::path_name(Sym name) const {
     }
     // Persisted receiver facts do not carry a local type's lexical identity.
     if (store_.is_scoped(name)) {
-        return {};
+        const auto spelled = store_.display_name(name);
+        return std::string(spelled.starts_with(extract::kInPlace) ? spelled : std::string_view{});
     }
     const auto path = store_.name(name);
     if (path == "[]") {

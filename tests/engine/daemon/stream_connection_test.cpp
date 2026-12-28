@@ -10,6 +10,7 @@
 
 #include <array>
 #include <chrono>
+#include <csignal>
 #include <fstream>
 #include <functional>
 #include <optional>
@@ -23,6 +24,29 @@
 namespace {
 
 using namespace ulsp;
+
+/// As the daemon, a runner and a shim have it: a write to a client that has left is an error, and
+/// no signal that ends the process.
+class IgnoredSigpipe {
+public:
+#if defined(_WIN32)
+    IgnoredSigpipe() = default;
+    ~IgnoredSigpipe() = default;
+#else
+    IgnoredSigpipe() : before_(::signal(SIGPIPE, SIG_IGN)) {}
+
+    ~IgnoredSigpipe() { ::signal(SIGPIPE, before_); }
+#endif
+    IgnoredSigpipe(const IgnoredSigpipe&) = delete;
+    IgnoredSigpipe& operator=(const IgnoredSigpipe&) = delete;
+    IgnoredSigpipe(IgnoredSigpipe&&) = delete;
+    IgnoredSigpipe& operator=(IgnoredSigpipe&&) = delete;
+
+private:
+#if !defined(_WIN32)
+    void (*before_)(int);
+#endif
+};
 
 class StreamConnectionTest : public testing::Test {
 protected:
@@ -59,6 +83,7 @@ protected:
         return lines.str();
     }
 
+    IgnoredSigpipe sigpipe_;
     test::EndpointDir scratch_;
     core::FakeClock clock_;
     core::Logger log_{{.file = scratch_.path() / "log"}, clock_};

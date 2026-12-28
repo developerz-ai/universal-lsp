@@ -158,7 +158,7 @@ before it kills (launchd 20 s, `ulsp.service` 30 s).
 | `error` | An answer or the saved index was lost, or ulsp itself is wrong: worth a report (`ulsp report`)                                                                                                                                                             |
 
 A client that is closed while something is still on its way to it is not in there: each agent leaves
-like that. Tests: `engine_daemon_host_log_test`, `engine_daemon_stream_connection_test`.
+like that. Tests: `engine_daemon_host_log_test`, `engine_daemon_local_stream_test`.
 
 ### A full disk
 

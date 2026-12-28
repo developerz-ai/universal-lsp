@@ -3,7 +3,7 @@
 ulsp_add_test(engine_daemon_local_stream_test
     SOURCES local_stream_test.cpp stream_connection_test.cpp
     LINK    ulsp::daemon vendor::asio
-    ISOLATED "its tests set XDG_RUNTIME_DIR and the descriptor limit")
+    ISOLATED "its tests set XDG_RUNTIME_DIR, the descriptor limit and what SIGPIPE does")
 target_include_directories(engine_daemon_local_stream_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 
 # What the shim makes of what each side says.

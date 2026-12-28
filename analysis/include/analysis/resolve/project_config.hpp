@@ -34,7 +34,7 @@ struct TsConfig {
     std::vector<std::pair<std::string, std::vector<std::string>>> paths;
     /// An empty one is said too: then nothing of the tsconfig that this one extends counts.
     bool has_paths = false;
-    /// `customConditions`: the conditions of a package's `exports` that this project has met.
+    /// `customConditions`, sorted: those of a package's `exports` that this project has met.
     std::vector<std::string> conditions;
     bool has_conditions = false;
     /// `extends`, workspace-relative; empty when none or outside the workspace.
@@ -43,45 +43,49 @@ struct TsConfig {
     bool operator==(const TsConfig&) const = default;
 };
 
-/// A file that a name of a package may stand for: which of them is meant, the conditions around
-/// it say (`"exports": {".": {"@acme/source": "./src/index.ts", "import": "./dist/index.js"}}`).
-struct PackageTarget {
-    /// Workspace-relative; empty when `external`.
+/// A value of a package.json's `exports` or `imports`, as it stands in the file.
+struct PackageValue {
+    enum class Kind : std::uint8_t {
+        file,
+        null,
+        conditions, // `{"@acme/source": "./src/index.ts", "import": "./dist/index.js"}`
+        list,       // the first entry that leads to a file
+    };
+
+    Kind kind = Kind::null;
+    /// The one it is under, of the `conditions` that it is in.
+    std::string condition;
+    /// Of a `file`: workspace-relative; empty when `external`.
     std::string path;
-    /// The conditions around it that neither Node nor TypeScript knows by itself (`@acme/source`,
-    /// `browser`), the outermost first. It is meant where every one of them is met.
-    std::vector<std::string> conditions;
-    /// Those around it that Node or TypeScript knows (`import`), a bit each, and `default` left
-    /// out: whether they are met is not known here.
-    std::uint8_t unknown = 0;
-    /// The smaller, the more likely it is that a tree of sources has its file, as far as `unknown`
-    /// says.
-    std::string rank;
     /// Another package, which only a name of `imports` may stand for.
     bool external = false;
+    /// In a PackageName, the values from the one behind it up to here are in it.
+    std::size_t end = 0;
 
-    bool operator==(const PackageTarget&) const = default;
+    bool operator==(const PackageValue&) const = default;
 };
 
-/// A name of a package, with at most one `*`, and its targets, one at least, in the order of the
-/// file and without those that are never taken: `choices` says which to try first.
+/// A name of a package, with at most one `*`, and what it stands for: the value of it, behind that
+/// all that is in it, in the order of the file. One of them at least is a file. `choices` says
+/// which to try first.
 struct PackageName {
     std::string name;
-    std::vector<PackageTarget> targets;
+    std::vector<PackageValue> values;
 
     bool operator==(const PackageName&) const = default;
 };
 
-/// A target of a name, and how many of its conditions the importing project does not name.
+/// A file that a name may stand for, and how many of the conditions around it the importing project
+/// does not name (`browser`), of those that neither Node nor TypeScript knows by itself.
 struct Choice {
-    const PackageTarget* target;
+    const PackageValue* file;
     std::ptrdiff_t unmet;
 };
 
-/// The targets of `name`, never none, in the order in which a file of `project` tries them. First
-/// those whose own conditions its tsconfig names, but of these the ones behind which another is
-/// always taken go last; then the others (`browser`, a bundler's), the fewest unmet first. They
-/// point into `name`.
+/// The files of `name` in the order in which a file of `project` tries them. First those that it
+/// takes with some set of the conditions nobody knows (`import`, `types`). Then guesses, for a
+/// checkout that has none of them: those under conditions of its own that it does not name, the
+/// fewest unmet first, but none behind a file that is taken without them. They point into `name`.
 std::vector<Choice> choices(const PackageName& name, const TsConfig& project);
 
 struct PackageJson {

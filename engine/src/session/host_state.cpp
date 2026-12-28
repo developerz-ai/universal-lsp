@@ -102,13 +102,20 @@ HostStatus WorkspaceHost::status() const {
     const std::uint64_t memory = memory_bytes(); // it locks too
     std::error_code ec;
     const bool is_there = std::filesystem::is_directory(root_, ec); // a dead mount takes its time
+    if (is_there) {
+        static_cast<void>(std::filesystem::directory_iterator(root_, ec));
+    }
+    const bool is_shut = ec == std::errc::permission_denied; // it, or one above it
     const std::scoped_lock lock(status_mutex_);
     HostStatus out = status_;
     out.state = state_.load();
     out.sessions = sessions_.load();
     out.memory_bytes = memory;
     out.last_used = last_used();
-    if (out.problem.empty() && !is_there) {
+    if (out.problem.empty() && is_shut) {
+        out.problem = "this user may not read the directory, so nothing in it is found "
+                      "(fix: run ulsp, or its container, as a user who may)";
+    } else if (out.problem.empty() && !is_there) {
         out.problem = "the directory is not there: it was deleted or moved "
                       "(fix: pass where it is now as projectPath)";
     }

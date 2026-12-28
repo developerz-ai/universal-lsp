@@ -18,6 +18,10 @@
 #include <string>
 #include <vector>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace {
 
 using namespace ulsp;
@@ -95,6 +99,44 @@ TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryIsNotThere) {
     fs::rename(scratch_.path() / "b", repo());
     EXPECT_EQ(lease.host().status().problem, "");
 }
+
+#if !defined(_WIN32)
+// The container runs as any user, and a project may be its owner's alone: "there is no file here".
+TEST_F(HostLogTest, ItsStatusSaysThatTheDirectoryMayNotBeRead) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root may read all of it";
+    }
+    session::WorkspaceRegistry registry(options());
+    fs::permissions(repo(), fs::perms::none);
+    {
+        const session::Lease lease = registry.acquire(repo());
+        lease.host().settle({}, deadline);
+        EXPECT_EQ(lease.host().status().problem,
+                  "this user may not read the directory, so nothing in it is found "
+                  "(fix: run ulsp, or its container, as a user who may)");
+    }
+    fs::permissions(repo(), fs::perms::owner_all);
+    const session::Lease lease = registry.acquire(repo());
+    EXPECT_EQ(lease.host().status().problem, "");
+}
+
+// Asked about what is in such a directory, the system says no more than that: not that it is gone.
+TEST_F(HostLogTest, ItsStatusTellsADirectoryBehindAShutOneFromOneThatIsGone) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root may read all of it";
+    }
+    const fs::path parent = scratch_.path() / "shut";
+    test::make_chain_repo(parent / "a", "alpha", 2);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(parent / "a");
+    ASSERT_FALSE(lease.host().settle({}, deadline).timed_out);
+    fs::permissions(parent, fs::perms::none);
+    const std::string problem = lease.host().status().problem;
+    fs::permissions(parent, fs::perms::owner_all);
+    EXPECT_TRUE(problem.starts_with("this user may not read the directory")) << problem;
+    EXPECT_EQ(lease.host().status().problem, "");
+}
+#endif
 
 TEST_F(HostLogTest, SaysThatItCaughtUpWithMuchAndNothingOfASave) {
     session::WorkspaceRegistry registry(options());

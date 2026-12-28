@@ -10,8 +10,8 @@ struct yyjson_val;
 
 namespace ulsp::analysis::resolve {
 
-/// The targets in `v` that an import can come to, as the document spells them and in its order.
-std::vector<PackageTarget> package_targets(yyjson_val* v);
+/// `v` and all that is in it, as the document spells it and in its order.
+std::vector<PackageValue> package_values(yyjson_val* v);
 
 } // namespace ulsp::analysis::resolve
 

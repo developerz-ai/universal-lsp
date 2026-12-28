@@ -18,7 +18,6 @@ namespace {
 constexpr std::chrono::minutes kPatience{30};
 
 constexpr std::string_view kUnfinished = "started, and did not finish";
-constexpr std::string_view kOvertaken = "given up: a person changed something meanwhile";
 constexpr std::string_view kTurnOn = "ulsp update --auto on";
 
 /// Everything `decide` looks at but what GitHub says.
@@ -83,6 +82,24 @@ std::optional<fs::file_time_type> written_at(const fs::path& file) {
     return error ? std::nullopt : std::optional(time);
 }
 
+/// Why the binary that was written at `installed_at` is not to be replaced any more; "" when it is.
+std::string overtaken(const Installed& here, const fs::path& dir, WallTime now,
+                      std::optional<fs::file_time_type> installed_at) {
+    const fs::path& binary = here.request.target;
+    const core::Result<UpdateState> state = load_state(dir);
+    if (!state) {
+        return state.error().problem();
+    }
+    if (std::string held = reason(situation(here, state.value(), now), binary); !held.empty()) {
+        return held;
+    }
+    return written_at(binary) == installed_at ? "" : binary.string() + " is another one by now";
+}
+
+Outcome given_up(const std::string& why) {
+    return Outcome{"held", "given up: " + why, {}, {}};
+}
+
 /// Asks for the releases and installs the one the rules allow. After each wait the state is
 /// read again, and before the binary is replaced it is looked at too: what a person did
 /// meanwhile (`--auto off`, the install script with a newer version) stands.
@@ -103,20 +120,20 @@ core::Result<Outcome> look_and_install(const Installed& here, const fs::path& di
     s.releases = std::move(releases).value();
     const Decision decision = decide(s);
     if (decision.hold != Hold::none) {
-        return Outcome{"held", std::string(kOvertaken), {}, {}};
+        return given_up(reason(s, request.target));
     }
     Outcome out{"up_to_date", "nothing newer to install", decision.next_major, {}};
     if (!decision.install) {
         return out;
     }
+    std::string why;
     request.still_wanted = [&] {
-        const core::Result<UpdateState> latest = load_state(dir);
-        return latest && decide(situation(here, latest.value(), now)).hold == Hold::none &&
-               written_at(request.target) == installed_at;
+        why = overtaken(here, dir, now, installed_at);
+        return why.empty();
     };
     if (auto done = install_release(request, *decision.install, progress); !done) {
         if (done.error().code() == core::ErrorCode::cancelled) {
-            return Outcome{"held", std::string(kOvertaken), {}, {}};
+            return given_up(why);
         }
         return core::fail(done.error());
     }

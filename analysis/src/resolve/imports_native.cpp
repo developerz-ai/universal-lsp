@@ -291,7 +291,7 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
     const auto* own = js && spec.starts_with('#') ? config.package_around(importer) : nullptr;
     if (own != nullptr) {
         for (const auto& name : own->imports) {
-            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
+            std::ranges::for_each(name.values, declare, &PackageValue::path);
         }
         std::erase(out, "");
         return out;
@@ -301,7 +301,7 @@ std::vector<std::string> entry_stems(std::string_view language, std::string_view
         out.emplace_back("index");
         declare(pkg->main);
         for (const auto& name : pkg->exports) {
-            std::ranges::for_each(name.targets, declare, &PackageTarget::path);
+            std::ranges::for_each(name.values, declare, &PackageValue::path);
         }
         std::erase(out, "");
     }

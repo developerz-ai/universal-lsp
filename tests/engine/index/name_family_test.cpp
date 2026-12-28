@@ -3,13 +3,23 @@
 #include "engine/index/name_family.hpp"
 #include "name_uses_fixture.hpp"
 
+#include <cstdint>
+#include <set>
 #include <string>
 #include <vector>
 
 namespace ulsp::test {
 namespace {
 
-using NameFamily = NameUses;
+using Nodes = std::set<std::uint32_t>;
+
+class NameFamily : public NameUses {
+protected:
+    Nodes family(const std::string& spec) const {
+        const auto found = indexer::name_family(*snap_, node(spec), {.root = repo()}).nodes;
+        return {found.begin(), found.end()};
+    }
+};
 
 // `b.error` is proven to be Box's, so for that one every place is known. For Tin's the file has to
 // be parsed, and may not be: that is all that is missing of the two.
@@ -42,6 +52,35 @@ TEST_F(NameFamily, WhatIsMissingOfOneIsMissingForItsReasonAlone) {
         indexer::family_uses(*snap_, {.nodes = {box, tin}, .together = {}, .outside = {}}, late);
     EXPECT_FALSE(uses.complete);
     EXPECT_FALSE(uses.left) << "a scan without most_parsed does not read them either";
+}
+
+// Python writes `self.__own` as `_Box__own` in one and `_Tin__own` in the other, and leaves
+// `__state__` as it is: a rename of that in one class alone broke the other.
+TEST_F(NameFamily, OnlyANameThatPythonChangesIsOfOneClass) {
+    load({{"app/box.py", "class Box:\n    def __init__(self):\n        self.__state__ = 1\n"
+                         "        self.__own = 1\n"},
+          {"app/tin.py", "from app.box import Box\n\n\nclass Tin(Box):\n    def go(self):\n"
+                         "        self.__state__ = 2\n        self.__own = 2\n"}});
+    const Nodes both{node("Box.__state__"), node("Tin.__state__")};
+    ASSERT_EQ(both.size(), 2U);
+    EXPECT_EQ(family("Box.__state__"), both);
+    EXPECT_EQ(family("Tin.__state__"), both);
+    EXPECT_EQ(family("Box.__own"), Nodes{node("Box.__own")});
+    EXPECT_EQ(family("Tin.__own"), Nodes{node("Tin.__own")});
+}
+
+// The walk ended at 256 classes, and a rename left the attribute of the others as it was.
+TEST_F(NameFamily, AnAttributeIsThatOfEveryClassBelow) {
+    constexpr int kClasses = 300;
+    std::string code = "class Box:\n    def __init__(self):\n        self.size = 0\n";
+    for (int i = 0; i < kClasses; ++i) {
+        code += "\n\nclass Tin" + std::to_string(i) +
+                "(Box):\n    def go(self):\n        self.size = 1\n";
+    }
+    load({{"app/box.py", code}});
+    const auto all = family("Box.size");
+    EXPECT_EQ(all.size(), std::size_t{kClasses} + 1);
+    EXPECT_EQ(family("Tin" + std::to_string(kClasses - 1) + ".size"), all);
 }
 
 } // namespace

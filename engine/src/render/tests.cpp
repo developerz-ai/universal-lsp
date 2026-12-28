@@ -67,7 +67,7 @@ std::string tests_open(const indexer::TestEvidence& tests) {
 }
 
 std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEvidence& tests,
-                       std::string_view indent, std::size_t shown, std::string_view all) {
+                       std::string_view indent, std::size_t shown, std::string_view wider) {
     std::string out;
     const auto line = [&](const std::string& text) { out.append(indent).append(text) += "\n"; };
     for (std::size_t i = 0; i < std::min(tests.possible.size(), shown); ++i) {
@@ -80,8 +80,8 @@ std::string test_lines(const indexer::IndexSnapshot& snap, const indexer::TestEv
     if (const std::string open = tests_open(tests); !open.empty()) {
         line(open);
     }
-    if (tests.any_indexed && !all.empty()) {
-        line("every test that may run it: " + std::string(all));
+    if (tests.any_indexed && !wider.empty()) {
+        line("a wider list of tests to run: " + std::string(wider));
     }
     return out;
 }

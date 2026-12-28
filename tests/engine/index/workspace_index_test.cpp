@@ -188,6 +188,23 @@ TEST_F(IndexFixture, WarmStartAnswersWithoutParsingAndEqualsTheColdIndex) {
     EXPECT_FALSE(warm->dirty());
 }
 
+// What says "nothing changed" costs no decoding, so there is a snapshot and nothing in it.
+TEST_F(IndexFixture, AWarmStartWithNothingToIntegratePublishesNoFile) {
+    clock_.pass(std::chrono::hours{1});
+    {
+        auto cold = open();
+        cold->settle();
+        ASSERT_TRUE(cold->checkpoint().has_value());
+    }
+    auto warm = open();
+    const auto report = warm->settle();
+    EXPECT_EQ(report.changed, 0U);
+    ASSERT_NE(report.snapshot, nullptr);
+    EXPECT_TRUE(report.snapshot->files().empty());
+    warm->load_answers();
+    EXPECT_FALSE(warm->snapshot()->files().empty());
+}
+
 TEST_F(IndexFixture, ACachedCppClassStillResolvesAnInheritedMemberDuringAnEdit) {
     spit(repo() / "native/owner.hpp", "struct Base { int run() { return 1; } };\n"
                                       "struct Child : Base {};\n");

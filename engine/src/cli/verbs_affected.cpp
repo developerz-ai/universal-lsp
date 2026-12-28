@@ -159,7 +159,9 @@ Answer verb_affected(Session& s) {
             const auto because =
                 render::why_every_test(*snap, unknown, tests.doubts, ask.outside.has_value());
             a.summary += ": " + because;
-            err << "ulsp: every test file is listed: " << because << "; " << fewer(tests) << '\n';
+            err << "ulsp: every test file is "
+                << (tests.files.size() > limit ? "selected" : "listed") << ": " << because << "; "
+                << fewer(tests) << '\n';
         } else if (!read.empty()) {
             err << "ulsp: a test that reads " << others(read, "other changed document")
                 << " is not looked for\n";

@@ -149,6 +149,7 @@ TEST_F(CliAffected, WhatALimitOrTheDepthLeavesOutIsSaid) {
     EXPECT_EQ(every.exit, Exit::verdict_false);
     EXPECT_EQ(every.out, "test/config.test.ts\n");
     EXPECT_NE(every.err.find("1 of 4 test files are listed"), std::string::npos) << every.err;
+    EXPECT_TRUE(every.err.starts_with("ulsp: every test file is selected: ")) << every.err;
     const auto deep = run({"affected", "bun.lock", "pkg/base.py", "--depth", "1", "--json"});
     EXPECT_EQ(deep.exit, Exit::ok) << deep.err;
     expect(deep, 4, false, true);

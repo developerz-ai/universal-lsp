@@ -15,7 +15,7 @@ dependents (4 certain; depth ≤ 3):
 
 tests (1 proven):
 - test/config.test.ts
-- every test that may run it: the same call with "list":"tests"
+- a wider list of tests to run: the same call with "list":"tests"
 
 unexplained: looked for in tests alone, for 1 changed name: `relations` lists the other uses no edge explains
 

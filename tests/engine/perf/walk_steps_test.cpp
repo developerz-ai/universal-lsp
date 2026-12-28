@@ -5,6 +5,7 @@
 #include "engine/index/callers.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/test_evidence.hpp"
+#include "index/made_by_name.hpp"
 #include "steps.hpp"
 
 #include <gtest/gtest.h>
@@ -297,6 +298,86 @@ TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
         });
     };
     EXPECT_LE(growth(cost, 50), 2);
+}
+
+// An attribute of a base is that of each class built on it, and each is asked which others it is:
+// every definition of its name was gone through for each of them.
+TEST_F(WalkSteps, AnAttributeIsLookedForInTheClassesOfItsKinAlone) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text = "class Base:\n    def __init__(self):\n        self.size = 0\n";
+        for (int i = 0; i < classes; ++i) {
+            text += "\n\nclass Of" + std::to_string(i) +
+                    "(Base):\n    def go(self):\n        self.size = 1\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("attributes" + std::to_string(classes));
+        const auto all = nodes(*snap, "size");
+        EXPECT_EQ(all.size(), static_cast<std::size_t>(classes) + 1);
+        std::size_t above = 0;
+        std::size_t below = 0;
+        const auto taken = steps_of([&] {
+            for (const auto node : all) {
+                above += indexer::attribute_above(*snap, node).size();
+                below += indexer::attribute_below(*snap, node).size();
+            }
+        });
+        EXPECT_EQ(above, static_cast<std::size_t>(classes));
+        EXPECT_EQ(below, static_cast<std::size_t>(classes)) << "each of them, past 256 too";
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 40), linear);
+}
+
+// Whether a class names a base was looked for among all references of its file, for each class of
+// it that a walk came by.
+TEST_F(WalkSteps, ClassesOfOneFileAreAskedOnceForTheirBases) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string text;
+        for (int i = 0; i < classes; ++i) {
+            text += "class Of" + std::to_string(i) +
+                    ":\n    def go(self, x):\n        return len(str(abs(x)))\n\n\n";
+        }
+        spit(repo() / "shop.py", text);
+        const auto snap = reopened("alone" + std::to_string(classes));
+        const auto rows = snap->rows_of_file(snap->file_index("shop.py").value());
+        indexer::ProgramStarts starts(*snap);
+        indexer::SameNames names(*snap);
+        indexer::MadeByName made(*snap, starts, names);
+        std::size_t alone = 0;
+        const auto taken = steps_of([&] {
+            for (const auto row : rows) {
+                alone += made.holds(row) ? 1U : 0U;
+            }
+        });
+        EXPECT_EQ(alone, static_cast<std::size_t>(classes));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), in_order);
+}
+
+// Which function the label of a call stands in was looked for among all definitions of the file,
+// for each label.
+TEST_F(WalkSteps, ALabelIsOfItsFunctionWithoutASearch) {
+    const auto cost = [&](int calls) {
+        fs::remove_all(repo());
+        spit(repo() / "shop.py", "def till(limit=1):\n    return limit\n");
+        std::string text = "from shop import till\n";
+        for (int i = 0; i < calls; ++i) {
+            const auto n = std::to_string(i);
+            text += "\n\ndef c" + n + "():\n    return till(limit=" + n + ")\n";
+        }
+        spit(repo() / "use.py", text);
+        const auto snap = reopened("labels" + std::to_string(calls));
+        const indexer::ParameterRef limit{snap->file_index("shop.py").value(), 0};
+        std::vector<indexer::ReferenceSite> sites;
+        const auto taken = steps_of([&] { sites = indexer::parameter_sites(*snap, limit); });
+        EXPECT_EQ(sites.size(), static_cast<std::size_t>(calls) + 1) << "and the one in its body";
+        EXPECT_EQ(sites.back().source, nodes(*snap, "c" + std::to_string(calls - 1)).front());
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 100), in_order);
 }
 
 } // namespace

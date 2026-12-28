@@ -339,6 +339,14 @@ TEST_F(CliAffectedEvery, ANameInItsOwnDecoratorIsNoUse) {
                                               "def test_later():\n    assert later()\n");
     index(files);
     EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_later.py\n");
+    // And no less where another part of it calls the function itself.
+    files.emplace_back("pkg/shop.py", "from pkg.tasks import price\n\n\ndef buy():\n"
+                                      "    return price()\n");
+    files.emplace_back("tests/test_shop.py", "from pkg.shop import buy\n\n\n"
+                                             "def test_shop():\n    assert buy()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out,
+              "tests/test_leaf.py\ntests/test_shop.py\ntests/test_later.py\n");
 }
 
 // Django finds a tag by the place of its file, and a page calls it by the name in the decorator.
@@ -385,12 +393,16 @@ TEST_F(CliAffectedEvery, AListOfMostTestsSaysSo) {
     index(files);
     const auto r = run({"affected", "pkg/till.py"});
     EXPECT_EQ(std::ranges::count(r.out, '\n'), 23) << r.out;
-    EXPECT_EQ(r.err, "ulsp: 23 of all 31 test files are listed; --sure lists the 1 of 23 that "
-                     "proven edges tie to the change\n");
+    const std::string most = "ulsp: 23 of all 31 test files are selected; --sure lists the 1 of 23 "
+                             "that proven edges tie to the change\n";
+    EXPECT_EQ(r.err, most);
     EXPECT_EQ(r.exit, Exit::ok) << "the list is whole";
+    const auto cut = run({"affected", "pkg/till.py", "--limit", "5"});
+    EXPECT_EQ(std::ranges::count(cut.out, '\n'), 5) << cut.out;
+    EXPECT_EQ(cut.err, most + "ulsp: 5 of 23 test files are listed: --limit cut the others\n");
     const auto json = run({"affected", "pkg/till.py", "--json"}).json();
     EXPECT_EQ(json.root().require("summary").as_string(),
-              "23 affected tests; 23 of all 31 test files are listed");
+              "23 affected tests; 23 of all 31 test files are selected");
     EXPECT_EQ(run({"affected", "pkg/till.py", "--sure"}).out, "tests/test_till.py\n");
 }
 

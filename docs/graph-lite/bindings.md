@@ -242,6 +242,30 @@ What the guard cannot see: an enumerator's value, a pointer's direction or
 pointee, and the 32-bit `float` behind the PageRank score array. Those are
 pinned by the per-language tests.
 
+## Before one can be published
+
+None is on a registry. `graph-lite` (PyPI, npm, crates.io), `graph-lite-sys` and
+`graph_lite` (RubyGems) named no package there on 2026-12-28.
+
+What all four lack:
+
+- **The library.** A release holds the sources and no built library, so whoever
+  installs a package has to compile one and name it in `GRAPH_LITE_LIBRARY`. Either a
+  release carries a library for each platform, or each package does.
+- **A version that moves.** They say 0.2.1, whatever the library's is: a release
+  writes the header and `graph-lite/CMakeLists.txt` only.
+- **A README and the licence text** in the package's own directory.
+- **A run on macOS and Windows** ([limits](#limits)).
+
+And each its own:
+
+| Package    | Missing in its metadata                                                                   |
+| ---------- | ----------------------------------------------------------------------------------------- |
+| Python     | `readme`, `authors`, `urls`                                                               |
+| Ruby       | `homepage` and `metadata`; `files` takes `lib/` alone, so a licence would be left out     |
+| JavaScript | `repository`; it ships TypeScript for Bun and should say so where it is found             |
+| Rust       | `repository`, `readme`; `graph-lite-sys` goes first, `graph-lite` names it by its version |
+
 ## Limits
 
 - Tested on Linux x86-64. Nothing is known to be platform-specific beyond the

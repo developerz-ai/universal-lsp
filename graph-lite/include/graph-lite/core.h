@@ -105,10 +105,10 @@ const char* graph_lite_status_string(graph_lite_status status);
  * and nothing else: no registry, no reserved value (0 and UINT64_MAX are
  * ordinary tags), no validation.
  *
- * OOM      A mutating call that fails with GRAPH_LITE_ERR_OUT_OF_MEMORY never
- *          leaves the graph half-written: no issued id, no phantom counts. A
- *          refused remove_node may already have drained its incident edges;
- *          that allocation-free drain commits first.
+ * OOM      A mutating call that fails with GRAPH_LITE_ERR_OUT_OF_MEMORY leaves
+ *          what the graph holds as it was: its nodes, edges, tags and properties,
+ *          and the ids it has issued. The same call may be made again. The memory
+ *          it keeps for them may differ (graph_lite_graph_memory_usage).
  *
  * ------------------------------------------------------------------------ */
 

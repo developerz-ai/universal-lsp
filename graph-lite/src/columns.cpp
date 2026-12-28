@@ -160,9 +160,12 @@ PropertyLayout PropertyStore::remapped(std::span<const uint32_t> node_remap, uin
                 }
                 out.push_back(Column::Entry{to, cell.kind, cell.payload});
             });
-            std::sort(out.begin(), out.end(), [](const Column::Entry& a, const Column::Entry& b) {
+            // Cells come in order but for the pending ones and late owners.
+            const auto by_owner = [](const Column::Entry& a, const Column::Entry& b) {
                 return a.owner < b.owner;
-            });
+            };
+            if (!std::is_sorted(out.begin(), out.end(), by_owner))
+                std::sort(out.begin(), out.end(), by_owner);
         }
     }
 

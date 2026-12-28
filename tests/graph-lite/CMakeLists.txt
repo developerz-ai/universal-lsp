@@ -120,6 +120,13 @@ ulsp_add_test(graph_lite_persistence_load_test
     SOURCES persistence_load_test.cpp
     LINK graph-lite::graph-lite graph_lite_xxhash)
 
+# Every bit flipped, every length cut, every byte changed under right checksums,
+# on small files that hold every section. Links the internals to skip the file.
+ulsp_add_test(graph_lite_persistence_exhaustive_test
+    SOURCES persistence_exhaustive_test.cpp
+    LINK    graph_lite_internal graph_lite_xxhash
+    GTEST_MAIN ${graph_lite_internal_gtest})
+
 # A loaded graph reads from the file mapping and stays fully mutable.
 ulsp_add_test(graph_lite_persistence_mapping_test
     SOURCES persistence_mapping_test.cpp
@@ -167,9 +174,10 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         DISCOVERY_TIMEOUT 30)
 
     # Crash consistency: kill a save at every filesystem step, expect old-or-new.
+    # And loads of a file the system will not read back whole.
     ulsp_add_test(graph_lite_persistence_crash_test
-        SOURCES persistence_crash_test.cpp
-        LINK graph_lite_failure_injection graph-lite::graph-lite)
+        SOURCES persistence_crash_test.cpp persistence_read_fault_test.cpp
+        LINK graph_lite_failure_injection graph-lite::graph-lite graph_lite_xxhash)
     add_dependencies(graph_lite_persistence_crash_test graph_lite_failure_injection)
     target_compile_definitions(graph_lite_persistence_crash_test PRIVATE
         GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")
@@ -229,10 +237,28 @@ ulsp_add_test(graph_lite_replace_test
     LINK    graph-lite::graph-lite)
 
 # The thread contract under load: readers on snapshots, one writer, builder
-# threads and a compactor at once. Run it under -DULSP_SANITIZE=thread.
+# threads and a compactor at once. The `concurrency` label is what the
+# ThreadSanitizer lane selects by.
 ulsp_add_test(graph_lite_concurrency_test
     SOURCES concurrency_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph-lite::graph-lite
+    LABELS  concurrency)
+
+# Random operation sequences against a plain model of maps, also while other
+# threads read their snapshots; then with every allocation of every call refused.
+ulsp_add_test(graph_lite_op_sequence_test
+    SOURCES op_sequence_test.cpp
+    LINK    graph-lite::graph-lite
+    LABELS  concurrency)
+# Not under ThreadSanitizer: alloc_probe.hpp replaces operator new, and so does
+# clang's runtime for it, which is linked in whole: a duplicate symbol. The suite
+# has one thread. AddressSanitizer's operators are weak, and give way.
+if(NOT ULSP_SANITIZE STREQUAL "thread")
+    ulsp_add_test(graph_lite_op_sequence_alloc_test
+        SOURCES op_sequence_alloc_test.cpp
+        LINK    graph_lite_internal
+        GTEST_MAIN ${graph_lite_internal_gtest})
+endif()
 
 # Whole-graph algorithms against naive references and fixtures.
 ulsp_add_test(graph_lite_algo_test

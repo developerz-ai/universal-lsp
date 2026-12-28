@@ -134,6 +134,7 @@ TEST(GraphLitePersistenceAlloc, RefusedLoadReleasesTheFile) {
     for (int threshold = 1; threshold <= kMaxThreshold; ++threshold) {
         graph_lite_graph* raw = nullptr;
         graph_lite_status status = GRAPH_LITE_OK;
+        const int64_t live = AllocProbe::live();
         {
             const AllocProbe::Scope scope(threshold);
             status = graph_lite_load(file.path.c_str(), &raw, nullptr);
@@ -146,6 +147,7 @@ TEST(GraphLitePersistenceAlloc, RefusedLoadReleasesTheFile) {
         }
         ASSERT_EQ(status, GRAPH_LITE_ERR_OUT_OF_MEMORY) << "threshold " << threshold;
         ASSERT_EQ(raw, nullptr) << "threshold " << threshold;
+        ASSERT_EQ(AllocProbe::live(), live) << "memory kept, threshold " << threshold;
         ASSERT_EQ(Held(file.path), held) << "threshold " << threshold;
         ASSERT_TRUE(writable_again(file.path)) << "threshold " << threshold;
     }

@@ -32,8 +32,10 @@ class AllocProbe {
 public:
     class Scope {
     public:
-        explicit Scope(int refuse_at) {
+        // `once`: that allocation alone, the ones after it go through again.
+        explicit Scope(int refuse_at, bool once = false) {
             countdown().store(refuse_at, std::memory_order_relaxed);
+            single().store(once, std::memory_order_relaxed);
             active().store(true, std::memory_order_relaxed);
         }
 
@@ -86,8 +88,14 @@ public:
             bytes().fetch_add(size, std::memory_order_relaxed);
         if (!active().load(std::memory_order_relaxed))
             return false;
-        return countdown().fetch_sub(1, std::memory_order_relaxed) <= 1;
+        const int left = countdown().fetch_sub(1, std::memory_order_relaxed);
+        return single().load(std::memory_order_relaxed) ? left == 1 : left <= 1;
     }
+
+    // Allocations made and not yet freed, by everyone in the process.
+    static int64_t live() { return held().load(std::memory_order_relaxed); }
+
+    static void count(int64_t change) { held().fetch_add(change, std::memory_order_relaxed); }
 
 private:
     AllocProbe() = default;
@@ -112,6 +120,16 @@ private:
         return value;
     }
 
+    static std::atomic<bool>& single() {
+        static std::atomic<bool> state{false};
+        return state;
+    }
+
+    static std::atomic<int64_t>& held() {
+        static std::atomic<int64_t> value{0};
+        return value;
+    }
+
     static std::atomic<int>& countdown() {
         static std::atomic<int> value{0};
         return value;
@@ -123,8 +141,10 @@ private:
 void* operator new(std::size_t size) {
     if (graph_lite_test::AllocProbe::refuse_next(size))
         throw std::bad_alloc();
-    if (void* p = std::malloc(size == 0 ? 1 : size))
+    if (void* p = std::malloc(size == 0 ? 1 : size)) {
+        graph_lite_test::AllocProbe::count(1);
         return p;
+    }
     throw std::bad_alloc();
 }
 
@@ -153,29 +173,31 @@ void* operator new[](std::size_t size, const std::nothrow_t&) noexcept {
 }
 
 void operator delete(void* p) noexcept {
+    if (p != nullptr)
+        graph_lite_test::AllocProbe::count(-1);
     std::free(p);
 }
 
 void operator delete[](void* p) noexcept {
-    std::free(p);
+    ::operator delete(p);
 }
 
 void operator delete(void* p, std::size_t) noexcept {
-    std::free(p);
+    ::operator delete(p);
 }
 
 void operator delete[](void* p, std::size_t) noexcept {
-    std::free(p);
+    ::operator delete(p);
 }
 
 // Placement deallocation counterparts of the nothrow forms; the compiler calls
 // them to clean up a failed constructor after a nothrow new.
 void operator delete(void* p, const std::nothrow_t&) noexcept {
-    std::free(p);
+    ::operator delete(p);
 }
 
 void operator delete[](void* p, const std::nothrow_t&) noexcept {
-    std::free(p);
+    ::operator delete(p);
 }
 
 void* operator new(std::size_t size, std::align_val_t align) {
@@ -195,6 +217,7 @@ void* operator new(std::size_t size, std::align_val_t align) {
     if (p == nullptr) {
         throw std::bad_alloc();
     }
+    graph_lite_test::AllocProbe::count(1);
     return p;
 }
 
@@ -215,6 +238,8 @@ void* operator new[](std::size_t size, std::align_val_t align, const std::nothro
 }
 
 void operator delete(void* p, std::align_val_t) noexcept {
+    if (p != nullptr)
+        graph_lite_test::AllocProbe::count(-1);
 #ifdef _WIN32
     _aligned_free(p);
 #else

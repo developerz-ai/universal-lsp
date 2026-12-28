@@ -49,8 +49,10 @@ graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
  * `*out` is set only on success and stays null on failure. Any other format
  * version — newer, or an older v1 file, which is not migrated — is
  * VERSION_MISMATCH; a bad or missing checksum, bad header or truncated file is
- * CORRUPT. The caller owns the graph and releases it with
- * graph_lite_graph_destroy. */
+ * CORRUPT; a file the system does not open, or says it cannot give back whole, is
+ * IO, which says nothing about what it holds. Where it does not say so before a
+ * page is read, the read is a signal (docs/graph-lite/persistence.md). The caller
+ * owns the graph and releases it with graph_lite_graph_destroy. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out, uint64_t* error_offset);
 

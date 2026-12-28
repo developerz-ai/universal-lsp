@@ -52,6 +52,15 @@ public:
         size_t read = 0;                 // out: how many arrived
         bool regular = false;            // out: a regular file, size and prefix valid
         uint64_t size = 0;               // out: its size
+#ifndef _WIN32
+        Fd file; // out: the file itself, unless the image is a copy that has all of it
+#endif
+
+        // Whether the file is shorter now than `size`, asked again. A verdict on
+        // its bytes is void then: a read ends early, and a mapping shows zeros
+        // from the cut to the end of that page, which is no signal. Never on
+        // Windows, where the open handle keeps writers out.
+        [[nodiscard]] bool cut_short() const noexcept;
     };
 
     // The caller's verdict on the prefix and size: false refuses the file
@@ -67,6 +76,14 @@ public:
     [[nodiscard]] std::span<const unsigned char> bytes() const noexcept {
         return {data_, static_cast<size_t>(size_)};
     }
+
+    // Whether the system will give the bytes of [offset, offset + length), asked
+    // before they are read: a page of a mapping it cannot give (the disk refused
+    // the read, or the file was cut short meanwhile) is a signal at the read,
+    // which would end the embedder's process. False only when it said no; true
+    // where it has no such question (before Linux 5.14, macOS, Windows). A yes
+    // is about now: the system may drop a page again and fail to read it back.
+    [[nodiscard]] bool readable(uint64_t offset, uint64_t length) const noexcept;
 
     // Best-effort page advice for [offset, offset + length); rounds inward to
     // whole pages and ignores failure — advice never changes a result.

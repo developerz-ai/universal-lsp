@@ -22,6 +22,8 @@
 
 namespace graph_lite::internal {
 
+class MappedFile; // mapped_file.hpp
+
 constexpr uint16_t kFormatVersion = 2;
 
 // Header fields (byte offsets). Magic and version sit where v1 kept them, so
@@ -194,10 +196,6 @@ struct Layout {
     uint64_t next_edge = 0;
 };
 
-// Header, table, padding and every checksum (persistence_layout.cpp). Reads
-// every byte once; examines no array until the version is accepted. On
-// failure sets *error_offset to the failing byte or to the start of the
-// failing 64 KiB block.
 // Magic, then format version: what a file is, decided from its first
 // kVersionOffset + 2 bytes alone. CORRUPT or VERSION_MISMATCH, with the offset.
 graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_t* error_offset);
@@ -208,16 +206,24 @@ graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_
 graph_lite_status verify_header(std::span<const unsigned char> prefix, uint64_t file_size,
                                 uint64_t* error_offset);
 
-graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
-                                uint64_t* error_offset);
+// Header, table, padding and every checksum (persistence_layout.cpp). Reads
+// every byte once; examines no array until the version is accepted. On
+// failure sets *error_offset to the failing byte or to the start of the
+// failing 64 KiB block.
+// `file` is the mapping `bytes` lie in, asked for each part before it is read
+// (MappedFile::readable): IO, at offset 0, when the system refuses one. Null
+// for bytes in memory. Throws std::bad_alloc only.
+graph_lite_status verify_layout(std::span<const unsigned char> bytes, const MappedFile* file,
+                                Layout* layout, uint64_t* error_offset);
 
 // verify_layout, then the structural checks, then a new graph whose base
 // arrays point into `bytes` (persistence_decode.cpp). `bytes` must be 64-byte
 // aligned and stay valid while `keepalive` lives; the graph holds keepalive.
 // *out is set only on success. On success `unused` (optional) receives the
 // sections the graph never reads again — copied into the heap or skipped —
-// which a mapping may release. Throws std::bad_alloc only.
-graph_lite_status decode(std::span<const unsigned char> bytes,
+// which a mapping may release. `file`: as for verify_layout. Throws
+// std::bad_alloc only.
+graph_lite_status decode(std::span<const unsigned char> bytes, const MappedFile* file,
                          std::shared_ptr<const void> keepalive, graph_lite_graph** out,
                          uint64_t* error_offset, std::vector<Section>* unused);
 

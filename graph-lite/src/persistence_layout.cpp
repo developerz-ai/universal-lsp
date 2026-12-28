@@ -3,19 +3,21 @@
 // contract: magic, then VERSION (so a file from another version is refused
 // before any of its fields are trusted), then the header hash, then sizes,
 // then the table, then the bytes.
+#include "mapped_file.hpp"
 #include "persistence.hpp"
 
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace graph_lite::internal {
 namespace {
 
 class Checker {
 public:
-    Checker(std::span<const unsigned char> bytes, uint64_t* error_offset)
-        : bytes_(bytes), size_(bytes.size()), error_offset_(error_offset) {}
+    Checker(std::span<const unsigned char> bytes, const MappedFile* file, uint64_t* error_offset)
+        : bytes_(bytes), size_(bytes.size()), file_(file), error_offset_(error_offset) {}
 
     graph_lite_status run(Layout* layout);
 
@@ -28,6 +30,36 @@ private:
 
     graph_lite_status corrupt(uint64_t offset) { return fail(GRAPH_LITE_ERR_CORRUPT, offset); }
 
+    // Whether the bytes up to `end` may be read, for a check that goes front to
+    // back. Asked ahead, a part at a time: a call for each would be one for
+    // every section of a small file, and one for all of it would read a huge
+    // file that its first bytes refuse.
+    [[nodiscard]] bool readable_to(uint64_t end) noexcept {
+        if (file_ == nullptr || end <= readable_)
+            return true;
+        const uint64_t part = std::min(size_, std::max(end, readable_ + kReadAhead));
+        if (!file_->readable(readable_, part - readable_))
+            return false;
+        readable_ = part;
+        return true;
+    }
+
+    // Whether the padding [begin, end) may be read. It is at the end of what
+    // precedes it, a section not yet read, so it is asked for alone. Gaps come in
+    // file order, and one in a page asked for already needs no call: at most one
+    // for each page of the file, however many sections it has.
+    [[nodiscard]] bool padding_readable(uint64_t begin, uint64_t end) noexcept {
+        if (file_ == nullptr || begin == end || end <= std::max(readable_, padding_))
+            return true;
+        if (!file_->readable(begin, end - begin))
+            return false;
+        padding_ = (end + kPageAlign - 1) / kPageAlign * kPageAlign; // no page is smaller
+        return true;
+    }
+
+    // No verdict on the file, so no offset in it.
+    graph_lite_status unreadable() { return fail(GRAPH_LITE_ERR_IO, 0); }
+
     // First non-zero byte in [begin, end), or end.
     [[nodiscard]] uint64_t first_nonzero(uint64_t begin, uint64_t end) const {
         while (begin < end && bytes_[begin] == 0)
@@ -39,12 +71,21 @@ private:
     graph_lite_status row(uint32_t index, uint32_t count, uint64_t* cursor, Layout* layout);
     graph_lite_status checksums(const Section& blocks);
 
+    static constexpr uint64_t kReadAhead = uint64_t{1} << 20;
+
     std::span<const unsigned char> bytes_;
     uint64_t size_;
+    const MappedFile* file_;
     uint64_t* error_offset_;
+    uint64_t readable_ = 0; // every byte below may be read
+    uint64_t padding_ = 0;  // the end of the last page asked for because of a gap in it
 };
 
+static_assert((uint64_t{1} << 20) % kBlockBytes == 0, "a part is checked by whole blocks");
+
 graph_lite_status Checker::header() {
+    if (!readable_to(std::min<uint64_t>(size_, kHeaderBytes)))
+        return unreadable();
     if (const graph_lite_status status = verify_header(
             bytes_.first(std::min<size_t>(bytes_.size(), kHeaderBytes)), size_, error_offset_);
         status != GRAPH_LITE_OK)
@@ -52,6 +93,8 @@ graph_lite_status Checker::header() {
     const uint32_t count = load32(bytes_.data() + kCountOffset);
     if (count == 0 || count > (size_ - kHeaderBytes) / kRowBytes)
         return corrupt(kCountOffset);
+    if (!readable_to(kHeaderBytes + uint64_t{count} * kRowBytes))
+        return unreadable();
     if (load64(bytes_.data() + kTableHashOffset) !=
         hash_bytes(bytes_.data() + kHeaderBytes, count * kRowBytes))
         return corrupt(kHeaderBytes);
@@ -104,6 +147,8 @@ graph_lite_status Checker::row(uint32_t index, uint32_t count, uint64_t* cursor,
         return corrupt(at + kRowOffset);
     if (length > size_ - offset)
         return corrupt(at + kRowLength);
+    if (!padding_readable(*cursor, offset))
+        return unreadable();
     if (const uint64_t bad = first_nonzero(*cursor, offset); bad != offset)
         return corrupt(bad);
     *cursor = offset + length;
@@ -117,8 +162,16 @@ graph_lite_status Checker::row(uint32_t index, uint32_t count, uint64_t* cursor,
 }
 
 graph_lite_status Checker::checksums(const Section& blocks) {
-    if (load64(bytes_.data() + blocks.row + kRowHash) !=
-        hash_bytes(bytes_.data() + blocks.offset, static_cast<size_t>(blocks.length)))
+    if (file_ != nullptr && !file_->readable(blocks.offset, blocks.length))
+        return unreadable();
+    // Copied: its hashes are read through all that follows, and lie in pages that
+    // can be lost again after they were asked for. 8 bytes a block, which is under
+    // a sixteenth of the file: a section of one block takes a row of 64 bytes and,
+    // aligned as it and the next one are, 64 more; any other block is 64 KiB.
+    const std::span<const unsigned char> table =
+        bytes_.subspan(static_cast<size_t>(blocks.offset), static_cast<size_t>(blocks.length));
+    const std::vector<unsigned char> hashes(table.begin(), table.end());
+    if (load64(bytes_.data() + blocks.row + kRowHash) != hash_bytes(hashes.data(), hashes.size()))
         return corrupt(blocks.offset);
     // Sections in file order: rows are in file order, and every row but the
     // block table owns a run of block hashes.
@@ -128,11 +181,17 @@ graph_lite_status Checker::checksums(const Section& blocks) {
         const unsigned char* r = bytes_.data() + kHeaderBytes + uint64_t{index} * kRowBytes;
         const uint64_t offset = load64(r + kRowOffset);
         const uint64_t length = load64(r + kRowLength);
-        const uint64_t verdict = verify_section(bytes_.data() + offset, length,
-                                                bytes_.data() + blocks.offset + 8 * first_block);
-        if (verdict != kSectionIntact)
-            return corrupt(offset + verdict * kBlockBytes);
-        first_block += blocks_of(length);
+        for (uint64_t at = 0; at < length;) {
+            const uint64_t part = std::min(kReadAhead, length - at); // whole blocks, or the end
+            if (!readable_to(offset + at + part))
+                return unreadable();
+            const uint64_t verdict =
+                verify_section(bytes_.data() + offset + at, part, hashes.data() + 8 * first_block);
+            if (verdict != kSectionIntact)
+                return corrupt(offset + at + verdict * kBlockBytes);
+            first_block += blocks_of(part);
+            at += part;
+        }
     }
     return GRAPH_LITE_OK;
 }
@@ -217,10 +276,10 @@ graph_lite_status verify_header(std::span<const unsigned char> prefix, uint64_t 
     return GRAPH_LITE_OK;
 }
 
-graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
-                                uint64_t* error_offset) {
+graph_lite_status verify_layout(std::span<const unsigned char> bytes, const MappedFile* file,
+                                Layout* layout, uint64_t* error_offset) {
     *layout = Layout{};
-    return Checker(bytes, error_offset).run(layout);
+    return Checker(bytes, file, error_offset).run(layout);
 }
 
 } // namespace graph_lite::internal

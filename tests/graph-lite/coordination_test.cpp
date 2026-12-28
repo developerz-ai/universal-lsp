@@ -7,11 +7,16 @@
 #include "coordination.hpp"
 #include "graph_dump.hpp"
 #include "model_test_support.h"
+#include "op_sequence.hpp"
 #include "persistence_temp_file.h"
 
 #include <gtest/gtest.h>
 
+#include <cstdint>
+#include <memory>
+#include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 // One lock the system refuses, which std::mutex reports by throwing. Linux only,
@@ -43,7 +48,13 @@ namespace {
 using graph_lite::internal::build_pending;
 using graph_lite::internal::Coordination;
 using graph_lite::internal::offer_pending;
+using graph_lite::internal::PendingCompaction;
+using graph_lite::internal::Store;
+using graph_lite_test::Choices;
 using graph_lite_test::dump;
+using graph_lite_test::Mismatch;
+using graph_lite_test::Once;
+using graph_lite_test::OpSequence;
 
 const std::vector<std::string> kKeys{"name"};
 
@@ -102,6 +113,65 @@ TEST(GraphLiteCoordination, StaleBuildReachingInstallIsDiscarded) {
     EXPECT_EQ(coord(g).pending, nullptr);
     EXPECT_EQ(coord(g).dropped_compactions, 0U); // refused, not failed
     EXPECT_EQ(dump(g.get(), kKeys), dump(reference.get(), kKeys));
+}
+
+// A compaction in two halves, as a slow thread makes one: built at one step of a
+// sequence and handed over at a later one. The next write installs it, and has to
+// fold in all that was written between the two.
+struct InHalves {
+    struct Tally {
+        uint64_t installs = 0;
+        uint64_t dead_nodes = 0; // live when it was built, and gone when handed over
+        uint64_t dead_edges = 0;
+        uint64_t added = 0;
+    };
+
+    Tally* tally;
+    std::unique_ptr<PendingCompaction> built{};
+
+    graph_lite_status operator()(graph_lite_graph* g) {
+        if (!built) {
+            built = build_pending(*g);
+            return GRAPH_LITE_OK;
+        }
+        const Store& then = built->source->store;
+        const Store& now = g->store;
+        Tally sum = *tally;
+        if (then.shared_base() == now.shared_base()) { // slots are only comparable then
+            ++sum.installs;
+            for (uint32_t node = 0; node < then.node_slots(); ++node)
+                sum.dead_nodes += then.node_live(node) && !now.node_live(node) ? 1U : 0U;
+            for (uint32_t edge = 0; edge < then.edge_slots(); ++edge)
+                sum.dead_edges += then.edge_live(edge) && !now.edge_live(edge) ? 1U : 0U;
+            sum.added += uint64_t{now.node_slots() - then.node_slots()} +
+                         (now.edge_slots() - then.edge_slots());
+        }
+        if (offer_pending(*g, std::exchange(built, nullptr)))
+            *tally = sum;
+        return GRAPH_LITE_OK;
+    }
+};
+
+TEST(GraphLiteCoordination, WritesBetweenTheHalvesOfACompactionAreFoldedIn) {
+    InHalves::Tally tally;
+    for (uint64_t seed = 1; seed <= 16; ++seed) {
+        SCOPED_TRACE("seed " + std::to_string(seed));
+        std::mt19937_64 rng(seed);
+        std::vector<uint8_t> bytes(3000);
+        for (uint8_t& byte : bytes)
+            byte = static_cast<uint8_t>(rng());
+        try {
+            OpSequence<Once, InHalves> sequence(Choices(bytes), 1, {}, {}, InHalves{&tally});
+            sequence.run();
+        } catch (const Mismatch& mismatch) {
+            ADD_FAILURE() << mismatch.what();
+        }
+    }
+    // Each kind of write did come between, or nothing was tested.
+    EXPECT_GT(tally.installs, 0U);
+    EXPECT_GT(tally.dead_nodes, 0U);
+    EXPECT_GT(tally.dead_edges, 0U);
+    EXPECT_GT(tally.added, 0U);
 }
 
 // The cache keeps the last snapshot for reuse until a write makes it stale;

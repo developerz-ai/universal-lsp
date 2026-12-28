@@ -231,9 +231,10 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
         });
         return {.file = {}, .external = !here};
     }
-    const auto [name, sub] = detail::split_package(spec);
-    if (const auto* pkg = config->package_named(name)) {
-        const auto exported = [&, sub = sub](Under under) {
+    const auto package = detail::split_package(spec);
+    const auto& sub = package.second;
+    if (const auto* pkg = config->package_named(package.first)) {
+        const auto exported = [&](Under under) {
             return detail::named_file(lookup, pkg->dir, pkg->exports, sub, ts, under, typed);
         };
         for (const auto under : {Under::project, Under::runtime}) {

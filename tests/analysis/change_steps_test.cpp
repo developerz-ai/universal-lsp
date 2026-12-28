@@ -272,7 +272,8 @@ TEST(ChangeSteps, OfManyMembersWrittenAmongManySavedFiles) {
         60, true);
 }
 
-// Read, resolved, and resolved again in the specs that ask for one.
+// Read, resolved, and resolved again in the specs that ask for one. Each `let` has a name of its
+// own: with one for all, every use of it looks through all of them, made by a factory or not.
 TEST(ChangeSteps, OfAFileOfManyFactoriesThatManyAskFor) {
     grows_with_its_size(
         [](int n) {
@@ -284,8 +285,8 @@ TEST(ChangeSteps, OfAFileOfManyFactoriesThatManyAskFor) {
                 return "class Row" + i + "\n  def held" + i + "\n  end\nend\n";
             });
             change.before["spec/a_spec.rb"] = each(n, [](const std::string& i) {
-                return "describe \"" + i + "\" do\n  let(:row) { create(:late" + i +
-                       ") }\n  it(\"is held\") { row.held" + i + " }\nend\n";
+                return "describe \"" + i + "\" do\n  let(:made" + i + ") { create(:late" + i +
+                       ") }\n  it(\"is held\") { made" + i + ".held" + i + " }\nend\n";
             });
             change.before["spec/factories.rb"] = all([](const std::string& i) {
                 return "  factory :late" + i + ", class: \"Row" + i + "\"\n";

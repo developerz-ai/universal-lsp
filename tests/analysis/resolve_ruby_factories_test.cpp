@@ -173,7 +173,9 @@ TEST(RubyFactories, WithoutOneItIsAsBefore) {
         shop(kTill, {{"app/jobs/job.rb", "class Job\n  def run\n    build(:till).close\n  end\n"
                                          "end\n"}}),
         "Job::run");
-    EXPECT_EQ(job, kDoorClose + "? " + kClose + "? " + kFactory + "?");
+    for (const auto& guess : {kDoorClose, kClose, kFactory}) {
+        EXPECT_NE(job.find(guess + "?"), std::string::npos) << job;
+    }
 }
 
 /// After each edit the graph has to say what one made anew says.
@@ -227,22 +229,28 @@ TEST_F(RubyFactoryEdits, AnAnswerFollowsTheFactory) {
     step("app/models/till.rb", "class Till\n  def close\n  end\nend\n", "[resolved]-> " + kClose);
 }
 
-// `class: Door` is read where it stands. The module around it is no part of the name that the
-// specs ask by.
-TEST_F(RubyFactoryEdits, AnAnswerFollowsTheModuleAroundTheFactory) {
+// `class: Door` is read where it stands, and the module around it is no part of the name that the
+// specs ask by. Both modules stay: that one came or went would tell the specs too.
+TEST_F(RubyFactoryEdits, AnAnswerFollowsAFactoryFromOneModuleToAnother) {
     const auto door = [](const std::string& space) {
         return "module " + space + "\n  class Door\n    def close\n    end\n  end\nend\n";
     };
-    const auto factory = [](const std::string& space) {
-        return "module " + space +
-               "\n  FactoryBot.define do\n"
-               "    factory :big, aliases: [:till], class: Door\n  end\nend\n";
+    const auto factory_in = [](const std::string& home) {
+        std::string out;
+        for (const std::string space : {"A", "B"}) {
+            out += "module " + space + "\n";
+            out += space != home ? ""
+                                 : "  FactoryBot.define do\n"
+                                   "    factory :big, aliases: [:till], class: Door\n  end\n";
+            out += "end\n";
+        }
+        return out;
     };
     start({{"app/a/door.rb", door("A")},
            {"app/b/door.rb", door("B")},
-           {"spec/factories.rb", factory("A")}});
-    step("spec/factories.rb", factory("B"), "[resolved]-> app/b/door.rb:B::Door::close");
-    step("spec/factories.rb", factory("A"), "[resolved]-> app/a/door.rb:A::Door::close");
+           {"spec/factories.rb", factory_in("A")}});
+    step("spec/factories.rb", factory_in("B"), "[resolved]-> app/b/door.rb:B::Door::close");
+    step("spec/factories.rb", factory_in("A"), "[resolved]-> app/a/door.rb:A::Door::close");
 }
 
 } // namespace

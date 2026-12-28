@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstddef>
+#include <filesystem>
 #include <limits>
 #include <memory_resource>
 #include <new>
@@ -108,6 +109,30 @@ TEST(EngineMappedFile, MoveAssignAcrossResourcesNeverAllocates) {
     target = std::move(source); // noexcept: allocating from `exhausted` would terminate
     EXPECT_EQ(target.view(), pattern(500));
     EXPECT_EQ(exhausted.allocations(), 1U);
+}
+
+// An editor or a formatter that saves in place cuts the file to nothing and writes it again. A page
+// of a mapping that is past the end by then is a SIGBUS, and one process serves every session.
+TEST(EngineMappedFile, AFileOfTheRepositoryMayBeCutShortWhileItIsRead) {
+    const TempDir dir;
+    const auto contents = pattern(MappedFile::mmap_threshold * 4 + 3);
+    const auto path = dir.write("large.ts", contents);
+    const auto file = MappedFile::open_beneath(dir.path(), "large.ts");
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    ASSERT_FALSE(file.value().is_mapped());
+    std::filesystem::resize_file(path, 0);
+    EXPECT_EQ(file.value().view(), contents);
+}
+
+TEST(EngineMappedFile, ALargeFileOfTheRepositoryTakesNothingOfTheSmallBuffer) {
+    const TempDir dir;
+    const auto contents = pattern(MappedFile::mmap_threshold);
+    dir.write("large.ts", contents);
+    CountingResource arena(1);
+    const auto file = MappedFile::open_beneath(dir.path(), "large.ts", &arena);
+    ASSERT_TRUE(file.has_value()) << file.error().what();
+    EXPECT_EQ(file.value().view(), contents);
+    EXPECT_EQ(arena.allocations(), 0U);
 }
 
 TEST(EngineMappedFile, MoveTransfersOwnershipOfTheMapping) {

@@ -70,6 +70,9 @@ Run the tightest tier that answers your question. What each runs, and why: [`dev
 
 Rust's ground truth never runs here, it executes a corpus project's build scripts: `rust-truth.yml`, at the tag.
 
+For saved-index changes, run the no-fetch fixture and record the hosted replay with isolated A/B
+and clean-target caches: [QA guide](docs/engine/qa.md#pinned-history-replay).
+
 **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command.
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.
 

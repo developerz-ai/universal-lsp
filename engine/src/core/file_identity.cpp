@@ -1,5 +1,7 @@
 #include "engine/core/file_identity.hpp"
 
+#include <algorithm>
+#include <limits>
 #include <system_error>
 
 #if !defined(_WIN32)
@@ -28,9 +30,13 @@ std::optional<FileIdentity> identify(const std::filesystem::path& file) {
 #else
     const auto& mtime = st.st_mtim;
 #endif
+    // Match the directory reader's bounds, leaving room for the fractional second.
+    constexpr std::int64_t ns_per_second = 1'000'000'000;
+    constexpr std::int64_t last = (std::numeric_limits<std::int64_t>::max() / ns_per_second) - 1;
+    const auto seconds = std::clamp<std::int64_t>(mtime.tv_sec, -last, last);
     return FileIdentity{static_cast<std::uint64_t>(st.st_ino),
                         static_cast<std::uint64_t>(st.st_size),
-                        static_cast<std::int64_t>(mtime.tv_sec) * 1'000'000'000 + mtime.tv_nsec};
+                        (seconds * ns_per_second) + mtime.tv_nsec};
 #endif
 }
 

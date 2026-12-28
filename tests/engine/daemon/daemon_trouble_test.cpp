@@ -1,5 +1,5 @@
 // The daemon as a process when something goes wrong beside it: its editor leaves without a
-// word, it dies under its session, the disk its log is on is full.
+// word, it dies under its session, it restarts, or the disk its log is on is full.
 #include "daemon_fixture.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/core/private_dir.hpp"
@@ -7,8 +7,12 @@
 #include "engine/rpc/json.hpp"
 
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 
@@ -78,6 +82,87 @@ TEST_F(DaemonTrouble, ADaemonThatDiesUnderAnEditorIsAFailureOfTheServer) {
     ASSERT_GT(pid, 0);
     ASSERT_TRUE(terminate(pid));
     EXPECT_EQ(session->wait(), 4);
+}
+
+using WorkFields = std::map<std::string, std::string>;
+
+static std::vector<WorkFields> work_entries(const std::string& log, std::string_view marker) {
+    constexpr std::string_view fallback_field = "; resolution_fallback=";
+    std::istringstream lines(log);
+    std::vector<WorkFields> entries;
+    for (std::string line; std::getline(lines, line);) {
+        const auto doc = rpc::JsonDoc::parse(line);
+        const auto msg = doc.root().field("msg").as_string();
+        const auto at = msg.find(marker);
+        if (at == std::string_view::npos) {
+            continue;
+        }
+        const auto fields = msg.substr(at + marker.size());
+        std::istringstream tokens{std::string(fields.substr(0, fields.find(';')))};
+        auto& entry = entries.emplace_back();
+        for (std::string token; tokens >> token;) {
+            if (const auto eq = token.find('='); eq != std::string::npos) {
+                entry.emplace(token.substr(0, eq), token.substr(eq + 1));
+            }
+        }
+        if (const auto fallback = fields.find(fallback_field); fallback != std::string_view::npos) {
+            entry.emplace("resolution_fallback", fields.substr(fallback + fallback_field.size()));
+        }
+    }
+    return entries;
+}
+
+TEST_F(DaemonTrouble, ARestartRestoresTheCacheAndOnlyResolvesTheEditedLeaf) {
+    const auto root = repo("a");
+    test::make_chain_repo(root, "alpha", 5);
+    {
+        const auto first = mcp(root);
+        ASSERT_TRUE(test::settled(first.client->settle()));
+        first.process->close_input();
+        ASSERT_EQ(first.process->wait(), 0);
+    }
+    const auto pid = daemon_pid();
+    ASSERT_GT(pid, 0);
+    const auto stop = ulsp({"daemon", "stop"}, home());
+    ASSERT_EQ(stop->wait(10s), 0);
+    ASSERT_TRUE(test::wait_until([&] { return !alive(pid); }));
+
+    const auto next = mcp(root);
+    ASSERT_TRUE(test::settled(next.client->settle()));
+    constexpr std::string_view marker = "index prepare: ";
+    ASSERT_TRUE(test::wait_until([&] { return daemon_log().find(marker) != std::string::npos; }));
+    const auto before = daemon_log();
+    const auto preparations = work_entries(before, marker);
+    ASSERT_FALSE(preparations.empty());
+    auto prepared = preparations.back();
+    EXPECT_EQ(prepared.erase("elapsed_ms"), 1U);
+    const WorkFields expected_prepare{
+        {"restored", "true"},
+        {"materialized", "false"},
+        {"files_resolved", "0"},
+        {"files_republished", "0"},
+    };
+    EXPECT_EQ(prepared, expected_prepare);
+
+    test::write_file(root / "src/d0/alpha_4.ts",
+                     "import { alphaFn3 } from './alpha_3';\n"
+                     "export function restoredLeaf() { return alphaFn3(1); }\n");
+    ASSERT_TRUE(test::settled(next.client->settle()));
+    const auto found = next.client->tool("search", R"({"query":"restoredLeaf"})");
+    EXPECT_NE(found.find("src/d0/alpha_4.ts"), std::string::npos) << found;
+    const auto old = next.client->tool("search", R"({"query":"alphaFn4"})");
+    EXPECT_EQ(old.find("src/d0/alpha_4.ts"), std::string::npos) << old;
+    ASSERT_TRUE(test::settled(next.client->settle())); // a no-op does not log work
+
+    const auto log = daemon_log();
+    ASSERT_TRUE(log.starts_with(before));
+    const auto edits = work_entries(log.substr(before.size()), "index apply: ");
+    ASSERT_EQ(edits.size(), 1U) << log;
+    const WorkFields expected_edit{
+        {"restored", "false"},       {"materialized", "false"},  {"files_resolved", "1"},
+        {"resolutions_reused", "4"}, {"files_republished", "1"},
+    };
+    EXPECT_EQ(edits.front(), expected_edit);
 }
 
 #if defined(__linux__)

@@ -312,6 +312,11 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     const auto receiver = one_node ? field(n, r.object) : TSNode{};
     const auto arguments = field(n, r.arguments);
     const auto arg_nodes = named(arguments);
+    const auto is_spread = [](TSNode arg) {
+        return std::string_view(ts_node_type(arg)) == "spread_element";
+    };
+    const auto spread = script() ? std::ranges::find_if(arg_nodes, is_spread) : arg_nodes.end();
+    const auto fixed = static_cast<std::size_t>(spread - arg_nodes.begin());
     const auto* cr = rule(callee);
     const bool bare = ts_node_is_null(receiver) && cr != nullptr && cr->role == Role::identifier;
     if (one_node) {
@@ -364,7 +369,7 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     TermId on = kNoId;      // whose method a name beside its receiver is
     TermId object = kNoId;  // the same, however it is written
     TermId through = kNoId; // what may have been null: the receiver, or the member called
-    const bool counted = rules_.strict_arity && plain(arg_nodes);
+    const bool counted = rules_.strict_arity && spread == arg_nodes.end() && plain(arg_nodes);
     if (!ts_node_is_null(receiver)) {
         // A receiver nothing in this file binds (`Repo.create()`) is unknown:
         // a class, a statically imported or an inherited field — only the
@@ -439,12 +444,16 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
                                           : std::string_view{};
     const auto first = args.size();
     for (std::size_t i = 0; i < arg_nodes.size(); ++i) {
-        passed_ = passed_by(object, method, i + 1, arg_nodes[i]);
-        args.push_back(expr(arg_nodes[i], depth + 1));
+        // The spread and everything after it have no fixed parameter position.
+        passed_ = i < fixed ? passed_by(object, method, i + 1, arg_nodes[i]) : kNoId;
+        const auto argument = expr(arg_nodes[i], depth + 1);
         passed_ = kNoId;
+        if (i < fixed) {
+            args.push_back(argument);
+        }
     }
     expected_.leave();
-    if (rules_.wraps(method)) { // before the receiver is looked up: nearly no method does
+    if (spread == arg_nodes.end() && rules_.wraps(method)) {
         const auto held = wrapped_in(one_node        ? receiver
                                      : member_callee ? field(callee, cr->object)
                                                      : TSNode{},

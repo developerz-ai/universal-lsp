@@ -522,9 +522,10 @@ add_library(ulsp_index
     src/session/workspace_registry.cpp)
 add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# def_shape.cpp uses the streaming state layout provided by vendor::xxhash (XXH_INLINE_ALL).
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite vendor::xxhash)
 ulsp_precompile(ulsp_index
     algorithm chrono filesystem format functional map string string_view unordered_map vector
     engine/index/index_snapshot.hpp)

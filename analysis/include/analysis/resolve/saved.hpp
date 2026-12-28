@@ -8,11 +8,24 @@
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 
+#include <cstdint>
 #include <memory>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
+
+/// Whether facts contribute to tables not populated by a name lookup. The answer must agree
+/// for full and surface facts. Autoload and providers have separate hints; package sharing
+/// and file classes also depend on the active receiver rules.
+bool joins_eagerly(const extract::FileFacts& facts);
+
+namespace detail {
+// Rows of the workspace side tables, shared by indexing and the saved summary.
+bool interface_method(const extract::FileFacts& facts, std::uint32_t def);
+bool extension_row(const extract::FileFacts& facts, std::uint32_t def);
+std::string_view workspace_namespace(const extract::FileFacts& facts, std::uint32_t row);
+} // namespace detail
 
 class Saved {
 public:
@@ -49,6 +62,9 @@ public:
     /// it is asked for by no name of the file: never false for one that does.
     virtual bool sets_autoload(FileId file) const = 0;
     virtual bool provides(FileId file) const = 0;
+    /// A header-only scheduling hint: true may do extra work, but false must imply that
+    /// resolve::joins_eagerly(facts) is false. Does not include autoload or providers.
+    virtual bool joins_eagerly(FileId file) const = 0;
 
     /// Adds the definitions called `name`, and those whose qualified name it is, by file and row,
     /// but for those that no other file has a name for (extract::confined).

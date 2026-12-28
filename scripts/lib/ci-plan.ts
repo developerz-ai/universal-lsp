@@ -11,10 +11,10 @@
  *                (verified-tree.ts): only what a pull request does not run is left
  * Both shortcuts must be established; the default is to run.
  *
- * A PULL REQUEST WAITS, main does not. So a pull request's suites are split when there is much
- * to compile (suite-shards.ts), and its macOS and Windows cells run the suites that can answer
- * differently there. Main runs each whole, in one job: what the pull request left out, and the
- * objects its caches hold.
+ * A PULL REQUEST WAITS, main does not. Its test binaries are split across jobs
+ * (suite-shards.ts), and its macOS and Windows cells run the suites that can answer differently
+ * there. Main's dev jobs build the whole tree, one per compiler; its portability jobs run
+ * the suites the pull request left out.
  */
 import {
   computeAffected,
@@ -82,15 +82,15 @@ export interface Plan {
 }
 
 /**
- * How many jobs share a pull request's suites. `wide` is a push that has most of the engine to
- * compile again: its jobs share that out (`share`). A push that compiles little is bound by its
- * tests, and spends no more jobs than keep it under eight. Windows takes 1.7 times Linux's time for the same tests: in one
- * job it was that push's longest lane, 7.5 and 9.9 minutes. docs/standards/dev-loop.md has the
- * arithmetic.
+ * How many jobs share the suites. The dev count is for clang on either PR reach: even with a
+ * warm cache, testing can be the longest step. Wide PRs also share compilation and split macOS.
+ * See docs/standards/dev-loop.md for the timing and runner-time tradeoff.
  */
 export const SHARDS = {
-  narrow: { dev: 1, asan: 4, 'macos-15': 1, 'windows-2025': 2 },
-  wide: { dev: 2, asan: 4, 'macos-15': 2, 'windows-2025': 2 },
+  dev: 2,
+  asan: 4,
+  narrow: { 'macos-15': 1, 'windows-2025': 2 },
+  wide: { 'macos-15': 2, 'windows-2025': 2 },
 } as const;
 
 const shards = (total: number) => Array.from({ length: total }, (_, i) => `${i + 1}/${total}`);
@@ -133,7 +133,13 @@ export const lanes = ({ dev, asan, build, portability, fill }: Plan): number =>
   dev.length + asan.length + Number(build) + portability.length + fill.length;
 
 /** How many clang-tidy jobs the other lanes of the same run leave room for. */
-export const tidyMost = (plan: Plan): number => Math.min(MOST_TIDY, MOST_LANES - lanes(plan));
+export function tidyMost(plan: Plan): number {
+  const room = MOST_LANES - lanes(plan);
+  if (room < Number(plan.tidy !== undefined)) {
+    throw new Error(`CI plan has no room for its required lanes within the ${MOST_LANES}-job cap`);
+  }
+  return Math.min(MOST_TIDY, room);
+}
 
 const NOTHING: Omit<Plan, 'subsystems'> = {
   dev: [],
@@ -150,28 +156,30 @@ export function planCi(input: PlanInput): Plan {
   const { subsystems, buildNeeded } = computeAffected([...changed]);
   if (releaseOnly) return { ...NOTHING, subsystems: [] };
   const pull = event === 'pull_request';
-  const skip = event === 'push' && proven;
+  const provenPush = event === 'push' && proven;
   if (!buildNeeded) {
-    const tidy = skip ? undefined : pull ? '--changed' : '--all';
+    const tidy = provenPush ? undefined : pull ? '--changed' : '--all';
     return { ...NOTHING, subsystems, tidy };
   }
   const whole = (compiler: DevCell['compiler']): DevCell => ({ compiler, shard: '1/1' });
   const share = pull && reach === 'wide';
   const filled = (...caches: ObjectsCell['cache'][]) =>
     caches.map((cache): ObjectsCell => ({ cache, shard: '1/1' }));
+  // Reach changes how the PR compiles, not which clang tests it runs. Other events keep
+  // whole compiler cells; a proven push only owes the compiler its PR did not run.
   const dev = pull
-    ? shards(SHARDS[reach].dev).map((shard): DevCell => ({ compiler: 'clang', shard }))
-    : skip
+    ? shards(SHARDS.dev).map((shard): DevCell => ({ compiler: 'clang', shard }))
+    : provenPush
       ? [whole('gcc')]
       : [whole('clang'), whole('gcc')];
   return {
     subsystems,
     dev,
-    asan: skip ? [] : shards(SHARDS[reach].asan),
-    build: !skip,
+    asan: provenPush ? [] : shards(SHARDS.asan),
+    build: !provenPush,
     // A pull request's cell that ran no suite ran whole.
     portability: portabilityCells(portable, pull, reach).filter(
-      (cell) => !skip || cell.suite !== 'none',
+      (cell) => !provenPush || cell.suite !== 'none',
     ),
     // On main every source: what its cache still holds is replayed, so a merge lints what it
     // brought, and the next pull request starts from that.
@@ -181,7 +189,7 @@ export function planCi(input: PlanInput): Plan {
       ? [{ cache: 'release', shard: '2/2' }]
       : event !== 'push'
         ? []
-        : skip
+        : provenPush
           ? filled('dev-clang', 'asan', 'release')
           : filled('asan'),
     share,

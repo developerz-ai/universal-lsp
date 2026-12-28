@@ -232,6 +232,76 @@ TEST_F(CliAffected, OneCallerProvenHidesNoOtherUse) {
     EXPECT_EQ(json.root().require("data").require("names_not_checked").as_int(), 1);
 }
 
+TEST_F(CliAffected, ASyncedEditKeepsProvenAndPossibleTestsSeparate) {
+    spit(repo() / "app/models/invoice.rb", "class Invoice < ApplicationRecord\n"
+                                           "  def seal_invoice\n    1\n  end\nend\n");
+    spit(repo() / "app/models/customer.rb",
+         "class Customer < ApplicationRecord\n  has_many :invoices\nend\n");
+    spit(repo() / "test/customer_test.rb", "class CustomerTest < Minitest::Test\n"
+                                           "  def test_customer\n    Customer.new\n  end\nend\n");
+    // An untyped receiver with more candidates than a reference may store has no edge.
+    for (int i = 0; i < 40; ++i) {
+        const auto n = std::to_string(i);
+        spit(repo() / ("lib/other" + n + ".rb"),
+             "class Other" + n + "\n  def seal_invoice\n    2\n  end\nend\n");
+    }
+    spit(repo() / "test/dynamic_test.rb", "class DynamicTest < Minitest::Test\n"
+                                          "  def test_dynamic\n    plugin.seal_invoice\n"
+                                          "  end\nend\n");
+    const auto edit = [&](const std::string& name) {
+        spit(repo() / ("test/" + name + "_test.rb"),
+             "class " + name +
+                 "Test < Minitest::Test\n"
+                 "  def test_invoice\n    assert Invoice.new.seal_invoice\n  end\nend\n");
+    };
+    edit("Old");
+    edit("Stable");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(sure({"affected", "app/models/invoice.rb", "--sure"}),
+              "test/Old_test.rb\ntest/Stable_test.rb\n");
+
+    fs::remove(repo() / "test/Old_test.rb");
+    edit("Current");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto strict = run({"affected", "app/models/invoice.rb", "--sure", "--json"});
+    EXPECT_EQ(strict.exit, Exit::ok) << strict.err;
+    const auto doc = strict.json();
+    const auto data = doc.root().require("data");
+    const auto paths = data.require("paths").elements();
+    ASSERT_EQ(paths.size(), 2U) << strict.out;
+    EXPECT_EQ(paths[0].as_string(), "test/Current_test.rb");
+    EXPECT_EQ(paths[1].as_string(), "test/Stable_test.rb");
+    const auto holders = data.require("by_association").elements();
+    ASSERT_EQ(holders.size(), 1U) << strict.out;
+    EXPECT_EQ(holders.front().require("name").as_string(), "Customer");
+    EXPECT_NE(strict.err.find("only an association ties Customer to the change"), std::string::npos)
+        << strict.err;
+    EXPECT_EQ(data.require("index").require("pending_files").as_int(), 0);
+
+    const auto whole = run({"affected", "app/models/invoice.rb", "--json"});
+    EXPECT_EQ(whole.exit, Exit::ok) << whole.err;
+    const auto whole_doc = whole.json();
+    const auto whole_data = whole_doc.root().require("data");
+    const auto whole_holders = whole_data.require("by_association").elements();
+    ASSERT_EQ(whole_holders.size(), 1U) << whole.out;
+    EXPECT_EQ(whole_holders.front().require("name").as_string(), "Customer");
+    const auto proven = whole_data.require("sure").elements();
+    ASSERT_EQ(proven.size(), paths.size()) << whole.out;
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+        EXPECT_EQ(proven[i].as_string(), paths[i].as_string());
+    }
+    const auto whole_paths = whole_data.require("paths").elements();
+    ASSERT_GE(whole_paths.size(), paths.size() + 2) << whole.out;
+    std::string listed;
+    for (const auto& path : whole_paths) {
+        listed += std::string(path.as_string()) + "\n";
+    }
+    EXPECT_TRUE(listed.starts_with("test/Current_test.rb\ntest/Stable_test.rb\n")) << listed;
+    EXPECT_NE(listed.find("test/customer_test.rb\n"), std::string::npos) << listed;
+    EXPECT_NE(listed.find("test/dynamic_test.rb\n"), std::string::npos) << listed;
+    EXPECT_EQ(listed.find("test/Old_test.rb\n"), std::string::npos) << listed;
+}
+
 // What the index says of a file's words lets a scan leave it closed: not once it was written.
 TEST_F(CliAffected, AUseWrittenSinceTheLastCommandIsNoZero) {
     fs::remove_all(repo());

@@ -3,6 +3,8 @@
 // answers, and what it saves, has to be what an index of the same files made from nothing says.
 // tests/analysis/random_saves_test.cpp holds the graph to that for more languages and edits;
 // this has the cache between two edits.
+#include "engine/cache/checkpoint.hpp"
+#include "engine/core/log.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -17,7 +19,30 @@
 namespace ulsp::test {
 namespace {
 
-class OneChangeTest : public IndexFixture, public testing::WithParamInterface<std::uint32_t> {
+class SavedAnswers : public IndexFixture {
+protected:
+    static std::string answers(const indexer::IndexSnapshot& snap);
+    std::string fresh_answers();
+    static std::string difference(const std::string& got, const std::string& expected);
+
+    void expect_reopened(const std::string& expected) {
+        auto again = open();
+        const auto report = again->settle();
+        EXPECT_EQ(report.changed, 0U);
+        EXPECT_EQ(report.apply.files_resolved, 0U);
+        EXPECT_EQ(report.apply.resolutions_reused, 0U);
+        EXPECT_EQ(report.apply.files_republished, 0U);
+        EXPECT_TRUE(report.apply.resolution_fallback.empty());
+        EXPECT_FALSE(report.apply.restored);
+        EXPECT_FALSE(report.apply.materialized);
+        EXPECT_EQ(again->load_report().source, indexer::LoadReport::Source::own);
+        again->load_answers();
+        const auto saved = answers(*again->snapshot());
+        EXPECT_TRUE(saved == expected) << difference(saved, expected);
+    }
+};
+
+class OneChangeTest : public SavedAnswers, public testing::WithParamInterface<std::uint32_t> {
 protected:
     OneChangeTest() {
         for (int i = 0; i < 30; ++i) {
@@ -117,39 +142,6 @@ protected:
                  " k) {\n    return K" + n + "Kt.own" + n + "() + k.getSize();\n  }\n}\n"}};
     }
 
-    /// Every edge with the lines it joins and all it says of itself, every definition.
-    static std::string answers(const indexer::IndexSnapshot& snap) {
-        std::vector<std::string> lines;
-        const auto& g = snap.graph();
-        const auto place = [&](std::uint32_t node) {
-            const auto v = indexer::view(snap, node);
-            return v.path + ":" + std::to_string(v.line) + ":" + v.name;
-        };
-        for (std::uint32_t n = 0; n < g.size(); ++n) {
-            if (!g.live(n)) {
-                continue;
-            }
-            for (const auto& e : g.out(n)) {
-                lines.push_back(place(n) + " -" + std::string(analysis::graph::to_string(e.kind)) +
-                                "/" + std::to_string(static_cast<int>(e.provenance)) + "/" +
-                                std::to_string(e.candidates) + "-> " + place(e.node));
-            }
-        }
-        std::ranges::sort(lines);
-        std::string out;
-        for (const auto& line : lines) {
-            out += line + "\n";
-        }
-        return out + symbols(snap);
-    }
-
-    std::string fresh_answers() {
-        // The oracle only reads its in-memory answers; nothing reopens it.
-        auto fresh = options();
-        fresh.cache_dir.reset();
-        return answers(*open(std::move(fresh))->settle().snapshot);
-    }
-
     std::vector<std::string> sources() const {
         std::vector<std::string> out;
         for (const auto& entry : fs::recursive_directory_iterator(repo())) {
@@ -160,25 +152,58 @@ protected:
         std::ranges::sort(out);
         return out;
     }
+};
 
-    /// The first line where two answers differ, from both.
-    static std::string difference(const std::string& got, const std::string& expected) {
-        std::istringstream a(got);
-        std::istringstream b(expected);
-        std::string one;
-        std::string other;
-        while (true) {
-            const bool more = static_cast<bool>(std::getline(a, one));
-            const bool too = static_cast<bool>(std::getline(b, other));
-            if (!more && !too) {
-                return "none";
-            }
-            if (one != other || more != too) {
-                return "got      " + one + "\nexpected " + other;
-            }
+/// Every edge with the lines it joins and all it says of itself, every definition.
+std::string SavedAnswers::answers(const indexer::IndexSnapshot& snap) {
+    std::vector<std::string> lines;
+    const auto& g = snap.graph();
+    const auto place = [&](std::uint32_t node) {
+        const auto v = indexer::view(snap, node);
+        return v.path + ":" + std::to_string(v.line) + ":" + v.name;
+    };
+    for (std::uint32_t n = 0; n < g.size(); ++n) {
+        if (!g.live(n)) {
+            continue;
+        }
+        for (const auto& e : g.out(n)) {
+            lines.push_back(place(n) + " -" + std::string(analysis::graph::to_string(e.kind)) +
+                            "/" + std::to_string(static_cast<int>(e.provenance)) + "/" +
+                            std::to_string(e.candidates) + "-> " + place(e.node));
         }
     }
-};
+    std::ranges::sort(lines);
+    std::string out;
+    for (const auto& line : lines) {
+        out += line + "\n";
+    }
+    return out + symbols(snap);
+}
+
+std::string SavedAnswers::fresh_answers() {
+    // The oracle only reads its in-memory answers; nothing reopens it.
+    auto fresh = options();
+    fresh.cache_dir.reset();
+    return answers(*open(std::move(fresh))->settle().snapshot);
+}
+
+/// The first line where two answers differ, from both.
+std::string SavedAnswers::difference(const std::string& got, const std::string& expected) {
+    std::istringstream a(got);
+    std::istringstream b(expected);
+    std::string one;
+    std::string other;
+    while (true) {
+        const bool more = static_cast<bool>(std::getline(a, one));
+        const bool too = static_cast<bool>(std::getline(b, other));
+        if (!more && !too) {
+            return "none";
+        }
+        if (one != other || more != too) {
+            return "got      " + one + "\nexpected " + other;
+        }
+    }
+}
 
 /// Edits of files on disk, each of a kind an editor or an agent makes.
 class Edits {
@@ -257,15 +282,162 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
         const auto got = answers(*report.snapshot);
         ASSERT_EQ(got.size(), expected.size()) << what << "\n" << difference(got, expected);
         ASSERT_TRUE(got == expected) << what << "\n" << difference(got, expected);
-        const auto again = open(); // with nothing to do, what the one before it wrote
-        again->settle();
-        again->load_answers();
-        const auto saved = answers(*again->snapshot());
-        ASSERT_TRUE(saved == expected) << "saved, " << what << "\n" << difference(saved, expected);
+        SCOPED_TRACE(what);
+        expect_reopened(expected);
     }
 }
 
 INSTANTIATE_TEST_SUITE_P(Seeds, OneChangeTest, testing::Values(1U, 2U, 3U, 4U, 5U));
+
+class ApplyWorkTest : public SavedAnswers, public testing::WithParamInterface<bool> {};
+
+TEST(ApplyWork, AggregationKeepsFinalReuseAndFirstFallback) {
+    indexer::ApplyStats work;
+    work.upserted = 1;
+    work.restored = true;
+    work.files_resolved = 2;
+    work.resolutions_reused = 8;
+    work.files_republished = 2;
+
+    indexer::ApplyStats edit;
+    edit.upserted = 1;
+    edit.files_resolved = 1;
+    edit.resolutions_reused = 7;
+    edit.files_republished = 1;
+    work += std::move(edit);
+    work += indexer::ApplyStats{}; // late scan with nothing to integrate
+    EXPECT_EQ(work.resolutions_reused, 7U);
+    EXPECT_EQ(work.files_resolved, 3U);
+    EXPECT_EQ(work.files_republished, 3U);
+
+    indexer::ApplyStats fallback;
+    fallback.materialized = true;
+    fallback.files_resolved = 10;
+    fallback.files_republished = 10;
+    fallback.resolution_fallback = "the saved resolution could not be read";
+    work += std::move(fallback);
+    work += indexer::ApplyStats{};
+    EXPECT_EQ(work.resolutions_reused, 0U);
+    EXPECT_EQ(work.files_resolved, 13U);
+    EXPECT_EQ(work.files_republished, 13U);
+    EXPECT_TRUE(work.restored);
+    EXPECT_TRUE(work.materialized);
+    EXPECT_EQ(work.resolution_fallback, "the saved resolution could not be read");
+}
+
+TEST_P(ApplyWorkTest, AResolutionFallbackAddsTheRebuildToTheEditWork) {
+    const bool damaged = GetParam();
+    const auto cold = open()->settle(); // checkpoint on close
+    EXPECT_EQ(cold.apply.resolutions_reused, 0U);
+    EXPECT_TRUE(cold.apply.resolution_fallback.empty());
+    std::size_t sources = 0;
+    std::size_t records = 0;
+    {
+        auto loaded = cache::load_checkpoint(cache(), {});
+        ASSERT_TRUE(loaded.resolutions);
+        sources = loaded.resolutions()->files();
+        records = loaded.state.records.size();
+        if (damaged) {
+            // Write a checksummed checkpoint with only the RESOLVE payload invalid.
+            loaded.state.resolutions = "invalid cold block";
+            loaded.state.keep_search = true;
+            cache::write_checkpoint(cache(), std::move(loaded.state), {});
+        }
+    }
+
+    const auto path = repo() / "src/config.ts";
+    auto text = slurp(path);
+    const std::string name = "parseConfig";
+    const auto at = text.find(name);
+    ASSERT_NE(at, std::string::npos);
+    text.replace(at, name.size(), "readConfig");
+    spit(path, text);
+
+    auto warm = open();
+    const auto report = warm->settle();
+    ASSERT_EQ(report.changed, 1U);
+    EXPECT_EQ(report.apply.restored, !damaged);
+    EXPECT_EQ(report.apply.materialized, damaged);
+    // config.ts, main.ts and the config test. None of the other sources is affected.
+    constexpr std::size_t closure = 3;
+    ASSERT_GT(sources, closure);
+    EXPECT_EQ(report.apply.files_resolved, closure + (damaged ? sources : 0U));
+    EXPECT_EQ(report.apply.resolutions_reused, damaged ? 0U : sources - closure);
+    EXPECT_EQ(report.apply.files_republished, closure + (damaged ? records : 0U));
+    if (damaged) {
+        ASSERT_EQ(report.apply.problems.size(), 1U);
+        EXPECT_NE(report.apply.problems.front().what.find("unknown cache block tag"),
+                  std::string::npos);
+        EXPECT_EQ(report.apply.resolution_fallback, report.apply.problems.front().what);
+    } else {
+        EXPECT_TRUE(report.apply.problems.empty());
+        EXPECT_TRUE(report.apply.resolution_fallback.empty());
+    }
+    const auto expected = fresh_answers();
+    const auto got = answers(*report.snapshot);
+    EXPECT_TRUE(got == expected) << difference(got, expected);
+    const auto idle = warm->settle();
+    EXPECT_EQ(idle.changed, 0U);
+    EXPECT_EQ(idle.apply.files_resolved, 0U);
+    EXPECT_EQ(idle.apply.resolutions_reused, 0U);
+    EXPECT_EQ(idle.apply.files_republished, 0U);
+    EXPECT_FALSE(idle.apply.restored);
+    EXPECT_FALSE(idle.apply.materialized);
+    EXPECT_TRUE(idle.apply.resolution_fallback.empty());
+    ASSERT_TRUE(warm->checkpoint().has_value());
+    warm.reset();
+    expect_reopened(expected);
+}
+
+TEST_P(ApplyWorkTest, PrepareExplainsMaterializationWhenSavedResolutionsAreMissing) {
+    const bool missing = GetParam();
+    open()->settle(); // checkpoint on close
+    {
+        auto loaded = cache::load_checkpoint(cache(), {});
+        ASSERT_TRUE(loaded.resolutions);
+        ASSERT_FALSE(loaded.state.records.empty());
+        if (missing) {
+            loaded.state.keep_resolutions = false;
+            loaded.state.resolutions.clear();
+            loaded.state.keep_search = true;
+            cache::write_checkpoint(cache(), std::move(loaded.state), {});
+            const auto rewritten = cache::load_checkpoint(cache(), {});
+            ASSERT_FALSE(rewritten.resolutions);
+            ASSERT_TRUE(rewritten.state.model);
+            ASSERT_FALSE(rewritten.state.records.empty());
+        }
+    }
+
+    const auto file = scratch_.path() / "prepare.log";
+    core::Logger log(core::LogConfig{.file = file}, clock_);
+    auto opts = options();
+    opts.log = &log;
+    auto warm = open(std::move(opts));
+    ASSERT_EQ(warm->load_report().source, indexer::LoadReport::Source::own);
+    warm->prepare_live().get();
+
+    const auto logged = slurp(file);
+    const auto at = logged.find("index prepare: ");
+    ASSERT_NE(at, std::string::npos) << logged;
+    const auto line = logged.substr(at, logged.find('\n', at) - at);
+    EXPECT_TRUE(line.starts_with(missing ? "index prepare: restored=false materialized=true "
+                                         : "index prepare: restored=true materialized=false "))
+        << line;
+    if (missing) {
+        EXPECT_NE(line.find("; resolution_fallback=no saved resolutions for the adopted index"),
+                  std::string::npos)
+            << line;
+    } else {
+        EXPECT_EQ(line.find("resolution_fallback="), std::string::npos) << line;
+    }
+    EXPECT_EQ(logged.find("preparing the committer failed:"), std::string::npos) << logged;
+    EXPECT_EQ(logged.find("index apply:"), std::string::npos) << logged;
+    const auto expected = fresh_answers();
+    const auto got = answers(*warm->snapshot());
+    EXPECT_TRUE(got == expected) << difference(got, expected);
+}
+
+INSTANTIATE_TEST_SUITE_P(Cache, ApplyWorkTest, testing::Bool());
 
 } // namespace
 } // namespace ulsp::test

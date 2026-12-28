@@ -27,6 +27,59 @@ time and the median of the per-round ratios:
 taskset -c 2 graph-lite/bench/compare.sh 9 baseline/graph_lite_algo_bench changed/graph_lite_algo_bench
 ```
 
+## Warm load and peak RSS
+
+The [`load benchmark`](../../graph-lite/bench/load_bench.cpp) saves a fixed-seed
+1M-node, 5M-edge graph. It reports the image size in bytes and the minimum,
+median and maximum of nine timed loads after one warm-up. It then starts a
+fresh process for one warm load and reports that process's peak RSS in bytes,
+without counting the process that built and saved the graph. RSS includes
+resident pages of the file mapping, retained heap, transient allocations and
+runtime overhead. It is not a measurement of edge-end scratch alone.
+
+The `graph-lite-v0.2.5` decoder's 64 MiB budget admits a 40,000,000-byte copy
+on this fixture. The candidate's 1 MiB budget admits copies through 131,072
+edges; at 5M edges it uses the mapped arrays with no edge-end copy. These are
+scratch payload sizes derived from the code, not measured RSS savings. The
+allocator regression compares total granted C++ allocation requests for the
+same file at and below the cap, with the cap lowered, and with scratch refused.
+It excludes mapped bytes and does not measure peak live heap. File size likewise
+is not the resident size of the mapping. The historical 332 ms direct and 245 ms
+copied loads below are not a 0.2.5/candidate comparison.
+
+For an attributable comparison, build the same `load_bench.cpp` against
+`graph-lite-v0.2.5` and the candidate, with the same compiler and flags, on
+the same quiet Linux or macOS host, CPU and filesystem. From each checkout's
+root, configure a fresh standalone build:
+
+```sh
+cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build/graph-lite-standalone --target graph_lite_load_bench --parallel 2
+```
+
+Generate one file with `graph_lite_load_bench --write-fixture <parent-dir>`
+and pass its printed path to both binaries as `--load-image <path>`. Run at
+least five rounds, alternating which binary goes first. Record the image digest,
+file size, revisions, host, compiler, raw output and the median and range for
+each side's warm medians and RSS samples. Remove the retained fixture and its
+private directory after the comparison. Linux reads `VmHWM` from `/proc` in
+KiB and converts it to bytes; macOS reports bytes through `getrusage`. Peak
+RSS fails rather than reporting zero when unavailable. The same-image wall
+time and isolated peak RSS comparison have not been measured in this run.
+
+For the JavaScript round-trip and typed corruption offsets, point the binding
+runner at the exact rebuilt shared library. From the repository root on Linux,
+after the standalone build above:
+
+```sh
+GRAPH_LITE_LIBRARY="$PWD/build/graph-lite-standalone/libgraph-lite.so" \
+  mise exec bun@1.5.0 -- tests/graph-lite/bindings/run.sh javascript
+```
+
+Use `libgraph-lite.dylib` on macOS. A static build cannot back the binding.
+The file-only gate does not build the library, run the binding, or collect
+performance samples.
+
 ## Properties, paths and batch growth: A/B against 0.2.4 (2026-12-27)
 
 Both sides built the same way (standalone, RelWithDebInfo, GCC 16) on a shared
@@ -139,11 +192,10 @@ What moved the rows:
   scattered read an entry instead of two. That check is still about 160 ms of
   the 245; the rest is sequential — checksums ~27 ms, the other checks ~65 ms,
   rank bitmaps ~13 ms.
-  The copy is capped at 64 MiB (8M edges): the bench file's is 40 MB, so the
-  row above is the copied path. Past the cap a load checks against the file's
-  own arrays, hinted ahead all the same; the same file with the cap forced to
-  zero loads in 332 ms against 373 (0.88 of 0.2.1, five rounds) — what a larger
-  file pays an edge.
+  At the time the copy was capped at 64 MiB (8M edges). The bench file needed a
+  40 MB copy, so the row above is the copied path. Past the cap a load checks
+  against the file's own arrays, hinted ahead all the same. With the cap forced
+  to zero, the same file loads in 332 ms against 373 (0.88 of 0.2.1, five rounds).
 
 What is left, by row:
 

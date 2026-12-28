@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <set>
 #include <string>
 #include <string_view>
@@ -190,6 +191,74 @@ TEST_F(EngineMcpImpactTests, AGuessedTestIsNeverCountedAsProven) {
         EXPECT_TRUE(has(impact, "- possible: tests/test_till.py:2 (a guessed edge)\n"))
             << impact.text;
         EXPECT_TRUE(has(impact, "\nrisk: medium (")) << "as without a test\n" << impact.text;
+    }
+}
+
+TEST_F(EngineMcpImpactTests, SettledEditRetainsTestEvidenceAcrossDependentPages) {
+    index({{"pkg/till.py", "class Till:\n    def _shut(self):\n        return 1\n"},
+           {"pkg/door.py", "class Door:\n    def _shut(self):\n        return 2\n"},
+           {"tests/test_till.py", "def test_it(till):\n    assert till._shut()\n"}});
+    const auto old = call("impact", R"({"handles":["Till._shut"]})");
+    ASSERT_TRUE(has(old, "tests: none proven, 1 possible")) << old.text;
+    extracting_.close();
+    write_file("tests/test_current.py", "from pkg.till import Till\n\n\n"
+                                        "def test_current():\n    assert Till()._shut()\n");
+    const auto waiting = call("settle", R"({"timeout_ms":200})");
+    EXPECT_TRUE(waiting.text.starts_with("status: partial\n")) << waiting.text;
+    extracting_.open();
+    const auto settled = call("settle", R"({"timeout_ms":8000})");
+    ASSERT_TRUE(settled.text.starts_with("status: ok\n")) << settled.text;
+    const auto strict = call("impact", R"({"handles":["Till._shut"],"limit":1})");
+    EXPECT_TRUE(has(strict, "dependents (1 certain, +1 uncertain not followed")) << strict.text;
+    EXPECT_TRUE(has(strict, "function test_current")) << strict.text;
+    EXPECT_FALSE(has(strict, "function test_it")) << strict.text;
+    EXPECT_TRUE(has(strict, "- possible: tests/test_till.py:2 (a guessed edge)\n")) << strict.text;
+    const auto callers = call("relations", R"({"handle":"Till._shut","allow_heuristic":true})");
+    EXPECT_TRUE(has(callers, "(candidate 1 of 2)  at line 2")) << callers.text;
+    const auto first = call("impact", R"({"handles":["Till._shut"],"allow_heuristic":true,)"
+                                      R"("files_ranges":["missing.py"],"limit":1})");
+    ASSERT_TRUE(first.text.starts_with("status: ok\n")) << first.text;
+    EXPECT_TRUE(has(first, "pending 0 files")) << first.text;
+    EXPECT_TRUE(has(first, "not indexed (1):\n- missing.py")) << first.text;
+    EXPECT_TRUE(has(first, "tests (1 proven, 1 possible):\n- tests/test_current.py\n"
+                           "- possible: tests/test_till.py:2 (a guessed edge)\n"))
+        << first.text;
+    EXPECT_TRUE(has(first, "dependents (1 certain, 1 uncertain")) << first.text;
+    EXPECT_TRUE(has(first, "function test_current")) << first.text;
+    EXPECT_FALSE(has(first, "function test_it")) << first.text;
+    const auto calls = first.next();
+    const auto page = std::ranges::find_if(calls, [](const auto& c) {
+        return c.tool == "impact" && c.arguments.find("\"cursor\"") != std::string::npos;
+    });
+    ASSERT_NE(page, calls.end()) << first.text;
+    EXPECT_NE(page->arguments.find(R"("files_ranges":["missing.py"])"), std::string::npos)
+        << page->arguments;
+    const auto next = call("impact", page->arguments);
+    EXPECT_TRUE(next.text.starts_with("status: ok\n")) << next.text;
+    EXPECT_TRUE(has(next, "dependents (1 certain, 1 uncertain")) << next.text;
+    EXPECT_TRUE(has(next, "function test_it (tests/test_till.py:1)")) << next.text;
+    EXPECT_TRUE(has(next, "(uncertain)")) << next.text;
+    EXPECT_TRUE(has(next, "; tests: 1 proven, 1 possible")) << next.text;
+    EXPECT_TRUE(has(next, "not indexed: missing.py")) << next.text;
+    EXPECT_FALSE(has(next, "function test_current")) << next.text;
+    EXPECT_TRUE(next.next().empty()) << next.text;
+}
+
+TEST_F(EngineMcpImpactTests, SettledEditReportsAUseWithoutAnEdgeAsPossibleOnly) {
+    const auto near = "from pkg.crew import Crew\n\n\ndef test_near():\n    assert Crew().near()\n";
+    index({{"tests/test_near.py", near}});
+    const auto before = call("impact", R"({"handles":["Crew._aid"]})");
+    ASSERT_TRUE(has(before, "tests (1 proven):\n- tests/test_near.py\n")) << before.text;
+    write_file("tests/test_dynamic.py", "def test_dynamic(crew):\n    assert crew._aid()\n");
+    const auto settled = call("settle", R"({"timeout_ms":8000})");
+    ASSERT_TRUE(settled.text.starts_with("status: ok\n")) << settled.text;
+    const std::string args = R"({"handles":["Crew._aid"],"allow_heuristic":)";
+    for (const auto* allow : {"false", "true"}) {
+        const auto after = call("impact", args + allow + "}");
+        EXPECT_TRUE(has(after, "tests (1 proven, 1 possible):\n- tests/test_near.py\n"
+                               "- possible: tests/test_dynamic.py:2\n"))
+            << after.text;
+        EXPECT_FALSE(has(after, "function test_dynamic")) << after.text;
     }
 }
 

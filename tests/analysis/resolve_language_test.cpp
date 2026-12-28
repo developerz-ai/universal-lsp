@@ -482,11 +482,12 @@ TEST(Resolve, CppLocalDeclarationShadowsIncludedNamespaceType) {
 
 TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
-    test::load(g, {{"store.hpp", "namespace lib { class Store { public: int size(); }; }\n"},
-                   {"other.hpp", "namespace other { class Store { public: int size(); }; }\n"},
-                   {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"
-                                "int inside(const Store& s) { return s.size(); } }\n"
-                                "int outside(const Store& s) { return s.size(); }\n"}});
+    test::load(g,
+               {{"store.hpp", "namespace lib { class Store { public: int size() const; }; }\n"},
+                {"other.hpp", "namespace other { class Store { public: int size() const; }; }\n"},
+                {"main.cpp", "#include \"store.hpp\"\nnamespace in { using namespace lib;\n"
+                             "int inside(const Store& s) { return s.size(); } }\n"
+                             "int outside(const Store& s) { return s.size(); }\n"}});
     EXPECT_TRUE(has_edge(g, "main.cpp:in::inside -calls[resolved]-> store.hpp:lib::Store::size"))
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[resolved]-> store.hpp:lib::Store::size"));

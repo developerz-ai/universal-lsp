@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <set>
@@ -51,6 +52,8 @@ public:
     bool sets_autoload(resolve::FileId file) const override { return of_->sets_autoload(file); }
 
     bool provides(resolve::FileId file) const override { return of_->provides(file); }
+
+    bool joins_eagerly(resolve::FileId file) const override { return of_->joins_eagerly(file); }
 
     void add_named(std::string_view name, std::vector<Def>& out) const override {
         of_->add_named(name, out);
@@ -255,6 +258,79 @@ TEST(SavedFiles, WhoInheritsAClassIsFoundByTheWordsOfAFile) {
     }
 }
 
+TEST(SavedFiles, QuotedDefinitionsStayInTheirDocumentAcrossRestore) {
+    const std::string fence = "```kotlin\nfun String.decorated() {}\nfun helper() {}\n";
+    Files files{{"example.md", fence + "fun demo() {}\n```\n"},
+                {"elsewhere.kt", "fun outside(s: String) { s.decorated(); helper() }\n"},
+                {"untouched.py", "def untouched(): ...\n"}};
+    auto facts = test::extract("markdown", files.at("example.md"));
+    const auto extension = test::find_def(facts, "decorated");
+    ASSERT_NE(extension, extract::kNone);
+    ASSERT_NE(facts.defs.modifiers[extension] & extract::modifier::receiver, 0U);
+    EXPECT_FALSE(resolve::joins_eagerly(facts));
+    resolve::reduce_to_surface(facts);
+    EXPECT_FALSE(resolve::joins_eagerly(facts));
+    Opened opened(files);
+    EXPECT_FALSE(opened.saved->read().contains("example.md"));
+    files["example.md"] = fence + "fun demo() { helper() }\n```\n";
+    const auto before = opened.graph.resolver().files_resolved();
+    EXPECT_FALSE(opened.read_by("example.md", files.at("example.md")).contains("untouched.py"));
+    EXPECT_EQ(opened.graph.resolver().files_resolved() - before, 1U);
+    const auto answers = test::answers(opened.graph, files, {"elsewhere.kt", "untouched.py"});
+    EXPECT_TRUE(std::ranges::any_of(answers.edges, [](const auto& edge) {
+        return edge.from.path == "example.md" && edge.to.path == "example.md" &&
+               edge.to.name == "helper";
+    }));
+    EXPECT_FALSE(std::ranges::any_of(answers.edges, [](const auto& edge) {
+        return edge.from.path != "example.md" && edge.to.path == "example.md";
+    }));
+    EXPECT_EQ(
+        test::differs(opened.graph, files, {"elsewhere.kt", "untouched.py"}, opened.extracted), "");
+}
+
+TEST(SavedFiles, ReboundRubyMethodsDoNotRequireAnEagerJoin) {
+    const std::string path = "rebound.rb";
+    const std::string body = "object.instance_eval do\n  def rebound; end\nend\n";
+    const auto facts = test::extract("ruby", body);
+    const auto row = test::find_def(facts, "rebound");
+    ASSERT_NE(row, extract::kNone);
+    ASSERT_NE(facts.defs.modifiers[row] & extract::modifier::receiver, 0U);
+    EXPECT_FALSE(resolve::joins_eagerly(facts));
+    Files files{{path, body}, {"unrelated.py", "def unrelated(): ...\n"}};
+    Opened opened(files);
+    EXPECT_TRUE(opened.saved->read().empty());
+    files[path] = body + "def another; end\n";
+    EXPECT_EQ(opened.read_by(path, files.at(path)), (std::set<std::string>{path}));
+    EXPECT_EQ(opened.graph.resolver().files_resolved(), 1U);
+    EXPECT_EQ(test::differs(opened.graph, files, {"unrelated.py"}, opened.extracted), "");
+}
+
+TEST(SavedFiles, WorkspaceContributorsJoinBeforeAnUnrelatedBodyIsRead) {
+    const std::string path = "App.cs";
+    const std::string app = "using Shop;\nnamespace App { class A { void Run(Store s) { ";
+    Files files{{path, app + "} } }\n"},
+                {"Store.cs", "namespace Shop { public class Store {} }\n"},
+                {"Package.kt", "package shop\nclass Item\n"},
+                {"Extensions.cs", "using Shop;\nnamespace Ext { public static class Extensions {\n"
+                                  "public static void Shout(this Store s) {} } }\n"},
+                {"GlobalUsings.cs", "global using Ext;\n"},
+                {"unrelated.py", "def unrelated(): ...\n"}};
+    Opened opened(files);
+    EXPECT_EQ(opened.saved->read(),
+              (std::set<std::string>{"Extensions.cs", "GlobalUsings.cs", "Package.kt"}));
+    files[path] = app + "s.Shout(); } } }\n";
+    EXPECT_FALSE(opened.read_by(path, files.at(path)).contains("unrelated.py"));
+    EXPECT_EQ(opened.graph.resolver().files_resolved(), 1U);
+    const std::set<std::string> unlabelled{"Extensions.cs", "GlobalUsings.cs", "Package.kt",
+                                           "Store.cs", "unrelated.py"};
+    const auto answers = test::answers(opened.graph, files, unlabelled);
+    EXPECT_TRUE(std::ranges::any_of(answers.edges, [&](const auto& edge) {
+        return edge.from.path == path && edge.to.path == "Extensions.cs" &&
+               edge.kind == "calls_candidate";
+    }));
+    EXPECT_EQ(test::differs(opened.graph, files, unlabelled, opened.extracted), "");
+}
+
 /// Says of no file that it has a part in what no name of it leads to.
 class Silent final : public test::SavedProject {
 public:
@@ -263,6 +339,8 @@ public:
     bool sets_autoload(FileId /*file*/) const override { return false; }
 
     bool provides(FileId /*file*/) const override { return false; }
+
+    bool joins_eagerly(FileId /*file*/) const override { return false; }
 };
 
 // A cache that forgot it would have the change answered without that file.
@@ -280,6 +358,17 @@ TEST(SavedFiles, AreRefusedWhenTheySayLessThanTheirFactsDo) {
                      graph.settle(), ulsp::core::InvariantError)
             << path;
     }
+}
+
+TEST(SavedFiles, MissingJoinSummaryIsRefusedWhenTheFileIsRead) {
+    const Files files{{"GlobalUsings.cs", "global using Ext;\n"}};
+    test::ExtractedFiles extracted;
+    graph::CodeGraph first(parse::LanguageRegistry::builtin());
+    test::load(first, files, extracted);
+    graph::CodeGraph graph(parse::LanguageRegistry::builtin());
+    graph.attach(std::make_shared<const Silent>(first, files, extracted));
+    EXPECT_THROW(test::feed(graph, "GlobalUsings.cs", "global using Other;\n", extracted),
+                 ulsp::core::InvariantError);
 }
 
 // Attached to twice, or after files were given, ids would mean two files each.

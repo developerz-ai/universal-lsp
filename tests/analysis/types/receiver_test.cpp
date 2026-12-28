@@ -1,7 +1,4 @@
-// Tier 3 receiver typing in resolution: the projects under types/projects/
-// resolve to `_expected.edges` (a golden, like tests/analysis/fixtures/*/
-// resolve), and the gain over Tier 2 alone is pinned — upgrades counted, and
-// not one Tier 2 certain edge lost.
+// Tier 3 receiver edges, golden projects and precision versus Tier 2.
 #include "../project.hpp"
 #include "scip.hpp"
 
@@ -49,26 +46,38 @@ INSTANTIATE_TEST_SUITE_P(Languages, TypedProject,
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     const auto p = test::measure(test::read_tree(project("typescript")));
-    // repo.save, repo.find (a factory's declared type, across files),
-    // pick(..).put (a local function's return), alias.put (an alias): each a
-    // candidate set over Store/Cache/Repo before; s.get was a lexical
-    // `heuristic` edge and is `resolved` now. Members of types from other
-    // files (chain.ts, one function per case, and repo.find(..).get in app.ts)
-    // follow a member path:
-    // Shelf.top() -> Store, Shelf.cache -> Cache, makeRepo().find() -> Store.
-    // Two of the member reads (`this.store`, `shelf.cache`, `shelf.top`) were
-    // lexical `heuristic` edges and are `resolved` now.
     EXPECT_EQ(p.candidate_to_certain, 10U) << p.report();
     EXPECT_EQ(p.heuristic_to_resolved, 5U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
 }
 
+TEST(TypedReceivers, DirectCallbackUsesTheKnownParameterAtItsPosition) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, {{"app.ts", R"(class Item { run() {} } class Other { run() {} }
+function visit(n: number, cb = (x: Item) => {}) {} function useDefault() { visit(1, (x) => x.run()); }
+function check(n: number, cb: (x: Item) => void) {} function useTyped() { check(1, (x) => x.run()); }
+function generic(cb: <T>(x: Item) => void) {} function useGeneric() { generic((x) => x.run()); }
+function rest(cb: (x: Item, ...args: number[]) => void) {} function useRest() { rest((x) => x.run()); }
+function optional(cb: (x?: Item) => void) {} function useOptional() { optional((x) => x.run()); }
+function overload(cb: (x: Item) => void): void;
+function overload(cb: (x: Other) => void): void;
+function overload(cb: (x: Item) => void) {} function useOverload() { overload((x) => x.run()); }
+function zero(cb: () => void) {} function useZero() { zero((x) => x.run()); }
+function shifted(xs: any[]) { check(...xs, (x) => x.run()); } function beforeSpread(xs: any[]) { check(1, (x) => x.run(), ...xs); }
+function unknown(check: any) { check(1, (x) => x.run()); })"}});
+    const auto edges = test::reference_edges(g);
+    for (const std::string use : {"useDefault", "useTyped", "useGeneric", "useRest", "useOptional",
+                                  "useZero", "useOverload", "shifted", "beforeSpread", "unknown"}) {
+        const auto from = "app.ts:" + use + " -calls[resolved]-> app.ts:";
+        const bool known = use == "useDefault" || use == "useTyped" || use == "beforeSpread";
+        EXPECT_EQ(edges.find(from + "Item.run") != std::string::npos, known) << use << edges;
+        EXPECT_EQ(edges.find(from + "Other.run"), std::string::npos) << use << '\n' << edges;
+    }
+}
+
 TEST(TypedReceivers, GoJavaAndRustGainCertainEdgesAndLoseNone) {
-    // Each project chains through a member of a type from another file
-    // (`repo.find(..).get(..)`, a factory's result, a field): edges Tier 2
-    // leaves as candidates over Store/Cache. Not one Tier 2 certain edge is
-    // lost, and the unknown receiver in each stays a candidate set (golden).
+    // Cross-file chains upgrade candidates without losing any certain edges.
     for (const std::string language : {"go", "java", "rust"}) {
         const auto p = test::measure(test::read_tree(project(language)));
         std::cout << "[ gain ] types/projects/" << language << ": " << p.report() << '\n';
@@ -80,10 +89,7 @@ TEST(TypedReceivers, GoJavaAndRustGainCertainEdgesAndLoseNone) {
 }
 
 TEST(TypedReceivers, ATypeParameterNamedLikeARealClassTypesNoReceiver) {
-    // Each project declares a real class `T` with `run`, and a second class
-    // with `run` so the name alone decides nothing. A receiver whose type is
-    // the type parameter `T` is unknown to Tier 3: no `resolved` edge reaches
-    // the class `T`, and in Rust no edge at all.
+    // The type parameter is not the real class spelled `T`.
     const auto certain_to = [](const std::map<std::string, std::string>& files,
                                std::string_view target) {
         graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
@@ -168,9 +174,6 @@ TEST_P(ScipChecked, EveryTier3EdgeIsConfirmedBySCIP) {
     EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
 }
 
-// Java: `Repo.create()` on a class of another file, then `made.cached().put()`
-// on what it returns (#360), and the `get()` of `repo.find("a").get()`. That
-// `repo.find` needs no type: the field says it.
 INSTANTIATE_TEST_SUITE_P(Projects, ScipChecked,
                          ::testing::Values(Truth{"typescript", 10}, Truth{"java", 4}),
                          [](const auto& param_info) { return param_info.param.language; });
@@ -187,9 +190,6 @@ TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {
 }
 
 TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
-    // app.ts reads `repo.find().get()`: a path through repo.ts, whose `Store`
-    // is imported. Pointing that import at another module changes no
-    // definition of repo.ts, yet app.ts's edge must follow it.
     graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     const std::string store = "export class Store {\n  get(): void {}\n}\n";
     test::load(
@@ -207,14 +207,11 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
                "export class Repo {\n  find(): Store { return new Store(); }\n}\n");
     g.settle();
     const auto edges = test::reference_edges(g);
-    EXPECT_EQ(edges.find(to_a), std::string::npos) << "stale edge through the old import\n"
-                                                   << edges;
+    EXPECT_EQ(edges.find(to_a), std::string::npos) << edges;
     EXPECT_NE(edges.find(to_b), std::string::npos) << edges;
 }
 
 TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
-    // Two classes named Repo: a.ts's inherits find from Base; b.ts's
-    // declares its own. A path through a.ts's Repo never lands on b.ts's.
     graph::CodeGraph g(ulsp::analysis::parse::LanguageRegistry::builtin(), test::kFixtureRoot);
     test::load(
         g, {{"src/store.ts", "export class Store {\n  get(): void {}\n}\n"
@@ -254,7 +251,6 @@ TEST(TypedReceivers, AQualifiedMemberPathIsFollowedThroughANamespaceImport) {
             {"src/app.ts", "import * as a from \"./a\";\n"
                            "export function main(repo: a.Repo) { repo.find().get(); }\n"}});
     const auto edges = test::reference_edges(g);
-    // `a.Repo` is the one of a.ts, whose base finds a Store; b.ts's finds a Cache.
     EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/base.ts:Base.find"),
               std::string::npos)
         << edges;
@@ -461,10 +457,43 @@ TEST(TypedReceivers, PythonAnnotationsUpgradeCandidatesAndLoseNothing) {
 
 TEST(TypedReceivers, LuaMetatableClassesResolveTheirMethods) {
     const auto p = test::measure(test::read_tree(project("lua")));
-    // acc:deposit -> Account.deposit, w:deposit -> Wallet.deposit; the
-    // untyped `unknown_thing:deposit` stays a candidate pair.
     EXPECT_EQ(p.candidate_to_certain, 2U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
+}
+
+TEST(TypedReceivers, QualifiedPythonConstructorsAndReturnTypesKeepTheirOwner) {
+    // FastAPI's routing.APIRouter receiver, with additional same-leaf classes.
+    const std::string models = "class Outer:\n    class APIRouter:\n        def get(self): pass\n"
+                               "class Other:\n    class APIRouter:\n        def get(self): pass\n"
+                               "class APIRouter:\n    def get(self): pass\n";
+    const std::string app = "from facade import Router\n"
+                            "def make() -> Router.APIRouter: ...\n"
+                            "def direct(): Router.APIRouter().get()\n"
+                            "def chained(): make().get()\n"
+                            "def unknown(Router): Router.APIRouter().get()\n";
+    const std::string first_alias = "from models import Outer as Router\n";
+    const std::string next_alias = "from models import Other as Router\n";
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, {{"models.py", models}, {"facade.py", first_alias}, {"app.py", app}});
+    const auto expect_owner = [](const std::string& edges, const std::string& owner) {
+        for (const std::string use : {"direct", "chained"}) {
+            EXPECT_NE(edges.find("app.py:" + use + " -calls[resolved]-> models.py:" + owner +
+                                 ".APIRouter.get"),
+                      std::string::npos)
+                << edges;
+        }
+        EXPECT_EQ(edges.find("app.py:unknown -calls[resolved]"), std::string::npos) << edges;
+    };
+    expect_owner(test::reference_edges(g), "Outer");
+    test::feed(g, "facade.py", next_alias);
+    g.settle();
+    const auto changed = test::reference_edges(g);
+    expect_owner(changed, "Other");
+    EXPECT_EQ(changed.find(" -calls[resolved]-> models.py:Outer.APIRouter.get"), std::string::npos)
+        << changed;
+    graph::CodeGraph fresh(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(fresh, {{"models.py", models}, {"facade.py", next_alias}, {"app.py", app}});
+    EXPECT_EQ(changed, test::reference_edges(fresh));
 }
 
 } // namespace

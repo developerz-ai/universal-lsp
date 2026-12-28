@@ -14,6 +14,7 @@
 #include "mcp/tools/relations_walk.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <ranges>
 #include <set>
@@ -115,16 +116,13 @@ std::string unexplained_line(const ToolEnv& env, indexer::SymbolNodes start,
 /// inward, each is a user of its own.
 std::vector<std::vector<std::size_t>> lines_of(const indexer::IndexSnapshot& snap,
                                                const std::vector<Reached>& reached,
-                                               std::string_view direction) {
+                                               const auto& keys) {
     std::vector<std::vector<std::size_t>> lines;
-    for (std::size_t begin = 0; begin < reached.size();) {
+    for (std::size_t begin = 0; begin < keys.size();) {
         std::vector<indexer::Related> hop;
-        for (std::size_t i = begin; i < reached.size() && reached[i].depth == reached[begin].depth;
-             ++i) {
-            hop.push_back({reached[i].node, reached[i].edge});
-            if (incoming(direction)) {
-                hop.back().edge.candidates = 0; // no guess to share
-            }
+        for (std::size_t i = begin; i < keys.size() && keys[i].depth == keys[begin].depth; ++i) {
+            const auto& r = reached[keys[i].at];
+            hop.push_back({r.node, r.edge});
         }
         for (auto& line : render::by_guess(snap, hop)) {
             for (auto& at : line) {
@@ -141,25 +139,25 @@ std::vector<std::vector<std::size_t>> lines_of(const indexer::IndexSnapshot& sna
 /// `  at lines 9, 14` for each of `lines`: where the listed symbol uses the one it is reached
 /// from, or the subject uses it. An agent opens that next. "" where the use is of a hop between
 /// two others, a line tells of several, or the subject has several places to use it at.
-std::vector<std::string> where_used(const ToolEnv& env, indexer::SymbolNodes start,
-                                    std::string_view direction, const std::vector<Reached>& reached,
-                                    std::span<const std::vector<std::size_t>> lines) {
-    const bool in = incoming(direction);
-    std::vector<std::string> out(lines.size());
+std::vector<std::string> where_used(const ToolEnv& env, indexer::SymbolNodes start, bool in,
+                                    std::size_t count, const auto& single) {
+    std::vector<std::string> out(count);
     std::vector<indexer::UseEdge> edges;
     std::vector<std::size_t> at;
-    for (std::size_t i = 0; i < lines.size(); ++i) {
-        const Reached& r = reached[lines[i].front()];
-        if (lines[i].size() == 1 && indexer::is_dependency(r.edge.kind) &&
-            (in || (start.size() == 1 && r.from == start.front()))) {
-            edges.push_back(in ? indexer::UseEdge{r.node, r.from}
-                               : indexer::UseEdge{r.from, r.node});
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto* r = single(i);
+        if (r != nullptr && indexer::is_dependency(r->edge.kind) &&
+            (in || (start.size() == 1 && r->from == start.front()))) {
+            edges.push_back(in ? indexer::UseEdge{r->node, r->from}
+                               : indexer::UseEdge{r->from, r->node});
             at.push_back(i);
         }
     }
-    const auto used = indexer::use_lines(*env.snap, edges, detail::name_scan(env, 1));
-    for (std::size_t k = 0; k < at.size(); ++k) {
-        out[at[k]] = render::use_lines(used[k], !in);
+    if (!edges.empty()) {
+        const auto used = indexer::use_lines(*env.snap, edges, detail::name_scan(env, 1));
+        for (std::size_t k = 0; k < at.size(); ++k) {
+            out[at[k]] = render::use_lines(used[k], !in);
+        }
     }
     return out;
 }
@@ -228,10 +226,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         keep_tests();
     }
 
-    // Certain edges first, then by file and line, a guess that needs app code to call a test's
-    // last: what to trust leads. Keys
-    // are built once per node, not per comparison: a depth-5 caller set on a
-    // hub is thousands of nodes (440 ms on django when built per comparison).
+    // Certain edges first, then depth, with app code calling a test last among guesses of a hop.
+    // Path, line and walk order break ties, including across page boundaries.
     struct Key {
         bool uncertain;
         std::uint32_t depth;
@@ -241,30 +237,44 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         std::size_t at;
     };
 
+    const bool in = incoming(p.direction);
+    auto pg = detail::page(reached.size(), p.offset, p.limit);
+    // Grouping can only shrink the list, so an offset past the node count needs no keys at all.
+    const auto has_candidates = [](const Reached& r) { return r.edge.candidates != 0; };
+    const bool group_guesses =
+        pg.begin != pg.end && !in && std::ranges::any_of(reached, has_candidates);
     std::vector<Key> keys;
-    keys.reserve(reached.size());
     const auto& t = snap.symbols();
-    for (std::size_t i = 0; i < reached.size(); ++i) {
-        const auto& ref = snap.graph().ref(reached[i].node);
-        const auto [user, used] = incoming(p.direction) ? std::pair(reached[i].node, start.front())
-                                                        : std::pair(start.front(), reached[i].node);
-        const bool unlikely = reached[i].uncertain && indexer::app_uses_test(snap, user, used);
-        keys.push_back({reached[i].uncertain, reached[i].depth, unlikely,
-                        snap.files()[ref.file]->path,
-                        ref.row == indexer::kNoIndex ? 0U : t.start_line[ref.row] + 1, i});
+    if (pg.begin != pg.end) {
+        keys.reserve(reached.size());
+        for (std::size_t i = 0; i < reached.size(); ++i) {
+            const auto& r = reached[i];
+            const auto& ref = snap.graph().ref(r.node);
+            const auto subject = start.front();
+            const auto [user, used] = in ? std::pair(r.node, subject) : std::pair(subject, r.node);
+            const bool unlikely = r.uncertain && indexer::app_uses_test(snap, user, used);
+            keys.push_back({r.uncertain, r.depth, unlikely, snap.files()[ref.file]->path,
+                            ref.row == indexer::kNoIndex ? 0U : t.start_line[ref.row] + 1, i});
+        }
     }
-    std::ranges::sort(keys, [](const Key& a, const Key& b) {
+    const auto order = [](const Key& a, const Key& b) {
         return std::tie(a.uncertain, a.depth, a.unlikely, a.path, a.line, a.at) <
                std::tie(b.uncertain, b.depth, b.unlikely, b.path, b.line, b.at);
-    });
-    std::vector<Reached> ordered;
-    ordered.reserve(reached.size());
-    for (const Key& k : keys) {
-        ordered.push_back(reached[k.at]);
+    };
+    std::vector<std::vector<std::size_t>> lines;
+    if (group_guesses) {
+        std::ranges::sort(keys, order);
+        lines = lines_of(snap, reached, keys);
+        pg = detail::page(lines.size(), p.offset, p.limit);
+    } else if (pg.begin != pg.end) {
+        // Partition off prior pages, then order only the prefix this page can see.
+        auto first = keys.begin() + static_cast<std::ptrdiff_t>(pg.begin);
+        auto last = keys.begin() + static_cast<std::ptrdiff_t>(pg.end);
+        if (first != keys.begin()) {
+            std::ranges::nth_element(keys, first, order);
+        }
+        std::partial_sort(first, last, keys.end(), order);
     }
-    reached = std::move(ordered);
-    const auto lines = lines_of(snap, reached, p.direction);
-    auto pg = detail::page(lines.size(), p.offset, p.limit);
     f.body += "subject: " +
               (places.empty() ? detail::node_line(snap, start.front())
                               : render::opened_in(snap, places)) +
@@ -281,26 +291,44 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
                             "the name no edge explains\n";
     }
     pg.after = unexplained.size() + not_meant.size();
-    std::string current;
+    std::string_view current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
         uncertain += r.uncertain ? 1U : 0U;
     }
-    const auto used_at = where_used(env, start, p.direction, reached,
-                                    std::span(lines).subspan(pg.begin, pg.end - pg.begin));
+    const auto first_key = [&](std::size_t i) { return group_guesses ? lines[i].front() : i; };
+    const auto single = [&](std::size_t i) { return !group_guesses || lines[i].size() == 1; };
+    const auto used_at = where_used(env, start, in, pg.end - pg.begin, [&](std::size_t slot) {
+        const auto i = pg.begin + slot;
+        return single(i) ? &reached[keys[first_key(i)].at] : nullptr;
+    });
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
-        const auto& r = reached[lines[i].front()];
-        const bool alone = lines[i].size() == 1;
-        const std::string path =
-            alone ? indexer::view(snap, r.node).path : "guesses, a line for each name";
-        std::vector<std::uint32_t> nodes;
-        for (const auto at : lines[i]) {
-            nodes.push_back(reached[at].node);
+        const auto& key = keys[first_key(i)];
+        const auto& r = reached[key.at];
+        const std::string_view path = single(i) ? key.path : "guesses, a line for each name";
+        std::string label;
+        if (single(i)) {
+            const auto row = snap.graph().ref(r.node).row;
+            if (path != current) {
+                label = detail::node_line(snap, r.node);
+            } else if (row == indexer::kNoIndex) {
+                label = "file";
+            } else {
+                label = std::string(analysis::graph::to_string(t.kind[row])) + " " +
+                        std::string(t.qualified_name(row)) + " :" + std::to_string(key.line) + " " +
+                        indexer::symbol_handle(snap, row);
+            }
+        } else {
+            std::vector<std::uint32_t> nodes;
+            nodes.reserve(lines[i].size());
+            for (const auto at : lines[i]) {
+                nodes.push_back(reached[keys[at].at].node);
+            }
+            label = render::guess_line(snap, nodes);
         }
         const std::string line =
-            (path == current ? "" : "\n" + path + "\n") + "  " + std::to_string(r.depth) + " " +
-            relation(p.direction, r) + "  " +
-            (alone ? detail::node_line(snap, r.node) : render::guess_line(snap, nodes)) +
+            (path == current ? "" : "\n" + std::string(path) + "\n") + "  " +
+            std::to_string(r.depth) + " " + relation(p.direction, r) + "  " + label +
             render::provenance(r.edge) +
             (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") +
             used_at[i - pg.begin] + "\n";
@@ -309,6 +337,10 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         }
         current = path;
         f.body += line;
+    }
+    if (pg.next_cursor) {
+        const auto total = group_guesses ? lines.size() : reached.size();
+        f.body += "  ... " + std::to_string(total - pg.end) + " more\n";
     }
     if (std::ranges::any_of(reached,
                             [](const Reached& r) { return render::by_whole_set(r.edge); })) {

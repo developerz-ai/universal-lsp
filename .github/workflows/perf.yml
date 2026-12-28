@@ -21,6 +21,11 @@ on:
       - scripts/perf/**
       - .github/workflows/perf.yml
   workflow_dispatch:
+    inputs:
+      history_sync:
+        description: 'Also record pinned Git replay evidence against published ULSP 1.4.0'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -56,6 +61,7 @@ jobs:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Build (perf preset)
+        id: build
         run: cmake --preset perf && cmake --build --preset perf
       - name: Fetch the pinned corpora (sha256-checked)
         run: |
@@ -107,6 +113,24 @@ jobs:
             bun run scripts/perf/gate.ts "tmp/perf/$corpus.json" "bench/baselines/$corpus.json" || status=1
           done
           exit "$status"
+      # Opt-in A/B evidence for the candidate PR, not a timing threshold or required PR lane.
+      - name: Replay public history against ULSP 1.4.0
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.event_name == 'workflow_dispatch' && inputs.history_sync }}
+        env:
+          ULSP_BIN: ${{ github.workspace }}/build/perf/ulsp
+        run: |
+          baseline=$(mktemp -d "$RUNNER_TEMP/ulsp-1.4.0.XXXXXXXX")
+          trap 'rm -rf "$baseline"' EXIT
+          asset=ulsp-linux-x64.tar.gz
+          url="https://github.com/developerz-ai/universal-lsp/releases/download/v1.4.0/$asset"
+          curl --proto '=https' --proto-redir '=https' -fsSL --max-time 120 "$url" -o "$baseline/$asset"
+          # SHA-256 from the v1.4.0 release notes. Verify before opening the archive.
+          (cd "$baseline" && printf '%s  %s\n' c99030eb52c139eaa25d5b74b22f3244c1ee7dfe8702ab84db502aac8884ea85 "$asset" | sha256sum -c --strict -)
+          tar -xOzf "$baseline/$asset" ulsp-linux-x64/bin/ulsp > "$baseline/ulsp"
+          chmod 700 "$baseline/ulsp"
+          test "$("$baseline/ulsp" --version)" = '1.4.0'
+          printf '### Saved-index history replay\nSee the `history-sync` artifact for work, parity and timings. A control is not an incident reproduction.\n' >> "$GITHUB_STEP_SUMMARY"
+          bin/qa history-sync --against "$baseline/ulsp"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -114,4 +138,11 @@ jobs:
           path: tmp/perf/
           # Releases can be weeks apart, and the trend reads earlier ones.
           retention-days: 90
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && inputs.history_sync }}
+        with:
+          name: history-sync
+          path: tmp/qa/*/history-sync.json
+          retention-days: 30
           if-no-files-found: warn

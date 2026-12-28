@@ -193,6 +193,88 @@ It gates nothing. A text search takes `x.starts_with()` on a string for a call o
 Read each file it prints as missed before you call it one: the free functions are the cleaner
 number. `tmp/qa/<date>/recall.json` has every answer.
 
+## Pinned history replay
+
+Use history replay to check saved resolution reuse across a fast-forward, not
+just first-index speed. For the local, no-fetch fixture checks (with build
+dependencies already available), run:
+
+```bash
+mise exec bun@1.5.0 -- bun test scripts/qa/history-sync.test.ts scripts/qa/main.test.ts
+bin/dev test '^engine_one_change_test\.'
+```
+
+The Bun fixture drives the replay harness with fake Git and engine processes;
+the C++ fixture exercises real checkpoint restore, bounded edit work, damaged
+resolution fallback and clean-answer parity. Neither verifies a published binary
+on real history.
+
+For real history, use a candidate release build and a separate, [verified
+ULSP 1.4.0 release asset](releasing.md#install-and-verify). Set `CANDIDATE` and
+`BASELINE` to their executable paths. From the repo root:
+
+```bash
+ULSP_BIN="$CANDIDATE" bin/qa history-sync django-docs-control --against "$BASELINE"
+```
+
+Omit the case name to run all cases in the [history manifest](../../tests/corpus/history-sync.json).
+This command fetches the pinned Git history into scratch space and verifies old
+is an ancestor of target. Each binary initializes at old and syncs at target
+using only its own cache. The clean arm initializes the candidate at target
+with a third cache. Without `--against`, a passing run proves candidate parity
+and work bounds only. The manifest currently pins only the Django documentation
+control. Rack and Gin have no verified incident pin: add a range only after
+observing the all-file fallback from the verified published binary on that exact
+pair, then pin the measured Git delta, affected-work ceilings and positive
+resolution-reuse floor.
+
+For hosted evidence, dispatch the [Perf workflow](../../.github/workflows/perf.yml)
+on the candidate ref with `history_sync` enabled and download the `history-sync`
+artifact, uploaded even when replay assertions fail. It verifies the Linux x64
+1.4.0 archive digest before extraction. Link the real A/B run and its verdict
+beside the PR before merge, without applying a timing threshold. Locally, read
+`tmp/qa/<date>/history-sync.json` for the revisions, Git delta and binary digests.
+
+- `changed` is the index's detected file delta, not the Git delta. `parsed`
+  counts extraction work. CLI `data.reused` is extraction-cache reuse
+  (`extractionReused` in the report), not saved resolution reuse.
+- `resolved` counts files actually resolved, `reused` counts saved resolutions
+  used again, and `republished` counts files published again. A positive case
+  requires `restored: true`, `materialized: false` and positive saved reuse.
+  A second sync must do zero work and write no checkpoint.
+  A legacy counter reported as `null` is unavailable, not zero. An explicit
+  all-file fallback diagnostic establishes that a fallback happened, but an old
+  release without work counters cannot establish a reuse count.
+- Compare the candidate's warm answers with the clean target before reading
+  timings. Check the unchanged sentinel and normalized `relations`, `explore`,
+  `impact` and `affected` answers. Only scratch paths, index epoch and load
+  timings are normalized. Coverage, certainty, text evidence and follow-up
+  commands must match. A correct answer alone does not prove reuse.
+- For warm `relations` and `explore`, compare the same pinned inputs and budgets.
+  The report has ten text samples per query per binary and p50/p95 for process
+  time, UTF-8 response bytes and estimated tokens (`ceil(bytes / 3.6)`). Each
+  sample starts a fresh CLI process against a warm disk cache, not a resident
+  daemon. For cold init and sync, compare work counts and CLI `elapsed_ms`
+  separately from `process_elapsed_ms`, which includes process overhead.
+  The token count estimates response size, not model billing. A smaller response that
+  drops required evidence does not count as an improvement.
+
+### Follow up on resolution or daemon changes
+
+```bash
+ULSP_BIN="$CANDIDATE" bin/qa scip fastapi --refs 2000 --explain
+ULSP_BIN="$CANDIDATE" bin/qa daemon-soak "$REPO_A" "$REPO_B" --upgrade-from "$BASELINE"
+```
+
+For FastAPI, compare with the [87.4% reference recall baseline](real-projects.md#receiver-changes-in-15)
+only at the same pin, indexer, scope and scored denominator. Report certain-edge
+precision separately. A candidate hit is not proof of an edge.
+
+For the [daemon soak](#the-daemon-soak), point `REPO_A` and `REPO_B` at two local
+Git checkouts with history. Inspect the post-restart answers and the run's daemon
+log for bounded index work or an explicit fallback reason. Batch replay alone
+does not verify daemon recovery.
+
 ## Ground truth (`bin/qa scip`)
 
 Seven rows of the manifest have a `scip` field, one per language: fastapi (Python),

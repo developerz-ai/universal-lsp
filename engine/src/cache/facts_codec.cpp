@@ -321,8 +321,9 @@ constexpr unsigned tests_bit = 4U;
 constexpr unsigned named_tests_bit = 8U;
 constexpr unsigned sets_autoload_bit = 16U;
 constexpr unsigned provides_bit = 32U;
+constexpr unsigned joins_eagerly_bit = 64U;
 constexpr unsigned summary_bits = unparsed_bit | syntax_errors_bit | tests_bit | named_tests_bit |
-                                  sets_autoload_bit | provides_bit;
+                                  sets_autoload_bit | provides_bit | joins_eagerly_bit;
 
 } // namespace
 
@@ -335,7 +336,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u8(static_cast<std::uint8_t>(
         (s.unparsed ? unparsed_bit : 0U) | (s.syntax_errors ? syntax_errors_bit : 0U) |
         (s.tests ? tests_bit : 0U) | (s.named_tests ? named_tests_bit : 0U) |
-        (s.sets_autoload ? sets_autoload_bit : 0U) | (s.provides ? provides_bit : 0U)));
+        (s.sets_autoload ? sets_autoload_bit : 0U) | (s.provides ? provides_bit : 0U) |
+        (s.joins_eagerly ? joins_eagerly_bit : 0U)));
     out.str(ex.failure);
     out.str(ex.beside().words); // as they are: a scan asks every file's
     out.str(ex.beside().docs);
@@ -367,6 +369,7 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.named_tests = (bits & named_tests_bit) != 0;
     summary.sets_autoload = (bits & sets_autoload_bit) != 0;
     summary.provides = (bits & provides_bit) != 0;
+    summary.joins_eagerly = (bits & joins_eagerly_bit) != 0;
     std::string failure(in.str());
     const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str(), .prose = in.str()};
     const std::string_view body = in.str();

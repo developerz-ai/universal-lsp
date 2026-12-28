@@ -1,6 +1,7 @@
 // C++ receivers: the class a member is called on, from the expression in front
 // of it (extract/cpp_types.hpp has its form). Every name in one is looked up
 // like any other; a step that is not certain leaves the whole unknown.
+#include "../extract/cpp_types.hpp"
 #include "closed_sets.hpp"
 #include "cpp_entities.hpp"
 #include "cpp_lookup.hpp"
@@ -18,6 +19,70 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
+
+namespace {
+// Markers only occur outside template arguments. Strip before class/alias lookup.
+std::string_view object_type(std::string_view type) {
+    const auto end = type.find_last_not_of('*');
+    return end == std::string_view::npos ? std::string_view{} : type.substr(0, end + 1);
+}
+
+char object_cv(std::string_view type) {
+    const auto object = object_type(type);
+    return object.ends_with('!') || object.ends_with('~') ? object.back() : '\0';
+}
+
+void set_cv(std::string& type, char cv = '\0') {
+    const auto at = object_type(type).size();
+    if (object_cv(type) != '\0') {
+        type.erase(at - 1, 1);
+        if (cv != '\0') {
+            type.insert(at - 1, 1, cv);
+        }
+    } else if (cv != '\0' && at != 0) {
+        type.insert(at, 1, cv);
+    }
+}
+
+void select_object_overload(Workspace& ws, std::vector<SymRef>& members, char cv, bool no_arguments,
+                            bool& doubt) {
+    using namespace extract::detail;
+    if (doubt || cv == '\0' || !no_arguments || members.empty() ||
+        (cv == '!' && members.size() == 1)) {
+        return;
+    }
+    const auto object = [&](SymRef t) -> std::uint8_t {
+        ws.candidates_examined.step();
+        const auto& r = ws.records[t.file];
+        const auto& arity = *r.surface().arity;
+        const auto at = std::ranges::lower_bound(arity.function, t.def);
+        if (r.is_static(t.def) || at == arity.function.end() || *at != t.def ||
+            arity.shape.empty()) {
+            return 0;
+        }
+        const auto row = static_cast<std::size_t>(at - arity.function.begin());
+        return static_cast<std::uint8_t>(arity.shape[row] & (kCppConstObject | kCppMutableObject));
+    };
+    // With no explicit arguments, defaults affect viability, not ranking.
+    // An unsupported implicit object parameter can still change the winner.
+    std::vector<SymRef> preferred;
+    preferred.reserve(members.size());
+    for (const auto t : members) {
+        const auto shape = object(t);
+        if (shape == 0) {
+            return;
+        }
+        if (shape == (cv == '~' ? kCppConstObject : kCppMutableObject)) {
+            preferred.push_back(t);
+        }
+    }
+    if (!preferred.empty()) {
+        members = std::move(preferred);
+    } else if (cv == '~') {
+        doubt = true; // no viable target, keep the candidates rather than looking in bases
+    }
+}
+} // namespace
 
 /// `std::` of `value` is the standard library's.
 bool Lookup::cpp_standard(const CppValue& value) {
@@ -67,8 +132,9 @@ Lookup::CppValue Lookup::cpp_unaliased(CppValue value) {
         if (value.text.starts_with("::std::")) {
             value.text.erase(0, 2); // the library's names are asked by one spelling
         }
-        const auto stars = value.text.substr(std::min(value.text.find('*'), value.text.size()));
-        const auto type = value.text.substr(0, value.text.size() - stars.size());
+        auto type = object_type(value.text);
+        const auto stars = value.text.substr(type.size());
+        type.remove_suffix(object_cv(type) != '\0' ? 1 : 0);
         if (auto made = standard_made(type); !made.empty()) {
             value.text = cpp_standard(value) ? made + stars : std::string{};
             break;
@@ -169,7 +235,9 @@ std::optional<SymRef> Lookup::cpp_class(const CppValue& value, bool& doubt) {
     if (value.text.empty() || value.text.ends_with('*') || value.text.ends_with(']')) {
         return std::nullopt;
     }
-    const auto plain = cpp_untemplated(value.text);
+    auto text = std::string_view(value.text);
+    text.remove_suffix(object_cv(text) != '\0' ? 1 : 0);
+    const auto plain = cpp_untemplated(text);
     Lookup there(ws_, value.file, rec(value.file).surface(), consulted_, stems_);
     there.at_ = value.at;
     if (there.cpp_hidden_head(plain)) {
@@ -238,9 +306,23 @@ std::optional<Lookup::CppValue> Lookup::cpp_value_of(std::span<const SymRef> tar
 
 std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string_view step) {
     const bool pointer = on.text.ends_with('*');
-    if (step == "std") {
-        return cpp_std_at(file_, at_, definition_at(facts_, at_)) ? std::optional(on)
-                                                                  : std::nullopt;
+    if (step == "std" || step == "std:const") {
+        if (!cpp_std_at(file_, at_, definition_at(facts_, at_))) {
+            return std::nullopt;
+        }
+        return step == "std" ? std::optional(on) : cpp_step(on, "const");
+    }
+    if (step == "copy" || step == "const" || step == "pointee-const" || step == "cv?") {
+        auto out = on;
+        if (step == "cv?") {
+            set_cv(out.text);
+        } else if (!pointer && step == "copy") {
+            set_cv(out.text, '!'); // by-value auto drops top-level cv
+        } else if ((!pointer && step == "const") ||
+                   (pointer && !on.text.ends_with("**") && step == "pointee-const")) {
+            set_cv(out.text, '~');
+        }
+        return out;
     }
     const bool standard = !pointer && cpp_standard(on);
     bool doubt = false;
@@ -265,13 +347,18 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
         out.text.pop_back();
         return out;
     }
+    const bool zero = step.ends_with(":0()");
     if (standard) {
         // A `default_delete` written out may name another `pointer`: which
         // one a `unique_ptr` holds is not read (the shortcut is the primary's).
         if (on.text.starts_with("std::unique_ptr<") && cpp_specialized("std::default_delete")) {
             return std::nullopt;
         }
-        const auto type = standard_step(on.text, step);
+        auto text = on.text;
+        set_cv(text);
+        const auto written =
+            zero ? std::string(step.substr(0, step.size() - 4)) + "()" : std::string(step);
+        const auto type = standard_step(text, written);
         return type.empty() ? std::nullopt : std::optional(on.spelled(type));
     }
     if (!step.starts_with('.')) {
@@ -282,11 +369,21 @@ std::optional<Lookup::CppValue> Lookup::cpp_step(const CppValue& on, std::string
         return std::nullopt;
     }
     const bool call = step.ends_with("()");
-    const auto name = step.substr(1, step.size() - (call ? 3 : 1));
+    const auto name = step.substr(1, step.size() - (zero ? 5 : call ? 3 : 1));
     if (!call) {
-        return cpp_field(*cls, name);
+        auto field = cpp_field(*cls, name);
+        if (field && !field->text.ends_with('*') && object_cv(on.text) != '!') {
+            set_cv(field->text); // a const owner, mutable field or reference may differ
+        }
+        return field;
     }
-    const auto members = cpp_members(*cls, name, RefContext::call, doubt);
+    auto members = cpp_members(*cls, name, RefContext::call, doubt);
+    if (zero && !doubt) {
+        passed_ = 0;
+        std::erase_if(members, [&](SymRef t) { return !takes_arguments(t); });
+        passed_.reset();
+    }
+    select_object_overload(ws_, members, object_cv(on.text), zero, doubt);
     return doubt ? std::nullopt : cpp_value_of(members, true);
 }
 
@@ -309,6 +406,9 @@ std::optional<Lookup::CppValue> Lookup::cpp_base(std::string_view base, std::uin
     if (const auto owner = owner_of(enclosing);
         owner && !call && path.empty() && !spelled.starts_with("::")) {
         if (auto field = cpp_field(*owner, spelled)) {
+            if (!field->text.ends_with('*')) {
+                set_cv(field->text); // the implicit object's cv is not known here
+            }
             return field;
         }
     }
@@ -368,7 +468,21 @@ Outcome Lookup::cpp_typed(std::string_view expression, std::string_view name, Re
     passed_ = passed;
     if (cls) {
         // A member and its body outside the class are one function.
+        passed_.reset(); // lookup and name hiding precede overload viability
         auto members = cpp_members(*cls, name, context, doubt);
+        passed_ = passed;
+        if (context == RefContext::call && passed && !doubt) {
+            if (!members.empty()) {
+                const auto fits = [&](SymRef t) { return takes_arguments(t); };
+                const auto refused = std::ranges::stable_partition(members, fits);
+                doubt = refused.begin() == members.begin();
+                passed_.reset(); // this set was checked before merging declaration and body
+                if (!doubt) {
+                    members.erase(refused.begin(), refused.end());
+                }
+            }
+            select_object_overload(ws_, members, object_cv(value->text), *passed == 0, doubt);
+        }
         merge_cpp_entities(ws_, file_, members);
         out = Outcome::of(std::move(members), Provenance::resolved);
         out.closed =

@@ -186,6 +186,70 @@ TEST(EngineMcpBudget, TheBodyGivesWayAndNeverACallToMakeNext) {
 
 class EngineMcpBudgetLive : public ulsp::test::McpFixture {};
 
+TEST_F(EngineMcpBudgetLive, RelationPagesKeepOrderLocationsAndProvenance) {
+    ulsp::test::spit(repo() / "pkg/paged.py",
+                     "class Alpha:\n    def fetch(self):\n        return 1\n\n"
+                     "class Beta:\n    def fetch(self):\n        return 2\n\n"
+                     "def first():\n    return Alpha().fetch()\n\n"
+                     "def second():\n    return Alpha().fetch()\n\n"
+                     "def maybe(x):\n    return x.fetch()\n");
+    start();
+    const auto whole = call("relations", R"({"handle":"Alpha.fetch","allow_heuristic":true})");
+    auto page = call("relations", R"({"handle":"Alpha.fetch","allow_heuristic":true,"limit":1})");
+    std::size_t previous = 0;
+    int line = 10;
+    const auto rows = {"function first", "function second", "function maybe"};
+    for (const std::string row : rows) {
+        ASSERT_FALSE(page.is_error) << page.text;
+        EXPECT_NE(page.text.find("3 callers within 1 hop (2 certain, 1 uncertain)"),
+                  std::string::npos)
+            << page.text;
+        const auto at = page.text.find(row);
+        ASSERT_NE(at, std::string::npos) << page.text;
+        for (const std::string_view other : rows) {
+            if (other != row) {
+                EXPECT_EQ(page.text.find(other), std::string::npos) << page.text;
+            }
+        }
+        const auto end = page.text.find('\n', at);
+        const auto evidence = page.text.substr(at, end - at);
+        EXPECT_TRUE(evidence.ends_with("  at line " + std::to_string(line))) << evidence;
+        if (row == "function maybe") {
+            EXPECT_NE(evidence.find("(candidate 1 of 2)"), std::string::npos) << evidence;
+        }
+        const auto ordered = whole.text.find(row);
+        ASSERT_NE(ordered, std::string::npos) << whole.text;
+        EXPECT_LT(previous, ordered) << whole.text;
+        const auto handle = evidence.find(" #");
+        ASSERT_NE(handle, std::string::npos) << evidence;
+        EXPECT_TRUE(whole.text.substr(ordered, whole.text.find('\n', ordered) - ordered)
+                        .ends_with(evidence.substr(handle)))
+            << whole.text;
+        previous = ordered;
+        std::string cursor;
+        for (const auto& next : page.next()) {
+            if (next.tool == "relations" &&
+                next.arguments.find("\"cursor\"") != std::string::npos) {
+                cursor = next.arguments;
+            }
+        }
+        if (line == 16) {
+            EXPECT_TRUE(cursor.empty()) << page.text;
+        } else {
+            ASSERT_FALSE(cursor.empty()) << page.text;
+            EXPECT_NE(page.text.find("... " + std::to_string((16 - line) / 3) + " more\n"),
+                      std::string::npos)
+                << page.text;
+            page = call("relations", cursor);
+        }
+        line += 3;
+    }
+    const auto path = whole.text.find("\npkg/paged.py\n");
+    ASSERT_NE(path, std::string::npos) << whole.text;
+    EXPECT_NE(whole.text.find("function first (pkg/paged.py:9)"), std::string::npos) << whole.text;
+    EXPECT_EQ(whole.text.find("function second (pkg/paged.py:"), std::string::npos) << whole.text;
+}
+
 TEST_F(EngineMcpBudgetLive, ExploreNeverExceedsTheRequestedBudget) {
     start();
     for (const int budget : {2000, 2500, 4000, 13000, 24000}) {
@@ -210,6 +274,45 @@ TEST_F(EngineMcpBudgetLive, ExploreNeverExceedsTheRequestedBudget) {
         << tight.text;
 }
 
+TEST_F(EngineMcpBudgetLive, GroupedRelationsKeepCountsAndDoNotRenderPastTheEnd) {
+    std::string code;
+    for (const char* name : {"A", "B", "C", "D", "E"}) {
+        code += "class " + std::string(name) + ":\n    def fetch(self):\n        return 1\n\n\n";
+    }
+    code += "def sure():\n    return 1\n\n\ndef pick(x):\n    return x.fetch() + sure()\n";
+    ulsp::test::spit(repo() / "pkg/grouped.py", code);
+    start();
+    const std::string args =
+        R"({"handle":"pick","direction":"callees","allow_heuristic":true,"limit":1)";
+    const auto first = call("relations", args + "}");
+    ASSERT_FALSE(first.is_error) << first.text;
+    const std::string_view count = "6 callees within 1 hop (1 certain, 5 uncertain)";
+    EXPECT_NE(first.text.find(count), std::string::npos) << first.text;
+    const std::string_view sure = "function sure (pkg/grouped.py:26)";
+    EXPECT_NE(first.text.find(sure), std::string::npos) << first.text;
+    EXPECT_NE(first.text.find("  at line 31 of the subject\n"), std::string::npos) << first.text;
+    EXPECT_NE(first.text.find("... 1 more\n"), std::string::npos) << first.text;
+    EXPECT_EQ(first.text.find("(candidate "), std::string::npos) << first.text;
+    const auto next = first.next();
+    ASSERT_EQ(next.size(), 2U) << first.text;
+    ASSERT_EQ(next.front().tool, "relations") << first.text;
+    const auto grouped = call("relations", next.front().arguments);
+    ASSERT_FALSE(grouped.is_error) << grouped.text;
+    EXPECT_NE(grouped.text.find(count), std::string::npos) << grouped.text;
+    const std::string_view guess = "method fetch: 5 definitions, pkg/grouped.py:2 #";
+    EXPECT_NE(grouped.text.find(guess), std::string::npos) << grouped.text;
+    EXPECT_NE(grouped.text.find("(candidate 1 of 5)"), std::string::npos) << grouped.text;
+    EXPECT_EQ(grouped.text.find("function sure"), std::string::npos) << grouped.text;
+    for (const std::string cursor : {"p2", "p99"}) {
+        const auto end = call("relations", args + R"(,"cursor":")" + cursor + R"("})");
+        ASSERT_FALSE(end.is_error) << end.text;
+        EXPECT_NE(end.text.find(count), std::string::npos) << end.text;
+        EXPECT_EQ(end.text.find("function sure"), std::string::npos) << end.text;
+        EXPECT_EQ(end.text.find("(candidate "), std::string::npos) << end.text;
+        EXPECT_EQ(end.text.find("\"cursor\""), std::string::npos) << end.text;
+    }
+}
+
 TEST_F(EngineMcpBudgetLive, MaxFilesBoundsTheSourceBlocks) {
     start();
     const auto r =
@@ -220,6 +323,29 @@ TEST_F(EngineMcpBudgetLive, MaxFilesBoundsTheSourceBlocks) {
         ++headers;
     }
     EXPECT_EQ(headers, 1U) << r.text;
+    EXPECT_NE(r.text.find("**Not shown above"), std::string::npos) << r.text;
+}
+
+TEST_F(EngineMcpBudgetLive, ExploreSaysTheMatchCountOnceAndKeepsSourceAndUseEvidence) {
+    start();
+    const auto answer = call("explore", R"({"query":"open_store"})");
+    ASSERT_FALSE(answer.is_error) << answer.text;
+    EXPECT_NE(answer.text.find(" symbols across "), std::string::npos) << answer.text;
+    EXPECT_EQ(answer.text.find(" symbols across ", answer.text.find("\nindex:")), std::string::npos)
+        << answer.text;
+    EXPECT_NE(answer.text.find("**Uses of `open_store`**"), std::string::npos) << answer.text;
+    EXPECT_NE(answer.text.find("pkg/service.py:5 in `serve`"), std::string::npos) << answer.text;
+    EXPECT_NE(answer.text.find("- `open_store` (pkg/store.py:6) — 1 caller in `pkg/service.py`"),
+              std::string::npos)
+        << answer.text;
+    EXPECT_NE(answer.text.find("**Source Code**\n\n**`pkg/store.py`**"), std::string::npos)
+        << answer.text;
+    EXPECT_NE(answer.text.find("; unexplained: none found"), std::string::npos) << answer.text;
+    EXPECT_NE(answer.text.find("6\tdef open_store():"), std::string::npos) << answer.text;
+    const auto dedup = call("explore", R"({"query":"open_store","dedup":true})");
+    EXPECT_EQ(dedup.text.find("6\tdef open_store():"), std::string::npos) << dedup.text;
+    EXPECT_NE(dedup.text.find("source sent earlier"), std::string::npos) << dedup.text;
+    EXPECT_NE(dedup.text.find("pkg/service.py:5 in `serve`"), std::string::npos) << dedup.text;
 }
 
 } // namespace

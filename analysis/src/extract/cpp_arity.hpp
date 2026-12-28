@@ -52,6 +52,7 @@ private:
         std::uint8_t most;
         std::uint32_t parameters;
         std::uint32_t bare = 0; // Arity::bare, and `parameters` where no type has a path
+        std::uint8_t object_shape = 0;
     };
 
     SpaceAliases aliases_;

@@ -1,5 +1,7 @@
 #include "mcp/tools/explore_source.hpp"
 
+#include "mcp/tools/common.hpp"
+
 #include <algorithm>
 #include <map>
 #include <ranges>
@@ -185,37 +187,39 @@ std::vector<FileGroup> files_of(const indexer::IndexSnapshot& snap,
     return files;
 }
 
-SourceChoice::SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ranking,
-                           std::vector<FileGroup> files, const std::set<std::size_t>& focus)
-    : files_(std::move(files)), focused_(!focus.empty()),
-      neighbours_(ranking.question || !ranking.unmatched.empty()), shown_(files_.size()) {
-    const auto& t = env.snap->symbols();
-    const bool code_named = std::ranges::any_of(files_, &FileGroup::code);
-    sources_.reserve(files_.size());
-    constexpr std::size_t file_frame = 64; // **`path`** — name(kind), fences, line ends
-    for (std::size_t s = 0; s < files_.size(); ++s) {
+SourceChoice::SourceChoice(const indexer::IndexSnapshot& snap, SourceCache& sources,
+                           const indexer::ExploreRanking& ranking,
+                           const std::vector<FileGroup>& files, const std::set<std::size_t>& focus)
+    : focused_(!focus.empty()), neighbours_(ranking.question || !ranking.unmatched.empty()) {
+    const auto& t = snap.symbols();
+    const bool code_named = std::ranges::any_of(files, &FileGroup::code);
+    files_.reserve(files.size());
+    // Include the room fenced() keeps for a truncation notice, even if every line fits.
+    constexpr std::size_t file_frame = 128; // heading, fences and truncation reserve
+    for (const auto& file : files) {
+        const auto slot = files_.size();
+        const auto& src = sources.get(file.file);
+        files_.push_back({file.file, src, {}});
         std::size_t named = 0;
-        sources_.push_back(render::SourceFile::read(env.root, *env.snap->files()[files_[s].file]));
-        for (const std::size_t i : files_[s].symbols) {
+        for (const std::size_t i : file.symbols) {
             const RankedSymbol& symbol = ranking.symbols[i];
             if (container(t, symbol.row)) {
                 continue;
             }
             std::size_t chars = 0;
-            if (sources_.back().state() == render::SourceFile::State::fresh) {
+            if (src.state() == render::SourceFile::State::fresh) {
                 for (const auto& run : body_runs(t, symbol.row)) {
-                    chars += run_chars(sources_.back(), run.first, run.last);
+                    chars += run_chars(src, run.first, run.last);
                 }
             }
             Pool& pool = focused_ && !focus.contains(i) ? walked_
                          : code_named && symbol.beside  ? beside_
                                                         : named_;
             pool.candidates.push_back({symbol.score, chars});
-            pool.owner.emplace_back(s, i);
+            pool.owner.emplace_back(slot, i);
             named += &pool == &walked_ ? 0 : chars + t.qualified_name(symbol.row).size() + 12;
         }
-        wanted_ +=
-            named == 0 ? 0 : named + env.snap->files()[files_[s].file]->path.size() + file_frame;
+        wanted_ += named == 0 ? 0 : named + snap.files()[file.file]->path.size() + file_frame;
     }
 }
 
@@ -227,7 +231,7 @@ void SourceChoice::take(const Pool& pool, const std::vector<std::size_t>& chosen
     for (const std::size_t c : chosen) {
         if (pool.candidates[c].chars != 0) {
             const auto& [file, rank] = pool.owner[c];
-            shown_[file].push_back(rank);
+            files_[file].shown.push_back(rank);
             filled_ += pool.candidates[c].chars;
         }
     }

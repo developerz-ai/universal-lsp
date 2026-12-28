@@ -4,7 +4,6 @@
 #include "index/saved_index.hpp"
 
 #include <algorithm>
-#include <iterator>
 #include <numeric>
 #include <utility>
 
@@ -15,12 +14,6 @@ using analysis::extract::kNone;
 using analysis::resolve::FileId;
 using analysis::resolve::kNoFile;
 
-std::shared_ptr<const analysis::resolve::FactsSource> facts_of(const FileRecord& record) {
-    // The resolver shares the record's facts, it never copies them.
-    return record.extracted;
-}
-
-/// Rewrites every FileId of `r` through `map` (graph id -> ordinal).
 void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& map,
               const std::string& path) {
     const auto to = [&](FileId id) {
@@ -46,7 +39,6 @@ std::string unusable(const core::Error& why) {
     return std::string("cached resolutions unusable, re-resolving every file: ") + why.what();
 }
 
-/// Whether `record` names the nodes the graph has for `file` now.
 bool same_nodes(const analysis::graph::Materializer& materializer, const FileRecord& record,
                 FileId file) {
     if (materializer.node({file, kNone}) != record.file_node) {
@@ -108,7 +100,7 @@ void LiveIndex::feed(const FileRecord& record, ApplyStats& stats) {
         }
         return;
     }
-    code_graph_->upsert(record.path, facts_of(record));
+    code_graph_->upsert(record.path, record.extracted);
 }
 
 analysis::resolve::FileId LiveIndex::file_of(const std::string& path) const {
@@ -175,6 +167,9 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
         check();
         stored_ = adopted_resolutions_();
         check();
+        if (!stored_) {
+            return false;
+        }
         auto saved = std::make_shared<const SavedIndex>(model_, stored_, adopted_node_end_);
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
         for (const auto& record : model_->records()) {
@@ -191,7 +186,8 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     } catch (const core::Error& e) {
         code_graph_.reset();
         stored_.reset();
-        stats.problems.push_back({unusable(e)});
+        stats.resolution_fallback = unusable(e);
+        stats.problems.push_back({stats.resolution_fallback});
         return false;
     }
     std::vector<float> scores(adopted_node_end_, 0.0F);
@@ -203,12 +199,15 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     }
     rank_ = analysis::rank::PageRankJob{};
     rank_.restore(std::move(scores), *code_graph_);
+    check();
     stats.restored = true;
     return true;
 }
 
 std::vector<FileId> LiveIndex::settle(ApplyStats& stats) {
+    const auto before = code_graph_->resolver().files_resolved();
     auto resolved = code_graph_->settle();
+    stats.files_resolved += code_graph_->resolver().files_resolved() - before;
     for (const auto& problem : code_graph_->problems()) {
         stats.problems.push_back({problem});
     }
@@ -242,11 +241,15 @@ void LiveIndex::materialize(ApplyStats& stats) {
     ReadModel fresh;
     fresh.apply(change);
     model_ = std::make_shared<const ReadModel>(std::move(fresh));
+    stats.files_republished += change.upserts.size();
     stats.materialized = true;
 }
 
 void LiveIndex::go_live(ApplyStats& stats, const std::stop_token& stop) {
     if (!attach(stats, stop)) {
+        if (stats.resolution_fallback.empty() && !model_->records().empty()) {
+            stats.resolution_fallback = "no saved resolutions for the adopted index";
+        }
         materialize(stats);
     }
     adopted_resolutions_ = nullptr;
@@ -254,15 +257,18 @@ void LiveIndex::go_live(ApplyStats& stats, const std::stop_token& stop) {
 
 ApplyStats LiveIndex::prepare(const std::stop_token& stop) {
     ApplyStats stats;
-    if (!code_graph_) {
+    if (!code_graph_ && !stop.stop_requested()) {
         const auto before = model_;
         try {
             go_live(stats, stop);
         } catch (const core::Cancelled&) {
             code_graph_.reset(); // half built; what it is built from is untouched
             stored_.reset();
+            stats = {};
         } catch (...) {
+            auto loader = std::move(adopted_resolutions_);
             drop_graph(before);
+            adopted_resolutions_ = std::move(loader); // the next apply can retry preparation
             throw;
         }
     }
@@ -271,24 +277,37 @@ ApplyStats LiveIndex::prepare(const std::stop_token& stop) {
 
 ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
+    if (upserts.empty() && removals.empty()) {
+        return {};
+    }
     const auto before = model_;
-    std::string problem;
+    const auto resolved_before = code_graph_ ? code_graph_->resolver().files_resolved() : 0;
+    ApplyStats first;
     try {
-        return apply_changes(upserts, removals);
+        apply_changes(upserts, removals, first);
+        return first;
     } catch (const core::Error& e) {
         const bool saved = stored_ != nullptr;
+        // Lazy reads can fail after some files have already run through the resolver.
+        if (saved) {
+            first.files_resolved = code_graph_->resolver().files_resolved() - resolved_before;
+        }
         drop_graph(before);
         if (!saved) {
             throw;
         }
-        problem = unusable(e); // of what a cache saved, a part is read when it is needed
+        first.resolution_fallback = unusable(e);
     } catch (...) {
         drop_graph(before);
         throw;
     }
     try {
-        auto stats = apply_changes(upserts, removals);
-        stats.problems.push_back({std::move(problem)});
+        ApplyStats stats;
+        apply_changes(upserts, removals, stats);
+        stats.files_resolved += first.files_resolved;
+        stats.files_republished += first.files_republished;
+        stats.resolution_fallback = std::move(first.resolution_fallback);
+        stats.problems.push_back({stats.resolution_fallback});
         return stats;
     } catch (...) {
         drop_graph(before);
@@ -296,14 +315,12 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
     }
 }
 
-ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
-                                    const std::vector<std::string>& removals) {
-    ApplyStats stats;
+void LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                              const std::vector<std::string>& removals, ApplyStats& stats) {
     if (!code_graph_) {
         go_live(stats, {});
     }
     const auto changed_at_start = analysis::rank::PageRankJob::changes(*code_graph_);
-    const auto resolved_at_start = code_graph_->resolver().files_resolved();
     const auto& model = *model_;
     for (const std::string& path : removals) {
         const auto index = model.file_index(path);
@@ -329,7 +346,6 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
         }
     }
     const auto resolved = settle(stats);
-    stats.files_resolved = code_graph_->resolver().files_resolved() - resolved_at_start;
     const bool rescored = rank_.update_after(*code_graph_, changed_at_start);
 
     // The read model: every upserted record (with its node ids), and the
@@ -385,15 +401,21 @@ ApplyStats LiveIndex::apply_changes(const std::vector<std::shared_ptr<FileRecord
     }
     change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
     change.rescored = rescored;
-    stats.files_republished = change.upserts.size() + change.removals.size();
     ReadModel next = model;
     next.apply(change);
+    stats.files_republished += change.upserts.size() + change.removals.size();
     if (next.garbage() >= compact_at) {
         next = next.compacted();
         stats.compacted = true;
     }
+    if (stored_) {
+        // Inspect saved ordinals without opening their bodies, even for files never touched.
+        const auto& resolver = code_graph_->resolver();
+        for (FileId f = 0; f < stored_->files(); ++f) {
+            stats.resolutions_reused += resolver.live(f) && resolver.as_saved(f) ? 1U : 0U;
+        }
+    }
     model_ = std::make_shared<const ReadModel>(std::move(next));
-    return stats;
 }
 
 bool LiveIndex::rerank() {

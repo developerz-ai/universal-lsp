@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { UNKNOWN_BASE } from './affected.ts';
-import { type CiEvent, type Plan, type PlanInput, planCi, SHARDS } from './ci-plan.ts';
+import { type CiEvent, type Plan, type PlanInput, planCi, tidyMost } from './ci-plan.ts';
 
 const plan = (event: CiEvent, changed: string[], facts: Partial<PlanInput> = {}) =>
   planCi({
@@ -14,6 +14,11 @@ const plan = (event: CiEvent, changed: string[], facts: Partial<PlanInput> = {})
     ...facts,
   });
 const ENGINE = ['engine/src/lsp/hierarchy.cpp', 'tests/engine/lsp/hierarchy_test.cpp'];
+const CLANG_PR = [
+  { compiler: 'clang', shard: '1/2' },
+  { compiler: 'clang', shard: '2/2' },
+];
+const ASAN = ['1/4', '2/4', '3/4', '4/4'];
 const lanes = ({ subsystems: _, ...rest }: Plan) => rest;
 const NOTHING = {
   dev: [],
@@ -35,24 +40,26 @@ const cells = ({ portability }: Plan) =>
   );
 
 describe('which lanes a CI run needs', () => {
-  it('an engine pull request: clang, ASan and release, and clang-tidy on what it reaches', () => {
+  it('a narrow engine pull request assigns both clang shards and keeps the other gates', () => {
     expect(lanes(plan('pull_request', ENGINE))).toEqual({
       ...NOTHING,
-      dev: [{ compiler: 'clang', shard: '1/1' }],
-      asan: ['1/4', '2/4', '3/4', '4/4'],
+      dev: CLANG_PR,
+      asan: ASAN,
       build: true,
       tidy: '--changed',
     });
   });
 
-  it('splits the suites further when most of the engine is to compile again', () => {
+  it('keeps both clang shards and splits macOS when most of the engine is to compile again', () => {
     const wide = plan('pull_request', [...ENGINE, 'CMakePresets.json'], { reach: 'wide' });
-    expect(wide.dev).toEqual([
-      { compiler: 'clang', shard: '1/2' },
-      { compiler: 'clang', shard: '2/2' },
-    ]);
-    // Sharing, four are as long as clang-tidy's jobs, which get the fifth's place.
-    expect(wide.asan).toEqual(['1/4', '2/4', '3/4', '4/4']);
+    expect(wide).toMatchObject({
+      dev: CLANG_PR,
+      asan: ASAN,
+      build: true,
+      tidy: '--changed',
+      fill: [{ cache: 'release', shard: '2/2' }],
+      share: true,
+    });
     // graph-lite's own build rides with the shard that builds less.
     expect(cells(wide)).toEqual([
       'macos-15 platform 1/2',
@@ -60,8 +67,6 @@ describe('which lanes a CI run needs', () => {
       'windows-2025 platform 1/2',
       'windows-2025 platform 2/2 +',
     ]);
-    for (const lane of ['dev', 'macos-15'] as const)
-      expect(SHARDS.wide[lane]).toBeGreaterThan(SHARDS.narrow[lane]);
   });
 
   it('shares out the objects then, on a pull request alone: main keeps what one job compiled', () => {
@@ -74,11 +79,13 @@ describe('which lanes a CI run needs', () => {
   });
 
   it('splits Windows, the slowest at the tests themselves, when little is to compile too', () => {
-    expect(cells(plan('pull_request', [...ENGINE, 'CMakePresets.json']))).toEqual([
+    const narrow = plan('pull_request', [...ENGINE, 'CMakePresets.json']);
+    expect(cells(narrow)).toEqual([
       'macos-15 platform 1/1 +',
       'windows-2025 platform 1/2',
       'windows-2025 platform 2/2 +',
     ]);
+    expect(tidyMost(narrow)).toBe(8);
   });
 
   it('a docs-only pull request builds nothing', () => {
@@ -117,14 +124,16 @@ describe('which lanes a CI run needs', () => {
   });
 
   it('a push nobody proved, the merge queue and a manual run do everything', () => {
-    for (const event of ['push', 'merge_group', 'workflow_dispatch'] as const)
-      expect({ event, ...lanes(plan(event, ENGINE)) }).toEqual({
+    for (const event of ['push', 'merge_group', 'workflow_dispatch'] as const) {
+      const wide = plan(event, ENGINE, { reach: 'wide' });
+      expect(wide).toEqual(plan(event, ENGINE));
+      expect({ event, ...lanes(wide) }).toEqual({
         event,
         dev: [
           { compiler: 'clang', shard: '1/1' },
           { compiler: 'gcc', shard: '1/1' },
         ],
-        asan: ['1/4', '2/4', '3/4', '4/4'],
+        asan: ASAN,
         build: true,
         portability: [WINDOWS_WHOLE as Plan['portability'][number]],
         tidy: '--all',
@@ -132,6 +141,7 @@ describe('which lanes a CI run needs', () => {
         fill: event === 'push' ? filled('asan') : [],
         share: false,
       });
+    }
   });
 
   it('only a push can be proven: a claim on any other event changes nothing', () => {

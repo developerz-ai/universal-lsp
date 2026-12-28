@@ -3,7 +3,8 @@
  * `bin/qa <command>` — dev-time QA against real repositories (plan 101 slice 22).
  * Never part of `bin/check` or the PR gate: it needs the network (corpus), docker,
  * codegraph or a model CLI, and its numbers are runner-noisy. `bin/check --deep`
- * runs the subset that needs none of those extras.
+ * runs the subset that needs none of those extras. Perf's manual `history_sync`
+ * input also runs the pinned history replay on a hosted runner.
  */
 import { cli, type Usage, usageExit, wantsHelp } from '../lib/cli.ts';
 import { fail } from '../lib/log.ts';
@@ -35,6 +36,13 @@ export const COMMANDS: Command[] = [
     valued: ['--against'],
     args: MANY,
     run: async (args) => (await import('./big.ts')).bigMain(args),
+  },
+  {
+    usage: 'bin/qa history-sync [case...] [--against <binary>]',
+    about: 'compare warm and clean answers; pass verified 1.4.0 with --against to prove fallback',
+    valued: ['--against'],
+    args: MANY,
+    run: async (args) => (await import('./history-sync.ts')).historySyncMain(args),
   },
   {
     usage: 'bin/qa mcp [repo]',

@@ -121,18 +121,33 @@ where no edge says why, or whose files were not all read.
 
 ## `init`, `index`, `sync`, `settle`
 
-| Field              | Type            | Meaning                                                   |
-| ------------------ | --------------- | --------------------------------------------------------- |
-| `index`            | [index](#index) | the index afterwards                                      |
-| `changed`          | integer         | files that differed                                       |
-| `parsed`, `reused` | integer         | files read again, and files another index had already     |
-| `loaded_from`      | string          | `own`, `base` or `none`                                   |
-| `discarded`        | string          | why the index there was not usable; "" when it was        |
-| `checkpoint_bytes` | integer         | written to disk; 0 when nothing changed                   |
-| `elapsed_ms`       | integer         | how long it took                                          |
-| `complete`         | boolean         | false: files changed meanwhile, `ulsp sync` takes them in |
-| `marker`           | boolean         | `.ulsp/index.json` was written                            |
-| `problems`         | array           | what was read in part or not at all, a sentence for each  |
+| Field                 | Type            | Meaning                                                                                     |
+| --------------------- | --------------- | ------------------------------------------------------------------------------------------- |
+| `index`               | [index](#index) | the index afterwards                                                                        |
+| `changed`             | integer         | files that differed                                                                         |
+| `parsed`              | integer         | files whose extraction ran                                                                  |
+| `reused`              | integer         | files whose extraction results were reused, not resolutions                                 |
+| `files_resolved`      | integer         | file resolution runs, including work discarded before a retry                               |
+| `resolutions_reused`  | integer         | source files still using their saved resolutions after the last update batch                |
+| `files_republished`   | integer         | file entries written or removed in the read model, including work before a retry            |
+| `restored`            | boolean         | attached saved resolutions during the update                                                |
+| `materialized`        | boolean         | built the full graph from records during the update                                         |
+| `resolution_fallback` | string          | reason for rebuilding instead of using cached resolutions; empty when there was no fallback |
+| `loaded_from`         | string          | `own`, `base` or `none`                                                                     |
+| `discarded`           | string          | why the index there was not usable; "" when it was                                          |
+| `checkpoint_bytes`    | integer         | written to disk; 0 when nothing changed                                                     |
+| `elapsed_ms`          | integer         | how long it took                                                                            |
+| `complete`            | boolean         | false: files changed meanwhile, `ulsp sync` takes them in                                   |
+| `marker`              | boolean         | `.ulsp/index.json` was written                                                              |
+| `problems`            | array           | what was read in part or not at all, a sentence for each                                    |
+
+Work totals add across batches. A file rebuilt and then updated can count twice.
+`resolutions_reused` is a final count, not a sum: a later batch can invalidate
+saved resolutions that an earlier batch kept. A cold build adds records to an
+empty graph without a fallback. A rejected checkpoint can also start from
+scratch, but reports why it could not be used. A no-op sync reports zero for all
+three work counts, neither lifecycle flag, and no resolution fallback. It does
+not open saved resolutions just to count them.
 
 ## `index snapshot`
 

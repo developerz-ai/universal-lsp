@@ -141,7 +141,7 @@ TermId Expected::look_around(TSNode n, int depth, int around) {
 TermId Expected::taken_by(TSNode arguments, TSNode n) {
     const auto call = parse::parent_of(arguments);
     const auto* r = walk_->rule(call);
-    if ((r->role != Role::call && r->role != Role::construct) ||
+    if (r == nullptr || (r->role != Role::call && r->role != Role::construct) ||
         !ts_node_eq(walk_->field(call, r->arguments), arguments)) {
         return kNoId;
     }
@@ -165,6 +165,29 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         return kNoId;
     }
     const auto* bound = cr->role == Role::identifier ? walk_->lookup(walk_->text(callee)) : nullptr;
+    if (const auto* value = walk_->rule(n); value != nullptr && value->role == Role::function) {
+        // A direct callback needs an actual callable parameter, not a nominal `run(0)`
+        // path: the latter says nothing about which signature a callback receives.
+        if (r->role != Role::call || bound == nullptr || bound->overloaded ||
+            bound->arity == kNoId || !walk_->checks_.functions[bound->arity].known) {
+            return kNoId;
+        }
+        auto& store = walk_->store_;
+        if (bound->type == kNoId) {
+            return kNoId;
+        }
+        const auto signature = store.shallow(bound->type);
+        if (store.term(signature).kind != TermKind::function) {
+            return kNoId;
+        }
+        const auto parts = store.args(signature);
+        const auto index = static_cast<std::size_t>(parameter);
+        if (parts.empty() || index >= parts.size() - 1 || parts[index] == kNoId) {
+            return kNoId;
+        }
+        const auto callback = store.shallow(parts[index]);
+        return store.term(callback).kind == TermKind::function ? callback : kNoId;
+    }
     if (r->role == Role::construct) {
         const auto known = bound == nullptr
                                ? walk_->store_.nominal(walk_->store_.intern(walk_->text(callee)))
@@ -192,6 +215,20 @@ TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {
     }
     auto name = walk_->field(function, "name"); // `{ run(ctx) {} }`
     auto object = parse::parent_of(function);
+    if (type_of(object) == "arguments") {
+        const auto callback = written_for(function, depth);
+        auto& store = walk_->store_;
+        if (callback == kNoId || store.term(callback).kind != TermKind::function) {
+            return kNoId;
+        }
+        const auto parts = store.args(callback);
+        if (parts.empty() || at >= parts.size() - 1 || parts[at] == kNoId) {
+            return kNoId;
+        }
+        const auto parameter = store.shallow(parts[at]);
+        const auto kind = store.term(parameter).kind;
+        return kind == TermKind::unknown || kind == TermKind::var ? kNoId : parameter;
+    }
     if (type_of(object) == "pair") {
         name = walk_->field(object, "key"); // `{ run: (ctx) => {} }`
         object = parse::parent_of(object);

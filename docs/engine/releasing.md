@@ -12,7 +12,7 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 | [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag                     | fills the draft (tarballs, checksums, SBOM, signature), publishes; then the image |
 | [`release-build.yml`](../../.github/workflows/release-build.yml)   | called by `release.yml`; a PR that changes its recipe; by hand | every file of an engine release, unsigned; alone, [the rehearsal](#the-rehearsal) |
 | [`images.yml`](../../.github/workflows/images.yml)                 | `docker/ci.Dockerfile` changes on `main`; by hand              | `ghcr.io/developerz-ai/ulsp-ci`, the toolchain                                    |
-| [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                       | the Rust ground truth, on a throwaway machine; `release.yml` waits                |
+| [`rust-truth.yml`](../../.github/workflows/rust-truth.yml)         | dispatched at a `v*` tag                                       | scores Rust on a throwaway runner; signing requires its same-tag verdict          |
 | [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                                | refuses a title that is not a conventional commit                                 |
 
 ## Two products, two versions
@@ -97,9 +97,11 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    (`always-update` in `release-please-config.json` is what makes that happen).
 6. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
    commit, opens the tag's GitHub release as a **draft**, and dispatches
-   `release.yml` (and, for the engine, `rust-truth.yml`, which `release.yml` waits for, `micro.yml` and `perf.yml`) at the tag. `release.yml`
-   builds, signs, attaches every asset to the draft, writes its body and
-   publishes it as the last step.
+   `release.yml` (and, for the engine, `rust-truth.yml`, `micro.yml` and `perf.yml`)
+   at the tag. Rust is dispatched before the engine release. After tag, version
+   and Aggregate CI verification, the unsigned engine builds and macOS tests run
+   alongside the Rust verdict wait. Signing still requires all three lanes to
+   succeed before the draft can be filled and published.
 
 **No stored credential runs a release.** `release-please.yml` acts with the
 run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
@@ -113,9 +115,16 @@ releases with nobody noticing until a release is due; nothing here can.
 
 A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
 `ulsp update`, so nobody sees a release without its binaries and signature.
-If `release.yml` fails, the draft stays a draft and nothing is public. A
-transient failure (a runner, a registry): re-run the failed jobs; the tag and the
-draft are still there. A release run that never started (the dispatch failed):
+A failed build, macOS test or missing, failed or cancelled same-tag Rust verdict
+blocks signing and leaves the engine release a draft. A branch rehearsal does
+not satisfy the gate, even on the same commit. Rust jobs never supply caches or
+artifacts to the release. Graph-lite verifies and packages independently of Rust.
+If the Rust dispatch fails, the dispatch job fails visibly but still attempts the
+graph-lite release and the engine benchmarks. Start `rust-truth.yml` at the engine
+tag before manually dispatching the engine release. For a transient Rust failure,
+rerun Rust ground truth on the same tag before retrying the Release run. For a
+transient release failure (a runner, a registry),
+rerun the failed jobs. A release run that never started (the dispatch failed):
 `gh workflow run release.yml --ref <tag> -f tag=<tag>`. A failure in the tree: delete the draft, leave the tag,
 fix it on `main` with a `fix:` PR and merge the next release PR, which is the
 next patch version. A tag is immutable and a published release is never
@@ -309,6 +318,7 @@ done.
 | Job                   | Does                                                                                                                                                                     | Token                      |
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | `verify`              | tag == version in the tree, then waits for CI's required `Aggregate CI` on the tagged commit (`scripts/release/ci-passed.ts`); a red or absent verdict stops the release | read, `checks: read`       |
+| `wait-rust`           | polls the green Rust ground-truth check for this engine tag and commit, alongside `build` and `macos` after `verify`; never downloads Rust artifacts                     | read, `checks: read`       |
 | `build`               | `release-build.yml`, the eight jobs indented here                                                                                                                        | read                       |
 | · `linux`             | `linux-x64`, `linux-arm64`: `docker/release.Dockerfile`, each on its own CPU                                                                                             | read                       |
 | · `native`            | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                               | read                       |
@@ -332,6 +342,50 @@ with the tree's version, which `verify` compared with the tag, byte for byte, th
 questions to it (`scripts/binary-smoke.ts`). **Five targets or none:** `sign` refuses to continue
 if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
+
+### Timing baseline for 1.5
+
+All baseline timestamps are UTC on 2026-12-28. Compare the same milestones:
+
+- [1.4 feature PR CI run 52195505377](https://github.com/developerz-ai/universal-lsp/actions/runs/52195505377):
+  Created 00:31:31; Aggregate CI completed 00:40:55 (9m 24s). The clang build and
+  test job used 7m 54s of runner time. This is PR CI, not the tag's Aggregate CI check.
+- [1.4.0 release metadata](https://github.com/developerz-ai/universal-lsp/releases/tag/v1.4.0):
+  Release created 01:46:26; GitHub publication 02:32:15 (45m 49s after creation).
+- [Rust run 52204696009](https://github.com/developerz-ai/universal-lsp/actions/runs/52204696009):
+  Runner 01:47:24 to 02:05:34 (18m 10s); the Score step took 12s, not the whole run.
+- [Release run 52204698705](https://github.com/developerz-ai/universal-lsp/actions/runs/52204698705):
+  Dispatched 01:47:16; Aggregate CI verification step finished 01:48:19; macOS ran
+  02:06:08 to 02:29:12; signing ran 02:30:43 to 02:31:08; npm job completed 02:35:51
+  (48m 35s after dispatch, 49m 25s after release creation).
+
+On the candidate PR, record its CI run ID and time from run creation to Aggregate
+CI completion. On the actual release, record the tag, SHA, run IDs and attempt
+numbers; get `created_at` and `published_at` from `gh api repos/{owner}/{repo}/releases/tags/<tag>`.
+For each run use `gh api --paginate repos/{owner}/{repo}/actions/runs/<run>/attempts/<attempt>/jobs`
+for job and step timestamps. Record verification completion, Rust check and score
+completion, each unsigned build and macOS start/finish, signing start/finish,
+GitHub publication, and npm completion separately. Compare release creation to
+GitHub publication and release dispatch to npm completion as separate intervals.
+Report the longest dependency chain including queue time, and sum job running
+seconds by runner label separately, including the Rust and polling runners. Overlap
+saves wall time, not necessarily runner minutes. Report initial and retry costs
+separately; raw runner minutes are not a billing estimate.
+
+Branch rehearsal evidence, 2026-12-28 UTC:
+
+- [Release build run 52232366993, attempt 1](https://github.com/developerz-ai/universal-lsp/actions/runs/52232366993/attempts/1),
+  `c951775b12cc`: dispatched 05:32:36; Linux arm64 ran 05:32:50 to 05:39:52
+  (7m 02s). This is one unsigned build job, not the build matrix's total time.
+- [CI run 52232363169, attempt 1](https://github.com/developerz-ai/universal-lsp/actions/runs/52232363169/attempts/1),
+  same commit: created 05:32:34; Aggregate CI failed at 05:34:02 (1m 28s).
+  The TypeScript lint and format step failed and the build and test jobs were
+  skipped. This is not a passing feature PR CI measurement.
+
+These rehearsals did not measure Rust/macOS overlap on the release critical path.
+They did not exercise the same-tag barrier, signing or publication. Keep the
+feature PR CI measurement separate from the actual 1.5 release timings and
+verification of its published binaries.
 
 ### The rehearsal
 

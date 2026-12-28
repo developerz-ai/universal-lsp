@@ -1,10 +1,8 @@
 status: ok
-summary: 14 symbols across 7 files; source for 2, ≈429 tokens
+summary: 14 symbols across 7 files; source for 2, ≈389 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
-
-Found 14 symbols across 7 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -26,8 +24,6 @@ Found 14 symbols across 7 files.
 `open_store` calls `Store` pkg/store.py:1
 
 **Source Code**
-
-> Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
 
 **`src/config.ts`** — parseConfig(function)
 

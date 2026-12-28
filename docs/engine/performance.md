@@ -42,6 +42,10 @@ When you add a bench for a target above, follow
 
 What runs today:
 
+- **Definition digests (CTest)**: `engine_agent_queries_test` checks body, signature and
+  normalized shape work against source bytes, separately, for flat and nested files of 16,
+  64, 256 and 1,024 definitions. It also checks normalization scratch and equality across
+  digest paths. These are deterministic regression bounds, not elapsed-time measurements.
 - **Macro**: `.github/workflows/perf.yml` builds the `perf` preset (`ulsp` +
   `engine_settle_bench`), runs `bench/index_bench.ts --json` on the pinned corpora
   (ripgrep, ~59k LOC; django, ~0.5M LOC) and compares with
@@ -1042,6 +1046,45 @@ edge (3.4 million) was that of an index made from nothing.
 Guards: `engine_one_change_test` (a cache between any two edits, against a fresh index),
 `analysis_crowded_names_test`, `analysis_saved_files_test`, and
 `SaveGrowth.ACommandThatTakesInOneChangeReadsNoOtherFile`, which counts the bytes a file more costs.
+
+### ULSP 1.5 comparison
+
+The [v1.4.0 Perf report](https://github.com/developerz-ai/universal-lsp/actions/runs/52204703856)
+is a historical CI reference, built with the `perf` preset at `9b4f43a0de08`. It is not a replay
+using the published binary. With the [corpus manifest](../../tests/corpus/manifest.json) pins
+below, `cold_init_ms` and `warm_relations_ms` are wall-clock medians of five runs including process
+startup. Warm MCP p99 is measured inside the tool handlers and is not comparable to CLI latency.
+
+| Corpus commit                                      | Indexed kLOC | Cold init ms | Warm CLI relations ms | Warm MCP relations / explore p99 ms |
+| -------------------------------------------------- | -----------: | -----------: | --------------------: | ----------------------------------: |
+| ripgrep `4649aa9700619f94cf9c66876e9549d83420e16c` |         58.8 |        406.5 |                  23.5 |                        8.28 / 28.83 |
+| Django `2d4add11fd57b05f7ea48e8b3e89e743c9871aa3`  |        490.7 |       3896.9 |                  81.9 |                        2.63 / 94.76 |
+
+These two corpora are not a file-scaling experiment. The generated flat and nested
+`EngineDefShape` cases cap each digest work counter at eight times source bytes for those
+fixtures. Body and signature digests always use the complete range. Small ranges use XXH3;
+longer ones use the same range fingerprint whether read directly or recovered from shared
+64-byte block prefixes. The prefix table is built only when direct long-range reads would
+exceed the file's byte count. When the shape budget runs out (or a name exceeds 128 bytes),
+normalization abstains instead of publishing a partial hash. An unread shape can hide a
+competing rename of the same kind; it does not rule out an exact-text move or hide an edit.
+
+The [Perf workflow](../../.github/workflows/perf.yml) produces `perf` and, on a dispatch with
+`history_sync` enabled, `history-sync` artifacts. The [history replay](../../scripts/qa/history-sync.ts)
+compares the published Linux ULSP 1.4.0 and candidate binaries by binary SHA-256, with separate
+caches for each old-to-target replay and a clean candidate index at the target. It reports elapsed
+time, changed and parsed files, saved resolution reuse, new resolutions and republication separately.
+An absent legacy counter is unknown, not zero. Compare work against clean target init and check
+normalized answers, including uncertainty, before interpreting the timing. For each warm `relations`
+and `explore` query it reports nearest-rank p50 and p95 for elapsed milliseconds, response bytes and
+estimated tokens (`ceil(UTF-8 bytes / 3.6)`), with ten samples per binary and identical query budgets.
+
+No same-machine candidate first-index or hosted history A/B artifact was available for this
+comparison. The [history manifest](../../tests/corpus/history-sync.json) documents the control
+separately from any verified fallback case. The historical CI run does not establish candidate
+first-index latency, warm latency or token deltas, or sync work versus a clean rebuild. Compare
+cold runs on the same host, revision and input with empty ULSP caches on both sides; keep those
+wall-clock results separate from the deterministic source-byte test.
 
 ## Measured: the first file of a language (2026-12-25)
 

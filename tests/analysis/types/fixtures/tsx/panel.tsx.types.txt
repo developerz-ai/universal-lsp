@@ -9,6 +9,8 @@ types typescript
 9:3-9:8 def items: Item[]  <- class.field@9:8
 10:3-10:8 name title: string | undefined  <- class.field@10:9
 10:3-10:8 def title: string | undefined  <- class.field@10:9
+11:3-11:9 name onPick: (Item) => void  <- class.field@11:9
+11:3-11:9 def onPick: (Item) => void  <- class.field@11:9
 14:7-14:13 name Picker: typeof Picker
 15:11-15:15 name last: Item | null  <- class.field@15:15
 15:11-15:15 def last: Item | null  <- class.field@15:15

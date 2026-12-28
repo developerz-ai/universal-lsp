@@ -18,13 +18,17 @@
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/index/index_snapshot.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -42,10 +46,15 @@ struct ApplyStats {
     bool restored = false;
     /// Files whose references were (re-)resolved this apply.
     std::uint64_t files_resolved = 0;
-    /// Files whose read-model entry (rows, nodes or out-edges) was rewritten.
+    /// Source files still using the checkpoint's resolutions after the last nonempty apply.
+    /// A no-op has no reuse to report; it does not replace an earlier batch's count.
+    std::size_t resolutions_reused = 0;
+    /// File entries written or removed in the read model, including discarded work on retry.
     std::size_t files_republished = 0;
     /// The read model was compacted (tombstones dropped) this apply.
     bool compacted = false;
+    /// Why the adopted resolutions could not be used; empty without a fallback.
+    std::string resolution_fallback = {};
 
     struct Problem {
         std::string what;
@@ -56,6 +65,24 @@ struct ApplyStats {
     /// Config documents that did not parse, cache parts that could not be
     /// used (logged by the caller).
     std::vector<Problem> problems;
+
+    ApplyStats& operator+=(ApplyStats&& later) {
+        if (later.upserted != 0 || later.removed != 0 || later.restored || later.materialized) {
+            resolutions_reused = later.resolutions_reused;
+        }
+        upserted += later.upserted;
+        removed += later.removed;
+        materialized = materialized || later.materialized;
+        restored = restored || later.restored;
+        files_resolved += later.files_resolved;
+        files_republished += later.files_republished;
+        compacted = compacted || later.compacted;
+        if (resolution_fallback.empty()) {
+            resolution_fallback = std::move(later.resolution_fallback);
+        }
+        std::ranges::move(later.problems, std::back_inserter(problems));
+        return *this;
+    }
 
     /// The document at `path` was read again, or is gone: what was wrong with it is past.
     void read_again(std::string_view path) {
@@ -144,8 +171,8 @@ public:
     };
 
 private:
-    ApplyStats apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
-                             const std::vector<std::string>& removals);
+    void apply_changes(const std::vector<std::shared_ptr<FileRecord>>& upserts,
+                       const std::vector<std::string>& removals, ApplyStats& stats);
     /// Back to `model` alone, the one before a change of the graph threw part way.
     void drop_graph(std::shared_ptr<const ReadModel> model);
     /// Makes the CodeGraph for the current records: over the adopted read model

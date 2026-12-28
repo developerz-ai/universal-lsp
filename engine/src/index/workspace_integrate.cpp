@@ -7,6 +7,7 @@
 #include "engine/index/workspace_index.hpp"
 
 #include <algorithm>
+#include <format>
 #include <iterator>
 #include <optional>
 #include <stop_token>
@@ -318,6 +319,17 @@ SettleReport WorkspaceIndex::integrate_files(const PathSet& paths) {
         log(core::LogLevel::warn, problem.what);
     }
     if (report.changed != 0) {
+        const auto& stats = report.apply;
+        auto message = std::format("index apply: restored={} materialized={} files_resolved={} "
+                                   "resolutions_reused={} files_republished={}",
+                                   stats.restored, stats.materialized, stats.files_resolved,
+                                   stats.resolutions_reused, stats.files_republished);
+        const auto& fallback =
+            load_.discarded.empty() ? stats.resolution_fallback : load_.discarded;
+        if (!fallback.empty()) {
+            message += "; resolution_fallback=" + fallback;
+        }
+        log(core::LogLevel::info, message);
         ++epoch_;
     }
     // Also for a `bun.lock`, of which nothing is indexed: a table that was not written back has it

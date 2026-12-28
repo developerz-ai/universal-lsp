@@ -1,0 +1,21 @@
+{
+  "comment": "Discovered control, not an incident range from #517. GitHub compare shows one direct descendant changing two documentation files. No published 1.4.0 fallback reproducer has been verified for this manifest.",
+  "cases": [
+    {
+      "name": "django-docs-control",
+      "url": "https://github.com/django/django",
+      "old": "75c356457b9c742933124e6dc2eb7422135c5c30",
+      "target": "bb4be85f88aa6535bcebf2cf2f7ea5661d8b45b5",
+      "baselineFallback": false,
+      "deltaFiles": 2,
+      "maxResolved": 2,
+      "maxRepublished": 2,
+      "minReused": 0,
+      "sentinel": { "path": "django/db/models/query.py", "symbol": "QuerySet.filter" },
+      "symbol": "patch_cache_control",
+      "file": "docs/topics/cache.txt",
+      "question": "patch_cache_control",
+      "exploreEvidence": ["django/utils/cache.py", "patch_cache_control"]
+    }
+  ]
+}

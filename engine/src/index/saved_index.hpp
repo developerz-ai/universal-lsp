@@ -41,11 +41,16 @@ public:
 
     bool may_have(FileId file, std::string_view name) const override;
 
+    // Attach asks these of every source. None may open a facts or resolution body.
     bool sets_autoload(FileId file) const override {
         return record(file).extracted->summary().sets_autoload;
     }
 
     bool provides(FileId file) const override { return record(file).extracted->summary().provides; }
+
+    bool joins_eagerly(FileId file) const override {
+        return record(file).extracted->summary().joins_eagerly;
+    }
 
     void add_named(std::string_view name, std::vector<Def>& out) const override;
     void add_qualified(std::string_view name, std::vector<Def>& out) const override;

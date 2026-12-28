@@ -3,6 +3,7 @@
 #include "analysis/parse/children.hpp"
 #include "cpp_declarators.hpp"
 #include "cpp_spelling.hpp"
+#include "cpp_types.hpp"
 #include "engine/core/hash.hpp"
 
 #include <algorithm>
@@ -248,13 +249,17 @@ void CppArities::function(TSNode node, std::string_view source) {
             spell(after, ";"); // `at() const` overloads `at()`
         }
     }
-    if (most == 1 && maybe_none) {
+    const bool may_take_void = most == 1 && maybe_none;
+    if (may_take_void) {
         least = 0;
     }
     if (most < kAnyArity) {
+        // An uncertain parameter count must not be used to prove an object-only dispatch.
+        const auto object =
+            variadic || may_take_void ? std::uint8_t{0} : cpp_object_shape(node, source);
         functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
                               variadic ? kAnyArity : static_cast<std::uint8_t>(most),
-                              types_hash(types.text()), types_hash(bare.text())});
+                              types_hash(types.text()), types_hash(bare.text()), object});
     }
 }
 
@@ -358,15 +363,20 @@ void CppArities::finish(FileFacts& facts) {
             out.most.push_back(at->most);
             auto parameters = at->parameters;
             auto bare = at->bare;
+            std::uint8_t object_shape = 0;
             const auto head = std::ranges::lower_bound(templated_, at->name, {}, &Template::name);
-            if (parameters != kUnknownParameters && head != templated_.end() &&
-                head->name == at->name) {
-                parameters = types_hash(head->head + std::to_string(parameters));
-                bare = types_hash(head->bare + std::to_string(bare));
+            if (parameters != kUnknownParameters) {
+                if (head != templated_.end() && head->name == at->name) {
+                    parameters = types_hash(head->head + std::to_string(parameters));
+                    bare = types_hash(head->bare + std::to_string(bare));
+                } else {
+                    object_shape = at->object_shape;
+                }
             }
             out.parameters.push_back(parameters);
             out.bare.push_back(parameters == kUnknownParameters || bare == parameters ? 0 : bare);
             out.shape.push_back(static_cast<std::uint8_t>(
+                object_shape |
                 (std::ranges::binary_search(defined_, at->name) ? cpp_shape::body : 0) |
                 (std::ranges::binary_search(internal_, at->name) ? cpp_shape::internal : 0)));
         }

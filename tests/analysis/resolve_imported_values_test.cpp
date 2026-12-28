@@ -170,4 +170,42 @@ INSTANTIATE_TEST_SUITE_P(
         python("Python: a variable given another",
                "from store import given\n\n\ndef run():\n    given.get()\n", "candidate")));
 
+TEST(ImportedNestedTypes, AQualifiedCallRequiresAProvenOwner) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, {{"store.py", "class Outer:\n    class Inner:\n"
+                                "        @staticmethod\n        def get(): pass\n"},
+                   {"other.py", "class Other:\n    class Inner:\n"
+                                "        @staticmethod\n        def get(): pass\n"},
+                   {"use.py", "from store import Outer as Alias\n"
+                              "def run():\n    Alias.Inner.get()\n"
+                              "def shadowed(Alias):\n    Alias.Inner.get()\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("use.py:run -calls[resolved]-> store.py:Outer.Inner.get"),
+              std::string::npos)
+        << edges;
+    EXPECT_EQ(edges.find("use.py:run -calls[resolved]-> other.py:Other.Inner.get"),
+              std::string::npos)
+        << edges;
+    EXPECT_EQ(edges.find("use.py:shadowed -calls[resolved]"), std::string::npos) << edges;
+
+    test::feed(g, "use.py",
+               "from other import Other as Alias\n"
+               "def run():\n    Alias.Inner.get()\n");
+    g.settle();
+    const auto retargeted = test::reference_edges(g);
+    EXPECT_NE(retargeted.find("use.py:run -calls[resolved]-> other.py:Other.Inner.get"),
+              std::string::npos)
+        << retargeted;
+    EXPECT_EQ(retargeted.find("use.py:run -calls[resolved]-> store.py:Outer.Inner.get"),
+              std::string::npos)
+        << retargeted;
+
+    test::feed(g, "use.py",
+               "from other import Other as Alias\n"
+               "def run(Alias):\n    Alias.Inner.get()\n");
+    g.settle();
+    const auto shadowed = test::reference_edges(g);
+    EXPECT_EQ(shadowed.find("use.py:run -calls[resolved]"), std::string::npos) << shadowed;
+}
+
 } // namespace

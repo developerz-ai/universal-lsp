@@ -371,6 +371,31 @@ TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
     }
 }
 
+TEST(GraphLitePersistenceV2, LargeAdjacencyChecksInRangeNeighborsAndEdgeOwners) {
+    for (const size_t extra_edges : {0U, 150000U}) { // on both sides of the scratch budget
+        SCOPED_TRACE(extra_edges);
+        const GraphPtr graph = sample();
+        for (size_t i = 0; i < extra_edges; ++i)
+            add_edge(graph.get(), 1, 4, 10);
+        const Bytes original = saved(graph.get());
+        const Result valid = load(original);
+        ASSERT_EQ(valid.status, GRAPH_LITE_OK);
+        EXPECT_EQ(saved(valid.graph.get()), original);
+        for (const uint32_t kind : {v2::kOutNbr, v2::kInNbr, v2::kOutEdge, v2::kInEdge}) {
+            SCOPED_TRACE(kind);
+            v2::Image image = v2::parse(original);
+            auto& list = image.at(kind);
+            // Edge 2 has dense index 1 and neither endpoint is the last slice's owner (node 4).
+            const bool neighbor = kind == v2::kOutNbr || kind == v2::kInNbr;
+            const auto& offsets = image.at(kind == v2::kOutEdge ? v2::kOutOff : v2::kInOff);
+            const size_t p = neighbor ? list.count() - 1 : static_cast<size_t>(offsets.u64(3));
+            list.set32(p, neighbor ? (list.u32(p) + 1) % 4 : 1);
+            const Bytes damaged = v2::build(image);
+            expect_corrupt(damaged, v2::offset_of(damaged, kind) + 4 * p);
+        }
+    }
+}
+
 TEST(GraphLitePersistenceV2, LayoutDamageBehindValidHashesIsRefused) {
     const Bytes original = saved(sample().get());
     const auto edit = [&](const std::function<void(Bytes&)>& fn, uint64_t offset) {
@@ -405,11 +430,7 @@ TEST(GraphLitePersistenceV2, LayoutDamageBehindValidHashesIsRefused) {
     expect_corrupt(padded, end);
 }
 
-// A load hashes each byte once. A data section's bytes are vouched for by its
-// 64 KiB block hashes, so a reader does not hash it a second time for the
-// row's whole-section hash: a row whose section hash alone is wrong (table
-// resealed) still loads, and still describes exactly the bytes written. The
-// block table has no blocks of its own; its row hash is checked.
+// The block table itself has no blocks, so only its row hash matters on load.
 TEST(GraphLitePersistenceV2, BlockHashesAloneVouchForSectionBytes) {
     GraphPtr source = sample();
     const Bytes original = saved(source.get());
@@ -435,8 +456,7 @@ TEST(GraphLitePersistenceV2, DeclaredSizeBeyondTheFileIsTruncation) {
 }
 
 #if defined(__linux__)
-// A terabyte-sized sparse file is refused from its header and table alone.
-// A file others may write is copied, not mapped — but only once its fixed
+// A file others may write is copied, not mapped, but only once its fixed
 // header passes: a 2 TiB sparse file whose header declares 1 TiB is refused
 // as CORRUPT at the size field, without copying a byte past the header.
 TEST(GraphLitePersistenceV2, SharedFileIsJudgedByItsHeaderBeforeTheCopy) {
@@ -465,8 +485,7 @@ TEST(GraphLitePersistenceV2, SparseOversizedFileIsRefusedBeforeItsBody) {
     v2::put64(&header[56], XXH3_64bits(header.data(), 56)); // header only: no table here
     v2::write_file(file.path, header);
     std::filesystem::resize_file(file.path, size);
-    // The caller's private file is mapped, not copied: only then is a refusal
-    // before the body also a refusal before reading it.
+    // A private file is mapped, not copied, so rejection skips reading the body.
     std::filesystem::permissions(file.path, std::filesystem::perms::owner_read |
                                                 std::filesystem::perms::owner_write);
     graph_lite_graph* raw = nullptr;

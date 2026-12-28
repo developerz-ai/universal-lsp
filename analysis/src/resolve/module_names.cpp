@@ -163,39 +163,21 @@ std::vector<FileId> Lookup::exporters(std::uint32_t row, std::string_view item,
                             submodule);
 }
 
-std::optional<SymRef> Lookup::type_at(std::string_view path, std::uint32_t enclosing, int depth) {
-    constexpr int max_depth = 16; // a class in a class in a package
-    const auto dot = path.rfind('.');
-    if (dot == std::string_view::npos) {
-        // A variable of the name is an object, not the class called that.
-        const auto name = consult(path);
-        if (facts_.binding_at(bindings_around(name, enclosing), enclosing, at_).visible) {
-            return std::nullopt;
-        }
-        const auto o = by_name(path, RefContext::type, enclosing);
-        return o.provenance == Provenance::resolved ? o.definition() : std::nullopt;
-    }
-    const auto last = path.substr(dot + 1);
-    const auto head = path.substr(0, dot);
-    if (const auto o = module_member(head, last, RefContext::type, enclosing);
-        o.kind != Outcome::Kind::none) {
-        return o.definition();
-    }
-    const auto owner =
-        depth == max_depth ? std::optional<SymRef>{} : type_at(head, enclosing, depth + 1);
-    if (!owner) {
-        return std::nullopt;
-    }
-    consult(last);
-    const auto found = member_of(*owner, last, RefContext::type, 0);
-    return found.size() == 1 ? std::optional(found.front()) : std::nullopt;
-}
-
 Outcome Lookup::module_member(std::string_view module, std::string_view name, RefContext context,
                               std::uint32_t enclosing) {
-    // Not consulted: only an import of this file binds such a name.
     const auto bound = ws_.strings.find(module);
-    return bound ? imported_member(*bound, name, context, enclosing) : Outcome{};
+    if (!bound || self_.imports_by_name.find(*bound).empty()) {
+        return {};
+    }
+    const auto root = module.substr(0, module.find('.'));
+    const auto sid = consult(root);
+    if (parameter_bound(root, RefContext::read, enclosing) ||
+        (self_.language != "javascript" && self_.language != "typescript" &&
+         facts_.binding_at(bindings_around(sid, enclosing), enclosing, at_).visible) ||
+        local(sid, RefContext::read, enclosing).kind != Outcome::Kind::none) {
+        return {};
+    }
+    return imported_member(*bound, name, context, enclosing);
 }
 
 Outcome Lookup::through_path(std::string_view path, std::string_view name, RefContext context,
@@ -229,25 +211,52 @@ Outcome Lookup::through_path(std::string_view path, std::string_view name, RefCo
         return o;
     }
     // Nothing here is called what the path starts with: most are a variable's (`self.repo`).
-    const auto first = ws_.strings.find(path.substr(0, path.find('.')));
-    if (!first || (self_.imports_by_name.find(*first).empty() &&
-                   self_.by_name.find(*first).empty() && self_.wildcard_imports.empty())) {
+    const auto root = path.substr(0, path.find('.'));
+    const auto first = ws_.strings.find(root);
+    if (dot == std::string_view::npos || !first) {
         return {};
     }
-    if (const auto owner = type_at(path, enclosing)) {
-        return Outcome::of(member_of(*owner, name, context, 0), Provenance::resolved);
+    if (parameter_bound(root, RefContext::read, enclosing) ||
+        facts_.binding_at(bindings_around(consult(root), enclosing), enclosing, at_).visible) {
+        return global(consult(name), context, true, false, enclosing);
     }
-    // `api.shared.get()`: a variable of the module.
-    return held_member(
-        module_member(path.substr(0, dot), path.substr(dot + 1), RefContext::read, enclosing), name,
-        context);
+    if (self_.imports_by_name.find(*first).empty() && self_.by_name.find(*first).empty() &&
+        self_.wildcard_imports.empty()) {
+        return {};
+    }
+    auto type = types_named(path, enclosing);
+    if (const auto owner = type.definition(); owner && type.provenance == Provenance::resolved) {
+        auto o = Outcome::of(member_of(*owner, name, context, 0), type.provenance);
+        return o.kind == Outcome::Kind::none ? Outcome::park() : o;
+    }
+    // `api.shared.get()`: a value rather than a type. Its separate lookup must prove it.
+    const auto head = path.substr(0, dot);
+    if (type.kind == Outcome::Kind::none || type.kind == Outcome::Kind::parked) {
+        const auto value = module_member(head, path.substr(dot + 1), RefContext::read, enclosing);
+        if (auto held = held_member(value, name, context); held.kind != Outcome::Kind::none) {
+            return held;
+        }
+        if (value.kind == Outcome::Kind::external) {
+            return value;
+        }
+        if (value.kind != Outcome::Kind::none) {
+            return global(consult(name), context, true, false, enclosing);
+        }
+    }
+    // Candidates here are possible owners, not targets of this reference.
+    if (type.kind == Outcome::Kind::none || type.kind == Outcome::Kind::external) {
+        return type;
+    }
+    return Outcome::park();
 }
 
 Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefContext context) {
-    if (!sees_by_import() || !value.certain() || value.provenance != Provenance::resolved ||
-        !(context == RefContext::call || context == RefContext::read ||
-          context == RefContext::write) ||
-        walks_ >= kMaxWalks) {
+    const bool value_context =
+        context == RefContext::call || context == RefContext::read || context == RefContext::write;
+    if (!sees_by_import() || !value_context) {
+        return {};
+    }
+    if (!value.certain() || value.provenance != Provenance::resolved || walks_ >= kMaxWalks) {
         return {};
     }
     const auto target = value.targets.front();
@@ -270,7 +279,10 @@ Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefCont
     in.at_ = held->at;
     in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
     auto o = in.member_of_type(held->type, name, context, held->enclosing);
-    return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
+    if (o.certain() && o.provenance == Provenance::resolved) {
+        return o;
+    }
+    return in.external_type(held->type, held->enclosing) ? Outcome::park() : Outcome{};
 }
 
 } // namespace ulsp::analysis::resolve

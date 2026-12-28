@@ -56,7 +56,8 @@ bool Lookup::takes_arguments(SymRef target) {
     if (!passed_) {
         return true;
     }
-    const auto own = takes(rec(target.file).surface(), target.def);
+    const auto& record = rec(target.file);
+    const auto own = takes(record.surface(), target.def);
     if (!own || fits(*own, *passed_)) {
         return true;
     }
@@ -64,36 +65,43 @@ bool Lookup::takes_arguments(SymRef target) {
         return false;
     }
     // `void f(int a, int b) {}`: the default for `b` is in a declaration of the
-    // same function this file reads. A syntax error may have put that one in
-    // another scope; one whose count is unknown may have the default.
-    const auto& record = rec(target.file);
+    // same function this file reads, not in an unrelated overload or scope.
     const auto name = record.def_qname[target.def];
-    return std::ranges::any_of(
-        ws_.names.by_name(record.def_name[target.def]), [&](const NameEntry& e) {
-            ws_.candidates_examined.step(); // of every overload, for every one
-            const auto& there = rec(e.ref.file);
-            const bool same_name = there.def_qname[e.ref.def] == name;
-            if (e.family != record.family || !(same_name || there.surface().syntax_errors)) {
+    return std::ranges::any_of(ws_.names.by_qname(name), [&](const NameEntry& e) {
+        ws_.candidates_examined.step();
+        if (e.ref == target || e.family != record.family || !extract::callable(e.kind) ||
+            (e.ref.file != target.file && ws_.file_local(e))) {
+            return false;
+        }
+        const auto& there = rec(e.ref.file);
+        const auto declared = takes(there.surface(), e.ref.def);
+        if (!declared || !fits(*declared, *passed_) ||
+            declared->parameters == extract::kUnknownParameters) {
+            return false;
+        }
+        if (declared->parameters != own->parameters) {
+            const bool alike = extract::cpp_alike(declared->parameters, own->parameters);
+            if (!alike || !cpp_one_function(ws_, target, e.ref)) {
                 return false;
             }
-            const auto declared = takes(there.surface(), e.ref.def);
-            const bool unknown = !declared || declared->parameters == extract::kUnknownParameters;
-            const bool gives = unknown
-                                   ? same_name && (!declared || fits(*declared, *passed_))
-                                   : extract::cpp_alike(declared->parameters, own->parameters) &&
-                                         fits(*declared, *passed_);
-            // A class shows the members its bodies name before their place.
-            return gives &&
-                   (in_class(there.surface(), e.ref.def) ||
-                    (e.ref.file == target.file && e.ref.file != file_) ||
-                    cpp().visible(e.ref.file, there.surface().defs.name_range[e.ref.def].bytes.end,
-                                  at_));
-        });
+        }
+        // A class shows the members its bodies name before their place.
+        const auto& defs = there.surface().defs;
+        const bool member = in_class(there.surface(), e.ref.def);
+        const auto shown = member ? defs.parent[e.ref.def] : e.ref.def;
+        const auto begin = defs.range[e.ref.def].bytes.begin;
+        const auto end = defs.name_range[shown].bytes.end;
+        return cpp().visible(e.ref.file, end, at_) && !cpp().conditional(e.ref.file, begin, at_);
+    });
 }
 
 void Lookup::keep_viable(std::vector<SymRef>& targets) {
-    if (passed_ && std::ranges::any_of(targets, [&](SymRef t) { return takes_arguments(t); })) {
-        std::erase_if(targets, [&](SymRef t) { return !takes_arguments(t); });
+    if (passed_ && targets.size() > 1) {
+        const auto refused =
+            std::ranges::stable_partition(targets, [&](SymRef t) { return takes_arguments(t); });
+        if (refused.begin() != targets.begin()) {
+            targets.erase(refused.begin(), refused.end());
+        }
     }
 }
 

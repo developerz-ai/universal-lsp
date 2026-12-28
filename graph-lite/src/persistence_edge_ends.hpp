@@ -11,23 +11,28 @@
 
 namespace graph_lite::internal {
 
-// The most a load copies of edge ends, in bytes: 8 an edge, so files of up to
-// 8M edges are checked against the copy and larger ones against the image's own
-// arrays. A cap rather than "as much as is granted": where memory is
-// overcommitted a large request succeeds and the process is killed while
-// filling it, so a refusal cannot be relied on to say the copy is too big. 64
-// MiB is a scratch a load of a file that size (some 370 MB at 8M edges) can be
-// expected to afford. The internal test build may lower it.
+// A load copies at most 1 MiB of edge ends: 8 bytes per edge, so up to
+// 131,072 edges can use the copy. Larger files are checked against the image's
+// own arrays. With overcommit, a large allocation can succeed only for the
+// process to be killed as it fills the copy, so allocation refusal is not a
+// substitute for the cap. The internal test build may lower it.
 #ifdef GRAPH_LITE_TEST_EDGE_END_COPY_LIMIT
-inline size_t kEdgeEndCopyLimit = size_t{64} << 20;
+inline size_t kEdgeEndCopyLimit = size_t{1} << 20;
 #else
-inline constexpr size_t kEdgeEndCopyLimit = size_t{64} << 20;
+inline constexpr size_t kEdgeEndCopyLimit = size_t{1} << 20;
 #endif
 
 // An edge's two ends: from, to.
 struct Ends {
     uint32_t end[2];
 };
+
+static_assert(sizeof(Ends) == 8);
+
+[[nodiscard]] inline bool can_copy_edge_ends(size_t edges) noexcept {
+    // Divide before comparing: even an untrusted count cannot overflow the budget check.
+    return edges != 0 && edges <= kEdgeEndCopyLimit / sizeof(Ends);
+}
 
 // Every edge's owner and other end in one direction: read from the load's
 // side-by-side copy when it has one, from the image's two arrays when not.
@@ -46,7 +51,9 @@ struct EdgeEnds {
         return paired ? paired[e].end[1 - owner] : others[e];
     }
 
-    void expect(uint32_t e) const noexcept {
+    void prefetch_if_in_range(uint32_t e) const noexcept {
+        if (e >= size())
+            return;
         prefetch(paired ? static_cast<const void*>(paired + e) : owners.data() + e);
         if (!paired)
             prefetch(others.data() + e);

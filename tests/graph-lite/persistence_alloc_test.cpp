@@ -181,9 +181,10 @@ TEST(GraphLitePersistenceAlloc, CorruptLoadReleasesTheFile) {
 // element, checked against the file's own arrays.
 TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
     using graph_lite::internal::kEdgeEndCopyLimit;
-    constexpr size_t kEdges = 30000;
+    constexpr size_t kBudget = size_t{1} << 20;
+    ASSERT_EQ(kEdgeEndCopyLimit, kBudget);
+    constexpr size_t kEdges = kBudget / 8;
     constexpr size_t kCopyBytes = 8 * kEdges;
-    ASSERT_EQ(kEdgeEndCopyLimit, size_t{64} << 20) << "the cap the library ships with";
     GraphPtr graph = make_graph();
     Ids nodes;
     for (int i = 0; i < 50; ++i)
@@ -196,11 +197,11 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
     struct Loaded {
         graph_lite_status status = GRAPH_LITE_ERR_IO;
         uint64_t offset = 0;
-        size_t bytes = 0; // requested and granted
+        size_t bytes = 0; // total granted requests, not peak live bytes or mapped pages
         GraphPtr graph;
     };
 
-    enum class Copy { granted, refused, over_the_cap, at_the_cap };
+    enum class Copy { normal, refused, over_the_cap };
 
     const auto load = [&](Copy copy, const std::string& path) {
         Loaded out;
@@ -208,8 +209,6 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
         const size_t shipped = kEdgeEndCopyLimit;
         if (copy == Copy::over_the_cap)
             kEdgeEndCopyLimit = kCopyBytes - 1;
-        if (copy == Copy::at_the_cap)
-            kEdgeEndCopyLimit = kCopyBytes;
         {
             // Nothing else a load of this file asks for comes near the copy.
             const AllocProbe::Ceiling ceiling(copy == Copy::refused ? kCopyBytes / 4
@@ -223,15 +222,15 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
         return out;
     };
 
-    const Loaded with = load(Copy::granted, file.path);
+    const Loaded with = load(Copy::normal, file.path);
     ASSERT_EQ(with.status, GRAPH_LITE_OK);
-    EXPECT_GE(with.bytes, kCopyBytes) << "the copy was never asked for: nothing is tested";
-    EXPECT_GE(load(Copy::at_the_cap, file.path).bytes, kCopyBytes)
-        << "a copy of exactly the cap is taken";
+    EXPECT_GE(with.bytes, kCopyBytes) << "a copy of exactly the shipped cap is taken";
     for (const Copy copy : {Copy::refused, Copy::over_the_cap}) {
         const Loaded without = load(copy, file.path);
         ASSERT_EQ(without.status, GRAPH_LITE_OK) << "the load failed for want of its scratch";
         EXPECT_LT(without.bytes, kCopyBytes) << "the copy was made all the same";
+        EXPECT_EQ(with.bytes - without.bytes, kCopyBytes);
+        EXPECT_EQ(without.offset, with.offset);
         EXPECT_EQ(dump(without.graph.get(), {}), dump(graph.get(), {}));
     }
 
@@ -239,27 +238,62 @@ TEST(GraphLitePersistenceAlloc, LoadDoesNotNeedItsEdgeEndCopy) {
     // Windows refuses to rewrite a mapped file.
     const v2::Bytes original = v2::read_file(file.path);
     const TempFile damaged("damaged.bin");
+    const Held held(damaged.path);
     for (const uint32_t kind : {v2::kOutNbr, v2::kInNbr, v2::kOutEdge, v2::kInEdge}) {
         v2::Image image = v2::parse(original);
         v2::Section& list = image.at(kind);
         list.set32(kEdges / 2, list.u32(kEdges / 2) + 1); // another node, or another edge
         v2::write_file(damaged.path, v2::build(image));
-        const Loaded plain = load(Copy::granted, damaged.path);
+        const Loaded plain = load(Copy::normal, damaged.path);
         EXPECT_EQ(plain.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
+        EXPECT_EQ(plain.graph, nullptr);
         EXPECT_EQ(plain.offset, v2::offset_of(original, kind) + 4 * (kEdges / 2))
             << "section " << kind;
         for (const Copy copy : {Copy::refused, Copy::over_the_cap}) {
             const Loaded without = load(copy, damaged.path);
             EXPECT_EQ(without.status, GRAPH_LITE_ERR_CORRUPT) << "section " << kind;
             EXPECT_EQ(without.offset, plain.offset) << "section " << kind;
+            EXPECT_EQ(without.graph, nullptr);
+            EXPECT_LT(without.bytes, kCopyBytes);
         }
+        EXPECT_EQ(Held(damaged.path), held);
+        EXPECT_TRUE(writable_again(damaged.path));
+    }
+
+    // Exercise real file sizes immediately below and above the production cap.
+    ASSERT_EQ(graph_lite_remove_edge(graph.get(), kEdges), GRAPH_LITE_OK);
+    for (const size_t edge_count : {kEdges - 1, kEdges + 1}) {
+        SCOPED_TRACE(edge_count);
+        if (edge_count > kEdges) {
+            (void)add_edge(graph.get(), nodes[1], nodes[2], 0);
+            (void)add_edge(graph.get(), nodes[3], nodes[4], 1);
+        }
+        const TempFile boundary("boundary.bin");
+        ASSERT_EQ(graph_lite_save(graph.get(), boundary.path.c_str(), nullptr), GRAPH_LITE_OK);
+        const Held before(boundary.path);
+        {
+            const Loaded loaded = load(Copy::normal, boundary.path);
+            ASSERT_EQ(loaded.status, GRAPH_LITE_OK);
+            EXPECT_EQ(graph_lite_edge_count(loaded.graph.get()), edge_count);
+            if (edge_count < kEdges) {
+                EXPECT_GE(loaded.bytes, kCopyBytes - 8);
+            } else {
+                EXPECT_LT(loaded.bytes, kCopyBytes / 2);
+            }
+            const TempFile again("again.bin");
+            ASSERT_EQ(graph_lite_save(loaded.graph.get(), again.path.c_str(), nullptr),
+                      GRAPH_LITE_OK);
+            EXPECT_EQ(read_file(again.path), read_file(boundary.path));
+        }
+        EXPECT_EQ(Held(boundary.path), before);
+        EXPECT_TRUE(writable_again(boundary.path));
     }
 }
 
 // A key is one string however many records name it. What a load keeps of a
 // record beside its cell is a number, not an entry in a map.
 TEST(GraphLitePersistenceAlloc, ALoadKeepsNoEntryPerRecord) {
-    constexpr size_t kNodes = 20000;
+    constexpr size_t kNodes = 60000;
     const auto bytes_of_load = [](bool properties) {
         const GraphPtr graph = make_graph();
         for (size_t i = 0; i < kNodes; ++i) {
@@ -271,14 +305,51 @@ TEST(GraphLitePersistenceAlloc, ALoadKeepsNoEntryPerRecord) {
         }
         const TempFile file("keys.bin");
         EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+        const Held held(file.path);
         graph_lite_graph* raw = nullptr;
         size_t bytes = 0;
+        graph_lite_status status = GRAPH_LITE_ERR_IO;
         {
             const AllocProbe::Tally tally;
-            EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+            status = graph_lite_load(file.path.c_str(), &raw, nullptr);
             bytes = tally.total();
         }
-        graph_lite_graph_destroy(raw);
+        EXPECT_EQ(status, GRAPH_LITE_OK);
+        {
+            const GraphPtr loaded(raw);
+            EXPECT_NE(loaded, nullptr);
+            if (loaded && properties) {
+                int64_t weight = 0;
+                EXPECT_EQ(
+                    graph_lite_get_int(loaded.get(), GRAPH_LITE_NODE, kNodes, "weight", &weight),
+                    GRAPH_LITE_OK);
+                EXPECT_EQ(weight, 1);
+            }
+        }
+        EXPECT_EQ(Held(file.path), held);
+        EXPECT_TRUE(writable_again(file.path));
+        if (properties) {
+            v2::Image image = v2::parse(v2::read_file(file.path));
+            constexpr size_t kLastKind = 32 * (kNodes - 1) + 25;
+            image.at(v2::kProperties).bytes.at(kLastKind) = 255;
+            const v2::Bytes damaged = v2::build(image);
+            v2::write_file(file.path, damaged);
+            uint64_t offset = 0;
+            size_t failed_bytes = 0;
+            raw = nullptr;
+            {
+                const AllocProbe::Tally tally;
+                status = graph_lite_load(file.path.c_str(), &raw, &offset);
+                failed_bytes = tally.total();
+            }
+            const GraphPtr refused(raw);
+            EXPECT_EQ(status, GRAPH_LITE_ERR_CORRUPT);
+            EXPECT_EQ(refused, nullptr);
+            EXPECT_EQ(offset, v2::offset_of(damaged, v2::kProperties) + kLastKind);
+            EXPECT_LE(failed_bytes, bytes);
+            EXPECT_EQ(Held(file.path), held);
+            EXPECT_TRUE(writable_again(file.path));
+        }
         return bytes;
     };
     // A dense column's 9 bytes an owner, twice (as the records land, as they

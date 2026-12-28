@@ -7,12 +7,52 @@
 namespace ulsp::analysis::types::detail {
 
 TermId Generator::annotation(TSNode n, int depth) {
-    const auto* r = annotation_rule(n);
     if (too_deep(depth)) {
         ++annotation_cutoffs_;
         return store_.unknown();
     }
-    if (r == nullptr || cancelled()) {
+    if (ts_node_is_null(n) || cancelled()) {
+        return store_.unknown();
+    }
+    if (script() && std::string_view(ts_node_type(n)) == "function_type") {
+        // The function term has only fixed positional slots. A rest, optional, or `this`
+        // parameter would give those slots a different meaning.
+        constexpr auto kMaxParameters = 64U;
+        const auto parameters = field(n, "parameters");
+        const auto result = field(n, "return_type");
+        if (ts_node_has_error(n) || !ts_node_is_null(field(n, "type_parameters")) ||
+            ts_node_is_null(parameters) || ts_node_is_null(result) ||
+            ts_node_named_child_count(parameters) > kMaxParameters) {
+            return store_.unknown();
+        }
+        std::vector<TermId> args;
+        for (const auto param : named(parameters)) {
+            const auto pattern = field(param, "pattern");
+            const auto note = field(param, "type");
+            if (std::string_view(ts_node_type(param)) != "required_parameter" ||
+                ts_node_is_null(pattern) ||
+                std::string_view(ts_node_type(pattern)) != "identifier" ||
+                text(pattern) == "this" || ts_node_is_null(note)) {
+                return store_.unknown();
+            }
+            for (const auto child : parse::children(param)) {
+                if (!ts_node_is_extra(child) && !ts_node_eq(child, pattern) &&
+                    !ts_node_eq(child, note)) {
+                    return store_.unknown(); // a default, modifier, or decorator
+                }
+            }
+            const auto type = annotation(note, depth + 1);
+            if (type == store_.unknown()) {
+                return type;
+            }
+            args.push_back(type);
+        }
+        // Even `() => T` stores one element, the return type.
+        const auto gives = annotation(result, depth + 1);
+        return gives == store_.unknown() ? gives : store_.function(args, gives);
+    }
+    const auto* r = annotation_rule(n);
+    if (r == nullptr) {
         return store_.unknown();
     }
     const auto inner = named(n);

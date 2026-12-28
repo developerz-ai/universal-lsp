@@ -232,10 +232,12 @@ TEST(CppReceiverDoubt, ADeleterMayNameAnotherPointer) {
 // `std::forward<S>(v)` is an `S`, whatever `v` is.
 TEST(CppReceiverDoubt, AnExplicitTemplateArgumentSaysWhatTheValueIs) {
     const std::string derived = "struct V : S { void m(); };\n";
-    for (const std::string use :
-         {"std::forward<S>(v).m(); }", "std::move<S&>(v).m(); }", "std::as_const<S>(v).m(); }"}) {
-        EXPECT_EQ(in("struct V : S { void m(); };\nvoid f(V& v) { " + use), "S::m") << use;
+    for (const std::string use : {"std::forward<S>(v).m(); }", "std::move<S&>(v).m(); }"}) {
+        EXPECT_EQ(in(derived + "void f(V& v) { " + use), "S::m") << use;
     }
+    const auto as_const = derived + "void f(V& v) { std::as_const<S>(v).m(); }";
+    EXPECT_EQ(in(as_const), "");
+    EXPECT_EQ(proven({{"a.cpp", "struct S { void m() const; };\n" + as_const}}), "S::m");
     EXPECT_EQ(in(derived + "void f(V& v) { std::forward<V&>(v).m(); }"), "V::m");
     EXPECT_EQ(in(derived + "void f(V& v) { std::move(v).m(); }"), "V::m");
     EXPECT_EQ(in(derived + "template <class X> void f(V& v) { std::forward<X>(v).m(); }"), "");

@@ -44,7 +44,7 @@ jobs:
   verify:
     name: Verify the tag builds clean
     runs-on: ubuntu-latest
-    timeout-minutes: 110
+    timeout-minutes: 65
     permissions:
       contents: read
       checks: read
@@ -95,17 +95,35 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60
-      # The one check before a release that no machine of ours may run (rust-truth.yml says
-      # why), started at this tag beside this workflow.
+
+  # This polls only the tag-specific check at this commit, not a branch rehearsal
+  # or a different tag on the same commit. It never reads Rust artifacts or caches.
+  wait-rust:
+    name: Wait for the same-tag Rust verdict
+    needs: verify
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      checks: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
       - name: Rust ground truth passed at the tag
-        if: startsWith(github.ref_name, 'v')
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
-        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check 'SCIP ground truth (Rust)' --timeout-min 45
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --check "SCIP ground truth (Rust) at $REF_NAME" --timeout-min 45
 
-  # Every file of the release but its signatures. The same workflow is its own rehearsal, on a
-  # pull request that changes the recipe.
+  # Every file of the release but its signatures. Builds and macOS tests can run
+  # while Rust is scoring. The same build workflow is its own PR rehearsal.
   build:
     name: Build
     needs: verify
@@ -179,14 +197,16 @@ jobs:
   # release without that signature is not made.
   sign:
     name: Checksums, signature, provenance
-    needs: [verify, build, macos, graph-lite]
-    # Skipped needs are expected (each tag kind skips the other's jobs); a failed or
-    # cancelled one stops the release, and the gate must have passed itself. By their
-    # results: a job that ran out of time ends `cancelled`, for which `failure()` is false,
-    # and so is `cancelled()`, which asks about the run.
+    needs: [verify, wait-rust, build, macos, graph-lite]
+    # Branches cannot sign. Only the other product's jobs may skip, and the
+    # Rust poll is a prerequisite, never an input to this job.
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' &&
-      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+      ${{ !cancelled() && github.ref_type == 'tag' && needs.verify.result == 'success' &&
+      (( startsWith(github.ref_name, 'v') && needs.wait-rust.result == 'success' &&
+      needs.build.result == 'success' && needs.macos.result == 'success' &&
+      needs.graph-lite.result == 'skipped' ) || ( startsWith(github.ref_name, 'graph-lite-v') &&
+      needs.graph-lite.result == 'success' && needs.wait-rust.result == 'skipped' &&
+      needs.build.result == 'skipped' && needs.macos.result == 'skipped' )) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -334,7 +354,10 @@ jobs:
     name: Publish the release
     needs: [sign, manifests, notes]
     # graph-lite tags skip `manifests`; an engine release without them is not made.
-    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' && (needs.manifests.result == 'success' || startsWith(github.ref_name, 'graph-lite-v')) }}
+    if: >-
+      ${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' &&
+      (( startsWith(github.ref_name, 'v') && needs.manifests.result == 'success' ) ||
+      ( startsWith(github.ref_name, 'graph-lite-v') && needs.manifests.result == 'skipped' )) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

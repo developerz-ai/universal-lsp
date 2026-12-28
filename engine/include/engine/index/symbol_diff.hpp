@@ -92,7 +92,9 @@ struct MovedPair {
 /// moved or not. A rename that also edited the text changes the shape and
 /// is not paired. A hash that two removed or two added definitions share pairs
 /// nothing — it cannot say which went where; for the shape, the definitions
-/// paired on their text count too. A hash join, linear in the list. Sorted by
+/// paired on their text count too. An unread shape on any addition or removal
+/// prevents shape-only matches of that kind, but exact moves remain eligible.
+/// A hash join, linear in the list. Sorted by
 /// `added`. A report only: the two keys, node ids and handles stay distinct
 /// (ADR 0009).
 std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas);

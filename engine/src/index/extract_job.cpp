@@ -8,10 +8,11 @@
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/path_encoding.hpp"
 #include "engine/crash/activity.hpp"
-#include "engine/index/def_shape.hpp"
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <chrono>
 #include <exception>
 #include <mutex>
@@ -21,10 +22,17 @@
 #include <utility>
 
 namespace ulsp::indexer {
+
+using analysis::extract::FileFacts;
+
+void definition_shapes(const FileFacts&, std::string_view, std::vector<DefDigest>&, std::size_t*);
+
+using DigestWork = std::array<std::size_t, 3>;
+std::vector<DefDigest> file_digests(const FileFacts&, std::string_view, DigestWork*);
+
 namespace {
 
 namespace fs = std::filesystem;
-using analysis::extract::FileFacts;
 using analysis::extract::SkipReason;
 
 /// JSON past this size is data (lockfiles, schema snapshots, fixtures), not
@@ -56,22 +64,98 @@ std::unique_lock<std::timed_mutex> one_large_at_a_time(std::size_t bytes,
     return lock;
 }
 
-/// What a definition's text hashes to: its whole range, its signature, and its shape (the
-/// range without its own name).
-std::vector<DefDigest> digest(const FileFacts& facts, std::string_view text) {
-    const auto hash = [text](analysis::extract::Span s) {
-        return core::hash64(s.empty() || s.end > text.size()
-                                ? std::string_view{}
-                                : text.substr(s.begin, s.end - s.begin));
-    };
-    std::vector<DefDigest> out;
-    out.reserve(facts.defs.size());
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        out.push_back({hash(facts.defs.range[d].bytes), hash(facts.defs.signature[d]),
-                       def_shape(facts, d, text)});
+constexpr std::size_t digest_block = 64;
+constexpr std::uint64_t digest_base = 0x9E3779B185EBCA87ULL;
+
+constexpr auto digest_powers = [] {
+    std::array<std::uint64_t, 32> powers{}; // spans use uint32_t byte offsets
+    powers.front() = digest_base;
+    for (std::size_t i = 1; i < powers.size(); ++i) {
+        powers[i] = powers[i - 1] * powers[i - 1];
     }
-    return out;
+    return powers;
+}();
+
+std::uint64_t shift_digest(std::uint64_t hash, std::uint32_t bytes) {
+    while (bytes != 0) {
+        hash *= digest_powers[static_cast<std::size_t>(std::countr_zero(bytes))];
+        bytes &= bytes - 1;
+    }
+    return hash;
 }
+
+/// Long spans have the same full-range polynomial whether streamed or sliced from block
+/// prefixes. The offset and the surrounding file never enter the digest. Small spans keep
+/// XXH3. Bound direct long-span work before lazily building the shared, sparse prefix table.
+class RangeDigests {
+public:
+    explicit RangeDigests(std::string_view text) : text_(text), direct_left_(text.size()) {}
+
+    std::uint64_t hash(analysis::extract::Span span, std::size_t* work) {
+        if (span.begin >= span.end || span.end > text_.size()) {
+            return core::hash64({});
+        }
+        const auto size = span.end - span.begin;
+        if (size < 2 * digest_block) {
+            note(work, size);
+            return core::hash64(text_.substr(span.begin, size));
+        }
+        std::uint64_t hash = 0;
+        if (prefix_.empty() && size <= direct_left_) {
+            direct_left_ -= size;
+            hash = append(0, span.begin, span.end, work);
+        } else {
+            if (prefix_.empty()) {
+                build_prefix(work);
+            }
+            const std::size_t first = span.begin / digest_block + (span.begin % digest_block != 0);
+            const std::size_t last = span.end / digest_block;
+            const auto middle = static_cast<std::uint32_t>((last - first) * digest_block);
+            hash = append(0, span.begin, first * digest_block, work);
+            hash = prefix_[last] + shift_digest(hash - prefix_[first], middle);
+            hash = append(hash, last * digest_block, span.end, work);
+        }
+        // Mix the polynomial together with its length, in an explicitly fixed byte order.
+        std::array<char, 12> key{};
+        for (std::size_t i = 0; i < 8; ++i) {
+            key[i] = std::bit_cast<char>(static_cast<unsigned char>(hash >> (8 * i)));
+        }
+        for (std::size_t i = 0; i < 4; ++i) {
+            key[8 + i] = std::bit_cast<char>(static_cast<unsigned char>(size >> (8 * i)));
+        }
+        return core::hash64({key.data(), key.size()});
+    }
+
+private:
+    static void note(std::size_t* work, std::size_t bytes) {
+        if (work != nullptr) {
+            *work += bytes;
+        }
+    }
+
+    std::uint64_t append(std::uint64_t hash, std::size_t begin, std::size_t end,
+                         std::size_t* work) const {
+        note(work, end - begin);
+        for (std::size_t i = begin; i < end; ++i) {
+            hash = hash * digest_base + static_cast<unsigned char>(text_[i]) + 1U;
+        }
+        return hash;
+    }
+
+    void build_prefix(std::size_t* work) {
+        const std::size_t blocks = text_.size() / digest_block;
+        prefix_.reserve(blocks + 1);
+        prefix_.push_back(0);
+        for (std::size_t i = 0; i < blocks; ++i) {
+            prefix_.push_back(
+                append(prefix_.back(), i * digest_block, (i + 1) * digest_block, work));
+        }
+    }
+
+    std::string_view text_;
+    std::size_t direct_left_;
+    std::vector<std::uint64_t> prefix_;
+};
 
 ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
     auto mapped = core::MappedFile::open_beneath(root, core::path_from_utf8(req.path));
@@ -166,6 +250,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         file = std::move(mapped).value();
     }
     const analysis::parse::Language* language = nullptr;
+    // An early open identifies both the language and the facts from the same view.
     const core::Hash128 read = file ? core::hash128(file->view()) : req.content;
     try {
         language = detect_language(registry, req.path, req.language,
@@ -203,10 +288,11 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
                 return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
             }
             file = std::move(mapped).value();
+            // The inventory hash described an earlier read. Key the bytes we will parse.
+            key.content = core::hash128(file->view());
+            record->content = key.content;
         }
         const std::string_view bytes = file->view();
-        key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
-        record->content = key.content;
         try {
             auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
                                             trees, counters, fault, said);
@@ -221,7 +307,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             if (facts.language.empty()) {
                 facts.language = std::string(language->id());
             }
-            digests = digest(facts, bytes);
+            digests = file_digests(facts, bytes, nullptr);
             docs = encode_docs(analysis::index::doc_heads_of(facts, bytes));
         } catch (const core::Cancelled&) {
             return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -250,6 +336,19 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 }
 
 } // namespace
+
+// The extraction path, with optional source-byte accounting for body, signature and shape.
+std::vector<DefDigest> file_digests(const FileFacts& f, std::string_view text, DigestWork* work) {
+    RangeDigests ranges(text);
+    std::vector<DefDigest> out;
+    out.reserve(f.defs.size());
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        out.push_back({ranges.hash(f.defs.range[d].bytes, work ? &(*work)[0] : nullptr),
+                       ranges.hash(f.defs.signature[d], work ? &(*work)[1] : nullptr), 0});
+    }
+    definition_shapes(f, text, out, work ? &(*work)[2] : nullptr);
+    return out;
+}
 
 const analysis::parse::Language* detect_language(const analysis::parse::LanguageRegistry& registry,
                                                  const std::string& path,

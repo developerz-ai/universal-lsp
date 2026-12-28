@@ -35,6 +35,11 @@ namespace ulsp::indexer {
 /// `pass`, `{}`, `return 0`, a one-line getter.
 inline constexpr std::size_t min_shape_bytes = 32;
 
+/// Used only when extraction skips the shape because of the per-file budget or
+/// the name length limit. Unlike 0 (trivial or invalid shape), an unread shape
+/// may hide a competing rename. The hash stream emits neither reserved value.
+inline constexpr std::uint64_t unread_shape = UINT64_MAX;
+
 /// `text` with every whole-identifier occurrence of `name` that can be the
 /// definition itself replaced by one marker byte (0x01): a bare one, or one
 /// behind a single access (`.`, `?.`, `->`, `::`, Lua's tight `obj:m`) on

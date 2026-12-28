@@ -81,6 +81,23 @@ below these ([how they are counted](qa.md)):
 others count every guess that is shown as one. fmt is macros and templates, the hardest there is
 for a program that does not compile the code.
 
+### Receiver changes in 1.5
+
+FastAPI's 87.4% is reference recall, including answers that list the SCIP target as
+a candidate. The pinned comparison uses FastAPI `bb8c2a64981d3e806575a445115f29eddf014c77`,
+`@sourcegraph/scip-python@0.6.8`, the `fastapi` scope, and the same 2,000 scored references in
+the deterministic path, line and column sample (`bin/qa scip fastapi --refs 2000`). Compare
+recall over those references separately from certain-edge precision. The baseline has 99.5%
+reference precision and 993 SCIP-confirmed certain edges, with 97.4% raw precision and 99.8%
+after the recorded adjustments. No comparable 1.5 sample or candidate score artifact is recorded.
+A fixture result or a run with different coverage or sample size is not comparable.
+
+Rack's recorded SCIP baseline is 93.3% reference recall and 98.7% reference precision over 1,541
+scored references, with 1,033 confirmed certain edges (97.2% raw precision, 97.9% adjusted).
+The Rack-inspired regression
+covers `Rack::MockRequest.new(app).get('/')` with a visible class, and a control where an extension
+may supply `new`. Neither fixture is a new Rack corpus measurement.
+
 ## Run it yourself
 
 ```bash

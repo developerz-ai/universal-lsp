@@ -104,6 +104,8 @@ public:
         return std::ranges::any_of(files_.at(file).facts->surface().tests.kind, extract::provides);
     }
 
+    bool joins_eagerly(FileId file) const override { return files_.at(file).eager; }
+
     void add_named(std::string_view name, std::vector<Def>& out) const override {
         add_of(named_, name, out);
     }
@@ -171,6 +173,7 @@ private:
         std::shared_ptr<const CachedFacts> facts;
         resolve::FileResolution resolution;
         std::vector<GraphId> nodes;
+        bool eager;
     };
 
     template <class T>
@@ -230,7 +233,8 @@ private:
             named_[std::string(facts->surface().str(defs.name[d]))].push_back(def);
             qualified_[std::string(facts->surface().str(defs.qualified_name[d]))].push_back(def);
         }
-        files_.push_back({path, std::move(facts), std::move(resolution), nodes});
+        const bool eager = resolve::joins_eagerly(*facts->full());
+        files_.push_back({path, std::move(facts), std::move(resolution), nodes, eager});
     }
 
     GraphId node_end_;

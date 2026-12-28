@@ -1,4 +1,4 @@
-// `explore`: the primary tool. Its text layout is a public contract — dz
+// `explore`: the primary tool. Its headings and citations are a public contract. dz
 // parses it with two regexes (developerz.ai packages/review/src/
 // related-context.ts:373-460, packages/agent/src/repo-qa.ts:54), pinned by
 // tests/engine/mcp/dz_format_test.cpp and the goldens in
@@ -14,8 +14,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <map>
 #include <set>
+#include <string_view>
 
 namespace ulsp::mcp {
 namespace {
@@ -132,9 +134,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     auto files = detail::files_of(snap, ranking.symbols);
     const std::size_t files_found = files.size();
 
-    std::string head = "**Exploration: " + params.query.substr(0, params.query.find('\n')) +
-                       "**\n\nFound " + std::to_string(ranking.symbols.size()) +
-                       " symbols across " + std::to_string(files.size()) + " files.\n\n";
+    std::string head =
+        "**Exploration: " + params.query.substr(0, params.query.find('\n')) + "**\n\n";
     std::vector<Row> blast;
     const bool code_named = std::ranges::any_of(files, &detail::FileGroup::code);
     for (const auto& r : ranking.symbols) {
@@ -151,11 +152,11 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     std::set<std::size_t> focus; // ranking indices
     std::vector<Row> focus_rows;
     {
-        std::map<std::string, std::size_t, std::less<>> per_name;
+        std::map<std::string_view, std::size_t> per_name;
         for (std::size_t i = 0; i < ranking.symbols.size(); ++i) {
             const Row row = ranking.symbols[i].row;
             if (ranking.symbols[i].named && !detail::container(t, row) &&
-                per_name[std::string(t.name(row))]++ < focus_per_name) {
+                per_name[t.name(row)]++ < focus_per_name) {
                 focus.insert(i);
                 focus_rows.push_back(row);
             }
@@ -165,7 +166,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     if (files.size() > max_files) {
         files.resize(max_files);
     }
-    detail::SourceChoice choice(env, ranking, std::move(files), focus);
+    detail::SourceCache sources(snap, env.root);
+    detail::SourceChoice choice(snap, sources, ranking, files, focus);
 
     // The source asked for is the answer: what is said about it gets what that leaves, and
     // half of the budget at least.
@@ -177,8 +179,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     head += "\n";
     if (focused) {
         const auto rest = [&] { return about > head.size() ? about - head.size() : 0; };
-        detail::SourceCache site_sources(snap, env.root);
-        const auto uses = detail::call_sites(env, site_sources, focus_rows, rest(), partial);
+        const auto uses = detail::call_sites(env, sources, focus_rows, rest(), partial);
         head += detail::fit_uses(uses, rest());
         head += detail::fit_lines(detail::namesakes(snap, focus_rows), rest());
         head += detail::fit_lines(detail::callees(snap, focus_rows), rest());
@@ -188,42 +189,44 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
     const std::size_t source_budget = (room > head.size() ? room - head.size() : 0) * 9 / 10;
     choice.fill(source_budget);
 
-    std::string source = "**Source Code**\n\n> Verbatim source re-read from disk on this call, "
-                         "line-numbered like a Read: treat each block as already read.\n\n";
+    head += "**Source Code**\n\n";
     bool truncated = false;
     std::size_t remaining = source_budget;
     std::size_t sent_before = 0;
     std::set<std::size_t> told; // ranking indices: the source is here, or was sent before
     // It is read already, so it is shown however late it is: what the searches left out, the
     // answer says, and without the source there is no answer.
-    for (std::size_t s = 0; s < choice.files().size(); ++s) {
-        const auto& rec = *snap.files()[choice.files()[s].file];
-        const auto& src = choice.source(s);
-        const std::string lang = detail::fence_language(snap, choice.files()[s].file);
+    for (const auto& file : choice.files()) {
+        const auto& rec = *snap.files()[file.id];
+        const auto& src = file.source.get();
         if (src.state() != render::SourceFile::State::fresh) {
             const bool whole = src.state() == render::SourceFile::State::drifted &&
                                detail::run_chars(src, 1, src.line_count()) + 200 < remaining;
-            source += "**`" + rec.path + "`** — " +
-                      (src.state() == render::SourceFile::State::missing
-                           ? "missing on disk since indexing; not shown\n\n"
-                       : whole ? "changed on disk since indexing; whole file\n\n"
-                               : "changed on disk since indexing; not shown (settle, then "
-                                 "explore again)\n\n");
+            const char* notice = src.state() == render::SourceFile::State::missing
+                                     ? "missing on disk since indexing; not shown\n\n"
+                                 : whole ? "changed on disk since indexing; whole file\n\n"
+                                         : "changed on disk since indexing; not shown (settle, "
+                                           "then explore again)\n\n";
+            const auto before = head.size();
+            head.append("**`").append(rec.path).append("`** — ").append(notice);
+            remaining -= std::min(remaining, head.size() - before);
             if (whole) {
                 const std::string block =
-                    render::fenced(src, {{1, src.line_count()}}, lang, remaining, truncated);
-                source += block + "\n";
-                remaining -= std::min(remaining, block.size());
+                    render::fenced(src, {{1, src.line_count()}},
+                                   detail::fence_language(snap, file.id), remaining, truncated);
+                head.append(block).append("\n");
+                remaining -= std::min(remaining, block.size() + 1);
             }
             continue;
         }
         std::vector<render::LineRun> runs;
         std::vector<Row> rows;
         std::vector<std::size_t> ranked; // of `rows`
+        std::vector<std::pair<render::LineRun, std::string>> receipts;
         std::vector<Row> again;
-        for (const std::size_t i : choice.shown(s)) {
+        for (const std::size_t i : file.shown) {
             const Row row = ranking.symbols[i].row;
-            auto key = detail::source_key(snap, row);
+            auto key = env.session != nullptr ? detail::source_key(snap, row) : std::string();
             if (params.dedup && env.session != nullptr && env.session->sent(key)) {
                 again.push_back(row);
                 told.insert(i);
@@ -231,9 +234,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
             }
             const auto body = detail::body_runs(t, row);
             runs.insert(runs.end(), body.begin(), body.end());
-            if (body.size() == 1) { // else its middle is left out
-                f.sources.push_back(
-                    {std::move(key), render::numbered(src, body[0].first, body[0].last)});
+            if (env.session != nullptr && body.size() == 1) { // else its middle is left out
+                receipts.emplace_back(body.front(), std::move(key));
             }
             rows.push_back(row);
             ranked.push_back(i);
@@ -242,7 +244,7 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
             const std::string line = "**`" + rec.path + "`** — " + kinds_list(snap, again) +
                                      ": source sent earlier in this session (dedup:false "
                                      "resends it)\n\n";
-            source += line;
+            head += line;
             remaining -= std::min(remaining, line.size());
             sent_before += again.size();
         }
@@ -250,16 +252,43 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
             continue;
         }
         const std::string header = "**`" + rec.path + "`** — " + kinds_list(snap, rows) + "\n\n";
-        const std::string block =
-            render::fenced(src, render::merge_runs(std::move(runs)), lang,
-                           remaining > header.size() ? remaining - header.size() : 0, truncated);
+        const auto allowance = remaining > header.size() ? remaining - header.size() : 0;
+        const auto lang = detail::fence_language(snap, file.id);
+        const auto block =
+            render::fenced(src, render::merge_runs(std::move(runs)), lang, allowance, truncated);
+        // Index the numbered lines once. Dedup receipts are slices of what was rendered,
+        // never a second rendering of the source or a receipt for a truncated definition.
+        std::map<std::uint32_t, std::pair<std::size_t, std::size_t>> offsets;
+        for (auto at = block.find('\n') + 1; at < block.size();) {
+            const auto end = block.find('\n', at);
+            if (end == std::string::npos) {
+                break;
+            }
+            const auto line = std::string_view(block).substr(at, end - at);
+            std::uint32_t number = 0;
+            const auto number_end = std::from_chars(line.data(), line.data() + line.size(), number);
+            if (number_end.ec == std::errc{} && number_end.ptr != line.data() + line.size() &&
+                *number_end.ptr == '\t') {
+                offsets.emplace(number, std::pair(at, end + 1));
+            }
+            at = end + 1;
+        }
         for (const std::size_t i : ranked) {
-            const auto first = t.start_line[ranking.symbols[i].row] + 1;
-            if (block.find("\n" + std::to_string(first) + "\t") != std::string::npos) {
+            if (offsets.contains(t.start_line[ranking.symbols[i].row] + 1)) {
                 told.insert(i); // else the budget cut the block before it
             }
         }
-        source += header + block + "\n";
+        for (auto& [run, key] : receipts) {
+            const auto first = offsets.find(run.first);
+            const auto last = offsets.find(std::min(run.last, src.line_count()));
+            // A single original run is contiguous in the merged block when both ends fit.
+            if (first != offsets.end() && last != offsets.end()) {
+                f.sources.push_back(
+                    {std::move(key),
+                     block.substr(first->second.first, last->second.second - first->second.first)});
+            }
+        }
+        head.append(header).append(block).append("\n");
         remaining -= std::min(remaining, header.size() + block.size() + 1);
     }
 
@@ -304,7 +333,8 @@ render::Frame explore(const ToolEnv& env, const ExploreParams& params) {
                 snap.files()[of]->path + "\n";
     }
 
-    f.body = head + source + rest;
+    f.body = std::move(head);
+    f.body += rest;
     f.status = partial ? "partial" : "ok";
     if (partial) {
         f.retry_after_s = 1;

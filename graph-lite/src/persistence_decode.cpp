@@ -4,11 +4,9 @@
 // valid checksums gets no further than a damaged one. Only then does the base
 // segment point into the image. Nothing is published until every check
 // passed: a failure cannot return a partial graph.
-#include "huge_pages.hpp"
 #include "persistence.hpp"
 #include "persistence_edge_ends.hpp"
 #include "persistence_texts.hpp"
-#include "prefetch.hpp"
 #include "store.hpp"
 
 #include <algorithm>
@@ -160,10 +158,8 @@ graph_lite_status Decoder::below(Kind kind, uint64_t limit) {
 // appears at most once, and E entries means exactly once.
 //
 // The owner and the other end of a listed edge are read at an edge that is
-// anywhere, for every entry of both directions: most of a load's time when
-// each waits for memory in the image's two arrays. The load's copy holds both
-// side by side, so an entry costs one such read, and the entries lie back to
-// back, so the one kAhead on is asked for here.
+// anywhere, for every entry of both directions. Ask for both ends ahead,
+// whether they are side by side in the small copy or in the image arrays.
 graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, const EdgeEnds& ends) {
     constexpr uint64_t kAhead = 48;
     const auto offsets = array<uint64_t>(off);
@@ -179,11 +175,10 @@ graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, const EdgeEn
         if (end < begin || end > edges.size())
             return corrupt(where(off, node + 1));
         for (uint64_t p = begin; p < end; ++p) {
-            // Unchecked yet: a hint must stay in range.
-            if (p + kAhead < edges.size() && edges[p + kAhead] < ends.size())
-                ends.expect(edges[p + kAhead]);
+            if (edges.size() - p > kAhead)
+                ends.prefetch_if_in_range(edges[p + kAhead]);
             const uint32_t e = edges[p];
-            if (e >= ends.size() || ends.owner_of(e) != node || (p > begin && e <= edges[p - 1]))
+            if (e >= ends.size() || (p > begin && e <= edges[p - 1]) || ends.owner_of(e) != node)
                 return corrupt(where(edge, p));
             if (neighbors[p] != ends.other_of(e))
                 return corrupt(where(nbr, p));
@@ -249,23 +244,22 @@ graph_lite_status Decoder::check_base() {
     GRAPH_LITE_CHECK(first_use_order(Kind::EdgeTags, Kind::EdgeTagValues));
     GRAPH_LITE_CHECK(below(Kind::EdgeFrom, nodes));
     GRAPH_LITE_CHECK(below(Kind::EdgeTo, nodes));
-    // Both ends of every edge, side by side in memory of the load's own: 8
-    // bytes an edge until the two directions are checked, then released. It
-    // buys speed only: a load whose copy would pass kEdgeEndCopyLimit, or that
-    // is refused it, checks against the image's own arrays, as slowly as that
-    // is, and never fails for want of it.
+    // Pair the endpoints only while the whole copy fits the scratch budget.
+    // Large images and allocation refusals use the same checks on the mapped
+    // arrays. In either case the CSR order decides which bad field is named.
     const auto from = array<uint32_t>(Kind::EdgeFrom);
     const auto to = array<uint32_t>(Kind::EdgeTo);
-    const bool copied = from.size() <= kEdgeEndCopyLimit / sizeof(Ends);
-    const std::unique_ptr<Ends[]> ends(copied ? new (std::nothrow) Ends[from.size()] : nullptr);
-    if (ends) {
-        advise_huge(ends.get(), from.size() * sizeof(Ends));
-        for (size_t e = 0; e < from.size(); ++e)
-            ends[e] = Ends{{from[e], to[e]}};
+    {
+        const bool copy = can_copy_edge_ends(from.size());
+        const std::unique_ptr<Ends[]> ends(copy ? new (std::nothrow) Ends[from.size()] : nullptr);
+        if (ends)
+            for (size_t e = 0; e < from.size(); ++e)
+                ends[e] = Ends{{from[e], to[e]}};
+        GRAPH_LITE_CHECK(
+            adjacency(Kind::OutOff, Kind::OutNbr, Kind::OutEdge, {ends.get(), from, to, 0}));
+        GRAPH_LITE_CHECK(
+            adjacency(Kind::InOff, Kind::InNbr, Kind::InEdge, {ends.get(), to, from, 1}));
     }
-    GRAPH_LITE_CHECK(
-        adjacency(Kind::OutOff, Kind::OutNbr, Kind::OutEdge, {ends.get(), from, to, 0}));
-    GRAPH_LITE_CHECK(adjacency(Kind::InOff, Kind::InNbr, Kind::InEdge, {ends.get(), to, from, 1}));
     GRAPH_LITE_CHECK(
         postings(Kind::NodePostingOff, Kind::NodePostingMembers, Kind::NodeTags, node_codes));
     GRAPH_LITE_CHECK(

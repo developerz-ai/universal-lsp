@@ -47,7 +47,6 @@ export const ALLOWLIST: Record<string, { reads: number; reason: string }> = {
   'tests/engine/daemon/registry_test.cpp': { reads: 2, reason: 'recorded, never compared' },
   'tests/engine/daemon/repo_fixture.hpp': { reads: 2, reason: HANG },
   'tests/engine/daemon/server_test.cpp': { reads: 2, reason: HANG },
-  'tests/engine/daemon/stale_answers_test.cpp': { reads: 2, reason: HANG },
   'tests/engine/deps_smoke_test.cpp': { reads: 1, reason: 'a timer that is due at once' },
   'tests/engine/edit/staging_test.cpp': { reads: 2, reason: 'getrusage: memory, not time' },
   'tests/engine/lsp/lsp_latency_test.cpp': {

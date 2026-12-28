@@ -1,16 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync } from 'node:fs';
+import { chmodSync, unlinkSync } from 'node:fs';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { scratchDir } from './lib/scratch.ts';
 
-/**
- * The release and image workflows run rarely and unattended, with the widest
- * tokens in the repo. Their shape is asserted here because nobody is watching
- * when they run: a drifted permission or an unpinned action is found by an
- * attacker or by a failed release, never by a reviewer.
- */
+/** Pin the trust boundary of unattended release and image workflows. */
 interface Job {
   name?: string;
   /** A whole workflow in this job's place: then it has no runner and no step of its own. */
@@ -55,7 +50,6 @@ for (const file of WORKFLOWS) {
 const RELEASE = ['release.yml', 'release-build.yml', 'images.yml'] as const;
 const jobsOf = (file: WorkflowFile) => Object.entries(parsed[file].jobs);
 
-/** Every workflow file, discovered: a new one is held to the pin rule without being listed. */
 const everyWorkflow: Record<string, string> = {};
 for (const file of new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)) {
   everyWorkflow[file] = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
@@ -80,7 +74,6 @@ const jobsWith = (file: WorkflowFile, scope: string) =>
 
 describe('release + image workflows', () => {
   it('every action in every workflow is pinned to a full commit SHA, with its version beside it', () => {
-    // A tag is a pointer its owner can move; a SHA is the code that was reviewed.
     const unpinned: string[] = [];
     for (const [file, body] of Object.entries(everyWorkflow)) {
       for (const line of body.split('\n')) {
@@ -94,8 +87,6 @@ describe('release + image workflows', () => {
     expect(unpinned).toEqual([]);
   });
 
-  // GitHub refuses to start such a run on a public repository: the check shows as
-  // failed on every PR and has tested nothing.
   it('no workflow is triggered by pull_request_target', async () => {
     // `on` may be one event, a list or a mapping.
     const events = (on: unknown) =>
@@ -121,10 +112,6 @@ describe('release + image workflows', () => {
   });
 
   it('runs on exactly the runners decided here', () => {
-    // macOS and Windows are the most expensive minutes there are: the release, its
-    // rehearsal and ci.yml's portability cells (held by ci-parity.test.ts), nowhere else.
-    // A label nothing serves leaves a job queued forever, so adding one is a decision
-    // made in this file.
     expect(runnerLabels('release.yml')).toEqual(['macos-15', 'ubuntu-latest']);
     expect(runnerLabels('release-build.yml')).toEqual([
       'macos-15',
@@ -143,7 +130,6 @@ describe('release + image workflows', () => {
     }
     expect(jobsOf('release-build.yml').filter(([, job]) => job.permissions)).toEqual([]);
     expect(jobsWith('release.yml', 'contents')).toEqual(['publish']);
-    // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
     expect(jobsWith('release.yml', 'packages')).toEqual(['image']);
@@ -155,8 +141,6 @@ describe('release + image workflows', () => {
   });
 
   it('a job holding an OIDC token runs no code from the tree and restores no cache', () => {
-    // A poisoned cache or a script from the checkout would run with the signing
-    // identity. The signing job's only inputs are this run's own artifacts.
     const allowed = [
       'actions/download-artifact',
       'actions/upload-artifact',
@@ -181,78 +165,140 @@ describe('release + image workflows', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('builds every target the packager knows, and refuses to sign fewer', async () => {
-    const { TARGETS } = await import('./release/package.ts');
-    const { linux, native } = parsed['release-build.yml'].jobs;
-    const built = [linux, native]
-      .flatMap((job) => job?.strategy?.matrix?.include ?? [])
-      .map((cell) => cell.target as string);
-    expect(built.sort()).toEqual([...TARGETS].sort());
-    const presence = parsed['release.yml'].jobs.sign?.steps.find((step) =>
-      step.run?.includes('for target in'),
-    )?.run;
-    expect(presence).toContain(`for target in ${TARGETS.join(' ')};`);
-  });
+  const release = parsed['release.yml'].jobs;
+  const engine = "startsWith(github.ref_name, 'v')";
+  const library = "startsWith(github.ref_name, 'graph-lite-v')";
+  const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
+  const condition = (job: Job | undefined) => job?.if?.replace(/\s+/g, ' ');
 
-  it("runs the engine's suite on macOS before anything is signed", () => {
-    // No other lane is sure to: ci.yml's macOS cell runs it only for a diff that names code
-    // macOS runs differently, and the darwin builds above compile no test.
-    const { macos, build, sign } = parsed['release.yml'].jobs;
-    const { native } = parsed['release-build.yml'].jobs;
-    const arm = native?.strategy?.matrix?.include?.find((cell) => cell.target === 'darwin-arm64');
-    expect(macos?.['runs-on']).toBe(arm?.runner as string);
-    expect(macos?.if).toBe(build?.if as string);
+  it('starts unsigned builds, full macOS tests and the Rust wait in parallel after verification', () => {
+    const { verify, build, macos, 'graph-lite': graphLite } = release;
+    expect(verify?.steps.at(-2)?.run).toBe(
+      'bun run scripts/release/version-check.ts --tag "$REF_NAME"',
+    );
+    expect(verify?.steps.at(-1)?.run).toBe(
+      'bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60',
+    );
+    expect(verify?.steps.filter((step) => step.if)).toEqual([]);
+    expect(build?.uses).toBe('./.github/workflows/release-build.yml');
+    expect(macos?.['runs-on']).toBe('macos-15');
     expect(macos?.steps.at(-1)?.run).toContain(
       'bun run scripts/release/native-build.ts --macos-dev',
     );
-    expect(macos?.steps.filter((step) => 'if' in step)).toEqual([]);
-    expect([sign?.needs].flat()).toContain('macos');
+    expect(macos?.steps.filter((step) => step.if)).toEqual([]);
+    for (const [job, tag] of [
+      [build, engine],
+      [macos, engine],
+      [release['wait-rust'], engine],
+      [graphLite, library],
+    ] as const) {
+      expect(needsOf(job)).toEqual(['verify']);
+      // No status function: GitHub implicitly requires successful needs.
+      expect(job?.if).toBe(tag);
+    }
   });
 
-  it('builds nothing before the Rust ground truth passed at an engine tag', async () => {
+  it('waits for the isolated Rust verdict on the exact engine tag and commit', async () => {
     const { RUST_TRUTH_CHECK } = await import('./release/ci-passed.ts');
     const { jobs } = Bun.YAML.parse(everyWorkflow['rust-truth.yml'] ?? '') as Workflow;
-    expect(Object.values(jobs).map((job) => job.name)).toEqual([RUST_TRUTH_CHECK]);
-    const wait = parsed['release.yml'].jobs.verify?.steps.at(-1);
-    expect(wait?.run).toContain(`ci-passed.ts --sha "$SHA" --check '${RUST_TRUTH_CHECK}'`);
-    expect(wait?.if).toBe("startsWith(github.ref_name, 'v')");
+    expect(Object.values(jobs).map((job) => job.name)).toEqual([
+      `\${{ github.ref_type == 'tag' && format('${RUST_TRUTH_CHECK} at {0}', github.ref_name) || '${RUST_TRUTH_CHECK} rehearsal' }}`,
+    ]);
+    const gate = release['wait-rust'];
+    expect(gate?.permissions).toEqual({ contents: 'read', checks: 'read' });
+    const wait = gate?.steps.at(-1);
+    expect(wait?.env?.SHA).toBe('${{ github.sha }}');
+    expect(wait?.env?.REF_NAME).toBe('${{ github.ref_name }}');
+    expect(wait?.run).toBe(
+      `bun run scripts/release/ci-passed.ts --sha "$SHA" --check "${RUST_TRUTH_CHECK} at $REF_NAME" --timeout-min 45`,
+    );
+    expect(gate?.steps.every((step) => !step.if)).toBe(true);
+    expect(text['release.yml']).not.toContain('scip-ripgrep');
+    using scratch = scratchDir('ulsp-rust-verdict-');
+    const sha = 'a'.repeat(40);
+    const checkName = `${RUST_TRUTH_CHECK} at v1.5.0`;
+    const endpoint = (commit: string, name: string) =>
+      `repos/example/ulsp/commits/${commit}/check-runs?check_name=${encodeURIComponent(name)}`;
+    await Bun.write(
+      `${scratch.dir}/gh`,
+      '#!/bin/sh\nif [ "$2" = "$CHECK" ]; then printf "%s\\n" "$RUNS"; else echo "[]"; fi\n',
+    );
+    chmodSync(`${scratch.dir}/gh`, 0o755);
+    for (const [check, result, code] of [
+      [endpoint(sha, checkName), 'success', 0],
+      [endpoint(sha, checkName), 'failure', 1],
+      [endpoint(sha, checkName), 'cancelled', 1],
+      [endpoint(sha, `${RUST_TRUTH_CHECK} at v1.4.0`), 'success', 1],
+      [endpoint(sha, `${RUST_TRUTH_CHECK} rehearsal`), 'success', 1],
+      [endpoint('b'.repeat(40), checkName), 'success', 1],
+    ] as const) {
+      const args = [process.execPath, 'scripts/release/ci-passed.ts', '--sha', sha];
+      const query = ['--check', checkName, '--timeout-min', '0.000001'];
+      const ran = await run([...args, ...query], REPO_ROOT, {
+        PATH: `${scratch.dir}:${process.env.PATH}`,
+        GITHUB_REPOSITORY: 'example/ulsp',
+        CHECK: check,
+        RUNS: JSON.stringify([{ status: 'completed', conclusion: result }]),
+      });
+      expect({ check, result, code: ran.code }).toEqual({ check, result, code });
+    }
   });
 
-  const release = parsed['release.yml'].jobs;
   const uploads = (job: Job) =>
     job.steps.some(
       (step) =>
         step.uses?.startsWith('actions/upload-artifact@') && step.with?.name?.startsWith('dist-'),
     );
-  const needsOf = (job: Job | undefined) => [job?.needs ?? []].flat();
-
-  it('sign waits for every job that uploads a release asset, and refuses to sign without one', () => {
-    // An asset uploaded after `sign` ran is not in SHA256SUMS, so no installer can check it.
+  it('builds every target the packager knows, and refuses to sign fewer', async () => {
     const producers = Object.entries(release)
       .filter(([id, job]) => id !== 'sign' && (uploads(job) || job.uses))
       .map(([id]) => id);
     expect(producers).toEqual(['build', 'graph-lite']);
-    expect(producers.filter((id) => !needsOf(release.sign).includes(id))).toEqual([]);
-    const presence = release.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
-    for (const asset of [
+    const { TARGETS } = await import('./release/package.ts');
+    const { linux, native } = parsed['release-build.yml'].jobs;
+    const built = [linux, native].flatMap((job) => job?.strategy?.matrix?.include ?? []);
+    expect(built.map((cell) => cell.target).sort()).toEqual([...TARGETS].sort());
+    const steps = release.sign?.steps ?? [];
+    const at = steps.findIndex((step) => step.name === 'Every target is present');
+    const presence = steps[at];
+    if (!presence?.run) throw new Error('sign has no asset preflight');
+    expect(presence.if).toBe(engine);
+    expect(at).toBeLessThan(steps.findIndex((step) => step.name === 'SHA256SUMS'));
+    const assets = [
+      ...TARGETS.flatMap((target) => [`ulsp-${target}.tar.gz`, `ulsp-${target}-debug.tar.gz`]),
+      'ulsp.cdx.json',
       'ulsp-windows-x64.zip',
       'install.sh',
       'install.ps1',
-      `"ulsp_\${version}_amd64.deb"`,
-      `"ulsp_\${version}_arm64.deb"`,
-      `"ulsp-\${version}-1.x86_64.rpm"`,
-      `"ulsp-\${version}-1.aarch64.rpm"`,
-    ]) {
-      expect(presence).toContain(asset);
+      'ulsp_1.5.0_amd64.deb',
+      'ulsp_1.5.0_arm64.deb',
+      'ulsp-1.5.0-1.x86_64.rpm',
+      'ulsp-1.5.0-1.aarch64.rpm',
+    ];
+    using scratch = scratchDir('ulsp-sign-assets-');
+    const command = presence.run;
+    const check = () => run(['bash', '-c', command], scratch.dir, { REF_NAME: 'v1.5.0' });
+    for (const asset of assets) await Bun.write(`${scratch.dir}/${asset}`, 'present');
+    expect((await check()).code).toBe(0);
+    for (const asset of assets) {
+      unlinkSync(`${scratch.dir}/${asset}`);
+      const { code, stdout } = await check();
+      expect(code).toBe(1);
+      expect(stdout).toContain(`${asset} is missing`);
+      await Bun.write(`${scratch.dir}/${asset}`, 'present');
     }
   });
 
-  it('sign reads the results of its needs: one that ran out of time is cancelled, not failed', () => {
-    expect(release.sign?.if?.replace(/\s+/g, ' ')).toBe(
-      "${{ !cancelled() && needs.verify.result == 'success' && " +
-        "!contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}",
+  it('signs only after all required jobs succeed and only the other product jobs skip', () => {
+    expect(needsOf(release.sign)).toEqual(['verify', 'wait-rust', 'build', 'macos', 'graph-lite']);
+    expect(condition(release.sign)).toBe(
+      `\${{ !cancelled() && github.ref_type == 'tag' && needs.verify.result == 'success' && ` +
+        `(( ${engine} && needs.wait-rust.result == 'success' && ` +
+        "needs.build.result == 'success' && needs.macos.result == 'success' && " +
+        `needs.graph-lite.result == 'skipped' ) || ( ${library} && ` +
+        "needs.graph-lite.result == 'success' && needs.wait-rust.result == 'skipped' && " +
+        "needs.build.result == 'skipped' && needs.macos.result == 'skipped' )) }}",
     );
-    // `failure()` is false for it in every other job too.
     for (const file of ['release.yml', 'images.yml'] as const)
       expect(text[file]).not.toMatch(/if:.*failure\(\)/);
   });
@@ -330,11 +376,13 @@ describe('release + image workflows', () => {
     for (const step of steps) expect(step.if).toBeUndefined();
   });
 
-  // In which order, and when: scripts/release/npm-publish.test.ts runs the step.
   it('npm publishes what npm-packages built, one command each', () => {
     const run = release.npm?.steps.map((step) => step.run ?? '').join('\n') ?? '';
     expect(run).toContain('npm publish "./$tgz" --access public --ignore-scripts');
-    expect(needsOf(release.npm)).toContain('npm-packages');
+    expect(needsOf(release.npm)).toEqual(['publish', 'npm-packages']);
+    expect(condition(release.npm)).toBe(
+      `\${{ !cancelled() && needs.publish.result == 'success' && needs.npm-packages.result == 'success' }}`,
+    );
   });
 
   it('a dispatch from anything but a release tag is refused before checkout', () => {
@@ -350,6 +398,11 @@ describe('release + image workflows', () => {
 
   it('publish attaches the rendered manifests, and an engine release needs them', () => {
     expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
+    expect(condition(release.publish)).toBe(
+      `\${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' && ` +
+        `(( ${engine} && needs.manifests.result == 'success' ) || ` +
+        `( ${library} && needs.manifests.result == 'skipped' )) }}`,
+    );
     const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
     expect(run).toContain('assets+=(manifests/*/*)');
     expect(needsOf(release.manifests)).toEqual(['sign']);
@@ -360,10 +413,8 @@ describe('release + image workflows', () => {
   const placing = imageSteps.at(-1)?.run ?? '';
 
   it('makes the image of the signed tarballs, and only once the release is published', () => {
-    // vX.Y.Z never moves and `latest` is a channel: neither may name a release that stays a draft.
     expect(needsOf(release.image)).toEqual(['publish']);
     expect(release.image?.if).toContain("needs.publish.result == 'success'");
-    // A prerelease takes no name.
     expect(release.image?.if).toContain("!contains(github.ref_name, '-')");
     expect(release.image?.concurrency).toEqual({
       group: 'publish-ulsp-image',
@@ -382,11 +433,7 @@ describe('release + image workflows', () => {
       });
   });
 
-  /**
-   * The arguments image.ts gets from release.yml's step at `tag`, with these releases out. A draft
-   * and a release that was pulled (`gh release edit --prerelease`) are there too, newer than all:
-   * the `gh` here leaves them out only when it is asked to, as the real one.
-   */
+  /** Replay image placement with a draft and a pulled release newer than all stable releases. */
   async function placed(tag: string, published: string[], pulled = 'v8.0.0'): Promise<string> {
     using scratch = scratchDir('ulsp-place-image-');
     await Bun.write(`${scratch.dir}/published`, published.map((t) => `${t}\n`).join(''));
@@ -428,15 +475,15 @@ esac
   });
 
   it('no job waits: a runner waiting is a runner the org lacks', () => {
-    // Two of release.yml do. `verify` for CI's verdict, and nothing is built before it; `npm`
-    // for the registry to serve what it took, of which nothing tells us (#429), 20 minutes at most.
+    // Only release.yml does: `verify` for CI, `wait-rust` for the isolated tag verdict, and `npm`
+    // for the registry to serve what it took (#429), 20 minutes at most.
     const polls = /\bsleep\b|--timeout-min|\buntil\b|\bwhile\b/;
     const waiting = (['images.yml', 'release.yml'] as const).flatMap((file) =>
       Object.entries(parsed[file].jobs)
         .filter(([, job]) => job.steps.some((step) => polls.test(step.run ?? '')))
         .map(([id]) => `${file}:${id}`),
     );
-    expect(waiting).toEqual(['release.yml:verify', 'release.yml:npm']);
+    expect(waiting).toEqual(['release.yml:verify', 'release.yml:wait-rust', 'release.yml:npm']);
   });
 
   it('builds the toolchain image when its file changes, on main', () => {

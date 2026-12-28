@@ -92,8 +92,25 @@ Answer update(Session& s, Mode mode) {
     d.set(s.data(), "changed", d.integer(static_cast<std::int64_t>(report.changed)));
     d.set(s.data(), "parsed", d.integer(static_cast<std::int64_t>(report.parsed)));
     d.set(s.data(), "reused", d.integer(static_cast<std::int64_t>(report.reused)));
+    d.set(s.data(), "files_resolved",
+          d.integer(static_cast<std::int64_t>(report.apply.files_resolved)));
+    d.set(s.data(), "resolutions_reused",
+          d.integer(static_cast<std::int64_t>(report.apply.resolutions_reused)));
+    d.set(s.data(), "files_republished",
+          d.integer(static_cast<std::int64_t>(report.apply.files_republished)));
+    d.set(s.data(), "restored", d.boolean(report.apply.restored));
+    d.set(s.data(), "materialized", d.boolean(report.apply.materialized));
     d.set(s.data(), "loaded_from", d.string(source_name(load.source)));
     d.set(s.data(), "discarded", d.string(load.discarded));
+    std::string_view fallback = report.apply.resolution_fallback;
+    if (report.changed != 0 || report.apply.materialized) {
+        if (!load.discarded.empty()) {
+            fallback = load.discarded;
+        } else if (load.languages_moved) {
+            fallback = "the checkpoint's languages changed";
+        }
+    }
+    d.set(s.data(), "resolution_fallback", d.string(fallback));
     d.set(s.data(), "checkpoint_bytes", d.integer(static_cast<std::int64_t>(written.value_or(0))));
     d.set(s.data(), "elapsed_ms", d.integer(ms));
     d.set(s.data(), "complete", d.boolean(complete));

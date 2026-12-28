@@ -338,18 +338,16 @@ private:
     /// that is `item` itself (Python's `from pkg import mod`).
     std::vector<FileId> exporters(std::uint32_t row, std::string_view item,
                                   std::optional<FileId>* submodule = nullptr) const;
-    /// The type `path` spells, every step proven: `Item`, `store.Finder`, `conf.Color.Shade`.
-    std::optional<SymRef> type_at(std::string_view path, std::uint32_t enclosing, int depth = 0);
-    /// `name` of the module this file's import binds to `module`.
+    /// `name` of the import binding `module`, unless its root is shadowed locally.
     Outcome module_member(std::string_view module, std::string_view name,
                           extract::RefContext context, std::uint32_t enclosing);
-    /// Member `name` of the module or type `path` (`a.b`) spells; none when it is neither.
+    /// Member of `path`; none if there is no path evidence, parked if an owner is unproven.
     Outcome through_path(std::string_view path, std::string_view name, extract::RefContext context,
                          std::uint32_t enclosing);
     /// Member `name` of `item`, which import `row` takes from its module.
     Outcome item_member(std::uint32_t row, std::string_view item, std::string_view name,
                         extract::RefContext context);
-    /// Member `name` of what `value`, a variable of another module, holds; none: not proven.
+    /// Proven member of an imported value; parked for external types, none if unproven.
     Outcome held_member(const Outcome& value, std::string_view name, extract::RefContext context);
     /// The imports of `name` in the innermost scope around `enclosing` that has one, in `held`.
     std::span<const std::uint32_t> imports_in_view(Sid name, std::uint32_t enclosing,

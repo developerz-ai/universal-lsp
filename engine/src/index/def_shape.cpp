@@ -1,13 +1,19 @@
 #include "engine/index/def_shape.hpp"
 
-#include "engine/core/hash.hpp"
+#include "engine/index/file_record.hpp"
+
+#include <xxhash.h>
 
 #include <algorithm>
+#include <limits>
+#include <utility>
+#include <vector>
 
 namespace ulsp::indexer {
 namespace {
 
 constexpr char marker = '\x01';
+constexpr std::string_view replacement(&marker, 1);
 
 bool identifier_byte(char c) noexcept {
     const auto u = static_cast<unsigned char>(c);
@@ -70,43 +76,102 @@ bool self_reference(std::string_view text, std::size_t at) noexcept {
     return own_receiver(text.substr(begin, end - begin)) && access_before(text, begin) == none;
 }
 
-} // namespace
-
-std::string erase_own_name(std::string_view text, std::string_view name) {
-    if (name.empty()) {
-        return std::string(text);
-    }
+// Keep unchanged runs as views into the source. The same name and access rules
+// drive the string helper and the fingerprint stream.
+template <class Emit>
+void without_own_name(std::string_view text, std::string_view name, const Emit& emit) {
     // A boundary is checked only on a side where the name itself is an
-    // identifier byte: `empty?` ends a token whatever follows it.
+    // identifier byte: `empty?` ends a token whatever follows it. Name is nonempty.
     const bool open_start = identifier_byte(name.front());
     const bool open_end = identifier_byte(name.back());
-    std::string out;
-    out.reserve(text.size());
     std::size_t copied = 0;
-    for (std::size_t at = text.find(name); at != std::string_view::npos;
-         at = text.find(name, at + 1)) {
+    std::size_t search = 0;
+    for (auto at = text.find(name); at != none; at = text.find(name, search)) {
         const std::size_t end = at + name.size();
-        if (at < copied || (open_start && at > 0 && identifier_byte(text[at - 1])) ||
+        search = at + 1;
+        if ((open_start && at > 0 && identifier_byte(text[at - 1])) ||
             (open_end && end < text.size() && identifier_byte(text[end])) ||
             !self_reference(text, at)) {
             continue;
         }
-        out.append(text.substr(copied, at - copied));
-        out.push_back(marker);
+        emit(text.substr(copied, at - copied));
+        emit(replacement);
         copied = end;
+        search = end;
     }
-    out.append(text.substr(copied));
-    return out;
+    emit(text.substr(copied));
 }
 
-std::uint64_t def_shape(const analysis::extract::FileFacts& facts, std::uint32_t def,
-                        std::string_view text) {
+template <bool measure>
+class ShapeStream {
+public:
+    ShapeStream() { XXH3_64bits_reset(hash_); }
+
+    ShapeStream(const ShapeStream&) = delete;
+    ShapeStream& operator=(const ShapeStream&) = delete;
+    ShapeStream(ShapeStream&&) = delete;
+    ShapeStream& operator=(ShapeStream&&) = delete;
+    ~ShapeStream() = default;
+
+    void add(std::string_view bytes) {
+        if (!bytes.empty()) {
+            XXH3_64bits_update(hash_, bytes.data(), bytes.size());
+            note(bytes.size());
+        }
+    }
+
+    void normalized(std::string_view text, std::string_view name, bool body = false) {
+        // Count the search input once, not as part of every emitted run.
+        note(text.size());
+        without_own_name(text, name, [&](std::string_view bytes) {
+            if (body && significant_ < min_shape_bytes) {
+                // Count only until eligibility is settled, not the whole body.
+                std::size_t i = 0;
+                for (; i < bytes.size() && significant_ < min_shape_bytes; ++i) {
+                    if (!space_byte(bytes[i]) && bytes[i] != marker) {
+                        ++significant_;
+                    }
+                }
+                note(i);
+            }
+            add(bytes);
+        });
+    }
+
+    std::uint64_t finish() const {
+        if (significant_ < min_shape_bytes) {
+            return 0;
+        }
+        const auto hash = XXH3_64bits_digest(hash_);
+        return hash == 0 || hash == unread_shape ? 1 : hash;
+    }
+
+    std::size_t work_bytes() const { return work_bytes_; }
+
+private:
+    void note(std::size_t size) {
+        if constexpr (measure) {
+            work_bytes_ += size;
+        }
+    }
+
+    // Indirect as in graph-lite's streaming hash to avoid a false-positive
+    // short-input bounds diagnostic from clang's static analyzer.
+    XXH3_state_t storage_;
+    XXH3_state_t* const hash_ = &storage_;
+    std::size_t significant_ = 0;
+    std::size_t work_bytes_ = 0;
+};
+
+template <bool measure>
+void write_shape(const analysis::extract::FileFacts& facts, std::uint32_t def,
+                 std::string_view text, ShapeStream<measure>& out) {
     const std::string_view name = facts.str(facts.defs.name[def]);
     const analysis::extract::Span range = facts.defs.range[def].bytes;
     const analysis::extract::Span declared = facts.defs.name_range[def].bytes;
-    if (name.empty() || range.empty() || range.end > text.size() || declared.begin < range.begin ||
-        declared.end > range.end) {
-        return 0;
+    if (name.empty() || range.begin >= range.end || range.end > text.size() ||
+        declared.begin < range.begin || declared.end < declared.begin || declared.end > range.end) {
+        return;
     }
     const std::string_view header = text.substr(range.begin, declared.begin - range.begin);
     // The declared name goes by its span: no self-reference spells its header's
@@ -115,17 +180,74 @@ std::uint64_t def_shape(const analysis::extract::FileFacts& facts, std::uint32_t
     const std::uint32_t split = std::max(
         declared.end,
         signature.empty() ? range.begin : std::clamp(signature.end, range.begin, range.end));
-    const std::string before = erase_own_name(header, name);
-    const std::string between =
-        erase_own_name(text.substr(declared.end, split - declared.end), name);
-    const std::string body = erase_own_name(text.substr(split, range.end - split), name);
-    const auto counted =
-        std::ranges::count_if(body, [](char c) { return !space_byte(c) && c != marker; });
-    if (static_cast<std::size_t>(counted) < min_shape_bytes) {
-        return 0;
+    out.normalized(header, name);
+    out.add(replacement);
+    out.normalized(text.substr(declared.end, split - declared.end), name);
+    out.normalized(text.substr(split, range.end - split), name, true);
+}
+
+} // namespace
+
+std::string erase_own_name(std::string_view text, std::string_view name) {
+    if (name.empty()) {
+        return std::string(text);
     }
-    const std::uint64_t shape = core::hash64(before + marker + between + body);
-    return shape == 0 ? 1 : shape; // 0 means "no shape"
+    std::string out;
+    out.reserve(text.size());
+    without_own_name(text, name, [&](std::string_view bytes) { out.append(bytes); });
+    return out;
+}
+
+std::uint64_t def_shape(const analysis::extract::FileFacts& facts, std::uint32_t def,
+                        std::string_view text) {
+    ShapeStream<false> stream;
+    write_shape(facts, def, text, stream);
+    return stream.finish();
+}
+
+// Same path with work accounting enabled for deterministic regression tests.
+std::pair<std::size_t, std::size_t> def_shape_work(const analysis::extract::FileFacts& facts,
+                                                   std::uint32_t def, std::string_view text) {
+    ShapeStream<true> stream;
+    write_shape(facts, def, text, stream);
+    return {stream.work_bytes(), sizeof(stream)};
+}
+
+void definition_shapes(const analysis::extract::FileFacts& facts, std::string_view text,
+                       std::vector<DefDigest>& digests, std::size_t* work);
+
+void definition_shapes(const analysis::extract::FileFacts& facts, std::string_view text,
+                       std::vector<DefDigest>& digests, std::size_t* work) {
+    // Precharge the full range for search, eligibility and hashing, including the
+    // declaration marker. Keep the usual short inner definitions when large outer
+    // spans would exhaust the budget. No partial fingerprint is ever published.
+    constexpr std::size_t passes = 3;
+    constexpr std::size_t budget = 8;
+    // Limit the needle too: string_view::find can compare it at each offset.
+    constexpr std::size_t max_name_bytes = 128;
+    constexpr std::size_t max_input = std::numeric_limits<std::size_t>::max() / budget;
+    std::size_t remaining = std::min(text.size(), max_input) * budget;
+    for (std::size_t i = digests.size(); i > 0; --i) {
+        const auto d = static_cast<std::uint32_t>(i - 1);
+        const auto range = facts.defs.range[d].bytes;
+        if (range.begin >= range.end || range.end > text.size()) {
+            continue;
+        }
+        const auto bytes = range.end - range.begin;
+        if (bytes >= remaining / passes || facts.defs.name[d].length > max_name_bytes) {
+            digests[d].shape = unread_shape;
+            continue;
+        }
+        remaining -= (static_cast<std::size_t>(bytes) + 1) * passes;
+        if (work == nullptr) {
+            digests[d].shape = def_shape(facts, d, text);
+        } else {
+            ShapeStream<true> stream;
+            write_shape(facts, d, text, stream);
+            digests[d].shape = stream.finish();
+            *work += stream.work_bytes();
+        }
+    }
 }
 
 } // namespace ulsp::indexer

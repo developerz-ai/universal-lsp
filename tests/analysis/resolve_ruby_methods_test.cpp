@@ -65,6 +65,29 @@ TEST(RubyMethods, TheClassAroundAModuleIsNotItsSelf) {
     EXPECT_EQ(only_raw.find("Response::only"), std::string::npos) << only_raw;
 }
 
+TEST(RubyMethods, AQualifiedRackConstructorDoesNotGuessAnExtendedFactorysResult) {
+    const std::string use = "require_relative 'request'\n"
+                            "def exercise(app)\n  Rack::MockRequest.new(app).get('/')\nend\n";
+    const std::string request = "module Rack\n  class MockRequest\n"
+                                "    def get(uri)\n    end\n";
+    const std::string twin = "class MockRequest\n  def get(uri); end\nend\n";
+    graph::CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"request.rb", request + "  end\nend\n"}, {"twin.rb", twin}, {"use.rb", use}});
+    const auto direct = test::reference_edges(g);
+    expect(direct, "use.rb:exercise -calls[resolved]-> request.rb:Rack::MockRequest::get");
+    EXPECT_EQ(direct.find("-> twin.rb:MockRequest::get"), std::string::npos) << direct;
+    const std::string factory = "module Factory\n  def new(app); app; end\nend\n";
+    test::feed(g, "request.rb", factory + request + "    extend Factory\n  end\nend\n");
+    g.settle();
+    const auto extended = test::reference_edges(g);
+    EXPECT_EQ(extended.find("use.rb:exercise -calls[resolved]-> request.rb:Rack::MockRequest::get"),
+              std::string::npos)
+        << extended;
+    EXPECT_EQ(extended.find("use.rb:exercise -calls[resolved]-> twin.rb:MockRequest::get"),
+              std::string::npos)
+        << extended;
+}
+
 TEST(RubyMethods, AnIncluderMayOverrideTheModulesOwn) {
     const std::string own = "module Helpers\n  def ok\n    status\n  end\n"
                             "  def status\n  end\nend\n";

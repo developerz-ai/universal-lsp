@@ -3,6 +3,7 @@
 #include "cpp_paths.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
+#include "package_paths.hpp"
 
 #include <algorithm>
 #include <utility>
@@ -72,13 +73,14 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
         if (name.starts_with(extract::kLocalType)) {
             const auto whole = extract::untagged(name);
             const auto last = whole.substr(whole.find_last_of(".:\\") + 1); // npos + 1 is 0
+            std::vector<SymRef> found;
             for (const auto row : self_.by_name.find(consult(last))) {
                 if (extract::names_type(facts_.defs.kind[row]) &&
                     facts_.str(facts_.defs.qualified_name[row]) == whole) {
-                    return Outcome::of({{file_, row}}, Provenance::resolved);
+                    found.push_back({file_, row});
                 }
             }
-            return {};
+            return Outcome::of(std::move(found), Provenance::resolved);
         }
         if (name.starts_with(extract::kTag)) {
             return cpp().c_tag(extract::untagged(name), {.offset = at_, .enclosing = enclosing});
@@ -90,16 +92,68 @@ Outcome Lookup::types_named(std::string_view name, std::uint32_t enclosing) {
                        ? member_of_type(module, name.substr(dot + 1), RefContext::type, enclosing)
                        : Outcome{};
         }
-        if (name.find('.') != std::string_view::npos && sees_by_import()) {
-            const auto type = type_at(name, enclosing); // `store.Finder`, of a module imported here
-            return type ? Outcome::of({*type}, Provenance::resolved) : Outcome{};
-        }
-        // C#'s `Shop.Order` is what a reference spelled so means: a nested type, one of a
-        // namespace, of an alias.
-        if (const auto dot = name.rfind('.');
-            self_.language == "csharp" && dot != std::string_view::npos) {
-            return member(name.substr(0, dot), false, name.substr(dot + 1), RefContext::type,
-                          enclosing, {});
+        if (name.find('.') != std::string_view::npos &&
+            (sees_by_import() || self_.unseen_names == extract::UnseenNames::package ||
+             self_.language == "csharp")) {
+            constexpr int kMaxOwnerDepth = 16;
+            const auto root = name.substr(0, name.find('.'));
+            const auto sid = consult(root);
+            if (sees_by_import() &&
+                (parameter_bound(root, RefContext::read, enclosing) ||
+                 facts_.binding_at(bindings_around(sid, enclosing), enclosing, at_).visible)) {
+                return Outcome::park();
+            }
+            const auto walk = [&](const auto& next, std::string_view path, int depth) -> Outcome {
+                const auto split = path.rfind('.');
+                if (split == std::string_view::npos) {
+                    auto named = by_name(path, RefContext::type, enclosing);
+                    if (!sees_by_import() && named.kind == Outcome::Kind::parked) {
+                        // A root not bound as a type may instead start a package path.
+                        std::vector<std::uint32_t> rows;
+                        if (imports_in_view(sid, enclosing, rows).empty()) {
+                            return {};
+                        }
+                    }
+                    return named;
+                }
+                const auto head = path.substr(0, split);
+                const auto leaf = path.substr(split + 1);
+                consult(leaf);
+                if (depth == kMaxOwnerDepth) {
+                    return Outcome::park();
+                }
+                // An import can bind a module, including a re-export, rather than a class.
+                if (sees_by_import()) {
+                    if (auto imported = module_member(head, leaf, RefContext::type, enclosing);
+                        imported.kind != Outcome::Kind::none) {
+                        return imported;
+                    }
+                }
+                auto owner = next(next, head, depth + 1);
+                if (const auto at = owner.definition()) {
+                    if (owner.provenance != Provenance::resolved) {
+                        return Outcome::park();
+                    }
+                    auto members = find_member(*at, leaf, RefContext::type, 0);
+                    return members && !members->empty()
+                               ? Outcome::of(std::move(*members), owner.provenance)
+                               : Outcome::park();
+                }
+                if (owner.kind != Outcome::Kind::none) {
+                    return Outcome::park();
+                }
+                return {};
+            };
+            auto named = walk(walk, name, 0);
+            if (named.kind != Outcome::Kind::none || sees_by_import()) {
+                return named;
+            }
+            if (self_.language == "csharp") {
+                const auto dot = name.rfind('.');
+                return member(name.substr(0, dot), false, name.substr(dot + 1), RefContext::type,
+                              enclosing, {});
+            }
+            return PackagePaths(*this).type(name, enclosing);
         }
         // From the root, whatever is nearer; in Rust from a crate, which rust_path knows.
         if (self_.language != "cpp" && self_.language != "rust" && name.starts_with("::")) {

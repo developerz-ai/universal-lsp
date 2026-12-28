@@ -216,16 +216,21 @@ TEST(CacheLayout, ChangesOnlyWithItsFormatNumber) {
         {34, 16294113246527671800ULL},
         {35, 18344359976661951010ULL},
         {36, 14848267159776834846ULL},
+        {37, 17551158480688585873ULL},
     };
     const TempDir dir;
     cache::write_checkpoint(dir.path(), sample_state(), {});
 
     const auto loaded = cache::load_checkpoint(dir.path(), {});
     ASSERT_EQ(loaded.state.records.size(), 2U);
+    EXPECT_TRUE(loaded.state.records[0]->extracted->summary().joins_eagerly);
     EXPECT_NO_THROW((void)loaded.state.records[0]->extracted->facts()) << "the sample is valid";
+    EXPECT_EQ(loaded.state.records[0]->extracted->summary(), indexer::summarize(sample_facts()));
 
-    ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format) << "pin the new format's bytes here";
-    EXPECT_EQ(layout_hash(dir.path()), pinned.rbegin()->second)
+    const auto fingerprint = layout_hash(dir.path());
+    ASSERT_EQ(pinned.rbegin()->first, cache::ulix_format)
+        << "pin the new format's bytes here: " << fingerprint;
+    EXPECT_EQ(fingerprint, pinned.rbegin()->second)
         << "what a checkpoint stores changed: raise `ulix_format` (engine/cache/ulix.hpp), "
            "then add its line here";
 }

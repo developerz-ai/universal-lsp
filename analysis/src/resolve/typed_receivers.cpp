@@ -63,8 +63,14 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     // `store.New()`, `conf.LIMIT`: no type, a module this file imports. `x: store` is no program,
     // and says of `x` nothing for certain.
     if (sees_by_import()) {
-        if (auto o = module_member(type, name, context, enclosing); o.certain()) {
-            return or_module ? o : Outcome{};
+        if (or_module) {
+            if (auto o = module_member(type, name, context, enclosing);
+                o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
+        if (self_.language == "python" && type.find('.') != std::string_view::npos) {
+            return Outcome::park(); // a missing path cannot prove a member by spelling alone
         }
     }
     if (InheritedTypes(*this).named(type, RefContext::type, enclosing).kind !=
@@ -118,6 +124,15 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
             if (rec(target.file).surface().defs.kind[target.def] != DefKind::method) {
                 return std::nullopt;
             }
+        } else {
+            // The callee already proved the class. Its bare name may mean another class
+            // when looked up again, especially for a nested constructor.
+            const auto& facts = called.surface();
+            const auto qualified = facts.str(facts.defs.qualified_name[target.def]);
+            const auto type =
+                ws_.strings.intern(std::string(extract::kLocalType) + std::string(qualified));
+            return TypeIn{
+                .type = ws_.strings.str(type), .file = target.file, .enclosing = target.def};
         }
     }
     const auto& facts = rec(target.file).surface();
@@ -185,7 +200,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         auto proven = Provenance::resolved;
         const auto type = there.type_named(in.type, in.enclosing, proven);
         const auto then = type && proven == Provenance::resolved
-                              ? find_member(*type, "then", RefContext::read, 0)
+                              ? there.find_member(*type, "then", RefContext::read, 0)
                               : std::nullopt;
         return then && then->empty() ? std::optional(in) : std::nullopt;
     }
@@ -207,6 +222,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
     const bool called = member.ends_with("()");
     const auto [taker, parameter] = extract::taken(member);
     const auto name = called ? member.substr(0, member.size() - 2) : taker.empty() ? member : taker;
+    consult(name);
     Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
     there.at_ = in.at;
     there.walks_ = walks_;
@@ -245,13 +261,18 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         (o.found() || there.kotlin_extensions(in.type, in.enclosing, name, nullptr))) {
         return std::nullopt;
     }
-    if (otherwise && !o.found()) {
+    if (otherwise && o.kind == Outcome::Kind::none) {
         // `extend Factory` may give the class a `new` of its own: unknown.
         Provenance p = Provenance::resolved;
-        const auto cls = in.itself && !otherwise->itself && rec(in.file).language == "ruby"
-                             ? there.type_named(in.type, in.enclosing, p)
-                             : std::nullopt;
-        return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
+        if (in.itself && !otherwise->itself && there.self_.language == "ruby") {
+            const auto cls = there.type_named(in.type, in.enclosing, p);
+            if (!cls || (p != Provenance::resolved && p != Provenance::name_unique) ||
+                rec(cls->file).surface().defs.kind[cls->def] != DefKind::class_ ||
+                there.ruby().extended(*cls)) {
+                return std::nullopt;
+            }
+        }
+        return otherwise;
     }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).

@@ -20,7 +20,6 @@
 #include <memory>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <vector>
 
 namespace {
@@ -209,9 +208,9 @@ TEST_F(StaleAnswersTest, ACheckpointBeingWrittenKeepsNoSettleWaiting) {
     writing.open();
 }
 
-// Integrating a change takes the graph and the resolver, which a loaded cache does not
-// hold: a host has them built while nothing changed yet, not while a save waits.
-TEST_F(StaleAnswersTest, ALoadedWorkspaceGoesLiveBeforeAnythingChanged) {
+// A restarted host prepares the saved resolutions before any edit and serves the
+// unchanged workspace without extracting it again or materializing the graph.
+TEST_F(StaleAnswersTest, ALoadedWorkspaceRestoresBeforeAnythingChanged) {
     {
         session::WorkspaceRegistry registry(options_);
         const session::Lease lease = registry.acquire(root());
@@ -222,17 +221,18 @@ TEST_F(StaleAnswersTest, ALoadedWorkspaceGoesLiveBeforeAnythingChanged) {
     options_.host.log = &log;
     session::WorkspaceRegistry registry(options_);
     const session::Lease lease = registry.acquire(root());
-    ASSERT_FALSE(lease.host().prepare({}, {}, deadline).timed_out);
-    const auto went_live = [&file] {
+    const auto answer = lease.host().prepare({}, {}, deadline);
+    ASSERT_FALSE(answer.timed_out);
+    ASSERT_TRUE(answer.snapshot);
+    EXPECT_TRUE(finds(answer, "alphaFn19"));
+    EXPECT_EQ(answer.snapshot->status().pending, 0U);
+    const auto restored = [&file] {
         std::ifstream in(file);
         const std::string all(std::istreambuf_iterator<char>(in), {});
-        return all.find("the code graph is loaded") != std::string::npos;
+        return all.find("index prepare: restored=true materialized=false files_resolved=0 "
+                        "files_republished=0 ") != std::string::npos;
     };
-    const auto until = std::chrono::steady_clock::now() + deadline;
-    while (!went_live() && std::chrono::steady_clock::now() < until) {
-        std::this_thread::yield();
-    }
-    EXPECT_TRUE(went_live());
+    EXPECT_TRUE(test::wait_until(restored, deadline));
 }
 
 } // namespace

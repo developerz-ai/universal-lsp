@@ -19,15 +19,12 @@
 namespace ulsp::analysis::extract::detail {
 namespace {
 
-/// `expression` with one more step (cpp_types.hpp); unknown stays unknown, and is what
-/// becomes of a path nobody writes.
 std::string then(std::string expression, std::string_view step) {
     constexpr std::size_t longest = 400;
-    if (expression.empty() || expression.size() > longest) {
+    if (expression.empty() || step.empty() || expression.size() > longest) {
         return {};
     }
-    expression += ' ';
-    expression += step;
+    expression.append(1, ' ').append(step);
     return expression;
 }
 
@@ -68,6 +65,9 @@ public:
         }
         const auto kind = type_of(up);
         if (kind == "compound_literal_expression" || kind == "new_expression") {
+            if (kind == "compound_literal_expression" && tags_ == Tags::dropped) {
+                return cpp_expression(up, source_);
+            }
             const auto type = cpp_type_text(text(field_of(up, Field::type)), tags_);
             return type.empty() ? type : type + "{}";
         }

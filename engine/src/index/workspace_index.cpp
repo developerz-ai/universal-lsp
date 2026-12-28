@@ -6,6 +6,7 @@
 #include "engine/watch/null_watcher.hpp"
 
 #include <algorithm>
+#include <format>
 #include <future>
 #include <iterator>
 #include <set>
@@ -269,8 +270,14 @@ std::shared_future<void> WorkspaceIndex::prepare_live() {
             if (stats.restored || stats.materialized) {
                 const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(
                     options_.clock->now() - start);
-                log(core::LogLevel::info,
-                    "the code graph is loaded, " + std::to_string(took.count()) + " ms");
+                auto message = std::format("index prepare: restored={} materialized={} "
+                                           "files_resolved={} files_republished={} elapsed_ms={}",
+                                           stats.restored, stats.materialized, stats.files_resolved,
+                                           stats.files_republished, took.count());
+                if (!stats.resolution_fallback.empty()) {
+                    message += "; resolution_fallback=" + stats.resolution_fallback;
+                }
+                log(core::LogLevel::info, message);
             }
         } catch (const std::exception& e) {
             // The next apply retries going live and reports the failure there.
@@ -310,9 +317,7 @@ void WorkspaceIndex::reconcile() {
     if (!pending_.empty() || needs_body_) {
         return; // what integrates files asks for a checkpoint, and not before it has them
     }
-    // Read again, for their stat was another or proved nothing, and proven now. Many of them
-    // are worth a checkpoint though no file changed: every process after this one would read
-    // them too. Few are read in less time than it takes to write one.
+    // Checkpoint many new stat proofs so later processes don't have to read the files again.
     std::size_t learned = 0;
     for (std::uint32_t row = 0; row < verified.size(); ++row) {
         const core::FileId file(row);
@@ -403,19 +408,17 @@ SettleReport WorkspaceIndex::settle() {
     reconcile();
     SettleReport report = integrate();
     if (look_again()) {
-        // It took longer than the files it began with needed to be provable: now, once, and
-        // not by every process that starts from the cache this one leaves.
         while (look_again()) {
         }
-        const SettleReport late = integrate(); // what was written meanwhile
+        SettleReport late = integrate(); // what was written meanwhile
         report.snapshot = late.snapshot;
         report.changed += late.changed;
         report.parsed += late.parsed;
         report.reused += late.reused;
         report.failed += late.failed;
+        report.apply += std::move(late.apply);
     }
-    // No file to index is an answer too: without a checkpoint of it the next process would
-    // say there is no index, right after `init` said it made one.
+    // Checkpoint an empty index too, so the next process can find what `init` made.
     dirty_ = dirty_ || (!own_checkpoint_ && !checkpointing());
     return report;
 }

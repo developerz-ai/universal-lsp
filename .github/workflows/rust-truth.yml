@@ -10,8 +10,9 @@ name: Rust ground truth
 # token, no secret, no cache saved. A workflow of its own, not a job of release.yml: code that
 # runs in a release could replace the artifacts that release is about to sign.
 #
-# release-please.yml starts it at each engine tag, beside release.yml, whose `verify` job waits
-# for it before anything is built. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
+# release-please.yml starts it at each engine tag, beside release.yml. Unsigned builds and
+# macOS tests can run while `wait-rust` polls for the exact tag and commit. The check verdict
+# alone can reach the signing barrier. By hand: gh workflow run rust-truth.yml --ref <branch or tag>.
 on:
   workflow_dispatch:
 
@@ -20,14 +21,15 @@ permissions:
 
 concurrency:
   group: rust-truth-${{ github.ref }}
-  cancel-in-progress: true
+  # A branch rehearsal can be superseded. Keep an active tag verdict running.
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CPM_SOURCE_CACHE: ~/.cache/CPM # restored from ci.yml's entry, never saved here
 
 jobs:
   rust:
-    name: SCIP ground truth (Rust)
+    name: ${{ github.ref_type == 'tag' && format('SCIP ground truth (Rust) at {0}', github.ref_name) || 'SCIP ground truth (Rust) rehearsal' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     env:
@@ -61,11 +63,13 @@ jobs:
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src
       - name: Fetch the pinned corpus (sha256-checked)
         run: bin/qa corpus fetch ripgrep
-      # The last steps that run anything: nothing after them trusts this machine.
+      # Time only scoring, not runner setup, the ULSP build or corpus fetch.
       - name: Score
         env:
           ULSP_BIN: build/release/ulsp
-        run: bin/qa scip ripgrep --allow-project-build
+        run: |
+          /usr/bin/time -f 'Rust SCIP score elapsed: %e s' \
+            bin/qa scip ripgrep --allow-project-build
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

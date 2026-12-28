@@ -2,14 +2,30 @@
 // so `pair_moves` reports a renamed definition as one change. What it pairs is
 // a report an agent acts on: never a guess between two candidates, never a
 // trivial body, never a rename that also edited the text.
+#include "../perf/counted_alloc.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/index/def_shape.hpp"
+#include "engine/index/file_record.hpp"
 #include "engine/index/symbol_diff.hpp"
 
 #include <gtest/gtest.h>
 
+#include <array>
+#include <cstddef>
+#include <limits>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
+
+namespace ulsp::indexer {
+// Internal diagnostic seam: logical byte work and peak normalization scratch.
+using analysis::extract::FileFacts;
+using ShapeWork = std::pair<std::size_t, std::size_t>;
+ShapeWork def_shape_work(const FileFacts& facts, std::uint32_t def, std::string_view text);
+using DigestWork = std::array<std::size_t, 3>;
+std::vector<DefDigest> file_digests(const FileFacts&, std::string_view, DigestWork*);
+} // namespace ulsp::indexer
 
 namespace ulsp::test {
 namespace {
@@ -101,6 +117,139 @@ struct OneDef {
     std::uint64_t shape() const { return indexer::def_shape(facts, 0, text); }
 };
 
+TEST(EngineDefShape, StreamMatchesTheContiguousFingerprintAcrossSegmentBoundaries) {
+    for (const std::size_t padding : {0U, 32U, 239U, 240U, 241U, 1024U, 4096U}) {
+        const std::string before = "auto Store.";
+        const std::string between = "(int m_value) {";
+        const std::string kept = std::string(padding, ' ') + "client.self.m(); m_value += 42; ";
+        const std::string ending = "(m_value); /* enough bytes to pair */ }";
+        const OneDef fixture("m", before + "m" + between + kept + "this->m" + ending);
+        const auto expected =
+            core::hash64(before + marker + between + kept + "this->" + marker + ending);
+        EXPECT_EQ(fixture.shape(), expected == 0 ? 1 : expected) << padding;
+    }
+    // Literal marker bytes do not count toward the minimum either.
+    const std::string short_body(indexer::min_shape_bytes - 1, 'x');
+    EXPECT_EQ(OneDef("m", "def m(): " + short_body + marker).shape(), 0U);
+}
+
+/// Generated JS definition spans, without involving the parser or its budgets.
+struct ShapeFile {
+    FileFacts facts;
+    std::string text;
+
+    ShapeFile(std::uint32_t definitions, bool nested) {
+        for (std::uint32_t d = 0; d < definitions; ++d) {
+            const std::string name = "fn" + std::to_string(1000 + d);
+            const auto begin = size();
+            text += "function ";
+            const auto at = size();
+            text += name;
+            const auto name_end = size();
+            text += "() {";
+            facts.defs.kind.push_back(analysis::extract::DefKind::function);
+            facts.defs.name.push_back(
+                {static_cast<std::uint32_t>(facts.strings.size()), name_end - at});
+            facts.strings += name;
+            facts.defs.name_range.push_back({{at, name_end}, 0, 0, 0, 0});
+            facts.defs.signature.push_back({begin, size()});
+            text += "\n  consume(first_argument, second_argument);\n  " + name + "();\n";
+            if (!nested) {
+                text += "}\n";
+            }
+            facts.defs.range.push_back({{begin, size()}, 0, 0, 0, 0});
+        }
+        if (nested) {
+            for (auto it = facts.defs.range.rbegin(); it != facts.defs.range.rend(); ++it) {
+                text += "}\n";
+                it->bytes.end = size();
+            }
+        }
+    }
+
+    std::uint32_t size() const { return static_cast<std::uint32_t>(text.size()); }
+};
+
+TEST(EngineDefShape, FlatAndNestedSpansHaveBoundedWorkPerSourceByte) {
+    for (const bool nested : {false, true}) {
+        for (const std::uint32_t size : {16U, 64U, 256U, 1024U}) {
+            SCOPED_TRACE(testing::Message() << "nested=" << nested << ", definitions=" << size);
+            ShapeFile source(size, nested);
+            if (nested) {
+                // Charge overlapping signatures too, independently of the shape budget.
+                for (std::uint32_t d = 0; d < size; ++d) {
+                    source.facts.defs.signature[d].end = source.facts.defs.range[d].bytes.end - 48;
+                }
+            }
+            std::array<std::size_t, 3> work{};
+            const auto digests = indexer::file_digests(source.facts, source.text, &work);
+            ASSERT_EQ(digests.size(), size);
+            for (const auto bytes : work) {
+                EXPECT_GT(bytes, 0U);
+                EXPECT_LE(bytes, 8U * source.text.size());
+            }
+            EXPECT_EQ(digests.front().shape == std::numeric_limits<std::uint64_t>::max(), nested);
+            EXPECT_NE(digests.back().shape, std::numeric_limits<std::uint64_t>::max());
+        }
+    }
+}
+
+TEST(EngineDefShape, NormalizationNeedsNoHeapAndHasFixedScratch) {
+    const ShapeFile source(32, true);
+    for (std::uint32_t d = 0; d < source.facts.defs.size(); ++d) {
+        const auto [work, scratch] = indexer::def_shape_work(source.facts, d, source.text);
+        std::uint64_t shape = 0;
+        const auto allocations = perf::count_allocations(
+            [&] { shape = indexer::def_shape(source.facts, d, source.text); });
+        EXPECT_NE(shape, 0U);
+        EXPECT_GT(work, 0U);
+        EXPECT_EQ(allocations.bytes, 0U);
+        EXPECT_LE(scratch, 1024U);
+    }
+}
+
+TEST(EngineDefShape, CompleteRangesAgreeAcrossOffsetsAndDigestWorkPaths) {
+    const OneDef small("m", "def m(): return some_complete_expression()\n");
+    const auto small_digest = indexer::file_digests(small.facts, small.text, nullptr).front();
+    EXPECT_EQ(small_digest.body, core::hash64(small.text));
+    EXPECT_EQ(small_digest.signature, core::hash64("def m():"));
+    EXPECT_EQ(small_digest.shape, small.shape());
+
+    ShapeFile nested(64, true);
+    nested.facts.defs.signature[1].end = nested.facts.defs.range[1].bytes.end - 48;
+    const auto shared = indexer::file_digests(nested.facts, nested.text, nullptr);
+    // Row 0 consumes the direct budget. Row 1 starts unaligned and uses the shared table.
+    const auto span = nested.facts.defs.range[1].bytes;
+    const auto declaration = nested.facts.defs.name_range[1].bytes;
+    const auto signature_end = nested.facts.defs.signature[1].end;
+    const auto single = [&](std::string text, std::uint32_t offset, std::uint32_t split) {
+        OneDef shifted("fn1001", std::string(offset, ' ') + std::move(text));
+        shifted.facts.defs.range.front().bytes.begin = offset;
+        shifted.facts.defs.signature.front() = {offset, offset + split};
+        const auto shift = [=](std::uint32_t at) { return offset + at - span.begin; };
+        const analysis::extract::Span name{shift(declaration.begin), shift(declaration.end)};
+        shifted.facts.defs.name_range.front().bytes = name;
+        return indexer::file_digests(shifted.facts, shifted.text, nullptr).front();
+    };
+    const auto original = nested.text.substr(span.begin, span.end - span.begin);
+    const auto moved = single(original, 17, signature_end - span.begin);
+    EXPECT_EQ(shared[1].body, moved.body);
+    EXPECT_EQ(shared[1].signature, moved.signature);
+
+    const auto last = nested.facts.defs.range.back().bytes;
+    auto changed = nested.text;
+    changed[last.end - 6] = 'X';
+    const auto edited = indexer::file_digests(nested.facts, changed, nullptr);
+    EXPECT_NE(shared.front().body, edited.front().body);
+    EXPECT_NE(shared[1].body, edited[1].body);
+    EXPECT_NE(shared.back().body, edited.back().body);
+    EXPECT_EQ(shared.front().signature, edited.front().signature);
+    EXPECT_EQ(shared.back().signature, edited.back().signature);
+    changed[signature_end - 1] = 'X';
+    const auto signed_edit = indexer::file_digests(nested.facts, changed, nullptr);
+    EXPECT_NE(shared[1].signature, signed_edit[1].signature);
+}
+
 constexpr std::string_view body = "\n    total = 0\n    for item in items:\n"
                                   "        total += weigh(item)\n    return total\n";
 
@@ -125,6 +274,20 @@ TEST(EngineDefShape, IsTheSameAcrossARenameAndDiffersAfterAnEdit) {
                                               "node.children:\n        traverse(child)\n"
                                               "    visit(node)\n")
                                .shape());
+}
+
+TEST(EngineDefShape, LongNamesDeclineOnlyRenameInference) {
+    const std::string name(129, 'x');
+    const OneDef source(name, "def " + name + "():" + std::string(body));
+    ASSERT_NE(source.shape(), 0U);
+    const auto first = indexer::file_digests(source.facts, source.text, nullptr).front();
+    EXPECT_EQ(first.shape, std::numeric_limits<std::uint64_t>::max());
+    auto changed = source.text;
+    changed.back() = ' ';
+    const auto last = indexer::file_digests(source.facts, changed, nullptr).front();
+    EXPECT_EQ(last.shape, first.shape);
+    EXPECT_EQ(last.signature, first.signature);
+    EXPECT_NE(last.body, first.body);
 }
 
 TEST(EngineDefShape, ARenameOntoANameTheBodyAlreadyUsedPairs) {
@@ -253,6 +416,28 @@ TEST(EngineSymbolDiff, AnExactMoveIsNotARenameAndItsShapeCountsTowardAmbiguity) 
     EXPECT_EQ(pairs[0].removed, 0U);
     EXPECT_EQ(pairs[0].added, 1U);
     EXPECT_FALSE(pairs[0].renamed);
+}
+
+TEST(EngineSymbolDiff, UnreadShapesCannotPairOrMakeOtherRenamesLookUnique) {
+    constexpr auto unread = std::numeric_limits<std::uint64_t>::max();
+    const std::vector<indexer::SymbolDelta> deltas{
+        delta("unknown_old", "function", 1, std::nullopt, unread),
+        delta("unknown_new", "function", std::nullopt, 2, unread),
+        delta("old", "function", 3, std::nullopt, 10),
+        delta("new", "function", std::nullopt, 4, 10),
+        delta("move", "function", 5, std::nullopt, unread),
+        delta("move", "function", std::nullopt, 5, unread),
+        delta("old_type", "class", 6, std::nullopt, 20),
+        delta("new_type", "class", std::nullopt, 7, 20),
+    };
+    const auto pairs = indexer::pair_moves(deltas);
+    ASSERT_EQ(pairs.size(), 2U);
+    EXPECT_EQ(pairs[0].removed, 4U);
+    EXPECT_EQ(pairs[0].added, 5U);
+    EXPECT_FALSE(pairs[0].renamed);
+    EXPECT_EQ(pairs[1].removed, 6U);
+    EXPECT_EQ(pairs[1].added, 7U);
+    EXPECT_TRUE(pairs[1].renamed);
 }
 
 } // namespace

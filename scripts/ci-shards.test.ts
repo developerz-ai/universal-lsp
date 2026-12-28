@@ -1,6 +1,7 @@
 import { describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { lanes, planCi, tidyMost } from './lib/ci-plan.ts';
+import { lanes, MOST_LANES, type PlanInput, planCi, tidyMost } from './lib/ci-plan.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
+import { COSTS, parseCosts, parseShard, partition, selection } from './lib/suite-shards.ts';
 import { LANE_JOBS } from './suite-costs.ts';
 
 // A hang guard, not a speed check: these start real processes, and 5 s is not enough
@@ -32,6 +33,15 @@ interface Job {
   strategy?: { 'fail-fast'?: boolean; matrix: Record<string, unknown> };
 }
 const jobs = (Bun.YAML.parse(ci) as { jobs: Record<string, Job> }).jobs;
+const pull = (changed: string[], reach: PlanInput['reach']) =>
+  planCi({
+    event: 'pull_request',
+    changed,
+    portable: changed,
+    releaseOnly: false,
+    proven: false,
+    reach,
+  });
 
 describe('a suite split across jobs', () => {
   it('is configured, built and tested whatever the shard, and one red shard cancels none', () => {
@@ -77,6 +87,32 @@ describe('a suite split across jobs', () => {
     );
   });
 
+  it('the planned clang cells select every test once, including bare registrations', async () => {
+    const table: { dev?: unknown } = await Bun.file(`${REPO_ROOT}/${COSTS}`).json();
+    const costs = parseCosts(table.dev, COSTS);
+    const suites = Object.entries({ ...costs, new_suite_test: 1 }).map(([name, seconds]) => ({
+      name,
+      seconds,
+      objects: new Set<string>(),
+    }));
+    const suiteNames = suites.map(({ name }) => name);
+    const registered = [...suiteNames.map((name) => `${name}.Smoke`), 'bare_ctest_smoke'];
+    for (const reach of ['narrow', 'wide'] as const) {
+      const { dev } = pull(['CMakePresets.json'], reach);
+      const groups = partition(suites, dev.length);
+      const selections = dev.map(({ shard }) => selection(groups, parseShard(shard)));
+      expect(selections.flatMap(({ owns }) => owns).sort()).toEqual(suiteNames.toSorted());
+      const selected = selections.flatMap(({ ctest: [mode, pattern] }) => {
+        if (!pattern || (mode !== '-R' && mode !== '-E')) {
+          throw new Error(`Expected a CTest shard filter, got ${mode} ${pattern}`);
+        }
+        const filter = new RegExp(pattern);
+        return registered.filter((name) => filter.test(name) === (mode === '-R'));
+      });
+      expect(selected.sort()).toEqual(registered.toSorted());
+    }
+  });
+
   it('saves an archive only from a job that compiled every object of its tree', () => {
     const saves = (id: string) =>
       (jobs[id]?.steps ?? []).filter((s) => s.uses?.startsWith('actions/cache/save@'));
@@ -97,19 +133,13 @@ describe('a suite split across jobs', () => {
 
 describe('the job budget', () => {
   /** The lanes of a pull request's run, with as many clang-tidy jobs as it asks for or gets. */
-  const prLanes = (changed: string[], reach: 'narrow' | 'wide', tidy: number) => {
-    const plan = planCi({
-      event: 'pull_request',
-      changed,
-      portable: changed,
-      releaseOnly: false,
-      proven: false,
-      reach,
-    });
-    return { lanes: lanes(plan) + Math.min(tidy, tidyMost(plan)), tidy: tidyMost(plan) };
+  const prLanes = (changed: string[], reach: PlanInput['reach'], tidy: number) => {
+    const plan = pull(changed, reach);
+    const cap = tidyMost(plan);
+    return { lanes: lanes(plan) + Math.min(tidy, cap), tidy: cap };
   };
 
-  it('an ordinary pull request is 7 lanes, and the widest leaves 2 of the 20 the org may run', () => {
+  it('an ordinary pull request is 8 lanes, and the widest leaves 2 of the 20 the org may run', () => {
     // Every job is one of these: a lane added to ci.yml is counted here too.
     const all = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'fill'];
     // The last one runs on main alone. The others are over before a lane starts, or start after.
@@ -117,11 +147,85 @@ describe('the job budget', () => {
     expect(Object.keys(jobs).sort()).toEqual([...all, ...rest].sort());
     // An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
-    expect(prLanes(engine, 'narrow', 1).lanes).toBe(7);
+    expect(prLanes(engine, 'narrow', 1).lanes).toBe(8);
     // Most of the engine to compile and lint again.
     expect(prLanes(engine, 'wide', 99)).toEqual({ lanes: 16, tidy: 8 });
     // On all three systems too: a change of the build itself.
+    expect(prLanes(['CMakePresets.json'], 'narrow', 99)).toEqual({ lanes: 18, tidy: 8 });
     expect(prLanes(['CMakePresets.json'], 'wide', 99)).toEqual({ lanes: 18, tidy: 6 });
+  });
+
+  it('refuses to plan away required clang-tidy coverage if the other lanes fill the cap', () => {
+    const plan = pull(['CMakePresets.json'], 'wide');
+    const full = {
+      ...plan,
+      asan: [...plan.asan, ...Array<string>(MOST_LANES - lanes(plan)).fill('extra')],
+    };
+    expect(() => tidyMost(full)).toThrow(`within the ${MOST_LANES}-job cap`);
+  });
+});
+
+describe('Aggregate CI', () => {
+  it('requires success from planned lanes on both reaches and allows unplanned skips', async () => {
+    const grade = jobs.ci?.steps.find(({ name }) => name === 'Grade build lanes');
+    const output = (name: string) => `\${{ needs.detect.outputs.${name} }}`;
+    const result = (job: string) => `\${{ needs.${job}.result }}`;
+    expect(grade?.if).toBe('always()');
+    expect(grade?.env).toEqual({
+      GUARDS_RESULT: result('guards'),
+      SCRIPTS_RESULT: result('scripts'),
+      DEV: output('dev'),
+      DEV_RESULT: result('build'),
+      ASAN: output('asan'),
+      ASAN_RESULT: result('sanitizers'),
+      RELEASE: output('build_needed'),
+      RELEASE_RESULT: result('release'),
+      PORTABILITY: output('portability'),
+      PORTABILITY_RESULT: result('portability'),
+    });
+    const exit = (env: Record<string, string>) =>
+      Bun.spawn(['bash', '-c', grade?.run ?? 'exit 99'], {
+        env: { PATH: process.env.PATH, ...env },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+    for (const reach of ['narrow', 'wide'] as const) {
+      const plan = pull(['CMakePresets.json'], reach);
+      const env = {
+        GUARDS_RESULT: 'success',
+        SCRIPTS_RESULT: 'success',
+        DEV: JSON.stringify(plan.dev),
+        DEV_RESULT: 'success',
+        ASAN: JSON.stringify(plan.asan),
+        ASAN_RESULT: 'success',
+        RELEASE: String(plan.build),
+        RELEASE_RESULT: 'success',
+        PORTABILITY: JSON.stringify(plan.portability),
+        PORTABILITY_RESULT: 'success',
+      };
+      expect(await exit(env)).toBe(0);
+      for (const name of ['DEV', 'ASAN', 'RELEASE', 'PORTABILITY']) {
+        for (const result of ['failure', 'cancelled', 'skipped']) {
+          expect(await exit({ ...env, [`${name}_RESULT`]: result })).toBe(1);
+        }
+        expect(await exit({ ...env, [name]: '' })).toBe(1);
+      }
+    }
+    const docs = {
+      GUARDS_RESULT: 'success',
+      SCRIPTS_RESULT: 'success',
+      DEV: '[]',
+      DEV_RESULT: 'skipped',
+      ASAN: '[]',
+      ASAN_RESULT: 'skipped',
+      RELEASE: 'false',
+      RELEASE_RESULT: 'skipped',
+      PORTABILITY: '[]',
+      PORTABILITY_RESULT: 'skipped',
+    };
+    expect(await exit(docs)).toBe(0);
+    expect(await exit({ ...docs, GUARDS_RESULT: 'skipped' })).toBe(1);
+    expect(await exit({ ...docs, SCRIPTS_RESULT: 'skipped' })).toBe(1);
   });
 });
 

@@ -1,5 +1,7 @@
 // The files of a workspace that a cache saved (Saved), read as a change comes by them.
+#include "analysis/extract/block_scopes.hpp"
 #include "analysis/resolve/family.hpp"
+#include "analysis/resolve/saved.hpp"
 #include "engine/core/error.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
@@ -7,49 +9,47 @@
 #include "workspace.hpp"
 
 #include <algorithm>
-#include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
+bool joins_eagerly(const extract::FileFacts& facts) {
+    const auto language = program_of(facts.language);
+    // The C family has separate preprocessor, include and specialization tables.
+    if (!facts.package.empty() || language == "c" || language == "cpp") {
+        return true;
+    }
+    std::optional<std::vector<std::uint32_t>> confined;
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (language == "rust" && defs.parent[d] == extract::kNone &&
+            (defs.modifiers[d] & extract::modifier::relocated) != 0) {
+            return true; // crate module paths, not necessarily named by this file
+        }
+        if (!detail::interface_method(facts, d) && !detail::extension_row(facts, d) &&
+            !(language == "php" && defs.kind[d] == extract::DefKind::function)) {
+            continue;
+        }
+        if (!confined) {
+            confined = extract::confined(facts);
+        }
+        if (!std::ranges::binary_search(*confined, d)) {
+            return true;
+        }
+    }
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        if (!detail::workspace_namespace(facts, i).empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 namespace {
 
-/// When a saved file's part in the tables beside its definitions' names has to be in them.
-enum class Joins : std::uint8_t {
-    /// Its packages, extensions or crates are asked for by whoever resolves, by no name.
-    at_once,
-    /// When a name is asked for: all of it is under names its facts have (Saved::may_have).
-    by_name,
-    /// It has none.
-    never,
-};
-
-/// By the language alone, whose file is not read for it.
-Joins joins(std::string_view language) {
-    constexpr std::array<std::string_view, 14> plain{
-        "bash",     "cmake", "css", "dockerfile", "graphql", "hcl",  "json",
-        "markdown", "make",  "nix", "scss",       "sql",     "toml", "yaml"};
-    if (std::ranges::find(plain, language) != plain.end()) {
-        return Joins::never;
-    }
-    return writes_from_anywhere(language) ? Joins::by_name : Joins::at_once;
-}
-
-/// Whether the file is in a table that no name of its own leads to, and nothing saved of it says
-/// so (Saved::sets_autoload, Saved::provides).
-bool found_by_no_name(const FileRecord& record) {
-    const auto& facts = record.surface();
-    return !facts.package.empty() || !record.folded.empty() || !record.rust_moved.empty() ||
-           facts.cpp.allocated() || record.file_class.has_value() ||
-           std::ranges::any_of(
-               facts.defs.modifiers,
-               [](extract::Modifiers m) { return (m & extract::modifier::receiver) != 0; }) ||
-           std::ranges::any_of(facts.imports.project_wide, [](auto wide) { return wide != 0; });
-}
-
-/// Throws where joins() is wrong about the language of `record`, or what is saved of `file`
-/// about its facts: an answer would miss the file.
+/// Throws if a saved summary would let an answer miss a contributing file.
 void check_joins(const Saved& saved, FileId file, const FileRecord& record) {
     const std::string path(saved.path(file));
     const bool sets = sets_autoload(record.surface());
@@ -61,15 +61,10 @@ void check_joins(const Saved& saved, FileId file, const FileRecord& record) {
                                                  : "has autoload settings it was not saved with"),
                                    "say of a file what its facts say (resolve::Saved)");
     }
-    const auto when = joins(record.surface().language);
-    const bool under_names = !record.mixins.empty() || !record.mixed_into.empty() ||
-                             !record.member_writes.empty() || !record.class_bases.empty();
-    if ((when != Joins::at_once && found_by_no_name(record)) ||
-        (when == Joins::never && under_names)) {
+    if (joins_eagerly(record.surface()) && !saved.joins_eagerly(file)) {
         throw core::InvariantError("resolve::FileRecords",
-                                   "'" + path + "' adds more to the tables than its language does",
-                                   "say in joins() (saved_files.cpp) when '" +
-                                       record.surface().language + "' files have to be read");
+                                   "'" + path + "' has workspace facts not in its join summary",
+                                   "say of a file what its facts say (resolve::Saved)");
     }
 }
 
@@ -140,14 +135,16 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
         if (saved->sets_autoload(file)) {
             autoload.set(file, Autoload::settings_of(saved->facts(file)->surface()));
         }
-        learn_autoload(*this, language(file));
-        if (const auto when = joins(saved->language(file)); when == Joins::at_once) {
+        const auto lang = language(file);
+        learn_autoload(*this, lang);
+        const auto& receivers = rules_of(*this, lang).receivers;
+        // These side tables also have keys supplied by the language rules or path, not facts.
+        // The remaining member writes, inheritance and mixins are joined by name on demand.
+        if (saved->joins_eagerly(file) || receivers.unseen_names == extract::UnseenNames::package ||
+            receivers.elsewhere.file_class) {
             join(file);
-        } else {
-            joined[file] = when == Joins::never;
-            if (saved->provides(file)) {
-                providing.push_back(file);
-            }
+        } else if (saved->provides(file)) {
+            providing.push_back(file);
         }
     }
 }

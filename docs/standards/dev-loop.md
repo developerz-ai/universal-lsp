@@ -31,7 +31,8 @@ and for C++ and plugin rules alone the nine that read those
 (`READS_PRODUCT` in `scripts/lib/narrow.ts`). When the change reaches what is built, it then builds
 the dev tree and runs its **whole** suite, not a part by subsystem: 15 minutes of CPU, so two or more
 minutes on 8 cores. One suite is `bin/dev test <regex>`. With nothing changed since `origin/main` it
-says so and stops. The full gate and CI run every step whole.
+says so and stops. The full local gate runs the whole suite; CI distributes suites across jobs
+as described below.
 
 ## Sharing a machine, and a checkout
 
@@ -270,19 +271,19 @@ the instructions each function runs, under callgrind.
 each kind of change), and every other job follows its outputs. Minutes are billed per job,
 rounded up; nothing runs on a schedule.
 
-| The run is for                             | It runs                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------ |
-| a docs-only change                         | detect, the guards, the script tests, the aggregate                            |
-| a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed      |
-| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 2 for macOS, one for objects              |
-| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                      |
-| … naming code macOS runs differently       | + the same on macOS                                                            |
-| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                   |
-| … changing how everything is built         | + both, and graph-lite standalone on both                                      |
-| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes |
-| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache  |
-| any other push to `main`                   | everything, both compilers, clang-tidy on every source                         |
-| a release PR, and its merge                | detect, the guards, the script tests, the aggregate                            |
+| The run is for                             | It runs                                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------------------------- |
+| a docs-only change                         | detect, the guards, the script tests, the aggregate                                   |
+| a pull request that builds                 | + 2 clang dev shards, 4 ASan + UBSan shards, the release build, clang-tidy as needed  |
+| … with most of the engine to compile again | also shares compilation, splits macOS when selected, and adds one release objects job |
+| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                             |
+| … naming code macOS runs differently       | + the same on macOS                                                                   |
+| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                          |
+| … changing how everything is built         | + both, and graph-lite standalone on both                                             |
+| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes        |
+| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache         |
+| any other push to `main`                   | everything, both compilers, clang-tidy on every source                                |
+| a release PR, and its merge                | detect, the guards, the script tests, the aggregate                                   |
 
 Where the shortcuts come from, and what holds them:
 
@@ -335,7 +336,7 @@ Where the shortcuts come from, and what holds them:
   its own objects (`fill`, which waits for the guards and which `Aggregate CI` does not wait for).
 - **No lane starts before the guards and the script tests are green.** Two jobs side by side, about 40
   seconds. Waiting for the build as well would start the longest lane minutes later on every green run.
-- **The shards of a suite do not compile the same object twice.** On a push with most of the engine to
+- **Wide PR shards share common objects.** On a push with most of the engine to
   compile again, five ASan shards compiled 4,758 objects for 1,713 different ones, and that was the
   length of the run. Now each compiles its part of what several need, hands it to the others as an
   artifact of the same run, compiles what it alone needs, and takes theirs
@@ -375,8 +376,9 @@ Where the shortcuts come from, and what holds them:
   (`scripts/lib/tidy-db.ts`), so a new test no longer costs every header its verdict. A failure
   is never cached. Suspect a stale hit:
   `rm -rf build/dev/tidy-cache`.
-- **The suites are sharded by test binary** (see [testing.md](testing.md)), into more jobs when
-  over 40 sources are to compile again. The clang-tidy plan counts them: a verdict and an object
+- **The suites are sharded by test binary** (see [testing.md](testing.md)). Clang dev uses both
+  shards on every PR that builds, even when little recompiles. Wide PRs also share objects and
+  split macOS when selected. The clang-tidy plan counts sources: a verdict and an object
   are made from the same bytes (`reachOf`, `SHARDS` in `scripts/lib/ci-plan.ts`). When the
   shards' Test steps drift more than a minute apart:
   `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/suite-costs.ts`.
@@ -396,22 +398,33 @@ Measured, from the logs of five runs of 2026-12-21 and 22, before the present la
 | later push, few objects to compile (1 run)   | 90        | 19.7        | Windows 18.7, macOS 16.4, ASan 7.3           |
 | merge to `main`, proven, no cell of its own  | 48        | 16.0        | gcc 14.8                                     |
 
-The present layout. The first row and the last two are measured (runs 51959579413, 52021320637 and
-51961987348). The two between are **arithmetic, not measured runs**: what the jobs of run 51956279440
-compiled and linted, at its seconds for each, dealt out as the plan now does. Read the next wide runs
-(`bun run scripts/ci-minutes.ts`) before trusting them.
+**Narrow PR baseline.** In run [52195505377](https://github.com/developerz-ai/universal-lsp/actions/runs/52195505377),
+clang dev took 7m54s, including 5m59s of tests, and finished 3m04s after the last ASan + UBSan
+shard. In run [51956279440](https://github.com/developerz-ai/universal-lsp/actions/runs/51956279440),
+the two clang shards took 63s and 171s in their Test steps, but compiled more and ran on different
+runners. That run is not a comparable measurement of the narrow split.
 
-| A run for                                                | Lanes | Wall, min | Bound by                                      |
-| -------------------------------------------------------- | ----- | --------- | --------------------------------------------- |
-| engine PR, few objects to compile                        | 7     | 7         | the ASan tests                                |
-| engine PR, most objects to compile, 750 files to lint    | 16    | ~10       | clang-tidy, 8 jobs                            |
-| … with macOS and Windows beside it                       | 18    | ~13       | clang-tidy, 6 jobs                            |
-| a flag or a pin that makes every object of `dev` another | 16+   | 17        | dev shard 1, which has the vendored C as well |
-| the merge to `main`                                      | —     | 30        | gcc and Windows, whole                        |
+| PR run                   | Detect queue | To Aggregate CI | Runner time  | Rounded minutes |
+| ------------------------ | ------------ | --------------- | ------------ | --------------- |
+| 1.4 baseline, one shard  | 7s           | 9m24s           | 25m27s       | 31              |
+| Narrow, two clang shards | Not measured | Not measured    | Not measured | Not measured    |
+| Wide 1.5 candidate       | 18s          | 19m41s          | 199m44s      | 208             |
 
-What would bring the third row under ten: clang-tidy 22, which Ubuntu 26.04 has. Over 40 files it took 410 s of
-CPU where 18 took 614. It finds 30 things in the checks we enforce that 18 does not, and has 41 new checks
-to choose from.
+Queue is Detect job creation to runner start. Elapsed time is workflow creation to Aggregate CI
+completion. Runner time sums the jobs that ran in the CI workflow only; rounded minutes round up
+each job before summing and do not apply runner price multipliers. Aggregate CI itself queued for
+8s in the baseline and 7s in the [wide run](https://github.com/developerz-ai/universal-lsp/actions/runs/52240431151)
+at `3540ce53387e` on PR #523. The wide run exercised both portability platforms and finished behind
+clang-tidy shard 6/6. It predates the final Aggregate CI grading changes and is not a narrow
+before-and-after comparison. A comparable narrow run needs the same lanes and similar cache warmth.
+
+The two clang shards together cover all tests. The four sanitizer shards, portability selection,
+release smoke, clang-tidy coverage and whole-tree cache producers on `main` are unchanged.
+Aggregate CI rejects planned build lanes that did not run.
+
+Other measured runs: a flag or pin that invalidated every dev object took 17 minutes, led by
+dev shard 1 (52021320637); a merge to `main` took 30 minutes, led by whole GCC and Windows jobs
+(51961987348). Use `bun run scripts/ci-minutes.ts` to track aggregate runner cost over time.
 
 The merge costs what it makes stale: every cache is compiled for, and clang-tidy runs, on
 objects and files the pull request changed. The pull requests after it save that.

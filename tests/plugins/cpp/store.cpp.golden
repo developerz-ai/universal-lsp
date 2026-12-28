@@ -13,10 +13,10 @@ language cpp
 def module app @6:1-26:2 name@6:11-6:14 sig="namespace app"
   def class app::Store @8:1-15:2 name@8:7-8:12 sig="class Store : public Base"
     def method app::Store::size @10:17-10:29 name@10:17-10:21 vis=public mods=virtual sig="size() const"
-    def method app::Store::open @11:18-11:47 name@11:18-11:22 vis=public type=Store sig="open(const std::string& path)"
+    def method app::Store::open @11:18-11:47 name@11:18-11:22 vis=public type=Store! sig="open(const std::string& path)"
     def field app::Store::count_ @14:5-14:20 name@14:9-14:15 vis=private sig="int count_ = 0;"
   def method app::Store::size#1 @17:1-19:2 name@17:12-17:16 sig="int Store::size() const"
-  def method app::Store::open#1 @21:1-24:2 name@21:14-21:18 type=Store sig="Store Store::open(const std::string& path)"
+  def method app::Store::open#1 @21:1-24:2 name@21:14-21:18 type=Store! sig="Store Store::open(const std::string& path)"
 def function StoreTest.OpensEmpty @28:1-31:2 name@28:17-28:27 sig="TEST(StoreTest, OpensEmpty)"
 ref inherit Base @8:22-8:26 in=app::Store
 ref type Store @11:12-11:17 in=app::Store
@@ -33,7 +33,7 @@ ref type app @29:14-29:17 in=StoreTest.OpensEmpty
 ref type Store @29:19-29:24 in=StoreTest.OpensEmpty recv=app
 ref call open @29:26-29:30 in=StoreTest.OpensEmpty recv=app::Store
 ref call EXPECT_EQ @30:5-30:14 in=StoreTest.OpensEmpty
-ref call size @30:17-30:21 in=StoreTest.OpensEmpty recv=s rpath=app::Store::open()
+ref call size @30:17-30:21 in=StoreTest.OpensEmpty recv=s rpath=app::Store::open() copy
 bind path: std::string in=app::Store::open
 bind path: std::string in=app::Store::open
 import "store.hpp" @1:1-2:1

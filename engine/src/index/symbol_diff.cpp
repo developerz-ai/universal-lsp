@@ -1,9 +1,12 @@
 #include "engine/index/symbol_diff.hpp"
 
+#include "engine/index/def_shape.hpp"
+
 #include <algorithm>
 #include <map>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ulsp::indexer {
 namespace {
@@ -218,6 +221,7 @@ std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
 
     Join by_text(2 * deltas.size());
     Join by_shape(2 * deltas.size());
+    std::unordered_set<std::string_view> kinds_with_unread_shapes;
     for (std::size_t i = 0; i < deltas.size(); ++i) {
         const auto& d = deltas[i];
         const auto change = d.change();
@@ -225,12 +229,16 @@ std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
         // the optionals are checked again so that is not taken on trust.
         if (change == SymbolChangeKind::removed && d.before.has_value()) {
             by_text[{d.kind, d.before->body}].removed.add(i);
-            if (d.before->shape != 0) {
+            if (d.before->shape == unread_shape) {
+                kinds_with_unread_shapes.insert(d.kind);
+            } else if (d.before->shape != 0) {
                 by_shape[{d.kind, d.before->shape}].removed.add(i);
             }
         } else if (change == SymbolChangeKind::added && d.after.has_value()) {
             by_text[{d.kind, d.after->body}].added.add(i);
-            if (d.after->shape != 0) {
+            if (d.after->shape == unread_shape) {
+                kinds_with_unread_shapes.insert(d.kind);
+            } else if (d.after->shape != 0) {
                 by_shape[{d.kind, d.after->shape}].added.add(i);
             }
         }
@@ -245,6 +253,10 @@ std::vector<MovedPair> pair_moves(const std::vector<SymbolDelta>& deltas) {
         }
     }
     for (const auto& [shape, sides] : by_shape) {
+        // An unread shape of this kind could make an apparent 1:1 join ambiguous.
+        if (kinds_with_unread_shapes.contains(shape.kind)) {
+            continue;
+        }
         if (sides.one_to_one() && !paired[sides.removed.first] && !paired[sides.added.first]) {
             out.push_back({sides.removed.first, sides.added.first, true});
         }

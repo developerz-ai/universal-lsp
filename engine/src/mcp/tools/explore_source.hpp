@@ -4,18 +4,20 @@
 #define ULSP_ENGINE_SRC_MCP_TOOLS_EXPLORE_SOURCE_HPP
 
 #include "engine/index/explore_rank.hpp"
-#include "engine/mcp/code_tools.hpp"
 #include "engine/render/budget.hpp"
 #include "engine/render/source_block.hpp"
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <set>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace ulsp::mcp::detail {
+
+class SourceCache;
 
 /// Containers (a namespace, a module) span whole files: never their source.
 bool container(const analysis::index::SymbolTable& t, indexer::Row row);
@@ -70,9 +72,17 @@ std::string fit_lines(const std::string& text, std::size_t room);
 /// The symbols whose source is shown, of the files that may be.
 class SourceChoice {
 public:
+    struct SelectedFile {
+        std::uint32_t id;
+        std::reference_wrapper<const render::SourceFile> source; // that same file, even if stale
+        std::vector<std::size_t> shown; // indices into the ranking, populated by fill()
+    };
+
+    /// `sources` owns the borrowed file reads and must outlive this choice and its results.
     /// `focus`: indices into the ranking of what the query names; empty: it names nothing.
-    SourceChoice(const ToolEnv& env, const indexer::ExploreRanking& ranking,
-                 std::vector<FileGroup> files, const std::set<std::size_t>& focus);
+    SourceChoice(const indexer::IndexSnapshot& snap, SourceCache& sources,
+                 const indexer::ExploreRanking& ranking, const std::vector<FileGroup>& files,
+                 const std::set<std::size_t>& focus);
 
     /// About how many characters the source of everything the query names takes, with the line
     /// and the fence around each file's.
@@ -84,12 +94,7 @@ public:
     /// some query term named nothing.
     void fill(std::size_t budget);
 
-    const std::vector<FileGroup>& files() const noexcept { return files_; }
-
-    const render::SourceFile& source(std::size_t file) const { return sources_.at(file); }
-
-    /// Of files()[file]: indices into the ranking.
-    const std::vector<std::size_t>& shown(std::size_t file) const { return shown_.at(file); }
+    const std::vector<SelectedFile>& files() const noexcept { return files_; }
 
 private:
     struct Pool {
@@ -100,8 +105,7 @@ private:
     void take(const Pool& pool, const std::vector<std::size_t>& chosen);
     std::size_t left(std::size_t budget) const noexcept;
 
-    std::vector<FileGroup> files_;
-    std::vector<render::SourceFile> sources_; // of files_
+    std::vector<SelectedFile> files_;
     bool focused_ = false;
     bool neighbours_ = false;
     Pool named_;
@@ -109,7 +113,6 @@ private:
     Pool walked_;
     std::size_t wanted_ = 0;
     std::size_t filled_ = 0;
-    std::vector<std::vector<std::size_t>> shown_; // of files_
 };
 
 } // namespace ulsp::mcp::detail

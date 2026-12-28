@@ -1,5 +1,6 @@
 #include "engine/index/file_record.hpp"
 
+#include "analysis/resolve/saved.hpp"
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
@@ -20,7 +21,8 @@ FactsSummary summarize(const analysis::extract::FileFacts& facts) {
             has(TestKind::test) || has(TestKind::suite) || has(TestKind::titled),
             has(TestKind::named),
             analysis::resolve::sets_autoload(facts),
-            has(TestKind::provider) || has(TestKind::everywhere)};
+            std::ranges::any_of(kinds, analysis::extract::provides),
+            analysis::resolve::joins_eagerly(facts)};
 }
 
 Extracted::Extracted(analysis::extract::FactsKey key_, analysis::extract::FileFacts facts,

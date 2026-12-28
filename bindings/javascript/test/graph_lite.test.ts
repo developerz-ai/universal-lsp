@@ -2,14 +2,30 @@
  * Exercises the whole wrapper against the real shared library.
  *   GRAPH_LITE_LIBRARY=/path/to/libgraph-lite.so bun test
  */
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import {
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  truncateSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import * as gl from '../src/index.ts';
 import { Batch, Filter, Graph } from '../src/index.ts';
 
 let graph: Graph;
+beforeAll(() => {
+  const library = process.env[gl.LIBRARY_ENV];
+  if (!library || !isAbsolute(library) || !statSync(library).isFile()) {
+    throw new Error('Set GRAPH_LITE_LIBRARY to the absolute path of the rebuilt shared library');
+  }
+  gl.loadLibrary(library);
+  expect(gl.boundLibraryPath()).toBe(realpathSync(library));
+});
 beforeEach(() => {
   graph = new Graph();
 });
@@ -337,12 +353,68 @@ describe('persistence', () => {
       expect([loaded.nodeCount, loaded.edgeCount]).toEqual([5, 4]);
       expect(loaded.getProperty('node', at(nodes, 0), 'label')).toBe('alpha');
       expect([...loaded.traverse(at(nodes, 0))]).toEqual(nodes);
+      expect([...loaded.traverse(at(nodes, 4), { direction: 'reverse' })]).toEqual(
+        nodes.toReversed(),
+      );
+      const savedAgain = join(directory, 'saved-again.bin');
+      loaded.save(savedAgain);
+      expect(readFileSync(savedAgain)).toEqual(readFileSync(path));
       expect(loaded.addNode(1)).toBe(at(nodes, 4) + 1n);
     }
-    truncateSync(path, Math.floor(statSync(path).size / 2));
-    const error = thrown(() => Graph.load(path));
-    expect(error).toBeInstanceOf(gl.CorruptError);
-    expect(typeof error.offset).toBe('bigint');
+
+    // Change the second neighbor to another in-range node. Recompute
+    // the v2 checksums so the failure comes from adjacency, not integrity.
+    expect(gl.formatVersion()).toBe(2);
+    const assertCorrupt = (file: string, offset: number) => {
+      const error = thrown(() => Graph.load(file));
+      expect(error).toBeInstanceOf(gl.CorruptError);
+      expect(error.status).toBe(gl.Status.corrupt);
+      expect(error.operation).toBe('graph_lite_load');
+      expect(error.offset).toBe(BigInt(offset));
+    };
+    for (const [kind, original] of [
+      [8, 2], // outgoing neighbor
+      [11, 1], // incoming neighbor
+    ] as const) {
+      const image = readFileSync(path);
+      const table = 64;
+      const rowBytes = 64;
+      const rowCount = image.readUInt32LE(12);
+      const blockRow = table + (rowCount - 1) * rowBytes;
+      const blockBytes = 64 * 1024;
+      let blockIndex = 0;
+      let neighborOffset = 0;
+      for (let row = table; row < blockRow; row += rowBytes) {
+        const length = Number(image.readBigUInt64LE(row + 16));
+        if (image.readUInt32LE(row) === kind) {
+          const start = Number(image.readBigUInt64LE(row + 8));
+          expect(length).toBe(16);
+          neighborOffset = start + 4;
+          expect(image.readUInt32LE(neighborOffset)).toBe(original);
+          image.writeUInt32LE(0, neighborOffset);
+          const hash = Bun.hash.xxHash3(image.subarray(start, start + length));
+          image.writeBigUInt64LE(hash, row + 40);
+          const blocks = Number(image.readBigUInt64LE(blockRow + 8));
+          const blocksLength = Number(image.readBigUInt64LE(blockRow + 16));
+          image.writeBigUInt64LE(hash, blocks + 8 * blockIndex);
+          image.writeBigUInt64LE(
+            Bun.hash.xxHash3(image.subarray(blocks, blocks + blocksLength)),
+            blockRow + 40,
+          );
+          break;
+        }
+        blockIndex += Math.ceil(length / blockBytes);
+      }
+      expect(neighborOffset).toBeGreaterThan(table);
+      image.writeBigUInt64LE(Bun.hash.xxHash3(image.subarray(table, blockRow + rowBytes)), 48);
+      image.writeBigUInt64LE(Bun.hash.xxHash3(image.subarray(0, 56)), 56);
+      const damaged = join(directory, `damaged-${kind}.bin`);
+      writeFileSync(damaged, image);
+      assertCorrupt(damaged, neighborOffset);
+    }
+    const truncated = Math.floor(statSync(path).size / 2);
+    truncateSync(path, truncated);
+    assertCorrupt(path, truncated);
     expect(() => Graph.load(join(directory, 'absent.bin'))).toThrow(gl.IoError);
   });
 });

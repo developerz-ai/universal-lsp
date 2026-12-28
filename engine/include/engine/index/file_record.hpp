@@ -51,6 +51,9 @@ struct FactsSummary {
     /// (analysis::resolve::Saved).
     bool sets_autoload = false;
     bool provides = false;
+    /// A conservative classification of facts, not a promise that attach needs the file.
+    /// The persisted bit must match the classifier exactly, even for conservative positives.
+    bool joins_eagerly = false;
 
     friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
 };

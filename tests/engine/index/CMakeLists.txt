@@ -177,9 +177,10 @@ target_compile_definitions(engine_language_tier_test PRIVATE
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
+# def_shape_test also gates source-byte work with synthetic flat and nested files, without timing.
 ulsp_add_test(engine_agent_queries_test
     SOURCES agent_queries_test.cpp cpp_entity_queries_test.cpp def_shape_test.cpp doc_mentions_test.cpp
-            trace_parse_test.cpp
+            trace_parse_test.cpp ../perf/counted_alloc.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 

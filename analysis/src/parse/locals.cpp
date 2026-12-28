@@ -103,7 +103,10 @@ LocalsIndex::LocalsIndex(LocalCaptures& captures)
     }
     std::ranges::sort(outsides_, {}, [](const Outside& o) { return std::tie(o.scope, o.begin); });
     for (const auto& n : captures.links) {
-        links_.push_back({scope_at(n.position), n.name, n.file});
+        // `global count` outside every function: the file's own name, which is no other's.
+        if (const auto scope = scope_at(n.position); !scopes_[scope].file_scope) {
+            links_.push_back({scope, n.name, n.file});
+        }
     }
     std::ranges::sort(links_, {}, [](const Link& l) { return std::tie(l.scope, l.name); });
     place(captures);

@@ -20,7 +20,7 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
-/// What is nested deeper is read as `null`: Node's own nest two or three, and a file that nests a
+/// What is nested deeper is not read: Node's own nest two or three, and a file that nests a
 /// hundred thousand must not recurse the stack away.
 constexpr int kMaxDepth = 16;
 
@@ -79,10 +79,10 @@ private:
         auto kind = PackageValue::Kind::null; // or an empty list
         if (!path.empty()) {
             kind = PackageValue::Kind::file;
-        } else if (deeper && yyjson_is_obj(v)) {
-            kind = PackageValue::Kind::conditions;
-        } else if (deeper && yyjson_arr_size(v) != 0) {
-            kind = PackageValue::Kind::list;
+        } else if (yyjson_is_obj(v) || yyjson_arr_size(v) != 0) {
+            kind = !deeper            ? PackageValue::Kind::unread
+                   : yyjson_is_obj(v) ? PackageValue::Kind::conditions
+                                      : PackageValue::Kind::list;
         }
         values_.push_back(
             {.kind = kind, .condition = std::string(condition), .path = std::string(path)});
@@ -128,7 +128,8 @@ private:
         std::ptrdiff_t unmet = 0; // of `own_`, those that this project does not name
     };
 
-    /// What came of a value: the sets with which the search found a file in it, or a `null`.
+    /// What came of a value: the sets with which the search found a file in it, or what may be
+    /// one, or a `null`.
     struct Found {
         Sets file = 0;
         Sets null = 0;
@@ -163,6 +164,8 @@ private:
         switch (value.kind) {
         case PackageValue::Kind::file:
             offer(value, way);
+            [[fallthrough]];
+        case PackageValue::Kind::unread:
             return {.here = {.file = way.here}, .any = {.file = way.any}};
         case PackageValue::Kind::null:
             return {.here = {.null = way.here}, .any = {.null = way.any}};

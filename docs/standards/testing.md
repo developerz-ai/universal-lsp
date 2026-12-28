@@ -107,10 +107,11 @@ and a test costs a fraction of what it does at `-O0`. The `dev` suite stays at `
 - **Count the work, do not time it.** A time says who else was using the machine: at a load of
   30 on 8 cores, processor-time ratios that are 8 alone read 23 and 29, and a p99 was 6 ms or 190. What a time stood for can be counted, and is then the same on every run:
   - _how it grows_: `growth()`, the steps the code takes for eight times the input, against
-    `linear` (`tests/support/steps.hpp`; the suite names the sources it counts to
-    `ulsp_count_steps()`, `tests/CMakeLists.txt`). The count is of one build: a small inline
-    function (`std::string_view::size`) is in it when the linker takes the copy of a counted
-    source, and link order decides that. So take a size whose growth is well away from the bound
+    `linear` (`tests/support/steps.hpp`; `ulsp_count_steps()` in `tests/CMakeLists.txt` counts
+    every source of the libraries the suite names, but the folders it leaves out by name). The
+    count is of one build: a small inline function (`std::string_view::size`) is in it when the
+    linker takes the copy of a counted source, and link order decides that. And what grows as it
+    should hides some of what does not. So take a size whose growth is well away from the bound
     both with the fault and without it. Members in nested `#if`s, asked for one by one, grew 11.6
     or 12.6 at 250, by the build, against a bound of 12; at 500 they grew 14.4;
   - _how soon it stops_: `AtStep` asks for the stop at any step of the work, and the steps

@@ -1,11 +1,12 @@
 #pragma once
-// How much code runs, counted: the basic blocks this thread enters in the sources a suite names to
-// ulsp_count_steps() (tests/CMakeLists.txt). The same input takes the same steps on a busy machine
-// and on an idle one, so a bound on them says something of the code alone, where one on a clock,
-// processor time included, also says who else was running. Nothing in the code under test takes
-// part: a loop somebody adds is counted like the rest.
+// How much code runs, counted: the basic blocks this thread enters in the libraries a suite names
+// to ulsp_count_steps() (tests/CMakeLists.txt). The same input takes the same steps on a busy
+// machine and on an idle one, so a bound on them says something of the code alone, where one on a
+// clock, processor time included, also says who else was running. Nothing in the code under test
+// takes part: a loop somebody adds is counted like the rest, in a new source too.
 //
-// What is not named is not counted: a library's own loops (memchr, a regex) are one step each.
+// Another library's work is not counted: a loop of the C library (memchr) is one step, one of
+// graph-lite or of the engine none.
 
 #include <cstdint>
 #include <functional>
@@ -27,7 +28,7 @@ std::uint64_t steps_of(Run&& run) {
 
 /// How many times the steps of `cost(n)` those of `cost(8 * n)` are: 8 when the work is linear, 64
 /// when each thing is compared with every other. Infinite when nothing was counted, so that a
-/// source missing from ulsp_count_steps() is no pass. `cost(n)` runs once before it counts: what
+/// library missing from ulsp_count_steps() is no pass. `cost(n)` runs once before it counts: what
 /// a process does the first time, as loading a grammar, is no part of either, and would hide the
 /// growth of a test that runs alone.
 template <class Cost>

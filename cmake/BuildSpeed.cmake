@@ -96,6 +96,7 @@ if(WIN32 AND ULSP_PRECOMPILE)
 endif()
 
 function(ulsp_precompile target)
+    set_target_properties(${target} PROPERTIES ULSP_PRECOMPILED "${ARGN}") # tests/CMakeLists.txt
     if(NOT ULSP_PRECOMPILE)
         return()
     endif()

@@ -395,70 +395,26 @@ ulsp_add_test(analysis_cancellation_test
     LINK    ulsp::analysis
     LABELS  concurrency)
 
-# Work again, counted in the basic blocks of the sources named here (tests/support/steps.hpp).
-# Two suites: what resolving a call costs is lost among the steps of parsing its file.
+# Work again, counted in basic blocks (tests/support/steps.hpp). What resolving a call costs is lost
+# among the steps of parsing its file: a suite of its own, which does not count those.
 if(ULSP_COUNT_STEPS)
     ulsp_add_test(analysis_steps_test
         SOURCES language_load_steps_test.cpp query_steps_test.cpp route_patterns_steps_test.cpp
                 stop_steps_test.cpp text_steps_test.cpp xml_doc_steps_test.cpp
         LINK    ulsp::analysis)
-    ulsp_count_steps(analysis_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
-        src/extract/code_words.cpp src/extract/doc_text.cpp src/extract/file_facts.cpp
-        src/extract/xml_doc.cpp src/parse/go_new.cpp src/parse/local_captures.cpp src/parse/locals.cpp src/parse/parser_pool.cpp
-        src/parse/query_predicates.cpp src/parse/query_runner.cpp src/parse/route_patterns.cpp)
-    get_target_property(_tree_sitter vendor_tree_sitter SOURCES)
-    ulsp_count_steps(analysis_steps_test vendor_tree_sitter ${_tree_sitter})
+    ulsp_count_steps(analysis_steps_test ulsp_analysis)
+    ulsp_count_steps(analysis_steps_test vendor_tree_sitter)
 
     ulsp_add_test(analysis_resolve_steps_test
         SOURCES barrel_steps_test.cpp change_steps_test.cpp csharp_projects_steps_test.cpp
                 kotlin_extensions_steps_test.cpp rust_modules_steps_test.cpp
         LINK    ulsp::analysis)
-    ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
-        src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
-        src/resolve/definition_readers.cpp src/resolve/extension_names.cpp
-        src/resolve/extensions.cpp
-        src/resolve/import_readers.cpp src/resolve/imported_names.cpp
-        src/resolve/invalidation.cpp src/resolve/keyword_args.cpp
-        src/resolve/kotlin_lookup.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
-        src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
-        src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/python_super.cpp
-        src/resolve/python_uses.cpp src/resolve/qualified_receivers.cpp
-        src/resolve/receiver_members.cpp src/resolve/receivers.cpp
-        src/resolve/record_entries.cpp src/resolve/records.cpp
-        src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
-        src/resolve/reverse_names.cpp src/resolve/rust_items.cpp src/resolve/rust_modules.cpp
-        src/resolve/rust_moved.cpp src/resolve/rust_names.cpp src/resolve/rust_paths.cpp
-        src/resolve/saved_files.cpp src/resolve/type_names.cpp src/resolve/typed_receivers.cpp)
+    ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis UNCOUNTED src/extract src/parse)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp
         LINK    ulsp::analysis)
-    ulsp_count_steps(analysis_cpp_steps_test ulsp_analysis
-        src/extract/collector.cpp src/extract/collector_finish.cpp src/extract/collector_defs.cpp src/extract/collector_refs.cpp src/extract/bound_imports.cpp
-        src/extract/cpp_access.cpp src/extract/cpp_arguments.cpp src/extract/cpp_arity.cpp
-        src/extract/cpp_given.cpp src/extract/cpp_locals.cpp src/extract/cpp_macro_bodies.cpp
-        src/extract/cpp_preprocessor.cpp src/extract/cpp_receivers.cpp
-        src/extract/cpp_regions.cpp src/extract/cpp_scopes.cpp src/extract/cpp_types.cpp
-        src/extract/cpp_uses.cpp src/extract/file_facts.cpp src/graph/code_graph.cpp
-        src/parse/enum_macros.cpp src/parse/parser_pool.cpp src/parse/prefix_macros.cpp
-        src/parse/unseen_macros.cpp src/resolve/c_scopes.cpp
-        src/resolve/cpp_answers.cpp src/resolve/cpp_bare.cpp src/resolve/cpp_bases.cpp
-        src/resolve/cpp_blocks.cpp src/resolve/cpp_branches.cpp src/resolve/cpp_declarations.cpp
-        src/resolve/cpp_directives.cpp src/resolve/cpp_entities.cpp src/resolve/cpp_given.cpp
-        src/resolve/cpp_lookup.cpp src/resolve/cpp_macros.cpp src/resolve/cpp_names.cpp
-        src/resolve/cpp_overloads.cpp src/resolve/cpp_receivers.cpp src/resolve/imports.cpp
-        src/resolve/invalidation.cpp src/resolve/lookup.cpp src/resolve/lookup_global.cpp
-        src/resolve/elixir_callbacks.cpp src/resolve/go_interfaces.cpp
-        src/resolve/override_rules.cpp src/resolve/overrides.cpp
-        src/resolve/proven_bases.cpp src/resolve/providers.cpp src/resolve/python_super.cpp
-        src/resolve/qualified_names.cpp src/resolve/ruby_blocks.cpp src/resolve/ruby_methods.cpp
-        src/resolve/receiver_members.cpp src/resolve/receivers.cpp src/resolve/qualified_receivers.cpp
-        src/resolve/resolve_file.cpp src/resolve/resolver.cpp
-        src/resolve/rust_layout.cpp src/resolve/rust_modules.cpp src/resolve/rust_moved.cpp
-        src/resolve/rust_names.cpp src/resolve/rust_paths.cpp src/resolve/rust_places.cpp
-        src/resolve/translation_unit.cpp
-        src/resolve/typed_receivers.cpp src/resolve/type_names.cpp)
+    ulsp_count_steps(analysis_cpp_steps_test ulsp_analysis)
 endif()
 
 # Throughput of tags-only extraction, MB/s per core. Not a ctest: timing in a

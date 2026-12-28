@@ -120,7 +120,7 @@ target_compile_definitions(analysis_plugin_saves_test PRIVATE
 # The same of names that half of a repository defines, and what an edit of one costs.
 ulsp_add_test(analysis_crowded_names_test
     LISTED_CASES
-    SOURCES crowded_names_test.cpp
+    SOURCES crowded_names_test.cpp crowded_members_test.cpp
     LINK    ulsp::analysis)
 
 # What it once found, a row each.

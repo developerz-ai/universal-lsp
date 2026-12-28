@@ -377,7 +377,7 @@ void Overrides::object(std::uint32_t def) {
     Lookup there(ws_, at->file, rec(at->file).surface(), lookup_.consulted_, lookup_.stems_);
     there.at_ = at->at;
     auto proven = Provenance::resolved;
-    const auto type = there.type_named(at->type, at->enclosing, proven);
+    const auto type = there.type_in(*at, proven);
     if (!type || proven != Provenance::resolved) {
         return;
     }

@@ -200,6 +200,7 @@ add_library(ulsp_analysis
     src/resolve/msbuild.cpp
     src/resolve/msbuild_items.cpp
     src/resolve/toml.cpp
+    src/resolve/written_types.cpp
     src/resolve/xml.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
@@ -294,6 +295,7 @@ add_library(ulsp_analysis
     src/types/parameters.cpp
     src/types/provided.cpp
     src/types/parts.cpp
+    src/types/places.cpp
     src/types/patterns.cpp
     src/types/rebinds.cpp
     src/types/receiver_methods.cpp

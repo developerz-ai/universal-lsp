@@ -22,11 +22,21 @@ bool lists(const std::vector<std::string>& steps, std::string_view step) {
 } // namespace
 
 TypeIn Wrappers::read(std::string_view hint, TypeIn where) {
-    const auto [type, argument] = extract::wrapped(hint.substr(0, extract::first_step(hint)));
+    const auto [spelled, argument] = extract::wrapped(hint.substr(0, extract::first_step(hint)));
+    const auto [places, type] = extract::written(spelled);
     where.type = type;
     where.argument = argument;
     where.argument_in.reset();
     where.library = false;
+    where.also = places;
+    if (!places.empty() && places != extract::kManyPlaces) {
+        if (!argument.empty()) { // it says its own place, seen from the hint's
+            where.argument_in =
+                TypeIn::Place{.file = where.file, .enclosing = where.enclosing, .at = where.at};
+        }
+        where.enclosing = extract::next_place(where.also);
+        where.at = extract::kNone;
+    }
     return where;
 }
 

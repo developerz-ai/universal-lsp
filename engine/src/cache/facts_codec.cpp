@@ -274,6 +274,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     columns::get_column(in, f.snippets);
     read_column(in, f.snippet_languages, f.snippets.size(), "snippet_languages");
     detail::check_strings(in, f);
+    if (f.language == "java" || f.language == "kotlin" || f.language == "csharp" ||
+        f.language == "swift") {
+        detail::check_places(in, f);
+    }
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {

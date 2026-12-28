@@ -363,6 +363,15 @@ count as changed.
   that its clauses name together, and sees that one's names and what it imports, renamed or by
   `_`, from there to the end of the block. A package is one over all the modules of a build. Of a
   class and the object beside it a type means the class, and a receiver (`Till.open()`) the object.
+- <a id="where-a-type-is-written"></a>**Where a type is written** (`types/places.cpp`, Java, C#,
+  Kotlin and Swift): `Kit` in `class Spec extends Base` is the `Kit` that `Base` declares, and in the
+  class beside it the package's. A solved type is a name, so its hint says which definitions of the
+  file write that name (`in:5:Kit`, `extract::kWrittenIn`), where they are others than the one that
+  reads it, and the resolver looks it up there. Written in several, it is certain when it means one
+  type in all of them. Only a class with a base or with types in it, a C# namespace and a Swift
+  extension give names a meaning of their own; a file with none of these says nothing. A type may be a
+  path, `Outer.Inner` or `p1.Base`: its first name is what is looked up there, and each further one
+  is a member of the one before.
 - <a id="languages-that-share-packages"></a>**Languages that share packages**
   (`resolve/shared_packages.cpp`, from the plugins' `receivers.family` and `elsewhere`): a Java and
   a Kotlin file of one package see each other's types without an import, in the source sets each
@@ -927,6 +936,7 @@ has the design; the files:
 | `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
 | `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
+| `types/places`                                     | Where the file writes each type's name, so that it is looked up there                   |
 
 Extraction runs it for every file of a language with type rules (budgeted,
 cancellable); the rules' fingerprint is part of the extractor version. The

@@ -335,7 +335,8 @@ const std::map<std::string, const test::Project*> kProjects{
     {"python_scopes", &kScopedPython},
     {"routes", &kRoutes},
     {"shared_packages", &test::kSharedPackages},
-    {"shown", &test::kShown}};
+    {"shown", &test::kShown},
+    {"type_places", &test::kTypePlaces}};
 
 /// Two seeds a test, the one named and the next: each save builds a fresh graph to compare,
 /// which keeps a test under the per-test budget.
@@ -383,13 +384,13 @@ INSTANTIATE_TEST_SUITE_P(OpenImports, RandomSavesOfProjects,
 
 // What joins files that do not name each other: an autoloader, a test framework, a package, a
 // module between them; and what looks as if it did.
-INSTANTIATE_TEST_SUITE_P(Joined, RandomSavesOfProjects,
-                         testing::Combine(testing::Values("ambient_modules", "autoloads",
-                                                          "confined", "frameworks", "modules",
-                                                          "shared_packages", "shown"),
-                                          testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
-                                          testing::Values("extracted", "restored")),
-                         name_seed_start);
+INSTANTIATE_TEST_SUITE_P(
+    Joined, RandomSavesOfProjects,
+    testing::Combine(testing::Values("ambient_modules", "autoloads", "confined", "frameworks",
+                                     "modules", "shared_packages", "shown", "type_places"),
+                     testing::Values(1U, 3U, 5U, 7U, 9U, 11U),
+                     testing::Values("extracted", "restored")),
+    name_seed_start);
 
 INSTANTIATE_TEST_SUITE_P(Routes, RandomSavesOfProjects,
                          testing::Combine(testing::Values("routes"),
@@ -426,7 +427,8 @@ INSTANTIATE_TEST_SUITE_P(
     testing::Combine(testing::Values("a_crate_of_scopes", "ambient_modules", "autoloads",
                                      "confined", "crates", "frameworks", "given_items", "headers",
                                      "macros", "modules", "overrides", "php_scopes",
-                                     "python_scopes", "routes", "shared_packages", "shown"),
+                                     "python_scopes", "routes", "shared_packages", "shown",
+                                     "type_places"),
                      testing::Values(1U, 2U, 3U), testing::Values("extracted", "restored")),
     name_seed_start);
 

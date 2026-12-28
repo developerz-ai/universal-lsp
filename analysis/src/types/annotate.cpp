@@ -1,10 +1,12 @@
 #include "analysis/types/annotate.hpp"
 
 #include "analysis/parse/ts_handles.hpp"
+#include "places.hpp"
 
 #include <algorithm>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -139,7 +141,8 @@ void mutations(const FileTypes& types, extract::FileFacts& facts, Comments& comm
         }
     }
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        const auto type = extract::wrapped(facts.str(refs.receiver_type[r])).type;
+        const auto type =
+            extract::wrapped(extract::written(facts.str(refs.receiver_type[r])).type).type;
         if (refs.context[r] != extract::RefContext::call ||
             refs.receiver_via[r] != extract::TypeVia::type || shadowed.contains(type) ||
             !changes_in_place(types.rules(), type, facts.str(refs.name[r]))) {
@@ -240,6 +243,11 @@ public:
                 at_.erase(defs.name_range[same->second].bytes.begin);
             }
         }
+        if (in_classes_) {
+            places_.emplace(facts, [this](std::uint32_t at, std::string_view name) {
+                return hidden(at, name);
+            });
+        }
     }
 
     /// The hint for a type that one of these is; empty for any other, and where a
@@ -255,7 +263,8 @@ public:
     /// `hint`, whose first name is that of a type no scope declares, for a lookup from byte
     /// `at`: the file's (kFileType) where one of these has the name. In a class that has a
     /// type of the name, and a file that has none, kUndecided: another file's, or this one.
-    std::string seen_from(std::uint32_t at, std::string hint) const {
+    /// A name written in another place than `in`, the definition around `at`, says which (Places).
+    std::string seen_from(std::uint32_t at, std::uint32_t in, std::string hint) const {
         const auto whole = std::string_view(hint).substr(0, hint.find(' '));
         const auto name = extract::wrapped(whole).type;
         // `Option<Row>`: what is around the argument is lost where `Row` is one of these.
@@ -267,7 +276,7 @@ public:
             }
         }
         if (!hidden(at, name)) {
-            return hint;
+            return places_ ? places_->seen_from(in, std::move(hint)) : hint;
         }
         return in_classes_ && !top_.contains(name) ? std::string(extract::kUndecided)
                                                    : std::string(extract::kFileType) + hint;
@@ -298,13 +307,15 @@ private:
     StringMap<std::vector<extract::Span>> hides_;
     std::set<std::string, std::less<>> top_; // the types of the file or of a namespace in it
     bool in_classes_;
+    std::optional<Places> places_; // of a language whose classes scope types
 };
 
-/// The type a hint says a value of `type` has: its name, or a path that leads there.
-std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId type,
-                    std::uint32_t at) {
+/// The type a hint says a value of `type` has: its name, or a path that leads there. `at` is in
+/// definition `in`.
+std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId type, std::uint32_t at,
+                    std::uint32_t in) {
     if (auto name = types.hint(type); !name.empty()) {
-        return locals.seen_from(at, std::move(name));
+        return locals.seen_from(at, in, std::move(name));
     }
     if (auto local = locals.hint(types, type); !local.empty()) {
         return local;
@@ -313,7 +324,7 @@ std::string hint_of(const FileTypes& types, const LocalTypes& locals, TermId typ
         return std::string(callee) + "()";
     }
     auto path = types.foreign_path(type, true);
-    return path.empty() ? path : locals.seen_from(at, std::move(path));
+    return path.empty() ? path : locals.seen_from(at, in, std::move(path));
 }
 
 /// Defs::receiver of each method in an object literal: the type the literal is written for.
@@ -333,7 +344,7 @@ void implemented(const FileTypes& types, const LocalTypes& locals, extract::File
         if (method == methods.end()) {
             continue;
         }
-        const auto hint = hint_of(types, locals, each.type, each.name.begin);
+        const auto hint = hint_of(types, locals, each.type, each.name.begin, method->second);
         if (hint.empty() || hint == extract::kUndecided) {
             continue;
         }
@@ -399,6 +410,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
             continue;
         }
         const auto at = refs.range[r].bytes.begin;
+        const auto in = refs.enclosing[r];
         const auto say = [&](const std::string& hint, extract::TypeVia via) {
             if (as_path && hint == extract::kUndecided) {
                 return;
@@ -409,17 +421,17 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         if (!types.nominal_name(type).empty()) {
             const auto hint = types.hint(type); // `run(0)`, what `run` takes: a path of one step
-            say(locals.seen_from(at, hint), extract::taken(hint).callee.empty()
-                                                ? extract::TypeVia::type
-                                                : extract::TypeVia::member_path);
+            say(locals.seen_from(at, in, hint), extract::taken(hint).callee.empty()
+                                                    ? extract::TypeVia::type
+                                                    : extract::TypeVia::member_path);
         } else if (const auto local = locals.hint(types, type); !local.empty()) {
             say(local, extract::TypeVia::type);
         } else if (const auto own = types.built_in(type); !own.empty()) {
-            say(locals.seen_from(at, std::string(own)), extract::TypeVia::type);
+            say(locals.seen_from(at, in, std::string(own)), extract::TypeVia::type);
         } else if (const auto callee = types.external_callee(type); !callee.empty()) {
             say(std::string(callee), extract::TypeVia::call_result);
         } else if (auto path = types.foreign_path(type); !path.empty()) {
-            say(locals.seen_from(at, std::move(path)), extract::TypeVia::member_path);
+            say(locals.seen_from(at, in, std::move(path)), extract::TypeVia::member_path);
         }
     }
     auto& d = facts.defs;
@@ -442,7 +454,7 @@ void annotate(const FileTypes& types, extract::FileFacts& facts, TSNode root,
         const auto type = it->second->type;
         // C's column says a typedef's struct as it is spelled.
         const auto seen = [&](std::string hint) {
-            return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, std::move(hint));
+            return c ? hint : locals.seen_from(d.name_range[i].bytes.begin, i, std::move(hint));
         };
         const auto say = [&](std::uint32_t row, const Site& site, std::string hint) {
             if (hint != extract::kUndecided) {

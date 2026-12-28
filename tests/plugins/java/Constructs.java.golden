@@ -50,8 +50,8 @@ def class Constructs @10:1-167:2 name@10:14-10:24 vis=public sig="public class C
   def constant Constructs.LIMIT @11:5-11:39 name@11:29-11:34 vis=public mods=static,final sig="public static final int LIMIT = 8;"
   def field Constructs.counter @12:5-12:32 name@12:24-12:31 vis=private mods=static sig="private static int counter;"
   def field Constructs.repo @13:5-13:31 name@13:26-13:30 vis=protected mods=final type=Repo sig="protected final Repo repo;"
-  def field Constructs.shapes @14:5-14:40 name@14:25-14:31 vis=private type=List sig="private List<Shape> shapes, extras;"
-  def field Constructs.extras @14:5-14:40 name@14:33-14:39 vis=private type=List sig="private List<Shape> shapes, extras;"
+  def field Constructs.shapes @14:5-14:40 name@14:25-14:31 vis=private type=in:1/35:List sig="private List<Shape> shapes, extras;"
+  def field Constructs.extras @14:5-14:40 name@14:33-14:39 vis=private type=in:1/35:List sig="private List<Shape> shapes, extras;"
   def method Constructs.Constructs @24:5-26:6 name@24:12-24:22 vis=public sig="public Constructs(Repo repo)"
   def interface Constructs.Shape @28:5-40:6 name@28:29-28:34 vis=public sig="public sealed interface Shape permits Square, Circle"
     def constant Constructs.Shape.PI @29:9-29:26 name@29:16-29:18 sig="double PI = 3.14;"
@@ -103,7 +103,7 @@ ref write shapes @21:9-21:15 in=Constructs
 ref read List @21:18-21:22 in=Constructs
 ref call of @21:23-21:25 in=Constructs recv=List
 ref type Repo @24:23-24:27 in=Constructs.Constructs
-ref write repo @25:14-25:18 in=Constructs.Constructs recv=this rtype=Constructs
+ref write repo @25:14-25:18 in=Constructs.Constructs recv=this rtype=in:0:Constructs
 ref call requireNonNull @25:21-25:35 in=Constructs.Constructs
 ref type Square @28:43-28:49 in=Constructs.Shape
 ref type Circle @28:51-28:57 in=Constructs.Shape
@@ -163,22 +163,22 @@ ref instantiate Runnable @116:29-116:37 in=Constructs.total
 ref decorate Override @117:14-117:22 in=Constructs.total.run
 ref write counter @119:17-119:24 in=Constructs.total.run
 ref type Shape @123:14-123:19 in=Constructs.total
-ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction<Double>
+ref call apply @124:23-124:28 in=Constructs.total recv=add rtype=BiFunction<in:17/35:Double>
 ref call twice @124:40-124:45 in=Constructs.total recv=local rtype=local:Constructs.total.Local
 ref call abs @124:46-124:49 in=Constructs.total
 ref call area @124:55-124:59 in=Constructs.total recv=item rtype=local:Constructs.Shape
 ref read repo @126:28-126:32 in=Constructs.total
-ref call open @126:33-126:37 in=Constructs.total recv=repo rtype=Repo
+ref call open @126:33-126:37 in=Constructs.total recv=repo rtype=in:1:Repo
 ref call save @127:21-127:25 in=Constructs.total recv=?session
 ref type RuntimeException @128:18-128:34 in=Constructs.total
 ref type Error @128:37-128:42 in=Constructs.total
 ref instantiate IllegalStateException @129:23-129:44 in=Constructs.total
 ref call run @131:18-131:21 in=Constructs.total recv=hook rtype=Runnable
-ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=List
-ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=List stream()
+ref call stream @133:22-133:28 in=Constructs.total recv=items rtype=in:1/35:List
+ref call mapToDouble @133:31-133:42 in=Constructs.total recv=? rpath=in:1/35:List stream()
 ref read Shape @133:43-133:48 in=Constructs.total
 ref read area @133:50-133:54 in=Constructs.total recv=Shape
-ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=List stream() mapToDouble()
+ref call sum @133:56-133:59 in=Constructs.total recv=? rpath=in:1/35:List stream() mapToDouble()
 ref read LIMIT @140:24-140:29 in=Constructs.weight
 ref type Color @146:21-146:26 in=Constructs.tone
 ref read RED @149:18-149:21 in=Constructs.tone recv=color rtype=local:Constructs.Color

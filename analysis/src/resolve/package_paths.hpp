@@ -25,8 +25,8 @@ public:
     /// The type the whole of `path` is, in the same way.
     Outcome type(std::string_view path, std::uint32_t enclosing);
 
-    /// The class `name` behind `path` that another one is built on, proven: `p1.Base`, or
-    /// `Outer.Inner` of a class in view.
+    /// The type `name` behind `path`, proven: `p1.Base`, or `Outer.Inner` of a class in view. What
+    /// a class is built on, an extension is of, a value has.
     std::optional<SymRef> base(std::string_view path, std::string_view name,
                                std::uint32_t enclosing);
 

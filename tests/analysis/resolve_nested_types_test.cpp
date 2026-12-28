@@ -1,40 +1,22 @@
 // A member of a type that a class, a function or a namespace declares. Inside it the name
 // alone means that type, so the use is proven (types/annotate.cpp, LocalTypes): a guess it
 // was, for Tier 3 kept no name of a type that is not the file's.
-#include "project.hpp"
+#include "type_uses.hpp"
 
 #include <gtest/gtest.h>
 
 #include <map>
-#include <ostream>
 #include <string>
 
 namespace {
 
 using namespace ulsp::analysis;
-
-struct Use {
-    const char* what;
-    std::map<std::string, std::string> files;
-    std::string edge; // from and to, and in between how sure it is
-};
-
-void PrintTo(const Use& u, std::ostream* out) {
-    *out << u.what;
-}
+using test::Use;
 
 class NestedTypes : public ::testing::TestWithParam<Use> {};
 
 TEST_P(NestedTypes, HaveTheirMembers) {
-    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
-    test::load(g, GetParam().files);
-    std::string all;
-    for (const auto& e : g.dump_edges()) {
-        all += e + "\n";
-    }
-    EXPECT_NE(all.find(GetParam().edge + "\n"), std::string::npos)
-        << GetParam().what << ": " << GetParam().edge << "\n in\n"
-        << all;
+    test::expect_edge(GetParam());
 }
 
 /// `body` in a class `A` that has a nested `Store`, beside a file's `Store` and another `grow`.
@@ -151,8 +133,8 @@ std::map<std::string, std::string> crowd() {
     return files;
 }
 
-// A class sees the types of its bases before the package's. What a value was typed as may have
-// been named elsewhere, so a member of it is a guess; the name itself is none.
+// A class sees the types of its bases before the package's, and a value of one has its members:
+// the type is looked up where the file writes it (types/places.hpp).
 INSTANTIATE_TEST_SUITE_P(
     OfABase, NestedTypes,
     ::testing::Values(
@@ -165,7 +147,7 @@ INSTANTIATE_TEST_SUITE_P(
             {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
              {"Base.java", kJavaBase},
              {"Spec.java", "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
-            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+            "Spec.java:Spec.run -calls[resolved]-> Base.java:Base.Kit.size"},
         // The one type of the name there is: nothing else can be meant.
         Use{"Java: a member, and no other type of the name",
             {{"Base.java", kJavaBase},
@@ -176,7 +158,7 @@ INSTANTIATE_TEST_SUITE_P(
               kJavaBase + "class Spec extends Base { int run(Kit k) { return k.size(); } }\n"}},
             "Spec.java:Spec.run -calls[resolved]-> Spec.java:Base.Kit.size"},
         Use{"Java: a name of more types than are looked through", crowd(),
-            "Spec.java:Spec.run -calls[heuristic]-> Base.java:Base.Kit.size"},
+            "Spec.java:Spec.run -calls[resolved]-> Base.java:Base.Kit.size"},
         // `Helper` stands outside `Spec`: its `Kit` is the package's.
         Use{"Java: named in another class of the file",
             {{"Kit.java", "class Kit { int size() { return 1; } }\n"},
@@ -228,7 +210,7 @@ INSTANTIATE_TEST_SUITE_P(
             {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
              {"Base.cs", "class Base { public class Kit { public int Size() { return 2; } } }\n"},
              {"Spec.cs", "class Spec : Base { int Run(Kit k) { return k.Size(); } }\n"}},
-            "Spec.cs:Spec.Run -calls[heuristic]-> Base.cs:Base.Kit.Size"},
+            "Spec.cs:Spec.Run -calls[resolved]-> Base.cs:Base.Kit.Size"},
         Use{"C#: one with no access level is private",
             {{"Kit.cs", "class Kit { public int Size() { return 1; } }\n"},
              {"Base.cs", "class Base { class Kit { public int Size() { return 2; } } }\n"},
@@ -238,7 +220,7 @@ INSTANTIATE_TEST_SUITE_P(
             {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
              {"Base.kt", "open class Base { class Kit { fun size(): Int { return 2 } } }\n"},
              {"Spec.kt", "class Spec : Base() { fun run(k: Kit): Int { return k.size() } }\n"}},
-            "Spec.kt:Spec.run -calls[heuristic]-> Base.kt:Base.Kit.size"},
+            "Spec.kt:Spec.run -calls[resolved]-> Base.kt:Base.Kit.size"},
         Use{"Kotlin: an interface's is not inherited",
             {{"Kit.kt", "class Kit { fun size(): Int { return 1 } }\n"},
              {"Port.kt", "interface Port { class Kit { fun size(): Int { return 2 } } }\n"},
@@ -264,7 +246,7 @@ INSTANTIATE_TEST_SUITE_P(
               "class Base { class Kit { func size() -> Int { return 2 } } }\n"},
              {"Sources/App/Spec.swift",
               "class Spec: Base { func run(k: Kit) -> Int { return k.size() } }\n"}},
-            "Sources/App/Spec.swift:Spec.run -calls[heuristic]-> "
+            "Sources/App/Spec.swift:Spec.run -calls[resolved]-> "
             "Sources/App/Base.swift:Base.Kit.size"},
         // Files of no package: which `Base` is meant is not proven, nor then whose `Kit`.
         Use{"Swift: of a base that is not proven",
@@ -277,7 +259,24 @@ INSTANTIATE_TEST_SUITE_P(
             {{"Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
              {"Out.swift", "class Out { class Kit { func size() -> Int { return 2 } } }\n"
                            "extension Out { func run(k: Kit) -> Int { return k.size() } }\n"}},
-            "Out.swift:Out.run -calls_candidate[heuristic of 2]-> Out.swift:Out.Kit.size"}));
+            "Out.swift:Out.run -calls[resolved]-> Out.swift:Out.Kit.size"},
+        Use{"Swift: of the extended type, in another file of the module",
+            {{"Package.swift",
+              "// swift-tools-version:5.9\nimport PackageDescription\n"
+              "let package = Package(name: \"P\", targets: [.target(name: \"App\")])\n"},
+             {"Sources/App/Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Sources/App/Out.swift",
+              "class Out { class Kit { func size() -> Int { return 2 } } }\n"},
+             {"Sources/App/More.swift",
+              "extension Out {\n  func run(k: Kit) -> Int { return k.size() }\n"
+              "  func go(k: Kit) -> Int { return k.size() }\n}\n"}},
+            "Sources/App/More.swift:Out.go -calls[resolved]-> Sources/App/Out.swift:Out.Kit.size"},
+        // Files of no package: which `Out` is extended is not proven.
+        Use{"Swift: of an extended type that is not proven",
+            {{"Kit.swift", "class Kit { func size() -> Int { return 1 } }\n"},
+             {"Out.swift", "class Out { class Kit { func size() -> Int { return 2 } } }\n"},
+             {"More.swift", "extension Out { func run(k: Kit) -> Int { return k.size() } }\n"}},
+            "More.swift:Out.run -calls_candidate[heuristic of 2]-> Out.swift:Out.Kit.size"}));
 
 INSTANTIATE_TEST_SUITE_P(
     Others, NestedTypes,

@@ -269,7 +269,7 @@ Outcome Lookup::held_member(const Outcome& value, std::string_view name, RefCont
     Lookup in(ws_, held->file, rec(held->file).surface(), consulted_, stems_);
     in.at_ = held->at;
     in.walks_ = static_cast<std::uint8_t>(walks_ + 1);
-    auto o = in.member_of_type(held->type, name, context, held->enclosing);
+    auto o = in.member_of_type(*held, name, context);
     return o.certain() && o.provenance == Provenance::resolved ? o : Outcome{};
 }
 

@@ -42,7 +42,7 @@ def class Order @22:1-33:2 name@22:7-22:12 sig="class Order(val customer: String
   def field Order.lines @23:5-23:46 name@23:17-23:22 vis=private mods=readonly sig="private val lines = mutableListOf<Line>()"
   def field Order.status @24:5-24:37 name@24:9-24:15 type=Status sig="var status: Status = Status.OPEN"
   def method Order.add @26:5-28:6 name@26:9-26:12 sig="fun add(line: Line) {"
-  def method Order.open @31:9-31:60 name@31:13-31:17 type=Order sig="fun open(customer: String): Order = Order(customer)"
+  def method Order.open @31:9-31:60 name@31:13-31:17 type=in:0/19:Order sig="fun open(customer: String): Order = Order(customer)"
 def class FlatPricer @35:1-39:2 name@35:7-35:17 sig="class FlatPricer : Pricer {"
   def method FlatPricer.price @36:5-38:6 name@36:18-36:23 mods=override sig="override fun price(order: Order): Int {"
 def function total @41:1-41:67 name@41:5-41:10 sig="fun total(pricer: Pricer, order: Order): Int = pricer.price(..."
@@ -84,7 +84,7 @@ ref call price @41:55-41:60 in=total recv=pricer rtype=Pricer
 ref decorate Test @44:6-44:10 in=OrderTest.addsALine
 ref read Order @46:21-46:26 in=OrderTest.addsALine
 ref call open @46:27-46:31 in=OrderTest.addsALine recv=Order
-ref call add @47:15-47:18 in=OrderTest.addsALine recv=order rpath=Order . open()
+ref call add @47:15-47:18 in=OrderTest.addsALine recv=order rpath=in:0/19:Order . open()
 ref call Line @47:19-47:23 in=OrderTest.addsALine
 ref call assertEquals @48:9-48:21 in=OrderTest.addsALine
 ref call total @48:26-48:31 in=OrderTest.addsALine

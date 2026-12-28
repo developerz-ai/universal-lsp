@@ -149,15 +149,15 @@ TEST(TypesKotlin, WhatIsStoredForOtherFiles) {
     EXPECT_EQ(stored("inline fun <reified R> make(of: Any): R = of as R\n", "make"), "");
 }
 
-// A qualified name is not read, with type arguments or without: its first
-// segment is a package, not the class.
-TEST(TypesKotlin, AQualifiedAnnotationIsUnknown) {
+// A qualified name is kept whole, with type arguments or without: its first
+// segment is a package, and its last alone would be the class of this file.
+TEST(TypesKotlin, AQualifiedAnnotationIsItsWholePath) {
     const std::string text = kStore + "class Box<T>(val value: T)\n"
                                       "class W(val near: Box<Store>, val far: shop.Box<Store>,\n"
                                       "        val plain: shop.Store)\n";
     EXPECT_EQ(stored(text, "W.near"), "Box");
-    EXPECT_EQ(stored(text, "W.far"), "");
-    EXPECT_EQ(stored(text, "W.plain"), "");
+    EXPECT_EQ(stored(text, "W.far"), "shop.Box<Store>");
+    EXPECT_EQ(stored(text, "W.plain"), "shop.Store");
 }
 
 // A qualified base is another package's class: a local of its last name is

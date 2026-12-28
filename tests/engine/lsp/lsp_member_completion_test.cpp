@@ -129,6 +129,15 @@ const std::vector<Case>& cases() {
          "class M {\n  void run(Car car) {\n    car.|\n  }\n}\n",
          {"drive", "speed", "start"},
          "void drive(int far) (Car)"},
+        // The type's hint says where the file writes it (`in:0/4:Tower`): no part of its name.
+        {"JavaTypeWrittenInAClassWithABase",
+         "src/N.java",
+         "java",
+         "class Crane {\n  void lift() {}\n}\n"
+         "class Tower extends Crane {\n  Tower next;\n  void turn() {}\n}\n"
+         "class N {\n  void run(Tower tower) {\n    tower.|\n  }\n}\n",
+         {"next", "turn", "lift"},
+         "Tower next; (Tower)"},
         {"Kotlin",
          "src/M.kt",
          "kotlin",

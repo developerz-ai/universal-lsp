@@ -304,8 +304,7 @@ TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"src/p/Outer.kt", "package p\nclass Outer { class Nested { fun run() {} } }"},
                    {"src/p/Main.kt", "package p\nfun use(x: Outer.Nested) = x.run()"}});
-    EXPECT_TRUE(
-        has_edge(g, "src/p/Main.kt:use -calls[heuristic]-> src/p/Outer.kt:Outer.Nested.run"))
+    EXPECT_TRUE(has_edge(g, "src/p/Main.kt:use -calls[resolved]-> src/p/Outer.kt:Outer.Nested.run"))
         << test::reference_edges(g);
 }
 
@@ -318,8 +317,7 @@ TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
                                       "fun short(x: Shape) = x.area()\n"
                                       "fun missing(x: absent.Shape) = x.area()\n"}});
     const auto edges = g.dump_edges();
-    EXPECT_TRUE(
-        has_edge(g, "src/app/App.kt:exact -calls[heuristic]-> src/acme/Shape.kt:Shape.area"))
+    EXPECT_TRUE(has_edge(g, "src/app/App.kt:exact -calls[resolved]-> src/acme/Shape.kt:Shape.area"))
         << ::testing::PrintToString(edges);
     EXPECT_TRUE(
         has_edge(g, "src/app/App.kt:short -calls[resolved]-> src/other/Shape.kt:Shape.area"))
@@ -358,10 +356,10 @@ TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
          {"src/main/kotlin/other/Shape.kt", "package other\nclass Shape { fun inherited() {} }"},
          {"src/main/kotlin/app/Main.kt", "package app\nimport other.Shape\n"
                                          "fun use(x: acme.Shape) { x.direct(); x.inherited() }"}});
-    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[heuristic]-> "
+    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[resolved]-> "
                             "src/main/java/acme/Shape.java:Shape.direct"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[heuristic]-> "
+    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[resolved]-> "
                             "src/main/java/acme/Base.java:Base.inherited"))
         << test::reference_edges(g);
 }

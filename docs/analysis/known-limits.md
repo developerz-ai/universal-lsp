@@ -70,13 +70,11 @@ the behaviour changes, so that change updates it and this page.
   `import static lib.Holder.*` of one, may declare a field `Repo` nothing here can
   see, and the call is still read as the class's.
   Pinned: `PinnedAFieldAnExternalBaseMayDeclareIsNotSeen`.
-- **A type written by a path in Java, Kotlin and Swift gives guesses.** `Outer.Inner s`
-  or `p1.Base s`, then `s.run()`: the type is certain, the member is not, for Tier 3 reads the one
-  name of a type there, not a path of them, as it does in C#. `Inner s`, in
-  `Outer` where the name means it, is certain, and so is what a method that returns it
-  gives, in any file. Two nested types of one qualified name in a file (the parts of a
-  partial class, two local classes of one method) are told apart by nothing. Pinned:
-  `NestedTypes`, `PackagePaths`.
+- **Some types written by a path give guesses.** `s.run()` after `Outer.Inner s` or `p1.Base s` is
+  certain. After `Outer<String>.Inner s` it is not, nor after Swift's `Module.Kit`: no module has a
+  name there. Two nested types of one qualified name in a file (the parts of a partial class, two
+  local classes of one method) are told apart by nothing. Pinned: `TypesWhereWritten`,
+  `PackagePaths`.
 - **Kotlin: what some lambdas run on is not told**, and an extension called bare in one is a guess
   where only that object could have it. `with(x) { }`; a block whose object is a type parameter
   (`install(Plugin) { }`, whose function takes `B.() -> Unit`); one that a constructor or a property
@@ -136,14 +134,21 @@ the behaviour changes, so that change updates it and this page.
   language, and then an untyped use of it has no edge and is unexplained.
   Scala is not of the family: its package clause is a definition in its plugin. Pinned:
   `SharedPackages`.
-- **A member of a value of a type that a base declares is a guess, in Java, C#, Kotlin and
-  Swift.** `class Base { static class Kit {} }`, `class Spec extends Base { int run(Kit k) {
-  return k.size(); } }`: `Kit` is certain for `Base.Kit`, `k.size()` is not. Tier 3 has a type of
-  another file by its name alone, and one that a method elsewhere returned may be another `Kit`.
-  The same in a Swift extension of the class that declares it. Pinned: `NestedTypes`.
-  This and the path above want one change: a type hint is a word (`TypeHint` in
-  `resolve/outcome.hpp`), and would have to say the path as written and the definition it is
-  written in, a new column of the facts, so that it is named once, there, and not where it is used.
+- **Java, C#, Kotlin, Swift: a name that means two types in one file gives guesses.** Where
+  `class Spec extends Base` writes `Kit` for `Base.Kit`, and the class beside it writes `Kit` for the
+  package's, Tier 3 has one type for both, and a member of a value of either is a guess. It is certain
+  where every place in the file that writes the name means one type by it
+  ([the rule](README.md#where-a-type-is-written)). Of a name written in more than sixteen classes with
+  bases, the places are not listed: it is a guess where another class of the workspace has a type of
+  that name. In a file of no Swift package the types of a class that another file declares are
+  guesses, in its extension too. Pinned: `TypesWhereWritten`, `NestedTypes`.
+- **Java, Kotlin: a type that an object without a class takes from its base is not seen.** In the body
+  of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
+  the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
+  a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
+- **Swift: an extension does not know the type parameters of its type.** With `struct Box<T>`, the `T` in
+  `extension Box { func run(s: T) }` is taken for a class `T` of the module where there is one, and a
+  call on `s` is certain and wrong. Pinned: `TypesWhereWritten`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as

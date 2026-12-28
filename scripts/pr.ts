@@ -25,7 +25,7 @@ import { lockTree } from './lib/tree-lock.ts';
 
 export const EXIT_CODES = `exit codes:
   0  done: listed, replied, merged; wait and ci: nothing failed and no thread is open;
-     wait also requires a successful review;
+     wait also requires the newest review to succeed;
      ci --full: the log was retrieved (it says nothing about CI or threads)
   1  a gh call failed (its command and stderr are printed), or a reply failed
   2  the command line is wrong; nothing was done
@@ -134,7 +134,7 @@ export const COMMANDS: Command[] = [
     about:
       'every 60 s until each check on the head ended and the review spoke; then what is not ' +
       'green (with the ci digest), the open threads and the merge state as GitHub reports it; ' +
-      'exit 0 requires a successful review',
+      'exit 0 requires the newest review to succeed',
     valued: ['--sha', '--timeout', '--repo'],
     args: [1, 1],
     run(parsed, deps, repo, pr) {

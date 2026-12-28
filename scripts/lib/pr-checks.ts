@@ -121,9 +121,7 @@ function reviewBlocker(review: Check | undefined): string | undefined {
 export function settled(checks: Check[]): boolean {
   const aggregate = named(checks, AGGREGATE_CHECK);
   if (aggregate?.completed && aggregate.conclusion === 'FAILURE') return true;
-  return (
-    checks.every((check) => check.completed) && named(checks, REVIEW_CHECK)?.completed === true
-  );
+  return checks.every((check) => check.completed) && newestReview(checks)?.completed === true;
 }
 
 /** `4h`, `30m`, `90s` → milliseconds; undefined when it is none of those. */
@@ -140,7 +138,7 @@ export interface Poll {
 }
 
 /**
- * Report non-green checks and open threads once CI settles. The named review must
+ * Report non-green checks and open threads once CI settles. The newest review must
  * succeed on the fresh same-head read after the thread lookup, not just the settled
  * snapshot. Print GitHub's merge state as reported, independently of the exit code.
  */
@@ -234,7 +232,7 @@ function notReady(state: PrState): string | undefined {
   if (aggregate === undefined) return `${AGGREGATE_CHECK} has not reported`;
   if (!(aggregate.completed && aggregate.conclusion === 'SUCCESS'))
     return `${AGGREGATE_CHECK} is ${aggregate.completed ? aggregate.conclusion : aggregate.status}, not SUCCESS`;
-  const blocker = reviewBlocker(named(state.checks, REVIEW_CHECK));
+  const blocker = reviewBlocker(newestReview(state.checks));
   if (blocker !== undefined) return blocker;
   const running = state.checks.filter((check) => !check.completed).length;
   if (running > 0) return `${running} check(s) still running`;

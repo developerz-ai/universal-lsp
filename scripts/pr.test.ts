@@ -9,6 +9,13 @@ import { scratchDir } from './lib/scratch.ts';
 import { HELD_ENV } from './lib/tree-lock.ts';
 import { main } from './pr.ts';
 
+const outOfOrderReviews = (verdict: string) => [
+  run('Build'),
+  run('Aggregate CI'),
+  { ...run('developerz.ai review', verdict), startedAt: '2026-01-01T00:02:00Z' },
+  { ...run('developerz.ai review'), startedAt: '2026-01-01T00:01:00Z' },
+];
+
 describe('bin/pr wait', () => {
   it('exits with its own code when the head moves', async () => {
     const fake = fakeGh(github({ head: OTHER, checks: [run('Build', null, 'in_progress')] }));
@@ -106,9 +113,9 @@ describe('bin/pr wait', () => {
     expect(fake.out.at(-1)).toBe(`MERGE STATE CLEAN ${HEAD}`);
   });
 
-  it('judges from the final read: a newer skipped review supersedes a successful one', async () => {
+  it('judges from the final read: a newer skipped review listed first supersedes a successful one', async () => {
     const reads = () => called(fake.calls, 'pr view').length;
-    const checks = [...GREEN, run('developerz.ai review', 'skipped')];
+    const checks = outOfOrderReviews('skipped');
     const fake = fakeGh(github(() => (reads() <= 1 ? {} : { checks, mergeState: 'BLOCKED' })));
     expect(await wait(fake.deps, REPO, 7, { sha: HEAD, timeoutMs: POLL_MS })).toBe(EXIT.refused);
     expect(fake.out).toContain('NOT GREEN developerz.ai review is SKIPPED, not SUCCESS');
@@ -211,6 +218,17 @@ describe('bin/pr merge', () => {
     expect(fake.out).toEqual(['NOT MERGING #7: Aggregate CI is IN_PROGRESS, not SUCCESS']);
     expect(called(fake.calls, 'pr merge')).toEqual([]);
   });
+
+  for (const verdict of ['skipped', 'neutral']) {
+    it(`refuses a newer ${verdict} review listed before an older SUCCESS even when CLEAN`, async () => {
+      const fake = fakeGh(github({ checks: outOfOrderReviews(verdict) }));
+      expect(await main(['merge', '7'], fake.deps)).toBe(EXIT.refused);
+      expect(fake.out).toEqual([
+        `NOT MERGING #7: developerz.ai review is ${verdict.toUpperCase()}, not SUCCESS`,
+      ]);
+      expect(called(fake.calls, 'pr merge')).toEqual([]);
+    });
+  }
 
   it('--wait does not merge when the deadline passes during the thread lookup', async () => {
     const fake = fakeGh((args) => {

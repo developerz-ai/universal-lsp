@@ -9,7 +9,7 @@ cmake_minimum_required(VERSION 3.24)
 
 # Standalone mode: this directory IS the source root.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(graph-lite VERSION 0.2.6 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX) # x-release-please-version
+    project(graph-lite VERSION 0.2.7 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX) # x-release-please-version
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
 endif()
@@ -22,10 +22,10 @@ if(NOT CXX IN_LIST graph_lite_languages)
 endif()
 
 # Versioned independently of the LSP engine, per docs/spec.md §2.
-set(GRAPH_LITE_VERSION 0.2.6) # x-release-please-version
+set(GRAPH_LITE_VERSION 0.2.7) # x-release-please-version
 set(GRAPH_LITE_VERSION_MAJOR 0) # x-release-please-major
 set(GRAPH_LITE_VERSION_MINOR 2) # x-release-please-minor
-set(GRAPH_LITE_VERSION_PATCH 6) # x-release-please-patch
+set(GRAPH_LITE_VERSION_PATCH 7) # x-release-please-patch
 
 # xxHash (BSD-2, graph-lite/third_party/xxhash) — the library's only vendored
 # file, inlined into one translation unit. SYSTEM: its warnings are upstream's,

@@ -693,7 +693,15 @@ differs from it (it reads through `gh api` and writes nothing).
   ],
   "has_discussions": true,
   "allow_squash_merge": true,
-  "squash_merge_commit_title": "PR_TITLE"
+  "squash_merge_commit_title": "PR_TITLE",
+  "security": {
+    "vulnerability_alerts": true,
+    "automated_security_fixes": true,
+    "private_vulnerability_reporting": true,
+    "secret_scanning": true,
+    "secret_scanning_push_protection": true,
+    "code_scanning": ["actions", "javascript-typescript"]
+  }
 }
 ```
 
@@ -703,6 +711,15 @@ differs from it (it reads through `gh api` and writes nothing).
   which `pr-title.yml` never saw.
 - `has_discussions`: questions and plugin show-and-tell belong there, not in
   issues; `.github/ISSUE_TEMPLATE/config.yml` links it.
+- `security` is what GitHub does for a public repository for nothing. Alerts cover the packages of
+  `bun.lock` and the bindings. **Two things they do not cover.** An action pinned by its hash, as
+  each of ours is, brings no alert, only the weekly pull request of a newer version. And no database
+  watches the C libraries of `third_party/manifest.json`: before a release, look at the advisories
+  of those that read what others wrote, mbedTLS, zstd, tree-sitter and Lua.
+- `code_scanning` is CodeQL's default setup. GitHub runs it on pull requests, on `main` and once a
+  week, in no workflow of ours. It reads the workflows, which hold the signing key, and the scripts
+  that run beside it. Not C++: sanitizers, fuzzing and clang-tidy read that, and each language is
+  one more of the 20 jobs the organisation may run at once.
 
 To apply:
 
@@ -710,7 +727,13 @@ To apply:
 gh repo edit developerz-ai/universal-lsp --description "<description>" --homepage "<homepage>" \
   --enable-discussions --enable-squash-merge --add-topic <topic>,<topic>
 gh api -X PATCH repos/developerz-ai/universal-lsp -f squash_merge_commit_title=PR_TITLE
+gh api -X PUT repos/developerz-ai/universal-lsp/vulnerability-alerts
+gh api -X PUT repos/developerz-ai/universal-lsp/automated-security-fixes
+gh api -X PATCH repos/developerz-ai/universal-lsp/code-scanning/default-setup \
+  -f state=configured -f query_suite=default -f 'languages[]=actions' -f 'languages[]=javascript-typescript'
 ```
+
+`--check` prints the command of each security setting that is off.
 
 Labels the automation expects: `autorelease: pending` and `autorelease: tagged`
 (created by release-please on its first run), and `type:perf` beside the existing

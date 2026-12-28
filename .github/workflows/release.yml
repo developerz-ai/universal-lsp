@@ -710,3 +710,12 @@ jobs:
           if [ "$newest" = "$REF_NAME" ] && [ "$pulled" = false ]; then latest=(--latest); fi
           owner="${REPO%%/*}"
           bun run scripts/release/image.ts --dist dist --image "ghcr.io/${owner,,}/ulsp" --version "${REF_NAME#v}" "${latest[@]}"
+
+  # Last: what is public now, got on every system as its users get it. It stops nothing any more.
+  published:
+    name: Published
+    needs: [publish, npm, image]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
+    uses: ./.github/workflows/published.yml
+    with:
+      version: ${{ github.ref_name }}

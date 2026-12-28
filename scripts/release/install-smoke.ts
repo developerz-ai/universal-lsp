@@ -10,8 +10,8 @@
  * broken can be repaired by hand only. On Linux the `.deb` and the `.rpm` are installed in the
  * oldest Debian and RHEL we say they are for, with no network, and asked about a small project.
  *
- * The step before cannot be tried: an installed `ulsp` updates to nothing the release key has
- * not signed, from nowhere but GitHub, and that key is not here.
+ * The step before cannot be tried yet: an installed `ulsp` updates to nothing the release key has
+ * not signed, from nowhere but GitHub, and that key is not here. published.ts tries it afterwards.
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -32,7 +32,7 @@ export const PUBLISHED = '0.6.0';
  */
 export const RATE_LIMITED = "GitHub's unauthenticated API limit";
 
-const FIXTURE = 'tests/engine/fixtures/polyglot';
+export const FIXTURE = 'tests/engine/fixtures/polyglot';
 
 /** The two package formats: the image each is installed in, and its file for a CPU. */
 export const PACKAGES = [
@@ -50,10 +50,13 @@ export const PACKAGES = [
   },
 ] as const;
 
-class SmokeError extends Error {}
+export class SmokeError extends Error {}
 
 /** Runs `argv` and returns what it printed; throws a SmokeError with all of it when it fails. */
-async function must(argv: string[], env?: Record<string, string | undefined>): Promise<string> {
+export async function must(
+  argv: string[],
+  env?: Record<string, string | undefined>,
+): Promise<string> {
   const res = await run(argv, REPO_ROOT, env);
   if (res.code !== 0)
     throw new SmokeError(`\`${argv.join(' ')}\` exited ${res.code}:\n${res.stdout}${res.stderr}`);
@@ -81,39 +84,50 @@ async function serve(dist: string) {
   });
 }
 
+const windows = process.platform === 'win32';
+/** The install script of this system, by its name in the tree and in a release. */
+export const INSTALL_SCRIPT = windows ? 'install.ps1' : 'install.sh';
+
 /** Installs from `dist` under `prefix` with this system's script, and returns the binary. */
 export async function installFrom(dist: string, prefix: string, version: string): Promise<string> {
   const server = await serve(dist);
   const base = `http://127.0.0.1:${server.port}`;
-  const windows = process.platform === 'win32';
+  const flags = [windows ? '-BaseUrl' : '--base-url', base];
+  try {
+    const binary = await runInstaller(`scripts/install/${INSTALL_SCRIPT}`, prefix, flags);
+    await expectVersion(binary, version);
+    return binary;
+  } finally {
+    server.stop(true);
+  }
+}
+
+/** Runs an install script of this system for `prefix`, and returns the binary it is to make. */
+export async function runInstaller(script: string, prefix: string, flags: string[] = []) {
   // Windows PowerShell, the one every machine has: `irm … | iex` runs in it.
-  const script = windows
-    ? 'powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install/install.ps1'
-    : 'sh scripts/install/install.sh';
-  const flags = windows ? ['-BaseUrl', base, '-Prefix'] : ['--base-url', base, '--prefix'];
+  const shell = windows ? 'powershell -NoProfile -ExecutionPolicy Bypass -File' : 'sh';
   // A step's shell is PowerShell 7, whose module path the older one inherits and cannot load.
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'),
   );
-  try {
-    await must([...script.split(' '), ...flags, prefix], env);
-  } finally {
-    server.stop(true);
-  }
-  const binary = join(prefix, 'bin', windows ? 'ulsp.exe' : 'ulsp');
-  await expectVersion(binary, version);
-  return binary;
+  const into = [windows ? '-Prefix' : '--prefix', prefix];
+  await must([...shell.split(' '), script, ...flags, ...into], env);
+  return join(prefix, 'bin', windows ? 'ulsp.exe' : 'ulsp');
 }
 
-async function expectVersion(binary: string, version: string): Promise<void> {
+export async function expectVersion(binary: string, version: string): Promise<void> {
   const said = await must([binary, '--version']);
   if (said !== `${version}\n`)
     throw new SmokeError(`${binary} --version printed ${JSON.stringify(said)}, not ${version}`);
 }
 
-/** Has `binary` replace itself with the published release. */
-export async function updateItself(binary: string, state: string): Promise<string> {
-  const argv = [binary, 'update', '--version', PUBLISHED];
+/** Has `binary` replace itself: with PUBLISHED, or with the newest release, which has to be `newest`. */
+export async function updateItself(
+  binary: string,
+  state: string,
+  newest?: string,
+): Promise<string> {
+  const argv = [binary, 'update', ...(newest === undefined ? ['--version', PUBLISHED] : [])];
   const res = await run(argv, REPO_ROOT, { ...process.env, XDG_STATE_HOME: state });
   if (res.code !== 0 && res.stderr.includes(RATE_LIMITED)) {
     const why = `not tried: ${RATE_LIMITED} was hit from this runner's address`;
@@ -122,8 +136,8 @@ export async function updateItself(binary: string, state: string): Promise<strin
   }
   if (res.code !== 0)
     throw new SmokeError(`\`${argv.join(' ')}\` exited ${res.code}:\n${res.stdout}${res.stderr}`);
-  await expectVersion(binary, PUBLISHED);
-  return `replaced itself with ${PUBLISHED}`;
+  await expectVersion(binary, newest ?? PUBLISHED);
+  return `replaced itself with ${newest ?? PUBLISHED}`;
 }
 
 async function installPackages(dist: string, version: string): Promise<void> {

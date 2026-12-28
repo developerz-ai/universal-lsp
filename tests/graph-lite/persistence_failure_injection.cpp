@@ -39,10 +39,16 @@ void (*meddle)() = nullptr;
 const char* meddle_call = nullptr;
 long meddle_countdown = 0;
 
+// How often the calls of one name were made.
+const char* counted_call = nullptr;
+long counted = 0;
+
 // True when this call is the one to fail, errno set.
 [[nodiscard]] bool step(const char* name) {
     if (meddle != nullptr && std::strcmp(name, meddle_call) == 0 && --meddle_countdown == 0)
         std::exchange(meddle, nullptr)();
+    if (counted_call != nullptr && std::strcmp(name, counted_call) == 0)
+        ++counted;
     const long kill_target = kill_at.load();
     const long fail_target = fail_at.load();
     if (kill_target <= 0 && fail_target <= 0)
@@ -100,6 +106,12 @@ extern "C" bool graph_lite_test_meddle(const char* name, long nth, void (*act)()
     meddle_countdown = nth;
     meddle = act;
     return ran;
+}
+
+// Counts the calls of `name` from now on; null stops. How many the last name had.
+extern "C" long graph_lite_test_count(const char* name) {
+    counted_call = name;
+    return std::exchange(counted, 0);
 }
 
 // From now on writes find room for `bytes` more, then ENOSPC; negative: no limit.

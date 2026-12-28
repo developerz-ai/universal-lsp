@@ -358,10 +358,12 @@ private:
         const graph_lite_kind owner = choices_.one_in(3) ? GRAPH_LITE_EDGE : GRAPH_LITE_NODE;
         const graph_lite_id id = owner == GRAPH_LITE_NODE ? node() : edge();
         const std::string& key = kKeys[choices_.below(kKeys.size())];
+        const graph_lite_status status = make("a refused removal of a property", [&] {
+            return graph_lite_remove_property(graph_.get(), owner, id, key.c_str());
+        });
         ShadowProperties* const properties = shadow_.properties(owner, id);
         const bool had = properties != nullptr && properties->erase(key) == 1;
-        expect(graph_lite_remove_property(graph_.get(), owner, id, key.c_str()),
-               had ? GRAPH_LITE_OK : GRAPH_LITE_ERR_NOT_FOUND, "remove_property");
+        expect(status, had ? GRAPH_LITE_OK : GRAPH_LITE_ERR_NOT_FOUND, "remove_property");
     }
 
     void reserve() {

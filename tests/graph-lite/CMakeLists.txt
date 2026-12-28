@@ -177,7 +177,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # And loads of a file the system will not read back whole.
     ulsp_add_test(graph_lite_persistence_crash_test
         SOURCES persistence_crash_test.cpp persistence_read_fault_test.cpp
-        LINK graph_lite_failure_injection graph-lite::graph-lite)
+        LINK graph_lite_failure_injection graph-lite::graph-lite graph_lite_xxhash)
     add_dependencies(graph_lite_persistence_crash_test graph_lite_failure_injection)
     target_compile_definitions(graph_lite_persistence_crash_test PRIVATE
         GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")

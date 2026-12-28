@@ -71,6 +71,47 @@ TEST(QuerySteps, ANodeThatConcernsNoPatternIsPassedBy) {
     EXPECT_LE(run, 2 * walked) << "a cursor takes " << walked << " steps over the tree";
 }
 
+// `a.m0().m1()...`, as a builder is written or a query generated: each link's call has the one
+// before it inside, and all of them wait for their arguments. A node is shown to those that it can
+// concern, not to each: it was 60 times the work for 8 times the links.
+TEST(QuerySteps, TheLinksOfAChainAreLinear) {
+    struct Sample {
+        std::string_view language;
+        std::string_view before;
+        std::string_view after;
+    };
+
+    for (const auto& [id, before, after] :
+         {Sample{"typescript", "", ";\n"}, Sample{"javascript", "", ";\n"},
+          Sample{"python", "", "\n"}, Sample{"ruby", "", "\n"},
+          Sample{"java", "class C { void f() { ", "; } }"},
+          Sample{"csharp", "class C { void f() { ", "; } }"}, Sample{"cpp", "void f() { ", "; }"},
+          Sample{"c", "void f() { ", "; }"}, Sample{"go", "package p\nfunc f() { ", " }\n"},
+          Sample{"rust", "fn f() { ", "; }"}, Sample{"kotlin", "fun f() { ", " }\n"},
+          Sample{"swift", "func f() { ", " }\n"}}) {
+        SCOPED_TRACE(id);
+        const auto& language = test::language(id);
+        const auto queries = language.queries();
+        const auto cost = [&](int links) {
+            std::string text = std::string(before) + "a";
+            for (int i = 0; i < links; ++i) {
+                text += ".m" + std::to_string(i) + "()";
+            }
+            text += after;
+            const auto tree = parsed(language, text);
+            const TSNode root = ts_tree_root_node(tree.get());
+            return ulsp::test::steps_of([&] {
+                for (const auto* query : {&queries.extraction(), queries.scope_query()}) {
+                    if (query != nullptr) {
+                        (void)parse::run_query(*query, root, text, {}, [](const parse::Match&) {});
+                    }
+                }
+            });
+        };
+        EXPECT_LE(ulsp::test::growth(cost, 50), ulsp::test::linear);
+    }
+}
+
 // Ruby asks of a call in 29 patterns that it has no receiver: one answer for all of them. Against
 // patterns that ask it by two lists of fields in turn, each of which ends at the receiver: every
 // one of those looks for it.

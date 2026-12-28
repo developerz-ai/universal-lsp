@@ -217,6 +217,51 @@ TEST_P(QueryAnalysis, GeneratedQueriesAreDecidedAsUpstreamDecides) {
     EXPECT_GT(impossible, 0);
 }
 
+/// `of(i)` around the text so far, `levels` times.
+template <typename Wrap>
+std::string nested(std::string inner, int levels, const Wrap& of) {
+    for (int i = 0; i < levels; ++i) {
+        inner = of(i, inner);
+    }
+    return inner;
+}
+
+// Many matches wait at once where nodes stand in one another, each for a node at its own depth, and
+// a run looks only at those that a node concerns.
+TEST(QueryWalk, InADeepTreeFindsWhatUpstreamFinds) {
+    const auto text = "const x = " +
+                      nested("a", 24,
+                             [](int i, const std::string& inner) {
+                                 const auto n = std::to_string(i);
+                                 return i % 3 == 0   ? inner + ".m" + n + "(1, b)"
+                                        : i % 3 == 1 ? "f" + n + "(c, " + inner + ")"
+                                                     : "[" + inner + ", d + " + n + "]";
+                             }) +
+                      ";\n" + nested("g();", 12, [](int i, const std::string& inner) {
+                          return i % 2 == 0 ? "if (a) { h(); " + inner + " } else { k(1); }"
+                                            : "function f() { // one\n// two\n" + inner + " }";
+                      });
+    const auto tree = parsed("typescript", text);
+    const auto root = ts_tree_root_node(tree.get());
+    ASSERT_FALSE(ts_node_has_error(root));
+    const auto* ts = language("typescript").ts_language();
+    for (const char* const query :
+         {"(call_expression function: (member_expression property: (_) @m)) @c",
+          "(call_expression arguments: (arguments (_)* @a (identifier) @last)) @c",
+          "(call_expression function: (_) @f arguments: (arguments . (_)? @first))",
+          "((comment)+ @doc . (_) @said)", "(if_statement (_)* @any alternative: (_) @else)",
+          "(call_expression (member_expression (call_expression (identifier) @f)))",
+          "(array [(call_expression) @c (binary_expression) @b]* @all)"}) {
+        EXPECT_FALSE(same(ts, query, {root}).starts_with("error")) << query;
+    }
+    PatternWriter writer(ts, root);
+    int accepted = 0;
+    for (int i = 0; i < 100; ++i) {
+        accepted += same(ts, writer.query(), {root}).starts_with("error") ? 0 : 1;
+    }
+    EXPECT_GT(accepted, 30);
+}
+
 std::vector<std::string> builtin_ids() {
     std::vector<std::string> out;
     for (const auto& grammar : grammars()) {

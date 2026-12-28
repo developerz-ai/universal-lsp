@@ -20,6 +20,11 @@ updates:
     schedule: { interval: weekly }
     cooldown: { default-days: 14 } # a compromised release gets caught first; security updates are unaffected
     commit-message: { prefix: "chore" }
+    ignore:
+      # 7 has no parser but under `unstable/`, and the parser is all that bench/typescript_code.ts
+      # wants of it: `ts.createSourceFile`.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       bun:
         patterns: ["*"]

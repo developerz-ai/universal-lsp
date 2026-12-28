@@ -89,7 +89,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    all: close and reopen the PR, which starts one. Never `gh workflow run
    ci.yml`: that run's `Aggregate CI` does not count for the PR.
 5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
-   title untouched. With both release PRs open, merge one and wait for
+   title untouched: `gh pr merge <N> --squash --match-head-commit <sha>`, once you have read its
+   diff. `bin/pr merge` refuses it, and `--wait` would wait for good: it takes a review that
+   passed, and nobody reviews what a bot opens. With both release PRs open, merge one and wait for
    `release-please.yml` to refresh the other: they edit neighbouring lines of the
    manifest, so the second conflicts until it is regenerated
    (`always-update` in `release-please-config.json` is what makes that happen).

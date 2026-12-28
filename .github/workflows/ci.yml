@@ -251,9 +251,8 @@ jobs:
       - name: Script test CPU budget
         run: bun run scripts/script-test-budget.ts
 
-  # The dev suite: a pull request's in two shards when it has most of the engine to compile
-  # again, else in one, and main's in one per compiler (SHARDS in scripts/lib/ci-plan.ts).
-  # Split as the sanitizers are, by test binary.
+  # The dev suite, in two shards: a pull request's with clang, and what main adds, gcc's (SHARDS in
+  # scripts/lib/ci-plan.ts). Split as the sanitizers are, by test binary.
   build:
     name: Build + test (${{ matrix.compiler }} ${{ matrix.shard }})
     needs: [detect, guards, scripts]
@@ -287,7 +286,7 @@ jobs:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       # The packages this job shares with the sanitizer job, as cached
-      # .debs (scripts/ci/apt-install.sh). The gcc cell saves them, as it does `deps`.
+      # .debs (scripts/ci/apt-install.sh). The first gcc cell saves them, as it does `deps`.
       - id: image
         name: Runner image version
         run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -300,7 +299,7 @@ jobs:
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.cache == 'dev-gcc-1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/apt-build
@@ -336,12 +335,22 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # The archive of the other half of a suite that main splits, then this job's own over it: the
+      # one it saves (Archives in scripts/lib/ci-plan.ts).
+      - if: matrix.beside != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-${{ matrix.beside }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.beside }}-
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
-          key: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-
+          key: ccache-${{ runner.os }}-${{ matrix.cache }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ matrix.cache }}-
+            ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-
       - if: github.event_name == 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -388,8 +397,8 @@ jobs:
           retention-days: 5
           overwrite: true
           if-no-files-found: error
-      # One cell saves the shared entry: two saving the same key race for it.
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
+      # One cell saves the shared entry: two saving the same key race for it. Every push has it.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.cache == 'dev-gcc-1' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
@@ -642,8 +651,8 @@ jobs:
   # and on what (portabilityCells in scripts/lib/ci-plan.ts).
   #   a pull request  only when its diff names code that system runs differently, or changes how
   #                   everything is built; the suites that can answer differently there
-  #   main            the whole suite: on Windows for every build, on macOS as above. A release
-  #                   runs macOS whatever changed (release.yml `macos`)
+  #   main            the whole suite: on Windows for every build, in two jobs, on macOS as above. A
+  #                   release runs macOS whatever changed (release.yml `macos`)
   # `graph_lite` cells build graph-lite on its own too, as an embedder does.
   portability:
     name: Portability (${{ matrix.runner }} ${{ matrix.suite }} ${{ matrix.shard }})
@@ -686,12 +695,21 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # As in the build job: the other half's archive, then this job's own.
+      - if: matrix.beside != ''
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-${{ matrix.beside }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-${{ matrix.beside }}-
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
-          key: ccache-${{ runner.os }}-dev-clang-${{ github.sha }}
-          restore-keys: ccache-${{ runner.os }}-dev-clang-
+          key: ccache-${{ runner.os }}-${{ matrix.cache }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ matrix.cache }}-
+            ccache-${{ runner.os }}-dev-clang-
       - if: github.event_name == 'pull_request' && matrix.suite != 'none'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -733,7 +751,7 @@ jobs:
           retention-days: 5
           overwrite: true
           if-no-files-found: error
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.suite == 'whole' && steps.deps.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.suite == 'whole' && matrix.cache == 'dev-clang-1' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}

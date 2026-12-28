@@ -270,19 +270,19 @@ the instructions each function runs, under callgrind.
 each kind of change), and every other job follows its outputs. Minutes are billed per job,
 rounded up; nothing runs on a schedule.
 
-| The run is for                             | It runs                                                                        |
-| ------------------------------------------ | ------------------------------------------------------------------------------ |
-| a docs-only change                         | detect, the guards, the script tests, the aggregate                            |
-| a pull request that builds                 | + clang dev suite, 4 ASan shards, the release build, clang-tidy as needed      |
-| … with most of the engine to compile again | the same in more jobs: 2 dev shards, 2 for macOS, one for objects              |
-| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                      |
-| … naming code macOS runs differently       | + the same on macOS                                                            |
-| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                   |
-| … changing how everything is built         | + both, and graph-lite standalone on both                                      |
-| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes |
-| its merge to `main`, same tree             | gcc dev suite, all of Windows, all of macOS if the PR ran it, and every cache  |
-| any other push to `main`                   | everything, both compilers, clang-tidy on every source                         |
-| a release PR, and its merge                | detect, the guards, the script tests, the aggregate                            |
+| The run is for                             | It runs                                                                                       |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| a docs-only change                         | detect, the guards, the script tests, the aggregate                                           |
+| a pull request that builds                 | + clang dev suite in 2 jobs, 4 ASan shards, the release build, clang-tidy as needed           |
+| … with most of the engine to compile again | the same in more jobs: 2 for macOS, one for objects                                           |
+| … naming a Windows-only source             | + the suites that may differ there, on Windows, in 2 jobs                                     |
+| … naming code macOS runs differently       | + the same on macOS                                                                           |
+| … touching graph-lite                      | + Windows, and graph-lite standalone on both                                                  |
+| … changing how everything is built         | + both, and graph-lite standalone on both                                                     |
+| … changing how a release is built          | + `release-build.yml`, once per recipe: its five targets, ~105 machine minutes                |
+| its merge to `main`, same tree             | gcc dev suite and all of Windows, 2 jobs each, all of macOS if the PR ran it, and every cache |
+| any other push to `main`                   | everything, both compilers, clang-tidy on every source                                        |
+| a release PR, and its merge                | detect, the guards, the script tests, the aggregate                                           |
 
 Where the shortcuts come from, and what holds them:
 
@@ -375,6 +375,13 @@ Where the shortcuts come from, and what holds them:
   (`scripts/lib/tidy-db.ts`), so a new test no longer costs every header its verdict. A failure
   is never cached. Suspect a stale hit:
   `rm -rf build/dev/tidy-cache`.
+- **`main`'s two longest suites are split too**, gcc's and Windows's: a release waits for that verdict.
+  No job of a split suite compiles every object, so each saves an archive of its own, and whoever starts
+  from them restores both (`Archives` in `scripts/lib/ci-plan.ts`). What both halves need, some 1,000 of
+  1,800 objects, is in both, and is compiled twice when it changed.
+- **A clang-tidy shard is as long as its runner is slow.** On run 52199316824 the eight were planned at 2,325
+  to 2,362 s each and took 1,815 to 3,443: every file of one took 0.74 of its cost, every file of another
+  1.4. New costs change nothing about that.
 - **The suites are sharded by test binary** (see [testing.md](testing.md)), into more jobs when
   over 40 sources are to compile again. The clang-tidy plan counts them: a verdict and an object
   are made from the same bytes (`reachOf`, `SHARDS` in `scripts/lib/ci-plan.ts`). When the
@@ -396,18 +403,19 @@ Measured, from the logs of five runs of 2026-12-21 and 22, before the present la
 | later push, few objects to compile (1 run)   | 90        | 19.7        | Windows 18.7, macOS 16.4, ASan 7.3           |
 | merge to `main`, proven, no cell of its own  | 48        | 16.0        | gcc 14.8                                     |
 
-The present layout. The first row and the last two are measured (runs 51959579413, 52021320637 and
-51961987348). The two between are **arithmetic, not measured runs**: what the jobs of run 51956279440
-compiled and linted, at its seconds for each, dealt out as the plan now does. Read the next wide runs
+The present layout. The fourth row is measured (run 52021320637). The others are **arithmetic, not
+measured runs**: what the jobs of runs 51956279440, 52199316824 and seven narrow ones of 2026-12-27
+compiled, linted and tested, at their seconds for each, dealt out as the plan now does. Read the next runs
 (`bun run scripts/ci-minutes.ts`) before trusting them.
 
 | A run for                                                | Lanes | Wall, min | Bound by                                      |
 | -------------------------------------------------------- | ----- | --------- | --------------------------------------------- |
-| engine PR, few objects to compile                        | 7     | 7         | the ASan tests                                |
+| engine PR, few objects to compile                        | 8     | 6         | the ASan tests (the dev suite whole: 7 to 11) |
 | engine PR, most objects to compile, 750 files to lint    | 16    | ~10       | clang-tidy, 8 jobs                            |
 | … with macOS and Windows beside it                       | 18    | ~13       | clang-tidy, 6 jobs                            |
 | a flag or a pin that makes every object of `dev` another | 16+   | 17        | dev shard 1, which has the vendored C as well |
-| the merge to `main`                                      | —     | 30        | gcc and Windows, whole                        |
+| the merge to `main`, few objects to compile              | —     | ~8        | Windows (whole: 10 – 15, measured)            |
+| … most of them                                           | —     | ~20       | Windows (whole: 23 – 31, measured)            |
 
 What would bring the third row under ten: clang-tidy 22, which Ubuntu 26.04 has. Over 40 files it took 410 s of
 CPU where 18 took 614. It finds 30 things in the checks we enforce that 18 does not, and has 41 new checks

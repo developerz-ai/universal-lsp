@@ -77,21 +77,36 @@ describe('a suite split across jobs', () => {
     );
   });
 
-  it('saves an archive only from a job that compiled every object of its tree', () => {
+  it('saves each archive from one job, which compiled what is in it', () => {
     const saves = (id: string) =>
       (jobs[id]?.steps ?? []).filter((s) => s.uses?.startsWith('actions/cache/save@'));
     const ccache = (id: string) => saves(id).filter((s) => s.with?.path === '.cache/ccache');
     // An ASan shard compiles a part: `fill` compiles the tree.
     expect(saves('sanitizers')).toEqual([]);
     expect(ccache('fill')).toHaveLength(1);
-    // Main's dev suite is one job per compiler (ci-plan.test.ts), each with its own archive.
-    expect(ccache('build')).toHaveLength(1);
-    expect(ccache('build')[0]?.if).not.toContain('matrix.compiler');
+    // Main's gcc and Windows suites are two jobs each. The plan names an archive for each job, no
+    // two the same (ci-plan.test.ts), and here it is that name which is restored and saved.
+    const key = (name: string) =>
+      '$' + `{{ runner.os }}-$` + `{{ matrix.${name} }}-$` + '{{ github.sha }}';
+    for (const id of ['build', 'portability']) {
+      const restores = (jobs[id]?.steps ?? []).filter(
+        (s) => s.uses?.startsWith('actions/cache/restore@') && s.with?.path === '.cache/ccache',
+      );
+      expect(restores.map((s) => [s.id, s.if, s.with?.key])).toEqual([
+        [undefined, "matrix.beside != ''", `ccache-${key('beside')}`],
+        ['ccache', undefined, `ccache-${key('cache')}`],
+      ]);
+      expect(ccache(id)).toHaveLength(1);
+      expect(ccache(id)[0]?.with?.key).toBe('$' + '{{ steps.ccache.outputs.cache-primary-key }}');
+    }
     expect(ccache('portability')[0]?.if).toContain(" && matrix.suite == 'whole' && ");
     // The .debs and the dependency sources are one entry for every cell: two saving race.
-    const shared = saves('build').filter((s) => s.with?.path !== '.cache/ccache');
-    expect(shared).toHaveLength(2);
-    for (const save of shared) expect(save.if).toContain(" && matrix.compiler == 'gcc'");
+    const shared = (id: string) => saves(id).filter((s) => s.with?.path !== '.cache/ccache');
+    expect(shared('build')).toHaveLength(2);
+    for (const save of shared('build'))
+      expect(save.if).toContain(" && matrix.cache == 'dev-gcc-1'");
+    expect(shared('portability')).toHaveLength(1);
+    expect(shared('portability')[0]?.if).toContain(" && matrix.cache == 'dev-clang-1'");
   });
 });
 
@@ -109,7 +124,7 @@ describe('the job budget', () => {
     return { lanes: lanes(plan) + Math.min(tidy, tidyMost(plan)), tidy: tidyMost(plan) };
   };
 
-  it('an ordinary pull request is 7 lanes, and the widest leaves 2 of the 20 the org may run', () => {
+  it('an ordinary pull request is 8 lanes, and the widest leaves 2 of the 20 the org may run', () => {
     // Every job is one of these: a lane added to ci.yml is counted here too.
     const all = ['build', 'sanitizers', 'release', 'portability', 'tidy', 'fill'];
     // The last one runs on main alone. The others are over before a lane starts, or start after.
@@ -117,7 +132,7 @@ describe('the job budget', () => {
     expect(Object.keys(jobs).sort()).toEqual([...all, ...rest].sort());
     // An ordinary change lints one or two shards and brings no portability cell.
     const engine = ['engine/src/lsp/hierarchy.cpp'];
-    expect(prLanes(engine, 'narrow', 1).lanes).toBe(7);
+    expect(prLanes(engine, 'narrow', 1).lanes).toBe(8);
     // Most of the engine to compile and lint again.
     expect(prLanes(engine, 'wide', 99)).toEqual({ lanes: 16, tidy: 8 });
     // On all three systems too: a change of the build itself.

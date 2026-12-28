@@ -8,6 +8,24 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.6](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.5...graph-lite-v0.2.6) (2026-12-28)
+
+
+### Bug Fixes
+
+* **graph-lite:** graph_lite_load returns GRAPH_LITE_ERR_IO, where it ended the process with SIGBUS, when the file is cut short or the disk refuses a page before its checksums are verified, on Linux 5.14 and later ([123f1d3](https://github.com/developerz-ai/universal-lsp/commit/123f1d35fc86c340dcda04e12ba15d85a94b6633))
+
+
+### Performance
+
+* **graph-lite:** 8 bytes less for each node and each edge of a compacted graph whose ids have no gaps ([123f1d3](https://github.com/developerz-ai/universal-lsp/commit/123f1d35fc86c340dcda04e12ba15d85a94b6633))
+* **graph-lite:** graph_lite_load does not sort properties that are in order, 7% fewer instructions for 50k nodes with 3 properties each ([123f1d3](https://github.com/developerz-ai/universal-lsp/commit/123f1d35fc86c340dcda04e12ba15d85a94b6633))
+
+
+### Documentation
+
+* **graph-lite:** a call that returns GRAPH_LITE_ERR_OUT_OF_MEMORY leaves the nodes, edges, tags and properties of the graph as they were, graph_lite_remove_node included, and may be made again ([123f1d3](https://github.com/developerz-ai/universal-lsp/commit/123f1d35fc86c340dcda04e12ba15d85a94b6633))
+
 ## [0.2.5](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.4...graph-lite-v0.2.5) (2026-12-28)
 
 

@@ -62,6 +62,14 @@ export function parseEnvelope(stdout: string): Envelope | null {
 }
 
 /**
+ * Where an index threw away how its files were resolved: the lines of a log or of an answer that say
+ * so. A user has right answers all the same, later, and is told nothing; here it is a defect
+ * (`resolved_anew` in docs/engine/cli-json.md; up to 1.4 one of the `problems`).
+ */
+export const refusals = (text: string): string[] =>
+  text.split('\n').filter((line) => line.includes('cached resolutions unusable'));
+
+/**
  * The defect classification of one call. `allowed` lists the statuses that are a
  * legitimate answer here (`false` for "no path", `usage` when bad args are the test).
  */
@@ -75,7 +83,8 @@ export function classify(t: Timed, env: Envelope | null, allowed: Status[]): str
   }
   if (env.status === 'error') return `internal error: ${env.summary}`;
   if (!allowed.includes(env.status)) return `unexpected status "${env.status}": ${env.summary}`;
-  return null;
+  const { problems, resolved_anew: anew } = env.data;
+  return refusals([anew, ...(Array.isArray(problems) ? problems : [])].join('\n'))[0] ?? null;
 }
 
 export async function ulsp(

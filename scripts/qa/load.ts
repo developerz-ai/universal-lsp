@@ -7,7 +7,7 @@
  * workspace and memory over time (docs/engine/qa.md). The daemon is the run's own:
  * its cache and socket live in the scratch directory.
  */
-import { chmodSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -17,6 +17,7 @@ import { reportDir, Scratch, ulspBin, writeReport } from './lib/paths.ts';
 import { type Memory, memoryOf } from './lib/proc.ts';
 import { percentile } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
+import { refusals } from './lib/ulsp.ts';
 import { McpClient } from './mcp/client.ts';
 import { resultOf, textOf } from './mcp/shapes.ts';
 import type { Check } from './smoke-checks.ts';
@@ -48,6 +49,8 @@ export interface LoadMeasure {
   /** Answers that missed a function written before the question. */
   stale: string[];
   errors: string[];
+  /** What the daemon's log says of saved resolutions it did not go on from. */
+  refused: string[];
   kills: number;
   pids: number[];
   /** The daemon's once every agent was done; null when none answered. */
@@ -123,6 +126,7 @@ export function loadChecks(m: LoadMeasure): Check[] {
       some(silent, `${m.repos.length} repositories`),
     ),
     add('sessions killed mid-request', m.kills > 0, `${m.kills} kills`),
+    add('what was saved is gone on from', m.refused.length === 0, some(m.refused, 'always')),
   ];
 }
 
@@ -178,6 +182,7 @@ export async function loadMain(args: string[]): Promise<number> {
     samples: [],
     stale: [],
     errors: [],
+    refused: [],
     kills: 0,
     pids: [],
     lastPid: null,
@@ -283,10 +288,9 @@ export async function loadMain(args: string[]): Promise<number> {
     for (const c of live.keys()) await c[Symbol.asyncDispose]();
     await daemon('stop');
     // Why a daemon died is in its log, and the scratch directory goes with this run.
-    copyFileSync(
-      join(scratch.cacheHome, 'ulsp/daemon.log'),
-      join(reportDir(new Date()), 'load-daemon.log'),
-    );
+    const log = join(scratch.cacheHome, 'ulsp/daemon.log');
+    copyFileSync(log, join(reportDir(new Date()), 'load-daemon.log'));
+    m.refused = refusals(readFileSync(log, 'utf8'));
   }
   return report(m, minutes);
 }

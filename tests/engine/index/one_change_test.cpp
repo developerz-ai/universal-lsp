@@ -259,7 +259,7 @@ TEST_P(OneChangeTest, EveryStartFromTheLastOneAnswersAsIfItWereTheFirst) {
             what += ", " + edits.one(repo(), sources());
         }
         const auto report = open()->settle();
-        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_FALSE(report.apply.materialized) << what << "\n" << report.apply.resolved_anew;
         ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);
@@ -283,7 +283,7 @@ TEST_P(OneChangeTest, EverySaveOfOneProcessAnswersAsIfItWereTheFirst) {
         const auto what = "round " + std::to_string(round) + ": " + edits.one(repo(), sources());
         clock_.pass(std::chrono::minutes{1});
         const auto report = daemon->settle();
-        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_FALSE(report.apply.materialized) << what << "\n" << report.apply.resolved_anew;
         ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);
@@ -304,7 +304,7 @@ TEST_P(OneChangeTest, APullIsTakenInFromWhatWasSaved) {
             what += " " + edits.one(repo(), sources()) + ",";
         }
         const auto report = open()->settle();
-        ASSERT_FALSE(report.apply.materialized) << what;
+        ASSERT_FALSE(report.apply.materialized) << what << "\n" << report.apply.resolved_anew;
         ASSERT_TRUE(report.apply.problems.empty()) << report.apply.problems.front().what;
         const auto expected = fresh_answers();
         const auto got = answers(*report.snapshot);

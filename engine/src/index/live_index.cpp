@@ -46,6 +46,16 @@ std::string unusable(const core::Error& why) {
     return std::string("cached resolutions unusable, re-resolving every file: ") + why.what();
 }
 
+/// Whether to stop at `why` and not to go around it: in a build that is tested, at a mistake of
+/// ours. What is wrong with the bytes of a cache is a CacheRejected.
+bool stops_at([[maybe_unused]] const core::Error& why) {
+#if defined(NDEBUG)
+    return false;
+#else
+    return dynamic_cast<const core::InvariantError*>(&why) != nullptr;
+#endif
+}
+
 /// Whether `record` names the nodes the graph has for `file` now.
 bool same_nodes(const analysis::graph::Materializer& materializer, const FileRecord& record,
                 FileId file) {
@@ -171,11 +181,13 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
                                   "none: the index is closing, or drops its cache");
         }
     };
+    bool whole = false; // what the cache has agrees with itself: from here on it is ours to read
     try {
         check();
         stored_ = adopted_resolutions_();
         check();
         auto saved = std::make_shared<const SavedIndex>(model_, stored_, adopted_node_end_);
+        whole = true;
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(*languages_, root_);
         for (const auto& record : model_->records()) {
             if (record->is_config()) {
@@ -191,7 +203,10 @@ bool LiveIndex::attach(ApplyStats& stats, const std::stop_token& stop) {
     } catch (const core::Error& e) {
         code_graph_.reset();
         stored_.reset();
-        stats.problems.push_back({unusable(e)});
+        if (whole && stops_at(e)) {
+            throw;
+        }
+        stats.resolved_anew = unusable(e);
         return false;
     }
     std::vector<float> scores(adopted_node_end_, 0.0F);
@@ -272,23 +287,23 @@ ApplyStats LiveIndex::prepare(const std::stop_token& stop) {
 ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
     const auto before = model_;
-    std::string problem;
+    std::string resolved_anew;
     try {
         return apply_changes(upserts, removals);
     } catch (const core::Error& e) {
         const bool saved = stored_ != nullptr;
         drop_graph(before);
-        if (!saved) {
+        if (!saved || stops_at(e)) {
             throw;
         }
-        problem = unusable(e); // of what a cache saved, a part is read when it is needed
+        resolved_anew = unusable(e); // of what a cache saved, a part is read when it is needed
     } catch (...) {
         drop_graph(before);
         throw;
     }
     try {
         auto stats = apply_changes(upserts, removals);
-        stats.problems.push_back({std::move(problem)});
+        stats.resolved_anew = std::move(resolved_anew);
         return stats;
     } catch (...) {
         drop_graph(before);

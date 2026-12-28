@@ -250,9 +250,8 @@ TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
     const auto report = index->settle();
     EXPECT_FALSE(report.apply.restored);
     EXPECT_TRUE(report.apply.materialized);
-    ASSERT_FALSE(report.apply.problems.empty());
-    EXPECT_NE(report.apply.problems.front().what.find("node"), std::string::npos)
-        << report.apply.problems.front().what;
+    EXPECT_NE(report.apply.resolved_anew.find("node"), std::string::npos)
+        << report.apply.resolved_anew;
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "later").size(), 1U);
     auto fresh = open(options(scratch_.path() / "fresh"));
     EXPECT_EQ(edges(*report.snapshot), edges(*fresh->settle().snapshot));

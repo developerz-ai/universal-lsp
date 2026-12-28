@@ -103,6 +103,7 @@ Answer update(Session& s, Mode mode) {
         d.push(problems, d.string(problem.what));
     }
     d.set(s.data(), "problems", problems);
+    d.set(s.data(), "resolved_anew", d.string(report.apply.resolved_anew));
 
     Answer a;
     a.exit = complete ? Exit::ok : Exit::verdict_false;

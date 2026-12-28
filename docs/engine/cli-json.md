@@ -121,18 +121,19 @@ where no edge says why, or whose files were not all read.
 
 ## `init`, `index`, `sync`, `settle`
 
-| Field              | Type            | Meaning                                                   |
-| ------------------ | --------------- | --------------------------------------------------------- |
-| `index`            | [index](#index) | the index afterwards                                      |
-| `changed`          | integer         | files that differed                                       |
-| `parsed`, `reused` | integer         | files read again, and files another index had already     |
-| `loaded_from`      | string          | `own`, `base` or `none`                                   |
-| `discarded`        | string          | why the index there was not usable; "" when it was        |
-| `checkpoint_bytes` | integer         | written to disk; 0 when nothing changed                   |
-| `elapsed_ms`       | integer         | how long it took                                          |
-| `complete`         | boolean         | false: files changed meanwhile, `ulsp sync` takes them in |
-| `marker`           | boolean         | `.ulsp/index.json` was written                            |
-| `problems`         | array           | what was read in part or not at all, a sentence for each  |
+| Field              | Type            | Meaning                                                     |
+| ------------------ | --------------- | ----------------------------------------------------------- |
+| `index`            | [index](#index) | the index afterwards                                        |
+| `changed`          | integer         | files that differed                                         |
+| `parsed`, `reused` | integer         | files read again, and files another index had already       |
+| `loaded_from`      | string          | `own`, `base` or `none`                                     |
+| `discarded`        | string          | why the index there was not usable; "" when it was          |
+| `checkpoint_bytes` | integer         | written to disk; 0 when nothing changed                     |
+| `elapsed_ms`       | integer         | how long it took                                            |
+| `complete`         | boolean         | false: files changed meanwhile, `ulsp sync` takes them in   |
+| `marker`           | boolean         | `.ulsp/index.json` was written                              |
+| `problems`         | array           | what was read in part or not at all, a sentence for each    |
+| `resolved_anew`    | string          | why the saved resolutions were of no use; "" when they were |
 
 ## `index snapshot`
 

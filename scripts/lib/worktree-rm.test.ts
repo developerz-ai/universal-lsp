@@ -60,7 +60,7 @@ beforeEach(async () => {
   await git(base, 'init', '-q', '--bare', '-b', 'main', 'origin.git');
   await git(base, 'clone', '-q', 'origin.git', 'repo');
   await git(root, 'checkout', '-q', '-B', 'main');
-  for (const path of ['.gitignore', 'CMakePresets.json'])
+  for (const path of ['.gitignore', 'CMakePresets.json', 'package.json', 'bun.lock'])
     cpSync(`${REPO_ROOT}/${path}`, `${root}/${path}`);
   cpSync(`${REPO_ROOT}/scripts`, `${root}/scripts`, { recursive: true });
   await git(root, 'add', '-A');
@@ -127,6 +127,8 @@ describe('bin/dev worktree', () => {
     const dir = `${root}/${HOME}/fix-b`;
     expect(await git(dir, 'rev-parse', 'HEAD')).toBe(await git(root, 'rev-parse', 'origin/main'));
     expect((await worktree(root, ['add', 'fix/b'])).stderr).toContain('exists already');
+    // Biome and the script tests run in it at once: no setup, no download, no build.
+    expect(existsSync(`${root}/.claude/worktrees/fix-b/node_modules/.bin/biome`)).toBe(true);
     expect((await worktree(root, ['add', 'bad..name'])).stderr).toContain('not a branch name');
     await git(root, 'worktree', 'lock', dir);
     const { stdout } = await worktree(root, ['list']);

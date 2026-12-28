@@ -26,6 +26,15 @@ const targets = (...suites: Suite[]) => ({
 });
 
 describe('selectTargets', () => {
+  it('names the branch that selects nothing, though the others do', () => {
+    expect(pick('Pool|PrivatDir')).toEqual({ kind: 'none', regex: 'PrivatDir' });
+    expect(pick('^(engine_pool_test|engine_pol_test)\\.')).toEqual({
+      kind: 'none',
+      regex: '^(engine_pol_test)\\.',
+    });
+    expect(pick('Pool|PrivateDir')).toEqual(targets(DIR, POOL));
+  });
+
   it('builds the suites whose target, suite or test name matches', () => {
     expect(pick('private_dir')).toEqual(targets(DIR));
     expect(pick('^engine_pool_test\\.')).toEqual(targets(POOL));
@@ -114,7 +123,7 @@ describe('selectTargets', () => {
   });
 
   it('says so when nothing matches, rather than building the tree for a typo', () => {
-    expect(pick('privte_dir')).toEqual({ kind: 'none' });
+    expect(pick('privte_dir')).toEqual({ kind: 'none', regex: 'privte_dir' });
   });
 });
 

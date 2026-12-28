@@ -86,6 +86,7 @@ describe('a fresh checkout', () => {
       ...clean,
       [HELD_ENV]: '',
       ULSP_MEMORY_BUDGET_MIB: '1536',
+      CI: '',
       ...env,
       PATH: `${root}/stubs:${process.env.PATH}`,
     });
@@ -103,7 +104,7 @@ describe('a fresh checkout', () => {
 
   it('gives ninja only what a command asks for: a load limit starves it on a busy machine', async () => {
     for (const [argv, ninja] of [
-      [['tidy'], ' --target ulsp_generated -- --quiet'],
+      [['tidy'], ' --target ulsp_generated'],
       [['build'], ''],
       [['test', 'Store'], ' --target a_test'],
     ] as const) {
@@ -112,9 +113,14 @@ describe('a fresh checkout', () => {
       );
       expect({ argv, last: builds.at(-1) }).toEqual({
         argv,
-        last: `cmake --build --preset dev${ninja}`,
+        last: `cmake --build --preset dev${ninja} -- --quiet -k 20`,
       });
     }
+  });
+
+  it('names every error of a build on a runner, whose minutes nobody waits for', async () => {
+    const { calls } = await command(['bin/dev', 'build'], { CI: 'true' });
+    expect(calls.at(-1)).toBe('cmake --build --preset dev -- --quiet -k 0');
   });
 
   it('configures before the first test run, and builds only what the regex selects', async () => {
@@ -123,13 +129,13 @@ describe('a fresh checkout', () => {
     expect(first.calls).toEqual([
       'cmake --preset dev',
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev --target a_test',
+      'cmake --build --preset dev --target a_test -- --quiet -k 20',
       'ctest --preset dev -R Store --show-only=json-v1',
       'suite ',
     ]);
     const second = await command(['bin/dev', 'test']);
     expect(second.calls).toEqual([
-      'cmake --build --preset dev',
+      'cmake --build --preset dev -- --quiet -k 20',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -156,7 +162,7 @@ describe('a fresh checkout', () => {
     const again = await command(['bin/dev', 'test', '--rerun-failed']);
     expect(again.calls).toEqual([
       'cmake --build --preset dev --target build.ninja',
-      'cmake --build --preset dev',
+      'cmake --build --preset dev -- --quiet -k 20',
       'ctest --preset dev --show-only=json-v1',
       'suite ',
     ]);
@@ -177,14 +183,30 @@ describe('a fresh checkout', () => {
     const golden = await command(['bin/dev', 'golden']);
     expect(golden).toMatchObject({ code: 0, stderr: '' });
     expect(golden.calls.slice(-3)).toEqual([
-      'cmake --build --preset dev --target a_test',
+      'cmake --build --preset dev --target a_test -- --quiet -k 20',
       'ctest --preset dev -R ^(a_test)\\. --show-only=json-v1',
       'suite ',
     ]);
-    expect(golden.stdout).toContain('1 file(s) changed under tests/');
+    expect(golden.stdout).toContain('1 file(s) changed under tests/ and docs/');
     expect(golden.stdout).toContain('   tests/golden/moves.txt\n');
     expect(golden.stdout).not.toContain('same.txt');
     expect((await command(['bin/dev', 'golden'])).stdout).toContain('nothing changed');
+  });
+
+  it('golden formats a page it wrote: the padding of a table is no change', async () => {
+    await run(['git', 'init', '-q'], root);
+    rmSync(join(root, 'docs')); // the link to ours
+    const table = '| a    | b   |\n| ---- | --- |\n| long | c   |\n';
+    write('docs/page.md', table);
+    const prints = (text: string) =>
+      stub('suite', `printf '${text.replaceAll('\n', '\\n')}' > "${root}/docs/page.md"`);
+    prints('| a | b |\n| - | - |\n| long | c |\n');
+    const same = await command(['bin/dev', 'golden']);
+    expect(same).toMatchObject({ code: 0, stderr: '' });
+    expect(same.stdout).toContain('nothing changed');
+    expect(readFileSync(join(root, 'docs/page.md'), 'utf8')).toBe(table);
+    prints('| a | b |\n| - | - |\n| long | d |\n');
+    expect((await command(['bin/dev', 'golden'])).stdout).toContain('   docs/page.md\n');
   });
 
   it('hands the worker plan to cmake and the tests, what the caller set kept one by one', async () => {

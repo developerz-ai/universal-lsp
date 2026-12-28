@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { listedTests, testsOf } from './ctest-list.ts';
+import { alternativesOf, listedTests, testsOf } from './ctest-list.ts';
 
 const property = (name: string, value: unknown) => ({ name, value });
 
@@ -116,5 +116,24 @@ describe('the tests ctest lists', () => {
   it('are refused when ctest printed something else', () => {
     expect(() => listedTests('{}')).toThrow('no `tests` array');
     expect(() => listedTests('CMake Error')).toThrow('what is no JSON');
+  });
+});
+
+describe('alternativesOf', () => {
+  it('reads each branch of a regex as a regex of its own', () => {
+    for (const [regex, branches] of [
+      ['Pool', ['Pool']],
+      ['Pool|PrivateDir', ['Pool', 'PrivateDir']],
+      ['^(engine_a|engine_b)\\.', ['^(engine_a)\\.', '^(engine_b)\\.']],
+      // The first group that has any: what is behind it is the same for each.
+      ['^(a|b)(\\.|_NOT_BUILT$)', ['^(a)(\\.|_NOT_BUILT$)', '^(b)(\\.|_NOT_BUILT$)']],
+      ['a(b(c|d)|e)', ['a(b(c|d))', 'a(e)']],
+      ['a[|(]b\\|c|d', ['a[|(]b\\|c', 'd']],
+      ['^engine_', ['^engine_']],
+    ] as const)
+      expect({ regex, branches: alternativesOf(regex) }).toEqual({
+        regex,
+        branches: [...branches],
+      });
   });
 });

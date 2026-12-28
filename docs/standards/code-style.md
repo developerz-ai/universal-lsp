@@ -5,19 +5,11 @@ decision you make; this is the rest.
 
 ## Structure
 
-- **Files ≤ 500 lines.** One file, one job. Guard: `scripts/lint/max-file-loc.ts`.
-  Cross-file promotion helpers belong in their own file beside the family
-  that declares them, not in `lookup.cpp`. A `Workspace` helper used by
-  `Lookup` is no exception: put it in its own source (`include_closure.cpp`,
-  `reexports.cpp`), not in the caller's file. When a test file grows past the
-  limit, split it by what it tests: move a whole cohesive `describe` block and
-  the imports only that block needs into a sibling `*.test.ts` beside the
-  original. Move the block, do not duplicate it, and leave the original suite's
-  assertions intact. The guard counts physical lines (blank and comment lines
-  included, and the empty one after a final newline: 499 lines of text pass, 500 do
-  not), so a helper moved out must be deleted from the caller. Test files
-  are no exception: `scripts/qa/scip-gate.test.ts` holds the `gate` suite split
-  out of the SCIP score test to keep both under the ceiling.
+- **Files ≤ 500 lines, tests included.** One file, one job. The guard (`scripts/lint/max-file-loc.ts`) counts
+  every line and the empty one after a final newline: 499 lines of text pass, 500 do not. Split by what the
+  code does or tests: a helper beside the family that declares it (`analysis/src/resolve/reexports.cpp`, not
+  `lookup.cpp`), a whole `describe` or suite into a sibling (`scripts/qa/scip-gate.test.ts`). Move it, never copy,
+  and leave its assertions as they are.
 - **One class or one cohesive free-function group per header.** If a header needs
   a table of contents, it is two headers.
 - Headers under `<subsystem>/include/<subsystem>/`; private implementation under

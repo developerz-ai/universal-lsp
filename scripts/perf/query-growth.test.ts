@@ -83,14 +83,18 @@ exit ${code}
   it.skipIf(process.platform !== 'linux')(
     'fails naming the verb that grows',
     async () => {
-      expect(await gate(MAX_PER_FILE)).toMatchObject({ code: 0, stderr: '' });
-      const steep = await gate(MAX_PER_FILE + 1);
+      // Side by side: each waits two seconds for its files to settle.
+      const [flat, steep, silent, crashed] = await Promise.all([
+        gate(MAX_PER_FILE),
+        gate(MAX_PER_FILE + 1),
+        gate(1, 0, ''),
+        gate(1, 3),
+      ]);
+      expect(flat).toMatchObject({ code: 0, stderr: '' });
       expect(steep.code).toBe(1);
       expect(steep.stderr).toContain("query cost: 'symbol Store50' over");
-      const silent = await gate(1, 0, '');
       expect(silent.code).toBe(1);
       expect(silent.stderr).toContain('ulsp symbol Store50 did not answer "src/store_50.py"');
-      const crashed = await gate(1, 3);
       expect(crashed.code).toBe(1);
       // They run side by side: the first to fail is the one named.
       const verbs = QUERIES.map(({ args }) => args.join(' ')).join('|');

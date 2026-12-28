@@ -118,10 +118,11 @@ it.if(process.platform === 'linux')('setup checks LLVM under the installed Bun',
   const { code, stdout, stderr } = await run([`${root}/bin/setup`], tmpdir(), env);
   expect(code).toBe(1);
   expect(stderr).not.toContain('default Bun 1.4.4 launched');
-  expect(stdout).toContain('Checking prerequisites');
+  expect(stdout).toContain('✔  tools: cmake, ninja,');
   expect(stderr).toContain(
     'llvm-symbolizer-18 MISSING — the Linux crash symbolization tests. Install: sudo apt install llvm-18',
   );
+  expect(stdout).not.toContain('script dependencies installed');
   expect(stdout).not.toContain('Configuring the dev build tree');
   expect(stderr).not.toContain('CMake configure launched');
 });

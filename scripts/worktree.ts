@@ -80,7 +80,15 @@ async function add(branch: string, start?: string) {
     stop(`${MAIN_REF} does not exist to start ${branch} from. Run: git fetch origin main`);
   else from = ['--no-track', '-b', branch, dir, MAIN_REF];
   await runOrThrow(['git', 'worktree', 'add', ...from], REPO_ROOT);
-  ok(`${branch} is in ${dir}. Next: cd ${shellWord(dir)} && bin/setup`);
+  if (existsSync(`${dir}/package.json`)) {
+    const install = await run(['bun', 'install', '--frozen-lockfile'], dir);
+    if (install.code !== 0)
+      warn(`bun install failed there, and \`bin/check\` will try again: ${install.stderr.trim()}`);
+  }
+  ok(
+    `${branch} is in ${dir}, ready to read, write and test scripts in. bin/dev build and test configure ` +
+      'their tree themselves; clangd wants bin/setup first',
+  );
 }
 
 const forGood = (path: string) =>

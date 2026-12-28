@@ -126,7 +126,9 @@ if (formatted.length > 0) {
 
 if (rest.length > 0) {
   // A finding it cannot fix fails the gate too, so it is this command's as well.
-  const biome = ['bunx', '--no-install', 'biome', 'check', '--no-errors-on-unmatched'];
+  // Its infos fail nothing, and are pages.
+  const biome = ['bunx', '--no-install', 'biome', 'check', '--diagnostic-level=warn'];
+  biome.push('--no-errors-on-unmatched');
   const code = await attach([...biome, ...(check ? [] : ['--write']), ...rest], REPO_ROOT);
   if (code !== 0) process.exit(code);
 }

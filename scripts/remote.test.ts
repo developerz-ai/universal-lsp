@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, realpathSync, rmSync } from '
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { PINNED_CLANG_FORMAT } from './lib/prereqs.ts';
 import { scratchDir } from './lib/scratch.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
@@ -315,6 +316,10 @@ describe('bin/dev remote', () => {
       expect(refused.stderr).toContain(why);
     }
     expect(existsSync(`${base}/asked`)).toBe(false);
+  });
+
+  it('finds on the runner what `bin/check` cannot do without', async () => {
+    expect(await stepOf('Install toolchain')).toContain(` ${PINNED_CLANG_FORMAT}`);
   });
 
   it('refuses a tree main fills no cache for, and pushes nothing', async () => {

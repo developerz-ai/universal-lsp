@@ -88,6 +88,9 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    `gh api -X POST repos/{owner}/{repo}/actions/runs/<id>/approve`. No run at
    all: close and reopen the PR, which starts one. Never `gh workflow run
    ci.yml`: that run's `Aggregate CI` does not count for the PR.
+   **A grey or waiting CodeQL there means nothing**: it is GitHub's own workflow, which the `approve`
+   job does not know, and no check of it is required. The diff is versions and prose. Do not wait for
+   it: `Aggregate CI` and `Title is a conventional commit` are what to read.
 5. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
    title untouched: `gh pr merge <N> --squash --match-head-commit <sha>`, once you have read its
    diff. `bin/pr merge` refuses it, and `--wait` would wait for good: it takes a review that
@@ -356,8 +359,9 @@ look: `gh run watch <id> --exit-status` ends with the run and fails with it. The
 
 1. Open the run that is red: `Aggregate CI` of the commit that is named, or `Rust ground truth`.
 2. A flake: `gh run rerun <that run> --failed`, and wait until it is green.
-3. Wait until the release run is over, up to 25 minutes after `verify`: GitHub runs nothing again in a run that
-   goes on. Then `gh run rerun <release run> --failed`. It asks for the verdict again and signs what is
+3. Wait until the release run is over, up to 25 minutes after `verify`: GitHub runs nothing again in a
+   run that goes on, and one that is cancelled ends as `cancelled`, also with a red job in it, so it
+   does not cancel itself. Then `gh run rerun <release run> --failed`. It asks for the verdict again and signs what is
    built already.
 4. A defect: `gh release delete <tag> --yes` deletes the draft and leaves the tag. Fix it on `main`, and
    merge the next release PR.
@@ -682,7 +686,7 @@ differs from it (it reads through `gh api` and writes nothing).
 
 ```json
 {
-  "description": "Code intelligence for AI agents (MCP) and editors (LSP) in one static binary: definitions, callers, call paths and the impact of a change, in 53 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
+  "description": "ulsp: code intelligence for AI agents (MCP) and editors (LSP) in one static binary. Definitions, callers, call paths, and what a change breaks, in 53 languages. No language servers needed, no telemetry. Ships graph-lite, an embeddable graph library with a C ABI. Maintained by developerz.ai.",
   "homepage": "https://www.developerz.ai",
   "topics": [
     "ai-agents",

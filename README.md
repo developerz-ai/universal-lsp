@@ -179,6 +179,37 @@ Source: [`bench/baselines/django.json`](bench/baselines/django.json), the pins e
 measured against. Method, larger repositories and the gaps:
 [docs/engine/performance.md](docs/engine/performance.md).
 
+## What makes it fast
+
+**It works on many cores, for many agents at once.**
+
+- A first index parses and reads files on every core, or on as many as a container's limit or
+  `ULSP_MAX_THREADS` allows, at a low priority, so that your other work goes first.
+- One question that has to read thousands of files is split over several threads. The answer is the
+  one that a single thread gives.
+- One daemon serves every editor and agent on the machine. Each question reads an unchanging
+  snapshot of the index, so questions are answered side by side, and while files are being indexed:
+  an answer that lacks some says `partial`. A busy project does not hold up the answers of another.
+
+**It is written for the processor.** Where a number stands, it was measured when the change went in:
+
+| Technique                                                                                        | What for                                                                 | What it gave when it went in                                         |
+| ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| [Compressed sparse rows](docs/graph-lite/README.md#storage)                                      | an edge is 32 bytes for both directions, and neighbours lie side by side | graph walks 2.1× as fast as the store before it                      |
+| [Software prefetch](graph-lite/src/prefetch.hpp)                                                 | scattered reads are asked for some 48 entries ahead                      | PageRank 1,700 → 1,100 ms                                            |
+| [2 MiB memory pages](graph-lite/src/huge_pages.hpp)                                              | fewer page faults and TLB misses on large arrays                         | PageRank 1,140 → 600 ms                                              |
+| [Direction-optimizing search](graph-lite/src/algo_reach.cpp)                                     | a breadth-first walk turns round when most of the graph is reached       |                                                                      |
+| [Rank bitmaps](graph-lite/src/id_rank.cpp)                                                       | from an id to its row with one `popcount` and no hash table              |                                                                      |
+| [Eight bytes at a time](analysis/src/search/posting_bytes.hpp) in a 64-bit word                  | saved search lists are checked without decoding them                     | with three more changes, a search −44%                               |
+| [Bit sets for each letter](analysis/src/search/fuzzy.cpp)                                        | fuzzy search looks only where the letter is                              | with its new lists, median 5.0 → 2.9 ms                              |
+| [An own query matcher](docs/engine/performance.md#measured-what-reading-a-file-costs-2026-12-28) | tree-sitter queries pass by the nodes that no pattern is about           | with two more changes, 5 to 20% fewer instructions to read a project |
+| [An arena for each job](engine/src/core/arena.cpp), and mimalloc                                 | thousands of small allocations are freed at once                         |                                                                      |
+| [Memory-mapped graph](docs/graph-lite/persistence.md)                                            | it is read where it lies, without a copy of it                           |                                                                      |
+| [Link-time optimization](cmake/ReleaseStatic.cmake) for x86-64-v2 and armv8                      | one static binary, optimized as a whole                                  |                                                                      |
+
+There is no hand-written AVX in it. That was measured too, and
+[no loop it fits is a tenth of the work around it](docs/engine/performance.md#measured-the-hot-loops-of-a-warm-query-a-save-and-a-cold-index-2026-12-16).
+
 ## Tested on real projects
 
 Before a release ulsp is run on 22 large public repositories, each at one commit: Rails, Django,

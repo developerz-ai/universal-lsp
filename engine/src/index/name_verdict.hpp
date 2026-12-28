@@ -200,6 +200,8 @@ private:
     };
 
     const Spelled& references(const std::string& name);
+    /// Fills in first_ and next_.
+    void chain_references();
     std::optional<std::uint32_t> reference(const std::string& name, std::uint32_t begin);
 
     // name_runs.cpp
@@ -358,6 +360,10 @@ private:
     /// Made when a rule first asks for a place.
     std::unique_ptr<NameSyntax> syntax_;
     std::map<std::string, Spelled> references_;
+    /// The first reference by each name, and by reference the next of its name, kNone for none: a
+    /// lockfile is asked of as many names as it has references, and is gone through once for all.
+    analysis::FlatMap<std::string_view, std::uint32_t> first_;
+    std::vector<std::uint32_t> next_;
     /// handed_on(), by where the name stands.
     std::optional<std::map<std::uint32_t, std::uint32_t>> handed_on_;
     std::optional<std::set<std::string_view>> written_; // the names assigned to, bare

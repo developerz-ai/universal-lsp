@@ -112,13 +112,28 @@ std::uint32_t FileNames::enclosing(std::uint32_t offset) const {
     return innermost;
 }
 
+void FileNames::chain_references() {
+    const auto& refs = facts_->refs;
+    next_.assign(refs.size(), kNone);
+    for (auto i = static_cast<std::uint32_t>(refs.size()); i-- > 0;) {
+        const auto [at, fresh] = first_.try_emplace(facts_->str(refs.name[i]), i);
+        if (!fresh) {
+            next_[i] = std::exchange(at->second, i);
+        }
+    }
+}
+
 const FileNames::Spelled& FileNames::references(const std::string& name) {
     const auto [it, fresh] = references_.try_emplace(name);
+    if (!fresh) {
+        return it->second;
+    }
     const auto& refs = facts_->refs;
-    for (std::uint32_t i = 0; fresh && i < refs.size(); ++i) {
-        if (facts_->str(refs.name[i]) != name) {
-            continue;
-        }
+    if (next_.size() != refs.size()) {
+        chain_references();
+    }
+    const auto first = first_.find(name);
+    for (auto i = first == first_.end() ? kNone : first->second; i != kNone; i = next_[i]) {
         const auto span = refs.range[i].bytes;
         const auto begin = identifier_in(text_, span, name).begin;
         if (span.begin <= begin && begin < span.end) {

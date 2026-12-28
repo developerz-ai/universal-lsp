@@ -136,22 +136,26 @@ export function defectsOf(r: PullRun): string[] {
   return out.map((what) => `${r.project} ${what}`);
 }
 
-/** Pure: a row each. What a pull costs is for reading beside what it changed: in bytes, not files. */
+/**
+ * Pure: a row each. What a step costs is a share of the first index of the same run, whatever the
+ * machine; that of a pull is for reading beside what it changed: in bytes, not files.
+ */
 export function pullReport(runs: PullRun[]): string {
-  const share = (part: number | null | undefined, of: number | null | undefined) =>
-    part == null || !of ? null : `${Math.round((100 * part) / of)}%`;
   const at = (r: PullRun, name: string) => r.steps.find((s) => s.name === name);
-  const cpu = (r: PullRun, name: string) => at(r, name)?.cpuMs;
+  const cost = (r: PullRun, name: string) => {
+    const [cpu, whole] = [at(r, name)?.cpuMs, at(r, 'init')?.cpuMs];
+    return cpu && whole ? `${ms(cpu)}, ${((100 * cpu) / whole).toFixed(1)}%` : null;
+  };
   return markdownTable(
     [
       ...['project', 'files', 'changed', 'edges', 'init', 'one edit', 'the next', 'pull', 'back'],
-      ...['bytes changed', 'CPU of the pull', 'resolved', 'had to', 'differ'],
+      ...['bytes changed', 'resolved', 'had to', 'differ'],
     ],
     runs.map((r) => [
       ...[r.project, r.files, r.changed, r.edges],
-      ...['init', 'edit', 'next edit', 'pull', 'back'].map((name) => ms(cpu(r, name))),
+      ms(at(r, 'init')?.cpuMs),
+      ...['edit', 'next edit', 'pull', 'back'].map((name) => cost(r, name)),
       `${Math.round(100 * r.bytes)}%`,
-      share(cpu(r, 'pull'), cpu(r, 'init')),
       at(r, 'pull')?.resolved,
       r.otherwise,
       [r.pulled, r.back, r.served, r.every].reduce(

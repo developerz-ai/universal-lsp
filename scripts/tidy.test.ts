@@ -115,3 +115,33 @@ describe('clang-tidy over a pull request that changes its driver', () => {
     expect((await plan()).shards).toEqual(['1/2', '2/2']);
   });
 });
+
+describe('clang-tidy over files by name', () => {
+  it('lints them in a worktree that never built, with the flags of a checkout that did', async () => {
+    const at = '.claude/worktrees/unbuilt';
+    await git('worktree', 'add', '-q', '--detach', at);
+    const linted = `${outside.root}/linted`;
+    await Bun.write(linted, '');
+    const path = `${outside.root}:${process.env.PATH}`;
+    const tidy = (...args: string[]) =>
+      run(['bun', 'scripts/tidy.ts', ...args], `${repo.root}/${at}`, {
+        ...process.env,
+        PATH: path,
+        BASE_REF: 'main',
+        BIN_DEV_CWD: `${repo.root}/${at}/engine`,
+      });
+    const done = await tidy('--files', 'src/b.cpp', '../.clang-tidy');
+    expect(done).toMatchObject({ code: 0 });
+    expect(done.stdout).toContain('with the flags of ../../../build/dev');
+    expect(done.stderr).toContain('not linted');
+    expect(await Bun.file(linted).text()).toBe('engine/src/b.cpp\n');
+    const database = `${repo.root}/${at}/build/dev/tidy-db/compile_commands.json`;
+    expect(await Bun.file(database).text()).not.toContain(`"${repo.root}/engine/`);
+
+    expect((await tidy('--files', 'src/typo.cpp')).stderr).toContain('engine/src/typo.cpp is not');
+    // What a change reaches is its own build's to say.
+    const reach = await tidy('--changed');
+    expect(reach).toMatchObject({ code: 1 });
+    expect(reach.stderr).toContain('Fix: bin/dev tidy');
+  });
+});

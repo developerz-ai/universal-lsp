@@ -244,6 +244,8 @@ brackets are those of three folders of VS Code, unless another project is named.
   (`include`, `files`) is not read.
 - **A library's type behind a namespace of its name.** In a file that imports a `namespace Iterable`
   with functions alone, `Iterable<T>` is the library's type, and here that namespace (95).
+- **A base is not told a value from a type.** Beside a function's own `interface Till {}`, and an
+  imported class `Till`, `class Desk extends Till` is built on the interface, as with `implements`.
 - **A type guard does not narrow.** After `if (!desk.hasTill()) return;`, with
   `hasTill(): this is OpenDesk`, `desk.till()` is the one of `Desk`, though `OpenDesk` declares it
   again (234).

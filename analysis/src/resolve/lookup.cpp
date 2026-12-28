@@ -327,14 +327,21 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     const auto ends = [&](const Outcome& o) {
         return refused.found() ? o.found() && !overloads.refuses(o) : o.kind != Outcome::Kind::none;
     };
-    if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
-        if (context != RefContext::call || !overloads.refuses(o)) {
-            return o;
+    auto own = local(name, context, enclosing);
+    // `interface Till {}`, `type Till = ..`: what `new Till()` makes may be imported.
+    const bool type_alone = self_.unseen_names == extract::UnseenNames::es_module &&
+                            of_value(context) && own.found() &&
+                            std::ranges::none_of(own.targets, [&](SymRef t) {
+                                return extract::names_value(facts_.defs.kind[t.def]);
+                            });
+    if (own.kind != Outcome::Kind::none && !type_alone) {
+        if (context != RefContext::call || !overloads.refuses(own)) {
+            return own;
         }
-        if (auto past = overloads.further(o, text); past.kind != Outcome::Kind::none) {
+        if (auto past = overloads.further(own, text); past.kind != Outcome::Kind::none) {
             return past;
         }
-        refused = std::move(o);
+        refused = own;
     }
     // `isIP(host)` after `const isIP = require("net").isIP`: the variable is what is called,
     // and hides a function of the name elsewhere.
@@ -392,6 +399,9 @@ Outcome Lookup::chain(std::string_view text, RefContext context, std::uint32_t e
     }
     if (auto o = nested(text, context, enclosing); ends(o)) {
         return o;
+    }
+    if (type_alone) {
+        return own;
     }
     if (self_.language == "csharp") {
         if (auto o = csharp_project_type(name, context, enclosing); o.found()) {

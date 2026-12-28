@@ -21,6 +21,27 @@ using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
 
+namespace {
+
+/// What a name is in the scope nearest to a use of it.
+struct Nearest {
+    std::optional<Nearness> scope;
+    std::vector<SymRef> found;
+
+    void add(Nearness in, SymRef def) {
+        if (scope > in) {
+            return;
+        }
+        if (scope != in) {
+            found.clear();
+            scope = in;
+        }
+        found.push_back(def);
+    }
+};
+
+} // namespace
+
 bool Lookup::bare_reaches_members(std::uint32_t cls, std::uint32_t enclosing) {
     if (!self_.implicit_self) {
         // Python: in the class body itself (`double = unit * 2`), never in a method.
@@ -39,8 +60,9 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
         return {};
     }
     const auto& defs = facts_.defs;
-    std::optional<Nearness> nearest;
-    std::vector<SymRef> best;
+    const bool value = self_.unseen_names == extract::UnseenNames::es_module && of_value(context);
+    Nearest nearest;
+    Nearest values;
     for (const auto d : rows) {
         ws_.candidates_examined.step(); // each as deep as the file nests
         const auto kind = defs.kind[d];
@@ -64,16 +86,15 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
              python_class_skipped(defs, enclosing, [&](std::uint32_t p) { return p == parent; }))) {
             continue;
         }
-        const auto seen = nearness(facts_, d, place(enclosing));
-        if (!seen || seen < nearest) {
-            continue;
+        if (const auto seen = nearness(facts_, d, place(enclosing))) {
+            nearest.add(*seen, {file_, d});
+            if (value && extract::names_value(kind)) {
+                values.add(*seen, {file_, d});
+            }
         }
-        if (seen > nearest) {
-            best.clear();
-            nearest = seen;
-        }
-        best.push_back({file_, d});
     }
+    // A scope with an `interface Till {}` alone hides no class from `new Till()`.
+    auto best = std::move(values.scope && values.scope != nearest.scope ? values : nearest).found;
     if (context == RefContext::call) {
         move_miscounted(ws_, best, passed_, miscounted_);
         if (auto refused = Overloads(*this).set_aside(best); !refused.empty()) {

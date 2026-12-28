@@ -3,8 +3,6 @@
 // object on. `store = Store()` of one module with a `Store` of a second is a Store in a third.
 #include "edge_cases.hpp"
 
-#include <vector>
-
 namespace {
 
 using namespace ulsp::analysis;
@@ -230,47 +228,56 @@ const std::string kNodes = "class Node:\n    def me(self):\n        return self\
                            "class Box:\n    def get(self):\n        return self.held\n\n"
                            "    def run(self):\n        return 3\n\n\n";
 
-/// `use`, a function `go`, in the file of the classes and in another.
-std::vector<EdgeCase> itself(const char* what, const std::string& use, const std::string& to,
-                             const std::string& expected = "certain") {
-    return {{what, {{"node.py", kNodes + use}}, "node.py:go", "node.py:" + to, expected},
-            {what,
-             {{"node.py", kNodes}, {"use.py", "from node import Box, Leaf, Node\n\n\n" + use}},
-             "use.py:go",
-             "node.py:" + to,
-             expected}};
+/// `use`, a function `go` beside kNodes or in a file of its own.
+EdgeCase itself(const char* what, const std::string& use, const std::string& to,
+                const std::string& expected = "certain") {
+    return {what,
+            {{"node.py", kNodes}, {"use.py", "from node import Box, Leaf, Node\n\n\n" + use}},
+            "use.py:go",
+            "node.py:" + to,
+            expected};
 }
+
+class PythonItself : public PythonInstances {};
 
 // What gives `self` gives the object it is called on, whichever class wrote it.
-std::vector<EdgeCase> gives_itself() {
-    std::vector<EdgeCase> out;
-    for (const auto& cases :
-         {itself("the class below", "def go():\n    Leaf().me().run()\n", "Leaf.run"),
-          itself("not the one above", "def go():\n    Leaf().me().run()\n", "Node.run", "none"),
-          itself("the class", "def go():\n    Node().me().run()\n", "Node.run"),
-          itself("by a variable",
-                 "def go():\n    leaf = Leaf()\n    same = leaf.me()\n    same.run()\n",
-                 "Leaf.run"),
-          itself("what hands it on", "def go():\n    Leaf().far().run()\n", "Leaf.run"),
-          itself("what another object keeps", "def go():\n    Box().get().run()\n", "Box.run",
-                 "none"),
-          itself("a context", "def go():\n    with Leaf() as leaf:\n        leaf.run()\n",
-                 "Leaf.run"),
-          itself("the second of two",
-                 "def go():\n    with Node() as node, Leaf() as leaf:\n        leaf.run()\n",
-                 "Leaf.run"),
-          itself("an asynchronous one",
-                 "async def go():\n    async with Leaf() as leaf:\n        leaf.run()\n",
-                 "Leaf.run"),
-          itself("a context that has none",
-                 "def go():\n    with Box() as box:\n        box.run()\n", "Box.run",
-                 "candidate")}) {
-        out.insert(out.end(), cases.begin(), cases.end());
-    }
-    return out;
+TEST_P(PythonItself, IsTheObjectItIsCalledOn) {
+    auto here = GetParam();
+    const auto& use = here.files.at("use.py");
+    here.files = {{"node.py", kNodes + use.substr(use.find("\n\n\n") + 3)}};
+    here.from = "node.py:go";
+    EXPECT_EQ(test::edge(GetParam()), GetParam().expected) << GetParam().what;
+    EXPECT_EQ(test::edge(here), here.expected) << here.what << ", in one file";
 }
 
-INSTANTIATE_TEST_SUITE_P(Itself, PythonInstances, ::testing::ValuesIn(gives_itself()));
+INSTANTIATE_TEST_SUITE_P(
+    Itself, PythonItself,
+    ::testing::Values(
+        itself("the class below", "def go():\n    Leaf().me().run()\n", "Leaf.run"),
+        itself("not the one above", "def go():\n    Leaf().me().run()\n", "Node.run", "none"),
+        itself("the class", "def go():\n    Node().me().run()\n", "Node.run"),
+        itself("by a variable",
+               "def go():\n    leaf = Leaf()\n    same = leaf.me()\n    same.run()\n", "Leaf.run"),
+        itself("what hands it on", "def go():\n    Leaf().far().run()\n", "Leaf.run"),
+        itself("what another object keeps", "def go():\n    Box().get().run()\n", "Box.run",
+               "none"),
+        itself("a context", "def go():\n    with Leaf() as leaf:\n        leaf.run()\n",
+               "Leaf.run"),
+        itself("the second of two",
+               "def go():\n    with Node() as node, Leaf() as leaf:\n        leaf.run()\n",
+               "Leaf.run"),
+        itself("a context that has none", "def go():\n    with Box() as box:\n        box.run()\n",
+               "Box.run", "candidate")));
+
+INSTANTIATE_TEST_SUITE_P(Awaited, PythonInstances,
+                         ::testing::Values(EdgeCase{
+                             "an asynchronous context",
+                             {{"node.py", kNodes +
+                                              "async def go():\n    async with Leaf() as leaf:\n"
+                                              "        leaf.run()\n"}},
+                             "node.py:go",
+                             "node.py:Leaf.run",
+                             "certain"}));
 
 INSTANTIATE_TEST_SUITE_P(
     BaseElsewhere, PythonInstances,

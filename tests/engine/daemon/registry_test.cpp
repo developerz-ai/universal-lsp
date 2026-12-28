@@ -301,7 +301,8 @@ TEST_F(RegistryTest, AReaderWhoseReopenFailsSaysSoAndRecovers) {
     fs::rename(repo("a"), repo("moved"));
     writer_lease.reset();
     writer_registry.reset();
-    ASSERT_TRUE(test::wait_until([&] { return !reader.host().status().problem.empty(); }));
+    // Not its problem: the status names a missing directory before the reopen has failed.
+    ASSERT_TRUE(test::wait_until([&] { return !reader.host().loaded(); }));
     EXPECT_THROW(static_cast<void>(reader.host().prepare({}, {}, deadline)), core::IoError);
     EXPECT_FALSE(reader.host().loaded());
 

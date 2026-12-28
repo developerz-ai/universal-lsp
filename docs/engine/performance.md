@@ -1248,19 +1248,18 @@ of what is stored of each: a change to how files are read is held to the same ha
 projects. Its instructions are counted with `valgrind --tool=cachegrind --cache-sim=no`.
 
 **Build it as the published binaries are built**: clang, LTO, `-march=x86-64-v2`. The instructions in
-10⁹ for a part of each project, 1.4.0's code against c93e964c, which holds the first two changes
-below (the second then for 20 grammars) and none of the later ones:
+10⁹ for a part of each project, 1.4.0's code against eec7ba11, which has all of the changes below:
 
-| Part                           | 1.4.0 | c93e964c |        |
-| ------------------------------ | ----: | -------: | -----: |
-| django/db (Python)             |  6.02 |     5.50 |  −8.7% |
-| hono/src (TypeScript)          | 14.26 |    12.10 | −15.2% |
-| tokio/src (Rust)               | 12.31 |    11.08 |  −9.9% |
-| okhttp/src (Kotlin)            | 16.70 |    13.34 | −20.1% |
-| laravel, Database (PHP)        |  4.07 |     3.84 |  −5.7% |
-| gin (Go)                       |  4.55 |     3.99 | −12.3% |
-| universal-lsp, resolve (C++)   |  5.13 |     4.54 | −11.6% |
-| rails, activerecord/lib (Ruby) | 11.38 |     9.99 | −12.2% |
+| Part                           | 1.4.0 | after |        |
+| ------------------------------ | ----: | ----: | -----: |
+| django/db (Python)             |  6.02 |  5.51 |  −8.5% |
+| hono/src (TypeScript)          | 14.26 | 11.39 | −20.1% |
+| tokio/src (Rust)               | 12.31 | 10.52 | −14.5% |
+| okhttp/src (Kotlin)            | 16.69 | 13.36 | −20.0% |
+| laravel, Database (PHP)        |  4.07 |  3.84 |  −5.5% |
+| gin (Go)                       |  4.55 |  4.00 | −12.2% |
+| universal-lsp, resolve (C++)   |  5.13 |  4.14 | −19.2% |
+| rails, activerecord/lib (Ruby) | 11.38 |  9.59 | −15.8% |
 
 GCC says more, −9 to −40% with all of the changes: with its optimiser off it makes far slower
 code of a lexer than clang does. Nobody downloads a binary of GCC's. The `perf` preset, and so the

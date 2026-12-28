@@ -33,7 +33,7 @@ describe('index bench readers', () => {
     expect(() => searchMetrics('symbols 1\n')).toThrow('exact lookup');
   });
 
-  // Where nothing has the name, `ulsp impact` ends with 1 in a tenth of the time.
+  // Where nothing has the name, `ulsp impact` ends with 1 in 70% of the time (ripgrep).
   it('times no command that failed or had no answer', () => {
     expect(run(['sh', '-c', 'echo found'], {}).stdout).toBe('found\n');
     expect(() => run(['sh', '-c', 'echo no symbol matches >&2; exit 1'], {})).toThrow(

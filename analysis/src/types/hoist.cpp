@@ -247,7 +247,7 @@ void Generator::hoist(TSNode block, int depth, Assigned* assigned) {
                                  .scheme = std::nullopt,
                                  .arity = kNoId});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
-            if (rules_.style == Style::c) {
+            if (rules_.style == Style::c || type_alone(c)) {
                 (void)declare_class(c, *r); // a tag, no value: `stat()` is not `struct stat`
                 continue;
             }

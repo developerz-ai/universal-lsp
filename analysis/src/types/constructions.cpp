@@ -45,6 +45,9 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     for (const auto a : named(field(n, r.type_parameters))) {
         type_args.push_back(annotation(a, depth + 1));
     }
+    if (type_hides(text(callee))) {
+        return store_.unknown(); // by its name, the type is that one
+    }
     const auto* b = lookup(text(callee));
     if (b == nullptr) {
         // `new Store()`, Store imported

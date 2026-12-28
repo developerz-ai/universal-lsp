@@ -181,7 +181,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const auto [list, own] = parameter_list(n, r);
     parameters_of_ = n;
     auto passed = passed_; // to a parameter outside the list, where it has none
-    if (passed == kNoId && script()) {
+    if (passed == kNoId && script() && ts_node_is_null(list)) {
         passed = expected_.handed_to(n, 0, depth); // `{ run: ctx => ctx.db }`
     }
     const auto arity = parameters(list, params, depth, own);

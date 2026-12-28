@@ -22,6 +22,11 @@ std::string takes(std::string_view function, std::ptrdiff_t parameter) {
     return std::string(function) + '(' + std::to_string(parameter) + ')';
 }
 
+/// `'(0)`: what the function, which the type is, is called with first (extract::calls_with).
+std::string called_with(std::ptrdiff_t parameter) {
+    return extract::kSyntaxStep + takes({}, parameter);
+}
+
 } // namespace
 
 void Expected::written_as(TSNode n, const NodeRule& r, int depth) {
@@ -111,9 +116,15 @@ TermId Expected::look_around(TSNode n, int depth, int around) {
             }
             break; // `as const`
         case Role::binding:
+            if (r->assign) { // `app.clock = { ... }`
+                return ts_node_eq(walk_->field(outer, r->value), n) && walk_->rules_.closed_classes
+                           ? held_in(walk_->field(outer, r->name))
+                           : kNoId;
+            }
+            return said(walk_->field(outer, r->annotation));
         case Role::field:
         case Role::parameter:
-            return r->assign ? kNoId : said(walk_->field(outer, r->annotation));
+            return said(walk_->field(outer, r->annotation));
         case Role::return_:
             return returned();
         case Role::function: // `(): Clock => ({ ... })`
@@ -175,12 +186,16 @@ TermId Expected::taken_by(TSNode arguments, TSNode n) {
         }
         return read(walk_->store_.nominal(t.name), takes("constructor", parameter), n);
     }
-    if (cr->role == Role::identifier && (bound == nullptr || bound->arity != kNoId)) {
+    if (cr->role == Role::identifier &&
+        (bound == nullptr || bound->arity != kNoId || bound->overloaded)) {
         return walk_->store_.nominal(walk_->store_.intern(takes(walk_->text(callee), parameter)));
+    }
+    if (cr->role == Role::identifier && walk_->rules_.closed_classes) {
+        return read(bound->type, called_with(parameter), n); // what a variable holds is called
     }
     if (cr->role != Role::member || calling_.empty() || !ts_node_eq(calling_.back().first, call) ||
         calling_.back().second == kNoId) {
-        return kNoId; // what a variable holds is called
+        return kNoId;
     }
     return read(calling_.back().second,
                 takes(walk_->text(walk_->field(callee, cr->property)), parameter), n);
@@ -197,13 +212,51 @@ TermId Expected::handed_to(TSNode function, std::size_t at, int depth) {
         object = parse::parent_of(object);
     }
     const auto* r = ts_node_is_null(object) ? nullptr : walk_->rule(object);
-    if (r == nullptr || r->role != Role::record || type_of(name) != "property_identifier") {
+    const auto place = static_cast<std::ptrdiff_t>(at);
+    if (r != nullptr && r->role == Role::record && type_of(name) == "property_identifier") {
+        const auto type = written_for(object, depth);
+        return type == kNoId ? kNoId : read(type, takes(walk_->text(name), place), function);
+    }
+    if (!walk_->rules_.closed_classes) {
+        return kNoId; // JavaScript: nothing says what a function is called with
+    }
+    // `app.failed = (c) => { ... }`: by the member, whose type may have no name.
+    const auto outer = parse::parent_of(function);
+    if (const auto* set = ts_node_is_null(outer) ? nullptr : walk_->rule(outer);
+        set != nullptr && set->role == Role::binding && set->assign) {
+        const auto place_of = walk_->field(outer, set->name);
+        const auto* pr = ts_node_is_null(place_of) ? nullptr : walk_->rule(place_of);
+        if (pr != nullptr && pr->role == Role::member) {
+            const auto on = held_in(walk_->field(place_of, pr->object));
+            const auto member = walk_->text(walk_->field(place_of, pr->property));
+            return on == kNoId ? kNoId : read(on, takes(member, place), function);
+        }
+    }
+    const auto type = written_for(function, depth);
+    return type == kNoId ? kNoId : read(type, called_with(place), function);
+}
+
+TermId Expected::held_in(TSNode place, int depth) {
+    const auto* r = ts_node_is_null(place) || depth > kMostAround ? nullptr : walk_->rule(place);
+    if (r == nullptr) {
         return kNoId;
     }
-    const auto type = written_for(object, depth);
-    return type == kNoId
-               ? kNoId
-               : read(type, takes(walk_->text(name), static_cast<std::ptrdiff_t>(at)), function);
+    if (r->role == Role::self) {
+        return walk_->self_.empty() ? kNoId : walk_->self_.back();
+    }
+    if (r->role == Role::identifier) {
+        const auto* bound = walk_->lookup(walk_->text(place));
+        return bound == nullptr ? kNoId : bound->type;
+    }
+    if (r->role == Role::transparent) { // `this.view!.failed`
+        const auto inner = walk_->named(place);
+        return inner.empty() ? kNoId : held_in(inner.front(), depth + 1);
+    }
+    if (r->role != Role::member) {
+        return kNoId;
+    }
+    const auto on = held_in(walk_->field(place, r->object), depth + 1);
+    return on == kNoId ? kNoId : read(on, walk_->text(walk_->field(place, r->property)), place);
 }
 
 } // namespace ulsp::analysis::types::detail

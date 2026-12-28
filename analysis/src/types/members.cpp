@@ -216,6 +216,15 @@ TermId Solver::foreign_class(Sym name) {
 }
 
 TermId Solver::foreign(TermId receiver, Sym member) {
+    if (const auto step = store_.name(member); extract::calls_with(step)) {
+        const Term held = store_.term(receiver);
+        const auto name = held.kind == TermKind::foreign ? store_.name(held.name) : step;
+        if (name != kClassItself && name.find_first_of("'()~") == std::string_view::npos) {
+            // `Deps run '(0)`: what `run` holds may have no name, and `run(0)` says it all.
+            const auto taken = std::string(name) + std::string(step.substr(1));
+            return foreign(store_.args(receiver)[0], store_.intern(taken));
+        }
+    }
     // A path longer than this is unknown: each hop is a lookup in the resolver, all but the
     // one that says the base is the class itself. What a library type hands on by syntax
     // (`'await`, `'?`) is read off its name: more of those fit.

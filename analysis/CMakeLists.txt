@@ -89,6 +89,7 @@ add_library(ulsp_analysis
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/type_parameters.cpp
+    src/extract/typescript_signatures.cpp
     src/extract/vocabulary.cpp
     src/extract/xml_doc.cpp
     src/grammars/official_languages.cpp
@@ -160,6 +161,7 @@ add_library(ulsp_analysis
     src/resolve/facts_source.cpp
     src/resolve/definition_readers.cpp
     src/resolve/file_set.cpp
+    src/resolve/function_types.cpp
     src/resolve/elixir_callbacks.cpp
     src/resolve/go_interfaces.cpp
     src/resolve/go_modules.cpp

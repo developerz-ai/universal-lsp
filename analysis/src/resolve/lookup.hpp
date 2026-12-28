@@ -265,9 +265,8 @@ private:
 
     /// Where what definition `def` spells is looked up in C, for a use at `at_`.
     std::uint32_t c_place(SymRef def) const;
-    /// What `target` gives, a callee's declared type or a class's instance; what it takes.
+    /// What `target` gives, a callee's declared type or a class's instance.
     std::optional<TypeIn> type_of(SymRef target);
-    std::optional<TypeIn> taken(SymRef target, std::uint32_t parameter);
     /// The function `name` calls from `enclosing`, or whose result a framework hands under it.
     Outcome callee_of(std::string_view name, std::uint32_t enclosing);
     /// One hop, every hop, and the end of a member path (types::FileTypes::foreign_path).
@@ -459,6 +458,7 @@ private:
     friend class PythonUses;
     friend class Overrides;
     friend class Constructors;
+    friend class FunctionTypes;
     friend class InheritedTypes;
     friend class Overloads;
     friend class PackagePaths;

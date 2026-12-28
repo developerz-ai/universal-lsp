@@ -319,12 +319,14 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 `relations`, `symbol` and `explore` list these as `unexplained`, beside proven callers too, and
 `affected` follows them. `impact` looks for them in test files alone, and says so.
 
-- **TypeScript: a callback without written types takes nothing from the function it is given to**:
-  `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
-  their like does (`types.wrappers`), and in an object literal too: `ctx` of
-  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. `get` of hono has some
-  twenty signatures, and which of them a call means depends on the types of all it is given: that is
-  a type checker's work. Pinned: `Handed`.
+- **TypeScript: a callback's parameter that only the call decides.** `c` of
+  `app.get("/", (c) => c.req.header("x"))` is what `get` says it calls the function with. Of several
+  signatures each has a say, for which of them a call means depends on the types of all it is given:
+  where two of those that have the place say two things, or one says nothing that a name says, `c`
+  has no type. So has `x` of `each(rows, (x) => x.id)` where `each<T>` is what the call makes of it,
+  a parameter of a type written in place (`(cb: (x: Row["owner"]) => void)`), that of a function
+  given behind a spread argument, and one written for a union of the same file by its name (`type H = A | B; const h: H = (c) => ..`).
+  In JavaScript nothing says what a function is called with. Pinned: `Callbacks`, `Handed`.
 - **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
   is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
   Pinned: `LspImportDefinition`.
@@ -817,7 +819,7 @@ the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explai
   75.4% and 85.8%). Of all 21 656 it is 94.5%, in zod 94.9% and in excalidraw 92.8%. What is missing
   needs the type of an expression that Tier 3 does not infer, or a definition that is not listed:
   - a member of a callback's parameter, `c` of `app.get("/", (c) => c.json())`: 804 of hono's
-    1 188, answered by guesses ("What has no edge", above);
+    1 188. It has a type since (`Callbacks`), and these numbers are from before;
   - an entry of an object literal, at its key and where it is read (`KEYS.ENTER` of
     `export const KEYS = { ENTER: "Enter" } as const`): some 3 800 of excalidraw's 8 642;
   - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807.

@@ -350,6 +350,16 @@ count as changed.
   import names where the value's type is not told, or another, as a `String` is a `CharSequence`.
   One seen in another way is a candidate there. `fun Url.Companion.of()` is called on the class,
   `Url.of()`.
+- **What a TypeScript callback is called with** (`types/expected.cpp`, `resolve/function_types.cpp`):
+  `c` of `app.get("/", (c) => c.text("x"))` has the path `App get(1) '(0)`: what the function, which
+  `get` takes second, is called with first. So have a function that is written for a variable, a
+  field, a result or a member of a declared type, and one in an object literal. `Defs::parameters`
+  has the lists (`extract/typescript_signatures.cpp`): `(,()<Ctx,Next>)` of a function that takes a
+  string and one called with those two, `(:|<Handler,Auth>)` of a type that is one of two,
+  `(()<=>)` of `interface Listen<T> { (cb: (e: T) => void): void }`, where `=` is what the type is
+  given. An interface with several call signatures takes in each place what any of them does, and
+  the resolver asks each: they have to say one type, or there is none. The body behind the
+  signatures of an overloaded function has no say (`(:-)`), for no call sees it.
 - **A value that a class holds, in Java and Kotlin** (`types/annotate.cpp`): `Color.RED.label()` and
   `Kind.Text.Plain.open()` are spelled as the path of a type is. Where Tier 3 has a type for the
   whole, a constant's or a field's, the member is that type's, but one of a body of its own comes

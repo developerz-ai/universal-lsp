@@ -47,6 +47,7 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         std::erase_if(kids, [&](TSNode c) { return ts_node_type(c) != own; });
     }
     bool vararg_next = false;
+    std::size_t unpassed = 0; // TypeScript's `this: Till`
     for (std::size_t k = 0; k < kids.size(); ++k) {
         const auto c = kids[k];
         if (next_default != defaults.end() && ts_node_eq(c, *next_default)) {
@@ -103,11 +104,12 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth,
         auto gets = std::exchange(given, kNoId);
         const bool written = structured && !ts_node_is_null(field(c, r->annotation));
         if (gets == kNoId && !written && script()) {
-            gets = expected_.handed_to(function, out.size() - 1, depth);
+            gets = expected_.handed_to(function, out.size() - 1 - unpassed, depth);
         }
         if (gets != kNoId && !written) {
             equal(p, gets, c, "passed");
         }
+        unpassed += structured && !ts_node_is_null(name) && text(name) == "this" ? 1U : 0U;
         if (structured) {
             const auto note = field(c, r->annotation);
             bool typed_by_default = false;

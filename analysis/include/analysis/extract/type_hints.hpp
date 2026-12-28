@@ -204,7 +204,8 @@ constexpr Wrapped wrapped(std::string_view hint) noexcept {
 }
 
 /// In front of a path step that is no member but syntax: `'?`, `'await`, `'for`, `'[]`, a
-/// pattern's name `'Some`, the parameter `'|map` of a function given to `map` (PassedTo).
+/// pattern's name `'Some`, the parameter `'|map` of a function given to `map` (PassedTo), what a
+/// function is called with `'(0)` (calls_with).
 inline constexpr char kSyntaxStep = '\'';
 inline constexpr std::string_view kAwaitStep = "'await";
 inline constexpr std::string_view kIndexStep = "'[]";
@@ -225,6 +226,22 @@ constexpr PassedTo passed_to(std::string_view spelled) noexcept {
     }
     return {.method = spelled.substr(0, colon),
             .place = static_cast<std::uint32_t>(spelled.back() - '0')};
+}
+
+/// How a type that names no class is spelled among those a function takes (Defs::parameters of
+/// TypeScript, `Wrapped`): `()<Ctx,Next>` is a function that is called with those, and
+/// `|<Handler,Auth>` one of several. kNoFunction is one that nobody calls, a `string`.
+inline constexpr std::string_view kFunctionType = "()";
+inline constexpr std::string_view kOneOf = "|";
+inline constexpr std::string_view kNoFunction = "-";
+/// In front of the last of them, where any number more may follow: `...Array<Rule>`.
+inline constexpr std::string_view kRestOf = "...";
+/// In the place of the list, `(:Handler<=>)`: called as a value of that type is.
+inline constexpr std::string_view kCalledAs = "(:";
+
+/// The step `'(0)`: what the function, which the type is, is called with first.
+constexpr bool calls_with(std::string_view step) noexcept {
+    return step.starts_with("'(");
 }
 
 /// The name in a hint, whatever stands in front of it.

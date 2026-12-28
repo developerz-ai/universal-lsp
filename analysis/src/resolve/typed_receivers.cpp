@@ -2,6 +2,7 @@
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "function_types.hpp"
 #include "inherited_types.hpp"
 #include "lookup.hpp"
 #include "ruby_lookup.hpp"
@@ -9,6 +10,7 @@
 #include "wrappers.hpp"
 
 #include <algorithm>
+#include <string>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -173,14 +175,29 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         itself.itself = true;
         return itself;
     }
+    if (extract::calls_with(member)) {
+        return FunctionTypes(*this).called_with(in, extract::taken(member).parameter);
+    }
+    if (in.type == extract::kFunctionType || in.type == extract::kOneOf) {
+        return std::nullopt; // no class says what those have
+    }
     if (auto given = Wrappers(*this).step(in, member)) {
         return *given;
     }
     if (member.starts_with(extract::kSyntaxStep)) {
+        if (ws_.languages.family(rec(in.file).language) != "javascript") {
+            return std::nullopt;
+        }
+        const auto syntax = member.substr(1);
+        if (syntax.starts_with(extract::kPassedTo)) { // `shelf.map((row) => ..)`: a `map` of ours
+            const auto [method, place] = extract::passed_to(syntax.substr(1));
+            const auto function =
+                step(in, std::string(method) + "(" + std::to_string(place - 1) + ")");
+            return function ? FunctionTypes(*this).called_with(*function, 0) : std::nullopt;
+        }
         // Of a type of the workspace what it does by it is not read, but that JavaScript's
         // `await` of what has no `then`, in any base of it, gives the very thing.
-        if (member != extract::kAwaitStep ||
-            ws_.languages.family(rec(in.file).language) != "javascript") {
+        if (member != extract::kAwaitStep) {
             return std::nullopt;
         }
         Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
@@ -255,6 +272,13 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
                              : std::nullopt;
         return cls && there.ruby().extended(*cls) ? std::nullopt : otherwise;
     }
+    if (!taker.empty() && o.closed) { // each overload has a say
+        const bool meant = std::ranges::all_of(o.targets, [&](SymRef t) {
+            return rec(t.file).is_static(t.def) == in.itself ||
+                   !extract::is_member(rec(t.file).surface(), t.def);
+        });
+        return meant ? FunctionTypes(there).taken(o.targets, parameter, &in) : std::nullopt;
+    }
     // A Ruby constant is one name in the whole program: the only class called
     // that is proof enough (Lookup::named_base).
     const bool proven =
@@ -275,7 +299,7 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         return std::nullopt;
     }
     if (!taker.empty()) {
-        return taken(target, parameter);
+        return FunctionTypes(there).taken({&target, 1}, parameter, &in);
     }
     const auto kind = rec(target.file).surface().defs.kind[target.def];
     // `store.Repo()`, `Outer.Inner()`: a class called makes one, where no `new` is written.

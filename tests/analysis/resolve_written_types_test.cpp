@@ -177,6 +177,30 @@ INSTANTIATE_TEST_SUITE_P(
                              "func run<T: Port>(s: T) -> Int { return s.size() }\n"},
              {"Other.swift", "class Other { func size() -> Int { return 9 } }\n"}},
             "Outer.swift:run -calls_candidate[heuristic of 2]-> Outer.swift:T.size"},
+        Use{"Swift: an enum's, with a bound",
+            {{"Outer.swift", "class T { func size() -> Int { return 1 } }\n"
+                             "enum Box<T: Port> { case one\n"
+                             "  func run(s: T) -> Int { return s.size() } }\n"},
+             {"Other.swift", "class Other { func size() -> Int { return 9 } }\n"}},
+            "Outer.swift:Box.run -calls_candidate[heuristic of 2]-> Outer.swift:T.size"},
+        Use{"Swift: an initializer's",
+            {{"Outer.swift", "class T { func size() -> Int { return 1 } }\n"
+                             "class Box { init<T>(s: T) { s.size() } }\n"},
+             {"Other.swift", "class Other { func size() -> Int { return 9 } }\n"}},
+            "Outer.swift:Box.init -calls_candidate[heuristic of 2]-> Outer.swift:T.size"},
+        Use{"Java: a constructor's",
+            {{"T.java", "class T { int size() { return 1; } }\n"},
+             {"Other.java", "class Other { int size() { return 9; } }\n"},
+             {"Box.java", "class Box { <T> Box(T s) { s.size(); } }\n"}},
+            "Box.java:Box.Box -calls_candidate[heuristic of 2]-> T.java:T.size"},
+        // Known to be wrong: `T` is what Box is given. The extension does not say it has one, and
+        // Box may be in another file.
+        Use{"Swift: pinned, a type's in an extension of it",
+            {{"Outer.swift", "class T { func size() -> Int { return 1 } }\n"
+                             "struct Box<T> { var held: T }\n"
+                             "extension Box { func run(s: T) -> Int { return s.size() } }\n"},
+             {"Other.swift", "class Other { func size() -> Int { return 9 } }\n"}},
+            "Outer.swift:Box.run -calls[resolved]-> Outer.swift:T.size"},
         Use{"Kotlin: behind a type parameter with a bound",
             {{"Outer.kt", "class T { class Inner { fun size(): Int = 1 } }\n"
                           "fun <T : Port> run(s: T.Inner): Int = s.size()\n"},

@@ -91,7 +91,10 @@ TEST(PackageTargets, AreTakenAsNodeTakesThem) {
         int files = 0;
         const Value value = made(random, 3, files);
         const auto expected = taken(value, 0);
-        bool same = expected.has_value(); // else Node refuses it, and a guess is no wrong answer
+        if (!expected) {
+            continue; // Node refuses it, and a guess is no wrong answer to that
+        }
+        bool same = true;
         for (unsigned met = 1; met < 8; ++met) {
             same = same && taken(value, met) == expected;
         }

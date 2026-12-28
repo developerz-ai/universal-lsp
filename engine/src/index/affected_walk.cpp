@@ -257,8 +257,8 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
             used_at(asked[i], *places);
         }
         // `MIDDLEWARE = ["app.Guard"]`: what nothing proven calls is called by it. So is a class
-        // whose methods are looked for by its name alone, and what only tests are proven to use
-        // where its path is written.
+        // whose methods are looked for by its name alone, and whatever its path is written of:
+        // `send("pkg.tasks.price")` runs it beside those that call it.
         const Row row = g_.ref(asked[i]).row;
         if (holds_value(t_.kind[row])) {
             continue;
@@ -266,7 +266,7 @@ void AffectedWalk::look(const std::vector<std::uint32_t>& asked,
         const bool any = !proven_[asked[i]] || made_.holds(row);
         auto quoted = uses[i].quoted;
         std::erase_if(quoted, [&](const NameUse& use) {
-            return (!any && (in_program_[asked[i]] || !by_its_path(asked[i], use))) ||
+            return (!any && !by_its_path(asked[i], use)) ||
                    (use.file == g_.ref(asked[i]).file && // `@task(name="price")` on `price`
                     starts_.in_a_decorator(row, use.begin));
         });

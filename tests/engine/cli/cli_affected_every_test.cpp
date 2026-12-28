@@ -339,6 +339,14 @@ TEST_F(CliAffectedEvery, ANameInItsOwnDecoratorIsNoUse) {
                                               "def test_later():\n    assert later()\n");
     index(files);
     EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_later.py\n");
+    // And no less where another part of it calls the function itself.
+    files.emplace_back("pkg/shop.py", "from pkg.tasks import price\n\n\ndef buy():\n"
+                                      "    return price()\n");
+    files.emplace_back("tests/test_shop.py", "from pkg.shop import buy\n\n\n"
+                                             "def test_shop():\n    assert buy()\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out,
+              "tests/test_leaf.py\ntests/test_shop.py\ntests/test_later.py\n");
 }
 
 // Django finds a tag by the place of its file, and a page calls it by the name in the decorator.

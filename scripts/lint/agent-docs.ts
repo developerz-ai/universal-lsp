@@ -16,6 +16,8 @@
  *   A trailing `:123` / `:12-30` line reference is stripped first. A path also
  *   resolves as an include path (`engine/cache/x.hpp` → `engine/include/engine/
  *   cache/x.hpp`) or relative to the doc that names it.
+ * An agent, a command and a skill have frontmatter that is YAML, and stay in the budgets of
+ * .claude/README.md: each is read whole when it is used.
  * And CLAUDE.md stays under ROOT_CHARS: every session and most subagents load it whole.
  * biome.json leaves it unformatted: a quarter of it was spaces that line up table columns.
  */
@@ -27,7 +29,7 @@ import { type Finding, lines } from '../lib/guard.ts';
 
 export const name = 'agent-docs';
 export const describe =
-  'agent docs name real bin/dev subcommands, bin/check flags, presets, paths; CLAUDE.md is short';
+  'agent docs name real bin/dev subcommands, bin/check flags, presets, paths, and are short';
 
 // .claude/ by its own subdirectories, never `.claude/**`: that would descend into
 // every agent checkout under .claude/worktrees/ (another branch's docs, and one
@@ -46,6 +48,42 @@ const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
 
 /** What the smallest loader takes of CLAUDE.md before it cuts it off mid-sentence. */
 export const ROOT_CHARS = 12_000;
+
+/** Lines a file may have, by what it is; the commands that are a whole workflow get more. */
+const BUDGETS: [RegExp, number][] = [
+  [/^\.claude\/skills\/.*SKILL\.md$/, 80],
+  [/^\.claude\/agents\//, 50],
+  [/^\.claude\/commands\/(?:planx|feature)\.md$/, 50],
+  [/^\.claude\/commands\//, 30],
+];
+
+/** What is wrong with an agent, a command or a skill as its reader takes it. */
+function readerProblems(rel: string, text: string): string[] {
+  const budget = BUDGETS.find(([path]) => path.test(rel))?.[1];
+  if (budget === undefined) return [];
+  const problems: string[] = [];
+  const count = text.trimEnd().split('\n').length;
+  if (count > budget) problems.push(`${count} lines, over the budget of ${budget}.`);
+  let head: unknown;
+  try {
+    head = Bun.YAML.parse(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text)?.[1] ?? '');
+  } catch (error) {
+    return [
+      ...problems,
+      `its frontmatter is no YAML (${(error as Error).message}): quote the value.`,
+    ];
+  }
+  const fields = (head ?? {}) as Record<string, unknown>;
+  if (typeof fields.description !== 'string')
+    problems.push('its frontmatter has no description, which is what it is chosen by.');
+  for (const [key, value] of Object.entries(fields))
+    if (typeof value !== 'string') problems.push(`its frontmatter's ${key} is no text: quote it.`);
+  const parts = rel.split('/');
+  const called = parts.at(-1) === 'SKILL.md' ? parts.at(-2) : parts.at(-1)?.replace(/\.md$/, '');
+  if (!rel.startsWith('.claude/commands/') && fields.name !== called)
+    problems.push(`it is called '${fields.name}' and its path says '${called}'.`);
+  return problems;
+}
 
 interface Reality {
   devSubs: Set<string>;
@@ -137,6 +175,12 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
     for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {
       if (SKIP.test(rel)) continue;
       const external = EXTERNAL_PATHS.has(rel);
+      for (const problem of readerProblems(rel, await Bun.file(`${root}/${rel}`).text()))
+        findings.push({
+          file: rel,
+          line: 1,
+          message: `${problem} Guard: scripts/lint/agent-docs.ts`,
+        });
       let inFence = false;
       (await lines(`${root}/${rel}`)).forEach((text, i) => {
         const report = (message: string) =>

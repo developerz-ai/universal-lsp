@@ -5,7 +5,10 @@
 
 #include "analysis/extract/file_facts.hpp"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -39,9 +42,28 @@ void keep_refs(Refs& refs, Kept&& kept) {
     });
 }
 
-/// The same of a file whose other facts name rows already. Those move along: keyword labels, the
-/// calls they are of, what a call passes, and what C++ knows of it or of a macro's argument. `kept`
-/// must keep each.
+/// `moved[row]` is where a reference row went: what other facts say of rows moves along, keyword
+/// labels, the calls they are of, what a call passes, and what C++ knows of it or of a macro's
+/// argument. Each of those rows is still there.
+inline void move_named_rows(FileFacts& facts, const std::vector<std::uint32_t>& moved) {
+    const auto move = [&moved](std::vector<std::uint32_t>& rows) {
+        for (auto& row : rows) {
+            row = row == kNone ? kNone : moved[row];
+        }
+    };
+    move(facts.refs.keyword_labels);
+    move(facts.refs.keyword_calls);
+    if (const auto& cpp = *facts.cpp; !cpp.argument_call.empty() || !cpp.given.ref.empty()) {
+        auto& own = facts.cpp.edit();
+        move(own.argument_call);
+        move(own.given.ref);
+    }
+    if (!facts.arity->call.empty()) {
+        move(facts.arity.edit().call);
+    }
+}
+
+/// keep_refs() of a file whose other facts name rows already. `kept` must keep each of those.
 template <class Kept>
 void keep_named_refs(FileFacts& facts, Kept&& kept) {
     auto& refs = facts.refs;
@@ -56,21 +78,60 @@ void keep_named_refs(FileFacts& facts, Kept&& kept) {
         return;
     }
     keep_refs(refs, [&](std::size_t r) { return moved[r] != kNone; });
-    const auto move = [&moved](std::vector<std::uint32_t>& rows) {
-        for (auto& row : rows) {
-            row = row == kNone ? kNone : moved[row];
+    move_named_rows(facts, moved);
+}
+
+/// A reference that no query found, to stand behind row `behind`.
+struct NewRef {
+    std::uint32_t behind = 0;
+    RefContext context{};
+    StrRef name;
+    Range range;
+    std::uint32_t enclosing = kNone;
+    StrRef receiver;
+    StrRef type; // Refs::receiver_type
+    TypeVia via = TypeVia::none;
+    std::uint8_t guarded = 0;
+};
+
+/// Puts each of `added` where it is to stand; several behind one row keep their order.
+inline void insert_refs(FileFacts& facts, std::vector<NewRef> added) {
+    if (added.empty()) {
+        return;
+    }
+    std::ranges::stable_sort(added, {}, &NewRef::behind);
+    auto& refs = facts.refs;
+    const auto old = static_cast<std::uint32_t>(refs.size());
+    for (const NewRef& each : added) {
+        refs.context.push_back(each.context);
+        refs.name.push_back(each.name);
+        refs.range.push_back(each.range);
+        refs.enclosing.push_back(each.enclosing);
+        refs.receiver.push_back(each.receiver);
+        refs.receiver_is_path.push_back(0);
+        refs.receiver_type.push_back(each.type);
+        refs.receiver_via.push_back(each.via);
+        refs.guarded.push_back(each.guarded);
+        refs.mixin.push_back(0);
+    }
+    std::vector<std::uint32_t> order; // which row stands at each place
+    std::vector<std::uint32_t> moved(old);
+    order.reserve(refs.size());
+    std::uint32_t next = 0; // in `added`
+    for (std::uint32_t r = 0; r < old; ++r) {
+        moved[r] = static_cast<std::uint32_t>(order.size());
+        order.push_back(r);
+        for (; next < added.size() && added[next].behind == r; ++next) {
+            order.push_back(old + next);
         }
-    };
-    move(refs.keyword_labels);
-    move(refs.keyword_calls);
-    if (const auto& cpp = *facts.cpp; !cpp.argument_call.empty() || !cpp.given.ref.empty()) {
-        auto& own = facts.cpp.edit();
-        move(own.argument_call);
-        move(own.given.ref);
     }
-    if (!facts.arity->call.empty()) {
-        move(facts.arity.edit().call);
-    }
+    each_refs_column(refs, [&order](auto& column) {
+        auto before = column;
+        for (std::size_t at = 0; at < order.size(); ++at) {
+            column[at] = before[order[at]];
+        }
+    });
+    move_named_rows(facts, moved);
 }
 
 } // namespace ulsp::analysis::extract::detail

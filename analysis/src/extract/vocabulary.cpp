@@ -43,6 +43,8 @@ constexpr std::array kModifiers{
     std::pair{modifier::given, std::string_view{"given"}},
     std::pair{modifier::rebinds, std::string_view{"rebinds"}},
     std::pair{modifier::mixin, std::string_view{"mixin"}},
+    std::pair{modifier::implicit, std::string_view{"implicit"}},
+    std::pair{modifier::narrowed, std::string_view{"narrowed"}},
 };
 /// Each bit once and none left out: two branches that both add "the next one" meet here.
 static_assert(kModifiers.size() == modifier::last + 1U);
@@ -163,7 +165,7 @@ std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
     if (suffix == "section.title") {
         return DefKind::section;
     }
-    if (suffix == "method.setter" || suffix == "method.static") {
+    if (suffix == "method.setter" || suffix == "method.static" || suffix == "method.delegated") {
         return DefKind::method;
     }
     return def_kind_named(suffix);

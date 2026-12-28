@@ -6,7 +6,7 @@
  *
  *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
  *   bun run scripts/release/native-build.ts --graph-lite
- *   bun run scripts/release/native-build.ts --windows-dev|--macos-dev [build|test <suite> <shard>]
+ *   bun run scripts/release/native-build.ts --windows-dev|--macos-dev [part|own|build|test <suite> <shard>]
  *
  * `--target` configures and builds the `release-static` preset, stages the
  * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
@@ -19,7 +19,8 @@
  * `--windows-dev` and `--macos-dev` build the `dev` preset with that toolchain and run the
  * whole suite: the engine's tests off Linux (release.yml `macos`). ci.yml's `portability` takes
  * the two halves apart and names what of it one cell does: `build platform 1/2`, then
- * `test platform 1/2` (scripts/suite-shard.ts; `whole` is every suite).
+ * `test platform 1/2` (scripts/suite-shard.ts; `whole` is every suite), and `part` and `own` before
+ * them when the cells share out what they compile.
  *
  * WINDOWS TOOLCHAIN: the clang that ships inside the Visual Studio install the
  * build links against, never a separately installed LLVM. The MSVC STL refuses a
@@ -66,9 +67,13 @@ export const VS_COMPONENTS = [
   'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
 ];
 
+/** The commands of scripts/suite-shard.ts a cell runs, in their order. */
+const PHASES = ['part', 'own', 'build', 'test'] as const;
+const isPhase = (word = ''): word is Part['phase'] => PHASES.some((phase) => phase === word);
+
 /** What of the engine's suite one cell builds or runs. */
 export interface Part {
-  phase: 'build' | 'test';
+  phase: (typeof PHASES)[number];
   suite: 'platform' | 'whole';
   shard: string;
 }
@@ -91,7 +96,7 @@ export function parseArgs(argv: string[]): Mode {
     const [, phase, suite, shard = ''] = argv;
     if (
       argv.length === 4 &&
-      (phase === 'build' || phase === 'test') &&
+      isPhase(phase) &&
       (suite === 'platform' || suite === 'whole') &&
       /^\d+\/\d+$/.test(shard)
     )
@@ -103,7 +108,7 @@ export function parseArgs(argv: string[]): Mode {
     throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
   }
   throw new Error(
-    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev|--macos-dev [build|test platform|whole <index>/<total>] (got: ${argv.join(' ') || 'nothing'})`,
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev|--macos-dev [${PHASES.join('|')} platform|whole <index>/<total>] (got: ${argv.join(' ') || 'nothing'})`,
   );
 }
 
@@ -346,6 +351,19 @@ async function devEnvironment(kind: 'windows-dev' | 'macos-dev') {
 /** The suites that must be there on Windows whatever the shard: a plan without them tests nothing. */
 const WINDOWS_ONLY = 'graph_lite_persistence_windows_test';
 
+/** Configures `tree` unless it is; whoever did it, on Windows it must have that suite. */
+export async function configureDev(
+  kind: 'windows-dev' | 'macos-dev',
+  tree: string,
+  configure: () => Promise<void>,
+): Promise<void> {
+  if (!existsSync(join(tree, 'build.ninja'))) await configure();
+  if (kind !== 'windows-dev') return;
+  const registered = await Bun.file(join(tree, 'tests/graph-lite/CTestTestfile.cmake')).text();
+  if (!registered.includes(WINDOWS_ONLY))
+    throw new Error(`tests/graph-lite/CMakeLists.txt registers no ${WINDOWS_ONLY} on Windows`);
+}
+
 /**
  * The dev build and its suite on macOS or Windows: the hosts where the FSEvents watcher, the
  * launchd pack, the named pipes and each system's linker are what the tests run against.
@@ -355,17 +373,13 @@ async function devSuite(kind: 'windows-dev' | 'macos-dev', parts: Part[]): Promi
   for (const { phase, suite, shard } of parts) {
     const driver = ['bun', 'run', 'scripts/suite-shard.ts', phase, 'dev', shard];
     if (suite === 'platform') driver.push('--platform');
-    if (phase === 'build') {
-      const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
-      await stream(['cmake', '--preset', 'dev', ...options], env);
-      const registered = await Bun.file(
-        join(REPO_ROOT, 'build/dev/tests/graph-lite/CTestTestfile.cmake'),
-      ).text();
-      if (kind === 'windows-dev' && !registered.includes(WINDOWS_ONLY))
-        throw new Error(`tests/graph-lite/CMakeLists.txt registers no ${WINDOWS_ONLY} on Windows`);
-      // The runner is dear: one run names every file that does not compile.
-      driver.push('--keep-going');
-    }
+    const options = kind === 'windows-dev' ? WINDOWS_DEV_OPTIONS : [];
+    if (phase !== 'test')
+      await configureDev(kind, join(REPO_ROOT, 'build/dev'), () =>
+        stream(['cmake', '--preset', 'dev', ...options], env),
+      );
+    // The runner is dear: one run names every file that does not compile.
+    if (phase === 'build') driver.push('--keep-going');
     await stream(driver, env);
     if (kind === 'windows-dev' && phase === 'build') {
       const objects = await expectWholeThrows(join(REPO_ROOT, 'build/dev'));

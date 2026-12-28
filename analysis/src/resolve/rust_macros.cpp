@@ -12,8 +12,7 @@ namespace ulsp::analysis::resolve {
 using extract::DefKind;
 using extract::kNone;
 
-void RustPaths::Query::exported(FileId root, std::string_view name, bool& conditional,
-                                RustFound& out) {
+void RustPaths::Query::exported(FileId root, std::string_view name, RustFound& out) {
     const auto sid = ws_.strings.intern(name);
     trace_->names.insert(sid);
     for (const auto& e : ws_.names.by_name(sid)) {
@@ -27,8 +26,8 @@ void RustPaths::Query::exported(FileId root, std::string_view name, bool& condit
         const auto same = paths_.layout_.same_crate(e.ref.file, root);
         if (same != RustSees::no) {
             out.refs.push_back(e.ref);
-            conditional =
-                conditional || same == RustSees::maybe || this->conditional(e.ref.file, e.ref.def);
+            out.doubt = out.doubt || same == RustSees::maybe ||
+                        built(e.ref.file, e.ref.def) != RustHands::on;
         }
     }
 }
@@ -91,7 +90,7 @@ RustFound RustPaths::Query::written(FileId file, std::string_view name, std::uin
                 continue;
             }
         }
-        const bool conditional = one.doubt || this->conditional(file, row);
+        const bool conditional = one.doubt || built(file, row) != RustHands::on;
         out.add(one);
         out.doubt = out.doubt || conditional;
         if (!conditional) {
@@ -155,7 +154,7 @@ RustFound RustPaths::Query::macros_of_crates(FileId file, std::string_view name)
         for (const auto& use : paths_.uses(root).all) {
             if (use.of_crate) {
                 for (const auto crate : crate_named({root, {}}, use.path.front()).refs) {
-                    exported(crate.file, name, out.doubt, out);
+                    exported(crate.file, name, out);
                 }
             }
         }

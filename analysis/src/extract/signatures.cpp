@@ -406,8 +406,11 @@ std::string parameters_of(std::string_view language, TSNode method, std::string_
 
 Modifiers cpp_virtual(TSNode method, std::string_view source) {
     Modifiers out = 0;
+    const auto declares = [](TSNode node) { // `virtual operator bool() const`
+        return type_of(node).ends_with("_declarator") || type_of(node) == "operator_cast";
+    };
     auto holder = method;
-    while (type_of(holder).ends_with("_declarator")) {
+    while (declares(holder)) {
         holder = parse::parent_of(holder);
     }
     if (ts_node_is_null(holder)) {
@@ -418,12 +421,11 @@ Modifiers cpp_virtual(TSNode method, std::string_view source) {
             out |= modifier::virtual_;
         }
     }
-    auto function =
-        type_of(method).ends_with("_declarator") ? method : field_of(method, Field::declarator);
-    while (!ts_node_is_null(function) && type_of(function) != "function_declarator") {
+    auto function = declares(method) ? method : field_of(method, Field::declarator);
+    while (!ts_node_is_null(function) && !type_of(function).ends_with("function_declarator")) {
         const auto inner = field_of(function, Field::declarator);
         // The one of `int& at() override` has no name in the grammar.
-        function = ts_node_is_null(inner) && type_of(function) == "reference_declarator"
+        function = ts_node_is_null(inner) && type_of(function).ends_with("reference_declarator")
                        ? ts_node_named_child(function, 0)
                        : inner;
     }
@@ -441,6 +443,34 @@ Modifiers cpp_virtual(TSNode method, std::string_view source) {
         out |= modifier::override_;
     }
     return out;
+}
+
+bool narrowed(TSNode item, TSNode receiver, std::string_view source) {
+    std::vector<std::string_view> own; // `T` of `<T>`; one of `<T : Size>` narrows it too
+    for (const TSNode part : parse::named_children(item)) {
+        if (type_of(part) == "type_parameters") {
+            for (const TSNode each : parse::named_children(part)) {
+                own.push_back(parse::node_text(each, source));
+            }
+        }
+    }
+    const auto text = parse::node_text(receiver, source);
+    const auto open = text.find('<');
+    if (open == std::string_view::npos) {
+        return false;
+    }
+    auto rest = text.substr(open + 1, text.rfind('>') - open - 1);
+    while (!rest.empty()) {
+        const auto cut = rest.find(',');
+        auto each = rest.substr(0, cut);
+        each.remove_prefix(std::min(each.find_first_not_of(" \t\r\n"), each.size()));
+        each = each.substr(0, each.find_last_not_of(" \t\r\n") + 1);
+        if (each != "*" && std::ranges::find(own, each) == own.end()) {
+            return true;
+        }
+        rest.remove_prefix(cut == std::string_view::npos ? rest.size() : cut + 1);
+    }
+    return false;
 }
 
 std::string receiver_of(std::string_view language, TSNode item, TSNode named,

@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
 #define ULSP_ENGINE_SRC_INDEX_NAME_SUBJECT_HPP
 
+#include "engine/core/once.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/name_uses.hpp"
 #include "engine/index/symbol_parts.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -35,7 +37,7 @@ struct Namesakes {
 };
 
 /// Those of each name, listed once: a scan may look for thousands of symbols of one name
-/// (`affected` asks for all of a file, `map` for all that nothing uses).
+/// (`affected` asks for all of a file, `map` for all that nothing uses). Thread-safe.
 class NamesakeLists {
 public:
     using List = std::shared_ptr<const Namesakes>;
@@ -43,6 +45,7 @@ public:
     List of(const IndexSnapshot& snap, std::string_view name, std::string_view speech);
 
 private:
+    std::mutex mutex_;
     std::map<std::pair<std::string, std::string>, List> lists_;
 };
 
@@ -213,8 +216,12 @@ private:
     SymbolParts::Family family_;
     /// The files of used_in(), sorted: read when it is first asked, for a name can be imported
     /// by as many files as use it.
-    mutable std::optional<std::vector<std::uint32_t>> used_in_;
+    mutable core::Once used_in_asked_;
+    mutable std::vector<std::uint32_t> used_in_;
 };
+
+/// The words that a framework runs `subject` for (plugin.lua `runs`): `perform_later` of `perform`.
+std::vector<std::string_view> run_words(const IndexSnapshot& snap, const NameSubject& subject);
 
 /// The simple name of the type `row` is declared in, "" for none.
 std::string owner_of(const analysis::index::SymbolTable& t, analysis::index::Row row);

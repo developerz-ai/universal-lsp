@@ -133,6 +133,10 @@ void Workspace::attach(std::shared_ptr<const Saved> workspace) {
     names.attach(*saved);
     reverse.attach(*saved);
     for (FileId file = 0; file < count; ++file) {
+        if (const auto path = files.path(file); is_swift_manifest(path)) {
+            files.declare(paths::dirname(path),
+                          swift_declared_targets(saved->facts(file)->surface(), path));
+        }
         if (saved->sets_autoload(file)) {
             autoload.set(file, Autoload::settings_of(saved->facts(file)->surface()));
         }

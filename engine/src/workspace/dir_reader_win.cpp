@@ -7,6 +7,7 @@
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
 #include "engine/core/path_encoding.hpp"
+#include "engine/core/utf8.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
 
@@ -17,6 +18,7 @@
 
 #include <array>
 #include <cstddef>
+#include <string_view>
 #include <system_error>
 #include <utility>
 
@@ -145,8 +147,9 @@ core::Result<std::optional<DirEntry>> DirReader::next() {
         }
         const std::wstring_view name(entry->FileName, entry->FileNameLength / sizeof(wchar_t));
         if (name != L"." && name != L"..") {
-            return std::optional<DirEntry>(DirEntry{core::path_to_utf8(std::filesystem::path(name)),
-                                                    kind_of(entry->FileAttributes)});
+            return std::optional<DirEntry>(DirEntry{core::utf8::from_utf16(name),
+                                                    kind_of(entry->FileAttributes),
+                                                    !core::utf8::valid_utf16(name)});
         }
     }
 }

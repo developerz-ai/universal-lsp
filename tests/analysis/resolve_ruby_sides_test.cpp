@@ -82,6 +82,16 @@ SideCase bare(const char* what, const std::string& methods, std::string_view met
 const std::string kBoth = "  def self.status\n  end\n  def status\n  end\n";
 const std::string kGuess = "candidate rec.rb:2, candidate rec.rb:6";
 
+// What a framework runs is the instance's method, whatever the class has beside it.
+TEST(RubySidesOfARun, IsTheInstances) {
+    const Files jobs{
+        {"job.rb", "class Job\n  def self.perform\n  end\n  def perform\n  end\nend\n"},
+        {"use.rb", "class Use\n  def go\n    Job.perform_later\n  end\n"
+                   "  def run\n    Job.perform\n  end\nend\n"}};
+    EXPECT_EQ(called(jobs, "go", "perform"), "certain job.rb:4");
+    EXPECT_EQ(called(jobs, "run", "perform"), "certain job.rb:2");
+}
+
 INSTANTIATE_TEST_SUITE_P(
     Calls, RubySides,
     ::testing::Values(

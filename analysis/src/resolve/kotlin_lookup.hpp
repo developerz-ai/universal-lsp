@@ -23,11 +23,17 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Call;
 class Lookup;
 
 /// Whether file `from` can name `ref` at all, of Kotlin: not what is private to another file, nor
 /// what is only compiled for other platforms.
 bool kotlin_sees(Workspace& ws, FileId from, SymRef ref);
+
+/// Whether `ref` is `internal` in another module than that of `from`, by their paths. It is not
+/// seen there, but that an import by name may say so all the same
+/// (`@Suppress("INVISIBLE_MEMBER")`).
+bool kept_in_module(Workspace& ws, FileId from, SymRef ref);
 
 class KotlinLookup {
 public:
@@ -36,9 +42,19 @@ public:
     /// What bare `name` is of the objects the lambdas around it run on; none: of none.
     Outcome of_lambdas(std::string_view name, extract::RefContext context);
 
+    /// The extensions of `name` that a value may take whose type `hint` says, and whose class has
+    /// no such member that is told here. None: no scope shows one.
+    Outcome on_value(const TypeHint& hint, std::string_view name, extract::RefContext context,
+                     std::uint32_t enclosing);
+
+    /// The extensions of the companion of class `type`, `fun Url.Companion.of()`, that `Url.of()`
+    /// means where the class has none of the name.
+    Outcome on_companion(std::string_view type, std::string_view name, extract::RefContext context,
+                         std::uint32_t enclosing);
+
     /// `o`, what reference `ref` means, without what its file cannot mean; a candidate where
-    /// that is not sure.
-    void limit(Outcome& o, std::uint32_t ref);
+    /// that is not sure. `call`: the arguments, where it is a call.
+    void limit(Outcome& o, std::uint32_t ref, Call* call);
 
 private:
     /// What a block runs on.
@@ -52,12 +68,27 @@ private:
         TypeIn type{};
         std::optional<SymRef> cls{}; // `type`, where a file here declares it
         bool sure = true;            // false: what is given the block may be another function
+        bool spelled = true;         // false: no file writes `type`, a function of a library has it
     };
 
     /// The classes of a hierarchy, and the names of the bases that are not here.
     struct Hierarchy {
         std::vector<SymRef> classes;
         std::vector<std::string> elsewhere;
+    };
+
+    /// The classes of the objects a bare name is asked of, with all they are built on.
+    struct Around {
+        std::vector<SymRef> classes;
+        bool open = false; // and of one that is not told, or not here
+    };
+
+    /// What shows an extension to a call, the first before the next.
+    enum class Shown : std::uint8_t {
+        inside, // an object around the call has it
+        imported,
+        package,
+        star,
     };
 
     /// The innermost block around byte `at`, or kNone.
@@ -67,6 +98,10 @@ private:
     Receiver given_to(std::uint32_t callee);
     Receiver taken_by(std::uint32_t callee); // the same, and leaves the lookup in its call
     Receiver of_type(const TypeIn& type);
+    /// That of the function or property `def`, an extension of this file.
+    Receiver receiver_of(std::uint32_t def);
+    /// The type that `hint` says a value has; Kind::none: it is a class itself.
+    Receiver value(const TypeHint& hint, std::uint32_t enclosing);
     /// The one that the last parameter of `function` gives to a lambda.
     Receiver last_parameter(SymRef function);
     /// The same of a type as it is spelled: `suspend Box.(Int)->Unit`, or an alias of one.
@@ -75,13 +110,34 @@ private:
     const Hierarchy& hierarchy(SymRef cls);
     /// Whether `on` is of the type that extension `of` is written for.
     bool fits(const Receiver& on, SymRef of);
-    /// Whether an object that `extension` can be called on is around `enclosing`.
-    bool called_bare(SymRef extension, std::uint32_t enclosing);
+    /// The object around `enclosing` that `extension` is called on where nothing is written before
+    /// it; none where that is not told.
+    std::optional<Receiver> called_bare(SymRef extension, std::uint32_t enclosing);
+    /// `name` on `on` may mean something that is not here: a member, which comes before any
+    /// extension, of a library's class or of one that is built on it; or a library's extension.
+    bool may_have_other(const Receiver& on, SymRef extension, std::string_view name);
+
+    Around around(std::uint32_t enclosing);
+    std::optional<Shown> shown(SymRef extension, std::string_view name, const Around& around);
+    /// A class here has a member of the name, no extension.
+    bool has_member(std::string_view name, extract::RefContext context);
+    /// `String`, `Int`: a class of the language, as `file` spells it, not `vendor.String`. It is
+    /// built on none of the others.
+    bool built_in(FileId file, std::string_view type);
+    /// What `file` imports by the first name of `type`, `java.io.File`, or writes whole; empty
+    /// where nothing says.
+    std::string_view imported_as(FileId file, std::string_view type);
+    /// `type`, which no file here declares, and the receiver of `extension` have one name: no
+    /// import says that they are two classes.
+    bool may_be_one(const TypeIn& type, SymRef extension);
 
     /// `ref` is an extension that no import or package shows to this file as `called`.
     bool unseen_extension(SymRef ref, std::string_view called);
     /// A `val` that is given its value where it is declared, or in its class.
     bool never_written(SymRef ref, std::uint32_t enclosing) const;
+
+    /// Blocks one inside another: no deeper than anybody writes.
+    static constexpr int kMostBlocks = 32;
 
     Lookup& in_;
     std::vector<std::uint32_t> parents_; // of each block, the one around it

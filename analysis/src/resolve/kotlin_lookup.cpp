@@ -20,9 +20,7 @@ using extract::RefContext;
 using graph::Provenance;
 namespace modifier = extract::modifier;
 
-/// Blocks one inside another, bases above a class, aliases of an alias: no deeper than anybody
-/// writes.
-constexpr int kMostBlocks = 32;
+/// Bases above a class, aliases of an alias: no deeper than anybody writes.
 constexpr std::size_t kMostClasses = 16;
 constexpr int kMostAliases = 4;
 
@@ -188,7 +186,8 @@ KotlinLookup::Receiver KotlinLookup::taken_by(std::uint32_t callee) {
             return type->empty()
                        ? Receiver{.kind = Receiver::Kind::unknown}
                        : Receiver{.kind = Receiver::Kind::type,
-                                  .type = {.type = *type, .file = in_.file_, .at = callee}};
+                                  .type = {.type = *type, .file = in_.file_, .at = callee},
+                                  .spelled = false};
         }
     }
     Receiver all;
@@ -271,6 +270,15 @@ KotlinLookup::Receiver KotlinLookup::of_type(const TypeIn& type) {
     return {.kind = Receiver::Kind::type, .type = type};
 }
 
+KotlinLookup::Receiver KotlinLookup::receiver_of(std::uint32_t def) {
+    const auto spelled = in_.facts_.receiver_of(def);
+    return spelled.empty() ? Receiver{.kind = Receiver::Kind::unknown}
+                           : of_type({.type = spelled,
+                                      .file = in_.file_,
+                                      .enclosing = in_.facts_.defs.parent[def],
+                                      .at = in_.facts_.defs.range[def].bytes.begin});
+}
+
 Outcome KotlinLookup::of_lambdas(std::string_view name, RefContext context) {
     if (in_.at_ == kNone || parents_.empty()) {
         return {};
@@ -338,7 +346,8 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
     Lookup there(in_.ws_, of.file, facts, in_.consulted_, in_.stems_);
     const auto written_on = there.extension_receiver(of.def);
     if (!on.cls) {
-        return !written_on && last_name(on.type.type) == name;
+        return !written_on && last_name(on.type.type) == name &&
+               (!on.spelled || may_be_one(on.type, of));
     }
     const auto& all = hierarchy(*on.cls);
     if (written_on) {
@@ -352,39 +361,37 @@ bool KotlinLookup::fits(const Receiver& on, SymRef of) {
            });
 }
 
-bool KotlinLookup::called_bare(SymRef extension, std::uint32_t enclosing) {
+std::optional<KotlinLookup::Receiver> KotlinLookup::called_bare(SymRef extension,
+                                                                std::uint32_t enclosing) {
+    // One of a class is found in it: that it is called on what is around is all it can mean.
+    const bool of_class = in_.rec(extension.file).surface().defs.parent[extension.def] != kNone;
+    const auto on_it = [&](const Receiver& on) { return of_class || fits(on, extension); };
     int asked = 0;
     for (auto block = in_.at_ == kNone ? kNone : block_at(in_.at_); block != kNone;
          block = parents_[block]) {
         const auto on = receiver(block);
-        if (on.kind != Receiver::Kind::none && fits(on, extension)) {
-            return on.sure;
+        if (on.kind != Receiver::Kind::none && on_it(on)) {
+            return on.sure ? std::optional(on) : std::nullopt;
         }
         if (on.kind == Receiver::Kind::unknown || ++asked == kMostBlocks) {
-            return false; // it may have one of the name
+            return std::nullopt; // it may have one of the name
         }
     }
     const auto& defs = in_.facts_.defs;
     for (auto p = enclosing; p != kNone; p = defs.parent[p]) {
-        if (extract::owns_members(defs.kind[p]) &&
-            fits({.kind = Receiver::Kind::type, .type = {}, .cls = SymRef{in_.file_, p}},
-                 extension)) {
-            return true;
+        if (const Receiver on{
+                .kind = Receiver::Kind::type, .type = {}, .cls = SymRef{in_.file_, p}};
+            extract::owns_members(defs.kind[p]) && on_it(on)) {
+            return on;
         }
         if ((defs.modifiers[p] & modifier::receiver) == 0) {
             continue;
         }
-        const auto spelled = in_.facts_.receiver_of(p);
-        const auto on = spelled.empty() ? Receiver{.kind = Receiver::Kind::unknown}
-                                        : of_type({.type = spelled,
-                                                   .file = in_.file_,
-                                                   .enclosing = defs.parent[p],
-                                                   .at = defs.range[p].bytes.begin});
-        if (fits(on, extension)) {
-            return true;
+        if (const auto on = receiver_of(p); on_it(on)) {
+            return on;
         }
     }
-    return false;
+    return std::nullopt;
 }
 
 bool KotlinLookup::unseen_extension(SymRef e, std::string_view called) {
@@ -432,7 +439,7 @@ bool KotlinLookup::never_written(SymRef ref, std::uint32_t enclosing) const {
            (parent == kNone || ref.file != in_.file_ || !in_.visible_from(parent, enclosing));
 }
 
-void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
+void KotlinLookup::limit(Outcome& o, std::uint32_t ref, Call* call) {
     if (!o.found()) {
         return;
     }
@@ -465,13 +472,22 @@ void KotlinLookup::limit(Outcome& o, std::uint32_t ref) {
         });
         if (called.size() == 1) {
             o = Outcome::of(std::move(called), Provenance::resolved);
-            return;
         }
     }
     o.demote_if([&](SymRef t) {
         return t.def != kNone && (unseen_extension(t, called_as) ||
                                   (bare && extension(t) && !called_bare(t, enclosing)));
     });
+    if (bare && o.certain() && extension(o.targets.front())) {
+        const auto t = o.targets.front();
+        const auto on = called_bare(t, enclosing);
+        in_.call_ = call;
+        const bool other = on && may_have_other(*on, t, called_as);
+        in_.call_ = nullptr;
+        if (other) {
+            o = Outcome::of({t}, Provenance::name_unique);
+        }
+    }
 }
 
 } // namespace ulsp::analysis::resolve

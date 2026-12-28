@@ -2,6 +2,7 @@
 
 #include "engine/index/queries.hpp"
 #include "engine/index/whole_sets.hpp"
+#include "index/association_users.hpp"
 
 #include <deque>
 #include <set>
@@ -68,6 +69,8 @@ Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
     }
     const bool in = incoming(direction);
     indexer::UsesWalk uses(snap);
+    indexer::AssociationUsers associations(snap);
+    std::set<std::uint32_t> holders;
     while (!queue.empty()) {
         const auto [n, d] = queue.front();
         queue.pop_front();
@@ -78,6 +81,13 @@ Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
         auto edges = in || both ? uses.uses_of(n) : g.entity_out(n);
         if (in && d == 0) {
             indexer::settle_together(snap, group, edges);
+        }
+        if (in && certain_only && depth > 1) { // of one hop the edges are told as they are
+            for (const auto& e : associations.follow(n, edges)) {
+                if (wanted(direction, e.kind) && !seen[e.node] && holders.insert(e.node).second) {
+                    out.push_back({e.node, d + 1, e, false, false, n});
+                }
+            }
         }
         const std::size_t ins = edges.size();
         if (both) {
@@ -94,7 +104,9 @@ Walk walk(const indexer::IndexSnapshot& snap, indexer::SymbolNodes start,
                 continue;
             }
             mark(e.node);
-            out.push_back({e.node, d + 1, e, false, both && i >= ins, n});
+            if (!holders.contains(e.node)) {
+                out.push_back({e.node, d + 1, e, false, both && i >= ins, n});
+            }
             queue.emplace_back(e.node, d + 1);
         }
     }

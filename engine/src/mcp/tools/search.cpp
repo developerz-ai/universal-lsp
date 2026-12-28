@@ -40,6 +40,9 @@ render::Frame search(const ToolEnv& env, const SearchParams& p) {
     if (hits.empty()) {
         const bool filtered = !p.kind.empty() || !p.lang.empty() || !p.path.empty();
         f = detail::not_found(snap, p.query, {"symbol", {}});
+        if (!snap.status().whole()) {
+            f.next.front() = env.call; // it is this that is asked again, filters and all
+        }
         f.summary =
             "no symbols match \"" + p.query + "\"" + (filtered ? " with these filters" : "");
         return f;

@@ -339,6 +339,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.str(ex.failure);
     out.str(ex.beside().words); // as they are: a scan asks every file's
     out.str(ex.beside().docs);
+    out.str(ex.beside().prose);
     if (!ex.encoded_body().empty()) {
         out.str(ex.encoded_body()); // still the bytes it was read from: no decode
         return;
@@ -367,7 +368,7 @@ decode_extracted(ByteReader& in, std::shared_ptr<const void> keep, indexer::Deco
     summary.sets_autoload = (bits & sets_autoload_bit) != 0;
     summary.provides = (bits & provides_bit) != 0;
     std::string failure(in.str());
-    const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str()};
+    const indexer::Extracted::Beside beside{.words = in.str(), .docs = in.str(), .prose = in.str()};
     const std::string_view body = in.str();
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),

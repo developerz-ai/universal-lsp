@@ -64,10 +64,10 @@ std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* sc
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
       imports_(scratch), import_parts_(scratch), part_names_(scratch), no_defs_(scratch),
-      tests_(scratch), providers_(scratch), not_provided_(scratch), literals_(scratch),
-      routes_(source), skips_(scratch), patterns_(scratch), bound_types_(scratch),
-      other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch), hidden_(scratch),
-      hidden_reads_(scratch), parameter_reads_(scratch), reassigned_(scratch),
+      implicit_(scratch), tests_(scratch), providers_(scratch), not_provided_(scratch),
+      literals_(scratch), routes_(source), skips_(scratch), patterns_(scratch),
+      bound_types_(scratch), other_self_(scratch), receiver_scopes_(scratch), maybe_local_(scratch),
+      hidden_(scratch), hidden_reads_(scratch), parameter_reads_(scratch), reassigned_(scratch),
       doc_attributes_(scratch), csharp_records_(scratch), file_scopes_(scratch),
       global_scopes_(scratch) {}
 
@@ -173,6 +173,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
             break;
         case RoleKind::def_skip:
             no_defs_.insert(c.node.id);
+            break;
+        case RoleKind::def_implicit:
+            implicit_.insert(c.node.id);
             break;
         case RoleKind::def_until:
             until_ = std::min(until_, ts_node_start_byte(c.node));
@@ -332,8 +335,21 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
+    const bool delegated = def_role.label == ".delegated";
+    const auto delegate = delegated ? ruby_delegate(name, source_) : std::nullopt;
+    if (delegate) {
+        refs_.push_back({.context = RefContext::call,
+                         .name = delegate->calls,
+                         .cut = {.front = 1, .back = 0}, // the `:` of a symbol
+                         .delegate = delegate});
+    } else if (delegated) {
+        def = {}; // it hands on nothing
+    }
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         def = function_of(def);
+        if (type_of(name) == "operator_cast") { // the node of `operator bool() const` is all of it
+            name_cut.back = ts_node_end_byte(name) - conversion_end(name, source_);
+        }
         if (const auto parameter = csharp_records_.classify(def, name, source_);
             parameter != RecordParameter::elsewhere) {
             defs_.push_back({.rules = &rules,
@@ -360,7 +376,9 @@ void Collector::add(const parse::CompiledQuery& query, const parse::Match& match
                              .positional = parameter != RecordParameter::none,
                              .until = def_role.label == ".until",
                              .on_class = def_role.label == ".static",
-                             .heading = def_role.label == ".title"});
+                             .heading = def_role.label == ".title",
+                             .lead = delegate ? delegate->prefix : std::string_view{},
+                             .hidden = delegate && delegate->hidden});
         }
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {

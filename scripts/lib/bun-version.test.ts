@@ -43,7 +43,7 @@ async function executable(path: string, body: string) {
 }
 
 /** Every command of bin/ that runs a script, from a directory of somebody else. */
-const SHIMS = readdirSync(`${REPO_ROOT}/bin`).filter((shim) => shim !== 'stop');
+const SHIMS = readdirSync(`${REPO_ROOT}/bin`);
 
 describe('the Bun a script needs', () => {
   it('is asked for before the script runs, by every command of bin/ and by bun itself', async () => {

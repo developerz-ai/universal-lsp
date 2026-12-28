@@ -91,9 +91,6 @@ public:
     /// Of files()[file]: indices into the ranking.
     const std::vector<std::size_t>& shown(std::size_t file) const { return shown_.at(file); }
 
-    /// Of all files.
-    const std::set<std::size_t>& shown() const noexcept { return shown_rank_; }
-
 private:
     struct Pool {
         std::vector<render::Candidate> candidates;
@@ -113,7 +110,6 @@ private:
     std::size_t wanted_ = 0;
     std::size_t filled_ = 0;
     std::vector<std::vector<std::size_t>> shown_; // of files_
-    std::set<std::size_t> shown_rank_;
 };
 
 } // namespace ulsp::mcp::detail

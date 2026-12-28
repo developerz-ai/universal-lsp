@@ -51,6 +51,14 @@
     (constructor_signature name: (identifier) @name . (formal_parameter_list))
   ]) @definition.method
 
+; `bool operator ==(Object other)`, with a body and without: named by the sign, as in C#.
+(method_signature
+  (operator_signature
+    ["~" "[]" "[]=" (binary_operator)] @name @definition.implicit)) @definition.method
+(declaration
+  (operator_signature
+    ["~" "[]" "[]=" (binary_operator)] @name @definition.implicit)) @definition.method
+
 (class_body
   (declaration
     [

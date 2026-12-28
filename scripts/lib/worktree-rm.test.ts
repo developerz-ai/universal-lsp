@@ -134,6 +134,24 @@ describe('bin/dev worktree', () => {
     expect(stdout).toContain(`${HOME}/fix-b  fix/b  it is locked`);
   });
 
+  it('adds a workstream from the branch it will be merged into', async () => {
+    write(`${tree}/a.txt`);
+    await git(tree, 'add', 'a.txt');
+    await git(tree, 'commit', '-qm', 'a');
+    const added = await worktree(root, ['add', 'wip/one', '--from', 'feat/a']);
+    expect(added).toMatchObject({ code: 0 });
+    const dir = `${root}/${HOME}/wip-one`;
+    expect(await git(dir, 'rev-parse', 'HEAD')).toBe(await git(tree, 'rev-parse', 'HEAD'));
+    // Its upstream would be where a plain `git push` goes.
+    expect((await run(['git', 'rev-parse', '@{u}'], dir)).code).not.toBe(0);
+    const typo = await worktree(root, ['add', 'wip/two', '--from', 'feat/none']);
+    expect(typo.stderr).toContain("no branch 'feat/none', here or on origin");
+    await git(root, 'branch', 'wip/two', 'main');
+    const again = await worktree(root, ['add', 'wip/two', '--from', 'feat/a']);
+    expect(again.stderr).toContain('wip/two exists already, so it cannot start from feat/a');
+    expect(existsSync(`${root}/${HOME}/wip-two`)).toBe(false);
+  });
+
   it('rm deletes what a tool makes again, and loses no file and no commit', async () => {
     // Everything git would drop, or never mention: each of them the only copy.
     await git(tree, 'checkout', '-q', '--detach');
@@ -173,6 +191,22 @@ describe('bin/dev worktree', () => {
     expect(again.code).toBe(1);
     expect(again.stderr).toContain(`is put aside already; to delete it for good`);
     expect(existsSync(to)).toBe(true);
+  });
+
+  it('rm and list refuse the option of another command before they do anything', async () => {
+    configure(`${tree}/build/dev`);
+    for (const argv of [
+      ['rm', 'feat-a', '--from', 'main'],
+      ['rm', 'feat-a', '--dry-run', '--from', 'main'],
+      ['list', '--from', 'main'],
+      ['list', '--dry-run'],
+    ]) {
+      const { code, stderr } = await worktree(root, argv);
+      expect({ argv, code }).toEqual({ argv, code: 2 });
+      expect(stderr).toContain('Nothing was done');
+    }
+    expect(existsSync(`${tree}/build/dev/CMakeCache.txt`)).toBe(true);
+    expect(existsSync(`${root}/${ASIDE}`)).toBe(false);
   });
 
   it('rm follows no link, and leaves a tree that was configured elsewhere', async () => {

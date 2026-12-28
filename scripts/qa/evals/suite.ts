@@ -16,7 +16,8 @@ export type ExactCheck =
   | { matches: string }
   | { notContains: string }
   | { field: string; equals: string }
-  | { field: string; setEquals: string[] }
+  /** `printed`: each of them as the test runner prints it, in their order: as good as the name. */
+  | { field: string; setEquals: string[]; printed?: string[] }
   | { field: string; contains: string }
   | { field: string; includes: string };
 
@@ -75,16 +76,16 @@ export function validateSuite(
         out.push(`${where}: exact check needs exactly one operator: ${operators.join(' / ')}`);
         continue;
       }
+      if ('printed' in e && !('setEquals' in e && printsEach(e.printed, e.setEquals)))
+        out.push(
+          `${where}: printed needs each name of setEquals, in order, as its runner prints it`,
+        );
       if ('matches' in e) {
         if ('field' in e || typeof e.matches !== 'string') {
           out.push(`${where}: matches needs a string regex and no field`);
           continue;
         }
-        try {
-          new RegExp(e.matches);
-        } catch {
-          out.push(`${where}: bad regex ${e.matches}`);
-        }
+        if (!isRegex(e.matches)) out.push(`${where}: bad regex ${e.matches}`);
       } else if ('field' in e) {
         if (
           typeof e.field !== 'string' ||
@@ -110,6 +111,28 @@ export function validateSuite(
     }
   }
   return out;
+}
+
+/** `Actors::scheduler#test_0002_can schedule` is `can schedule`. */
+function printsEach(printed: unknown, names: unknown): boolean {
+  return (
+    Array.isArray(printed) &&
+    Array.isArray(names) &&
+    printed.length === names.length &&
+    printed.every(
+      (p, i) => typeof p === 'string' && /^.+#test_\d{4}_/.exec(p)?.[0] + names[i] === p,
+    )
+  );
+}
+
+function isRegex(text: unknown): boolean {
+  if (typeof text !== 'string') return false;
+  try {
+    new RegExp(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function isNonblankAnswer(answer: unknown): answer is string {
@@ -166,14 +189,15 @@ export function gradeExact(
         const valid = Array.isArray(value) && value.every((v) => typeof v === 'string');
         if (fields && !valid) diagnose(`${c.field} must be a string array`, 'setEquals' in c);
         if ('setEquals' in c) {
+          const named = (v: string) => c.setEquals[c.printed?.indexOf(v) ?? -1] ?? v;
+          const given: string[] = valid ? value.map(named) : [];
           // Invalid arrays earn no credit, even if some elements match.
           for (const expected of new Set(c.setEquals))
-            if (!valid || !value.includes(expected))
+            if (!given.includes(expected))
               miss(`${c.field} missing ${JSON.stringify(expected)}`, valid);
-          if (valid)
-            for (const unexpected of new Set(value))
-              if (!c.setEquals.includes(unexpected))
-                diagnose(`${c.field} unexpected ${JSON.stringify(unexpected)}`);
+          for (const unexpected of new Set(given))
+            if (!c.setEquals.includes(unexpected))
+              diagnose(`${c.field} unexpected ${JSON.stringify(unexpected)}`);
         } else if (!valid || !value.includes(c.includes)) {
           miss(`${c.field} must list ${JSON.stringify(c.includes)}`);
         }

@@ -54,6 +54,26 @@ TEST(KotlinExtensionSteps, SeeingAnExtensionDoesNotScanEveryImport) {
         << " among 1000";
 }
 
+// Where the type of an extension is from is told by the imports of its file: they are read once,
+// not for each extension that the file has.
+TEST(KotlinExtensionSteps, OfAFileOfManyImportsAndManyExtensions) {
+    const auto cost = [](int n) {
+        std::string lib = "package shop\n";
+        for (int i = 0; i < n; ++i) {
+            const auto number = std::to_string(i);
+            lib.append("import lib").append(number).append(".T").append(number);
+            lib.append("\nimport star").append(number).append(".*\n");
+        }
+        for (int i = 0; i < n; ++i) {
+            const auto number = std::to_string(i);
+            lib.append("fun T").append(number).append(".to").append(number).append("() {}\n");
+        }
+        graph::CodeGraph g{parse::LanguageRegistry::builtin()};
+        return ulsp::test::steps_of([&] { test::load(g, {{"lib/Lib.kt", lib}}); });
+    };
+    EXPECT_LE(ulsp::test::growth(cost, 60), ulsp::test::linear);
+}
+
 // What a bare call in a lambda is called on is asked of the lambdas around it alone: what one more
 // call adds does not grow with the lambdas of the file.
 TEST(KotlinReceiverSteps, ABareCallDoesNotScanEveryLambda) {

@@ -17,13 +17,13 @@ deb/rpm) and `ulsp update` are in [distribution.md](distribution.md).
 
 ## Two products, two versions
 
-|                | Engine (`ulsp`)                                          | graph-lite                                                     |
-| -------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
-| Tag            | `vX.Y.Z`                                                 | `graph-lite-vX.Y.Z`                                            |
-| Commits        | everything outside `graph-lite/`                         | anything touching `graph-lite/`                                |
-| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                     | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
-| Version stated | `engine/include/engine/version.h`, root `CMakeLists.txt` | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
-| "Latest"       | a stable release takes it; a prerelease never            | never                                                          |
+|                | Engine (`ulsp`)                                      | graph-lite                                                     |
+| -------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
+| Tag            | `vX.Y.Z`                                             | `graph-lite-vX.Y.Z`                                            |
+| Commits        | everything outside `graph-lite/`                     | anything touching `graph-lite/`                                |
+| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                 | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
+| Version stated | `engine/include/engine/version.h`, which CMake reads | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
+| "Latest"       | a stable release takes it; a prerelease never        | never                                                          |
 
 `.release-please-manifest.json` holds the last released version of each. The
 [`version-sync`](../../scripts/lint/version-sync.ts) guard fails the gate when a
@@ -72,9 +72,10 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
    `release.yml` requires green CI on every commit under the tag down to the last that
    was built and tested (`scripts/release/ci-passed.ts`).
    After a change to extraction or resolving also `bin/qa big --against <the last release>`, about
-   two hours on a machine that does nothing else, and read each `lost.txt`
+   two hours on a machine that does nothing else, and read each `lost.txt` and the times of `init`
    ([real projects](real-projects.md)): the last run before 1.3 ended on two crashes, in ktor and in
-   Rails, and found 14 functions of a Redis header gone, with every suite green.
+   Rails, and found 14 functions of a Redis header gone, with every suite green. The one before 1.4
+   found swift-nio slower to index, which no bench times.
 4. **Its CI starts by itself.** GitHub holds the `pull_request` runs of a PR
    `GITHUB_TOKEN` opened as `action_required`, with no jobs, and a dispatched run's
    check never joins the PR's own (seen on #235, which became mergeable only once
@@ -231,14 +232,12 @@ until the library is proven outside the engine ([spec.md](../spec.md) non-goals)
 
 ### Dry run
 
-On the tree that will be tagged, with `CMakeLists.txt` and `engine/include/engine/version.h`
-unchanged against `HEAD`. Nothing here is committed or pushed.
+On the tree that will be tagged, with `engine/include/engine/version.h` unchanged against `HEAD`. Nothing here is committed or pushed.
 
 ```bash
-# 1. Set the version, in the two files a release PR sets it in.
+# 1. Set the version, in the file a release PR sets it in.
 sed -i 's/ULSP_VERSION_MAJOR [0-9]*/ULSP_VERSION_MAJOR 1/; s/ULSP_VERSION_MINOR [0-9]*/ULSP_VERSION_MINOR 0/; s/ULSP_VERSION_PATCH [0-9]*/ULSP_VERSION_PATCH 0/; s/ULSP_VERSION_STRING "[^"]*"/ULSP_VERSION_STRING "1.0.0"/' engine/include/engine/version.h
-sed -i 's/VERSION [0-9.]* # x-release-please-version/VERSION 1.0.0 # x-release-please-version/' CMakeLists.txt
-bun run scripts/release/version-check.ts --tag v1.0.0      # header, CMake, tag agree
+bun run scripts/release/version-check.ts --tag v1.0.0      # header and tag agree
 
 # 2. Every suite that can know a version. graph-lite's cannot: it has its own.
 heavy bin/dev test '^(engine|plugins|analysis)_'
@@ -259,7 +258,7 @@ bun run scripts/binary-smoke.ts tmp/dry/out/ulsp           # index, question, MC
 bun run scripts/lint/binary-size.ts --binary tmp/dry/out/ulsp
 
 # 5. Set it back.
-git checkout -- CMakeLists.txt engine/include/engine/version.h
+git checkout -- engine/include/engine/version.h
 bun run scripts/lint/index.ts                              # version-sync agrees again
 rm -rf tmp/dry
 ```

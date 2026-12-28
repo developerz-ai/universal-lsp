@@ -1,6 +1,8 @@
 // What `explore` says of a symbol everything calls grows with its callers and no faster,
 // counted in steps (steps.hpp). Each compared with every other, 30,000 of them took seconds.
 #include "../index/index_fixture.hpp"
+#include "engine/index/read_places.hpp"
+#include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/explore_blast.hpp"
 #include "mcp/tools/explore_sites.hpp"
 #include "steps.hpp"
@@ -8,9 +10,11 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::test {
@@ -21,6 +25,21 @@ constexpr double in_order = 16;
 
 class ExploreSteps : public IndexFixture {
 protected:
+    /// An answer on this thread alone, whose steps are the ones that are counted.
+    mcp::ToolEnv env_of(indexer::SnapshotPtr snap) const {
+        mcp::ToolEnv env{std::move(snap), repo(),  mcp::Deadline(clock_, std::chrono::hours{1}),
+                         nullptr,         nullptr, {}};
+        env.threads = 1;
+        return env;
+    }
+
+    /// The whole of what `explore` says of `hub`.
+    static std::string answer(const mcp::ToolEnv& env) {
+        mcp::ExploreParams ask;
+        ask.query = "hub";
+        return mcp::explore(env, ask).body;
+    }
+
     /// The steps of both sections about a `hub` that `callers` functions call, `together` of
     /// them in each file.
     std::uint64_t steps_about_a_hub(int callers, int together) {
@@ -38,10 +57,9 @@ protected:
         const auto index = open(options(scratch_.path() / ("cache" + std::to_string(callers))));
         const auto snap = index->settle().snapshot;
         const auto rows = indexer::resolve_symbol(*snap, "core.py:hub");
-        const mcp::ToolEnv env{snap,    repo(),  mcp::Deadline(clock_, std::chrono::hours{1}),
-                               nullptr, nullptr, {}};
+        const auto env = env_of(snap);
         mcp::detail::SourceCache sources(*snap, repo());
-        bool cut = false;
+        std::atomic<bool> cut{false};
         std::string blast;
         std::string uses;
         const auto taken = steps_of([&] {
@@ -84,9 +102,8 @@ TEST_F(ExploreSteps, AnAnswerAskedAgainParsesNothingAgain) {
     const auto index = open();
     const auto snap = index->settle().snapshot;
     const auto rows = indexer::resolve_symbol(*snap, "core.py:hub");
-    const mcp::ToolEnv env{snap,    repo(),  mcp::Deadline(clock_, std::chrono::hours{1}),
-                           nullptr, nullptr, {}};
-    bool cut = false;
+    const auto env = env_of(snap);
+    std::atomic<bool> cut{false};
     std::string said;
     const auto ask = [&] {
         return steps_of([&] { said = mcp::detail::blast_radius(env, rows, cut); });
@@ -102,6 +119,95 @@ TEST_F(ExploreSteps, AnAnswerAskedAgainParsesNothingAgain) {
                 static_cast<unsigned long long>(again));
     EXPECT_LT(again, first / 5);
     EXPECT_GT(again, 0U);
+}
+
+// The searches for who else has a name come to the files of who uses it, and the uses are listed
+// from the facts of those: decoded for the searches and thrown away, they were decoded again for
+// the list, 184 of the 239 files of a django method.
+TEST_F(ExploreSteps, TheFilesOfItsUsersAreDecodedOnce) {
+    constexpr int callers = 40;
+    fs::remove_all(repo());
+    spit(repo() / "core.py", "def hub():\n    return 1\n");
+    std::string filler;
+    for (int i = 0; i < 30; ++i) {
+        filler += "\n\ndef p" + std::to_string(i) + "(a, b):\n    return a + b\n";
+    }
+    for (int i = 0; i < callers; ++i) {
+        spit(repo() / "app" / ("m" + std::to_string(i) + ".py"),
+             "from core import hub\n\n\ndef c" + std::to_string(i) + "():\n    return hub()\n" +
+                 filler);
+    }
+    const auto at = options(scratch_.path() / "decoded");
+    {
+        const auto index = open(at);
+        index->settle();
+        index->checkpoint();
+    }
+    // What the two sections take after `ready`, on the index as a checkpoint has it.
+    const auto taken = [&](const auto& ready) {
+        const auto index = open(at);
+        index->reconcile();
+        index->load_answers();
+        const auto snap = index->snapshot();
+        const auto rows = indexer::resolve_symbol(*snap, "core.py:hub");
+        const auto env = env_of(snap);
+        std::atomic<bool> cut{false};
+        mcp::detail::SourceCache sources(*snap, repo());
+        return steps_of([&] {
+            ready(env, rows);
+            (void)mcp::detail::blast_radius(env, rows, cut);
+            (void)mcp::detail::call_sites(env, sources, rows, 24000, cut);
+        });
+    };
+    std::uint64_t once = 0; // each file decoded, before anything is asked
+    const auto decode = [&](const mcp::ToolEnv& env, const auto&) {
+        once = steps_of([&] {
+            for (const auto& record : env.snap->files()) {
+                (void)record->extracted->facts();
+            }
+        });
+    };
+    const auto nothing = [](const auto&, const auto&) {};
+    (void)taken(nothing); // what a process does the first time
+    const auto known = taken(decode) - once;
+    const auto ahead = taken(mcp::detail::read_users) - known;
+    const auto twice = taken(nothing) - known;
+    const auto decodes = [&](std::uint64_t steps) {
+        return static_cast<double>(steps) / static_cast<double>(once);
+    };
+    std::printf("%.2f decodes of each file, %.2f without reading ahead\n", decodes(ahead),
+                decodes(twice));
+    // 1.29 and 2.50 measured: the rest of the answer is in both.
+    EXPECT_LT(decodes(ahead), 1.6);
+    EXPECT_GT(decodes(twice), decodes(ahead) + 0.8) << "it saves nothing";
+}
+
+// A name that is a common word stands in megabytes of files where the syntax has to tell what it
+// means, and an answer about it parses them until its budgets are spent. Raised from 64 KiB to
+// 1 MiB, those doubled the time of a first `explore` without any test to say so.
+TEST_F(ExploreSteps, WhatAnAnswerParsesHasABound) {
+    constexpr std::size_t file_bytes = std::size_t{16} << 10;
+    constexpr int files = 240; // 3.75 MiB
+    fs::remove_all(repo());
+    spit(repo() / "core.py", "def hub():\n    return 1\n\n\ndef f():\n    return hub()\n");
+    std::string filler = "\n";
+    while (filler.size() < file_bytes) {
+        filler += "# What is written here is read by a parser, and by nobody else.\n";
+    }
+    for (int i = 0; i < files; ++i) {
+        spit(repo() / "app" / ("m" + std::to_string(i) + ".py"),
+             "def g" + std::to_string(i) + "(hub):\n    return hub\n" + filler);
+    }
+    const auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto env = env_of(snap);
+    const auto before = snap->read_places().parses();
+    const auto said = answer(env);
+    EXPECT_NE(said.find("**Uses of `hub`**"), std::string::npos) << said;
+    const auto parsed = (snap->read_places().parses() - before) * file_bytes;
+    EXPECT_GT(parsed, 0U);
+    // 1 MiB for who depends on it, 1 MiB for its uses and 256 KiB for its tests.
+    EXPECT_LE(parsed, std::size_t{9} << 18);
 }
 
 } // namespace

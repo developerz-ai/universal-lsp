@@ -88,6 +88,7 @@ describe('judge', () => {
     merged: false,
     upstreamGone: false,
     mergedPr: null,
+    partOfPr: null,
     unclean: null,
   };
 
@@ -277,6 +278,54 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       expect(removals.map((r) => [r.path, r.removed])).toEqual([[`${agents}/squashed`, true]]);
       expect(removals[0]?.note).toContain('merged as PR #7');
       expect(existsSync(`${quarantine}/squashed`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('names a workstream that went into a merged PR of another branch, and leaves it', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      const commit = (dir: string, text: string) =>
+        git('-C', dir, 'commit', '--quiet', '--allow-empty', '-m', text);
+      for (const name of ['wip-a', 'wip-b', 'whole']) {
+        await git('worktree', 'add', '--quiet', '-b', name, `${agents}/${name}`);
+        await commit(`${agents}/${name}`, `work of ${name}`);
+      }
+      // The coordinator merges the workstreams into the branch that becomes the pull request.
+      await git('-C', `${agents}/whole`, 'merge', '--quiet', '--no-edit', 'wip-a', 'wip-b');
+      const headRefOid = (await git('rev-parse', 'whole')).trim();
+      await commit(`${agents}/wip-b`, 'after the merge');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      // One whose commits this clone never fetched proves nothing, and stops nothing.
+      const absent = {
+        number: 8,
+        headRefName: 'x',
+        headRefOid: 'f'.repeat(40),
+        mergeCommit: { oid },
+      };
+      const prs = [absent, { number: 9, headRefName: 'whole', headRefOid, mergeCommit: { oid } }];
+
+      const stale = async () =>
+        (await inspectWorktrees(root, prs)).map((j) => [j.worktree.branch, j.verdict.stale]).sort();
+      expect(await stale()).toEqual([
+        ['whole', false],
+        ['wip-a', false],
+        ['wip-b', false],
+      ]);
+      await git('update-ref', 'refs/remotes/origin/main', oid);
+      expect(await stale()).toEqual([
+        ['whole', true],
+        ['wip-a', true],
+        ['wip-b', false],
+      ]);
+      const judged = await inspectWorktrees(root, prs);
+      const { verdict } = judged.find((j) => j.worktree.branch === 'wip-a') ?? {};
+      expect(verdict).toMatchObject({ removable: false, why: 'wip-a is part of merged PR #9' });
+      const kept = (await removeStale(root, judged, prs)).filter((r) => !r.removed);
+      expect(kept.map((r) => r.path)).toEqual([`${agents}/wip-a`]);
+      expect(kept[0]?.note).toContain('PR #9 may have changed or reverted its work');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

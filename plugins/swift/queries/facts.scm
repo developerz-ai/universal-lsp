@@ -9,6 +9,31 @@
   (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "testable"))))
   (identifier) @import.source @import.name) @import
 
+; A Package.swift says where the files of a target are, `.target(name: "Shapes", path: "Source")`:
+; its module, and the directory from the manifest's own. Which files there are its own,
+; `exclude: ["Old"]` and `sources: ["Core"]`, is kept as it is written.
+(call_expression
+  [
+    (prefix_expression target: (simple_identifier) @_f)
+    (navigation_expression
+      target: (simple_identifier) @_t (#eq? @_t "Target")
+      suffix: (navigation_suffix suffix: (simple_identifier) @_f))
+  ]
+  (call_suffix
+    (value_arguments
+      (value_argument
+        name: (value_argument_label (simple_identifier) @_n (#eq? @_n "name"))
+        value: (line_string_literal . (line_str_text) @name.elsewhere .))
+      [
+        (value_argument
+          name: (value_argument_label (simple_identifier) @_p (#eq? @_p "path"))
+          value: (line_string_literal . (line_str_text) @name.here .))
+        (value_argument
+          name: (value_argument_label (simple_identifier) @_l (#any-of? @_l "exclude" "sources")))
+          @name.here
+      ]))
+  (#any-of? @_f "target" "testTarget" "executableTarget" "macro" "plugin"))
+
 ; XCTest: a test* method of an XCTestCase subclass.
 (class_declaration
   (inheritance_specifier
@@ -131,3 +156,39 @@
        suffix: (navigation_suffix suffix: (simple_identifier) @name))
    . (call_suffix (value_arguments "[")) .) @reference.write
   (#has-ancestor-through? @reference.write call_expression directly_assignable_expression))
+
+; `static func == (a: Till, b: Till)`, `prefix func - (a: Till)`: an operator, named by its sign.
+(source_file
+  (function_declaration "func" . name: _ @name @definition.implicit) @definition.function
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+([(class_body (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (enum_class_body
+    (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (protocol_body
+    (protocol_function_declaration "func" . name: _ @name @definition.implicit) @definition.method)]
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (function_declaration "func" . name: _ @name @definition.implicit) @definition.method)
+  (#match? @name "^[-+*/%=<>!&|^~?]"))
+; `func .+ (a: Till, b: Till)`, `func √ (a: Till)`: a dot begins no name either, and beyond ASCII only
+; the grammar tells a sign from a letter.
+(source_file
+  (function_declaration name: (custom_operator) @name @definition.implicit) @definition.function)
+([(class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method)
+  (enum_class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method)
+  (protocol_body
+    (protocol_function_declaration name: (custom_operator) @name @definition.implicit)
+    @definition.method)])
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (function_declaration name: (custom_operator) @name @definition.implicit) @definition.method))
+; `till[0]`, and the end of a till.
+(subscript_declaration "subscript" @definition.implicit)
+(deinit_declaration "deinit" @definition.implicit)

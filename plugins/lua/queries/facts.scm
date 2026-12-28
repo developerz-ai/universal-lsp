@@ -117,3 +117,15 @@
       (function_definition)
     ]) @definition.route
   (#set! route.text "app :get :post :put :delete :match"))
+
+; A metamethod: `a + b` runs `__add`, however it got into the metatable. No list of them: a version
+; and a library each have their own (LuaJIT's `__new`, `__inherited` of MoonScript's classes).
+((function_declaration name: [
+    (dot_index_expression field: (identifier) @definition.implicit)
+    (method_index_expression method: (identifier) @definition.implicit)])
+  (#match? @definition.implicit "^__[a-z]+$"))
+((assignment_statement
+  (variable_list . name: (dot_index_expression field: (identifier) @definition.implicit)))
+  (#match? @definition.implicit "^__[a-z]+$"))
+((field name: (identifier) @definition.implicit)
+  (#match? @definition.implicit "^__[a-z]+$"))

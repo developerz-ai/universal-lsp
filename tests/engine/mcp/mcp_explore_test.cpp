@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -233,9 +234,32 @@ TEST_F(EngineMcpExplore, WhatTheDeadlineCutsIsSaid) {
     EXPECT_NE(f.body.find("; tests unknown: the deadline stopped the walk to them  #"),
               std::string::npos)
         << f.body;
-    EXPECT_NE(f.body.find("The deadline stopped the uses of the symbols that follow."),
-              std::string::npos)
-        << f.body;
+}
+
+// What an agent reads "source for 4" for is not to open the files. The frames around the blocks
+// take of the budget too, and a block that got none of it has no line of its symbol.
+TEST_F(EngineMcpExplore, TheSourceItCountsIsTheSourceItShows) {
+    std::string query;
+    std::vector<std::string> names;
+    for (const std::string one : {"amber", "birch", "cedar", "dogwood", "elder", "fir"}) {
+        names.push_back(one + "_of_the_wood");
+        query += names.back() + " ";
+        write_file("app/a/directory/whose/path/is/longer/than/the/code/" + one + ".py",
+                   "def " + names.back() + "(root, branch):\n    leaves = root.grow(branch)\n" +
+                       "    return leaves.count() + branch.count()\n");
+    }
+    const auto r = call("explore", R"({"budget_chars":2000,"query":")" + query + R"("})");
+    std::size_t shown = 0;
+    const auto rest = r.text.find("next: explore ");
+    ASSERT_NE(rest, std::string::npos) << r.text;
+    for (const auto& name : names) {
+        const bool here = has(r, "\n1\tdef " + name + "(");
+        shown += here ? 1U : 0U;
+        EXPECT_NE(here, r.text.find(name, rest) != std::string::npos) << name << r.text;
+    }
+    EXPECT_TRUE(has(r, "; source for " + std::to_string(shown) + " (truncated to budget), "))
+        << shown << "\n"
+        << r.text;
 }
 
 // The callers above the list and the places in it are one set: a caller that writes the

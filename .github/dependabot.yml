@@ -5,7 +5,7 @@ updates:
   # cmake/Dependencies.cmake deliberately — a floating test framework makes a red run
   # ambiguous between "my change" and "their release".
   - package-ecosystem: github-actions
-    directory: /
+    directories: [/, /.github/actions/*]
     schedule: { interval: weekly }
     cooldown: { default-days: 14 } # a compromised release gets caught first; security updates are unaffected
     commit-message: { prefix: "chore" }

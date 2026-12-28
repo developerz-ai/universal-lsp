@@ -7,6 +7,7 @@
 #define ULSP_ENGINE_MCP_TOOL_ENV_HPP
 
 #include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "engine/index/index_snapshot.hpp"
 #include "engine/index/scan_progress.hpp"
 #include "engine/render/budget.hpp"
@@ -47,6 +48,9 @@ public:
         return passed() ? std::chrono::milliseconds{0}
                         : std::chrono::ceil<std::chrono::milliseconds>(at_ - clock_->now());
     }
+
+    /// For a step that others follow: it passes once half of the time that is left now has gone.
+    Deadline half() const { return {*clock_, left() / 2, stop_}; }
 
     const std::stop_token& stop() const noexcept { return stop_; }
 
@@ -118,6 +122,14 @@ struct ToolEnv {
     std::function<void(std::size_t, std::size_t)> reading = nullptr;
     /// How whoever reads the answer makes a call that its text names.
     render::CallWriter written = render::to_string;
+    /// How many threads one answer may use, the one that has to give it among them. 0: as many
+    /// as this process may (`threads_to_use`). Asked there and not here: an initializer that can
+    /// throw is what GCC 15 takes for a use of `call` before it is made.
+    std::size_t threads = 0;
+
+    std::size_t threads_to_use() const {
+        return threads != 0 ? threads : core::default_thread_count();
+    }
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

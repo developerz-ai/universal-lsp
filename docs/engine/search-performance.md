@@ -3,7 +3,8 @@
 Plan slice 11 (`analysis/src/search`, `analysis/src/rank`). The targets and the other
 engine numbers are in [performance.md](performance.md); this page is the before/after of
 one change to the search and ranking internals. Answers did not change: see
-[Same answers](#same-answers).
+[Same answers](#same-answers). Most of the time of a first `explore` is not here but in
+[the files it parses](performance.md#measured-a-first-explore-2026-12-27).
 
 ## How it was measured
 

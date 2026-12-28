@@ -29,7 +29,8 @@ ulsp_add_test(engine_owned_file_test
 ulsp_add_test(engine_file_lock_test
     SOURCES file_lock_test.cpp
     LINK    ulsp::engine
-    LABELS  concurrency)
+    LABELS  concurrency
+    ISOLATED "one test sets the handler of a signal")
 
 ulsp_add_test(engine_arena_test
     SOURCES arena_test.cpp
@@ -45,6 +46,11 @@ ulsp_add_test(engine_stdio_test
 
 ulsp_add_test(engine_pool_test
     SOURCES pool_test.cpp interactive_pool_test.cpp sizing_test.cpp
+    LINK    ulsp::engine
+    LABELS  concurrency)
+
+ulsp_add_test(engine_helpers_test
+    SOURCES helpers_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
 

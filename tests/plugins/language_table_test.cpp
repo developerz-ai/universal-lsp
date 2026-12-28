@@ -82,6 +82,17 @@ std::string rules_bytes(const analysis::extract::ExtractionRules& r, std::string
     if (!r.annotations.empty()) {
         frame_all(out, r.annotations);
     }
+    if (!r.runs.empty()) {
+        frame(out, "runs");
+        number(r.runs.size());
+        for (const auto& [method, calls, through, given, common] : r.runs) {
+            frame(out, method);
+            for (const auto* words : {&calls, &through, &given}) {
+                frame_all(out, *words);
+            }
+            frame(out, common ? "1" : "0");
+        }
+    }
     return out;
 }
 

@@ -97,6 +97,11 @@ core::UniqueFd publish_marker_directory(int checkout, int staging, const struct 
     if (errno == EXDEV) {
         return {}; // Same st_dev can still cross a mount boundary.
     }
+    if (errno == EINVAL || errno == EOPNOTSUPP || errno == ENOSYS) {
+        // NFS, many FUSE mounts and old kernels have no rename that replaces nothing, and a
+        // directory takes no hard link. mkdir replaces nothing either.
+        return make_marker_directory(checkout, path, {});
+    }
     if (errno != EEXIST) {
         fail("cannot publish marker directory", path);
     }

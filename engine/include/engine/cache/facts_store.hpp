@@ -10,6 +10,7 @@
 #define ULSP_ENGINE_CACHE_FACTS_STORE_HPP
 
 #include "engine/cache/ulix.hpp"
+#include "engine/core/file_identity.hpp"
 #include "engine/index/extract_job.hpp"
 #include "engine/index/file_record.hpp"
 
@@ -17,6 +18,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,6 +36,8 @@ struct FactsSegment {
     std::string file;
     std::vector<analysis::extract::FactsKey> keys;
     std::uint64_t bytes = 0;
+    /// As of a pack (PackFile::identity): the very file, not stored.
+    std::optional<core::FileIdentity> identity{};
 
     friend bool operator==(const FactsSegment&, const FactsSegment&) = default;
 };

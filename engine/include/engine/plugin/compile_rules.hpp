@@ -113,6 +113,22 @@ struct AssociationRules {
     std::vector<SingularEnding> singular; // the first that a name ends with
 };
 
+/// What a framework runs where other names are called: Active Job's `perform` for `perform_later`.
+struct RunRule {
+    std::string method;               // of a new instance of the class: `perform`
+    std::vector<std::string> calls;   // what is called on the class, or on what holds it
+    std::vector<std::string> through; // `set` of `Job.set(wait: 5).perform_later`: gives it back
+    std::vector<std::string> given;   // what is called with instances: `perform_all_later(Job.new)`
+    /// Other things have methods called so (`dispatch`): only a call that tells the class counts.
+    bool common = false;
+};
+
+/// Classes on which a method of their instances is called: Action Mailer's.
+struct ActionRules {
+    std::vector<std::string> bases;   // the classes they are built on, whole
+    std::vector<std::string> through; // `with` of `UserMailer.with(user: 1).welcome`
+};
+
 struct EntrypointRules {
     std::vector<std::string> files;
     std::vector<std::string> functions;
@@ -339,6 +355,8 @@ struct Rules {
     ImportRules imports;
     AutoloadRules autoload;
     AssociationRules associations;
+    std::vector<RunRule> runs;
+    ActionRules actions;
     ReceiverTable receivers;
     ReopenedTable reopened;
     EntrypointRules entrypoints;

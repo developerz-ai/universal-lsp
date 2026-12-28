@@ -36,6 +36,39 @@ describe('agent-docs', () => {
     expect(over?.message).toContain(`${ROOT_CHARS + 1} characters`);
   });
 
+  it('holds each agent, command and skill to its budget, and its frontmatter to YAML', async () => {
+    const head = (more: string) => `---\ndescription: Does it\n${more}---\n`;
+    const good = {
+      '.claude/README.md': 'No frontmatter here.\n',
+      '.claude/agents/one-dev.md': head('name: one-dev\n'),
+      '.claude/commands/go.md': head("argument-hint: '[what]'\n") + 'x\n'.repeat(20),
+      '.claude/skills/build/SKILL.md': head('name: build\n'),
+    };
+    expect(await findings(good)).toEqual([]);
+    const messages = async (path: string, text: string) =>
+      (await findings({ [path]: text })).map((f) => f.message).join('\n');
+    // YAML reads the second `: ` as a mapping in a mapping, and a reader that is strict drops the file.
+    const colon = '---\nname: build\ndescription: Build it. Triggers: build, test\n---\n';
+    expect(await messages('.claude/skills/build/SKILL.md', colon)).toContain('is no YAML');
+    // `[what]` unquoted is a list.
+    const list = head('argument-hint: [what]\n');
+    expect(await messages('.claude/commands/go.md', list)).toContain('argument-hint');
+    expect(await messages('.claude/agents/one-dev.md', head('name: two\n'))).toContain("'two'");
+    expect(await messages('.claude/agents/one-dev.md', 'You own it.\n')).toContain('frontmatter');
+    const long = head('') + 'x\n'.repeat(40);
+    expect(await messages('.claude/commands/go.md', long)).toContain('budget of 30');
+  });
+
+  it('reads a file that a Windows editor saved with CRLF as git will store it', async () => {
+    const text =
+      '---\ndescription: Does it\n---\n\n```bash\nbin/dev asan   # not bin/dev nope\n```\n';
+    const crlf = (of: string) => ({ '.claude/commands/go.md': of.replaceAll('\n', '\r\n') });
+    expect(await findings(crlf(text))).toEqual([]);
+    // Read, not passed over.
+    const bad = await findings(crlf(text.replace('description', 'title')));
+    expect(bad.map((f) => f.message).join()).toContain('no description');
+  });
+
   it('flags a bin/dev subcommand that does not exist, naming the real ones', async () => {
     const [f, ...rest] = await findings({ 'AGENTS.md': 'Run `bin/dev fuzz` now.\n' });
     expect(rest).toEqual([]);

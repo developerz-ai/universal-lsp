@@ -19,6 +19,9 @@ std::string_view stem(std::string_view path) noexcept;
 /// "a/b/c.ts" -> ".ts"; "" when none.
 std::string_view extension(std::string_view path) noexcept;
 
+/// `path` is below `dir`, at any depth; the workspace root has them all.
+bool within(std::string_view path, std::string_view dir) noexcept;
+
 /// `dir` + "/" + `rel`, with "." and ".." segments folded. nullopt when ".."
 /// climbs above the workspace root (that import leaves the workspace).
 std::optional<std::string> join(std::string_view dir, std::string_view rel);

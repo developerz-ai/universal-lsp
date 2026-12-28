@@ -99,7 +99,8 @@ def struct Point @46:1-58:2 name@46:8-46:13 sig="struct Point: Hashable"
   def field Point.x @47:5-47:16 name@47:9-47:10 sig="var x = 0.0"
   def field Point.y @48:5-48:16 name@48:9-48:10 sig="var y = 0.0"
   def constant Point.zero @49:5-49:30 name@49:16-49:20 mods=static type=Point sig="static let zero = Point()"
-  def method Point.subscript @55:5-57:6 name@55:5-55:14 sig="subscript(index: Int) -> Double {"
+  def method Point.+ @51:5-53:6 name@51:17-51:18 mods=static,implicit sig="static func + (lhs: Point, rhs: Point) -> Point"
+  def method Point.subscript @55:5-57:6 name@55:5-55:14 mods=implicit sig="subscript(index: Int) -> Double {"
 def struct Clamped @60:1-63:2 name@61:8-61:15 sig="@propertyWrapper struct Clamped"
   def field Clamped.wrappedValue @62:5-62:29 name@62:9-62:21 type=Double sig="var wrappedValue: Double"
 def class Base @65:1-107:2 name@65:12-65:16 vis=public sig="open class Base<T: Shape>"
@@ -114,7 +115,7 @@ def class Base @65:1-107:2 name@65:12-65:16 vis=public sig="open class Base<T: S
   def field Base.observed @79:5-82:6 name@79:9-79:17 sig="var observed = 0 {"
   def method Base.init @84:5-86:6 name@84:5-84:9 sig="init(ratio: Double)"
   def method Base.init#1 @88:5-90:6 name@88:17-88:21 sig="convenience init?()"
-  def method Base.deinit @92:5-94:6 name@92:5-92:11 sig="deinit"
+  def method Base.deinit @92:5-94:6 name@92:5-92:11 mods=implicit sig="deinit"
   def method Base.compute @96:5-96:35 name@96:10-96:17 type=Double sig="func compute() -> Double"
   def method Base.make @98:5-98:39 name@98:16-98:20 type=Base sig="class func make() -> Base?"
   def method Base.with @100:5-102:6 name@100:16-100:20 mods=final sig="final func with<R>(_ mapper: (T) throws -> R) rethrows -> R?"
@@ -130,6 +131,7 @@ def class Square @109:1-125:2 name@109:13-109:19 mods=final sig="final class Squ
   def method Square.scale @122:5-122:37 name@122:10-122:15 sig="func scale(by factor: Double)"
   def method Square.compute @123:5-123:49 name@123:19-123:26 mods=override type=Double sig="override func compute() -> Double"
   def field Square.description @124:5-124:37 name@124:9-124:20 type=String sig="var description: String { name }"
+def method Square.< @128:5-128:77 name@128:17-128:18 mods=static,implicit sig="static func < (lhs: Square, rhs: Square) -> Bool"
 def method Array.largest @132:5-132:70 name@132:10-132:17 type=Element sig="func largest() -> Element?"
 def class Registry @135:1-141:2 name@135:7-135:15 sig="actor Registry"
   def field Registry.shapes @136:5-136:41 name@136:17-136:23 vis=private type=Array sig="private var shapes: [any Shape] = []"
@@ -169,14 +171,14 @@ ref inherit String @42:13-42:19 in=Color
 ref inherit CaseIterable @42:21-42:33 in=Color
 ref inherit Hashable @46:15-46:23 in=Point
 ref call Point @49:23-49:28 in=Point.zero
-ref type Point @51:25-51:30 in=Point
-ref type Point @51:37-51:42 in=Point
-ref type Point @51:47-51:52 in=Point
-ref call Point @52:9-52:14 in=Point
-ref read x @52:22-52:23 in=Point recv=lhs rtype=Point
-ref read x @52:30-52:31 in=Point recv=rhs rtype=Point
-ref read y @52:40-52:41 in=Point recv=lhs rtype=Point
-ref read y @52:48-52:49 in=Point recv=rhs rtype=Point
+ref type Point @51:25-51:30 in=Point.+
+ref type Point @51:37-51:42 in=Point.+
+ref type Point @51:47-51:52 in=Point.+
+ref call Point @52:9-52:14 in=Point.+
+ref read x @52:22-52:23 in=Point.+ recv=lhs rtype=Point
+ref read x @52:30-52:31 in=Point.+ recv=rhs rtype=Point
+ref read y @52:40-52:41 in=Point.+ recv=lhs rtype=Point
+ref read y @52:48-52:49 in=Point.+ recv=rhs rtype=Point
 ref type Int @55:22-55:25 in=Point.subscript
 ref type Double @55:30-55:36 in=Point.subscript
 ref read x @56:22-56:23 in=Point.subscript
@@ -227,11 +229,11 @@ ref type String @124:22-124:28 in=Square.description
 ref read name @124:31-124:35 in=Square.description
 ref type Square @127:11-127:17
 ref inherit Comparable @127:19-127:29 in=Square
-ref type Square @128:25-128:31
-ref type Square @128:38-128:44
-ref type Bool @128:49-128:53
-ref read side @128:60-128:64 recv=lhs rtype=Square
-ref read side @128:71-128:75 recv=rhs rtype=Square
+ref type Square @128:25-128:31 in=Square.<
+ref type Square @128:38-128:44 in=Square.<
+ref type Bool @128:49-128:53 in=Square.<
+ref read side @128:60-128:64 in=Square.< recv=lhs rtype=Square
+ref read side @128:71-128:75 in=Square.< recv=rhs rtype=Square
 ref type Array @131:11-131:16
 ref type Shape @131:32-131:37
 ref type Element @132:23-132:30 in=Array.largest
@@ -288,8 +290,8 @@ bind x: Int in=Event
 bind y: Int in=Event
 bind isMove: Bool in=Event
 bind zero: Point in=Point
-bind lhs: Point in=Point
-bind rhs: Point in=Point
+bind lhs: Point in=Point.+
+bind rhs: Point in=Point.+
 bind index: Int in=Point.subscript
 bind wrappedValue: Double in=Clamped
 bind T: Shape in=Base
@@ -307,8 +309,8 @@ bind side: Double in=Square.init
 bind side: Double in=Square
 bind factor: Double in=Square.scale
 bind description: String in=Square
-bind lhs: Square
-bind rhs: Square
+bind lhs: Square in=Square.<
+bind rhs: Square in=Square.<
 bind Element: Shape
 bind repo: Repo in=load
 bind id: Id in=load
@@ -319,7 +321,6 @@ import "Store.Record" @3:1-3:27
 import "Kinds" @4:1-4:23 names=Kinds
 
 ## edges
-Constructs.swift -reads[resolved]-> Constructs.swift:Square.side
 Constructs.swift -references[resolved]-> Constructs.swift:Shape
 Constructs.swift -references[resolved]-> Constructs.swift:Square
 Constructs.swift:App.main -calls[resolved]-> Constructs.swift:Square
@@ -344,10 +345,10 @@ Constructs.swift:Event.chained -references[resolved]-> Constructs.swift:Event
 Constructs.swift:Event.initial -reads[resolved]-> Constructs.swift:Event.started
 Constructs.swift:Event.initial -references[resolved]-> Constructs.swift:Event
 Constructs.swift:Event.isMove -reads_candidate[heuristic of 1]-> Constructs.swift:Event.moved
-Constructs.swift:Point -calls[resolved]-> Constructs.swift:Point
-Constructs.swift:Point -reads[resolved]-> Constructs.swift:Point.x
-Constructs.swift:Point -reads[resolved]-> Constructs.swift:Point.y
-Constructs.swift:Point -references[resolved]-> Constructs.swift:Point
+Constructs.swift:Point.+ -calls[resolved]-> Constructs.swift:Point
+Constructs.swift:Point.+ -reads[resolved]-> Constructs.swift:Point.x
+Constructs.swift:Point.+ -reads[resolved]-> Constructs.swift:Point.y
+Constructs.swift:Point.+ -references[resolved]-> Constructs.swift:Point
 Constructs.swift:Point.subscript -reads[resolved]-> Constructs.swift:Point.x
 Constructs.swift:Point.subscript -reads[resolved]-> Constructs.swift:Point.y
 Constructs.swift:Point.zero -calls[resolved]-> Constructs.swift:Point
@@ -360,6 +361,8 @@ Constructs.swift:Shape.label -reads[resolved]-> Constructs.swift:Shape.sides
 Constructs.swift:Square -extends[resolved]-> Constructs.swift:Base
 Constructs.swift:Square -extends[resolved]-> Constructs.swift:Shape
 Constructs.swift:Square -references[resolved]-> Constructs.swift:Square
+Constructs.swift:Square.< -reads[resolved]-> Constructs.swift:Square.side
+Constructs.swift:Square.< -references[resolved]-> Constructs.swift:Square
 Constructs.swift:Square.area -overrides[resolved]-> Constructs.swift:Shape.area
 Constructs.swift:Square.area -reads[resolved]-> Constructs.swift:Square.side
 Constructs.swift:Square.compute -calls[resolved]-> Constructs.swift:Square.area

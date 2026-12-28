@@ -96,7 +96,7 @@ Tool calls never block on indexing for longer than the
 deadline (8 s, under dz's 10 s). Past it, a workspace with no snapshot yet answers
 `isError` with `retry_after: 2s`; one whose snapshot lacks the call's files is `partial` as above,
 and says what it waited for ("cut short: indexing 1 file"), counts the files that
-changed on disk and are not in it, and names the first ten; if time ran out before the
+changed on disk and are not in it, and names them when they are ten at most; if time ran out before the
 disk was read for this call, its `index:` line says `not reconciled with the disk yet`,
 because then nobody has counted. A
 `projectPath` that is not a directory is `isError` naming the fix. So is a home directory, the
@@ -167,7 +167,8 @@ Errors are the same frame with `status: error`, `cause:`, `fix:` and `retry:` li
 argument, a cursor this server did not issue. "Symbol not found" is **not** an
 error: it is `not_found` with the nearest names (`indexer::nearest_symbols`: at most one slip in
 a name of three to five letters, two in a longer one; what a search finds, when there are none),
-and `next:` the same call about the first. When nothing is like it, `next:` is `map`. Only an unknown tool name is a
+and `next:` the same call about the first. When nothing is like it, `next:` is `map`; while files are
+still to be read, it is `settle` and then the same question. Only an unknown tool name is a
 JSON-RPC error (`InvalidParams`, -32602).
 
 A tool declares its arguments once (`mcp::Argument`, `engine/include/engine/mcp/tool_args.hpp`).
@@ -493,7 +494,10 @@ left closed has it (a stat shows that it is still the one whose words were index
 about the source that is left out of the index: the `index:` line counts that. `map` with
 `mode: unreferenced` lists only definitions that earn it, and none of a document: an
 example in Markdown is there to be read. It is still a reading of the
-code, not a proof. A receiver is ruled out only by a type that is known all the way, never
+code, not a proof. **What code runs without its name has no such zero**: `a == b` runs an
+`operator==`, the end of a scope a destructor, `till[0]` Python's `__getitem__`. Which one is not worked
+out, so the answer says that nothing looked for it, `unreferenced` leaves it out and `rename` refuses.
+A receiver is ruled out only by a type that is known all the way, never
 by a wrapper (`Arc<Cart>`), a type parameter, an alias or a base from outside. Outside its
 type a `private` member of Java, C#, Kotlin or TypeScript has no use, but for what
 TypeScript casts to `any`. A name built at run time and a caller outside the workspace stay invisible.
@@ -558,7 +562,9 @@ as uses left behind, and `textDocument/rename` refuses.
 
 A framework has such names too: `belongs_to :customer` and `has_many :customers` are of the model
 `Customer`. They stop a `rename` in the same way, `named there in another spelling`, until `keep` has
-them. `class_name: "Customer"` spells the name and is written. Where Rails finds the class by its
+them. `class_name: "Customer"` spells the name and is written. `SyncJob.perform_later(1)` runs
+`perform`, and `delegate :total, to: :cart` names a method of the order and the cart's by one word:
+both stop a rename so too, for no edit of the word keeps what it does. Where Rails finds the class by its
 file's name (`app/models/customer.rb`) the answer says that the file has to be renamed too.
 
 #### An edit changes one definition
@@ -656,7 +662,9 @@ one of these, in the headline, in the risk and over the list
 | `none in the index`                | no file the index has is a test                                                |
 
 Proven edges are followed to the end, whatever `depth` says: it bounds the dependents that are
-listed, and a test six calls away breaks as one beside the change does.
+listed, and a test six calls away breaks as one beside the change does. A class that has a changed
+model by an association (Rails' `has_many :lines`) is listed, and followed to what calls `lines` in
+it; what only names that class is counted among the uncertain dependents.
 
 A test is **possible** when a guessed edge leads there within the depth (three hops in `explore`),
 when it writes the name of a changed symbol where no edge says what that means, or when it makes an
@@ -747,7 +755,12 @@ tests call reads `0 callers proven outside tests, unexplained: …`. A type has 
 its callers, who make one: `1 caller in `pathA`, 2 references in `pathB``, and `0 references proven`
 where it has neither. What the deadline cuts
 makes the answer `partial` and is named where it is missing: in the tests segment
-([what it says](#what-is-known-of-the-tests)), and a line in place of the uses that were not read.
+([what it says](#what-is-known-of-the-tests)), and after `unexplained:` at the end of the uses. It
+never costs the source, nor a use that an edge proves: each search for more (who depends on these,
+what else writes their names) may take half of the time that is left when it begins, so the next one
+has its turn, and the files to show are read before the first. `impact` and `symbol` share their
+time the same way. The summary's `source for 5` counts the symbols of which the answer has at least
+the first line; the others are under `Not shown above`.
 
 A use marked `(uncertain)` has an edge that is a guess. One marked `(unchecked)` has a
 certain edge, from a scope that writes the name in more than one way, and stands in a file

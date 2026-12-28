@@ -8,6 +8,7 @@
 #include "constructors.hpp"
 #include "def_attributes.hpp"
 #include "function_arity.hpp"
+#include "implicit_names.hpp"
 #include "interner.hpp"
 #include "java_switch.hpp"
 #include "jvm_receiver.hpp"
@@ -109,6 +110,23 @@ bool implicit_member(TSNode name, std::string_view source) {
     return type(around) != "consume_expression";
 }
 
+/// `def cart_total` that a call makes calls `total` on `cart`: a constant by its name, and what
+/// else than a name is written there on nothing told.
+std::string_view delegate_receiver(const RubyDelegate& delegate) {
+    return delegate.on.empty() || delegate.on == "class" ? std::string_view("?") : delegate.on;
+}
+
+/// delegate_path() from the class that has method `def` of `f`; "" where no class with a name
+/// does: what takes a module in has what its methods call.
+std::string handed_through(const FileFacts& f, const RubyDelegate& delegate, std::uint32_t def) {
+    const auto owner = def == kNone ? kNone : f.defs.parent[def];
+    if (owner == kNone || f.defs.kind[owner] != DefKind::class_) {
+        return {};
+    }
+    return delegate_path(delegate, f.str(f.defs.qualified_name[owner]),
+                         (f.defs.modifiers[def] & modifier::static_) != 0);
+}
+
 } // namespace
 
 void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& receivers,
@@ -196,8 +214,10 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const bool local = !r.also && !r.provided && hidden_.contains(key);
         const bool local_write = local && r.context == RefContext::write;
         // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
-        const bool defined =
-            rows.by_name_span.contains(key) && !(r.key && r.context == RefContext::read);
+        const auto def = rows.by_name_span.find(key);
+        const bool defined = def != rows.by_name_span.end() && !r.delegate &&
+                             !(r.key && r.context == RefContext::read) &&
+                             !named_by_a_type(rows.kept[def->second]->node);
         if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {
             continue;
         }
@@ -238,6 +258,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             selector      ? *selector
             : association ? Receiver{}
             : r.key       ? Receiver{.text = kObjectOfKey}
+            : r.delegate  ? Receiver{.text = delegate_receiver(*r.delegate)}
             : wanted      ? Receiver{.text = kCaseLabel, .path = false}
             : kotlin && r.context == RefContext::read && bare_reference(r.name) ? Receiver{}
             : !r.receiver.empty() ? Receiver{.text = r.receiver}
@@ -328,7 +349,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
                                  : intern(past_class ? std::string_view{"super"} : receiver.text);
         // Where it is spelled, kept: found again by a search, a long line of
         // calls is read once per call (libc++'s rfind scans from the start).
-        const auto receiver_at = unnamed_receiver ? at : spelled;
+        const auto receiver_at = unnamed_receiver || r.delegate ? at : spelled;
         // A guarded base (`include M` in an arm of a class body) is the class's
         // around it; one in a method, or in a block whose `self` is another
         // (`Class.new { include M if x }`, `x.instance_eval { ... }`), is no class's.
@@ -374,7 +395,11 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         const auto of = bound ? r.type : into;
         const bool bare_call =
             ruby && !super && r.context == RefContext::call && receiver.text.empty();
+        const auto handed_on =
+            r.delegate ? handed_through(f, *r.delegate, named_around) : std::string{};
         const auto receiver_type = bare_call ? intern(ruby_blocks_around(r.name, source_))
+                                   : !handed_on.empty()  ? intern(handed_on)
+                                   : association         ? intern(association_name(r.name, source_))
                                    : ts_node_is_null(of) ? StrRef{}
                                                          : intern(parse::node_text(of, source_));
         // `Store` of `Store::open()`: before `::` no variable is looked up.
@@ -401,7 +426,9 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
             f.refs.receiver_is_path.push_back(
                 receiver.path || path_head || !named.path.empty() ? 1 : 0);
             f.refs.receiver_type.push_back(receiver_type);
-            f.refs.receiver_via.push_back(bound ? TypeVia::type : TypeVia::none);
+            f.refs.receiver_via.push_back(bound                ? TypeVia::type
+                                          : !handed_on.empty() ? TypeVia::member_path
+                                                               : TypeVia::none);
             // A singleton one (`extend M if x`) keeps it: the class around may not have it.
             // Any other use keeps it: what becomes of it is a macro's to say (Rust).
             f.refs.guarded.push_back(

@@ -32,6 +32,10 @@ struct WorkspaceHost::Loaded {
     std::vector<std::string> live;
     std::uint64_t live_epoch = ~std::uint64_t{0};
     std::uint64_t reloads = 0;
+    /// Logged already: a deleted cache cannot be written anew for now.
+    bool cache_refused = false;
+    /// Why the last checkpoint failed, until one is written.
+    std::string save_problem;
     /// `index->replaced()` when the pools' threads last gave their heaps back. nullopt:
     /// they hold what an index closed since left there.
     std::optional<std::uint64_t> returned = 0;

@@ -27,7 +27,7 @@ constexpr std::uint32_t kIos = 1U << 8U;
 constexpr std::uint32_t kTvos = 1U << 9U;
 constexpr std::uint32_t kWatchos = 1U << 10U;
 constexpr std::uint32_t kAndroidNative = 1U << 11U;
-constexpr std::uint32_t kEvery = (1U << 12U) - 1;
+constexpr std::uint32_t kEvery = kEveryPlatform;
 constexpr std::uint32_t kApple = kMacos | kIos | kTvos | kWatchos;
 constexpr std::uint32_t kUnix = kApple | kLinux | kAndroidNative;
 
@@ -66,28 +66,50 @@ bool processor(std::string_view rest) {
     return !rest.empty() && std::isdigit(static_cast<unsigned char>(rest.front())) != 0;
 }
 
-/// The platforms of the set `name`: `jvm`, `iosArm64`, `jvmAndPosix`, `nonJvm`. 0: not told.
-std::uint32_t platforms_named(std::string_view name) {
-    std::uint32_t all = 0;
-    const bool others = name.size() > 3 && name.starts_with("non") &&
-                        std::isupper(static_cast<unsigned char>(name[3])) != 0;
+bool capital(std::string_view text) {
+    return !text.empty() && std::isupper(static_cast<unsigned char>(text.front())) != 0;
+}
+
+/// The platforms of a source set by its name, and how many it names. None: not told.
+struct Named {
+    std::uint32_t platforms = 0;
+    int parts = 0;
+};
+
+/// `jvm`, `iosArm64`, `jvmAndPosix`, `commonJvmAndroid` (what two of them share), `nonJvm`.
+Named platforms_named(std::string_view name) {
+    Named out;
+    std::uint32_t all = 0; // `common` beside another says what the others share
+    const bool others = name.starts_with("non") && capital(name.substr(3));
     name.remove_prefix(others ? 3 : 0);
     while (!name.empty()) {
-        const auto cut = name.find("And", 1); // from 1: `Android` begins so
-        std::string each(name.substr(0, cut));
-        each.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(each.front())));
-        const auto set = std::ranges::find_if(kSets, [&](const auto& known) {
-            const std::string_view whole = each;
-            return whole.starts_with(known.first) && (whole.size() == known.first.size() ||
-                                                      processor(whole.substr(known.first.size())));
-        });
-        if (set == kSets.end()) {
-            return 0;
+        std::string rest(name);
+        rest.front() = static_cast<char>(std::tolower(static_cast<unsigned char>(rest.front())));
+        std::string_view longest; // `androidNative` before `android`
+        std::uint32_t platforms = 0;
+        for (const auto& [set, its] : kSets) {
+            if (rest.starts_with(set) && set.size() > longest.size()) {
+                longest = set;
+                platforms = its;
+            }
         }
-        all |= set->second;
-        name.remove_prefix(cut == std::string_view::npos ? name.size() : cut + 3);
+        name.remove_prefix(longest.size());
+        for (const std::string_view kind : {"Unit", "Host", "Instrumented", "Device"}) {
+            name.remove_prefix(longest == "android" && name == kind ? kind.size() : 0);
+        }
+        if (processor(name)) {
+            name.remove_prefix(std::min(name.find("And"), name.size()));
+        }
+        if (longest.empty() || (!name.empty() && !capital(name))) {
+            return {};
+        }
+        name.remove_prefix(name.starts_with("And") && capital(name.substr(3)) ? 3 : 0);
+        all |= platforms == kEvery ? 0 : platforms;
+        ++out.parts;
     }
-    return others ? kEvery & ~all : all;
+    out.platforms = all == 0 ? kEvery : all;
+    out.platforms = others ? kEvery & ~out.platforms : out.platforms;
+    return out;
 }
 
 /// Calls `f` with where each directory `src/` of `path` begins, the leftmost first, until it
@@ -125,16 +147,9 @@ std::optional<SourceSet> gradle_set(std::string_view path) {
     return out;
 }
 
-} // namespace
-
-std::uint32_t platforms_of(std::string_view path) {
-    if (const auto gradle = gradle_set(path)) {
-        auto set = gradle->set;
-        const auto kind = set.ends_with("Main") || set.ends_with("Test") ? std::size_t{4} : 0;
-        set.remove_suffix(kind);
-        return kind == 0 ? 0 : platforms_named(set);
-    }
-    // `jvm/src/io/ktor/A.kt`, `common/test/B.kt`: a directory for each set.
+/// Of `core/jvm/src/shop/A.kt` and `core/common/test/B.kt` the module `core/` and the platforms:
+/// a directory for each set.
+std::optional<std::pair<std::string_view, std::uint32_t>> flat_set(std::string_view path) {
     for (std::size_t from = 0; from < path.size();) {
         const auto end = path.find('/', from);
         if (end == std::string_view::npos) {
@@ -142,13 +157,53 @@ std::uint32_t platforms_of(std::string_view path) {
         }
         const auto rest = path.substr(end + 1);
         if (rest.starts_with("src/") || rest.starts_with("test/")) {
-            if (const auto platforms = platforms_named(path.substr(from, end - from))) {
-                return platforms;
+            if (const auto named = platforms_named(path.substr(from, end - from));
+                named.platforms != 0) {
+                return std::pair{path.substr(0, from), named.platforms};
             }
         }
         from = end + 1;
     }
-    return 0;
+    return std::nullopt;
+}
+
+} // namespace
+
+std::uint32_t platforms_of(std::string_view path) {
+    if (const auto gradle = gradle_set(path)) {
+        auto set = gradle->set;
+        const auto kind = set.ends_with("Main") || set.ends_with("Test") ? std::size_t{4} : 0;
+        set.remove_suffix(kind);
+        const auto named = platforms_named(set);
+        // `src/commonJvmAndroid/kotlin`; `src/android/java` may be a set of any project's own.
+        if (named.platforms == 0 || (kind == 0 && named.parts < 2)) {
+            return 0;
+        }
+        const bool tests = gradle->set.ends_with("Test");
+        const bool shared = named.parts > 1 && set.starts_with("common");
+        return named.platforms | (tests ? kTestSet : shared ? kSharedSet : 0);
+    }
+    const auto flat = flat_set(path);
+    return flat ? flat->second : 0;
+}
+
+bool other_module(std::string_view a, std::string_view b) {
+    const auto module = [](std::string_view path) -> std::optional<std::string_view> {
+        if (const auto gradle = gradle_set(path)) {
+            return gradle->module;
+        }
+        const auto flat = flat_set(path);
+        return flat ? std::optional(flat->first) : std::nullopt;
+    };
+    const auto one = module(a);
+    const auto other = module(b);
+    return one && other && *one != *other;
+}
+
+bool compiled_with(std::string_view module, bool tests, std::string_view path) {
+    const auto there = gradle_set(path);
+    return there && there->module == module && platforms_of(path) != 0 &&
+           (tests || !there->set.ends_with("Test"));
 }
 
 std::string_view jvm_module(std::string_view path) {
@@ -185,7 +240,9 @@ JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view lang
         JvmSourceRoots out{.dirs = {},
                            .all = true,
                            .platforms = platforms_of(importer),
-                           .open = language == "scala"};
+                           .open = language == "scala",
+                           .module = project,
+                           .tests = set.ends_with("Test")};
         // Kotlin Multiplatform's `jvmTest` sees `jvmMain`, `commonTest` and `commonMain`.
         const std::string target(set.substr(0, set.size() - (set.ends_with("Test") ? 4 : 0)));
         std::vector<std::string> sets{std::string(set), "main"};
@@ -208,8 +265,12 @@ JvmSourceRoots jvm_source_roots(std::string_view importer, std::string_view lang
         }
         return out;
     }
-    JvmSourceRoots out{
-        .dirs = {}, .all = false, .platforms = platforms_of(importer), .open = false};
+    JvmSourceRoots out{.dirs = {},
+                       .all = false,
+                       .platforms = platforms_of(importer),
+                       .open = false,
+                       .module = {},
+                       .tests = false};
     for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
         out.dirs.emplace_back(dir);
         if (dir.empty()) {

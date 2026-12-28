@@ -2,6 +2,7 @@
 #include "closed_sets.hpp"
 #include "cpp_lookup.hpp"
 #include "cpp_paths.hpp"
+#include "kotlin_lookup.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
 #include "package_paths.hpp"
@@ -69,6 +70,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         o.demote();
         return o;
     }
+    const bool run = receiver.starts_with(extract::kRun);
     if (hint.via != extract::TypeVia::none && self_.language == "cpp") {
         if (auto o = cpp_typed(hint.text, name, context, enclosing);
             o.kind != Outcome::Kind::none) {
@@ -76,15 +78,38 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return o;
         }
     } else if (hint.via != extract::TypeVia::none) {
+        if (path) { // `Color.RED.paint()`: RED may have one in a body of its own
+            auto own = qualified(receiver, name, context, enclosing);
+            if (own.certain() && std::ranges::all_of(own.targets, [&](SymRef t) {
+                    const auto& defs = rec(t.file).surface().defs;
+                    const auto parent = defs.parent[t.def];
+                    return parent != extract::kNone && !extract::names_type(defs.kind[parent]) &&
+                           !unimported(t);
+                })) {
+                return own;
+            }
+        }
         // Tier 3 proved the receiver's type: it decides, even for an
         // expression receiver (`make().get()`).
         if (auto o = typed(hint, name, context, enclosing); o.certain()) {
             ++ws_.typed_receivers;
             return o;
         } else if (o.kind == Outcome::Kind::external ||
-                   (o.found() &&
-                    (o.closed || self_.language == "kotlin" || self_.language == "csharp"))) {
+                   (o.found() && (o.closed || self_.language == "kotlin" ||
+                                  self_.language == "csharp" || run))) {
             return o; // one of the type's overloads, or an extension the value may take
+        }
+    }
+    if (self_.language == "kotlin") {
+        KotlinLookup kotlin(*this);
+        const bool told = hint.via != extract::TypeVia::none;
+        auto o =
+            path || !told ? kotlin.on_companion(receiver, name, context, enclosing) : Outcome{};
+        if (o.kind == Outcome::Kind::none && (!path || told)) {
+            o = kotlin.on_value(hint, name, context, enclosing);
+        }
+        if (o.kind != Outcome::Kind::none) {
+            return o;
         }
     }
     if (hint.via == extract::TypeVia::type && external_type(hint.text, enclosing)) {
@@ -92,10 +117,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         o.kind = Outcome::Kind::external;
         return o;
     }
-    if (receiver == extract::kObjectOfKey) {
-        return Outcome::park();
+    if (receiver == extract::kObjectOfKey || (run && hint.via == extract::TypeVia::type)) {
+        return Outcome::park(); // a class of ours, without that method
     }
-    if (receiver == "?") {
+    if (receiver == "?" || run) {
         return global(name_sid, context, true, false, enclosing);
     }
     if (self_.language == "ruby" && receiver.starts_with("::")) {
@@ -353,6 +378,12 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (!scoped) {
         types = self_.language == "scala" ? by_name(receiver, RefContext::read, enclosing)
                                           : types_named(receiver, enclosing);
+        const auto module = [&](SymRef t) {
+            return rec(t.file).surface().defs.kind[t.def] == DefKind::module;
+        };
+        if (rust && !path && std::ranges::any_of(types.targets, module)) {
+            types = {}; // `mod route;` beside a variable `route`: `route.call()` is a value's
+        }
         if (auto o = of_type(types); o.kind != Outcome::Kind::none) {
             return o;
         }

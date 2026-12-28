@@ -2,6 +2,7 @@
 // language's spelling, the end of one, or one led by the module it stands in; and
 // which of the rows it names are one symbol.
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/operator_names.hpp"
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/beside_code.hpp"
 #include "analysis/search/query_parse.hpp"
@@ -10,9 +11,12 @@
 #include "index/asked_arity.hpp"
 #include "index/method_side.hpp"
 #include "index/reopened.hpp"
+#include "index/spec_fit.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <numeric>
@@ -22,36 +26,6 @@
 
 namespace ulsp::indexer {
 namespace {
-
-using Segments = std::vector<std::string>;
-
-/// `.` for every qualifier: `::`, Ruby's and Java's `#`, PHP's `\`.
-std::string dotted(std::string_view spec) {
-    std::string out;
-    for (std::size_t i = 0; i < spec.size(); ++i) {
-        if (spec.substr(i, 2) == "::") {
-            out += '.';
-            ++i;
-        } else if ((spec[i] == '#' && i != 0) || spec[i] == '\\') {
-            out += '.';
-        } else {
-            out += spec[i];
-        }
-    }
-    return out;
-}
-
-Segments split(std::string_view text, char separator) {
-    Segments out;
-    while (!text.empty()) {
-        const auto at = text.find(separator);
-        if (at != 0) {
-            out.emplace_back(text.substr(0, at));
-        }
-        text.remove_prefix(at == std::string_view::npos ? text.size() : at + 1);
-    }
-    return out;
-}
 
 /// Best first: higher PageRank, then path, then line.
 void rank_rows(const analysis::index::SymbolTable& t, std::vector<Row>& rows) {
@@ -78,95 +52,37 @@ bool constructs(const analysis::index::SymbolTable& t, Row row) {
             !analysis::extract::name_byte(around[around.size() - name.size() - 1]));
 }
 
+/// `operator<`, `~Till`: its signs are what tells it from another.
+bool named_by_signs(std::string_view name) {
+    const auto asked = analysis::extract::asked_operator(name);
+    return asked && asked->size == name.size() && !asked->maybe_words;
+}
+
+/// A name without its case and separators; "" for one of signs. What is no ASCII is neither:
+/// `größe` is not `grüße`.
+std::string loose(std::string_view name) {
+    std::string out;
+    for (const char c : named_by_signs(name) ? std::string_view() : name) {
+        const auto byte = static_cast<unsigned char>(c);
+        if (byte >= 0x80U || std::isalnum(byte) != 0) {
+            out += static_cast<char>(std::tolower(byte));
+        }
+    }
+    return out;
+}
+
+/// `orderTotal` where `order_total` is asked: the same but for case and separators.
+bool loosely_named(std::string_view name, std::string_view asked) {
+    const auto want = loose(asked);
+    return !want.empty() && loose(name) == want;
+}
+
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     std::string want;
     for (const char c : spec.substr(1)) {
         want += static_cast<char>(c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
     }
     return with_handle(snap.symbols(), want);
-}
-
-/// A path segment a module's name leaves out: `src/store/mod.rs` is `store`.
-bool unnamed(std::string_view segment) {
-    constexpr std::array<std::string_view, 10> names{
-        "src", "lib", "main", "java", "kotlin", "python", "__init__", "index", "mod", "scala"};
-    return std::ranges::find(names, segment) != names.end();
-}
-
-bool same_segment(std::string_view a, std::string_view b) {
-    return std::ranges::equal(a, b, [](char x, char y) {
-        return (x == '-' ? '_' : x) == (y == '-' ? '_' : y); // my-crate is my_crate
-    });
-}
-
-/// How well `qualifiers` name the module of the file at `path`.
-enum class Module : std::uint8_t {
-    other,
-    directory, // Go's and Java's package: the file's own name is not among them
-    file,
-};
-
-Module module_named(const Segments& qualifiers, std::string_view path) {
-    const auto slash = path.rfind('/');
-    const auto dot = path.rfind('.');
-    if (dot != std::string_view::npos && (slash == std::string_view::npos || dot > slash + 1)) {
-        path = path.substr(0, dot);
-    }
-    const Segments parts = split(path, '/');
-    Module found = Module::file;
-    std::size_t left = parts.size();
-    for (auto want = qualifiers.rbegin(); want != qualifiers.rend(); ++want) {
-        while (left != 0 && !same_segment(parts[left - 1], *want)) {
-            if (!unnamed(parts[left - 1])) {
-                if (left != parts.size()) {
-                    return Module::other;
-                }
-                found = Module::directory;
-            }
-            --left;
-        }
-        if (left == 0) {
-            return Module::other;
-        }
-        --left;
-    }
-    return found;
-}
-
-/// Worst to best, how a qualified spec names a definition.
-enum class Fit : std::uint8_t {
-    none,
-    directory, // `store.New`: New in a file of the directory store
-    module,    // `app.Repo`: Repo in app.py
-    suffix,    // `Repo.find`: app.Repo.find
-    respelled, // `app.Store`: app::Store
-    exact,
-};
-
-Fit fit(const Segments& spec, const Segments& name, std::string_view path) {
-    const std::size_t shared = std::min(spec.size(), name.size());
-    if (!std::equal(spec.end() - static_cast<std::ptrdiff_t>(shared), spec.end(),
-                    name.end() - static_cast<std::ptrdiff_t>(shared))) {
-        return Fit::none;
-    }
-    if (spec.size() <= name.size()) {
-        return spec.size() == name.size() ? Fit::respelled : Fit::suffix;
-    }
-    Segments qualifiers(spec.begin(), spec.end() - static_cast<std::ptrdiff_t>(shared));
-    // Rust names the module it stands in without its name.
-    while (!qualifiers.empty() &&
-           (qualifiers[0] == "crate" || qualifiers[0] == "self" || qualifiers[0] == "super")) {
-        qualifiers.erase(qualifiers.begin());
-    }
-    switch (module_named(qualifiers, path)) {
-    case Module::file:
-        return Fit::module;
-    case Module::directory:
-        return Fit::directory;
-    case Module::other:
-        break;
-    }
-    return Fit::none;
 }
 
 /// `path` is `file`, or ends in it: `store.py` for `app/store.py`.
@@ -231,7 +147,8 @@ std::vector<Row> rows_named(const analysis::index::SymbolTable& t, std::string_v
     if (rows.empty()) {
         const auto want = analysis::search::normalize(name);
         for (Row r = 0; r < t.size(); ++r) {
-            if (t.live(r) && analysis::search::normalize(t.name(r)) == want) {
+            if (t.live(r) && analysis::search::normalize(t.name(r)) == want &&
+                loosely_named(t.name(r), name)) {
                 rows.push_back(r);
             }
         }
@@ -239,6 +156,54 @@ std::vector<Row> rows_named(const analysis::index::SymbolTable& t, std::string_v
     rank_rows(t, rows);
     return rows;
 }
+
+namespace {
+
+/// The definitions that are the operator, the conversion or the destructor `asked`, in the owner
+/// it names. An example in a document is meant where nothing else is.
+std::vector<Row> resolve_operator(const IndexSnapshot& snap,
+                                  const analysis::extract::AskedOperator& asked,
+                                  const std::function<bool(Row)>& here) {
+    using analysis::extract::operator_key;
+    const auto& t = snap.symbols();
+    const auto key = operator_key(asked.name);
+    auto spec = split(dotted(asked.owner), '.');
+    spec.emplace_back(key);
+    std::vector<Row> called;
+    for (const auto& lookup : analysis::extract::operator_lookups(asked.name)) {
+        std::ranges::copy_if(snap.exact(lookup), std::back_inserter(called),
+                             [&](Row r) { return operator_key(t.name(r)) == key && here(r); });
+    }
+    std::vector<Row> rows;
+    for (const bool document : {false, true}) {
+        if (!rows.empty()) {
+            break;
+        }
+        Fit best = Fit::none;
+        for (const Row r : called) {
+            auto owner = t.qualified_name(r);
+            owner.remove_suffix(t.name(r).size());
+            auto segments = split(dotted(owner), '.');
+            segments.emplace_back(key);
+            const Fit f = asked.owner.empty() ? Fit::exact : fit(spec, segments, t.path(r));
+            if (analysis::index::in_document(t, r) != document || f == Fit::none || f < best ||
+                (asked.rooted && segments.size() != spec.size())) {
+                continue;
+            }
+            if (f > best) {
+                rows.clear();
+                best = f;
+            }
+            rows.push_back(r);
+        }
+    }
+    // `operator==` is C++'s before it is the `==` of C#.
+    const bool spelled = std::ranges::any_of(rows, [&](Row r) { return t.name(r) == asked.name; });
+    std::erase_if(rows, [&](Row r) { return spelled && t.name(r) != asked.name; });
+    return rows;
+}
+
+} // namespace
 
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
     const auto& t = snap.symbols();
@@ -257,6 +222,18 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     }
     auto [file, written] = split_file(snap, spec);
     const bool whole_path = snap.file_index(file).has_value(); // and not the end of another
+    const auto here = [&](Row r) {
+        return file.empty() || (whole_path ? t.path(r) == file : in_file(t.path(r), file));
+    };
+    if (const auto asked = analysis::extract::asked_operator(written);
+        asked && asked->size == written.size()) {
+        rows = resolve_operator(snap, *asked, here);
+        if (!rows.empty()) {
+            keep_side(snap, written, rows);
+            rank_rows(t, rows);
+            return rows;
+        }
+    }
     const bool globally_qualified = written.starts_with("::");
     if (globally_qualified) {
         written.remove_prefix(2);
@@ -277,9 +254,6 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     }
     const std::string& name = segments.back();
     const bool is_qualified = globally_qualified || segments.size() > 1;
-    const auto here = [&](Row r) {
-        return file.empty() || (whole_path ? t.path(r) == file : in_file(t.path(r), file));
-    };
     // An example in a document is no definition of the program: it is meant where nothing
     // else has the name, and by the document's path.
     const auto example = [&](Row r) {
@@ -330,8 +304,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
                 named.push_back(r);
             } else if (t.name(r) == name || t.qualified_name(r) == name) {
                 named.push_back(r);
-            } else if (analysis::search::normalize(t.name(r)) ==
-                       analysis::search::normalize(name)) {
+            } else if (loosely_named(t.name(r), name)) {
                 loose.push_back(r);
             }
         }

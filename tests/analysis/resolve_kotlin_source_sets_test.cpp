@@ -124,6 +124,44 @@ TEST(KotlinSourceSets, ASharedSetIsSeenByEachOfItsPlatforms) {
     EXPECT_FALSE(call("linux", "nonAndroidNativeAndLinux"));
 }
 
+// A set between `common` and the platforms has the name its build file gives it.
+TEST(KotlinSourceSets, ASetOfAnyNameIsSeenByThoseItIsMadeFor) {
+    const auto call = [](const std::string& from, const std::string& to) {
+        const auto path = [](const std::string& set, const std::string& file) {
+            return "net/src/" + set + "/kotlin/" + file;
+        };
+        const Files files{{path(from, "A.kt"), "package shop\nfun a() { b() }\n"},
+                          {path(to, "B.kt"), "package shop\nfun b() {}\n"}};
+        return has(uses(files, path(from, "A.kt") + ":a"), "-calls[resolved]->");
+    };
+    EXPECT_TRUE(call("jvmMain", "commonJvmAndroid"));
+    EXPECT_TRUE(call("jvmTest", "commonJvmAndroid"));
+    EXPECT_TRUE(call("androidMain", "commonJvmAndroid"));
+    EXPECT_TRUE(call("androidHostTest", "commonJvmAndroid"));
+    EXPECT_TRUE(call("commonJvmAndroid", "commonMain"));
+    EXPECT_TRUE(call("jvmMain", "jvmAndAndroidMain"));
+    EXPECT_TRUE(call("iosArm64Main", "nativeMain"));
+    EXPECT_TRUE(call("jvmTest", "jvmCommonTest"));
+    EXPECT_FALSE(call("commonJvmAndroid", "jvmMain"));
+    EXPECT_FALSE(call("commonMain", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jsMain", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jvmMain", "jvmTest")) << "no program is compiled with its tests";
+    // The module may have no platforms but these, where the tests name none that is not one.
+    EXPECT_TRUE(call("commonTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jsTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("jvmAndJsTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("nonJvmTest", "commonJvmAndroid"));
+    EXPECT_FALSE(call("commonTest", "jvmMain"));
+    EXPECT_FALSE(call("commonTest", "commonJvmAndroidTest"));
+    EXPECT_FALSE(call("jvmMain", "integration")) << "a name that says nothing";
+}
+
+TEST(KotlinSourceSets, ASetOfAnotherModuleIsNot) {
+    const Files files{{"net/src/jvmMain/kotlin/A.kt", "package shop\nfun a() { b() }\n"},
+                      {"app/src/commonJvmAndroid/kotlin/B.kt", "package shop\nfun b() {}\n"}};
+    EXPECT_FALSE(has(uses(files, "net/src/jvmMain/kotlin/A.kt:a"), "[resolved]"));
+}
+
 // ---- expect and actual ------------------------------------------------------
 
 TEST(KotlinExpect, AnActualAnswersForTheExpect) {
@@ -182,6 +220,33 @@ TEST(KotlinImports, AClassOfAnotherModuleIsFound) {
     }
 }
 
+// What is `internal` in one module no other sees: there the library's own of the name is meant.
+TEST(KotlinImports, AnInternalNameOfAnotherModuleIsNotMeant) {
+    const std::string body =
+        "import shop.*\nfun bare() { start() }\nfun on(s: String) { s.hex() }\n";
+    for (const std::string shown : {"", "internal "}) {
+        for (const bool gradle : {true, false}) {
+            const auto path = [&](const std::string& module, const std::string& set) {
+                return gradle ? module + "/src/" + set + "Main/kotlin/A.kt"
+                              : module + "/" + set + "/src/A.kt";
+            };
+            const Files files{{path("core", "common"), "package shop\n" + shown +
+                                                           "fun start() {}\n" + shown +
+                                                           "fun String.hex(): String = this\n"},
+                              {path("core", "jvm"), "package app\n" + body},
+                              {path("net", "jvm"), "package app\n" + body}};
+            const std::string to = "-calls[resolved]-> " + path("core", "common");
+            for (const std::string from : {":bare", ":on"}) {
+                const std::string name = from == ":on" ? ":String.hex\n" : ":start\n";
+                EXPECT_TRUE(has(uses(files, path("core", "jvm") + from), to + name))
+                    << shown << from << gradle;
+                EXPECT_EQ(has(uses(files, path("net", "jvm") + from), to + name), shown.empty())
+                    << shown << from << gradle;
+            }
+        }
+    }
+}
+
 // Two modules that both declare it: neither is certain.
 TEST(KotlinImports, OfTwoModulesNeitherIsMeantForCertain) {
     const std::string runner = "package shop\nclass Runner {\n  fun run() {}\n}\n";
@@ -193,12 +258,21 @@ TEST(KotlinImports, OfTwoModulesNeitherIsMeantForCertain) {
     EXPECT_FALSE(has(found, "-calls[")) << found;
 }
 
-// docs/analysis/known-limits.md: `use` calls `start`, and nothing says so.
-TEST(KotlinImports, PinnedAPackageOfTwoModulesIsTheNearestOne) {
+// `import shop.*` shows all of a package, the part of it in another module too.
+TEST(KotlinImports, AStarShowsAPackageOfTwoModules) {
     Files files{{"host/common/src/T.kt", "package shop\nfun start() {}\n"},
                 {"app/jvm/test/E.kt", "package shop\nclass Engine\n"},
                 {"app/jvm/test/Use.kt", "package app\nimport shop.*\nfun use() = start()\n"}};
-    EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"), "");
+    EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"),
+              "-calls[resolved]-> host/common/src/T.kt:start\n");
+    files["other/common/src/T.kt"] = "package shop\nfun start() {}\n";
+    EXPECT_FALSE(has(uses(files, "app/jvm/test/Use.kt:use"), "[resolved]"));
+    files.erase("other/common/src/T.kt");
+    files["app/jvm/test/E.kt"] = "package shop\nfun start() {}\n";
+    EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"),
+              "-calls[resolved]-> app/jvm/test/E.kt:start\n")
+        << "the nearest one, where two have it";
+    files["app/jvm/test/E.kt"] = "package shop\nclass Engine\n";
     files["app/jvm/test/Use.kt"] = "package app\nimport shop.start\nfun use() = start()\n";
     EXPECT_EQ(uses(files, "app/jvm/test/Use.kt:use"),
               "-calls[resolved]-> host/common/src/T.kt:start\n");

@@ -38,6 +38,7 @@ export const MACOS_SOURCES = [
   'engine/src/cache/usage.cpp',
   'engine/src/crash/',
   'engine/src/core/environment.cpp',
+  'engine/src/core/file_identity.cpp',
   'engine/src/core/owned_dir_posix.cpp',
   'engine/src/core/private_',
   'engine/src/core/stdio.cpp',
@@ -50,7 +51,6 @@ export const MACOS_SOURCES = [
   'engine/src/install/command.cpp',
   'engine/src/install/config_file.hpp',
   'engine/src/runner/parent_watch',
-  'engine/src/session/cache_writer.cpp',
   'engine/src/update/install_location.cpp',
   'engine/src/watch/',
   'engine/src/workspace/dir_reader',
@@ -82,11 +82,15 @@ const isBuildInput = (file: string): boolean =>
   (/(?:^|\/)CMakeLists\.txt$|\.cmake$/.test(file) && !/^tests\/plugins\/[^/]+\//.test(file)) ||
   ['CMakePresets.json', 'cmake/', 'third_party/'].some((path) => file.startsWith(path));
 
+/** Steps of every lane that compiles, in an action of their own. */
+const SHARE_OBJECTS = '.github/actions/share-objects/action.yml';
+
 /**
  * What the macOS and Windows cells run themselves, and the scripts among those with code for one
  * system: a change to one proves itself there. Guard: ci-portability.test.ts walks the imports.
  */
 export const PORTABILITY_DRIVERS = [
+  SHARE_OBJECTS,
   '.github/workflows/ci.yml',
   'scripts/ci/ccache-install.sh',
   'scripts/ci/handover.ts',
@@ -184,6 +188,7 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/release-only.ts',
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',
+  'scripts/lib/shared-objects.ts',
   'scripts/lib/suite-shards.ts',
   'scripts/lib/test-batches.ts',
   'scripts/lib/test-budget.ts',
@@ -210,6 +215,7 @@ export const BUILD_LANE_SCRIPTS = [
  * out a lane that this one runs, or run it otherwise (judged-tree.ts).
  */
 const LANES = [
+  SHARE_OBJECTS,
   '.github/workflows/ci.yml',
   // A preload here is code Bun runs inside every script of every lane.
   'bunfig.toml',

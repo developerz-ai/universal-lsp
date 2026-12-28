@@ -136,10 +136,17 @@
 //   @definition.method.setter + @name     the method an assignment calls:
 //                                         named @name plus the language's
 //                                         `setter_suffix` (`attr_writer :realm`)
+//   @definition.method.delegated + @name  a method that a call makes, which calls one of
+//                                         another object: `delegate :total, to: :cart`
+//                                         (ruby_delegates.hpp). It is the owner of a
+//                                         reference to that one, at the same place
 //   @definition.section.title + @name     a part of a program with a title (`task :sweep do`):
 //                                         found by it, and no owner of what is written in it
 //   @definition.method.static + @name     a method of the class itself that no word of
 //                                         its own says is one (Rails' `scope :open`)
+//   @definition.implicit                  on a definition's name, beside the pattern that has
+//                                         the definition: code runs it without writing that
+//                                         (an operator, Lua's `__index`). modifier::implicit
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path
@@ -302,9 +309,16 @@ inline constexpr Modifiers given = Modifiers{1} << (count + 6U);
 inline constexpr Modifiers rebinds = Modifiers{1} << (count + 7U);
 /// A PHP trait: its methods are those of the classes that use it, before what they inherit.
 inline constexpr Modifiers mixin = Modifiers{1} << (count + 8U);
+/// The program runs it without writing its name: an operator, a conversion, a destructor, Kotlin's
+/// `operator fun`, Lua's `__index` (@definition.implicit). That nothing names it says
+/// nothing of whether it is used, and the language finds it by its name.
+inline constexpr Modifiers implicit = Modifiers{1} << (count + 9U);
+/// A Kotlin extension of some values of its receiver's type alone: `fun List<Id>.cancel()`,
+/// which a `List<Int>` has not; not `fun <T> List<T>.half()`.
+inline constexpr Modifiers narrowed = Modifiers{1} << (count + 10U);
 /// The place of the last of them: the next one goes behind it, and into the names
 /// (vocabulary.cpp), which are checked against this.
-inline constexpr unsigned last = count + 8U;
+inline constexpr unsigned last = count + 10U;
 static_assert(last < std::numeric_limits<Modifiers>::digits, "widen plugin::Modifiers");
 } // namespace modifier
 
@@ -441,6 +455,8 @@ struct ExtractionRules {
     ReceiverRules receivers;
     /// The `associations` table's: what `@reference.association.many` names, for one.
     std::vector<plugin::SingularEnding> singular;
+    /// The `runs` table: which call is one of another method, too (kRun).
+    std::vector<plugin::RunRule> runs;
     ReopenedRules reopened;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };

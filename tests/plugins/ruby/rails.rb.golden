@@ -10,6 +10,12 @@ L33 class Person
 L38 module Billed
 L44 class CustomerSerializer
 L48 class Application
+L66 class SyncJob
+L67 def perform
+L72 class OrderMailer
+L73 def paid
+L77 class Checkout
+L84 def pay
 
 ## facts
 language ruby
@@ -24,6 +30,16 @@ def module Shop @32:1-36:4 name@32:8-32:12 sig="module Shop"
 def module Billed @38:1-42:4 name@38:8-38:14 sig="module Billed"
 def class CustomerSerializer @44:1-46:4 name@44:7-44:25 sig="class CustomerSerializer"
 def class Application @48:1-56:4 name@48:7-48:18 sig="class Application < Rails::Application"
+def class SyncJob @66:1-70:4 name@66:7-66:14 sig="class SyncJob < ApplicationJob" doc="# A framework runs `perform` for other words, and an action o..."
+  def method SyncJob::perform @67:3-69:6 name@67:7-67:14 type=::SyncJob class() set() perform_later() sig="def perform(id)"
+def class OrderMailer @72:1-75:4 name@72:7-72:18 sig="class OrderMailer < ApplicationMailer"
+  def method OrderMailer::paid @73:3-74:6 name@73:7-73:11 sig="def paid(order)"
+def class Checkout @77:1-92:4 name@77:7-77:15 sig="class Checkout < ApplicationRecord"
+  def method Checkout::seller @80:12-80:19 name@80:13-80:19 sig=":seller"
+  def method Checkout::paid? @80:21-80:27 name@80:22-80:27 sig=":paid?"
+  def method Checkout::payer_address @81:12-81:20 name@81:13-81:20 sig=":address"
+  def method Checkout::store_name @82:12-82:17 name@82:13-82:17 vis=private sig=":name"
+  def method Checkout::pay @84:3-91:6 name@84:7-84:10 type=::Checkout order() lines() sig="def pay(job, ids)"
 ref constant ActiveRecord @3:27-3:39 in=ApplicationRecord
 ref inherit Base @3:41-3:45 in=ApplicationRecord recv=ActiveRecord
 ref inherit ApplicationRecord @6:18-6:35 in=Customer
@@ -107,6 +123,49 @@ ref call inflections @58:26-58:37 recv=ActiveSupport::Inflector
 ref call acronym @59:11-59:18 recv=inflect
 ref call gem @62:1-62:4
 ref call gem @63:1-63:4
+ref inherit ApplicationJob @66:17-66:31 in=SyncJob
+ref call class @68:10-68:15 in=SyncJob::perform recv=self rtype=::SyncJob
+ref call set @68:16-68:19 in=SyncJob::perform recv=class rpath=::SyncJob class()
+ref call perform_later @68:29-68:42 in=SyncJob::perform recv=? rpath=::SyncJob class() set()
+ref call perform @68:29-68:42 in=SyncJob::perform recv=?run:::SyncJob rtype=::SyncJob
+ref inherit ApplicationMailer @72:21-72:38 in=OrderMailer
+ref inherit ApplicationRecord @77:18-77:35 in=Checkout
+ref call belongs_to @78:3-78:13 in=Checkout
+ref association Order @78:14-78:20 in=Checkout
+ref call belongs_to @79:3-79:13 in=Checkout
+ref association Customer @79:35-79:43 in=Checkout
+ref call delegate @80:3-80:11 in=Checkout
+ref call seller @80:13-80:19 in=Checkout::seller recv=order rpath=::Checkout order()
+ref call paid? @80:22-80:27 in=Checkout::paid? recv=order rpath=::Checkout order()
+ref call delegate @81:3-81:11 in=Checkout
+ref call address @81:13-81:20 in=Checkout::payer_address recv=payer rpath=::Checkout payer()
+ref call delegate @82:3-82:11 in=Checkout
+ref call name @82:13-82:17 in=Checkout::store_name recv=shop rpath=::Checkout shop()
+ref constant SyncJob @85:5-85:12 in=Checkout::pay
+ref call perform_async @85:13-85:26 in=Checkout::pay recv=SyncJob
+ref call perform @85:13-85:26 in=Checkout::pay recv=?run:SyncJob rtype=SyncJob
+ref call id @85:27-85:29 in=Checkout::pay
+ref constant SyncJob @86:5-86:12 in=Checkout::pay
+ref call set @86:13-86:16 in=Checkout::pay recv=SyncJob
+ref call perform_in @86:30-86:40 in=Checkout::pay recv=? rpath=SyncJob . set()
+ref call perform @86:30-86:40 in=Checkout::pay recv=?run:SyncJob rtype=SyncJob
+ref call id @86:44-86:46 in=Checkout::pay
+ref constant ActiveJob @87:5-87:14 in=Checkout::pay
+ref call perform_all_later @87:15-87:32 in=Checkout::pay recv=ActiveJob
+ref call map @87:37-87:40 in=Checkout::pay recv=ids
+ref instantiate SyncJob @87:47-87:54 in=Checkout::pay
+ref call perform @87:47-87:54 in=Checkout::pay recv=?run:SyncJob rtype=SyncJob
+ref call new @87:55-87:58 in=Checkout::pay recv=SyncJob
+ref call perform_later @88:9-88:22 in=Checkout::pay recv=job
+ref call perform @88:9-88:22 in=Checkout::pay recv=?run:job
+ref constant OrderMailer @89:5-89:16 in=Checkout::pay
+ref call with @89:17-89:21 in=Checkout::pay recv=OrderMailer
+ref call order @89:29-89:34 in=Checkout::pay
+ref call paid @89:36-89:40 in=Checkout::pay recv=? rpath=OrderMailer . with()
+ref call order @89:41-89:46 in=Checkout::pay
+ref call deliver_later @89:48-89:61 in=Checkout::pay recv=? rpath=OrderMailer . with() paid()
+ref call order @90:5-90:10 in=Checkout::pay
+ref call lines @90:11-90:16 in=Checkout::pay recv=order rpath=::Checkout order()
 literal autoload_root "lib" @49:10-49:22
 literal autoload_ignore "assets" @49:34-49:40
 literal autoload_ignore "tasks" @49:41-49:46
@@ -125,6 +184,15 @@ literal library "openai" @63:6-63:17
 rails.rb:Address -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Billed -references_candidate[heuristic of 1]-> rails.rb:Customer
 rails.rb:Category -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Checkout -extends[resolved]-> rails.rb:ApplicationRecord
+rails.rb:Checkout -type_of[resolved]-> rails.rb:Customer
+rails.rb:Checkout -type_of[resolved]-> rails.rb:Order
+rails.rb:Checkout::pay -calls[resolved]-> rails.rb:OrderMailer::paid
+rails.rb:Checkout::pay -calls[resolved]-> rails.rb:SyncJob::perform
+rails.rb:Checkout::pay -calls_candidate[heuristic of 1]-> rails.rb:SyncJob::perform
+rails.rb:Checkout::pay -instantiates[resolved]-> rails.rb:SyncJob
+rails.rb:Checkout::pay -references[resolved]-> rails.rb:OrderMailer
+rails.rb:Checkout::pay -references[resolved]-> rails.rb:SyncJob
 rails.rb:Customer -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Customer -type_of[resolved]-> rails.rb:Address
 rails.rb:Customer -type_of[resolved]-> rails.rb:Category
@@ -139,3 +207,4 @@ rails.rb:Order -type_of[resolved]-> rails.rb:Shop::Person
 rails.rb:Person -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Shop::Person -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Shop::Person -type_of[resolved]-> rails.rb:Order
+rails.rb:SyncJob::perform -calls[resolved]-> rails.rb:SyncJob::perform

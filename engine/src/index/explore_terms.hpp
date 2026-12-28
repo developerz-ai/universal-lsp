@@ -20,7 +20,8 @@ std::string_view path_part(std::string_view t);
 /// `Node` too, which may be a product.
 bool written_as_code(std::string_view term);
 
-/// `terms`, but a `one#two` that names no method here is the two words.
+/// `terms`, but a `one#two` that names no method here is the two words, and so is an `operator
+/// two` that no conversion is.
 std::vector<QueryTerm> methods_or_words(const IndexSnapshot& snap, std::vector<QueryTerm> terms);
 
 } // namespace ulsp::indexer

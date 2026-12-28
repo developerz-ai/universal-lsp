@@ -26,9 +26,9 @@ export function formatFinding(f: Finding): string {
   return `${f.file}:${f.line} ${f.message}`;
 }
 
-/** Read a file as lines, 1-indexed by position in the returned array + 1. */
+/** Read a file as lines, 1-indexed by position in the returned array + 1, CRLF or not. */
 export async function lines(path: string): Promise<string[]> {
-  return (await Bun.file(path).text()).split('\n');
+  return (await Bun.file(path).text()).split(/\r?\n/);
 }
 
 /**

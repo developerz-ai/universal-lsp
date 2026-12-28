@@ -27,9 +27,9 @@ the behaviour changes, so that change updates it and this page.
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
-- **C++: an operator is no definition, nor is a destructor written in its class.** `operator[]`,
-  `operator bool` and `~Till() { shut(); }` are not found by a search, and what they call is a use by
-  the class around them, so `impact` still has it. `Till::~Till()` outside the class is a method.
+- **C++: one conversion spelled two ways is two.** `operator string() const;` in the class and
+  `Till::operator std::string() const` outside it are not joined, nor are `const char*` and
+  `char const*`: the name of a conversion is the type as it is written.
 - **C++: a member that a macro makes is not seen.** Beside gmock's
   `MOCK_METHOD(std::streamsize, xsputn, (const void*, std::streamsize))`, a call of `xsputn`
   is taken for the overload that is written out (`fmt`, `test/ostream-test.cc:146`). So is
@@ -84,11 +84,19 @@ the behaviour changes, so that change updates it and this page.
   is called there and is no extension has no edge. Nor does the infix `a has b` say the type of `a`:
   of a visible `infix fun Byte.has`, a use on an `Int` is taken for one. Pinned:
   `KotlinReceivers.PinnedSomeBlocksDoNotSayWhatTheyRunOn`.
-- **Kotlin: `import shop.*` of a package that two modules share is one module's.** Where the source
-  sets are directories (`app/jvm/test/Use.kt`, not `src/jvmTest/kotlin`), it means the files of the
-  package in the nearest directory above that has any: with a `shop` in `app/jvm/test` too, what
-  `host/common/src` declares in it has no use there. `import shop.start` finds it. Pinned:
-  `KotlinImports.PinnedAPackageOfTwoModulesIsTheNearestOne`.
+- **Kotlin: an extension on a library's type is rarely certain**, nor is one on a class here that is
+  built on such a type (`class Box : Closeable`). What the library has is not here:
+  `file.delete()` may be Java's own, a call with an argument may mean `String.startsWith()`, and that
+  a `String` is a `CharSequence` nothing says. Such a call is listed as the only one of its name in scope
+  ([the rule](README.md#kotlin-library-extensions)). One on a `String` is taken for the language's own
+  beside `import vendor.*`, though a `String` that `vendor` had would come first. A companion with a name of its own is not told
+  in an import: `shop.Url.Factory.of`.
+- **Swift: the module of a file is not told** in an Xcode project with no `Package.swift`, nor for
+  a target whose manifest makes the path of anything but one string, or the list after `exclude:` or
+  `sources:` of anything but strings. The names of such files are the whole workspace's: the only one
+  is a guess. Of two targets of one name, by an `#if`, a list of one is taken for both.
+- **Kotlin: a package in two modules.** With no import a name of the package in another Gradle
+  module is the only one of its name, or a guess: which module is built on which is not read.
 
 - **TypeScript and Rust: a member of a call's result can be a guess where the class stands below
   the use.** `const u = Circle.unit(); u.save()`, then `class Circle` with a `static unit()` that
@@ -97,6 +105,9 @@ the behaviour changes, so that change updates it and this page.
   another class's. Pinned: `DeclarationOrder`, `known()`.
 - **TypeScript: a file whose one export is `export {}` is read as a script**, so its names are
   candidates in every file that writes them and imports nothing of the name.
+- **TypeScript: a type outside of an `interface` and a `type` can be lost at a generic signature**, one
+  that begins its line with no `;` before it: `const on: { (a: A): B` and `<T>(a: T): T }` behind it.
+  The grammar ends no member there. In those two it is read; elsewhere the line may be a call.
 - **TypeScript: `import("./a").Item<T>` and `import("./a").Item["name"]` are not in the grammar.**
   What stands behind them on the line may be lost. `import("./a").Item[]` is read
   (`parse/ts_unread.hpp`).
@@ -151,6 +162,10 @@ the behaviour changes, so that change updates it and this page.
   edge to a class**; one in a concern is a guess, whoever includes it. English plurals are Active
   Support's own (`plugins/ruby/plugin.lua`): what an initializer adds with `inflect.irregular` is
   not read, and such an association has no edge most likely. `factory :invoice` in a test has none.
+  **What calls one is known in its model alone**: `lines.sum` in a method of `Order` uses a `Line`,
+  `order.lines` elsewhere is no use that `impact` or `affected --sure` tells, nor is one in a model
+  with an `Admin::User` by its `class_name:`, for a `User` it may have too. Both say which classes have
+  such an association. Pinned: `AssociationUsers`.
 
 - **What a string defines is used in that string alone** (`<<~RUBY`, `R"cpp(...)cpp"`,
   ``gql`...` ``): `class_eval <<~RUBY` does define methods of the class, and a fragment of GraphQL may
@@ -247,21 +262,51 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
 - **TypeScript: a callback without written types takes nothing from the function it is given to**:
   `app.get("/", (c) => c.req.header("x"))`. One given to a list's `map`, a promise's `then` and
   their like does (`types.wrappers`), and in an object literal too: `ctx` of
-  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. Pinned: `Handed`.
-- **Ruby: `delegate :total, to: :cart` is no call of `Cart#total`.** An edge needs the method that
-  `delegate` makes as a definition of its own, and the type of what `to:` names. As a definition
-  alone it would hide the use it is.
-- **Ruby: `SyncJob.perform_later` is no call of `SyncJob#perform`**, nor `perform_now` or
-  `perform_async`. A plugin has no way yet to say that one method of a class runs another.
+  `const tool: Tool = { run(ctx) { ... } }` is what `Tool` says `run` takes. `get` of hono has some
+  twenty signatures, and which of them a call means depends on the types of all it is given: that is
+  a type checker's work. Pinned: `Handed`.
+- **TypeScript and JavaScript: `new shop.Till()` is a `reads` of `Till`, no `instantiates`.** So it
+  is no caller of the constructor, and `definition` goes to the class alone. `new Till()` is both.
+  Pinned: `LspImportDefinition`.
+- **Ruby: a `delegate` whose object has no known type is a guess.** `delegate :total, to: :cart` is a
+  proven call of `Cart#total` where `belongs_to :cart`, `has_one :cart`, an instance variable or a
+  method with one result says what `cart` is; behind an `attr_reader`, in a module, or `to: "cart.items"`
+  it is a candidate of each `total`. `delegate_missing_to`, a list of names that is put together
+  (`delegate(*NAMES, to: :cart)`) and `SimpleDelegator` name no method, and have no edge. What an
+  association gives is known in the file of its model alone: `order.cart.total` elsewhere is a guess.
+- **A job that is enqueued by a value is a guess, and by its name as text nothing.**
+  `job.perform_later` with nothing to say what `job` is has an edge to each `perform`, where there are
+  up to 32, and is `unexplained` for each where there are more.
+  `Sidekiq::Client.push("class" => "SyncJob")` or a line of its settings file has none. The `enqueue` of
+  Delayed Job and Laravel's `dispatch($job)` make no guess either, for much else is called so.
+- **Frameworks whose jobs have no edge**: Laravel's listeners (`OrderPaid::dispatch()` calls no
+  `handle`: which listener hears it is a map), Celery's `.s()` and `.si()` (a use of the task, no
+  call), Oban's `new/1 |> Oban.insert()`, `GenServer.cast` and its `handle_cast`, Hangfire's lambdas.
+  Python's `Thread(target=f)` is a use of `f`. Java's `executor.submit(task)` runs the `run` or the
+  `call` of an interface that the JDK has, which is not indexed.
 
 - **pytest: a fixture that a plugin brings is a guess.** `pytest_plugins`, `-p` and a package's
   entry points are not read, so a parameter that no `conftest.py`, class or import explains is a
   candidate of each fixture of its name outside of test files. A name put together at run time
   (`getfixturevalue(kind + "_store")`) is seen by nobody.
+- **What an operator, a conversion or a destructor is run by has no edge**, in any language: `a + b`,
+  `till[0]`, `if (till)`, the end of a scope. Whose it is, the types of both sides decide, and which of
+  them a base or another file has. The definition is found by its name and has what its body uses; the
+  answer about its uses says that nothing looked for them
+  ([mcp.md](../engine/mcp.md#what-a-zero-says)). C++'s `a.operator==(b)` has none either, but writes
+  the name: it is `unexplained`.
+- **`map` with `mode: unreferenced` lists what five languages run without its name**: OCaml's
+  `let ( <+> )`, Objective-C's `dealloc`, Perl's `DESTROY`, R's `` `%+%` `` and GDScript's `_init`. Their
+  plugins do not mark them (`@definition.implicit`). TypeScript's `[Symbol.iterator]()` and R's
+  `"+.money" <- function` are no definitions.
 - **JavaScript with Flow types that TypeScript does not have can lose what stands around them.** Such a
   file is read with the TSX grammar, which knows most of Flow. At `?any` or `?() => ?Item` it goes on
   where it can: in React's `ReactSymbols.js` one exported constant behind such a function is missing.
   9 of React's 7,103 files have fewer symbols so than as plain JavaScript, and all of React has a third more.
+- **Swift: a file that declares `func ...` or `func ..<` can lose what stands around it.** The grammar
+  takes the two for a range wherever they stand, never for the name of a function: that one is no
+  definition, and the type it is in may be none either. Every other operator is one, `.+` and `√` too.
+  Pinned: `ImplicitDefinitions`.
 - **C++: the body of a macro the plugin does not know may be in any class.** `MY_TEST(Till, opens)
   { open_till(5); }` gives no edge to a member of that name: it is `unexplained`, and a rename
   refuses. Those of GoogleTest, Catch2, doctest and `BOOST_FIXTURE_TEST_CASE` are known, by the class
@@ -306,6 +351,13 @@ Ruby scripts, or of TypeScript files that import nothing, it is a guess.
   `TestMain`, Pest. In any other language every test file is listed.
   A pytest fixture is tied to the tests that take it; one that nobody here is seen to take, and a
   factory that tests name by a symbol (`create(:till)`), are not.
+- **In a Rails application the list is every test file for nearly any change**, and to bound the
+  routes would not shorten it: the uses that are proven and those that are guessed (`x.update` may
+  be that of any class) tie each part to every other. Followed to their end, whatever starts from
+  outside, they reached 123 of 124 tests of lobsters, 1794 of 1814 of chatwoot, 1143 of 1173 of
+  mastodon and all 414 of redmine, from 13 of the 14 models tried (2026-12-27). `--sure` is the short
+  list there: for 132 models of the four 5,170 tests in all. It was 25,397 while who names a model
+  was tied to what that has by an association; the whole list is the same.
 - **A lockfile, `package.json` and a CI workflow are tied to no code**: every test file is listed.
 - **A Ruby or Python test that nothing but its name calls one is not listed** outside of the paths of
   tests: a `def test_it` in `checks/till.rb` whose class is `TillCheck < Base`. A class with `Test`,
@@ -379,9 +431,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
   in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
   is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.
   Pinned: `PythonAttributes`.
-- **JavaScript: a member of a module's default export, of an exported `let` and of
+- **JavaScript: a member of a default export that has no name, of an exported `let` and of
   `require("./store").shared` is a guess.** `import store from './store'` after
-  `export default new Store()`: the facts hold no name for the default. A `let` holds what
+  `export default new Store()`: the facts hold no name for it. After `export default store` or
+  `export default class Store {}` it is certain, whatever it is imported as. A `let` holds what
   it was given last. An exported `const` with a proven type is certain, by `import` or by
   `const { shared } = require(...)`. Pinned: `ImportedValues`.
 - **A value taken out of a library type has a type where the plugin lists how it is taken**
@@ -573,9 +626,11 @@ What needs macro expansion, or what cargo would evaluate, stays unknown or a can
   `rename` and `edit_symbol` stop at it.
 - **What cargo decides.** A crate a `[patch]` may replace, a dependency that differs by target:
   candidates. A root a build script writes to `OUT_DIR` is not here.
-- **An item under `#[cfg]`** is a candidate, the only one of its name too, and from code under the
-  same condition: a `#[cfg(test)] fn helper()` called in a `#[cfg(test)] mod tests`. In ripgrep
-  that is 190 uses, in three other repositories measured 17.
+- **One of two items under `#[cfg]`** is a candidate, from code under the same condition too: which
+  condition holds is not worked out, nor that two exclude each other. So is the only one of its name
+  beside the glob of a crate or a macro that may write items
+  ([the rule](README.md#rust-cfg)). Two inline modules of one name, `mod net { .. }` under two
+  `#[cfg]`s, are read as one: a path from another crate finds what only the private one has.
 - **A module named in a path** (`limits` of `limits::MAX`) is followed, never listed as a use of
   the module.
 - **A type parameter's associated type** (`S::Error` with `S: Sink`) has no answer: only a path
@@ -641,7 +696,7 @@ An answer is about the files indexed. What ulsp leaves out by itself is reported
 Measured against SCIP on pinned revisions (`bin/qa scip`, gated on
 `tests/corpus/scip/baseline.json`), not by a unit test. What is missing is
 whole classes of symbols ulsp does not list or resolve, not single bugs.
-TypeScript was measured 2026-12-20, C 2026-12-23, on dev builds; "before" is
+C was measured 2026-12-23, on a dev build; "before" is
 the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explain`):
 
 - **C++ (`fmt`, 2026-12-24)**: definitions 88.1% found (0.7.0: 65.6%).
@@ -671,11 +726,17 @@ the build before the C and C++ rules of 2026-12-22 (`bin/qa scip <repo> --explai
   and 99.4%.
 - **What these numbers do not see**: a certain edge to a place where SCIP defines nothing,
   such as a declaration in a header, is not judged (1 224 in `fmt`, 2 185 in Lua).
-- **TypeScript (`hono`)**: definitions 49.5% found, references 68.0%. Of the
-  2 439 definitions not listed, 1 568 are members of object and type literals
-  (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223
-  type parameters (taken out of the symbol table on purpose, #230), 282 a
-  file's module symbol. The largest go-to-definition miss (172) is a guess
-  among several same-named members where SCIP has the type. Listing literal
-  members is a plugin and resolver change (they would become member targets),
-  not a fix to a single rule.
+- **TypeScript (`hono`, 2026-12-27)**: references 93.9% found and 94.0% of the answers right (1.3:
+  75.4% and 85.8%). Of all 21 656 it is 94.5%, in zod 94.9% and in excalidraw 92.8%. What is missing
+  needs the type of an expression that Tier 3 does not infer, or a definition that is not listed:
+  - a member of a callback's parameter, `c` of `app.get("/", (c) => c.json())`: 804 of hono's
+    1 188, answered by guesses ("What has no edge", above);
+  - an entry of an object literal, at its key and where it is read (`KEYS.ENTER` of
+    `export const KEYS = { ENTER: "Enter" } as const`): some 3 800 of excalidraw's 8 642;
+  - `Row["name"]`, 836 there, and a name in a pattern over what a call returns, 807.
+
+  `import "./till.scss"` goes to that file, where the compiler goes to `declare module "*.scss"`.
+  **Definitions** 50.9% found. Of the 2 369 not listed, 1 568 are members of object and type literals
+  (`{ Stringify: 1 }`, `type Opts = { buffer?: … }`), 290 parameters and 223 type parameters (taken
+  out of the symbol table on purpose, #230), 282 a file's module symbol. Listing literal members is a
+  plugin and resolver change (they would become member targets), not a fix to a single rule.

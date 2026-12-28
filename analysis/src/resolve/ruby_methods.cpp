@@ -26,10 +26,11 @@ std::pair<FileId, std::uint32_t> position(SymRef s) {
     return {s.file, s.def};
 }
 
-/// `Repo`, `Shop::Repo`; not `Repo.new`, which is what that gives.
+/// `Repo`, `Shop::Repo`; not `Repo.new`, which is what that gives, nor extract::kRun.
 bool names_constant(std::string_view receiver) {
     const auto last = receiver.substr(receiver.rfind(':') + 1); // npos + 1 is 0
-    return !last.empty() && last.front() >= 'A' && last.front() <= 'Z' &&
+    return !last.empty() && !receiver.starts_with('?') && last.front() >= 'A' &&
+           last.front() <= 'Z' &&
            last.find_first_not_of(
                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") ==
                std::string_view::npos;
@@ -89,7 +90,8 @@ void RubyLookup::ask(std::uint32_t ref) {
     const auto& defs = lookup_.facts_.defs;
     const auto receiver = lookup_.facts_.str(refs.receiver[ref]);
     on_class_.reset();
-    on_a_value_ = !receiver.empty() && receiver != "self" && receiver != "super";
+    on_a_value_ = !receiver.empty() && receiver != "self" && receiver != "super" &&
+                  !receiver.starts_with(extract::kRun); // what runs a method may be let to it
     if (refs.context[ref] != RefContext::call) {
         return;
     }
@@ -311,10 +313,16 @@ Outcome RubyLookup::self_call(SymRef owner, std::string_view name, RefContext co
 
 // `Request.priority` is `def self.priority`, or a method `module_function` or
 // `extend self` exposes (static in the facts): an instance method is not it.
-void RubyLookup::class_call(std::string_view receiver, Outcome& o) {
-    if (!names_constant(receiver)) {
-        return;
+void RubyLookup::class_call(std::uint32_t ref, std::string_view receiver, Outcome& o) {
+    if (names_constant(receiver)) {
+        of_the_class(o);
     }
+    if (!o.certain() && lookup_.facts_.refs.context[ref] == RefContext::call) {
+        action_call(ref, receiver, o);
+    }
+}
+
+void RubyLookup::of_the_class(Outcome& o) {
     if (!o.certain()) { // not looked into: of several it may be none
         o.demote();
         return;

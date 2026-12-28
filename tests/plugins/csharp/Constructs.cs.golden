@@ -84,7 +84,8 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
     def field Example.Shop.Size.Area @36:9-36:46 name@36:23-36:27 vis=public sig="public double Area => Width * Height;"
   def struct Example.Shop.Meters @39:5-44:6 name@39:28-39:34 vis=public mods=readonly sig="public readonly struct Meters"
     def field Example.Shop.Meters.Value @41:9-41:43 name@41:23-41:28 vis=public sig="public double Value { get; init; }"
-    def method Example.Shop.Meters.+ @42:9-42:100 name@42:39-42:40 vis=public mods=static sig="public static Meters operator +(Meters a, Meters b)"
+    def method Example.Shop.Meters.+ @42:9-42:100 name@42:39-42:40 vis=public mods=static,implicit sig="public static Meters operator +(Meters a, Meters b)"
+    def method Example.Shop.Meters.operator double @43:9-43:69 name@43:41-43:47 vis=public mods=static,implicit sig="public static implicit operator double(Meters m)"
   def class Example.Shop.Base @46:5-77:6 name@46:35-46:39 vis=public mods=abstract,partial sig="public abstract partial class Base<T> : IDisposable where T :..."
     def constant Example.Shop.Base.Limit @48:9-48:36 name@48:26-48:31 vis=public mods=const sig="public const int Limit = 8;"
     def field Example.Shop.Base.counter @49:9-49:36 name@49:28-49:35 vis=private mods=static sig="private static int counter;"
@@ -94,9 +95,10 @@ def module Example.Shop @11:1-158:2 name@11:11-11:23 sig="namespace Example.Shop
     def field Example.Shop.Base.Saved @53:9-53:57 name@53:29-53:34 vis=public sig="public event Action Saved { add { } remove { } }"
     def field Example.Shop.Base.Label @55:9-55:56 name@55:23-55:28 vis=public sig="public string Label { get; private set; } = \"\";"
     def field Example.Shop.Base.Size @56:9-56:40 name@56:20-56:24 vis=public sig="public int Size => cache.Count;"
-    def method Example.Shop.Base.this @57:9-57:45 name@57:18-57:22 vis=public sig="public T this[long id] => cache[id];"
+    def method Example.Shop.Base.this @57:9-57:45 name@57:18-57:22 vis=public mods=implicit sig="public T this[long id] => cache[id];"
     def method Example.Shop.Base.Base @59:9-59:39 name@59:16-59:20 mods=static sig="static Base()"
     def method Example.Shop.Base.Base#1 @61:9-61:55 name@61:19-61:23 vis=protected sig="protected Base(Repo repo)"
+    def method Example.Shop.Base.~Base @63:9-63:31 name@63:10-63:14 mods=implicit sig="~Base()"
     def method Example.Shop.Base.Make @65:9-65:48 name@65:30-65:34 vis=protected mods=abstract sig="protected abstract T Make(double size);"
     def method Example.Shop.Base.With @67:9-67:88 name@67:26-67:30 vis=public mods=virtual sig="public virtual R With<R>(Func<T, R> mapper) where R : class"
     def method Example.Shop.Base.Dispose @69:9-69:61 name@69:21-69:28 vis=public sig="public void Dispose()"
@@ -136,8 +138,8 @@ ref type Meters @42:51-42:57 in=Example.Shop.Meters.+
 ref write Value @42:72-42:77 in=Example.Shop.Meters.+ recv=?
 ref read Value @42:82-42:87 in=Example.Shop.Meters.+ recv=a rtype=Meters
 ref read Value @42:92-42:97 in=Example.Shop.Meters.+ recv=b rtype=Meters
-ref type Meters @43:48-43:54 in=Example.Shop.Meters
-ref read Value @43:63-43:68 in=Example.Shop.Meters recv=m rtype=Meters
+ref type Meters @43:48-43:54 in=Example.Shop.Meters.operator double
+ref read Value @43:63-43:68 in=Example.Shop.Meters.operator double recv=m rtype=Meters
 ref inherit IDisposable @46:45-46:56 in=Example.Shop.Base
 ref type IShape @46:67-46:73 in=Example.Shop.Base
 ref type Repo @50:28-50:32 in=Example.Shop.Base.repo
@@ -151,7 +153,7 @@ ref read cache @57:35-57:40 in=Example.Shop.Base.this
 ref write counter @59:25-59:32 in=Example.Shop.Base.Base
 ref type Repo @61:24-61:28 in=Example.Shop.Base.Base
 ref write repo @61:43-61:47 in=Example.Shop.Base.Base recv=this rtype=Base
-ref call Dispose @63:19-63:26 in=Example.Shop.Base
+ref call Dispose @63:19-63:26 in=Example.Shop.Base.~Base
 ref type Func @67:34-67:38 in=Example.Shop.Base.With
 ref call mapper @67:72-67:78 in=Example.Shop.Base.With
 ref call Make @67:79-67:83 in=Example.Shop.Base.With
@@ -227,7 +229,7 @@ ref call Total @156:69-156:74 in=Example.Shop.Program.Main
 ref instantiate Square @156:87-156:93 in=Example.Shop.Program.Main
 bind a: Meters in=Example.Shop.Meters.+
 bind b: Meters in=Example.Shop.Meters.+
-bind m: Meters in=Example.Shop.Meters
+bind m: Meters in=Example.Shop.Meters.operator double
 bind T: IShape in=Example.Shop.Base
 bind repo: Repo in=Example.Shop.Base
 bind cache: Dictionary in=Example.Shop.Base
@@ -255,7 +257,6 @@ import "Example.Store" @6:1-6:21
 project import "System.Linq" @7:1-7:26
 
 ## edges
-Constructs.cs:Example.Shop.Base -calls[resolved]-> Constructs.cs:Example.Shop.Base.Dispose
 Constructs.cs:Example.Shop.Base -references[resolved]-> Constructs.cs:Example.Shop.IShape
 Constructs.cs:Example.Shop.Base.Base -writes[resolved]-> Constructs.cs:Example.Shop.Base.counter
 Constructs.cs:Example.Shop.Base.Base -writes[resolved]-> Constructs.cs:Example.Shop.Base.repo
@@ -263,12 +264,13 @@ Constructs.cs:Example.Shop.Base.OnChanged -reads[resolved]-> Constructs.cs:Examp
 Constructs.cs:Example.Shop.Base.Size -reads[resolved]-> Constructs.cs:Example.Shop.Base.cache
 Constructs.cs:Example.Shop.Base.With -calls[resolved]-> Constructs.cs:Example.Shop.Base.Make
 Constructs.cs:Example.Shop.Base.this -reads[resolved]-> Constructs.cs:Example.Shop.Base.cache
+Constructs.cs:Example.Shop.Base.~Base -calls[resolved]-> Constructs.cs:Example.Shop.Base.Dispose
 Constructs.cs:Example.Shop.IShape.Describe -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area
-Constructs.cs:Example.Shop.Meters -reads[resolved]-> Constructs.cs:Example.Shop.Meters.Value
-Constructs.cs:Example.Shop.Meters -references[resolved]-> Constructs.cs:Example.Shop.Meters
 Constructs.cs:Example.Shop.Meters.+ -reads[resolved]-> Constructs.cs:Example.Shop.Meters.Value
 Constructs.cs:Example.Shop.Meters.+ -references[resolved]-> Constructs.cs:Example.Shop.Meters
 Constructs.cs:Example.Shop.Meters.+ -writes_candidate[heuristic of 1]-> Constructs.cs:Example.Shop.Meters.Value
+Constructs.cs:Example.Shop.Meters.operator double -reads[resolved]-> Constructs.cs:Example.Shop.Meters.Value
+Constructs.cs:Example.Shop.Meters.operator double -references[resolved]-> Constructs.cs:Example.Shop.Meters
 Constructs.cs:Example.Shop.Program.Main -calls[resolved]-> Constructs.cs:Example.Shop.Program.Total
 Constructs.cs:Example.Shop.Program.Main -instantiates[resolved]-> Constructs.cs:Example.Shop.Square
 Constructs.cs:Example.Shop.Program.Total -calls[resolved]-> Constructs.cs:Example.Shop.IShape.Area

@@ -46,6 +46,10 @@ return {
     name_visibility = "underscore_is_private",
   },
 
+  -- Celery runs the `run` of a task that is a class: `Resize().delay(1)`. One that is a function
+  -- is named where it is sent (`resize.delay(1)`).
+  runs = { { method = "run", calls = { "delay", "apply_async" }, common = true } },
+
   receivers = {
     constructors = { "__init__", "__new__", "__post_init__" },
     constructions = { "type_call" }, unseen_names = "module", callable_fields = true,

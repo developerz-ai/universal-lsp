@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <functional>
+#include <optional>
 #include <string_view>
+#include <unordered_map>
 
 namespace ulsp::analysis::resolve {
 
@@ -22,7 +24,7 @@ static std::uint32_t read_elsewhere(const FileRecord& r, std::uint32_t def) {
     constexpr std::uint32_t out_of_line = 1U << (m::last + 1U);
     const std::uint32_t modifiers = r.surface().defs.modifiers[def];
     if (r.language != "rust") {
-        return modifiers & (read | m::rebinds);
+        return modifiers & (read | m::rebinds | m::narrowed);
     }
     return (modifiers & read_of_rust) | (rust_out_of_line(r, def) ? out_of_line : 0U);
 }
@@ -39,6 +41,36 @@ static std::uint64_t around(const extract::Defs& defs, std::uint32_t def) {
     }
     return out;
 }
+
+namespace {
+
+/// What a Kotlin file says of where a type is from: the import that binds its first name, or
+/// every package the file opens.
+class KotlinTypeSources {
+public:
+    explicit KotlinTypeSources(const extract::FileFacts& facts) {
+        const auto& imports = facts.imports;
+        for (std::uint32_t i = 0; i < imports.size(); ++i) {
+            const auto spec = std::hash<std::string_view>{}(facts.str(imports.spec[i]));
+            if (imports.bound_count[i] == 0) {
+                opened_ += spec; // in whatever order
+            } else {
+                named_.try_emplace(facts.str(imports.bound_names[imports.first_bound[i]]), spec);
+            }
+        }
+    }
+
+    std::uint64_t of(std::string_view type) const {
+        const auto named = named_.find(type.substr(0, type.find('.')));
+        return named == named_.end() ? opened_ : named->second;
+    }
+
+private:
+    std::unordered_map<std::string_view, std::uint64_t> named_;
+    std::uint64_t opened_ = 0;
+};
+
+} // namespace
 
 std::vector<PlacedEntry> entries(const FileRecord& r) {
     std::vector<PlacedEntry> out;
@@ -84,6 +116,16 @@ std::vector<PlacedEntry> entries(const FileRecord& r) {
              call = given.outer[call]) {
             takes[d] =
                 takes[d] * 31U + std::hash<std::string_view>{}(r.surface().str(given.macro[call]));
+        }
+    }
+    std::optional<KotlinTypeSources> sources;
+    for (std::uint32_t d = 0; r.language == "kotlin" && d < defs.size(); ++d) {
+        if (const auto type = r.surface().receiver_of(d); !type.empty()) {
+            if (!sources) {
+                sources.emplace(r.surface());
+            }
+            // Which class that is, where none here is called so (KotlinLookup::may_be_one).
+            takes[d] = takes[d] * 31U + sources->of(type);
         }
     }
     const auto& tests = r.surface().tests;

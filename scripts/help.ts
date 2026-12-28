@@ -11,10 +11,12 @@ import { COMMANDS as QA } from './qa/main.ts';
 export const CATALOG: Array<[string, string]> = [
   ['bin/setup', 'prerequisites → configure build/dev (clangd reads its compile database)'],
   ...DEV.map(({ usage, about }): [string, string] => [usage, about]),
-  ['bin/stop', 'remove stale daemon sockets under $XDG_RUNTIME_DIR/ulsp'],
   ['bin/check --files <paths>', 'tightest tier — format + guards on those files'],
-  ['bin/check --changed', 'scoped tier — the affected subsystems only'],
-  ['bin/check', 'full gate ≡ CI, sanitizers included. Once, before push'],
+  [
+    'bin/check --changed',
+    'before a push — the changed files, and the dev build and suite when they reach it',
+  ],
+  ['bin/check', 'everything, sanitizers included; 17-47 min. Before a release: no push needs it'],
   [
     'bin/check --deep',
     'before a release: fuzz, soak, TSan, SCIP, corpus smoke. Hours; no workflow runs them',

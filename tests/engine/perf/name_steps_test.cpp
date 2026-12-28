@@ -144,6 +144,64 @@ TEST_F(ManyUnused, NamesThatAreNoSingleWordAreFoundInOnePass) {
     EXPECT_LE(growth(cost, 30), linear);
 }
 
+// Hundreds of entities are made of one base and each has a `state`. Which of the others a
+// definition has to do with was looked for from the base down: too many, so every one was asked of
+// every other. Each has a few types above it.
+TEST_F(NameSteps, MembersOfOneBaseAreNotAskedAboutEachOther) {
+    const auto cost = [&](int classes) {
+        fs::remove_all(repo());
+        std::string code = "class Entity:\n    def state(self):\n        return 0\n";
+        for (int i = 0; i < classes; ++i) {
+            code += "\n\nclass E" + std::to_string(i) +
+                    "(Entity):\n    def state(self):\n        return 1\n";
+        }
+        spit(repo() / "app/entities.py", code);
+        const auto index = open(options(scratch_.path() / ("base" + std::to_string(classes))));
+        const auto snap = index->settle().snapshot;
+        std::vector<std::uint32_t> asked;
+        for (const auto row : indexer::resolve_symbol(*snap, "state")) {
+            asked.push_back(snap->row_node(row));
+        }
+        EXPECT_EQ(asked.size(), static_cast<std::size_t>(classes) + 1);
+        std::vector<indexer::NameUses> uses;
+        const auto taken =
+            steps_of([&] { uses = indexer::unexplained_uses(*snap, asked, {.root = repo()}); });
+        EXPECT_TRUE(std::ranges::all_of(uses, [](const auto& each) { return each.unnamed(); }));
+        return taken;
+    };
+    EXPECT_LE(growth(cost, 280), linear) << "past the 256 types that a walk goes";
+}
+
+// Whether a script holds a template of another language was looked for in all of it, to be asked
+// about a name beside them.
+TEST_F(NameSteps, ATemplateIsReadForWhatStandsInIt) {
+    const auto cost = [&](const std::string& beside, const std::string& within) {
+        fs::remove_all(repo());
+        spit(repo() / "web/box.js",
+             "class Box {\n  total() {\n    return 1;\n  }\n}\nnew Box();\n");
+        std::string code = "const all = { " + beside + ": 1 };\n";
+        for (int i = 0; i < 100; ++i) {
+            const auto n = std::to_string(i);
+            code +=
+                "const q" + n + " = sql`SELECT " + within + n + " FROM t" + n + " WHERE a = 1`;\n";
+        }
+        code += "const last = sql`SELECT " + within + " FROM t`;\n";
+        spit(repo() / "web/use.js", code);
+        const auto index = open(options(scratch_.path() / beside));
+        const auto snap = index->settle().snapshot;
+        const auto total =
+            snap->row_node(indexer::resolve_symbol(*snap, "web/box.js:Box.total").front());
+        std::vector<indexer::NameUses> uses;
+        const auto taken = steps_of(
+            [&] { uses = indexer::unexplained_uses(*snap, std::vector{total}, {.root = repo()}); });
+        EXPECT_TRUE(uses.front().complete);
+        return taken;
+    };
+    const auto beside = cost("total", "other");
+    const auto within = cost("other", "total");
+    EXPECT_LT(static_cast<double>(beside) * 1.5, static_cast<double>(within));
+}
+
 // The deadline ended the search, and to write down for each symbol which files were not read took
 // a minute more, and gigabytes.
 TEST_F(ManyUnused, WhatTheDeadlineLeftIsWrittenDownOnce) {

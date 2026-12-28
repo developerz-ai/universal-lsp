@@ -6,6 +6,7 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { scratchDir } from '../lib/scratch.ts';
 import { canConfigureWindows, configureWindows } from '../lib/windows-tree.ts';
 import {
+  configureDev,
   graphLiteEnvironment,
   hostProblem,
   macosDevEnvironment,
@@ -101,6 +102,27 @@ describe('native release build', () => {
     expect(windowsDevEnvironment(env, 4)).toMatchObject({ TEMP: temp, TMP: temp });
     // Off Actions there is nothing to prefer.
     expect(windowsDevEnvironment({ TEMP: 'C:\\Temp' }, 4)).toMatchObject({ TEMP: 'C:\\Temp' });
+  });
+
+  it('builds no Windows tree without its persistence suite, configured now or before', async () => {
+    using scratch = scratchDir('ulsp-windows-dev-');
+    const { dir } = scratch;
+    const tests = join(dir, 'tests/graph-lite/CTestTestfile.cmake');
+    let configured = 0;
+    const configure = async () => {
+      configured++;
+      await Bun.write(join(dir, 'build.ninja'), '');
+      await Bun.write(tests, 'subdirs("other")\n');
+    };
+    // The second time the tree is there, and what it lacks it still lacks.
+    for (const _ of ['first', 'again'])
+      await expect(configureDev('windows-dev', dir, configure)).rejects.toThrow(
+        'registers no graph_lite_persistence_windows_test',
+      );
+    await configureDev('macos-dev', dir, configure);
+    await Bun.write(tests, 'include("graph_lite_persistence_windows_test[1]_include.cmake")\n');
+    await configureDev('windows-dev', dir, configure);
+    expect(configured).toBe(1);
   });
 
   it.skipIf(!canConfigureWindows())(

@@ -7,7 +7,6 @@
 #include <array>
 #include <cstring>
 #include <map>
-#include <system_error>
 #include <utility>
 
 namespace ulsp::cache {
@@ -33,6 +32,17 @@ std::string header_bytes() {
 }
 
 } // namespace
+
+void forget_lost(const fs::path& dir, PackIndex& index) {
+    std::vector<bool> there;
+    there.reserve(index.packs.size());
+    for (const auto& pack : index.packs) {
+        there.push_back(core::still_is(dir / pack.file, pack.identity));
+    }
+    std::erase_if(index.sections, [&](const PackedSection& s) {
+        return std::ranges::any_of(s.chunks, [&](const ChunkRef& c) { return !there[c.pack]; });
+    });
+}
 
 std::string encode_pack_index(const PackIndex& index) {
     ByteWriter w;
@@ -89,12 +99,16 @@ PackIndex decode_pack_index(std::string_view bytes) {
 PackWriter::PackWriter(fs::path dir, std::uint64_t sequence, PackIndex previous)
     : dir_(std::move(dir)), previous_(std::move(previous)) {
     fresh_.file = "pack-" + std::to_string(sequence) + ".ulp";
-    // Chunks of packs a concurrent writer's cleanup removed are not reusable.
-    std::error_code ec;
+    // Chunks of packs a concurrent writer's cleanup removed or replaced are not reusable.
+    std::vector<bool> there;
+    there.reserve(previous_.packs.size());
+    for (const auto& pack : previous_.packs) {
+        there.push_back(pack.file != fresh_.file &&
+                        core::still_is(dir_ / pack.file, pack.identity));
+    }
     for (const auto& s : previous_.sections) {
         for (const auto& c : s.chunks) {
-            const auto& pack = previous_.packs[c.pack];
-            if (pack.file != fresh_.file && fs::exists(dir_ / pack.file, ec)) {
+            if (there[c.pack]) {
                 known_.try_emplace(Key{c.hash, c.length}, c);
             }
         }
@@ -157,15 +171,19 @@ void PackWriter::keep(std::uint32_t id) {
                                        std::to_string(id),
                                    "ask had() first, or add the section");
     }
+    PackedSection kept{id, {}};
+    kept.chunks.reserve(it->chunks.size());
     for (const auto& c : it->chunks) {
-        if (!known_.contains(Key{c.hash, c.length})) {
+        const auto known = known_.find(Key{c.hash, c.length});
+        if (known == known_.end()) {
             throw core::IoError("cache::PackWriter::keep",
                                 "pack '" + previous_.packs[c.pack].file + "' of section " +
                                     std::to_string(id) + " is gone",
-                                "integrate a change and checkpoint again, or rebuild");
+                                "checkpoint again: the next one does without it");
         }
+        kept.chunks.push_back(known->second);
     }
-    sections_.push_back(*it);
+    sections_.push_back(std::move(kept));
 }
 
 void PackWriter::compact() {
@@ -242,8 +260,9 @@ PackIndex PackWriter::finish(const FaultHook& fault) {
         }
         fresh_.bytes = out_->size();
         written_ = out_->size();
-        out_->commit();
+        out_->commit(fault);
         out_.reset();
+        fresh_.identity = core::identify(dir_ / fresh_.file);
         renumber[fresh] = static_cast<std::uint32_t>(out.packs.size());
         out.packs.push_back(fresh_);
     }
@@ -277,7 +296,8 @@ std::shared_ptr<const CheckpointFile> CheckpointFile::open_once(const fs::path& 
         packs = decode_pack_index(*bytes);
     }
     std::vector<core::MappedFile> mapped;
-    for (const auto& p : packs.packs) {
+    for (auto& p : packs.packs) {
+        p.identity = core::identify(dir / p.file); // first: one put there since is not the one read
         auto file = core::MappedFile::open(dir / p.file);
         if (!file) {
             throw PackGone("cache::CheckpointFile::open", file.error().problem());

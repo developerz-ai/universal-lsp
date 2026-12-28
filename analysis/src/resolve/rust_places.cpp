@@ -5,6 +5,7 @@
 #include "rust_query.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace ulsp::analysis::resolve {
 
@@ -92,6 +93,26 @@ RustFound RustPaths::Query::crate_named(const RustSpace& from, std::string_view 
         });
     }
     return out;
+}
+
+bool RustPaths::Query::may_be_crate(const RustSpace& from, std::string_view name) {
+    static constexpr std::array sysroot{std::string_view{"alloc"}, std::string_view{"core"},
+                                        std::string_view{"proc_macro"}, std::string_view{"std"},
+                                        std::string_view{"test"}};
+    if (std::ranges::find(sysroot, name) != sysroot.end() ||
+        !ws_.cargo.packaged(ws_.files.path(from.file))) {
+        return true;
+    }
+    const auto crate = crate_named(from, name);
+    return crate.external || !crate.refs.empty();
+}
+
+RustFound RustPaths::Query::or_crate(RustFound start, const RustSpace& from,
+                                     std::string_view name) {
+    if (start.absent && may_be_crate(from, name)) {
+        start.add({.refs = crate_named(from, name).refs, .external = false, .doubt = true});
+    }
+    return start;
 }
 
 /// The modules at `dir` that declare `mod name`: of a file there, or inline in one

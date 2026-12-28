@@ -748,8 +748,8 @@ Limits that remain:
 
 - **The first look at a common name parses every file that writes it**: the column above. A new
   process starts with it again, and so does a reader that reopens its writer's cache.
-- **`explore` gets to it in steps** of 64 KiB, each about 30 ms: after 19 calls for `record`
-  nothing is left unread. `relations` of the symbol does it in one.
+- **`explore` gets to it in steps**, of 1 MiB since 1.3 (64 KiB when the table was made): the next
+  call goes on where the last one stopped. `relations` of the symbol does it in one.
 - **Without a parse `explore` of a common name is still two to three times what it was before it
   looked beside proven callers**: 36 ms against 14 for `record`. That is spread over the look
   at each file on disk (29 %), unpacking the facts of those that write the name (16 %) and the
@@ -777,8 +777,9 @@ Where the time went, and what was done:
   words of its code, a byte a word (+1% of a cache). A file it rules out stays closed if a stat
   shows that it is still the file that was indexed: 2.1 µs a file with the inodes in memory,
   15 ms for django's 6,824 files.
-- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them and
-  says how many it left; `relations` has no such bound.
+- **Files parsed to tell what a common word means there.** `explore` parses 64 KiB of them (1 MiB
+  since 1.3, [below](#measured-a-first-explore-2026-12-27)) and says how many it left; `relations`
+  has no such bound.
 - **Every file's facts decoded to say that there is no test** (2026-12-25): of a project without one,
   `impact` cost 86k instructions a file and `explore` 93k, where a question about the tests had just
   been added. Whether a test is in a file stands beside its facts now, as the filter does, and the
@@ -1111,3 +1112,127 @@ instead of 3,675 for a rare one, 24 files pending.
 
 The growth of the first three is held by step counts in `engine_steps_test` (`ManyUnused`,
 `WalkSteps.FunctionsOfOneNameAreLookedForOnce`).
+
+## Measured: a first `explore` (2026-12-27)
+
+1.3 made the first `explore` of a process slower (0.5 to 0.7 s in the middle of 22 projects). It says
+of the symbols asked about who else may use their names, and may parse 1 MiB for that where 1.2 stopped
+at 64 KiB: twice, for who depends on them and for their uses, and 256 KiB more for their tests. Half to
+four fifths of the instructions went into those parses.
+
+Median of 9 new processes, a GitHub runner with 4 processors; instructions are of all threads:
+
+| `explore`                                |  1.2.0 |  1.3.0 | before |    now | instructions  |
+| ---------------------------------------- | -----: | -----: | -----: | -----: | ------------- |
+| django, how `QuerySet.filter` builds SQL | 0.28 s | 0.53 s | 0.53 s | 0.29 s | 4.46 → 2.12 G |
+| django, `QuerySet.filter`                | 0.23 s | 0.32 s | 0.31 s | 0.22 s | 2.56 → 1.75 G |
+| neovim, how the LSP client attaches      | 0.09 s | 0.47 s | 0.49 s | 0.18 s | 4.71 → 1.57 G |
+| neovim, `nvim_buf_set_lines`             | 0.04 s | 0.18 s | 0.19 s | 0.18 s | 1.80 → 1.69 G |
+| swift-nio, how a scheduled task runs     | 0.21 s | 0.48 s | 1.51 s | 0.47 s | 5.20 → 2.50 G |
+| swift-nio, `ByteBuffer.writeInteger`     | 0.14 s | 0.08 s | 0.16 s | 0.11 s | 1.06 → 0.62 G |
+| symfony, how the router matches          | 0.33 s | 0.66 s | 0.64 s | 0.59 s | 4.94 → 4.45 G |
+| symfony, `HttpKernel.handle`             | 0.27 s | 0.47 s | 0.46 s | 0.36 s | 3.57 → 2.64 G |
+
+"Before" and "now" are built on the runner, the releases are the published binaries. The code of 1.3.0
+built there takes three times as long on Swift as the published one (1.6 s for the first question), so
+of swift-nio only "before" and "now" compare. Over MCP, about 40 questions each
+asked of a running daemon for the first time, median: django 136 → 118 ms, neovim 115 → 48,
+swift-nio 294 → 123, symfony 258 → 181.
+
+What it was, and what was done:
+
+- **Most of the files were parsed to be told that a name stands in a comment**: 48 of the 77 for the
+  django question. The extraction has the tree of each file in its hands, so now it writes down where
+  the comments and strings are (`analysis/extract/prose.hpp`), which makes an index 1.8 % larger. A
+  place in one is not asked of a tree, and neither is a variable of PHP. Such a place is charged to the
+  budget all the same, as its parse would be, so an answer looks at the files it did and says of the
+  same ones that it did not.
+- **The files with a use were decoded twice**, for the search and for the list: 184 of the 239 of a
+  django method. They are decoded once, ahead, on several threads.
+
+The answers are the same: 166 questions of the four projects, compared to the byte with the build before.
+Fourteen differ, each in what the summary and the last lines say of the source shown, which was wrong
+when that source had been left out.
+
+Guards: `engine_steps_test` (`ExploreSteps.WhatAnAnswerParsesHasABound`, which a larger budget fails,
+and `TheFilesOfItsUsersAreDecodedOnce`), `engine_name_uses_test` (`NameProse`: every word of every
+plugin's samples, by the index and by the tree; `NothingIsParsedForWhatACommentSays`).
+
+Limits that remain, and what was tried:
+
+- **django alone is back at 1.2.0.** neovim and symfony still take 1.3 to 4.5 times as long. What is
+  left is parsing code: 35 files for `nvim_buf_set_lines`, where a query for the languages in a Lua
+  string is much of it, and 44 for the router question even without the files of `match`.
+- **A word of the language is a word of the code.** 98 of 132 files of symfony are parsed for a method
+  `match`, which PHP 8 has as a keyword. Left out of the filter (`analysis/extract/code_words.hpp`) the
+  router question took 0.46 s instead of 0.59, but the filter then said of a file with
+  `t.operator bool()` that it does not have that name: a use was lost. It wants a rule that knows which
+  words a name can have.
+- **Rust has no such map.** Its strings name what is in scope, so only its comments would be in it, and
+  ripgrep's index went over its size limit (0.505 of the source, 0.5 allowed).
+- **The parses that are left run on one thread.** Files opened ahead of a budget were for nothing
+  wherever a name ended inside a batch: twice the instructions for the swift-nio question.
+
+## Measured: all that nothing uses in a large repository (2026-12-27)
+
+`map` with `mode: unreferenced` took 1.2 s on Kubernetes and 40 s on VS Code, which has fewer files. A
+profile of each (release build, one thread, 4-core runner) says why. The time goes with neither the
+files nor the symbols, but with the definitions that no edge reaches: the text of the repository is
+searched for the name of each. Kubernetes has 564, for Go's tables tell most of its uses. VS Code has
+20,773, and each is some common word in another file, where only the syntax tells what it means.
+
+| Project        | No edge reaches | Unused of them | Of the time: parsing again | Else                                           |
+| -------------- | --------------: | -------------: | -------------------------: | ---------------------------------------------- |
+| kubernetes     |             564 |            409 |             (1.2 s in all) |                                                |
+| home-assistant |          17,692 |          2,711 |                       13 % | 42 %: judging a name at definitions of others  |
+| vscode         |          20,773 |          2,636 |                       61 % | 10 %: accessors, that TypeScript does not have |
+| godot          |          21,686 |          4,063 |                       74 % |                                                |
+| spark          |          16,709 |          1,075 |                       70 % | 12 %: which definitions are one symbol         |
+| flutter        |          58,208 |          4,368 |                       79 % |                                                |
+
+What changed, each without a change to the answer but the second:
+
+- **The files are judged on all cores** (`engine/src/index/file_judge.hpp`), some hundreds at a time,
+  the longest first, and put together in their order. In windows of 32 the threads waited for the one
+  that had the longest file: two did 1.4 times the work of one. What is known of each symbol is made
+  on all of them too.
+- **A getter is a property in Kotlin alone.** `x.size` in TSX was a use of TypeScript's `getSize()`,
+  and each such file was read for it, its facts kept in memory until the answer was out.
+- **Who is related is looked for from below** (`AskedName::relatives`). From a base down there are more
+  types than the 256 a walk goes, so each method of a name was judged at every other definition of
+  the name: 10.8 of 11 million judgements on home-assistant. Who calls the base is asked once for all that
+  override it (`engine/src/index/through_bases.hpp`).
+- **A script is searched for templates only where a name stands in one** (`SyntaxText::covering`): a
+  sixth of the time on VS Code.
+
+`map --mode unreferenced --json`, release builds of the commit before and after, by turns in one run on
+a runner with 4 threads on 2 cores (EPYC 7763); the median of three:
+
+| Project |            Time |    Peak memory |  Processor time |
+| ------- | --------------: | -------------: | --------------: |
+| vscode  | 50.0 s → 19.4 s | 1217 → 847 MiB | 48.6 s → 67.9 s |
+| bun     | 45.7 s → 20.3 s | 1204 → 844 MiB | 42.1 s → 59.3 s |
+| spark   | 32.0 s → 15.2 s |  320 → 383 MiB | 31.6 s → 53.8 s |
+| godot   |  19.7 s → 9.3 s |  281 → 300 MiB | 19.6 s → 31.9 s |
+
+The processor time is higher because two threads share a core there. A runner with newer cores (Xeon
+6973P) took 11.3 s for VS Code, 8.5 s for Spark and 4.9 s for Godot. The aim, 5 s on the largest, is not
+reached. What is left is parsing: 142 MB of source on VS Code.
+
+The complete lists, of 15,000 to 21,000 rows each, are the same on Spark and Godot. VS Code has 19 rows
+more and Bun 5, all of them `getX` and `setX` that the accessor rule had hidden. `impact` with a large
+diff searches the same way: 8.4 s → 5.8 s on Spark, 8.2 s → 3.9 s on Godot. On VS Code and Bun it ends at
+its deadline as before, and has read more files by then. `affected` takes as long as it did.
+
+Tried on the places of whole runs and left: to ask the facts of all files before any is parsed. On
+godot and ASP.NET Core it saves 2 % of the parsing, on VS Code a sixth. A CSS class of VS Code (7,800 of
+the names) no facts settle, and what is parsed for a sheet's names is parsed again for a script's:
+35 of 142 MB. And to go by a file's indexed words where it has a name in prose alone: that saved 2 %
+of the parses on VS Code and lost real uses, for the words take a program in a string that a value
+cuts in two (`s"$a.close($b);"`) for prose.
+
+Guards: `NameSteps.MembersOfOneBaseAreNotAskedAboutEachOther`, `NameSteps.ATemplateIsReadForWhatStandsInIt`
+and `ManyUnused` in `engine_steps_test` (the work grows with the names and the files, not with their
+product), `NameWords.WhatIsReadIsNotJudgedByItsWords`, and `engine_name_threads_test`
+(several threads say what one does, wherever the limit or the deadline ends it, and open nothing once
+the time is up).

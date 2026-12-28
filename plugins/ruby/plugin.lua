@@ -99,6 +99,33 @@ return {
     },
   },
 
+  -- Active Job and Sidekiq run a job's `perform`, whoever is told to: `SyncJob.perform_later(1)`,
+  -- `SyncJob.set(wait: 5).perform_later(1)`, `ActiveJob.perform_all_later(SyncJob.new(1))`. Of
+  -- `enqueue` (`SyncJob.new(1).enqueue`, Delayed Job) and `push_bulk` (sidekiq-bulk) others have
+  -- one too.
+  runs = {
+    {
+      method = "perform",
+      calls = {
+        "perform_later", "perform_now", "perform_async", "perform_in", "perform_at", "perform_bulk",
+        "perform_sync", "perform_inline",
+      },
+      through = { "set" },
+      given = { "perform_all_later" },
+    },
+    {
+      method = "perform", calls = { "enqueue", "push_bulk" }, through = { "set" }, given = { "enqueue" },
+      common = true,
+    },
+  },
+
+  -- `UserMailer.with(user: user).welcome`: a mailer's action is a method of its instances.
+  -- `Devise::Mailer` is one of a gem that applications build theirs on.
+  actions = {
+    bases = { "ActionMailer::Base", "ApplicationMailer", "Devise::Mailer" },
+    through = { "with" },
+  },
+
   receivers = {
     constructors = { "initialize" },
     instance_separator = "#", -- `Publish#call`; `Publish.call` is `def self.call`

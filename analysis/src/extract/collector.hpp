@@ -14,6 +14,7 @@
 #include "csharp_records.hpp"
 #include "doc_comments.hpp"
 #include "routes.hpp"
+#include "ruby_delegates.hpp"
 #include "ruby_examples.hpp"
 
 #include <cstddef>
@@ -50,6 +51,7 @@ enum class RoleKind : std::uint8_t {
     receiver,
     def,
     def_skip,
+    def_implicit,
     def_until,
     ref,
     ref_class,
@@ -294,6 +296,9 @@ private:
         bool titled = false;     // title_tests(): TestKind::titled
         bool on_class = false;   // @definition.method.static: modifier::static_
         bool heading = false;    // @definition.section.title: nothing is written in it
+        /// @definition.method.delegated: what stands before the name, `cart` of `cart_total`.
+        std::string_view lead{};
+        bool hidden = false; // `private: true` of that call
     };
 
     struct RawRef {
@@ -317,6 +322,8 @@ private:
         std::string_view receiver{};
         TSNode type{};    // @binding.type of the local `owner` is; may be null
         bool key = false; // @reference.<context>.key: `also`, of an object nothing spells
+        /// What the method around it, a @definition.method.delegated, calls.
+        std::optional<RubyDelegate> delegate{};
     };
 
     struct RawImportPiece {
@@ -422,7 +429,8 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::unordered_map<const void*, TSNode> import_parts_; // by node id: its statement
     std::pmr::vector<RawPartName> part_names_;
-    std::pmr::unordered_set<const void*> no_defs_; // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> no_defs_;  // `@definition.skip`, by node id
+    std::pmr::unordered_set<const void*> implicit_; // `@definition.implicit`: names, by node id
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawProvider> providers_;
     std::pmr::vector<TSNode> not_provided_; // @reference.provided.not

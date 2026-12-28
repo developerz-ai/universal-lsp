@@ -167,7 +167,7 @@ Django, 0.49 million lines, on a shared GitHub runner:
 | The same, per million lines                       | 8.4 s    | ≤ 12.0 s |
 | `ulsp sync` with nothing changed                  | 54 ms    | ≤ 200 ms |
 | `ulsp search`, a new process                      | 71 ms    | ≤ 250 ms |
-| `ulsp impact`, a new process                      | 64 ms    | ≤ 250 ms |
+| `ulsp impact`, a new process                      | 87 ms    | ≤ 250 ms |
 | One save until the daemon answers with it, median | 29 ms    | ≤ 40 ms  |
 | Daemon memory per million lines                   | 34 MB    | ≤ 150 MB |
 | Index on disk, against the source                 | 0.44×    | ≤ 0.50×  |

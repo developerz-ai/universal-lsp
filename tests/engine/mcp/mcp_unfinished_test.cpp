@@ -24,7 +24,7 @@ protected:
 
     /// A repository nobody has indexed, and nobody is about to.
     void start_cold() {
-        start(false, std::chrono::minutes{1}); // time is not what cuts these answers
+        start(false);
         while (auto slot = registry_->options().host.slots->try_take()) {
             held_.push_back(std::move(*slot));
         }
@@ -124,6 +124,71 @@ TEST_F(EngineMcpUnfinished, NoToolAnswersOfAnUnfinishedIndexAsOfAWholeOne) {
             }
         }
     }
+}
+
+// "Nothing here is spelled like it" of an index that has read nothing sends an agent away from a
+// name that is there: it says how much is still to be read, and offers the same question again.
+TEST_F(EngineMcpUnfinished, ANameThatIsNotFoundYetMayBeInAFileStillToBeRead) {
+    start_cold();
+    for (const auto& [tool, argument] : {std::pair{"symbol", "handle"}, {"explore", "query"}}) {
+        const auto r = call(tool, std::string("{\"") + argument + R"(":"zzqqxx"})");
+        EXPECT_EQ(r.text.find("Nothing here is spelled like it"), std::string::npos) << r.text;
+        EXPECT_EQ(r.text.find("not indexed.\n"), std::string::npos) << r.text;
+        EXPECT_NE(r.text.find("still to be read"), std::string::npos) << r.text;
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 2U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool, tool) << r.text;
+        EXPECT_NE(next[1].arguments.find("zzqqxx"), std::string::npos) << r.text;
+    }
+    finish();
+    EXPECT_NE(call("symbol", R"({"handle":"zzqqxx"})").text.find("Nothing here is spelled like it"),
+              std::string::npos);
+}
+
+// The same question is the same call: asked without its bounds it has another answer.
+TEST_F(EngineMcpUnfinished, TheCallToMakeAgainKeepsItsOptions) {
+    start_cold();
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"explore", R"({"query":"zzqqxx","max_files":1,"budget_chars":2500,"dedup":true})"},
+             {"symbol", R"({"handle":"zzqqxx"})"},
+             {"search", R"({"query":"zzqqxx","kind":"class","lang":"go","path":"go","limit":3})"},
+         }) {
+        const auto r = call(tool, arguments);
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 2U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool + next[1].arguments, tool + " " + arguments) << r.text;
+    }
+}
+
+// What is near the name so far is no answer yet: the question comes first, and then the near one.
+TEST_F(EngineMcpUnfinished, AskingAgainComesBeforeTheNearestName) {
+    start_cold();
+    for (const auto& [tool, arguments] : std::vector<std::pair<std::string, std::string>>{
+             {"search", R"({"query":"parseConfig","kind":"class","limit":3})"},
+             {"symbol", R"({"handle":"parseConfg"})"},
+         }) {
+        const auto r = call(tool, arguments);
+        const auto next = r.next();
+        ASSERT_EQ(next.size(), 3U) << r.text;
+        EXPECT_EQ(next[0].tool, "settle") << r.text;
+        EXPECT_EQ(next[1].tool + next[1].arguments, tool + " " + arguments) << r.text;
+        EXPECT_EQ(next[2].tool, "symbol") << r.text;
+        EXPECT_NE(next[2].arguments.find('#'), std::string::npos) << r.text;
+    }
+}
+
+// The first ten of thousands by path are dotfiles: they tell nobody whether his file is among them.
+TEST_F(EngineMcpUnfinished, FilesNotReadAreNamedOnlyWhenAllOfThemAre) {
+    for (int i = 0; i < 20; ++i) {
+        ulsp::test::spit(repo() / ("more_" + std::to_string(i) + ".py"), "x = 1\n");
+    }
+    start_cold();
+    const auto r = call("settle", R"({"timeout_ms":50})");
+    EXPECT_NE(line(r.text, "summary").find("cut short"), std::string::npos) << r.text;
+    EXPECT_EQ(r.text.find("not in this answer"), std::string::npos) << r.text;
+    EXPECT_NE(line(r.text, "index").find("pending "), std::string::npos) << r.text;
 }
 
 TEST_F(EngineMcpUnfinished, TheSameQuestionIsAnsweredWholeOnceNothingIsPending) {

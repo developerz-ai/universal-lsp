@@ -1,9 +1,7 @@
 // A method and what it overrides, both ways: who calls the one may run the other
-// (callers.hpp), and none of them writes its name (NameUses::through).
+// (callers.hpp), and none of them writes its name (index/through_bases.hpp).
 #include "engine/index/callers.hpp"
-#include "engine/index/name_uses.hpp"
 #include "engine/index/queries.hpp"
-#include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
 #include <map>
@@ -118,30 +116,9 @@ std::vector<QueryEdge> overriders_of(const IndexSnapshot& snap, std::uint32_t no
     return out;
 }
 
-void through_bases(const IndexSnapshot& snap, std::uint32_t node, NameUses& out) {
-    const auto& g = snap.graph();
-    out.overridden = overridden_by(snap, node);
-    for (const auto beside : overridden_beside(snap, node)) {
-        if (std::ranges::find(out.overridden, beside) == out.overridden.end()) {
-            out.overridden.push_back(beside);
-        }
-    }
-    std::set<std::uint32_t> users;
-    for (const auto base : out.overridden) {
-        for (const QueryEdge& e : g.entity_in(base)) {
-            if (is_dependency(e.kind) && g.canonical(e.node) != g.canonical(node)) {
-                users.insert(e.node);
-            }
-        }
-    }
-    out.through = users.size();
-    out.overrides_unseen =
-        out.overridden.empty() && std::ranges::any_of(g.entity(node), [&](std::uint32_t twin) {
-            const auto& ref = g.ref(twin);
-            const auto& defs = snap.files()[ref.file]->extracted->surface().defs;
-            return (defs.modifiers[snap.row_def(ref.row)] &
-                    analysis::extract::modifier::override_) != 0;
-        });
+bool runs_unnamed(const IndexSnapshot& snap, Row row) {
+    const auto& defs = snap.files()[snap.row_file(row)]->extracted->surface().defs;
+    return (defs.modifiers[snap.row_def(row)] & analysis::extract::modifier::implicit) != 0;
 }
 
 } // namespace ulsp::indexer

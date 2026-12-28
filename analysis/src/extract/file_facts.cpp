@@ -12,6 +12,7 @@
 #include "code_spans.hpp"
 #include "collector.hpp"
 #include "cpp_scopes.hpp"
+#include "framework_runs.hpp"
 #include "refs_rows.hpp"
 #include "rust_attributes.hpp"
 #include "rust_given_items.hpp"
@@ -222,9 +223,19 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (given) {
         given->into(facts, bytes, context.scratch);
     }
-    if (context.words != nullptr) {
+    if (context.words != nullptr || context.prose != nullptr) {
         std::ranges::sort(guests, {}, &Span::begin);
-        *context.words = code_words(facts, root, bytes, guests);
+        const bool page = is_page(facts.language);
+        const bool walked = !page || facts.language == "php"; // of a page nothing is prose alone
+        const auto prose = walked ? find_prose(root, bytes, page) : std::vector<Prose>{};
+        if (context.words != nullptr) {
+            *context.words = code_words(facts, bytes, prose, guests);
+        }
+        // Rust's strings name what is in scope (`"{run}"`), so a map of it would be of comments
+        // alone: too little for what it adds to an index, which ripgrep's has no room for.
+        if (context.prose != nullptr && walked && facts.language != "rust") {
+            *context.prose = encode_prose(prose, bytes, guests);
+        }
     }
     if (facts.language == kDocument &&
         !detail::code_spans_into(facts, root, bytes, context.stop, context.scratch)) {
@@ -242,6 +253,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         types::annotate(*inferred, facts, root, bytes);
     }
     detail::type_subject(facts, described);
+    detail::add_framework_runs(facts, language.rules().runs, root, bytes);
     // A key of an object that nothing says the type of is no reference.
     detail::keep_named_refs(facts, [&facts](std::uint32_t r) {
         return facts.refs.receiver_type[r].length != 0 ||

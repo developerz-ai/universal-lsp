@@ -29,7 +29,7 @@ const std::vector<TypeRename>& type_renames() {
         {"Java", "java", "till/Till.java", "class |Till {\n  |Till() {}\n  |Till(int n) {}\n}\n",
          "till/Use.java", "class Use {\n  Till run() { return new Till(3); }\n}\n"},
         {"Csharp", "csharp", "till/Till.cs",
-         "class |Till {\n  public |Till(int n) {}\n  ~Till() {}\n}\n", "till/Use.cs",
+         "class |Till {\n  public |Till(int n) {}\n  ~|Till() {}\n}\n", "till/Use.cs",
          "class Use {\n  Till Run() { return new Till(3); }\n}\n"},
         {"Cpp", "cpp", "till/till.hpp",
          "#pragma once\nclass |Till {\npublic:\n  explicit |Till(int n);\n  ~Till();\n"
@@ -37,6 +37,18 @@ const std::vector<TypeRename>& type_renames() {
          "till/till.cpp",
          "#include \"till.hpp\"\nTill::Till(int n) {}\nTill::~Till() {}\n"
          "int Till::count() const { return 1; }\n"},
+        {"CppConversion", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {};\nstruct Row {\n  operator |Till() const;\n"
+         "  operator const |Till&() const;\n};\n",
+         "till/row.cpp", "#include \"till.hpp\"\nRow::operator Till() const { return Till(); }\n"},
+        {"CsharpConversion", "csharp", "till/Row.cs",
+         "class |Till { }\nclass Row {\n"
+         "  public static explicit operator |Till(Row row) => null;\n}\n",
+         "till/Use.cs", "class Use {\n  Till Run(Row row) { return (Till)row; }\n}\n"},
+        {"CppInItsClass", "cpp", "till/till.hpp",
+         "#pragma once\nstruct |Till {\n  ~|Till() { shut(); }\n  void shut() {}\n"
+         "  |Till& operator=(const Till& other) { return *this; }\n};\n",
+         "till/use.cpp", "#include \"till.hpp\"\nvoid run() { Till till; }\n"},
     };
     return kCases;
 }
@@ -149,6 +161,26 @@ TEST_F(LspSymbolParts, OfAnotherFileStopTheRename) {
     EXPECT_NE(std::string(reply.message()).find("may be this symbol's (till/b.cs:2)"),
               std::string::npos)
         << reply.message();
+}
+
+/// What runs an operator is not found, so a rename of one would leave it behind.
+class LspOperatorRename : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "till/till.hpp", text_);
+        LspNavigation::SetUp();
+    }
+
+    std::string text_ = "struct Till {\n  bool operator==(int) const { return true; }\n};\n";
+};
+
+TEST_F(LspOperatorRename, IsRefused) {
+    const auto here = uri("till/till.hpp");
+    open(here, text_, "cpp");
+    const auto reply =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + here + R"("},"position":)" +
+                                           position(1, 9) + R"(,"newName":"same"})");
+    EXPECT_NE(reply.error(), 0);
 }
 
 /// A property that a file of another language uses by its getter.
@@ -318,6 +350,47 @@ TEST_F(LspFamilyRename, AnAssociationStopsItAndABareSuperDoesNot) {
     const auto along = rename("lib/port.rb", port, "ruby", "pace");
     ASSERT_EQ(along.error(), 0) << along.message();
     EXPECT_EQ(edited(along, uri("lib/port.rb"), port), with(port, "pace", "Fresh"));
+}
+
+// `perform_later` runs `perform` and does not spell it: it is a reference, and no rename writes it.
+TEST_F(LspFamilyRename, AnEnqueueStopsTheMethods) {
+    const std::string job = "class Job\n  def perform\n  end\nend\n";
+    spit(repo() / "lib/job.rb", job);
+    spit(repo() / "lib/run.rb", "Job.perform_later\n");
+    settle_index();
+    const auto refused = rename("lib/job.rb", job, "ruby", "perform");
+    EXPECT_NE(refused.error(), 0);
+    const std::string why(refused.message());
+    EXPECT_NE(why.find("1 place(s) name it in another spelling"), std::string::npos) << why;
+    EXPECT_NE(why.find("lib/run.rb:1"), std::string::npos) << why;
+    const auto refs =
+        request("textDocument/references", R"({"textDocument":{"uri":")" + uri("lib/job.rb") +
+                                               R"("},"position":)" + position(1, 7) +
+                                               R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    const auto locations = refs.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("uri").as_string(), uri("lib/run.rb"));
+    const auto range = locations.front().require("range");
+    EXPECT_EQ(range.require("start").require("character").as_uint32(), 4U);
+    EXPECT_EQ(range.require("end").require("character").as_uint32(), 17U);
+}
+
+// The word of a `delegate` is the name of both methods: written for one, the other has none.
+TEST_F(LspFamilyRename, ADelegateStopsBoth) {
+    const std::string cart = "class Cart\n  def tally\n  end\nend\n";
+    const std::string order = "class Order\n  def initialize\n    @cart = Cart.new\n  end\n"
+                              "  delegate :tally, to: :@cart\nend\n";
+    spit(repo() / "lib/cart.rb", cart);
+    spit(repo() / "lib/order.rb", order);
+    settle_index();
+    for (const auto& [path, text] : {std::pair{"lib/cart.rb", cart}, {"lib/order.rb", order}}) {
+        const auto refused = rename(path, text, "ruby", "tally");
+        EXPECT_NE(refused.error(), 0) << path;
+        EXPECT_NE(std::string(refused.message()).find("name another method by the same word"),
+                  std::string::npos)
+            << path << ": " << refused.message();
+    }
 }
 
 // A base that only may declare the method stops the MCP tool, which can be told to go on.

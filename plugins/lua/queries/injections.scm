@@ -12,4 +12,5 @@
     (string
       content: _ @injection.content
       (#set! injection.language "c"))))
+  (#set! injection.text "cdef")
   (#eq? @_cdef_identifier "cdef"))

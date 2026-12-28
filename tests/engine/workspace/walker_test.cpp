@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <string>
 #include <system_error>
@@ -241,5 +242,26 @@ TEST(EngineWalker, StartWithoutTrailingSlashIsABug) {
     Fixture fx;
     EXPECT_THROW(static_cast<void>(fx.run({"a"})), ulsp::core::InvariantError);
 }
+
+#ifdef _WIN32
+// Windows takes any 16-bit units for a name. `path::u8string` throws for half a surrogate pair,
+// and one such file was the end of every walk. It reads as U+FFFD, which is the name of another.
+TEST(EngineWalker, ANameThatIsNoTextIsReportedAndTakenForNoOther) {
+    Fixture fx;
+    fx.file("a.c");
+    const std::wstring half{wchar_t{0xD83D}, L'.', L'c'};
+    std::ofstream(fx.dir.path() / half) << "int longer_than_the_other;";
+    ASSERT_TRUE(fs::exists(fx.dir.path() / half));
+    fs::create_directory(fx.dir.path() / std::wstring{wchar_t{0xDE00}});
+    std::ofstream(fx.dir.path() / L"\xfffd.c") << "int b;";
+    const WalkResult result = fx.run();
+    EXPECT_EQ(paths_of(result), (std::vector<std::string>{"a.c", "\ufffd.c"}));
+    EXPECT_EQ(result.files.back().stat.size, 6U) << "of the file that is called so";
+    ASSERT_EQ(result.problems.size(), 2U);
+    for (const auto& problem : result.problems) {
+        EXPECT_NE(problem.reason.find("name"), std::string::npos) << problem.reason;
+    }
+}
+#endif
 
 } // namespace

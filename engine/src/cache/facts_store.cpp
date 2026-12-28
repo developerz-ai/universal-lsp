@@ -3,7 +3,8 @@
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 
-#include <system_error>
+#include <algorithm>
+#include <cstddef>
 #include <unordered_set>
 #include <utility>
 
@@ -15,6 +16,15 @@ using analysis::extract::FactsKey;
 using analysis::extract::FactsKeyHash;
 
 constexpr std::uint32_t entries_section = 1;
+
+/// Every checkpoint of a changed file adds a segment, of some KiB for one save. Whoever loads the
+/// cache opens them all, so once there are this many small ones they are written as one.
+constexpr std::size_t most_small_segments = 64;
+constexpr std::uint64_t small_segment = std::uint64_t{64} << 10U;
+
+bool is_small(const FactsSegment& s) noexcept {
+    return s.bytes < small_segment;
+}
 
 } // namespace
 
@@ -43,6 +53,7 @@ FactsSegment store_segment(const fs::path& dir, std::uint64_t sequence, EncodedS
     FactsSegment out{"facts-" + std::to_string(sequence) + ".ulf", std::move(encoded.keys),
                      encoded.bytes.size()};
     write_atomic(dir / out.file, encoded.bytes, fault);
+    out.identity = core::identify(dir / out.file);
     return out;
 }
 
@@ -61,29 +72,27 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
         }
     }
     // Segments a concurrent writer's cleanup removed no longer count, nor does one that
-    // writer has given the name of a removed one: its size tells it apart.
-    std::error_code ec;
-    std::erase_if(previous, [&](const FactsSegment& s) {
-        return fs::file_size(dir / s.file, ec) != s.bytes || ec;
-    });
+    // writer has given the name of a removed one.
+    std::erase_if(previous,
+                  [&](const FactsSegment& s) { return !core::still_is(dir / s.file, s.identity); });
     std::size_t total = 0;
     std::size_t dead = 0;
-    std::unordered_set<FactsKey, FactsKeyHash> stored;
     for (const auto& s : previous) {
-        for (const auto& k : s.keys) {
-            ++total;
-            if (live.contains(k)) {
-                stored.insert(k);
-            } else {
-                ++dead;
-            }
-        }
+        total += s.keys.size();
+        dead += static_cast<std::size_t>(
+            std::ranges::count_if(s.keys, [&](const FactsKey& k) { return !live.contains(k); }));
     }
     FactsWrite out;
     out.compacted = total != 0 && dead * 2 > total;
     if (out.compacted) {
         previous.clear();
-        stored.clear();
+    } else if (std::ranges::count_if(previous, is_small) >=
+               static_cast<std::ptrdiff_t>(most_small_segments)) {
+        std::erase_if(previous, is_small);
+    }
+    std::unordered_set<FactsKey, FactsKeyHash> stored;
+    for (const auto& s : previous) {
+        stored.insert(s.keys.begin(), s.keys.end());
     }
     std::vector<const indexer::Extracted*> unique;
     for (const auto& [key, ex] : live) {
@@ -95,7 +104,7 @@ FactsWrite write_facts(const fs::path& dir, std::uint64_t sequence,
     if (unique.empty()) {
         return out;
     }
-    out.segments.push_back(store_segment(dir, sequence, encode_segment(unique)));
+    out.segments.push_back(store_segment(dir, sequence, encode_segment(unique), fault));
     out.written = out.segments.back().bytes;
     return out;
 }

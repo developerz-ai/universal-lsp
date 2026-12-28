@@ -24,6 +24,17 @@ void RustFound::add(const RustFound& other) {
     }
     external = external || other.external;
     doubt = doubt || other.doubt;
+    absent = absent || other.absent;
+    open = open || other.open;
+}
+
+void RustFound::follow(const RustFound& start) {
+    open = open || start.open;
+    if (!refs.empty()) {
+        doubt = doubt || start.doubt;
+        // Of two modules of a name that a build picks one of, one may lack it.
+        absent = absent || start.absent || start.refs.size() > 1;
+    }
 }
 
 void RustTrace::add(const RustTrace& other) {
@@ -126,6 +137,38 @@ void RustPaths::clear() {
     uses_.clear();
     answers_.clear();
     hands_.clear();
+    item_calls_.clear();
+    writers_.clear();
+    unseen_.clear();
+}
+
+const RustPaths::ItemCalls& RustPaths::item_calls(const RustSpace& in) {
+    static const ItemCalls none;
+    const auto [known, first] = item_calls_.try_emplace(in.file);
+    auto& modules = known->second;
+    if (first) {
+        const auto& record = ws_.records[in.file];
+        const auto& facts = record.surface();
+        const auto around = [&](std::uint32_t at) -> ItemCalls& {
+            auto module = extract::definition_at(facts, at);
+            while (module != extract::kNone && facts.defs.kind[module] != DefKind::module) {
+                module = facts.defs.parent[module];
+            }
+            return modules[module == extract::kNone
+                               ? std::string{}
+                               : std::string(facts.str(facts.defs.qualified_name[module]))];
+        };
+        for (std::size_t call = 0; call < record.rust_item_calls.size(); ++call) {
+            ++ws_.candidates_examined;
+            around(record.rust_item_calls[call].at).written.push_back(call);
+        }
+        for (std::uint32_t call = 0; call < facts.given->size(); ++call) {
+            ++ws_.candidates_examined;
+            around(facts.given->text[call].begin - 1).given.push_back(call);
+        }
+    }
+    const auto calls = modules.find(in.inner);
+    return calls == modules.end() ? none : calls->second;
 }
 
 const RustUses& RustPaths::uses(FileId file) {

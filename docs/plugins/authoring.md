@@ -271,6 +271,11 @@ These captures say what a shape alone does not:
   has the name it would have beside it.
 - `@definition.method.static`: a method of the class itself that no word of its own says is one
   (Rails' `scope :open, -> { ... }`).
+- `@definition.method.delegated`: a method that a call makes, which calls one of another object:
+  Ruby's `delegate :total, to: :cart` and `def_delegators :@cart, :total`. The engine reads the
+  call around the name (`analysis/src/extract/ruby_delegates.cpp`): the options of Active Support
+  and of Forwardable, and what the method is called on. **Provisional**: it may change in a minor
+  release.
 - `@definition.<kind>.until`: a definition only up to the first `@definition.until` of the file: PHP's
   `define('X', 1)` declares a global constant until a `namespace` statement stands before it. Say
   "none after that statement" this way: an optional sibling in front of what is wanted
@@ -279,6 +284,11 @@ These captures say what a shape alone does not:
 - `@definition.skip`: the node has no definition, whatever else captures one at it. For a case told
   by what stands after the names: JavaScript's `const { a, b } = load()` defines them,
   `const { a, b } = require("x")` imports them.
+- `@definition.implicit`, on the name of a definition that another pattern has: code runs it without
+  writing that name: an operator, Kotlin's `operator fun get`, Lua's `__index`. It is left out of the
+  list of what nothing uses, an answer about its uses says that such a run is not looked for, and
+  `rename` refuses it. C++ operators, and the conversions and destructors of C++ and C#, have it on
+  their own.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.
@@ -392,6 +402,15 @@ plugin's query loads:
   key of Go's `sizes{total: 1}`. A rename of such a local refuses and names the place.
 - `@local.interpolated`: a string whose `{name}` reads `name`; `@local.interpolated.unsure`: one
   that may be such a string.
+
+**Type parameters.** `T` of `class Box<T>` is asked as a local is, in scopes of its own: a value of
+the name beside it is another thing. Only an editor reads these too.
+
+- `@local.type` on the name where it is declared, `@local.type.scope` on the declaration that has it:
+  seen in the whole of it, before its place too. `@local.type.scope.from` with
+  `@local.type.scope.to`: from the start of the first node to the end of the second, as TypeScript's
+  `infer U` is.
+- `@local.type.reference`: a name read as a type, a parameter or not.
 
 **Fields that a pattern reads.** `path` of `const { path } = route` binds a variable and names
 a field of what `route` is. Go to definition goes to the field where that type is known, and to
@@ -551,6 +570,46 @@ Rails does, by the name of the model from the inside out, and gives a `type_of` 
 a member. `@reference.association.many` captures a name of several (`has_many :bars`), which
 `singular` turns into that of one. A word that `@literal.acronym` has is looked up in its spelling
 too: `has_one :http_log` finds `HTTPLog` where a file says `inflect.acronym "HTTP"`.
+
+### `runs` and `actions`
+
+**Provisional**: which frameworks run a method under another name is still being learned.
+
+```lua
+runs = {
+  { method = "perform",                      -- of a new instance
+    calls = { "perform_later", "perform_in" }, -- on the class: `SyncJob.perform_later(1)`
+    through = { "set" },                     -- `SyncJob.set(wait: 5).perform_later(1)`
+    given = { "perform_all_later" } },       -- with instances: `perform_all_later(SyncJob.new(1))`
+  { method = "perform", calls = { "enqueue" }, common = true },
+},
+```
+
+A framework that defines `perform_later` is no part of the workspace, so without this nobody calls
+`perform`. With it each such call is one of `perform` too, at the same place, and its edge is as
+good as what tells the class: proven for `SyncJob.perform_later` and for a variable that holds a
+`SyncJob`, a guess for `job.perform_later` where nothing says what `job` is. `common = true` is for
+a word that other things have a method for (`dispatch`, `enqueue`): then only a call that tells the
+class counts, and no guess is made. A class that defines `perform_later` itself runs its own, and
+its body says what that calls. A rename of `perform` stops at these calls: they do not spell it.
+
+Use it only where the name of the method is fixed. Ruby has it for Active Job, Sidekiq (with
+`push_bulk` of sidekiq-bulk) and Delayed Job, PHP for Laravel's `dispatch` (`handle`), Python for a
+Celery task that is a class (`delay` runs `run`).
+
+```lua
+actions = {
+  bases = { "ActionMailer::Base" },          -- whose subclasses take the call
+  through = { "with" },                      -- `UserMailer.with(user: 1).welcome`
+},
+```
+
+A class that is built on one of `bases` makes an instance for a call on the class:
+`UserMailer.welcome(user)` is a call of the public `UserMailer#welcome`. Read in Ruby.
+
+A name with a namespace in `bases`, or in `models` of `associations`, is the library's class wherever
+it stands. One without (`ApplicationMailer`) is a name that applications give theirs: it counts where
+no class here has it, and else what that class is built on decides.
 
 ### `receivers`
 

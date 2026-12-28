@@ -10,16 +10,23 @@ import { scratchDir } from '../lib/scratch.ts';
  * Two jobs of one pull request against a `gh` that serves what the first one packed: what the
  * second finds, what it hands on, and that a missing donor is never an error.
  */
-async function bench(event = 'pull_request') {
+async function bench(event = 'pull_request', ref = 'refs/heads/main') {
   const scratch = scratchDir('ulsp-handover-test-');
   const root = scratch.dir;
   const served = join(root, 'served');
   mkdirSync(join(root, 'bin'));
   mkdirSync(served);
   // gh run download <run> -R <repo> -p <pattern> -D <dir>: a directory for each artifact.
+  // One with a file <artifact>.refused beside it fails.
+  // gh api repos/<repo>/actions/runs/<run>/artifacts?…: their names.
   await Bun.write(
     join(root, 'bin/gh'),
-    `#!/bin/sh\n[ "$1 $2 $6" = "run download -p" ] || exit 9\ncd "${served}/$3" || exit 1\ncp -r $7 "$9"\n`,
+    `#!/bin/sh
+if [ "$1" = api ]; then run=\${2%/artifacts*}; ls "${served}/\${run##*/}" 2> /dev/null; exit 0; fi
+[ "$1 $2 $6" = "run download -p" ] || exit 9
+cd "${served}/$3" && [ ! -e "$7.refused" ] || exit 1
+cp -r $7 "$9"
+`,
   );
   chmodSync(join(root, 'bin/gh'), 0o755);
   const job = (name: string) => {
@@ -35,7 +42,9 @@ async function bench(event = 'pull_request') {
         GITHUB_OUTPUT: join(temp, 'out'),
         GITHUB_REPOSITORY: 'o/r',
         DONOR_RUNS: '[12, 11]',
+        GITHUB_RUN_ID: '20',
         GITHUB_EVENT_NAME: event,
+        GITHUB_REF: ref,
       };
       return run(['bun', 'run', `${REPO_ROOT}/scripts/ci/handover.ts`, ...argv], REPO_ROOT, env);
     };
@@ -223,6 +232,67 @@ describe('the handover between CI runs', () => {
     const refused = await job.attempt('fetch', job.dir, 'objects-tidy-*');
     expect(refused.code).not.toBe(0);
     expect(refused.stderr).toContain("only a pull request's run takes a donor's files");
+    const part = await job.attempt('take', job.dir, 'part-asan', '1/2');
+    expect(part.stderr).toContain("only a pull request's run takes a donor's files");
+  });
+
+  it('gives to a branch of bin/dev remote, whose workflow saves no cache', async () => {
+    using b = await bench('push', 'refs/heads/remote/feat/a');
+    const job = b.job('taker');
+    expect((await job.attempt('fetch', job.dir, 'objects-dev-clang')).code).toBe(0);
+    const { jobs, permissions } = Bun.YAML.parse(
+      await Bun.file(`${REPO_ROOT}/.github/workflows/remote.yml`).text(),
+    ) as { jobs: { run: { steps: { uses?: string }[] } }; permissions: Record<string, string> };
+    const caches = jobs.run.steps.flatMap(({ uses = '' }) => (uses.includes('/cache') ? uses : []));
+    expect(caches.length).toBeGreaterThan(0);
+    for (const uses of caches) expect(uses).toStartWith('actions/cache/restore@');
+    expect(permissions).toEqual({ contents: 'read', actions: 'read' });
+  });
+
+  it("lays the parts the run's other jobs made, and leaves them to those to hand on", async () => {
+    using b = await bench();
+    for (const n of [2, 3]) {
+      const giver = b.job(`giver${n}`);
+      await giver.script('fetch', giver.dir, 'objects-asan-*');
+      await giver.write(result(`part ${n}`), 'compiled');
+      await giver.script('pack', giver.dir, join(b.served, `20/part-asan-${n}`), '--own');
+    }
+    const job = b.job('taker');
+    await job.script('fetch', job.dir, 'objects-asan-*');
+    await job.write(result('part 1'), 'compiled here');
+    const said = await job.script('take', job.dir, 'part-asan', '1/3');
+    expect(said).toContain('part-asan-2: from run 20');
+    expect(said).not.toContain('::warning::');
+    expect(await job.read(result('part 2'))).toBe('compiled');
+    expect(await job.read(result('part 3'))).toBe('compiled');
+    // Used by this job's build, as ccache marks a hit.
+    touch(join(job.dir, result('part 2')));
+    const out = join(b.served, '21/objects-asan-0');
+    await job.script('pack', job.dir, out);
+    expect(await inTar(out)).toEqual([result('part 1')]);
+  });
+
+  it('goes on without a part that does not come, and says that it compiles it', async () => {
+    using b = await bench();
+    const job = b.job('taker');
+    await job.script('fetch', job.dir, 'objects-asan-*');
+    const said = await job.script('take', job.dir, 'part-asan', '2/2', '--wait', '0');
+    expect(said).toContain('::warning::part-asan-1: not there after 0 s');
+  });
+
+  it('says so of a part that is listed and cannot be downloaded or unpacked', async () => {
+    using b = await bench();
+    await Bun.write(join(b.served, '20/part-asan-1/added.tar'), 'not a tar');
+    await Bun.write(join(b.served, '20/part-asan-2/added.tar'), 'whole');
+    await Bun.write(join(b.served, '20/part-asan-2.refused'), '');
+    // A job that compiled nothing hands on an archive with nothing in it, which is no failure.
+    const giver = b.job('giver3');
+    await giver.script('fetch', giver.dir, 'objects-asan-*');
+    await giver.script('pack', giver.dir, join(b.served, '20/part-asan-3'));
+    const job = b.job('taker');
+    await job.script('fetch', job.dir, 'objects-asan-*');
+    const said = await job.script('take', job.dir, 'part-asan', '4/4', '--wait', '0');
+    expect(said).toContain('::warning::part-asan-1, part-asan-2: not there after 0 s');
   });
 
   it('takes every artifact a pattern names, and goes on past a damaged one', async () => {

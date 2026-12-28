@@ -9,13 +9,9 @@
 
 #include <vector>
 #if defined(__linux__)
-#include <linux/filter.h>
-#include <linux/seccomp.h>
-#include <sys/prctl.h>
-#include <sys/syscall.h>
+#include "../../support/no_rename_flags.hpp"
 
 #include <cerrno>
-#include <cstddef>
 #endif
 
 namespace {
@@ -25,22 +21,6 @@ using ulsp::install::InstallObserver;
 using ulsp::install::InstallStep;
 
 constexpr int killed = 42;
-
-#if defined(__linux__)
-/// This process from now on is on a filesystem without RENAME_NOREPLACE (NFS, an
-/// older kernel): a new name is published as a hard link.
-bool without_rename_noreplace() {
-    sock_filter code[] = {
-        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(seccomp_data, nr)),
-        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, SYS_renameat2, 0, 1),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ERRNO | EINVAL),
-        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
-    };
-    const sock_fprog filter{std::size(code), code};
-    return ::prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) == 0 &&
-           ::prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &filter) == 0;
-}
-#endif
 
 /// Runs `command` in a child that ends at the first step `at` returns true for.
 /// False when it ran to its end.
@@ -166,7 +146,7 @@ TEST_P(InstallInterruptionTest, AnEditPublishedAsAHardLinkIsStillOursAfterTheCli
         start(existing);
         ASSERT_TRUE(kill_at(
             [&](const InstallObserver& at) {
-                if (!without_rename_noreplace()) {
+                if (!ulsp::test::refuse_rename_flags(EINVAL)) {
                     ::_exit(killed + 1);
                 }
                 return installing()(at);

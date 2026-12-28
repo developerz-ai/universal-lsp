@@ -147,7 +147,8 @@ public:
     static constexpr std::size_t bulk_batch = 256;
     /// Checkpoints at most this often while dirty (`tend_checkpoint`).
     static constexpr std::chrono::minutes checkpoint_interval{5};
-    /// One that failed, or that a commit called off, begins again after this.
+    /// One that failed, or that a commit called off, begins again after this; one that goes on
+    /// failing after twice as long each time, up to `checkpoint_interval`.
     static constexpr std::chrono::seconds checkpoint_retry{30};
     /// A checkpoint writes a compacted read model past this share of tombstones.
     static constexpr double compact_on_save = 0.05;
@@ -265,10 +266,16 @@ public:
     /// still serving its sessions after an upgrade.
     bool cache_readable() const;
 
+    /// The checkpoint this index wrote or was opened from is gone: deleted by somebody else.
+    bool checkpoint_lost() const;
+
     /// This process took the writer lock and keeps its own index rather than
-    /// reopening a cache it cannot read: it writes from now on, and its next
-    /// checkpoint replaces the unreadable one with all of its state.
+    /// reopening a cache it cannot read, or one that was deleted: it writes from now
+    /// on, and its next checkpoint, due at once, has all of its state.
     void start_writing();
+
+    /// Another process has the writer lock now: this index writes no checkpoint more.
+    void stop_writing() noexcept { options_.write_cache = false; }
 
     /// What the last `checkpoint()` wrote (zeros before the first).
     const cache::Written& last_written() const noexcept { return last_written_; }
@@ -375,6 +382,11 @@ private:
     /// Nothing the opened cache said is used from here on: back to an empty index
     /// with every file pending. The overlay base goes too unless `keep_base`.
     void discard_cache(const std::string& why, bool keep_base = false);
+    /// Why the last use of the cache is not noted, if it is not: no answer depends on it.
+    void log_stamp() const;
+    /// Makes the cache directory fit to write to, whatever became of it since the last time
+    /// (`rm -rf ~/.cache`, a cleaner of old files): there, stamped, and `packs_` in it.
+    void restore_cache_dir(const std::filesystem::path& dir);
     /// Begins a checkpoint of the index as it is; `writer` runs its last part.
     void begin_checkpoint(core::BackgroundPool& writer);
     void read_committer(const std::shared_ptr<CheckpointJob>& job);
@@ -384,6 +396,8 @@ private:
     std::uint64_t end_checkpoint();
     /// Calls it off unless it has read the committer already.
     void overtake_checkpoint();
+    /// One failed: the next waits, and longer than this one did.
+    void put_off_checkpoint();
     /// Applies a commit, after calling off a checkpoint it would tear.
     ApplyStats commit(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                       const std::vector<std::string>& removals);
@@ -427,6 +441,7 @@ private:
     cache::Written last_written_;
     Writing writing_;
     std::chrono::steady_clock::time_point checkpoint_not_before_{};
+    std::chrono::seconds checkpoint_pause_ = checkpoint_retry;
     /// When the cache on disk last matched this index: written, or loaded warm.
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
     LoadReport load_;

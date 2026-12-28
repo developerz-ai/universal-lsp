@@ -2,6 +2,7 @@
 
 #include "analysis/extract/block_scopes.hpp"
 #include "analysis/extract/code_words.hpp"
+#include "analysis/extract/operator_names.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/index/queries.hpp"
 #include "index/workspace_words.hpp"
@@ -19,6 +20,7 @@ std::string_view last_part(std::string_view chain) {
 }
 
 std::string_view owner_part(std::string_view qualified) {
+    qualified = qualified.substr(0, analysis::extract::operator_in(qualified));
     const auto end = qualified.find_last_of(".:\\");
     if (end == std::string_view::npos) {
         return {};
@@ -59,7 +61,10 @@ WrittenWay written_way(const analysis::extract::FileFacts& facts, std::uint32_t 
         return {module.empty() ? receiver : module, "key",
                 module.empty() && receiver == "?" ? ref + 1 : 0};
     }
-    const auto type = apart ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
+    // What a model calls an association (`author`) is no type.
+    const bool typed =
+        apart && facts.refs.context[ref] != analysis::extract::RefContext::association;
+    const auto type = typed ? facts.str(facts.refs.receiver_type[ref]) : std::string_view{};
     return {receiver, type, apart && type.empty() && receiver == "?" ? ref + 1 : 0};
 }
 
@@ -140,6 +145,7 @@ bool assigned_to_an_object(const analysis::extract::FileFacts& facts, std::uint3
 
 NamesakeLists::List NamesakeLists::of(const IndexSnapshot& snap, std::string_view name,
                                       std::string_view group) {
+    const std::scoped_lock lock(mutex_);
     List& list = lists_[{std::string(name), std::string(group)}];
     if (!list) {
         const auto& t = snap.symbols();
@@ -257,18 +263,17 @@ bool NameSubject::in_file(std::uint32_t file) const {
 }
 
 bool NameSubject::used_in(const IndexSnapshot& snap, std::uint32_t file) const {
-    if (!used_in_) {
-        used_in_.emplace();
+    used_in_asked_.call([&] {
         for (const QueryEdge& e : snap.graph().entity_in(nodes.front())) {
             if (is_dependency(e.kind) && certain(e)) {
-                used_in_->push_back(snap.graph().ref(e.node).file);
+                used_in_.push_back(snap.graph().ref(e.node).file);
             }
         }
-        std::ranges::sort(*used_in_);
-        const auto again = std::ranges::unique(*used_in_);
-        used_in_->erase(again.begin(), again.end());
-    }
-    return std::ranges::binary_search(*used_in_, file);
+        std::ranges::sort(used_in_);
+        const auto again = std::ranges::unique(used_in_);
+        used_in_.erase(again.begin(), again.end());
+    });
+    return std::ranges::binary_search(used_in_, file);
 }
 
 std::optional<bool> NameSubject::part(Row row) const {

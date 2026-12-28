@@ -117,7 +117,8 @@ struct Refs {
     /// Tier 3: the receiver's type when the type engine proved it, read as
     /// `receiver_via` says; empty / none otherwise. On a base with no enclosing definition:
     /// the Ruby constant `C.prepend(M)` gives it to, via none. On a bare call in Ruby what the
-    /// blocks around it are given to, `each draw`, via none (extract/ruby_rebinds.hpp).
+    /// blocks around it are given to, `each draw`, via none (extract/ruby_rebinds.hpp). On an
+    /// association what the model calls it, `cart` or `lines[]` (kSeveral), via none.
     std::vector<StrRef> receiver_type;
     std::vector<TypeVia> receiver_via;
     /// 1 for a base the class may not have: an `include` its body runs under a
@@ -205,8 +206,8 @@ struct Imports {
     /// Per bound name, what the module calls it (`f` of `import { f as run }`, `g`
     /// of `import { g }`, `default` of `import { default as h }`), kWholeModule for the
     /// module itself (`import * as ns`, `export * as ns from`). Empty for an unnamed
-    /// default import (`import d from`), for `const ns = require()`, or when `spec` says
-    /// it: Python and ECMAScript only.
+    /// default import (`import d from`: kDefault), for `const ns = require()`, or when `spec`
+    /// says it: Python and ECMAScript only.
     std::vector<StrRef> exported_names;
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
@@ -214,11 +215,13 @@ struct Imports {
     /// kConditional when an attribute may leave the statement out of the build (Rust
     /// `#[cfg(..)] use a::f;`): what it binds may be another's in some builds. kGiven when a
     /// macro is given it (FileFacts::given), which may do so too. kCalled of ECMAScript's
-    /// `import("bun")`: a call or a type, and no statement of the file.
+    /// `import("bun")`: a call or a type, and no statement of the file. kDefault of its
+    /// `import d from "bun"`: a name with none in `exported_names` is the module's default.
     std::vector<std::uint8_t> conditional;
     static constexpr std::uint8_t kConditional = 1;
     static constexpr std::uint8_t kGiven = 2;
     static constexpr std::uint8_t kCalled = 4;
+    static constexpr std::uint8_t kDefault = 8;
     /// The module a restricted re-export shows its names in, as a Rust path:
     /// `super` for `pub(super) use`, `crate::a` for `pub(in crate::a) use`. Empty
     /// for any other statement, `pub(self) use` too (a private one).
@@ -332,7 +335,8 @@ struct FileFacts {
     Bindings bindings;
     OnDemand<CodeSpans> code_spans;
     /// Rust: the blocks that call a macro where an item may stand, which may write any
-    /// item into them (rust_attributes.hpp), sorted; one row per block and name.
+    /// item into them (rust_attributes.hpp), sorted; one row per block and name. A call among
+    /// the items of a module is a row of its own, an empty span where it begins.
     std::vector<Span> macro_blocks;
     /// The name of the macro called, when it may write no item: a standard one's
     /// (`println`), or a bare one's given no word that declares one; empty for any other.
@@ -453,6 +457,8 @@ struct ExtractContext {
     /// Where to put the words of the file's code (extract/code_words.hpp); null: nowhere.
     /// Left as it is for a file that is not parsed.
     std::string* words = nullptr;
+    /// The same for where its prose is (extract/prose.hpp). Not of a page, nor of Rust.
+    std::string* prose = nullptr;
     /// Where to put what belongs to each definition, for an edit; null: nowhere. An edit asks
     /// for definitions alone: Tier 3 is not run then, and `type` columns stay empty.
     DefExtents* extents = nullptr;

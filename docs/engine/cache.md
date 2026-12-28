@@ -65,6 +65,9 @@ byte. SEARCH stores BM25 postings as row gaps and prefix keys as shared prefixes
 An entry's header, beside its key, has the words of the file's code, a Bloom filter of one byte
 a word (`analysis/extract/code_words.hpp`), as they are: a scan for a name asks every file's
 and decodes no body for it.
+After the docs it has where the file's comments and strings are (`analysis/extract/prose.hpp`),
+some 3 bytes for each: that a name stands in a comment is most of what such a scan would parse a
+file to find out. Rust and pages have none.
 Facts bodies, SEARCH, RESOLVE and index.ulix's FILES, RECORDS and KEYWORD_TARGETS are
 cold blocks (`engine/cache/cold_block.hpp`): one Zstandard frame each (level 3) when
 it shrinks them. FILES and RECORDS spell every path, and RECORDS a content hash twice:
@@ -132,15 +135,17 @@ epoch and the packs; the committer hands over the read model and the resolutions
 files at a time, so a commit waits for one slice at most; the rest — compaction, search,
 encoding, writing — works on what cannot change any more, on the bulk pool. A commit that
 comes while the committer is still being read calls the job off, since the resolutions
-would be of another index than the model; it begins again after 30 s, as one that failed
-does. Closing an index waits for the job under way and writes what came after it. Until
-the first is written, a CLI verb there finds no index and says that a running ulsp is
-still building it, instead of asking for `ulsp init`. Tests:
+would be of another index than the model; it begins again after 30 s. Closing an
+index waits for the job under way and writes what came after it. Until the first is
+written, a CLI verb there finds no index and says that a running ulsp is still building
+it, instead of asking for `ulsp init`. Tests:
 `engine_checkpoint_job_test`, `engine_daemon_stale_answers_test`. A checkpoint writes:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new
   `facts-<seq>.ulf` (a 1-file edit: ~10 KB). Once more than half the named keys are
-  dead, the live facts are rewritten into one segment and the old ones go.
+  dead, the live facts are rewritten into one segment and the old ones go. Once 64 of them are
+  under 64 KiB, those go into the new one: 300 saves of files of django left 302 segments to open
+  at every start (`engine_facts_parts_test …ManySavesDoNotLeaveAFileEach`).
 - **packs**: only chunks no named pack holds, streamed into one new `pack-<seq>.ulp`.
   A read-model column is one chunk per copy-on-write segment (4096 rows), so an edit
   rewrites the segments it touched — the tail and a tombstone — not the column; other
@@ -162,10 +167,28 @@ still building it, instead of asking for `ulsp init`. Tests:
 Order makes a crash harmless: new segments and packs under new names,
 then `index.ulix` atomically replaced to name them, then files no index names are
 removed. Nothing is assembled in memory: sections stream into the pack as they are
-encoded. Pinned by `engine_cache_test.CacheTest.ACrashAtEveryCheckpointStep…` (steps
-`facts`, `pack`, `write`, `write-half`, `fsync`, `rename`),
-`engine_pack_store_test` and `engine_read_model_test`.
+encoded. Pinned by `engine_killed_checkpoint_test`, which kills a process before each
+step of each file (`facts`, `pack`, `write`, `write-half`, `fsync`, `rename`, `cleanup`),
+`engine_cache_test`, `engine_pack_store_test` and `engine_read_model_test`.
 No WAL: the source tree is the log.
+
+A segment or a pack is kept only while it is the very file that this process wrote or opened, by
+inode, size and time (`core::still_is`). The numbers in the names start over in a directory that
+was deleted, so another process may have given the same name to a file as long.
+
+### When the disk or the directory fails
+
+| What happens                                                         | What it costs                                                                                                                                                                                                                                               | Held by                                                      |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| Full disk, quota, short write                                        | That checkpoint. The one before stays, and what the failed one had written is removed. A daemon tries again without being asked: after 30 s, then after twice as long each time, up to 5 minutes. `status` says why it could not                            | `engine_cache_failure_test`, `engine_lost_cache_test`        |
+| The directory is deleted under a running process (`rm -rf ~/.cache`) | Nothing. What the index knows is in memory or mapped. A daemon notices at its next tick, takes the writer's lock on the new file and saves the index at once, or as soon as a full disk allows; when another process was there first it goes on as a reader | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
+| Some of its files are deleted (a cleaner that goes by age)           | `index.ulix` is written again at the next tick, what the others held with the next checkpoint. A process that starts before that finds an index with a part missing, and builds a new one                                                                   | `engine_lost_cache_test`, `engine_daemon_deleted_cache_test` |
+| Read-only, with an index in it                                       | Questions are answered. The last use is not noted. What writes (`init`, `sync`, a server) says why it cannot, and how to go on                                                                                                                              | `engine_cache_usage_test`, `engine_cli_first_minutes_test`   |
+| A filesystem without locks (some network and FUSE mounts)            | An error that names it: set `XDG_CACHE_HOME` to a local disk. Nobody could be the one writer there                                                                                                                                                          | nothing: no such mount here                                  |
+
+Not covered: a file of the cache that another program cuts short in place, or that a file
+server takes away while it is mapped (`ESTALE`), ends the process that reads it (`SIGBUS`).
+ulsp does neither: it writes a file once, under a name of its own, and removes it.
 
 ### Before the first checkpoint
 
@@ -295,21 +318,27 @@ nothing else. Code: `engine/cache/usage.hpp` (the stamp), `engine/cache/sweep.hp
 
 **Last use.** Every `WorkspaceIndex` that opens a cache (CLI verb, daemon or runner
 load, MCP) reads `last-used` once. Absent, it is written: the root's realpath, device,
-inode and birth time (where the platform keeps one). Its **mtime** is the last use —
+inode and birth time (where the platform keeps one). When it cannot be (a full disk), or a
+cleaner takes it later, the next checkpoint writes it. Its **mtime** is the last use —
 atime is useless on noatime/relatime mounts. It is touched at most once an hour: on
 open, on close (eviction, process exit) and after a checkpoint. A query never
 writes it. An overlay base's stamp is touched by whoever reads it.
 
 **A replaced root is never reused.** On open, a stamp naming the same path but a
-different device/inode/birth — the directory was deleted and recreated, another repo
+different inode or birth — the directory was deleted and recreated, another repo
 was cloned there — discards the index (`load_report().discarded` says so) and the
 workspace rebuilds. The stamp keeps the old identity until a checkpoint of the new
 tree is written, so a read-only verb in between discards it again rather than
 trusting it. Ordinary edits inside a living root are not this: they go through
 reconcile on every open, however long the cache sat unused
 (`engine_cache_usage_test…ACacheReopenedAfterDaysReconcilesWhatChangedMeanwhile`).
-Limit: on a filesystem without birth times, a recycled inode number on the same
-device reads as the same tree.
+Limit: on a filesystem without birth times, a recycled inode number reads as the same
+tree, and reconcile alone tells what changed.
+
+The device is written and not compared (`cache::same_tree`). btrfs, NFS, overlay and every
+other mount without a disk of its own get a number in the order they are mounted: after a
+reboot, and on a second machine that shares the home, the same directory has another one.
+Versions before 1.4 took that for another tree, rebuilt the index, and swept the cache.
 
 **The sweep** walks `<cache home>/ulsp/` and looks only at entries named like a cache,
 whichever version wrote them. One goes when

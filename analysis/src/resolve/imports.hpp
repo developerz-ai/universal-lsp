@@ -22,6 +22,10 @@
 #include <string_view>
 #include <vector>
 
+namespace ulsp::analysis::extract {
+struct FileFacts;
+} // namespace ulsp::analysis::extract
+
 namespace ulsp::analysis::resolve {
 
 struct FileRecord;
@@ -59,8 +63,8 @@ std::vector<std::string> import_stems(std::string_view spec);
 std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
                                      std::string_view spec, const Workspace& ws);
 
-/// The names `path` can satisfy in import_stems(): its stem, its directory.
-std::vector<std::string_view> file_stems(std::string_view path);
+/// The names `path` can satisfy in import_stems(): its stem, its directory, its modules.
+std::vector<std::string_view> file_stems(std::string_view path, const FileSet& files);
 
 struct Workspace;
 
@@ -76,16 +80,19 @@ bool is_swift_manifest(std::string_view path);
 /// start decides which one it is.
 std::vector<std::string_view> swift_target_names(std::string_view path);
 
-/// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`);
-/// empty outside that layout.
-std::string_view swift_module_root(std::string_view path, const FileSet& files);
+/// Those, and the ones that a manifest declares the directory of `path` for.
+std::vector<std::string_view> swift_modules(std::string_view path, const FileSet& files);
 
-/// Two Swift files in one package. Nothing here says what a package depends
-/// on, so a name found in another one is never certain.
-bool swift_same_package(std::string_view a, std::string_view b, const FileSet& files);
+/// The targets that the manifest at `path`, of `facts`, gives a directory of their own, or some
+/// files of it.
+std::vector<SwiftTarget> swift_declared_targets(const extract::FileFacts& facts,
+                                                std::string_view path);
+
+/// Where the Swift file at `path` is; FileSet::swift_home keeps it for the files of the workspace.
+SwiftHome swift_home_of(std::string_view path, const FileSet& files);
 
 namespace detail {
-ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
+ImportResolution resolve_swift(const ImportRequest& r, FileSet& files);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_go(const ImportRequest& r, Workspace& ws);

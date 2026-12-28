@@ -183,6 +183,21 @@ rename of that entry is refused while tags spell it. Two things are not read: a 
 that only the context gives (the parameter of a callback), and names more than one
 pattern deep in an assignment (`({ a: { b } } = all)`), which count as declared there.
 
+**Imports of TypeScript and JavaScript.** From the string that names a module (`import`, `export`,
+`import("./till")`, `require("./till")` unless something here is called `require`) `definition` goes
+to the start of its file, and nowhere when the workspace has none: never to a definition that is
+called like it. From a name in the statement,
+and from a use that only an alias or a default gives (`build()` after `import { make as build }`), it
+goes to what the module exports so, through what that hands on; from a name of a whole module
+(`import * as till`) to the file. A name taken from a module that is not of the workspace
+(`readFile` of `node:fs`, and `fs.readFile`) goes to what a `declare module` says of it, else
+nowhere. `new Till(3)` has two answers, the class and then the constructor it runs, its own or the
+nearest base's, as TypeScript's own server gives them; `new shop.Till(3)` has the class alone, for
+the index reads a member there and no construction.
+
+**Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
+references, rename.
+
 **Completion behind `.`, `->`, `::`, `?.`, `&.`** offers the members of the receiver's
 type: what Tier 3 infers, what a declaration spells, the class around `self` or `this`,
 or the type, module or package the receiver names. The statement is half typed, so it

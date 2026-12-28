@@ -12,6 +12,7 @@ add_library(ulsp_analysis
     src/extract/bindings.cpp
     src/extract/code_spans.cpp
     src/extract/code_words.cpp
+    src/extract/prose.cpp
     src/extract/collector.cpp
     src/extract/collector_finish.cpp
     src/extract/collector_defs.cpp
@@ -50,6 +51,7 @@ add_library(ulsp_analysis
     src/extract/global_paths.cpp
     src/extract/block_scopes.cpp
     src/extract/collector_snippets.cpp
+    src/extract/ruby_delegates.cpp
     src/extract/ruby_examples.cpp
     src/extract/ruby_rebinds.cpp
     src/extract/ruby_visibility.cpp
@@ -63,10 +65,12 @@ add_library(ulsp_analysis
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
+    src/extract/framework_runs.cpp
     src/extract/import_scopes.cpp
     src/extract/java_switch.cpp
     src/extract/jvm_receiver.cpp
     src/extract/nested_spans.cpp
+    src/extract/operator_names.cpp
     src/extract/lexical_hints.cpp
     src/extract/line_comments.cpp
     src/extract/type_parameters.cpp
@@ -121,6 +125,7 @@ add_library(ulsp_analysis
     src/parse/rooted_patterns.cpp
     src/parse/route_patterns.cpp
     src/parse/time_limit.cpp
+    src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
     src/parse/unseen_macros.cpp
     src/rank/pagerank_job.cpp
@@ -176,6 +181,7 @@ add_library(ulsp_analysis
     src/resolve/path_readers.cpp
     src/resolve/keyword_args.cpp
     src/resolve/jvm_source_roots.cpp
+    src/resolve/kotlin_extensions.cpp
     src/resolve/kotlin_lookup.cpp
     src/resolve/kotlin_members.cpp
     src/resolve/extensions.cpp
@@ -219,6 +225,7 @@ add_library(ulsp_analysis
     src/resolve/resolver.cpp
     src/resolve/resolver_configs.cpp
     src/resolve/reverse_names.cpp
+    src/resolve/ruby_actions.cpp
     src/resolve/ruby_ancestors.cpp
     src/resolve/ruby_associations.cpp
     src/resolve/ruby_autoload.cpp
@@ -235,6 +242,7 @@ add_library(ulsp_analysis
     src/resolve/rust_layout.cpp
     src/resolve/rust_modules.cpp
     src/resolve/rust_moved.cpp
+    src/resolve/rust_items.cpp
     src/resolve/rust_paths.cpp
     src/resolve/rust_places.cpp
     src/resolve/rust_uses.cpp
@@ -366,6 +374,7 @@ add_executable(ulsp_analyze_queries
     src/parse/route_patterns.cpp
     src/parse/siblings.cpp
     src/parse/time_limit.cpp
+    src/parse/ts_tokens.cpp
     src/parse/ts_unread.cpp
     src/parse/unseen_macros.cpp
     "${_generated}/grammar_table.inc"

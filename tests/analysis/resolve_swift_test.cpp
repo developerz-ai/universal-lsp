@@ -123,6 +123,174 @@ TEST(SwiftModules, AFolderCalledTestsIsNoTargetOfItsOwn) {
     EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
 }
 
+/// A manifest whose targets are written as `targets`.
+std::string manifest(const std::string& targets) {
+    return "import PackageDescription\nlet package = Package(\n  name: \"Shapes\",\n"
+           "  products: [.library(name: \"Shapes\", targets: [\"Shapes\"])],\n  targets: [" +
+           targets + "])\n";
+}
+
+// `path:` says where a target's files are, and `Sources/Core` is a folder of it then.
+TEST(SwiftModules, AManifestSaysWhereATargetIs) {
+    const std::map<std::string, std::string> files{
+        {"Package.swift",
+         manifest(".target(name: \"Shapes\", path: \"Source\", exclude: [\"Info.plist\"]),\n"
+                  "Target.testTarget(name: \"ShapesTests\", dependencies: [\"Shapes\"],\n"
+                  "                  path: \"./Tests/\")")},
+        {"Source/Core/Circle.swift", "struct Circle {}\npublic struct Shown {}\n"},
+        {"Source/Views/Use.swift", "func use() { Circle() }\n"},
+        {"Tests/Deep/CircleTests.swift", "@testable import Shapes\nfunc test() { Circle() }\n"},
+        {"Tests/Plain.swift",
+         "import Shapes\nfunc shown() { Shown() }\nfunc hidden() { Circle() }\n"},
+        {"Example/Circle.swift", "struct Circle {}\nstruct Shown {}\n"}};
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, files);
+    const std::string circle = " -calls[resolved]-> Source/Core/Circle.swift:";
+    EXPECT_TRUE(has_edge(g, "Source/Views/Use.swift:use" + circle + "Circle"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "Tests/Deep/CircleTests.swift:test" + circle + "Circle"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "Tests/Plain.swift:shown" + circle + "Shown"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "Tests/Plain.swift:hidden" + circle + "Circle"))
+        << test::reference_edges(g);
+}
+
+// What a manifest takes out of a target is in none, wherever the target's files are.
+TEST(SwiftModules, AManifestSaysWhichFilesATargetHasNot) {
+    const std::string use = "import Shapes\nfunc kept() { Kept() }\nfunc unused() { Unused() }\n"
+                            "func deep() { Deep() }\n";
+
+    struct Written {
+        std::string target;
+        std::string dir;
+    };
+
+    for (const auto& [target, dir] : std::vector<Written>{
+             {"name: \"Shapes\", path: \"Source\", exclude: [\"Unused.swift\", \"./Old/\"]",
+              "Source"},
+             {"name: \"Shapes\", exclude: [\"Unused.swift\", \"Old\"]", "Sources/Shapes"},
+             {"name: \"Shapes\", path: \"Source\", sources: [\"Kept.swift\"]", "Source"},
+             {"name: \"Shapes\", dependencies: [], sources: [\"Kept.swift\"]", "Sources/Shapes"},
+             {"name: \"Shapes\", path: \".\", exclude: [\"Unused.swift\", \"Old\", \"Tests\"]", ""},
+         }) {
+        const auto at = dir.empty() ? "" : dir + "/";
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{"Package.swift", manifest(".target(" + target + ")")},
+                       {at + "Kept.swift", "public struct Kept {}\nstruct Own {}\n"},
+                       {at + "Near.swift", "func near() { Own() }\n"},
+                       {at + "Unused.swift", "public struct Unused {}\n"},
+                       {at + "Old/Deep.swift", "public struct Deep {}\n"},
+                       {"Tests/Use/Use.swift", use}});
+        const auto found = test::reference_edges(g);
+        EXPECT_TRUE(
+            has_edge(g, "Tests/Use/Use.swift:kept -calls[resolved]-> " + at + "Kept.swift:Kept"))
+            << target << "\n"
+            << found;
+        for (const std::string from : {"unused", "deep"}) {
+            EXPECT_EQ(found.find("Use.swift:" + from + " -calls[resolved]"), std::string::npos)
+                << target << "\n"
+                << found;
+        }
+        EXPECT_EQ(has_edge(g, at + "Near.swift:near -calls[resolved]-> " + at + "Kept.swift:Own"),
+                  target.find("sources:") == std::string::npos)
+            << target << "\n"
+            << found;
+    }
+}
+
+// One whose files a manifest works out as it runs is not told, and nothing about it is certain.
+TEST(SwiftModules, AListAManifestWorksOutTellsNoTarget) {
+    for (const std::string list : {"exclude: unused", "sources: [\"Kept.swift\"] + more"}) {
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{"Package.swift",
+                        manifest(".target(name: \"Shapes\", path: \"Source\", " + list + ")")},
+                       {"Source/Unused.swift", "public struct Unused {}\n"},
+                       {"Tests/Use/Use.swift", "import Shapes\nfunc use() { Unused() }\n"}});
+        EXPECT_EQ(test::reference_edges(g).find("[resolved]"), std::string::npos)
+            << list << "\n"
+            << test::reference_edges(g);
+    }
+}
+
+// `path: "."` is the whole package, at the root of the workspace too, but its manifest.
+TEST(SwiftModules, ATargetMayBeTheWholePackage) {
+    for (const std::string at : {"", "lib/"}) {
+        CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+        test::load(g, {{at + "Package.swift",
+                        manifest(".target(name: \"Shapes\", path: \".\", exclude: [\"Tests\"])")},
+                       {at + "Circle.swift", "public struct Circle {}\nstruct Own {}\n"},
+                       {at + "Views/Near.swift", "func near() { Own() }\nfunc of() { package }\n"},
+                       {at + "Tests/ShapesTests/Use.swift",
+                        "import Shapes\nfunc use() { Circle() }\nfunc hidden() { Own() }\n"}});
+        const auto found = test::reference_edges(g);
+        EXPECT_TRUE(
+            has_edge(g, at + "Views/Near.swift:near -calls[resolved]-> " + at + "Circle.swift:Own"))
+            << found;
+        EXPECT_TRUE(has_edge(g, at + "Tests/ShapesTests/Use.swift:use -calls[resolved]-> " + at +
+                                    "Circle.swift:Circle"))
+            << found;
+        EXPECT_EQ(found.find("Use.swift:hidden -calls[resolved]"), std::string::npos) << found;
+        EXPECT_EQ(found.find("[resolved]-> " + at + "Package.swift:package"), std::string::npos)
+            << found;
+    }
+}
+
+// Of two directories one inside the other, the inner one is the file's.
+TEST(SwiftModules, TheInnermostDirectoryAManifestNamesIsTheTargets) {
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g,
+               {{"lib/Package.swift", manifest(".target(name: \"All\", path: \"Sources\"),"
+                                               ".target(name: \"Core\", path: \"Sources/Core\")")},
+                {"lib/Sources/Core/One.swift", "public func one() {}\nfunc own() {}\n"},
+                {"lib/Sources/Core/Near.swift", "func near() { own() }\n"},
+                {"lib/Sources/Far.swift", "import Core\nfunc far() { one() }\n"
+                                          "func other() { own() }\n"}});
+    const std::string into = " -calls[resolved]-> lib/Sources/Core/One.swift:";
+    EXPECT_TRUE(has_edge(g, "lib/Sources/Core/Near.swift:near" + into + "own"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "lib/Sources/Far.swift:far" + into + "one"))
+        << test::reference_edges(g);
+    EXPECT_EQ(test::reference_edges(g).find("Far.swift:other -calls[resolved]"), std::string::npos)
+        << test::reference_edges(g);
+}
+
+// The manifest is a file like any other: it is saved, it goes, and it comes after the rest.
+TEST(SwiftModules, ASaveOfTheManifestMovesTheTargets) {
+    const std::string at = manifest(".target(name: \"Shapes\", path: \"Source\")");
+    const std::string edge = "Tests/Use.swift:use -calls[resolved]-> Source/Circle.swift:Circle";
+    CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
+    test::load(g, {{"Source/Circle.swift", "public struct Circle {}\n"},
+                   {"Other/Circle.swift", "public struct Circle {}\n"},
+                   {"Tests/Use.swift", "import Shapes\nfunc use() { Circle() }\n"}});
+    EXPECT_FALSE(has_edge(g, edge));
+    const auto save = [&](const std::string& path, const std::string& text) {
+        test::feed(g, path, text);
+        g.settle();
+    };
+    save("Package.swift", at);
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    save("Package.swift", manifest(".target(name: \"Shapes\", path: \"Other\")"));
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+    save("Package.swift", at);
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    // A package inside takes the files, and gives them back.
+    save("Source/Package.swift", "let package = 1\n");
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+    g.remove("Source/Package.swift");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    // A file that comes is the target's as well.
+    g.remove("Source/Circle.swift");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+    save("Source/Circle.swift", "public struct Circle {}\n");
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    g.remove("Package.swift");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+}
+
 TEST(SwiftModules, AnImportOfOneDeclarationShowsThatOne) {
     CodeGraph g{ulsp::analysis::parse::LanguageRegistry::builtin()};
     test::load(g, {{"Sources/Geometry/Circle.swift", "public struct Circle {}\n"},

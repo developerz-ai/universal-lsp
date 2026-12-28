@@ -297,6 +297,12 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
                        "which no code uses",
                    "edit the title where the test stands");
         }
+        if (indexer::runs_unnamed(*first.snap, first.row)) {
+            refuse("`" + first.name +
+                       "` is run by code that does not write its name (as `a == b` "
+                       "does), and that is not looked for",
+                   "write a function of the new name beside it, and edit the uses you know");
+        }
     }
     if (first.local && !first.local->shared) {
         check_local_rename(service, first, context.stop());
@@ -398,6 +404,7 @@ rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr
     const auto along = hand_out(service, places, files, t.symbol, sites, uses, context.stop());
     leave_supers(service, places, t.symbol, family, sites, context.stop());
     refuse_unproven(t.cursor.name, sites);
+    refuse_shared_words(t.symbol, indexed_places(files, t.symbol, sites).places);
     refuse_unexplained(t.symbol, uses);
     refuse_accessors(t.symbol, family, uses);
     const auto texts = new_texts(service, files, t.symbol, sites, new_name, context.stop());

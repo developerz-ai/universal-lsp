@@ -52,6 +52,8 @@ const std::string kItems = "{\n pub fn connect() { helper() }\n}\n"
                            "fn helper() {}\npub fn dial() { connect() }\n";
 const std::string kForeign = "{\n extern \"C\" { pub fn connect(); }\n}\n"
                              "pub fn dial() { unsafe { connect() } }\n";
+/// It may have any name, which a build without the item means then.
+const std::string kUnseen = "use dep::*;\n";
 const std::string kInto = "src/lib.rs:dial -calls[resolved]-> src/lib.rs:connect";
 const std::string kIntoMaybe = "src/lib.rs:dial -calls_candidate[heuristic of 1]-> "
                                "src/lib.rs:connect";
@@ -64,12 +66,13 @@ TEST(RustGivenItemsResolved, AreCertainWhereTheMacroWritesThemInPlace) {
         {{{"src/lib.rs", kOn + "on! " + kItems}}, kInto},
         {{{"src/lib.rs", kOn + "on! " + kItems}}, kOut},
         // Under an `#[cfg]` of the macro's, as under one of their own.
-        {{{"src/lib.rs", kNet + "cfg_net! " + kItems}}, kIntoMaybe},
+        {{{"src/lib.rs", kNet + "cfg_net! " + kItems}}, kInto},
+        {{{"src/lib.rs", kNet + kUnseen + "cfg_net! " + kItems}}, kIntoMaybe},
         {{{"src/lib.rs", kNet + "cfg_net! " + kItems}}, kOut},
-        {{{"src/lib.rs", kOn + "#[cfg(unix)]\non! " + kItems}}, kIntoMaybe},
+        {{{"src/lib.rs", kOn + kUnseen + "#[cfg(unix)]\non! " + kItems}}, kIntoMaybe},
         // What an `extern` block declares is an item of the module as well.
         {{{"src/lib.rs", kOn + "on! " + kForeign}}, kInto},
-        {{{"src/lib.rs", kNet + "cfg_net! " + kForeign}}, kIntoMaybe},
+        {{{"src/lib.rs", kNet + kUnseen + "cfg_net! " + kForeign}}, kIntoMaybe},
         // Nobody here knows what becomes of them.
         {{{"src/lib.rs", "other! " + kItems}}, kIntoMaybe},
         {{{"src/lib.rs", "other! " + kItems}}, kOutMaybe},
@@ -141,8 +144,10 @@ TEST(RustGivenItemsResolved, ModulesAndUsesAreFollowed) {
     check({
         {net(kOn, "on! { pub mod net; }\n", "crate::net::connect"), found},
         {net(kOn, "on! { pub mod net; pub use net::connect; }\n", "connect"), found},
-        {net(kNet, "cfg_net! { pub mod net; }\n", "crate::net::connect"), maybe},
-        {net(kNet, "mod net;\ncfg_net! { use net::connect; }\n", "connect"), maybe},
+        {net(kNet, "cfg_net! { pub mod net; }\n", "crate::net::connect"), found},
+        {net(kNet, "mod net;\ncfg_net! { use net::connect; }\n", "connect"), found},
+        {net(kNet, "use dep::*;\ncfg_net! { pub mod net; }\n", "crate::net::connect"), maybe},
+        {net(kNet, "use dep::*;\nmod net;\ncfg_net! { use net::connect; }\n", "connect"), maybe},
         {net("", "mod net;\nother! { use net::connect; }\n", "connect"), maybe},
         // One an item of the file's own stands beside: either may be meant.
         {{{"src/lib.rs",
@@ -152,18 +157,25 @@ TEST(RustGivenItemsResolved, ModulesAndUsesAreFollowed) {
 }
 
 TEST(RustGivenItemsResolved, AFileImportsTheLastModuleThatIsCertain) {
-    const Files files{{"src/lib.rs", "pub mod io;\nmod a;\n"},
-                      {"src/io.rs", kNet + "cfg_net! { mod copy; pub use self::copy::copy; }\n"},
-                      {"src/io/copy.rs", "pub fn copy() {}\n"},
-                      {"src/a.rs", "use crate::io::copy;\nfn run() { copy(); }\n"}};
+    const auto files = [](const std::string& beside) {
+        return Files{
+            {"src/lib.rs", "pub mod io;\nmod a;\n"},
+            {"src/io.rs", kNet + beside + "cfg_net! { mod copy; pub use self::copy::copy; }\n"},
+            {"src/io/copy.rs", "pub fn copy() {}\n"},
+            {"src/a.rs", "use crate::io::copy;\nfn run() { copy(); }\n"}};
+    };
+    const auto in_crate = [](const std::string& beside) {
+        return Files{{"src/lib.rs", kNet + beside + "cfg_net! { mod net; }\nmod a;\n"},
+                     {"src/net.rs", "pub fn dial() {}\n"},
+                     {"src/a.rs", "use crate::net::dial;\n"}};
+    };
     check({
-        {files, "src/a.rs -imports[resolved]-> src/io.rs"},
-        {files, "!src/a.rs -imports[resolved]-> src/io/copy.rs"},
-        {files, "!src/a.rs -imports[resolved]-> src/lib.rs"},
-        {{{"src/lib.rs", kNet + "cfg_net! { mod net; }\nmod a;\n"},
-          {"src/net.rs", "pub fn dial() {}\n"},
-          {"src/a.rs", "use crate::net::dial;\n"}},
-         "!src/a.rs -imports"},
+        {files(""), "src/a.rs -imports[resolved]-> src/io/copy.rs"},
+        {files("pub use dep::*;\n"), "src/a.rs -imports[resolved]-> src/io.rs"},
+        {files("pub use dep::*;\n"), "!src/a.rs -imports[resolved]-> src/io/copy.rs"},
+        {files("pub use dep::*;\n"), "!src/a.rs -imports[resolved]-> src/lib.rs"},
+        {in_crate(""), "src/a.rs -imports[resolved]-> src/net.rs"},
+        {in_crate("pub use dep::*;\n"), "!src/a.rs -imports"},
     });
 }
 
@@ -226,7 +238,7 @@ void after_save(const Files& first, const Files& second) {
 TEST(RustGivenItemsResolved, ASaveOfTheMacroOrTheCallIsSeen) {
     const Files files{{"src/lib.rs", "#[macro_use]\nmod m;\nmod a;\nmod b;\n"},
                       {"src/m.rs", kOn + kNet},
-                      {"src/a.rs", "on! {\n pub fn connect() {}\n pub struct S;\n"
+                      {"src/a.rs", "pub use dep::*;\non! {\n pub fn connect() {}\n pub struct S;\n"
                                    " impl S { pub fn go(&self) {} }\n}\n"},
                       {"src/b.rs", "use crate::a::{connect, S};\n"
                                    "fn dial(s: &S) { connect(); s.go(); }\n"}};

@@ -19,7 +19,7 @@ language swift
 def class Log @4:1-6:2 name@4:13-4:16 mods=final sig="final class Log" doc="// Arrays, dictionaries and strings are values: writing an e..."
   def method Log.append @5:5-5:35 name@5:10-5:16 sig="func append(_ text: String)"
 def class Memo @8:1-13:2 name@8:13-8:17 mods=final sig="final class Memo"
-  def method Memo.subscript @9:5-12:6 name@9:5-9:14 sig="subscript(key: String) -> Int {"
+  def method Memo.subscript @9:5-12:6 name@9:5-9:14 mods=implicit sig="subscript(key: String) -> Int {"
 def struct Order @15:1-42:2 name@15:8-15:13 sig="struct Order"
   def field Order.lines @16:5-16:26 name@16:9-16:14 type=Array<Int> sig="var lines: [Int] = []"
   def field Order.totals @17:5-17:36 name@17:9-17:15 type=Dictionary<String> sig="var totals: [String: Int] = [:]"

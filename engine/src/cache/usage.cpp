@@ -92,6 +92,10 @@ std::string describe(const RootIdentity& id) {
 
 } // namespace
 
+bool same_tree(const RootIdentity& a, const RootIdentity& b) noexcept {
+    return a.inode == b.inode && (a.birth_ns == b.birth_ns || a.birth_ns == 0 || b.birth_ns == 0);
+}
+
 std::optional<RootIdentity> root_identity(const fs::path& root) {
 #if defined(_WIN32)
     const HANDLE handle = ::CreateFileW(
@@ -240,22 +244,25 @@ void write_usage(const fs::path& cache_dir, const fs::path& root, const RootIden
     // Unique per writer: concurrent opens of one cache each rename a whole file.
     const fs::path tmp = cache_dir / (std::string(last_used_file) + "." + std::to_string(pid) +
                                       "." + std::to_string(serial++) + ".tmp");
-    {
+    try {
         std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
         out << stamp_magic << "\ndevice " << identity.device << "\ninode " << identity.inode
             << "\nbirth " << identity.birth_ns << "\nroot " << root.string() << "\n";
-        if (!out.flush()) {
+        out.close();
+        if (!out) {
             throw core::IoError("cache::write_usage", "cannot write '" + tmp.string() + "'",
                                 "check the cache directory's permissions and free space");
         }
-    }
-    set_modified_time(tmp, at);
-    if (const auto ec = core::move_file(tmp, cache_dir / last_used_file)) {
+        set_modified_time(tmp, at);
+        if (const auto ec = core::move_file(tmp, cache_dir / last_used_file)) {
+            throw core::IoError("cache::write_usage",
+                                "cannot rename '" + tmp.string() + "': " + ec.message(),
+                                "check the cache directory's permissions");
+        }
+    } catch (const core::IoError&) {
         std::error_code ignored;
-        fs::remove(tmp, ignored);
-        throw core::IoError("cache::write_usage",
-                            "cannot rename '" + tmp.string() + "': " + ec.message(),
-                            "check the cache directory's permissions");
+        fs::remove(tmp, ignored); // the next try has another name
+        throw;
     }
 }
 
@@ -276,8 +283,7 @@ UsageStamp::UsageStamp(fs::path cache_dir, fs::path root, WallTime now)
     identity_ = *id;
     const UsageRead read = read_usage(dir_);
     if (!read.usage) {
-        write_usage(dir_, root_, identity_, now);
-        last_ = now;
+        write(now);
         return;
     }
     const Usage& seen = *read.usage;
@@ -285,10 +291,14 @@ UsageStamp::UsageStamp(fs::path cache_dir, fs::path root, WallTime now)
         replaced_ = "this cache is of '" + seen.root + "', not of '" + root_.string() + "'";
         return;
     }
-    if (seen.identity != identity_) {
+    if (!same_tree(seen.identity, identity_)) {
         replaced_ = "the workspace root was replaced since this cache was made (" + seen.root +
                     " was " + describe(seen.identity) + ", " + root_.string() + " is " +
                     describe(identity_) + ")";
+        return;
+    }
+    if (seen.identity.device != identity_.device) {
+        write(now); // for the sweep of a version that compares it
         return;
     }
     last_ = seen.last_used;
@@ -299,18 +309,40 @@ void UsageStamp::note_use(WallTime now) {
     if (!replaced_.empty() || now - last_ < stamp_interval) {
         return;
     }
-    set_modified_time(dir_ / last_used_file, now);
-    last_ = now;
+    if (!there()) {
+        write(now);
+        return;
+    }
+    try {
+        set_modified_time(dir_ / last_used_file, now);
+        problem_.clear();
+    } catch (const core::IoError& e) {
+        problem_ = e.problem();
+    }
+    last_ = now; // either way: once an hour
 }
 
 void UsageStamp::note_written(WallTime now) {
-    if (replaced_.empty()) {
+    if (replaced_.empty() && there()) {
         note_use(now);
-        return;
+    } else if (write(now)) {
+        replaced_.clear();
     }
-    write_usage(dir_, root_, identity_, now);
-    replaced_.clear();
+}
+
+bool UsageStamp::there() const {
+    return modified_time(dir_ / last_used_file).has_value();
+}
+
+bool UsageStamp::write(WallTime now) {
     last_ = now;
+    try {
+        write_usage(dir_, root_, identity_, now);
+        problem_.clear();
+    } catch (const core::IoError& e) {
+        problem_ = e.problem();
+    }
+    return problem_.empty();
 }
 
 } // namespace ulsp::cache

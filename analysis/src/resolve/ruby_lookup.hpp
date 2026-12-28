@@ -72,8 +72,9 @@ public:
     /// A bare call in `owner`; `on_class`: in a `def self.f`.
     Outcome self_call(SymRef owner, std::string_view name, extract::RefContext context,
                       bool on_class);
-    /// `o`, what `receiver.name` gave: an instance method is no answer on a class.
-    void class_call(std::string_view receiver, Outcome& o);
+    /// `o`, what reference `ref`, `receiver.name`, gave: an instance method is no answer on a
+    /// class, but on one that makes an instance for it (plugin.lua `actions`).
+    void class_call(std::uint32_t ref, std::string_view receiver, Outcome& o);
     /// `cls` or a superclass may have a `new` from `extend M` (facts.scm).
     bool extended(SymRef cls, int depth = 0);
 
@@ -112,6 +113,9 @@ public:
     /// Reference `ref`, of an association, to a class as Rails looks one up: by the whole name
     /// of the model, from the inside out, whatever is written around it.
     Outcome associated(std::uint32_t ref);
+    /// What `name` of an instance of `in` gives, a class of this file, where an association of
+    /// one is called so: `belongs_to :cart` a Cart.
+    std::optional<TypeIn> associated_type(const TypeIn& in, std::string_view name);
 
     // ruby_blocks.cpp
     /// The method `name` that is in no class and that a bare call at Lookup::at_ sees: the one of
@@ -181,8 +185,32 @@ private:
     std::optional<SymRef> home_of(std::string_view constant, std::span<const SymRef> found,
                                   Autoload::Home least);
     // ruby_associations.cpp
-    /// Whether `cls` is built on a class that has associations (plugin.lua `associations`).
-    bool is_model(SymRef cls);
+    /// Whether `cls` is built on one of `wanted`, spelled whole: `ActiveRecord::Base`. One that is
+    /// not here is known by its name alone.
+    bool built_on_one(SymRef cls, const std::vector<std::string>& wanted);
+
+    /// The superclass of a class: one of those `wanted`, or the classes here that it may be.
+    struct Above {
+        bool wanted = false;
+        std::vector<SymRef> classes;
+    };
+
+    Above superclass(SymRef cls, const std::vector<std::string>& wanted);
+    /// The classes `whole` of the top level, where none is proven to be what a class called
+    /// `inside` says by it. Nothing: a nearer one, or one that is no class, may be.
+    std::optional<std::vector<SymRef>> called(const std::string& whole, std::string_view inside);
+
+    // ruby_methods.cpp
+    /// class_call() for a class by its name: `o` may be one of its instances'.
+    void of_the_class(Outcome& o);
+
+    // ruby_actions.cpp
+    /// `UserMailer.welcome(user)`, and behind `UserMailer.with(...)`: the instance's method, where
+    /// the class is one of the plugin's `actions`.
+    void action_call(std::uint32_t ref, std::string_view receiver, Outcome& o);
+    /// The class that is called there, by its name; "" for what no name says.
+    std::string_view called_class(std::uint32_t ref, std::string_view receiver,
+                                  const std::vector<std::string>& through) const;
 
     /// What asking ancestors for a method gives.
     struct Answer {
@@ -282,6 +310,7 @@ private:
     StringMap<std::vector<SymRef>> top_;      // past a guarded base: what a name finds
     FlatMap<std::uint32_t, bool> unpinned_;   // a class of this file -> a base may hold any name
     std::map<std::uint32_t, Bases> bases_of_; // by class of this file
+    std::optional<std::vector<std::uint32_t>> named_; // its associations of one, by reference
 };
 
 } // namespace ulsp::analysis::resolve

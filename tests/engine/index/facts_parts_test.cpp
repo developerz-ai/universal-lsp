@@ -2,6 +2,7 @@
 // checkpoint"): what was extracted is on disk, the next index goes on from it, and whatever
 // the kill left is used whole or not at all. The answers are always those of an index that
 // nobody disturbed.
+#include "../workspace/fake_watcher.hpp"
 #include "damaged_cache.hpp"
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/facts_parts.hpp"
@@ -354,6 +355,34 @@ TEST_F(FactsPartsTest, AFewFilesMakeNoPart) {
     auto index = open(std::move(o));
     EXPECT_EQ(index->settle().changed, 20U);
     EXPECT_EQ(parts, 0);
+}
+
+// Hours of saves: a segment for each would be a file to open for each at every question.
+TEST_F(FactsPartsTest, ManySavesDoNotLeaveAFileEach) {
+    FakeKernel kernel;
+    auto o = options();
+    o.watcher = [&](const fs::path&) { return fake_watcher(kernel); };
+    auto index = open(std::move(o));
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    constexpr std::size_t saves = 100;
+    std::uint64_t rewritten = 0;
+    for (std::size_t i = 0; i < saves; ++i) {
+        spit(file(i), slurp(file(i)) + "\n\ndef again" + std::to_string(i) + "():\n    pass\n");
+        kernel.path("many/m" + std::to_string(i) + ".py");
+        ASSERT_EQ(index->settle().changed, 1U);
+        ASSERT_TRUE(index->checkpoint().has_value());
+        rewritten += index->last_written().facts_bytes > (std::uint64_t{16} << 10U) ? 1U : 0U;
+    }
+    EXPECT_LE(segments().size(), 70U);
+    EXPECT_EQ(rewritten, 1U) << "once for all of them, not with every save";
+    const auto now = index->snapshot();
+    index.reset();
+    index = open();
+    index->load_answers();
+    EXPECT_EQ(index->load_report().source, indexer::LoadReport::Source::own);
+    EXPECT_EQ(symbols(*index->snapshot()), symbols(*now));
+    EXPECT_EQ(edges(*index->snapshot()), edges(*now));
 }
 
 } // namespace

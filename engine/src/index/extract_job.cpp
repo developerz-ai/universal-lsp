@@ -85,18 +85,25 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
     return {ExtractOutcome::Kind::config, std::move(record), false, {}};
 }
 
-/// Parses and extracts `bytes`, and puts the words of its code in `words`. Throws whatever
-/// extraction throws; the caller is the seam that turns it into a failed file.
+/// What an extraction writes down beside the facts, for scans that decode none.
+struct Said {
+    std::string words;
+    std::string prose;
+};
+
+/// Parses and extracts `bytes`, `said` with them. Throws whatever extraction throws; the caller is
+/// the seam that turns it into a failed file.
 core::Result<FileFacts>
 parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& language,
                   const analysis::parse::LanguageRegistry& registry, std::string_view bytes,
                   std::pmr::memory_resource* scratch, RecentTrees* trees, ExtractCounters& counters,
-                  const ExtractFault& fault, std::string& words) {
+                  const ExtractFault& fault, Said& said) {
     const analysis::extract::ExtractContext context{.registry = &registry,
                                                     .stop = req.stop,
                                                     .scratch = scratch,
                                                     .skip = skip_policy_for(language),
-                                                    .words = &words};
+                                                    .words = &said.words,
+                                                    .prose = &said.prose};
     const auto alone = one_large_at_a_time(bytes.size(), req.stop);
     analysis::parse::TimeLimit limit(req.max_time);
     const auto extract = [&]() -> core::Result<FileFacts> {
@@ -183,7 +190,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 
     FileFacts facts;
     std::vector<DefDigest> digests;
-    std::string words;
+    Said said;
     std::string docs;
     if (req.node_only) {
         facts.language = std::string(language->id());
@@ -202,7 +209,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         record->content = key.content;
         try {
             auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
-                                            trees, counters, fault, words);
+                                            trees, counters, fault, said);
             if (!parsed) {
                 if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -235,8 +242,9 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
         }
     }
-    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests),
-                                                    std::string{}, Extracted::Beside{words, docs});
+    record->extracted =
+        std::make_shared<Extracted>(key, std::move(facts), std::move(digests), std::string{},
+                                    Extracted::Beside{said.words, docs, said.prose});
     counters.parsed.fetch_add(1, std::memory_order_relaxed);
     return {ExtractOutcome::Kind::source, std::move(record), false, {}};
 }

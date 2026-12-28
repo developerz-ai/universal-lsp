@@ -41,6 +41,7 @@ inline std::size_t damage_facts(const std::filesystem::path& cache_dir) {
                 (void)in.str(); // failure
                 (void)in.str(); // the words of its code
                 (void)in.str(); // the docs of its definitions
+                (void)in.str(); // where its comments and strings are
                 const std::string_view body = in.str();
                 section.replace(static_cast<std::size_t>(body.data() - stored.data()), body.size(),
                                 std::string(body.size(), '\xff'));

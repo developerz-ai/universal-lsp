@@ -45,9 +45,11 @@ add_library(ulsp_engine
     src/core/cancel.cpp
     src/core/environment.cpp
     src/core/fair_queue.cpp
+    src/core/file_identity.cpp
     src/core/file_lock.cpp
     src/core/hash.cpp
     src/core/heap.cpp
+    src/core/helpers.cpp
     src/core/interactive_pool.cpp
     src/core/log.cpp
     src/core/private_dir.cpp
@@ -326,6 +328,7 @@ add_library(ulsp_index
     src/index/given_tests.cpp
     src/index/named_programs.cpp
     src/index/architecture.cpp
+    src/index/association_users.cpp
     src/index/asked_name.cpp
     src/index/asked_words.cpp
     src/index/candidate_sets.cpp
@@ -340,6 +343,7 @@ add_library(ulsp_index
     src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
+    src/index/file_judge.cpp
     src/index/files_ahead.cpp
     src/index/known_words.cpp
     src/index/history.cpp
@@ -367,6 +371,7 @@ add_library(ulsp_index
     src/index/name_family.cpp
     src/index/name_handed_on.cpp
     src/index/name_attributes.cpp
+    src/index/name_runs.cpp
     src/index/name_bindings.cpp
     src/index/name_places.cpp
     src/index/name_prefixes.cpp
@@ -407,11 +412,13 @@ add_library(ulsp_index
     src/index/sure_tests.cpp
     src/index/symbol_diff.cpp
     src/index/symbol_parts.cpp
+    src/index/spec_fit.cpp
     src/index/symbol_spec.cpp
     src/index/syntax_answers.cpp
     src/index/syntax_text.cpp
     src/index/far_tests.cpp
     src/index/test_evidence.cpp
+    src/index/through_bases.cpp
     src/index/test_files.cpp
     src/index/trace.cpp
     src/index/trace_parse.cpp
@@ -430,11 +437,13 @@ add_library(ulsp_index
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
     src/lsp/highlight.cpp
+    src/lsp/imported.cpp
     src/lsp/index_backend.cpp
     src/lsp/kinds.cpp
     src/lsp/links.cpp
     src/lsp/locals.cpp
     src/lsp/members.cpp
+    src/lsp/module_exports.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
     src/lsp/owners.cpp
@@ -502,6 +511,7 @@ add_library(ulsp_index
     src/session/federation.cpp
     src/session/host_publish.cpp
     src/session/host_requests.cpp
+    src/session/host_cache.cpp
     src/session/host_state.cpp
     src/session/index_slots.cpp
     src/session/memory_budget.cpp
@@ -524,7 +534,8 @@ if(WIN32)
 else()
     target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-        target_sources(ulsp_index PRIVATE src/cache/marker_prepare_linux.cpp)
+        target_sources(ulsp_index PRIVATE src/cache/marker_nfs_linux.cpp
+                                         src/cache/marker_prepare_linux.cpp)
     endif()
 endif()
 

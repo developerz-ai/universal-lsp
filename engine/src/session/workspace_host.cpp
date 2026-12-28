@@ -217,6 +217,7 @@ void WorkspaceHost::open_index() {
         loaded_->index->set_interactive(path, true);
     }
     loaded_->live_epoch = ~std::uint64_t{0};
+    loaded_->save_problem.clear();
     chunk_ = options_.first_chunk;
     background_failed_ = false;
 }
@@ -269,23 +270,6 @@ void WorkspaceHost::follow_lockfile() {
         throw;
     }
     publish_status();
-}
-
-void WorkspaceHost::close_index() {
-    if (!loaded_->index) {
-        return;
-    }
-    auto& index = *loaded_->index;
-    try {
-        index.checkpoint();
-    } catch (const std::exception& e) {
-        log(core::LogLevel::error, std::string("checkpoint failed: ") + e.what());
-    }
-    // Sessions hold this epoch. What the cache did not get is lost with the
-    // index: the next one may not give the same number to another state.
-    min_epoch_ = index.epoch() + (index.dirty() ? 1 : 0);
-    loaded_->index.reset();
-    loaded_->returned.reset();
 }
 
 void WorkspaceHost::return_memory() {
@@ -410,19 +394,25 @@ indexer::SnapshotPtr WorkspaceHost::integrate_for(const Demand& demand,
 }
 
 bool WorkspaceHost::background_step() {
-    if (!loaded_ || background_failed_) {
+    if (!loaded_) {
         return false;
     }
     try {
+        keep_cache();
+        if (background_failed_) {
+            return false;
+        }
         follow_lockfile();
         return_memory();
         auto& index = *loaded_->index;
         doing("reading what changed on disk");
         index.pump_events(0ms);
-        // Lost events or a new skip change no file: still news.
-        if (const auto now = status(); watch_health() != now.watch ||
-                                       config_problem() != now.problem ||
-                                       !index.pending().empty() || now.files_pending != 0) {
+        // Lost events or a new skip change no file: still news. That the index could not be saved
+        // stays said until a request comes, or one is.
+        if (const auto now = status();
+            watch_health() != now.watch ||
+            config_problem() != (now.problem == loaded_->save_problem ? "" : now.problem) ||
+            !index.pending().empty() || now.files_pending != 0) {
             publish_status(); // with files pending also what the next step works on
         } else {
             doing({});
@@ -479,9 +469,7 @@ bool WorkspaceHost::background_step() {
         if (index.look_again()) {
             return true;
         }
-        if (index.tend_checkpoint()) { // when no request waits, and none waits for it
-            publish_status();
-        }
+        tend_cache(); // when no request waits, and none waits for it
     } catch (const core::Cancelled&) {
         return false; // this host is being destroyed; its files stay pending
     } catch (const std::exception& e) {

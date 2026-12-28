@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
+#include "../../support/no_rename_flags.hpp"
 #include "cache/marker_posix.hpp"
 
 #include <linux/magic.h>
@@ -15,8 +16,12 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdint>
 #include <cstdlib>
+#include <initializer_list>
 #include <iterator>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::test {
@@ -113,6 +118,101 @@ TEST(EngineMarker, FirstPublicationPreservesAConcurrentlyCreatedDirectory) {
               fs::perms::owner_write | fs::perms::owner_exec);
     fs::permissions(directory, fs::perms::owner_all);
     EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout.path())));
+}
+
+/// On NFS `ulsp init` ended with "cannot publish marker directory: Invalid argument".
+TEST(EngineMarker, WhereEveryRenameMayReplaceTheDirectoryIsMadeInPlace) {
+    for (const int error : {EINVAL, EOPNOTSUPP, ENOSYS}) {
+        for (const bool appears : {false, true}) {
+            SCOPED_TRACE(std::to_string(error) + (appears ? ", made by another meanwhile" : ""));
+            const TempDir checkout;
+            fs::permissions(checkout.path(), fs::perms::owner_all);
+            const auto directory = checkout.path() / ".ulsp";
+            const cache::detail::MarkerHooks hooks{
+                .next_temp_name = {},
+                .staged = {},
+                .preparing_directory =
+                    [&] {
+                        if (appears) {
+                            fs::create_directory(directory);
+                            fs::permissions(directory,
+                                            fs::perms::owner_write | fs::perms::owner_exec);
+                        }
+                    },
+            };
+            EXPECT_EXIT(
+                {
+                    if (!refuse_rename_flags(static_cast<unsigned>(error))) {
+                        ::_exit(2);
+                    }
+                    ::umask(0177);
+                    cache::detail::write_marker_files(checkout.path(), "{}\n", hooks);
+                    ::_exit(0);
+                },
+                ::testing::ExitedWithCode(0), "");
+            // Its owner's access is mended in the one made here, and another's left as it is.
+            EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
+                      static_cast<fs::perms>(appears ? 0300U : 0700U));
+            fs::permissions(directory, fs::perms::owner_all);
+            EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout.path())));
+            EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), {}), 1)
+                << "nothing is left beside it";
+        }
+    }
+}
+
+/// An entry of an NFSv4 ACL, as the attribute `system.nfs4_acl` has it.
+std::string entry(std::uint32_t type, std::uint32_t flags, std::uint32_t mask,
+                  std::string_view who) {
+    std::string out;
+    for (const auto number : {type, flags, mask, static_cast<std::uint32_t>(who.size())}) {
+        for (const unsigned shift : {24U, 16U, 8U, 0U}) {
+            out += static_cast<char>(number >> shift & 0xFFU);
+        }
+    }
+    out += who;
+    out.resize((out.size() + 3) / 4 * 4, '\0');
+    return out;
+}
+
+std::string acl_of(std::initializer_list<std::string> entries) {
+    std::string out{'\0', '\0', '\0', static_cast<char>(entries.size())};
+    for (const auto& one : entries) {
+        out += one;
+    }
+    return out;
+}
+
+// No filesystem of a test machine is NFS. The numbers are what Linux 7.0 answers for directories of
+// mode 0700, 0755 and 0775 on a mount of its own server.
+TEST(EngineMarker, AnAclOfNfsSaysWhoElseMayWrite) {
+    using cache::detail::marker_posix::only_owner_writes;
+    constexpr std::uint32_t allow = 0;
+    constexpr std::uint32_t deny = 1;
+    const auto owner = entry(allow, 0, 0x1601e7, "OWNER@");
+    const auto nobody = entry(allow, 0, 0x120080, "EVERYONE@");
+    EXPECT_TRUE(only_owner_writes(acl_of({owner, entry(allow, 0, 0x120080, "GROUP@"), nobody})));
+    const auto reads = entry(allow, 0, 0x1200a1, "GROUP@");
+    EXPECT_TRUE(only_owner_writes(acl_of({owner, reads, entry(allow, 0, 0x1200a1, "EVERYONE@")})));
+    EXPECT_FALSE(only_owner_writes(acl_of({owner, entry(allow, 0, 0x1200e7, "GROUP@"), nobody})));
+
+    // What no mode shows: an account by its name, and one that new entries inherit.
+    EXPECT_TRUE(only_owner_writes(acl_of({owner, entry(allow, 0, 0x1200a1, "eve@example.org")})));
+    for (const std::uint32_t write : {0x2U, 0x4U, 0x40U, 0x10000U, 0x40000U, 0x80000U}) {
+        SCOPED_TRACE(write);
+        EXPECT_FALSE(only_owner_writes(acl_of({owner, entry(allow, 0, write, "eve@example.org")})));
+        EXPECT_FALSE(only_owner_writes(acl_of({owner, entry(allow, 0xb, write, "GROUP@")})));
+        EXPECT_TRUE(only_owner_writes(acl_of({owner, entry(deny, 0, write, "eve@example.org")})));
+    }
+
+    // One that cannot be read says nothing.
+    const auto whole = acl_of({owner, nobody});
+    for (std::size_t cut = 0; cut < whole.size(); ++cut) {
+        EXPECT_FALSE(only_owner_writes(whole.substr(0, cut))) << cut;
+    }
+    EXPECT_FALSE(only_owner_writes(whole + "more"));
+    EXPECT_FALSE(only_owner_writes(acl_of({})));
+    EXPECT_FALSE(only_owner_writes(acl_of({owner, entry(9, 0, 0, "OWNER@")})));
 }
 
 TEST(EngineMarker, FirstPublicationInheritsSharedCheckoutModeAndGroup) {

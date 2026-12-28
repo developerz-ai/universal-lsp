@@ -1,6 +1,8 @@
 #include "associations.hpp"
 
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/parse/children.hpp"
+#include "analysis/parse/parent_cache.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/plugin/compile_rules.hpp"
 
@@ -31,7 +33,29 @@ std::string camel(std::string_view snake) {
     return out;
 }
 
+std::string_view type_of(TSNode node) {
+    return ts_node_is_null(node) ? std::string_view{} : std::string_view(ts_node_type(node));
+}
+
 } // namespace
+
+std::string association_name(TSNode node, std::string_view source) {
+    auto call = node;
+    while (!ts_node_is_null(call) && type_of(call) != "call") {
+        call = parse::parent_of(call);
+    }
+    if (ts_node_is_null(call)) {
+        return {};
+    }
+    const auto method = parse::node_text(ts_node_child_by_field_name(call, "method", 6), source);
+    const auto first = ts_node_named_child(ts_node_child_by_field_name(call, "arguments", 9), 0);
+    const auto text = parse::node_text(first, source);
+    if (type_of(first) != "simple_symbol") {
+        return {};
+    }
+    const bool one = method == "belongs_to" || method == "has_one";
+    return std::string(text.substr(1)).append(one ? std::string_view{} : kSeveral);
+}
 
 AssociatedClass associated_class(TSNode node, std::string_view source,
                                  const std::vector<plugin::SingularEnding>* many) {

@@ -23,6 +23,7 @@
 
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/ulix.hpp"
+#include "engine/core/file_identity.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 
@@ -60,6 +61,9 @@ struct PackFile {
     /// File name in the cache directory: pack-<seq>.ulp.
     std::string file;
     std::uint64_t bytes = 0;
+    /// The very file this process wrote or opened under that name. Not stored: the numbers start
+    /// over in a directory that was made anew, and another writer's can be as long.
+    std::optional<core::FileIdentity> identity{};
 
     friend bool operator==(const PackFile&, const PackFile&) = default;
 };
@@ -76,6 +80,10 @@ std::string encode_pack_index(const PackIndex& index);
 /// Throws CacheRejected for anything malformed (a chunk outside its pack, a
 /// pack name that is not plain).
 PackIndex decode_pack_index(std::string_view bytes);
+
+/// Leaves out the sections that need a pack `dir` no longer holds: deleted since, or replaced by
+/// another writer's of the same name (`PackFile::identity`).
+void forget_lost(const std::filesystem::path& dir, PackIndex& index);
 
 /// Writes one checkpoint's packed sections. Chunks no live pack of `previous`
 /// holds are streamed into `pack-<sequence>.ulp` as they are added (nothing is

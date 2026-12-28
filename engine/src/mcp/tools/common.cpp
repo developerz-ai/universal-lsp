@@ -1,5 +1,6 @@
 #include "mcp/tools/common.hpp"
 
+#include "analysis/extract/operator_names.hpp"
 #include "analysis/index/symbol_table.hpp"
 #include "engine/index/unread_files.hpp"
 #include "engine/render/choices.hpp"
@@ -58,12 +59,29 @@ bool is_test_path(std::string_view path) {
 indexer::NameScan name_scan(const ToolEnv& env, std::size_t limit) {
     return {.root = env.root,
             .limit = limit,
+            .threads = env.threads_to_use(),
             .expired = [&env] { return env.deadline.passed(); },
             .stop = env.deadline.stop(),
             .indexed_words = true,
             .imports_told = true,
             .progress = env.session == nullptr ? nullptr : &env.session->scanned(),
             .reading = env.reading};
+}
+
+std::function<bool()> half_the_time(const ToolEnv& env) {
+    return [step = env.deadline.half()] { return step.passed(); };
+}
+
+indexer::NameScan name_scan_step(const ToolEnv& env, std::size_t limit, std::atomic<bool>& cut) {
+    auto scan = name_scan(env, limit);
+    scan.expired = [&cut, passed = half_the_time(env)] {
+        const bool over = passed();
+        if (over) {
+            cut = true;
+        }
+        return over;
+    };
+    return scan;
 }
 
 indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
@@ -75,10 +93,18 @@ indexer::NameScan name_scan_to_write(const ToolEnv& env, std::size_t limit) {
 
 namespace {
 
-/// A spec as an agent copies it out of prose or code: "`run()`".
+/// A spec as an agent copies it out of prose or code: "`run()`". The brackets of `operator()` are
+/// its name.
 std::string_view bare(std::string_view spec) {
     while (!spec.empty() && (spec.front() == ' ' || spec.front() == '`')) {
         spec.remove_prefix(1);
+    }
+    while (!spec.empty() && (spec.back() == ' ' || spec.back() == '`')) {
+        spec.remove_suffix(1);
+    }
+    if (const auto asked = analysis::extract::asked_operator(spec);
+        asked && asked->size == spec.size()) {
+        return spec;
     }
     while (!spec.empty() && (spec.back() == ' ' || spec.back() == '`' || spec.back() == ')')) {
         spec.remove_suffix(1);
@@ -151,6 +177,15 @@ render::Frame not_found(const indexer::IndexSnapshot& snap, std::string_view spe
         const auto seen = snap.status().workspace_files;
         f.body +=
             seen == 0 ? ": there is none.\n" : " (" + std::to_string(seen) + " files seen).\n";
+    }
+    const bool unread = !snap.status().whole();
+    if (unread) {
+        // render::qualify puts `settle` before it: then the same question has its answer.
+        f.next.push_back(again.with(argument, render::quote(spec)));
+    }
+    if (nearest.empty() && unread) {
+        f.body += "Nothing read so far is spelled like it, and files are still to be read.\n";
+        return f;
     }
     if (nearest.empty()) {
         f.body += "Nothing here is spelled like it. It may be in a language or a directory that is "

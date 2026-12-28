@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,6 +62,8 @@ struct RustUses {
     ScopedRows<Sid> named;
     /// 0 -> the globs among `all`.
     ScopedRows<Sid> globs;
+    /// Inline module (RustUse::space) -> rows of `all`: the globs among its items, in no block.
+    std::map<std::string, std::vector<std::uint32_t>, std::less<>> item_globs;
     /// Some use is a restricted re-export: who sees it turns on who asks.
     bool restricted = false;
 };

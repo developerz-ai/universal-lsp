@@ -37,8 +37,9 @@ concurrency:
 #   its next push        the same, on the objects and lint verdicts the last one made
 #   its merge to main    what the pull request did not run (gcc, the whole suite on Windows),
 #                        when the tree is the one it proved, and what main's caches hold
-#   a version bump       the guards: release.yml builds and runs the tag
-# The lanes wait for the guards, half a minute, so a tree they refuse costs three jobs.
+#   a version bump       the guards and the script tests: release.yml builds and runs the tag
+# The lanes wait for the guards and the script tests, three quarters of a minute, so a tree those
+# refuse costs four jobs.
 # Nothing runs on a schedule. What is too slow for a pull request is `bin/check --deep`
 # (scripts/lib/deep.ts), run before a release.
 #
@@ -78,7 +79,9 @@ jobs:
       asan: ${{ steps.tidy.outputs.reach == 'narrow' && steps.detect.outputs.asan_narrow || steps.detect.outputs.asan }}
       portability: ${{ steps.tidy.outputs.reach == 'narrow' && steps.detect.outputs.portability_narrow || steps.detect.outputs.portability }}
       donor_runs: ${{ steps.detect.outputs.donor_runs }}
-      fill: ${{ steps.detect.outputs.fill }}
+      fill: ${{ steps.tidy.outputs.reach == 'narrow' && steps.detect.outputs.fill_narrow || steps.detect.outputs.fill }}
+      # Do the jobs of a suite share out what they compile?
+      share: ${{ steps.tidy.outputs.reach == 'narrow' && steps.detect.outputs.share_narrow || steps.detect.outputs.share }}
       tidy_shards: ${{ steps.tidy.outputs.tidy_shards || '[]' }}
       tidy_stale: ${{ steps.tidy.outputs.tidy_stale }}
     env:
@@ -128,6 +131,8 @@ jobs:
         if: steps.detect.outputs.tidy_scope != ''
         env:
           TIDY_SCOPE: ${{ steps.detect.outputs.tidy_scope }}
+          TIDY_MOST: ${{ steps.detect.outputs.tidy_most }}
+          TIDY_MOST_NARROW: ${{ steps.detect.outputs.tidy_most_narrow }}
         run: bun run scripts/tidy.ts "$TIDY_SCOPE" --plan
 
   # Whole-tree lane. NOT gated on `detect` — a guard whose subject is the repo
@@ -155,16 +160,16 @@ jobs:
       - id: apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/apt-guards
-          key: apt-guards-${{ steps.image.outputs.version }}
-      - name: Install formatter and script test prerequisites
+          path: ${{ runner.temp }}/apt-format
+          key: apt-format-${{ steps.image.outputs.version }}
+      - name: Install clang-format
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
-        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-guards" clang-format-18 ninja-build llvm-18
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-format" clang-format-18 ninja-build
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/apt-guards
+          path: ${{ runner.temp }}/apt-format
           key: ${{ steps.apt.outputs.cache-primary-key }}
       # scripts/lint/grammar-array-aliasing.ts reads the fetched grammar archives
       # and fails closed without them. The build job's entry, restored, never saved.
@@ -196,6 +201,44 @@ jobs:
           echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
           tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
           "${RUNNER_TEMP}/actionlint" -color
+
+  # The other half of the whole-tree lane, beside it and not after it: every lane waits for both.
+  scripts:
+    name: Script tests (whole tree)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - run: bun install --frozen-lockfile
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-scripts
+          key: apt-scripts-${{ steps.image.outputs.version }}
+      - name: Install the symbolizer that scripts/symbolize.ts runs
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-scripts" llvm-18
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-scripts
+          key: ${{ steps.apt.outputs.cache-primary-key }}
+      # A guard's own test asks it about this repository, and it reads the fetched grammars.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - name: Fetch pinned dependencies
+        run: bin/dev deps
       - name: Guard + detector unit tests
         env:
           # The public-tree guard's private words (scripts/public-tree.test.ts). Required on this
@@ -213,7 +256,7 @@ jobs:
   # Split as the sanitizers are, by test binary.
   build:
     name: Build + test (${{ matrix.compiler }} ${{ matrix.shard }})
-    needs: [detect, guards]
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.dev != '[]'
     runs-on: ubuntu-latest
     # A change of a header that every file includes leaves gcc nothing of the cache: 40 minutes for
@@ -309,7 +352,14 @@ jobs:
         name: Zero ccache statistics
         run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Configure
-        run: cmake --preset dev
+        run: cmake --preset dev -DULSP_DEBUG_INFO=OFF
+      - if: needs.detect.outputs.share == 'true'
+        uses: ./.github/actions/share-objects
+        with:
+          name: part-dev
+          shard: ${{ matrix.shard }}
+          part: bun run scripts/suite-shard.ts part dev "$SHARD"
+          own: bun run scripts/suite-shard.ts own dev "$SHARD"
       # `cmake --build --preset dev`, with this shard's targets (all of them for shard 1/1).
       - name: Build
         run: bun run scripts/suite-shard.ts build dev "$SHARD"
@@ -367,7 +417,7 @@ jobs:
   # checks that every suite it owns registered one. How many: SHARDS in scripts/lib/ci-plan.ts.
   sanitizers:
     name: ASan + UBSan (${{ matrix.shard }})
-    needs: [detect, guards]
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.asan != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -427,6 +477,13 @@ jobs:
       # Reads build/asan/compile_commands.json; fails here (CI) when it is absent.
       - name: Compile commands keep -fsanitize=function
         run: bun run scripts/sanitizer-commands.ts
+      - if: needs.detect.outputs.share == 'true'
+        uses: ./.github/actions/share-objects
+        with:
+          name: part-asan
+          shard: ${{ matrix.shard }}
+          part: bun run scripts/suite-shard.ts part asan "$SHARD"
+          own: bun run scripts/suite-shard.ts own asan "$SHARD"
       # `cmake --build --preset asan`, with this shard's targets.
       - name: Build
         run: bun run scripts/suite-shard.ts build asan "$SHARD"
@@ -456,7 +513,7 @@ jobs:
   # asan suites above stayed green. GCC because that is where it reproduced.
   release:
     name: Release build smoke
-    needs: [detect, guards]
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -504,7 +561,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
-        run: bun run scripts/ci/handover.ts fetch .cache/ccache objects-release
+        run: bun run scripts/ci/handover.ts fetch .cache/ccache 'objects-release*'
       - id: zero
         name: Zero ccache statistics
         run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
@@ -514,7 +571,14 @@ jobs:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Configure
-        run: cmake --preset release
+        run: cmake --preset release -DULSP_DEBUG_INFO=OFF
+      # The other half is `fill`'s.
+      - if: needs.detect.outputs.share == 'true'
+        run: bun run scripts/ci/compile-objects.ts release 1/2
+      - if: needs.detect.outputs.share == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci/handover.ts take .cache/ccache objects-release 1/2
       - name: Build
         run: cmake --build --preset release
       - name: Smoke every plugin sample
@@ -583,7 +647,7 @@ jobs:
   # `graph_lite` cells build graph-lite on its own too, as an embedder does.
   portability:
     name: Portability (${{ matrix.runner }} ${{ matrix.suite }} ${{ matrix.shard }})
-    needs: [detect, guards]
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.portability != '[]'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 40
@@ -639,6 +703,13 @@ jobs:
       - name: Build graph-lite standalone
         if: matrix.graph_lite
         run: bun run scripts/release/native-build.ts --graph-lite
+      - if: needs.detect.outputs.share == 'true' && matrix.suite != 'none'
+        uses: ./.github/actions/share-objects
+        with:
+          name: part-${{ runner.os }}
+          shard: ${{ matrix.shard }}
+          part: bun run scripts/release/native-build.ts "$PLATFORM" part "$SUITE" "$SHARD"
+          own: bun run scripts/release/native-build.ts "$PLATFORM" own "$SUITE" "$SHARD"
       - name: Build
         if: matrix.suite != 'none'
         run: bun run scripts/release/native-build.ts "$PLATFORM" build "$SUITE" "$SHARD"
@@ -685,7 +756,8 @@ jobs:
   # changed since a clean run are linted: main's, and this pull request's own earlier
   # ones. So a merge lints what it brought, and leaves it to the next pull request.
   #
-  # `detect` plans the shards from what is left to lint (at most 6) and each one
+  # `detect` plans the shards from what is left to lint, at most as many as the run's
+  # other lanes leave room for (`tidyMost` in scripts/lib/ci-plan.ts), and each one
   # lints its slice, balanced by the measured per-file costs in
   # scripts/lib/tidy-costs.json: split by file count, one shard drew the slow
   # engine sources and ran 13 minutes while another ran 7. A change that reaches
@@ -696,7 +768,7 @@ jobs:
   # More shards shorten one PR and queue every other.
   tidy:
     name: clang-tidy (${{ matrix.shard }})
-    needs: [detect, guards]
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -816,19 +888,24 @@ jobs:
           path: build/dev/tidy-cache
           key: tidy-${{ runner.os }}-${{ github.sha }}
 
-  # Every later pull request starts from main's caches, so main compiles what no other lane of
-  # its run compiles whole (`fill` in scripts/lib/ci-plan.ts): the objects, linking nothing. A
-  # push whose tree its pull request proved builds only gcc's and Windows's otherwise. It
-  # compiles them itself and takes nothing from the pull request, objects or clang-tidy
-  # verdicts (scripts/ci/handover.ts holds that boundary). Not over a tree the guards refuse,
-  # and no verdict on the commit: `Aggregate CI` does not wait for it.
+  # Objects, linking nothing (`fill` in scripts/lib/ci-plan.ts).
+  #   main            every later pull request starts from its caches, so it compiles what no other
+  #                   lane of its run compiles whole. A push whose tree its pull request proved
+  #                   builds only gcc's and Windows's otherwise. It compiles them itself and takes
+  #                   nothing from the pull request, objects or clang-tidy verdicts
+  #                   (scripts/ci/handover.ts holds that boundary)
+  #   a pull request  with most of it to compile again: half of the release build's, which is one
+  #                   job because its smokes are
+  # Not over a tree the guards refuse, and no verdict on the commit: `Aggregate CI` does not wait
+  # for it.
   fill:
-    name: Fill main's caches (${{ matrix.cache }})
-    needs: [detect, guards]
+    name: Objects (${{ matrix.cache }} ${{ matrix.shard }})
+    needs: [detect, guards, scripts]
     if: needs.detect.outputs.fill != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # A cache that was not filled costs the next run minutes; it is no verdict on the commit.
+    # A cache that was not filled costs the next run minutes, a half that did not come costs the
+    # release build its time; it is no verdict on the commit.
     continue-on-error: true
     permissions:
       contents: read
@@ -836,11 +913,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        cache: ${{ fromJSON(needs.detect.outputs.fill) }}
+        include: ${{ fromJSON(needs.detect.outputs.fill) }}
     env:
+      SHARD: ${{ matrix.shard }}
       CC: ${{ matrix.cache == 'release' && 'gcc' || 'clang' }}
       CXX: ${{ matrix.cache == 'release' && 'g++' || 'clang++' }}
       PRESET: ${{ matrix.cache == 'dev-clang' && 'dev' || matrix.cache }}
+      # As the lanes that take these objects: a sanitizer's reports name lines.
+      DEBUG_INFO: ${{ matrix.cache == 'asan' && 'ON' || 'OFF' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_CONFIGPATH: ${{ github.workspace }}/.cache/no-ccache.conf
       CCACHE_MAXSIZE: 0
@@ -878,13 +958,31 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-${{ matrix.cache }}-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-${{ matrix.cache }}-
+      - if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DONOR_RUNS: ${{ needs.detect.outputs.donor_runs }}
+          OBJECTS: objects-${{ matrix.cache }}*
+        run: bun run scripts/ci/handover.ts fetch .cache/ccache "$OBJECTS"
       - id: zero
         name: Zero ccache statistics
         run: ccache --zero-stats && echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
       - name: Configure
-        run: cmake --preset "$PRESET"
+        run: cmake --preset "$PRESET" -DULSP_DEBUG_INFO="$DEBUG_INFO"
       - name: Build
-        run: bun run scripts/ci/compile-objects.ts "$PRESET"
+        run: bun run scripts/ci/compile-objects.ts "$PRESET" "$SHARD"
+      # To the release build of this run, and to the next push.
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        run: bun run scripts/ci/handover.ts pack .cache/ccache "$RUNNER_TEMP/handover"
+      - if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: objects-${{ matrix.cache }}-2
+          path: ${{ runner.temp }}/handover
+          compression-level: 0
+          retention-days: 5
+          overwrite: true
+          if-no-files-found: error
       - name: ccache statistics
         id: ccache-stats
         run: |
@@ -909,7 +1007,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, sanitizers, release, portability, tidy]
+    needs: [detect, guards, scripts, build, sanitizers, release, portability, tidy]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

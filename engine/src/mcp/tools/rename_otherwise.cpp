@@ -1,9 +1,30 @@
 #include "mcp/tools/rename_otherwise.hpp"
 
 #include "engine/index/name_family.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 
 namespace ulsp::mcp::detail {
+
+bool spells_another(const indexer::IndexSnapshot& snap, std::uint32_t file, std::uint32_t begin,
+                    std::string_view name) {
+    const auto& record = *snap.files()[file];
+    return !record.is_config() && (indexer::run_for(record.extracted->facts(), name, begin) ||
+                                   indexer::names_two(snap, file, begin));
+}
+
+bool refuse_unnamed(const indexer::IndexSnapshot& snap, analysis::index::Row row,
+                    render::Frame& f) {
+    if (!indexer::runs_unnamed(snap, row)) {
+        return false;
+    }
+    f.status = "refused";
+    f.summary = std::string(snap.symbols().name(row)) +
+                " is run by code that does not write its name (as `a == b` does), "
+                "and that is not looked for; nothing was written";
+    f.body = "fix: write a function of the new name beside it, and edit the uses you know\n";
+    return true;
+}
 
 std::string otherwise_lines(const indexer::IndexSnapshot& snap,
                             const std::vector<indexer::NameUse>& otherwise,

@@ -1,5 +1,6 @@
 // One file's references as edges: each looked up, and what it finds kept with how sure it
 // is. Also the edges no reference spells: what contains what, what a test is of, routes.
+#include "analysis/extract/type_hints.hpp"
 #include "analysis/resolve/resolver.hpp"
 #include "constructors.hpp"
 #include "cpp_entities.hpp"
@@ -13,7 +14,9 @@
 #include "synthesize.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -58,6 +61,84 @@ EdgeKind edge_to(Workspace& ws, const FileRecord& from, std::string_view name, E
     return extract::names_type(kind) ? EdgeKind::references : edge;
 }
 
+/// The call that has a framework run what a reference of extract::kRun calls: at the same word, or
+/// in front of it and given the instance (plugin.lua `runs`). Asked in the order of the
+/// references: what one call is given may be a list of thousands.
+class RunBy {
+public:
+    RunBy(const extract::FileFacts& facts, const std::vector<plugin::RunRule>& runs)
+        : facts_(facts), runs_(runs) {}
+
+    std::optional<std::uint32_t> of(std::uint32_t run) {
+        const auto& refs = facts_.refs;
+        const auto method = facts_.str(refs.name[run]);
+        for (auto r = run; r-- > 0;) {
+            if (r == last_ && facts_.str(refs.name[r]) == method) {
+                last_ = run; // no call between the two is given anything
+                return by_;
+            }
+            if (refs.context[r] != extract::RefContext::call) {
+                continue;
+            }
+            const auto word = facts_.str(refs.name[r]);
+            const bool here = refs.range[r].bytes == refs.range[run].bytes;
+            for (const auto& rule : runs_) {
+                if (rule.method != method) {
+                    continue;
+                }
+                if (has(rule.given, word)) {
+                    last_ = run;
+                    by_ = r;
+                    return r;
+                }
+                if (here && has(rule.calls, word)) {
+                    return r;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
+private:
+    static bool has(const std::vector<std::string>& words, std::string_view word) {
+        return std::ranges::find(words, word) != words.end();
+    }
+
+    const extract::FileFacts& facts_;
+    const std::vector<plugin::RunRule>& runs_;
+    std::uint32_t last_ = kNone; // the last that a call was given, `by_`
+    std::uint32_t by_ = kNone;
+};
+
+/// `run`, what a framework runs where `called` is what the word there names: nothing where the
+/// class has a method of that name itself, whose body says what it runs; and no more than a guess
+/// where another has it, what the class is built on or who is given the instance.
+void leave_to_its_own(Workspace& ws, const Outcome& called, Outcome& run) {
+    const auto own = called.definition();
+    if (!own) {
+        return;
+    }
+    const auto owner = [&](SymRef method) {
+        const auto& there = ws.records[method.file];
+        const auto parent = there.surface().defs.parent[method.def];
+        return parent == kNone ? std::nullopt : std::optional(there.def_qname[parent]);
+    };
+    if (owner(*own) && owner(*own) == owner(run.targets.front())) {
+        run = Outcome{};
+    } else {
+        run.demote();
+    }
+}
+
+/// `delegate :total, to: :cart` calls the `total` of another object: `o` without `self`, the method
+/// it makes, unless that is proven to be the one.
+void leave_out(SymRef self, Outcome& o) {
+    if (o.found() && !o.certain() && std::erase(o.targets, self) != 0) {
+        o.count = static_cast<std::uint32_t>(o.targets.size());
+        o.kind = o.targets.empty() ? Outcome::Kind::parked : o.kind;
+    }
+}
+
 void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
                   std::vector<ResolvedEdge>& edges) {
     auto& rec = ws.records[file];
@@ -68,7 +149,7 @@ void import_edges(Workspace& ws, FileId file, FlatSet<Sid>& consulted,
         detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
             const bool sure = rec.language != "swift" ||
-                              swift_same_package(ws.files.path(file), ws.files.path(t), ws.files);
+                              ws.files.swift_home(file).package == ws.files.swift_home(t).package;
             if (t != file && sure) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
@@ -139,6 +220,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
         lookup.elixir_imports(rec.imports);
         lookup.rust_imports(rec.imports);
         import_edges(ws, file, consulted, edges);
+        RunBy run_by(facts, rules_of(ws, rec.language).runs);
         for (; r < facts.refs.size(); ++r) {
             parse::TimeLimit::check();
             if (facts.refs.keyword_owner(r) != nullptr) {
@@ -160,7 +242,18 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems,
             if (!kind) {
                 continue;
             }
-            take(facts.refs.enclosing[r], *kind, lookup.resolve(r), facts.str(facts.refs.name[r]));
+            auto o = lookup.resolve(r);
+            if (o.found() && facts.str(facts.refs.receiver[r]).starts_with(extract::kRun)) {
+                if (const auto by = run_by.of(r)) {
+                    leave_to_its_own(ws, lookup.resolve(*by), o);
+                }
+            }
+            if (const auto from = facts.refs.enclosing[r];
+                rec.language == "ruby" && from != kNone &&
+                facts.defs.name_range[from].bytes == facts.refs.range[r].bytes) {
+                leave_out({file, from}, o);
+            }
+            take(facts.refs.enclosing[r], *kind, o, facts.str(facts.refs.name[r]));
         }
         for (const auto& [from, runs] : Constructors(lookup).implied()) {
             if (runs.found()) {

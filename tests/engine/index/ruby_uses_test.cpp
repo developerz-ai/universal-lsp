@@ -2,6 +2,7 @@
 // setter, an attribute of a page, a YAML file.
 #include "engine/index/architecture.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "engine/render/uses.hpp"
 #include "name_uses_fixture.hpp"
 
@@ -53,6 +54,53 @@ TEST_F(SpelledUses, ASetterIsCalledByItsAttribute) {
     EXPECT_EQ(quoted("Note::title="), (Places{"use.rb:4"}));
     EXPECT_EQ(told("Note::body="), (Places{"set.rb:3", "use.rb:3"}));
     EXPECT_EQ(quoted("Note::body="), (Places{"use.rb:5"}));
+}
+
+// `perform_later` spells no `perform`: each is a use of the job it names alone, and one that may be
+// of this job is told as such. A mock and a comment name the word and run nothing.
+TEST_F(SpelledUses, AnEnqueueIsAUseOfItsJob) {
+    load({{"one.rb", "class One\n  def perform\n  end\nend\n"},
+          {"two.rb", "class Two\n  def perform\n  end\nend\n"},
+          {"held.rb", "Chosen = pick(One, Two)\n"},
+          {"use.rb", "require_relative 'one'\nrequire_relative 'two'\n"
+                     "class Use\n  def go\n    One.perform_later; Two.perform_later\n"
+                     "    Two.set(wait: 5).perform_async\n    # One.perform_in(2)\n"
+                     "    expect(One).to receive(:perform_later)\n    One.perform_now\n"
+                     "  end\nend\n"},
+          {"any.rb", "class Any\n  def held(job)\n    job.perform_now\n  end\n\n"
+                     "  def chosen\n    Chosen.perform_later\n  end\nend\n"}});
+    EXPECT_EQ(listed("One#perform"), (Places{"any.rb:3", "use.rb:5", "use.rb:9"}));
+    EXPECT_EQ(listed("Two#perform"), (Places{"any.rb:3", "use.rb:5", "use.rb:6"}));
+    EXPECT_EQ(unexplained("One#perform"), (Places{"any.rb:7"}));
+    EXPECT_EQ(unexplained("Two#perform"), (Places{"any.rb:7"}));
+    for (const auto& site : indexer::settled_sites(*snap_, node("One#perform"), {.root = repo()})) {
+        EXPECT_EQ(site.certain, at(site.file, site.line) != "any.rb:3");
+    }
+}
+
+// The class of the call has a method of that name: its body says what it runs.
+TEST_F(SpelledUses, AClassWithItsOwnEnqueueHidesNothing) {
+    load({{"own.rb", "class Own\n  def self.perform_later(id)\n    new.perform(id)\n  end\n\n"
+                     "  def perform(id)\n  end\nend\n"},
+          {"use.rb", "class Use\n  def go\n    Own.perform_later(1)\n  end\nend\n"}});
+    EXPECT_EQ(listed("Own#perform"), (Places{"own.rb:3"}));
+    EXPECT_EQ(unexplained("Own#perform"), Places{});
+    EXPECT_EQ(listed("Own.perform_later"), (Places{"use.rb:3"}));
+}
+
+// `delegate :total, to: :cart` is a method of the order and a use of the cart's.
+TEST_F(SpelledUses, ADelegateIsAUse) {
+    load(
+        {{"app/models/base.rb", "class Base < ActiveRecord::Base\nend\n"},
+         {"app/models/cart.rb", "class Cart < Base\n  def total\n  end\n\n  def tax\n  end\nend\n"},
+         {"app/models/order.rb", "class Order < Base\n  belongs_to :cart\n"
+                                 "  delegate :total, to: :cart\n"
+                                 "  delegate :tax, to: :other\nend\n"},
+         {"app/models/use.rb", "class Use\n  def go\n    Order.new.total\n  end\nend\n"}});
+    EXPECT_EQ(listed("Cart#total"), (Places{"app/models/order.rb:3"}));
+    EXPECT_EQ(unexplained("Cart#total"), Places{});
+    EXPECT_EQ(listed("Order#total"), (Places{"app/models/use.rb:3"}));
+    EXPECT_EQ(told("Cart#tax"), (Places{"app/models/order.rb:4"}));
 }
 
 const Files kPage{{"app/javascript/controllers/chat_controller.js",

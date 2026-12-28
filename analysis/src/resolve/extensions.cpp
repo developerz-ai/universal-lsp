@@ -80,8 +80,12 @@ std::optional<std::vector<SymRef>> Lookup::receiver_members(SymRef owner, std::s
         ++ws_.candidates_examined;
         const auto& r = rec(e.file);
         const auto& defs = r.surface().defs;
-        // A private one is its file's, or its class's, which the lookup does not tell.
+        // A private one is its file's, or its class's, which the lookup does not tell. In Kotlin
+        // any of a class is seen where an object of it is around, or an import names it.
         const bool of_class = defs.parent[e.def] != extract::kNone;
+        if (of_class && r.language == "kotlin") {
+            continue;
+        }
         if (r.family != self_.family || !accepts(context, defs.kind[e.def]) ||
             (of_class && defs.visibility[e.def] == extract::Visibility::private_) ||
             !kotlin_sees(ws_, ws_.speaker, e)) {

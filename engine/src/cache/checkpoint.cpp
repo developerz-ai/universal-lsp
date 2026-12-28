@@ -169,6 +169,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     const detail::WriterLock lock = detail::lock_writer(dir);
     Written out;
     state.meta.sequence = detail::next_sequence(dir, state.meta.sequence);
+    detail::NewParts parts(dir, state.meta.sequence);
     const auto& records = state.model->records();
 
     const FactsWrite facts =
@@ -205,6 +206,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
+    parts.keep();
     out.fingerprint = ulix_fingerprint(bytes);
     step("cleanup");
     detail::remove_stale(dir, facts.segments, out.packs);
@@ -317,6 +319,9 @@ CheckpointReader::load(const indexer::FactsLookup& base,
     out.state.languages = languages_;
     out.state.files = files();
     out.state.segments = segments();
+    for (auto& segment : out.state.segments) { // before they are read
+        segment.identity = core::identify(dir_ / segment.file);
+    }
     out.state.packs = file.packs();
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted, health);
     {

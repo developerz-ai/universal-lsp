@@ -27,6 +27,14 @@ const T* around(const std::vector<T>& entries, std::uint32_t offset) {
                                                                        : nullptr;
 }
 
+/// Which type parameter a name means: scopes of their own, for a value may have the name too.
+LocalsIndex types_of(LocalCaptures& captures) {
+    LocalCaptures types;
+    types.scopes = std::move(captures.type_scopes);
+    types.definitions = std::move(captures.type_names);
+    return LocalsIndex(types);
+}
+
 } // namespace
 
 LocalNames LocalNames::build(const CompiledQuery& names_query, TSNode root, std::string_view source,
@@ -40,6 +48,9 @@ LocalNames::LocalNames(LocalCaptures& captures)
     : index_(captures), fields_(std::move(captures.fields)) {
     const auto definitions = index_.definitions();
     const auto sites = index_.declarations();
+    const LocalsIndex types = types_of(captures);
+    const auto parameters = types.definitions();
+    const auto declared = types.declarations();
     for (std::size_t i = 0; i < definitions.size(); ++i) {
         if (!definitions[i].member_of.empty()) {
             members_.push_back(
@@ -49,6 +60,14 @@ LocalNames::LocalNames(LocalCaptures& captures)
                                   .position = definitions[i].position,
                                   .scope = definitions[i].scope,
                                   .file_scope = sites[i].file_scope});
+        }
+    }
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        // Outside of every declaration it stands in broken source: whose it is, nobody can say.
+        if (declared[i].position == parameters[i].position && !declared[i].file_scope) {
+            variables_.push_back({.name = parameters[i].name,
+                                  .position = parameters[i].position,
+                                  .scope = index_.scope_at(parameters[i].position)});
         }
     }
     // A name that leaks into the scope around is one variable: the inner scope's row.
@@ -79,6 +98,15 @@ LocalNames::LocalNames(LocalCaptures& captures)
         }
         uses_.push_back(use);
     }
+    for (const auto& u : captures.type_uses) {
+        Use use{.name = u.name, .position = u.position, .write = u.write, .rename = {}};
+        if (const auto* d = types.followed(u.name, u.position)) {
+            const auto row = static_cast<std::size_t>(d - parameters.data());
+            use.variable = variable_at(variables_, declared[row].position);
+        }
+        uses_.push_back(use);
+    }
+    std::ranges::sort(uses_, {}, &Use::position);
     for (auto& v : variables_) {
         const auto begin = index_.scopes()[v.scope].begin;
         if (v.from_outer && begin > 0) {

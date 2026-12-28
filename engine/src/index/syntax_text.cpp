@@ -5,6 +5,8 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
+#include <iterator>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -14,46 +16,112 @@ using analysis::extract::quotes_lost_at;
 SyntaxText::SyntaxText(const analysis::parse::Language& language,
                        const analysis::parse::LanguageRegistry& languages, std::string_view text,
                        const std::stop_token& stop)
-    : text_(text) {
-    Tree& own = trees_.emplace_back();
-    own.language = &language;
-    auto parsed = analysis::parse::parse({language.ts_language(), text_, nullptr, {}}, stop);
-    if (!parsed) {
-        return;
+    : languages_(languages), text_(text) {
+    own_.language = &language;
+    if (auto parsed = analysis::parse::parse({language.ts_language(), text_, nullptr, {}}, stop)) {
+        own_.tree = std::move(parsed.value());
+        own_.quotes_lost = quotes_lost_at(ts_tree_root_node(own_.tree.get()), text_);
     }
-    own.tree = std::move(parsed.value());
-    own.quotes_lost = quotes_lost_at(ts_tree_root_node(own.tree.get()), text_);
-    embed(languages, stop);
 }
 
-void SyntaxText::embed(const analysis::parse::LanguageRegistry& languages,
-                       const std::stop_token& stop) {
-    const Tree& own = trees_.front();
-    const auto injections = own.language->injections_query();
-    if (injections == nullptr) {
-        whole_ = true;
-        return;
+const SyntaxText::Tree* SyntaxText::covering(std::uint32_t offset,
+                                             const std::stop_token& stop) const {
+    if (own_.tree == nullptr) {
+        return nullptr;
     }
+    if (!injected(offset, stop)) {
+        return &own_;
+    }
+    const auto* trees = embedded(stop);
+    if (trees == nullptr) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find_if(*trees, [&](const Tree& tree) {
+        return std::ranges::any_of(tree.ranges, [&](const TSRange& r) {
+            return r.start_byte <= offset && offset < r.end_byte;
+        });
+    });
+    return found == trees->end() ? &own_ : &*found;
+}
+
+std::vector<const SyntaxText::Tree*> SyntaxText::trees(const std::stop_token& stop) const {
+    std::vector<const Tree*> out{&own_};
+    if (const auto* trees = own_.tree ? embedded(stop) : nullptr) {
+        std::ranges::transform(*trees, std::back_inserter(out),
+                               [](const Tree& tree) { return &tree; });
+    }
+    return out;
+}
+
+std::uint32_t SyntaxText::index_of(const Tree& tree) const {
+    if (&tree == &own_) {
+        return 0;
+    }
+    const auto at = std::ranges::find_if(embedded_, [&](const Tree& t) { return &t == &tree; });
+    return static_cast<std::uint32_t>(at - embedded_.begin()) + 1;
+}
+
+bool SyntaxText::injected(std::uint32_t offset, const std::stop_token& stop) const {
+    const auto injections = own_.language->injections_query();
+    if (injections == nullptr) {
+        return false;
+    }
+    const auto around =
+        analysis::parse::find_injections(*injections, ts_tree_root_node(own_.tree.get()), text_,
+                                         {.match_limit = own_.language->rules().match_limit,
+                                          .stop = stop,
+                                          .locals = nullptr,
+                                          .from = offset,
+                                          .to = offset + 1});
+    return around.run.cancelled || std::ranges::any_of(around.regions, [&](const auto& region) {
+               return std::ranges::any_of(region.ranges, [&](const TSRange& r) {
+                   return r.start_byte <= offset && offset < r.end_byte;
+               });
+           });
+}
+
+const std::deque<SyntaxText::Tree>* SyntaxText::embedded(const std::stop_token& stop) const {
+    try {
+        embedded_asked_.call([&] { embedded_ = embed(stop); });
+    } catch (const core::Cancelled&) { // not read once and for all
+        return nullptr;
+    }
+    return &embedded_;
+}
+
+std::deque<SyntaxText::Tree> SyntaxText::embed(const std::stop_token& stop) const {
+    std::deque<Tree> out;
+    const auto injections = own_.language->injections_query();
+    if (injections == nullptr) {
+        return out;
+    }
+    const auto cancelled = [] {
+        return core::Cancelled("indexer::SyntaxText", "stopped among what a file embeds",
+                               "none: whoever asks next reads it");
+    };
     auto scan = analysis::parse::find_injections(
-        *injections, ts_tree_root_node(own.tree.get()), text_,
-        {.match_limit = own.language->rules().match_limit, .stop = stop, .locals = nullptr});
+        *injections, ts_tree_root_node(own_.tree.get()), text_,
+        {.match_limit = own_.language->rules().match_limit, .stop = stop, .locals = nullptr});
+    if (scan.run.cancelled) {
+        throw cancelled();
+    }
     for (auto& region : scan.regions) {
-        const auto* guest = languages.find_by_name(region.language_name);
+        const auto* guest = languages_.find_by_name(region.language_name);
         if (guest == nullptr) {
             continue;
         }
         auto parsed =
             analysis::parse::parse({guest->ts_language(), text_, nullptr, region.ranges}, stop);
         if (!parsed) {
-            return;
+            throw cancelled();
         }
-        Tree& tree = trees_.emplace_back();
+        Tree& tree = out.emplace_back();
         tree.language = guest;
         tree.tree = std::move(parsed.value());
         tree.quotes_lost = quotes_lost_at(ts_tree_root_node(tree.tree.get()), text_);
         tree.ranges = std::move(region.ranges);
     }
-    whole_ = !scan.run.cancelled;
+    return out;
 }
 
 const analysis::parse::LocalsIndex* SyntaxText::locals(const Tree& tree,

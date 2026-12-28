@@ -33,7 +33,9 @@ const StoredNames::Names* StoredNames::list(const std::filesystem::path& root,
             if (!found) {
                 break;
             }
-            names.insert(std::move(found->name));
+            if (!found->unreadable_name) {
+                names.insert(std::move(found->name));
+            }
         }
         at->second = std::move(names);
     }

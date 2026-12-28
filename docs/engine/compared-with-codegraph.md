@@ -150,6 +150,8 @@ questions that both answered.
 - **Questions** are picked by a rule in the bench, not by hand. For the first answer: of the functions defined
   exactly once, whose name has more than one word and stands for nothing else, the one the most files call, 20
   at most, a plain function before a method. That leaves only 2 or 3 files to find on Alamofire and OkHttp.
+  The bench has since learned to read Kotlin's generic functions, so its next run asks OkHttp about
+  `immutableListOf`.
 - **CodeGraph's native parser** was confirmed to load on this machine, in a run of its own.
 - **The race in our video** is Gin: the smallest by files indexed, among those both answered in full
   and where CodeGraph needed at least 2 s.

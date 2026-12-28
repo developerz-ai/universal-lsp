@@ -22,3 +22,14 @@
 (function_call
   name: (identifier) @_f (#any-of? @_f "it" "test")
   arguments: (arguments . (string content: (string_content) @name))) @test
+
+; A metamethod: `a + b` runs `__add`, however it got into the metatable.
+((function_declaration name: [
+    (dot_index_expression field: (identifier) @definition.implicit)
+    (method_index_expression method: (identifier) @definition.implicit)])
+  (#match? @definition.implicit "^__[a-z]+$"))
+((assignment_statement
+  (variable_list . name: (dot_index_expression field: (identifier) @definition.implicit)))
+  (#match? @definition.implicit "^__[a-z]+$"))
+((field name: (identifier) @definition.implicit)
+  (#match? @definition.implicit "^__[a-z]+$"))

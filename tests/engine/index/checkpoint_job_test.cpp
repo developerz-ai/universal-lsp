@@ -220,6 +220,49 @@ TEST_F(CheckpointTest, OneThatFailedIsTriedAgainAfterAPause) {
     EXPECT_FALSE(index->dirty());
 }
 
+// A disk may stay full for days, and a daemon that nobody asks anything goes on trying.
+TEST_F(CheckpointTest, OneThatFailsAgainWaitsLongerEachTime) {
+    using Index = indexer::WorkspaceIndex;
+    bool full = true;
+    auto o = fake_time();
+    o.checkpoint_fault = [&full](std::string_view step) {
+        if (full && step == "write") {
+            throw core::IoError("test::disk", "no space left on device", "free some");
+        }
+    };
+    auto index = open(std::move(o));
+    index->settle();
+    const auto fails = [&] {
+        index->tend_checkpoint();
+        if (!index->checkpointing()) {
+            return false;
+        }
+        EXPECT_THROW(written(*index), core::IoError);
+        return true;
+    };
+    ASSERT_TRUE(fails());
+    std::chrono::nanoseconds pause = Index::checkpoint_retry;
+    for (int i = 0; i < 8; ++i) {
+        SCOPED_TRACE(i);
+        time_.advance(pause - 1ns);
+        EXPECT_FALSE(fails());
+        time_.advance(1ns);
+        EXPECT_TRUE(fails());
+        pause = std::min<std::chrono::nanoseconds>(pause * 2, Index::checkpoint_interval);
+    }
+    full = false;
+    time_.advance(Index::checkpoint_interval);
+    EXPECT_TRUE(checkpoints(*index));
+    // The next trouble is another one.
+    full = true;
+    edit("src/log.ts", slurp(repo() / "src/log.ts") + "\n// edit\n");
+    index->settle();
+    time_.advance(Index::checkpoint_interval);
+    ASSERT_TRUE(fails());
+    time_.advance(Index::checkpoint_retry);
+    EXPECT_TRUE(fails());
+}
+
 // Tombstones go with a checkpoint, in the process that writes it too: no save has to
 // pay for a compaction, and the search saved for the compacted rows is at hand.
 TEST_F(CheckpointTest, OneLeavesTheIndexWithoutTombstones) {

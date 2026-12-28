@@ -104,11 +104,15 @@ struct ToolCall {
 
 class McpFixture : public CliFixture {
 protected:
+    /// The time a call has here. Longer than the 8 s that a client gets: an answer cut short is for
+    /// the tests that ask for one, not for a sanitizer's build on a busy machine.
+    static constexpr std::chrono::milliseconds call_deadline = std::chrono::minutes{1};
+
     /// Indexes the repo and loads it into the session's workspace, as an
     /// earlier call would have (unless `index` is false: a cold repository the
     /// first call indexes on demand), then starts a server over the session.
     /// Loaded first so a test's own out-of-editor write lands after the load.
-    void start(bool index = true, std::chrono::milliseconds deadline = mcp::default_deadline) {
+    void start(bool index = true, std::chrono::milliseconds deadline = call_deadline) {
         if (index) {
             const auto r = run({"init", "--no-marker"});
             ASSERT_EQ(r.exit, cli::Exit::ok) << r.err;
@@ -137,8 +141,9 @@ protected:
         if (index) {
             warm();
         }
-        server_.emplace(harness_.dispatcher, mcp::code_tools(*session_, harness_.clock,
-                                                             mcp::CodeToolsOptions{deadline}));
+        server_.emplace(harness_.dispatcher,
+                        mcp::code_tools(*session_, tool_clock_ ? *tool_clock_ : harness_.clock,
+                                        mcp::CodeToolsOptions{deadline}));
         harness_.send(R"({"jsonrpc":"2.0","id":0,"method":"initialize","params":{)"
                       R"("protocolVersion":"2025-06-18","capabilities":{}}})");
         harness_.send(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
@@ -217,6 +222,8 @@ protected:
     fs::path cwd_;
     /// What a test hosts its workspaces with instead. Set before `start`.
     std::function<void(session::HostOptions&)> tune_host_;
+    /// What the tools read their deadline from instead of the harness's clock. Set before `start`.
+    const core::Clock* tool_clock_ = nullptr;
     /// Called for each file that is parsed, on the thread that does. Set before the call.
     std::function<void()> on_extract_;
     /// Closed, no file gets parsed.

@@ -2,6 +2,7 @@
 
 #include "analysis/index/beside_code.hpp"
 #include "engine/core/count.hpp"
+#include "engine/core/helpers.hpp"
 #include "engine/core/one_line.hpp"
 #include "engine/core/utf8.hpp"
 #include "engine/index/callers.hpp"
@@ -151,8 +152,27 @@ std::string how_whole(const IndexSnapshot& snap, std::size_t listed, std::size_t
 
 } // namespace
 
+void read_users(const ToolEnv& env, const std::vector<Row>& rows) {
+    const IndexSnapshot& snap = *env.snap;
+    std::set<std::uint32_t> files;
+    for (const auto& symbol : symbols_of(snap, rows)) {
+        for (const auto node : symbol.nodes) {
+            for (const auto& e : snap.graph().entity_in(node)) {
+                const auto file = snap.graph().ref(e.node).file;
+                if (indexer::is_dependency(e.kind) && !snap.files()[file]->is_config()) {
+                    files.insert(file);
+                }
+            }
+        }
+    }
+    const std::vector<std::uint32_t> each(files.begin(), files.end());
+    core::Helpers helpers(std::min(env.threads_to_use(), each.size()));
+    helpers.each(each.size(),
+                 [&](std::size_t i) { (void)snap.files()[each[i]]->extracted->facts(); });
+}
+
 std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vector<Row>& rows,
-                       std::size_t room, bool& cut) {
+                       std::size_t room, std::atomic<bool>& cut) {
     const IndexSnapshot& snap = *env.snap;
     std::string out;
     std::set<std::uint32_t> canonical; // a C/C++ function once
@@ -172,18 +192,13 @@ std::string call_sites(const ToolEnv& env, SourceCache& sources, const std::vect
     const std::size_t frames = frame * shown.size();
     const std::size_t code_room = std::min(code_total, room - std::min(room, frames)) /
                                   std::max(shown.size(), std::size_t{1});
-    auto scan = name_scan(env, 0);
-    scan.limit = unexplained_wanted;
+    auto scan = name_scan_step(env, unexplained_wanted, cut);
     scan.most_parsed = indexer::named_parses;
     auto settled = indexer::settled_sites(snap, nodes, scan, false, together);
     const auto unexplained = indexer::unexplained_uses(snap, fronts, scan);
     std::size_t at = 0; // in `nodes`
     for (std::size_t n = 0; n < shown.size(); ++n) {
         const Row row = shown[n].row;
-        if (env.deadline.passed()) {
-            cut = true;
-            return out + "The deadline stopped the uses of the symbols that follow.\n\n";
-        }
         const std::string shown_as(snap.symbols().qualified_name(row));
         const bool alone = std::ranges::count_if(shown, [&](const RankedOne& other) {
                                return snap.symbols().qualified_name(other.row) == shown_as;

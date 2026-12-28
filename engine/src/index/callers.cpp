@@ -1,5 +1,6 @@
 #include "engine/index/callers.hpp"
 
+#include "analysis/extract/code_words.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/index/queries.hpp"
 #include "index/name_verdict.hpp"
@@ -130,7 +131,12 @@ private:
     }
 
     bool binds_anew(std::uint32_t file, std::string_view name, int hops) {
-        const auto& facts = snap_.files()[file]->extracted->surface();
+        const Extracted& held = *snap_.files()[file]->extracted;
+        // The last one hands nothing on: it binds the name itself, and most have no such word.
+        if (hops == 1 && !analysis::extract::may_have(held.beside().words, name)) {
+            return false;
+        }
+        const auto& facts = held.surface();
         const auto& imports = facts.imports;
         bool passes = false; // `export * from './till'`
         for (std::uint32_t i = 0; i < imports.size(); ++i) {
@@ -429,6 +435,32 @@ std::vector<ReferenceSite> construction_sites(const IndexSnapshot& snap, std::ui
     }
     in_order(out);
     return out;
+}
+
+std::vector<Row> constructors_run(const IndexSnapshot& snap, std::uint32_t node) {
+    const auto& g = snap.graph();
+    std::set<std::uint32_t> seen; // broken source may extend itself
+    while (seen.insert(node).second) {
+        const NodeRef& type = g.ref(node);
+        if (type.row == kNoIndex) {
+            return {};
+        }
+        std::vector<Row> own;
+        std::ranges::copy_if(snap.rows_of_file(type.file), std::back_inserter(own),
+                             [&](Row row) { return constructed(snap, row) == type.row; });
+        if (!own.empty()) {
+            return own;
+        }
+        std::vector<QueryEdge> above;
+        std::ranges::copy_if(g.out(node), std::back_inserter(above), [](const QueryEdge& e) {
+            return e.kind == EdgeKind::extends || e.kind == EdgeKind::extends_candidate;
+        });
+        if (above.size() != 1 || !certain(above.front())) {
+            return {};
+        }
+        node = above.front().node;
+    }
+    return {};
 }
 
 std::vector<ReferenceSite> alias_sites(const IndexSnapshot& snap, std::uint32_t node) {

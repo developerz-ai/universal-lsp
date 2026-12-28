@@ -13,9 +13,10 @@
 #ifndef ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 #define ULSP_ENGINE_SESSION_CACHE_WRITER_HPP
 
+#include "engine/core/file_identity.hpp"
+#include "engine/core/file_lock.hpp"
 #include "engine/core/handles.hpp"
 
-#include <cstdint>
 #include <filesystem>
 #include <optional>
 
@@ -25,43 +26,30 @@ inline constexpr const char* writer_lock_file = "writer.lock";
 
 class CacheWriterLock {
 public:
-    /// Opens (creating, mode 0600) `cache_dir/writer.lock`; does not lock.
-    /// Throws IoError when it cannot be opened.
+    /// Of `cache_dir`; takes nothing yet.
     explicit CacheWriterLock(const std::filesystem::path& cache_dir);
-    /// Releases the lock if held.
-    ~CacheWriterLock();
-    CacheWriterLock(const CacheWriterLock&) = delete;
-    CacheWriterLock& operator=(const CacheWriterLock&) = delete;
-    CacheWriterLock(CacheWriterLock&&) = delete;
-    CacheWriterLock& operator=(CacheWriterLock&&) = delete;
 
-    /// Takes the lock if no other holder has it; true while held. Never blocks.
+    /// Takes the lock if no other holder has it, anew when it was `lost`; true while held. Never
+    /// blocks. Throws IoError when nobody can have it there: the file cannot be opened, the
+    /// filesystem has no locks. A lost one stays lost then.
     bool try_acquire();
 
-    bool held() const noexcept { return held_; }
+    /// Or `lost`: nobody else is known to have it.
+    bool held() const noexcept { return lock_ || lost_; }
 
-    void release() noexcept;
+    /// Held, and the directory was deleted since: another process takes a lock of its own there.
+    bool lost() const noexcept { return lost_ || (lock_ && !lock_->is_of(file_)); }
+
+    void release() noexcept {
+        lock_.reset();
+        lost_ = false;
+    }
 
 private:
-#if defined(_WIN32)
-    core::WinHandle file_;
-#else
-    core::UniqueFd file_; // closing it drops the lock
-#endif
-    bool held_ = false;
+    std::filesystem::path file_;
+    std::optional<core::FileLock> lock_;
+    bool lost_ = false;
 };
-
-/// What identifies one published checkpoint file.
-struct FileIdentity {
-    std::uint64_t inode = 0;
-    std::uint64_t size = 0;
-    std::int64_t mtime_ns = 0;
-
-    friend bool operator==(const FileIdentity&, const FileIdentity&) = default;
-};
-
-/// The identity of `file`; nullopt when it does not exist.
-std::optional<FileIdentity> identify(const std::filesystem::path& file);
 
 class CheckpointWatch {
 public:
@@ -87,8 +75,13 @@ public:
     }
 
 private:
+#if defined(__linux__)
+    /// The directory as it is there now; without a watch when it is not.
+    void watch_directory();
+#endif
+
     std::filesystem::path file_;
-    std::optional<FileIdentity> seen_;
+    std::optional<core::FileIdentity> seen_;
 #if !defined(_WIN32)
     core::UniqueFd inotify_;
 #endif

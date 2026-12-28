@@ -65,6 +65,7 @@ target_compile_definitions(analysis_python_comment_run_test PRIVATE
 
 ulsp_add_test(analysis_bindings_test
     SOURCES bindings_test.cpp cpp_access_test.cpp cpp_not_functions_test.cpp
+            implicit_definitions_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
@@ -149,18 +150,20 @@ ulsp_add_test(analysis_resolve_test
             resolve_quoted_programs_test.cpp
             resolve_rust_test.cpp capture_vocabulary_test.cpp
             resolve_rust_uses_test.cpp resolve_rust_items_test.cpp import_scopes_test.cpp
-            resolve_rust_doubt_test.cpp
+            resolve_rust_doubt_test.cpp resolve_rust_built_test.cpp resolve_kotlin_library_test.cpp
             resolve_rust_crates_test.cpp resolve_rust_reads_test.cpp resolve_rust_locals_test.cpp
             resolve_rust_macros_test.cpp resolve_rust_moved_test.cpp cargo_crates_test.cpp toml_test.cpp
             resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
             resolve_ruby_built_on_test.cpp resolve_ruby_constants_test.cpp
             resolve_ruby_examples_test.cpp resolve_ruby_sides_test.cpp
             resolve_ruby_autoload_test.cpp resolve_ruby_rooted_test.cpp
-            resolve_ruby_associations_test.cpp resolve_test_names_test.cpp
+            resolve_ruby_associations_test.cpp resolve_ruby_actions_test.cpp
+            resolve_ruby_delegates_test.cpp resolve_framework_runs_test.cpp
+            resolve_test_names_test.cpp
             resolve_inherited_test.cpp
             resolve_rust_inherent_test.cpp resolve_python_super_test.cpp resolve_overrides_test.cpp
             resolve_go_overrides_test.cpp
-            resolve_swift_test.cpp resolve_csharp_test.cpp
+            resolve_swift_test.cpp resolve_swift_targets_test.cpp resolve_csharp_test.cpp
             resolve_csharp_records_test.cpp resolve_member_access_test.cpp
             resolve_swift_values_test.cpp
             resolve_saves_test.cpp resolve_local_uses_test.cpp resolve_reads_test.cpp
@@ -230,12 +233,13 @@ ulsp_add_test(analysis_packed_edges_test
 target_include_directories(analysis_packed_edges_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
 ulsp_add_test(analysis_code_words_test
-    SOURCES code_words_test.cpp format_names_test.cpp
+    SOURCES code_words_test.cpp prose_test.cpp format_names_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp search_question_test.cpp search_evidence_test.cpp search_only_test.cpp
             search_order_test.cpp symbol_path_test.cpp query_parse_test.cpp near_names_test.cpp
+            operator_names_test.cpp search_operator_test.cpp
     LINK    ulsp::analysis)
 target_include_directories(analysis_search_test PRIVATE ${PROJECT_SOURCE_DIR}/analysis/src)
 
@@ -396,7 +400,7 @@ if(ULSP_COUNT_STEPS)
 
     ulsp_add_test(analysis_resolve_steps_test
         SOURCES barrel_steps_test.cpp change_steps_test.cpp csharp_projects_steps_test.cpp
-                kotlin_extensions_steps_test.cpp
+                kotlin_extensions_steps_test.cpp rust_modules_steps_test.cpp
         LINK    ulsp::analysis)
     ulsp_count_steps(analysis_resolve_steps_test ulsp_analysis
         src/graph/code_graph.cpp src/resolve/csharp_projects.cpp
@@ -408,8 +412,9 @@ if(ULSP_COUNT_STEPS)
         src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/qualified_receivers.cpp
         src/resolve/receivers.cpp src/resolve/record_entries.cpp src/resolve/records.cpp
         src/resolve/reexports.cpp src/resolve/resolve_file.cpp src/resolve/resolver.cpp
-        src/resolve/reverse_names.cpp src/resolve/saved_files.cpp src/resolve/type_names.cpp
-        src/resolve/typed_receivers.cpp)
+        src/resolve/reverse_names.cpp src/resolve/rust_items.cpp src/resolve/rust_modules.cpp
+        src/resolve/rust_moved.cpp src/resolve/rust_names.cpp src/resolve/rust_paths.cpp
+        src/resolve/saved_files.cpp src/resolve/type_names.cpp src/resolve/typed_receivers.cpp)
 
     ulsp_add_test(analysis_cpp_steps_test
         SOURCES cpp_steps_test.cpp resolve_cut_steps_test.cpp resolve_ways_steps_test.cpp

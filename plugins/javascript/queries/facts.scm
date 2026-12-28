@@ -25,6 +25,9 @@
   (export_clause [
     (export_specifier alias: (_) @import.name)
     (export_specifier name: (_) @import.name !alias)])) @import.reexport
+; `export default till`, `export default class Till {}`: what the module calls its default.
+(export_statement "default" @import.name value: (identifier)) @import.reexport
+(export_statement "default" @import.name declaration: (_ name: (_))) @import.reexport
 (export_statement (namespace_export (_) @import.name) source: (_)) @import.reexport
 ; `const`, `let` and `var` alike; where each holds is import_scopes.cpp's.
 ([(lexical_declaration
@@ -476,6 +479,10 @@
   property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
 (for_in_statement left: (member_expression
   property: [(property_identifier) (private_property_identifier)] @name)) @reference.write
+
+; `"" + till` and `JSON.stringify(till)` run these.
+((method_definition name: (property_identifier) @definition.implicit)
+  (#any-of? @definition.implicit "toString" "valueOf" "toJSON"))
 
 ; JavaScript only.
 (field_definition

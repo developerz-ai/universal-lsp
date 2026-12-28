@@ -88,7 +88,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     // Counts pick an overload over a hierarchy here; elsewhere they say which function is named.
     const bool counted = extract::counts_arguments(self_.language);
     Call call{.passed = passed, .file = file_, .from = scope_of(facts_, ref)};
-    call_ = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
+    Call* const own = counted && facts_.refs.context[ref] == RefContext::call ? &call : nullptr;
+    call_ = own;
     passed_ = counted ? std::nullopt : passed;
     miscounted_.clear();
     QuotedPrograms quoted(*this);
@@ -137,7 +138,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         limit_to_seen(o);
     }
     if (self_.language == "kotlin") {
-        kotlin().limit(o, ref);
+        kotlin().limit(o, ref, own);
     }
     return o;
 }
@@ -209,7 +210,7 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
                         setter ? RefContext::call : context, enclosing,
                         {.via = refs.receiver_via[ref], .text = told ? type : extract::kUndecided});
         if (self_.language == "ruby") {
-            ruby().class_call(receiver, o);
+            ruby().class_call(ref, receiver, o);
             ruby().instance_call(o); // `self.f`
         }
         if (self_.language == "python" && receiver == "super") {
@@ -469,7 +470,7 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         return {};
     }
     if (!self_.surface().package.empty() && self_.unseen_names == extract::UnseenNames::package) {
-        return jvm_package(name, context, std::span(&self_.package, 1));
+        return jvm_package(name, context, std::span(&self_.package, 1), false);
     }
     const bool jvm = self_.unseen_names == extract::UnseenNames::package;
     std::vector<SymRef> found;

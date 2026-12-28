@@ -77,7 +77,11 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
     if (auto o = qualified(type, name, context, enclosing);
         o.certain() && !unimported(o.targets.front())) {
-        return o;
+        const auto to = o.targets.front();
+        const bool extension =
+            self_.language == "kotlin" && to.def != extract::kNone &&
+            (rec(to.file).surface().defs.modifiers[to.def] & extract::modifier::receiver) != 0;
+        return extension ? Outcome{} : o; // KotlinLookup::on_value asks more
     }
     return {};
 }
@@ -117,6 +121,12 @@ std::optional<TypeIn> Lookup::type_of(SymRef target) {
         }
     }
     const auto& facts = rec(target.file).surface();
+    if (facts.defs.kind[target.def] == DefKind::enum_member &&
+        (called.language == "java" || called.language == "kotlin")) { // `Color.RED` is a Color
+        const auto of = facts.defs.parent[target.def];
+        return TypeIn{
+            .type = facts.str(facts.defs.name[of]), .file = target.file, .enclosing = target.def};
+    }
     // A class called (`Store()`, Python) makes an instance of itself.
     const auto [members, type] = extract::held(extract::owns_members(facts.defs.kind[target.def])
                                                    ? facts.str(facts.defs.name[target.def])
@@ -222,6 +232,11 @@ std::optional<TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
         !called && o.found() && there.type_named(in.type, in.enclosing, p)) {
         if (const auto read = getter_of(ws_, o.targets, in.itself)) {
             o = Outcome::of({*read}, p);
+        }
+    }
+    if (!o.found() && called && !in.itself && self_.language == "ruby" && in.file == file_) {
+        if (auto held = ruby().associated_type(in, name)) {
+            return held; // `belongs_to :cart` makes the method
         }
     }
     // Kotlin: its own, an extension of that name the value may take, or the

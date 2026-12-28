@@ -40,9 +40,21 @@ struct ReferenceSite {
 };
 
 /// The identifier `name` inside `span` of `text` (a reference's range may cover
-/// `obj.name` or a whole call); `span` itself when it is not there.
+/// `obj.name` or a whole call); `span` itself when it is not there as a whole word.
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name);
+
+/// Whether the word at `begin` is another one that a framework runs the method `name` for
+/// (extract::kRun): `perform_later` of `perform`.
+bool run_for(const analysis::extract::FileFacts& facts, std::string_view name, std::uint32_t begin);
+
+/// Whether reference `ref` stands at the name of the method around it, which it is the call of:
+/// Ruby's `delegate :total, to: :cart`, called on what `cart` gives.
+bool hands_on(const analysis::extract::FileFacts& facts, std::uint32_t ref);
+
+/// The method whose name at `begin` is as well the name of what it calls on another object:
+/// `total` of Ruby's `delegate :total, to: :cart`. kNone: none stands there.
+std::uint32_t delegator_at(const analysis::extract::FileFacts& facts, std::uint32_t begin);
 
 /// Edges of code that uses what they lead to (not structure, not history). A method that
 /// overrides another does not: nothing in it names that one.

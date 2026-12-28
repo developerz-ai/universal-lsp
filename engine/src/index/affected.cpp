@@ -28,8 +28,8 @@ public:
     AffectedList(const IndexSnapshot& snap, const std::filesystem::path& root,
                  const AffectedAsk& ask)
         : snap_(snap), g_(snap.graph()), t_(snap.symbols()), ask_(ask), starts_(snap), tests_(snap),
-          given_(snap, tests_), named_(snap, root, tests_),
-          walk_(snap, root, tests_, ask.depth, ask.expired), handed_(snap.files().size(), false) {}
+          given_(snap, tests_), named_(snap, root, tests_), walk_(snap, root, tests_, ask),
+          handed_(snap.files().size(), false) {}
 
     AffectedTests run(std::span<const std::uint32_t> changed) {
         for (const auto node : changed) {
@@ -353,9 +353,10 @@ std::string_view to_string(DoubtKind kind) noexcept {
 AffectedTests affected_tests(const IndexSnapshot& snap, std::span<const std::uint32_t> changed,
                              const std::filesystem::path& root, const AffectedAsk& ask) {
     auto out = AffectedList(snap, root, ask).run(changed);
-    const auto hops = proven_hops(snap, changed, ask.depth);
-    prove(snap, hops, out.doubts);
-    out.sure = sure_tests(snap, hops);
+    auto hops = proven_hops(snap, changed, ask.depth);
+    prove(snap, hops.away, out.doubts);
+    out.sure = sure_tests(snap, hops.away);
+    out.holders = std::move(hops.holders);
     // What the walk stopped before it reached is proven all the same.
     std::set<std::string_view> sure(out.sure.begin(), out.sure.end());
     std::vector<std::string> files = out.sure;

@@ -122,6 +122,15 @@ bool Overloads::any_takes(const std::vector<SymRef>& targets) const {
     return std::ranges::any_of(targets, [&](SymRef t) { return takes(t) == Tri::yes; });
 }
 
+bool Overloads::takes_nothing(SymRef target) const {
+    const auto& there = in_.rec(target.file);
+    if (in_.call_ == nullptr) {
+        return extract::holds_value(there.surface().defs.kind[target.def]);
+    }
+    const auto counts = counts_of(there, target.def);
+    return in_.call_->passed == 0 && counts && counts->most == 0;
+}
+
 bool Overloads::refuses(const Outcome& o) const {
     return in_.call_ != nullptr && o.found() && !any_takes(o.targets);
 }

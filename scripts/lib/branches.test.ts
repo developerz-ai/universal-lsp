@@ -11,7 +11,7 @@ setDefaultTimeout(60_000);
 
 describe('judgeBranch', () => {
   const branch = { name: 'feat/x', head: 'abc1234def', upstreamGone: false, checkedOut: false };
-  const none = { merged: false, mergedPr: null };
+  const none = { merged: false, mergedPr: null, partOfPr: null };
 
   it('a live branch, main, and a checked-out branch are never stale', () => {
     expect(judgeBranch(branch, none)).toEqual({ stale: false });
@@ -31,6 +31,10 @@ describe('judgeBranch', () => {
     expect(judgeBranch(branch, { ...none, mergedPr: 9 })).toEqual({
       stale: true,
       why: 'feat/x merged as PR #9',
+    });
+    expect(judgeBranch(branch, { ...none, partOfPr: 9 })).toEqual({
+      stale: true,
+      why: 'feat/x is part of merged PR #9; review its commits',
     });
   });
 

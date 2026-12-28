@@ -226,6 +226,37 @@
   arguments: (argument_list (simple_symbol) @name @definition.method.setter))
   (#strip! @name "^:"))
 
+; `delegate :total, to: :cart` defines `total`, which calls the cart's; `prefix: true` makes it
+; `cart_total` (analysis/src/extract/ruby_delegates.cpp). So do Forwardable's `def_delegators
+; :@cart, :total`, `def_delegator :@cart, :total, :sum` and `delegate [:total] => :@cart`.
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "delegate" "instance_delegate")
+  arguments: (argument_list [
+    (simple_symbol) @name @definition.method.delegated
+    (pair key: [
+      (simple_symbol) @name @definition.method.delegated
+      (array (simple_symbol) @name @definition.method.delegated)
+    ])
+  ]))
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "def_delegators" "def_instance_delegators")
+  arguments: (argument_list . (_) (simple_symbol) @name @definition.method.delegated))
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "def_delegator" "def_instance_delegator")
+  arguments: (argument_list . (_) . (simple_symbol) @name @definition.method.delegated .))
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_m (#any-of? @_m "def_delegator" "def_instance_delegator")
+  arguments: (argument_list
+    . (_) . (simple_symbol) . (simple_symbol) @name)) @definition.method.delegated
+  (#strip! @name "^:"))
+
 ; RSpec, minitest/test-unit, shoulda (`should "close" do`).
 (call
   method: (identifier) @_m (#any-of? @_m "describe" "context")
@@ -475,3 +506,14 @@
   ])
   block: (_)) @definition.section.title
   (#strip! @name "^:"))
+
+; `till[0]`, `a <=> b`; and what Ruby itself runs by its name.
+(method name: (operator) @definition.implicit)
+(singleton_method name: (operator) @definition.implicit)
+([(method name: (identifier) @definition.implicit)
+  (singleton_method name: (identifier) @definition.implicit)]
+  (#any-of? @definition.implicit
+    "method_missing" "respond_to_missing?" "const_missing" "method_added" "singleton_method_added"
+    "inherited" "included" "extended" "prepended" "initialize_copy" "initialize_dup"
+    "initialize_clone" "coerce" "to_s" "to_str" "to_a" "to_ary" "to_proc" "to_hash" "inspect"
+    "hash" "eql?"))

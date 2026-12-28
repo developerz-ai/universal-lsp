@@ -68,8 +68,8 @@ below these ([how they are counted](qa.md)):
 | Project  | Language        | Certain edges right | References right | References found |
 | -------- | --------------- | ------------------- | ---------------- | ---------------- |
 | fastapi  | python          | 99.8 %              | 99.5 %           | 87.4 %           |
-| ripgrep  | rust            | 99.7 %              | 97.7 %           | 94.1 %           |
-| hono     | typescript, tsx | 99.8 %              | 85.8 %           | 75.4 %           |
+| ripgrep  | rust            | 99.7 %              | 97.8 %           | 94.2 %           |
+| hono     | typescript, tsx | 99.7 %              | 94.0 %           | 93.9 %           |
 | rack     | ruby            | 97.9 %              | 98.7 %           | 93.3 %           |
 | chi      | go              | 100.0 %             | 99.2 %           | 95.4 %           |
 | javapoet | java            | 99.5 %              | 96.6 %           | 95.2 %           |
@@ -164,6 +164,11 @@ each line. The other commands take about as long as they did.
 
 **A first `explore` is slower**, in the middle 0.7 seconds where it was 0.5: it reads more of the files to
 put the right one first. So is `affected` on vscode (13.7 seconds, 7.5 before) and spark (2.0, 1.0 before).
+Since then django is back at the time of 1.2.0 and others are part of the way
+([performance.md](performance.md#measured-a-first-explore-2026-12-27)).
+
+**What nothing refers to** is searched for on all cores in 1.4: on one runner VS Code went from 50 to 19
+seconds, Spark from 32 to 15 ([what took the time](performance.md#measured-all-that-nothing-uses-in-a-large-repository-2026-12-27)).
 
 What the runs found was fixed in 1.3 itself, each with a test made from the place that showed it:
 
@@ -179,7 +184,7 @@ What the runs found was fixed in 1.3 itself, each with a test made from the plac
 | godot, flutter, aspnetcore             | a C++ object that takes arguments (`Lock lock(mutex);`) was listed as a function              | an object                                          |
 
 **What 1.3 finds less of** was looked through in each project where a file has fewer symbols. Nearly all
-of it is C++ objects and calls that 1.2.0 took for functions. The rest are known limits:
-[C++ operators, and destructors written in their class](../analysis/known-limits.md#answers-that-are-right-with-a-definition-too-many),
-and [JavaScript with Flow types that TypeScript does not have](../analysis/known-limits.md#what-has-no-edge),
+of it is C++ objects and calls that 1.2.0 took for functions. The rest are C++ operators and
+destructors written in their class, which are definitions again after 1.3.0, and a known limit,
+[JavaScript with Flow types that TypeScript does not have](../analysis/known-limits.md#what-has-no-edge),
 which TypeScript's own tests for wrong programs look like too.

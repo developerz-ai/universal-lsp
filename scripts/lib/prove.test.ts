@@ -63,6 +63,12 @@ describe('prove', () => {
       { length: 40 },
       (_, i) => `FAILED: ${i}.o\nx${i}.cpp:3:1: error: no member named finish\n`,
     ).join(''),
+    '/out/13/log.txt': '(fail) x > adds up\n\n 2 pass\n 1 fail\nRan 3 tests across 1 file.\n',
+    // Thrown between two tests: bun counts it apart, and exits 1 all the same.
+    '/out/14/log.txt': 'error: late\n\n 2 pass\n 0 fail\n 1 error\nRan 2 tests across 1 file.\n',
+    '/logs/15': GREEN,
+    '/out/17/log.txt': RED,
+    '/out/16/log.txt': '✔  3 tests passed, 3 of them skipped, in 0 s: 0 s of tests in 1 process\n',
   };
   const passes = (n: number) => ({
     code: 0,
@@ -83,6 +89,12 @@ describe('prove', () => {
     'for p in javapoet; do bin/qa smoke $p || true; done': passes(10),
     'bun test scripts/x.test.ts': passes(11),
     'bin/dev build': fails(12),
+    'bun test scripts/x.test.ts || true': passes(13),
+    'bun test scripts/late.test.ts || true': passes(14),
+    'bin/dev test Red || true': passes(17),
+    'bin/dev test X && false': fails(15),
+    'bin/dev test Skipped': passes(16),
+    'bin/dev test Lost': { code: 0, stdout: '' },
     refused: { code: 1, stderr: '✖  looks like a secret: .env. Nothing was pushed.\n' },
   };
   const said: string[] = [];
@@ -136,6 +148,35 @@ describe('prove', () => {
     expect(done.said).toMatch(/✖ .*done: exited 0, and its log says that something failed/);
     expect(done.said).toContain('   ✖  javapoet is not fetched');
     expect(done.said).toMatch(/✔ .*x\.test\.ts: 3 tests ran/);
+  });
+
+  it('takes no exit 0 over a test that failed, whoever ran it', async () => {
+    const x = await run('wip/a 0123456 bun test scripts/x.test.ts || true');
+    expect(x.wrong).toBe(1);
+    expect(x.said).toMatch(/✖ .*true: exited 0, and 1 of 3 tests failed/);
+    expect(x.said).toContain('(fail) x > adds up');
+    const late = await run('wip/a 0123456 bun test scripts/late.test.ts || true');
+    expect(late.said).toMatch(/✖ .*true: exited 0, and 1 of 3 tests failed/);
+    const red = await run('wip/a 0123456 bin/dev test Red || true');
+    expect(red.said).toMatch(/✖ .*true: exited 0, and 1 of 9 tests failed, of engine_x_test/);
+  });
+
+  it('takes no failure of something else for a test that had to fail', async () => {
+    const done = await run('! wip/a 0123456 bin/dev test X && false');
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✖ .*false: failed, and none of its 10 tests did/);
+  });
+
+  it('takes tests that were all skipped for none', async () => {
+    const done = await run('wip/a 0123456 bin/dev test Skipped');
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✖ .*test Skipped: no test ran/);
+  });
+
+  it('takes no exit 0 without the log that says what ran', async () => {
+    const done = await run('wip/a 0123456 bin/dev test Lost');
+    expect(done.wrong).toBe(1);
+    expect(done.said).toMatch(/✖ .*test Lost: its log did not come back/);
   });
 
   it('names every error of a build that broke', async () => {

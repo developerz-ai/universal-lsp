@@ -84,8 +84,8 @@ of the checkout.
 
 **A list of them, for several branches at once**: `bin/dev prove <file>` runs each line on a runner of its
 own, eight side by side, and says in a line how it ended and which tests ran, with the digest of what is red.
-`!` marks a commit that has the test and not the fix: a test of it has to fail. A build that broke, and a regex that
-selects nothing, prove neither.
+`!` marks a commit that has the test and not the fix: a test of it has to fail. A build that broke, a regex that
+selects nothing, tests that were all skipped and a failure behind `|| true` prove neither.
 
 ```
 wip/warm-latency 1a2b3c4 bin/dev test '^engine_mcp'

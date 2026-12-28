@@ -51,9 +51,13 @@ export function productOf(tag: string): Product {
  */
 export function changelogSection(changelog: string, version: string, file: string): string {
   const lines = changelog.split('\n');
-  const headings = [`## [${version}]`, `## ${version}`];
+  const prefixes = [`## ${version}`, `## [${version}]`];
   const start = lines.findIndex((line) =>
-    headings.some((h) => line.startsWith(h) && ['', ' ', '('].includes(line.charAt(h.length))),
+    prefixes.some((prefix) => {
+      if (!line.startsWith(prefix)) return false;
+      const next = line[prefix.length];
+      return next === undefined || next === ' ' || next === '(';
+    }),
   );
   if (start === -1) {
     throw new ReleaseNotesError(

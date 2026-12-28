@@ -1243,13 +1243,16 @@ the time is up).
 The index is there and the process is warm: what an answer still costs. 1,613 calls on seven projects at
 fixed commits (django, okhttp, tokio, gin, hono, rack and this one), answered by the tools' own handlers
 (`engine_mcp_replay`, `bench/replay_calls.ts`). Release builds on a GitHub runner with 4 processors.
-Instructions are callgrind's, one thread, a process for each kind of question; opening the index is in them
-(on django less than 0.29 of the 1.9 to 30 G).
+Instructions are callgrind's, one thread, a process for each kind of question: what the tools do for an
+answer, with what the index decodes when it is first asked for, and without opening it. In the run that the
+shares are from no parse was cut ([why that matters](../gotchas.md)), but for 2 of 455 of django's questions;
+okhttp's questions are left out, where 24 of 290 were.
 
-| Share of the instructions: django, okhttp, tokio | `relations`, callers | `explore` a name | `explore` a question |
-| ------------------------------------------------ | -------------------: | ---------------: | -------------------: |
-| parsing files, for what a place means            |           39 to 60 % |       45 to 59 % |           46 to 68 % |
-| unpacking and reading facts                      |           13 to 22 % |         4 to 8 % |             4 to 9 % |
+| Share of the instructions             |  `relations`, callers |      `explore` a name | `explore` a question |
+| ------------------------------------- | --------------------: | --------------------: | -------------------: |
+| of                                    | django, okhttp, tokio | django, okhttp, tokio |        django, tokio |
+| parsing files, for what a place means |            39 to 60 % |            45 to 59 % |           46 to 58 % |
+| unpacking and reading facts           |            13 to 22 % |              4 to 8 % |             5 to 9 % |
 
 What else was asked of every file for every question, and what was done:
 
@@ -1266,26 +1269,33 @@ What else was asked of every file for every question, and what was done:
   (within 1 %), and no time is claimed: the two runs had different processors.
 - **What the paths and the languages say** (`engine/src/index/index_layout.hpp`). To know which imports are
   not the workspace's, 33 of 43 explores on django read all segments of all paths, 12.6 M instructions each
-  time. And who may write a name was found out from the names of the languages, file by file: 22 % of the
-  callers of a name on django. Both follow from which files there are, so a version of the index takes them
-  over from the one before until a file comes or goes or a config document changes.
-- **The ranking of `explore`** was 7 % of it on django, 18 M instructions a question. It goes on from a symbol
-  to 64 beside it at most, three steps far, and put all users of a hub in order at each step for that. They are
-  looked up once, and the 64 are taken without sorting the rest (`QueryGraph::first`).
+  time. And who may write a name was found out from the names of the languages, file by file. Both follow from
+  which files there are, so a version of the index takes them over from the one before until a file comes or
+  goes or a config document changes. For the 40 to 48 questions of a kind, both together (nothing is parsed
+  for them, so a cut parse does not change these):
 
-The percentages of the last two are what the work cost before. What is left of it is bounded by the guards
-and not measured on the projects yet.
+  | M instructions | `relations`, callers | `explore` a name     | `explore` a question |
+  | -------------- | -------------------- | -------------------- | -------------------- |
+  | django         | 439 → 12 of 1,926    | 1,424 → 15 of 10,811 | 1,745 → 26 of 29,900 |
+  | tokio          | 135 → 4 of 1,346     | 384 → 5 of 6,240     | 658 → 8 of 17,981    |
 
-Of the answers, all 1,242 of `relations`, `symbol` and `search` are the same to the byte after the first
-of the three. Of 371 of `explore` 144 differ: what holds for a whole list is said once now, and other
-code has the room. They are 1.1 % shorter.
+All 1,242 answers of `relations`, `symbol` and `search` are the same to the byte as before. Of 371 of
+`explore` 144 differ: what holds for a whole list is said once now, and other code has the room. They are
+1.1 % shorter.
+
+Tried and taken out: **the ranking of `explore`** is 7 % of it on django. It goes on from a symbol to 64 beside
+it at most, three steps far, and puts all users of a hub in order for that. To look each symbol up once, and
+to take the 64 without sorting the rest, cost less for one hub with 2,000 callers and more on every project:
+789 → 818 M instructions on django, 460 → 495 on okhttp, 546 → 606 on tokio. Every edge was asked whether it is
+wanted, where the walk stops at the 64th. And most symbols are first reached at the last step, so on okhttp
+28,073 looks became 26,958.
 
 Looked at and nothing in a warm answer: `FuzzyPattern::match` (about 1 M instructions at most in all searches of a
 project; the 49 % [there](search-performance.md) are of a bench with 64 words), the ignore patterns and
 `QueryGraph::adopt`.
 
-Guards: `engine_steps_test` (`FileSteps`, `WalkSteps.TheRankingDoesNotSortTheUsersOfAHubAtEachStep`,
-`ExploreSteps.EachFileIsLookedAtOnceForAWholeAnswer`), `engine_name_uses_test`
+Guards: `engine_steps_test` (`FileSteps`, `ExploreSteps.EachFileIsLookedAtOnceForAWholeAnswer`),
+`engine_name_uses_test`
 (`NameWords.LooksKeepWhatTellsTheirIndexFromTheNext`).
 
 Limits that remain:

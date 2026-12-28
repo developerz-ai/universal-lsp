@@ -14,7 +14,17 @@
 //
 // and with --dump-after='*replayed_answer*' it writes a file for each call.
 //
-// The clock of the tools stands still, so that no deadline ends an answer there.
+// The clock of the tools stands still, so that no deadline ends an answer there. The limit to a
+// file's processor time (parse::TimeLimit) goes on, and callgrind makes a file reach it: counts of
+// a run that cut a parse compare with none (docs/gotchas.md). How many it began, and cut:
+//
+//   awk '/^c?fn=/ { id = $0; sub(/^c?fn=/, "", id); sub(/\).*/, "", id)
+//                   if (match($0, /\) /)) name[id] = substr($0, RSTART + 2)
+//                   if (/^cfn/) called = id }
+//        /^calls=/ { split(substr($0, 7), n, " "); calls[called] += n[1] }
+//        END { for (id in calls) { if (name[id] == "ts_parser_parse") begun += calls[id]
+//                                  if (name[id] == "ts_tree_delete") ended += calls[id] }
+//              print begun + 0, begun - ended }' callgrind.out
 #include "analysis/parse/language_registry.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/mcp/code_tools.hpp"

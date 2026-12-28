@@ -103,6 +103,29 @@ describe('the lanes of a CI run', () => {
     expect(ciJobs.fill?.env?.DEBUG_INFO).toBe('$' + `{{ ${chosen} }}`);
   });
 
+  it('every other workflow that starts from those caches compiles with the same flags', async () => {
+    // The Rust ground truth did not: at 1.4.0 it compiled all 1,053 files beside a cache that held
+    // them, 17 of the 18 minutes that release waited for it.
+    const starting: Record<string, string[]> = {};
+    for (const file of new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)) {
+      if (file === 'ci.yml') continue;
+      const text = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
+      for (const { steps = [] } of Object.values(
+        (Bun.YAML.parse(text) as { jobs: Record<string, Job> }).jobs,
+      ))
+        if (steps.some(({ with: input }) => String(input?.key).startsWith('ccache-')))
+          starting[file] = steps.flatMap(
+            ({ run = '' }) => run.match(/cmake --preset .*?(?= && cmake|$)/gm) ?? [],
+          );
+    }
+    expect(starting).toEqual({
+      'remote.yml': [
+        'cmake --preset "$preset" -DULSP_DEBUG_INFO="$([ "$preset" = asan ] && echo ON || echo OFF)"',
+      ],
+      'rust-truth.yml': ['cmake --preset release -DULSP_DEBUG_INFO=OFF'],
+    });
+  });
+
   it('splits the suites as the clang-tidy plan finds the push, and widely when it says nothing', () => {
     const outputs = ciJobs.detect?.outputs ?? {};
     const step = 'steps.detect.outputs.';

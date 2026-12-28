@@ -55,8 +55,10 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-release-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-release-
+      # With the flags of the lanes that fill that cache, or none of it is a hit
+      # (scripts/ci-lanes.test.ts): two minutes, or nineteen.
       - name: Build ulsp (release)
-        run: cmake --preset release && cmake --build --preset release --target ulsp
+        run: cmake --preset release -DULSP_DEBUG_INFO=OFF && cmake --build --preset release --target ulsp
       - name: Install the Rust toolchain rust-analyzer reads
         run: rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rust-src
       - name: Fetch the pinned corpus (sha256-checked)

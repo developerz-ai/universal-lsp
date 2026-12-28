@@ -281,23 +281,35 @@ TEST_F(WalkSteps, AffectedAsksOnceWhatAFilesPlacesAreIn) {
 // An attribute has the one above it from what its file's facts say, a method from an edge: asked of
 // every method a walk came by, that decoded half of django's files for one `impact`.
 TEST_F(WalkSteps, WhatAMethodOverridesIsKnownWithoutTheFactsOfItsFile) {
-    const auto cost = [&](int functions) {
-        fs::remove_all(repo());
-        std::string text = "class Till:\n    def shut(self):\n        return 1\n";
-        for (int i = 0; i < functions; ++i) {
-            text += "\n\ndef c" + std::to_string(i) + "(x):\n    return x\n";
+    fs::remove_all(repo());
+    std::string filler;
+    for (int i = 0; i < 30; ++i) {
+        filler += "\n\ndef p" + std::to_string(i) + "(a, b):\n    return a + b\n";
+    }
+    for (int i = 0; i < 20; ++i) {
+        const auto n = std::to_string(i);
+        spit(repo() / "app" / ("m" + n + ".py"),
+             "class Till" + n + ":\n    def shut(self):\n        return 1\n" + filler);
+    }
+    const auto snap = reopened("facts");
+    std::vector<std::uint32_t> methods;
+    for (analysis::index::Row row = 0; row < snap->symbols().size(); ++row) {
+        if (snap->symbols().kind[row] == analysis::graph::NodeKind::method) {
+            methods.push_back(snap->row_node(row));
         }
-        spit(repo() / "shop.py", text);
-        const auto snap = reopened("facts" + std::to_string(functions));
-        const auto shut = nodes(*snap, "Till.shut");
-        EXPECT_EQ(shut.size(), 1U);
-        return steps_of([&] {
-            for (const auto node : shut) {
-                EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
-            }
-        });
-    };
-    EXPECT_LE(growth(cost, 50), 2);
+    }
+    ASSERT_EQ(methods.size(), 20U);
+    const auto asked = steps_of([&] {
+        for (const auto node : methods) {
+            EXPECT_TRUE(indexer::overridden_by(*snap, node).empty());
+        }
+    });
+    const auto decoding = steps_of([&] { // the first time: nothing before has asked for them
+        for (const auto& record : snap->files()) {
+            (void)record->extracted->surface();
+        }
+    });
+    EXPECT_LT(asked, decoding / 4) << decoding << " steps to decode the files";
 }
 
 // An attribute of a base is that of each class built on it, and each is asked which others it is:

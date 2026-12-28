@@ -120,6 +120,12 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
 std::vector<Symbol> resolve_past_locals(Service& service, const ViewPtr& view, const Cursor& cursor,
                                         const std::stop_token& stop);
 
+/// The same for a name that an import says more of than the index does: in its statement, whatever
+/// is called so here, and where an alias alone has the name. A module is no definition: there it is
+/// nothing (imported.cpp).
+std::vector<Symbol> resolve_imported(Service& service, const ViewPtr& view, const Cursor& cursor,
+                                     const std::stop_token& stop);
+
 /// Same-name guesses answer at most this many definitions.
 inline constexpr std::size_t kMaxGuesses = 50;
 

@@ -63,6 +63,11 @@
 (import_statement name: (dotted_name . (identifier) @local.definition))
 (import_from_statement name: (dotted_name (identifier) @local.definition))
 (aliased_import alias: (identifier) @local.definition)
+; `from lib.parts import Till as Base`, `import lib.parts`: the other names are of the modules.
+(import_from_statement module_name: (dotted_name (identifier) @local.member))
+(relative_import (dotted_name (identifier) @local.member))
+(aliased_import name: (dotted_name (identifier) @local.member))
+(import_statement name: (dotted_name (identifier) (identifier) @local.member))
 
 (identifier) @local.reference
 (attribute attribute: (identifier) @local.member)

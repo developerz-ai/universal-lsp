@@ -12,6 +12,21 @@
 namespace ulsp::analysis::parse::detail {
 namespace {
 
+/// Whether #match? holds of `text`.
+bool matches(const Predicate& p, std::string_view text) {
+    if (p.regex) {
+        return std::regex_search(text.begin(), text.end(), *p.regex);
+    }
+    if (!p.any_case) {
+        return p.literals.contains(text);
+    }
+    std::string lower(text);
+    std::ranges::transform(lower, lower.begin(), [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    });
+    return p.literals.contains(lower);
+}
+
 bool text_test(const Predicate& p, std::string_view text) {
     switch (p.op) {
     case PredicateOp::eq:
@@ -21,11 +36,9 @@ bool text_test(const Predicate& p, std::string_view text) {
     case PredicateOp::not_any_of:
         return !p.literals.contains(text);
     case PredicateOp::match:
-        return p.regex ? std::regex_search(text.begin(), text.end(), *p.regex)
-                       : p.literals.contains(text);
+        return matches(p, text);
     case PredicateOp::not_match:
-        return p.regex ? !std::regex_search(text.begin(), text.end(), *p.regex)
-                       : !p.literals.contains(text);
+        return !matches(p, text);
     default:
         return true;
     }

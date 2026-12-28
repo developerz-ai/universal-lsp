@@ -83,6 +83,8 @@ struct Predicate {
     std::uint32_t other_capture = kNoCapture;
     /// #eq? literal, or the literal alternatives of a `^(a|b)$` regex / #any-of?.
     TextSet literals;
+    /// The literals are in lower case and stand for every case: `^([oO][nN]|1)$`.
+    bool any_case = false;
     /// #has-ancestor-through?'s node type to pass.
     std::string through;
     std::optional<std::regex> regex;

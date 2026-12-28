@@ -292,8 +292,7 @@ and with `runWithRenderContext`, and its summary names the words nothing here ha
 
 `bin/qa affected` asks for the tests of a function and holds the answer to the test files that ran it.
 Those were recorded once, by a run of each suite under a tracer (`evals/ran/*.json`, `scripts/qa/ran/`):
-479 functions of rack, 400 of hono, 6,800 of django, of which 300 were asked. Of hono's, one whose body is
-a single expression (`(c) => c.res`) was not seen running when that was recorded: none of those was asked.
+479 functions of rack, 500 of hono, 6,800 of django, of which 300 were asked.
 
 - **Recall**: of the test files that run the function, how many are listed.
 - **Precision**: of those listed, how many run it. Running a function is less than failing when it
@@ -305,17 +304,17 @@ a single expression (`(c) => c.res`) was not seen running when that was recorded
 |         | `affected`                      |   100% |     14.2% |           28.4 of 40 |
 |         | `affected --sure`, `impact`     |  39.8% |     77.6% |                  2.1 |
 |         | `impact`, its possible ones too |  54.0% |     42.2% |                  5.2 |
-| hono    | `affected`, 1.4.0               |  99.2% |      8.3% |          64.1 of 105 |
-|         | `affected`                      |   100% |      8.3% |          64.3 of 105 |
-|         | `affected --sure`, `impact`     |  48.2% |     49.2% |                  5.2 |
-|         | `impact`, its possible ones too |  87.9% |     40.7% |                 11.5 |
+| hono    | `affected`, 1.4.0               |  99.3% |      7.9% |          65.3 of 105 |
+|         | `affected`                      |   100% |      7.9% |          65.7 of 105 |
+|         | `affected --sure`, `impact`     |  51.9% |     47.7% |                  5.7 |
+|         | `impact`, its possible ones too |  88.6% |     40.5% |                 11.4 |
 | django  | `affected`                      |  99.9% |      5.5% |           739 of 749 |
 |         | `affected --sure`, `impact`     |   8.8% |     18.8% |                 19.1 |
-|         | `impact`, its possible ones too |  41.7% |     14.5% |                  117 |
+|         | `impact`, its possible ones too |  41.6% |     14.5% |                  117 |
 
 What that says to somebody who asks:
 
-- **`impact` is where to start, and no list to rely on.** It names 9 to 48 of 100 test files that run
+- **`impact` is where to start, and no list to rely on.** It names 9 to 52 of 100 test files that run
   the change, and of those it names 19 to 78 of 100 do. So it says at the end how to get every one.
 - **`affected` misses no test in rack and hono, and is short where the code is.** For 121 of the 479
   functions of rack it lists five files or fewer, mostly one, where 1.4.0 listed all 40. For a function

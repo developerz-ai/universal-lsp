@@ -49,7 +49,9 @@ of C and C++, few of any other language.
 **What decides is what a file has, not which language it is of.** Until 1.5 a list of languages did,
 and it was wrong about what one file holds: `Class.new do def call` in a Ruby test has the mark of an
 extension, and a README with a fence of Go says a package. Reading such a file threw, every saved
-resolution was thrown away, and the next edit found it as it was. So a table has rows only for the
+resolution was thrown away, and the next edit found it as it was. It did not take an edit of that
+file: a call added in a C# file looks up a name that the README defines, and a README that calls a
+name is resolved again when the definition goes. So a table has rows only for the
 languages that ask it, by family, and a document's fence adds none to those.
 
 | What is read                                                                                                                                                                                                           | By                                                                         | How a saved file gets in                                                                                                                                             |

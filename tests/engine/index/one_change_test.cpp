@@ -122,8 +122,8 @@ protected:
                  "() int { return 1 }\n```\n\n```kotlin\npackage p" + here + "\n\nfun K" + n +
                  ".own" + next + "(): Int { return 1 }\n```\n\n```c\n#include <own.h>\nint own" +
                  n + "(void) { return 1; }\n```\n"},
-            {"rb/stub" + n + ".rb", "def stub" + n + "\n  Class.new(Box) do\n    def own" + n +
-                                        "\n      own" + next + "\n    end\n  end\nend\n"}};
+            {"rb/stub" + n + ".rb",
+             "Class.new(Box) do\n  def own" + n + "\n    own" + next + "\n  end\nend\n"}};
     }
 
     /// Every edge with the lines it joins and all it says of itself, every definition.

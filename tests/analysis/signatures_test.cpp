@@ -105,6 +105,20 @@ TEST(Signatures, TypeScriptSaysWhatAFunctionThatItTakesIsCalledWith) {
     }
 }
 
+// `(...args) => {}` crashed the extraction: the type of a rest parameter was read, and it has none.
+TEST(Signatures, TypeScriptTakesARestParameterWithoutAType) {
+    const std::vector<Case> cases{
+        {"const f: G = (...args) => {};", "(:G);"},
+        {"class A { f: G = (...args) => {}; }", "(:G);"},
+        {"class A { f(...args) {} }", ";"},
+        {"function f(a: Row, ...args) {}", "(Row,...);"},
+        {"function f(a: Row, cb: (...args) => void) {}", "(Row,);"},
+    };
+    for (const auto& [text, wanted] : cases) {
+        EXPECT_EQ(typescript(text), wanted) << text;
+    }
+}
+
 TEST(Signatures, TypeScriptSaysHowAValueOfATypeIsCalled) {
     const std::vector<Case> cases{
         {"type f = (c: Ctx, next: Next) => void;", "(Ctx,Next);"},

@@ -199,6 +199,7 @@ INSTANTIATE_TEST_SUITE_P(
         given("what it decides within a bound", "bound(ctx, (x) => x.text('x'));", "candidate"),
         given("an event of no type", "app.raw((c) => c.text('x'));", "candidate"),
         given("behind a spread", "stream(...[], (s) => s.text('x'));", "candidate"),
+        given("all of them, a list", "serve((...all) => all.text('x'));", "candidate"),
         given("a parameter of the name", "const go = (serve: any) => serve((c) => c.text('x'));",
               "candidate"),
         given("a type of its own", "serve((c: Other) => c.text('x'));", "none"),

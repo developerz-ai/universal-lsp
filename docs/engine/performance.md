@@ -1283,6 +1283,19 @@ All 1,242 answers of `relations`, `symbol` and `search` are the same to the byte
 `explore` 144 differ: what holds for a whole list is said once now, and other code has the room. They are
 1.1 % shorter.
 
+By the clock, 1.4.0's index and tools against this branch (46c5abb9, all that 1.5 changes and not these lines
+alone), both built and asked on one runner: 360 questions over MCP with six projects open, by turns, five rounds
+with fresh daemons, and the old build once more as a control. A kind of question is called faster only where its
+median is lower in each round and the 95 % interval of the ratio lies under the control's.
+
+| Median / one in twenty over, ms | before      | after       | after over before, by question | control |
+| ------------------------------- | ----------- | ----------- | ------------------------------ | ------- |
+| `explore`                       | 7.42 / 38.3 | 6.54 / 37.0 | 0.895 (0.877 to 0.920)         | 0.999   |
+| callers                         | 1.63 / 5.4  | 1.55 / 5.4  | 0.929, but not in each round   | 1.009   |
+| `search`                        | 0.32 / 0.7  | 0.33 / 0.9  | 1.060 (1.036 to 1.070)         | 1.018   |
+
+So `explore` is a tenth faster, its slowest answers are not, and `search` takes some 0.02 ms more.
+
 Tried and taken out: **the ranking of `explore`** is 7 % of it on django. It goes on from a symbol to 64 beside
 it at most, three steps far, and puts all users of a hub in order for that. To look each symbol up once, and
 to take the 64 without sorting the rest, cost less for one hub with 2,000 callers and more on every project:

@@ -252,15 +252,9 @@ TEST(AllocFailure, NodeAddRefusalReportsOomAndKeepsCounts) {
     EXPECT_TRUE(succeeded) << "no threshold let add_node complete its allocations";
 }
 
-// The seam's incident-edge gather allocates before anything changes, and the
-// store's post-drain compaction allocates after the drain commits. So a refusal
-// leaves exactly one of the contract's states: (1) the gather was refused and
-// nothing changed — the edge is live and both nodes answer as before; (2) the
-// drain committed and the compaction was refused — the node is emptied but
-// still present and answers its tag, the drained edge is gone forever; (3) the
-// removal completed. Never a fourth: no half-drained run, no edge outliving an
-// endpoint. The retry always finishes the job.
-TEST(AllocFailure, NodeRemoveRefusalReportsOomAndStillDrainsIncidentEdges) {
+// Every allocation of a removal is made before anything changes, so a refusal
+// leaves the graph as it was: the node, its edge, and both ends' answers.
+TEST(AllocFailure, NodeRemoveRefusalReportsOomAndChangesNothing) {
     bool succeeded = false;
     for (int threshold = 1; threshold <= kMaxThreshold && !succeeded; ++threshold) {
         Id id1 = 0;
@@ -284,53 +278,27 @@ TEST(AllocFailure, NodeRemoveRefusalReportsOomAndStillDrainsIncidentEdges) {
             EXPECT_EQ(tag, 20u);
         } else {
             EXPECT_EQ(st, GRAPH_LITE_ERR_OUT_OF_MEMORY) << "threshold " << threshold;
-            // On refusal the removed node is always still present: a refusal
-            // either hit the gather (nothing changed) or the post-drain
-            // compaction (the node emptied but present).
-            graph_lite_tag tag = 0;
-            ASSERT_EQ(graph_lite_node_tag(g, id1, &tag), GRAPH_LITE_OK)
-                << "threshold " << threshold;
-            EXPECT_EQ(tag, 10u) << "threshold " << threshold;
-            uint64_t deg = 99;
-            EXPECT_EQ(graph_lite_node_out_degree(g, id1, &deg), GRAPH_LITE_OK);
-            if (graph_lite_edge_count(g) == 1u) {
-                // State (1): gather refused, nothing changed.
-                EXPECT_EQ(deg, 1u) << "threshold " << threshold;
-                graph_lite_id from = 0;
-                graph_lite_id to = 0;
-                graph_lite_tag etag = 0;
-                EXPECT_EQ(graph_lite_edge_info(g, edge, &from, &to, &etag), GRAPH_LITE_OK);
-                EXPECT_EQ(from, id1);
-                EXPECT_EQ(to, id2);
-                EXPECT_EQ(etag, 7u);
-                EXPECT_EQ(graph_lite_node_in_degree(g, id2, &deg), GRAPH_LITE_OK);
-                EXPECT_EQ(deg, 1u) << "threshold " << threshold;
-            } else {
-                // State (2): drained, compaction refused. The edge is gone
-                // forever; the emptied node keeps answering.
-                EXPECT_EQ(deg, 0u) << "threshold " << threshold;
-                EXPECT_EQ(graph_lite_edge_count(g), 0u);
-                EXPECT_EQ(graph_lite_edge_info(g, edge, nullptr, nullptr, nullptr),
-                          GRAPH_LITE_ERR_NOT_FOUND);
-                EXPECT_EQ(graph_lite_node_in_degree(g, id2, &deg), GRAPH_LITE_OK);
-                EXPECT_EQ(deg, 0u) << "threshold " << threshold;
-                ASSERT_EQ(graph_lite_remove_node(g, id1), GRAPH_LITE_OK)
-                    << "threshold " << threshold; // the retry finishes it
-            }
+            expect_node_answers(g, id1, 10, 1, 0, threshold);
+            expect_node_answers(g, id2, 20, 0, 1, threshold);
+            ASSERT_EQ(graph_lite_edge_count(g), 1u) << "threshold " << threshold;
+            graph_lite_id from = 0;
+            graph_lite_id to = 0;
+            graph_lite_tag etag = 0;
+            EXPECT_EQ(graph_lite_edge_info(g, edge, &from, &to, &etag), GRAPH_LITE_OK);
+            EXPECT_EQ(from, id1);
+            EXPECT_EQ(to, id2);
+            EXPECT_EQ(etag, 7u);
+            ASSERT_EQ(graph_lite_remove_node(g, id1), GRAPH_LITE_OK)
+                << "threshold " << threshold; // the retry finishes it
         }
         graph_lite_graph_destroy(g);
     }
     EXPECT_TRUE(succeeded) << "no threshold let remove_node complete its allocations";
 }
 
-// The both-directions shape is where a half-committed run release would bite:
-// a still-live node keeping a run already on the free list lets a later edge
-// claim those cells and overwrite another node's adjacency. A refusal leaves
-// one of the same three contract states as the single-edge sweep: gather
-// refused (nothing changed), drain committed but compaction refused (node
-// emptied, still present, dead ids gone forever), or removal completed. The
-// survivors keep taking edges straight through whatever the failed attempt
-// released, and the retry finishes the removal.
+// Edges in both directions, parallel ones among them, and a survivor beside
+// them: a refusal changes no list. The survivors keep taking edges afterwards,
+// and the retry finishes the removal.
 TEST(AllocFailure, NodeRemoveRefusalWithBothDirectionsKeepsGraphExact) {
     bool succeeded = false;
     for (int threshold = 1; threshold <= kMaxThreshold && !succeeded; ++threshold) {
@@ -343,7 +311,7 @@ TEST(AllocFailure, NodeRemoveRefusalWithBothDirectionsKeepsGraphExact) {
         ASSERT_EQ(graph_lite_add_node(g, 10, &a), GRAPH_LITE_OK);
         ASSERT_EQ(graph_lite_add_node(g, 20, &b), GRAPH_LITE_OK);
         ASSERT_EQ(graph_lite_add_node(g, 30, &c), GRAPH_LITE_OK);
-        Id dead[4] = {0, 0, 0, 0}; // b's incident edges, drained by its removal
+        Id dead[4] = {0, 0, 0, 0}; // b's incident edges, gone with it
         ASSERT_EQ(graph_lite_add_edge(g, a, b, 1, &dead[0]), GRAPH_LITE_OK);
         ASSERT_EQ(graph_lite_add_edge(g, a, b, 2, &dead[1]), GRAPH_LITE_OK);
         ASSERT_EQ(graph_lite_add_edge(g, b, c, 3, &dead[2]), GRAPH_LITE_OK);
@@ -368,45 +336,22 @@ TEST(AllocFailure, NodeRemoveRefusalWithBothDirectionsKeepsGraphExact) {
             expect_neighbors(g, c, false, {a}, threshold);
         } else {
             EXPECT_EQ(st, GRAPH_LITE_ERR_OUT_OF_MEMORY) << "threshold " << threshold;
-            // On refusal b is always still present: a refusal either hit the
-            // gather (nothing changed) or the post-drain compaction (b emptied
-            // but present).
-            graph_lite_tag tag = 99;
-            ASSERT_EQ(graph_lite_node_tag(g, b, &tag), GRAPH_LITE_OK) << "threshold " << threshold;
-            EXPECT_EQ(tag, 20u) << "threshold " << threshold;
-            if (graph_lite_edge_count(g) == 5u) {
-                // State (1): gather refused — nothing changed at all.
-                expect_node_answers(g, b, 20, 2, 2, threshold);
-                expect_node_answers(g, a, 10, 3, 0, threshold);
-                expect_node_answers(g, c, 30, 0, 3, threshold);
-                for (const Id id : dead)
-                    EXPECT_EQ(graph_lite_edge_info(g, id, nullptr, nullptr, nullptr), GRAPH_LITE_OK)
-                        << "threshold " << threshold;
-            } else {
-                // State (2): drained, compaction refused. b is emptied but
-                // present; every dead id is unreadable forever.
-                EXPECT_EQ(graph_lite_edge_count(g), 1u) << "threshold " << threshold;
-                expect_node_answers(g, b, 20, 0, 0, threshold);
-                expect_node_answers(g, a, 10, 1, 0, threshold);
-                expect_node_answers(g, c, 30, 0, 1, threshold);
-                expect_neighbors(g, a, true, {c}, threshold);
-                expect_neighbors(g, c, false, {a}, threshold);
-                for (const Id id : dead)
-                    EXPECT_EQ(graph_lite_edge_info(g, id, nullptr, nullptr, nullptr),
-                              GRAPH_LITE_ERR_NOT_FOUND)
-                        << "threshold " << threshold;
-            }
-            // The survivors keep accepting edges — straight through whatever
-            // the failed attempt released.
+            ASSERT_EQ(graph_lite_edge_count(g), 5u) << "threshold " << threshold;
+            expect_node_answers(g, b, 20, 2, 2, threshold);
+            expect_node_answers(g, a, 10, 3, 0, threshold);
+            expect_node_answers(g, c, 30, 0, 3, threshold);
+            for (const Id id : dead)
+                EXPECT_EQ(graph_lite_edge_info(g, id, nullptr, nullptr, nullptr), GRAPH_LITE_OK)
+                    << "threshold " << threshold;
+            // The survivors keep accepting edges.
             Id fresh = 0;
             ASSERT_EQ(graph_lite_add_edge(g, c, a, 6, &fresh), GRAPH_LITE_OK)
                 << "threshold " << threshold;
-            // The retry finishes the removal; the survivors keep answering by
-            // id across the record shuffle it performs. a's out list ends at
-            // {kept} in both refusal states once the retry drains the dead
-            // edges; the fresh edge is a's single in-edge, c's single out-edge.
+            // The retry finishes the removal. a's out list ends at {kept}; the
+            // fresh edge is a's single in-edge, c's single out-edge.
             ASSERT_EQ(graph_lite_remove_node(g, b), GRAPH_LITE_OK) << "threshold " << threshold;
             EXPECT_EQ(graph_lite_node_count(g), 2u);
+            graph_lite_tag tag = 99;
             EXPECT_EQ(graph_lite_node_tag(g, b, &tag), GRAPH_LITE_ERR_NOT_FOUND);
             expect_node_answers(g, a, 10, 1, 1, threshold);
             expect_node_answers(g, c, 30, 1, 1, threshold);

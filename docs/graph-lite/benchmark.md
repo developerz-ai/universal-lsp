@@ -27,6 +27,40 @@ time and the median of the per-round ratios:
 taskset -c 2 graph-lite/bench/compare.sh 9 baseline/graph_lite_algo_bench changed/graph_lite_algo_bench
 ```
 
+## Ids and property rebuilds: A/B against 0.2.5 (2026-12-28)
+
+Each change against the commit before it, on one GitHub runner (Xeon Platinum 8573C),
+standalone, RelWithDebInfo, GCC 15.2.
+
+**Ids that follow each other are not stored.** The whole store's bytes, 100k nodes and
+500k edges (`graph_lite_bench`; exact for the seed):
+
+| row           |  before |      now | of budget before | of budget now |
+| ------------- | ------: | -------: | ---------------: | ------------: |
+| `bulk_insert` | 25.7 MB | 21.49 MB |              94% |           79% |
+| `bulk_batch`  | 23.5 MB | 18.65 MB |              86% |           69% |
+| `footprint`   | 20.1 MB | 20.12 MB |              95% |           95% |
+
+`bulk_batch` is one compacted base and saves the whole 8 bytes for each node and edge;
+`bulk_insert` has an overlay beside its base, whose ids are stored. After removals
+(`footprint`) the ids have gaps and nothing is saved.
+
+**Cells in order are not sorted again** when properties are rebuilt, which every load
+does: `graph_lite_load` of 50k nodes with 3 properties each, 196.8 M → 182.5 M
+instructions (−7.3%, callgrind).
+
+**Asking for a page before reading it** ([persistence.md](persistence.md)) costs a load
+nothing that shows. `graph_lite_load_bench`, 1M / 5M, both builds on another runner: the
+medians of five alternating runs are 93.4–98.2 ms before and 89.5–96.8 ms after, and ten
+loads take 7,774.4 M and 7,774.8 M instructions (+0.005%). The instructions leave out the
+kernel, where the asking is done; the times have it, for a file in the page cache. A
+cold file was not measured. The target, ≤ 60 ms, is missed as before.
+
+**Tried, not kept**: asking ahead for a queued node's record in the overlay, the hash
+probe an uncompacted breadth-first walk pays for each node. `compare.sh 11`, 1M / 5M:
+`bfs_traversal` 41.1 → 40.7 ms (median ratio 0.98), `bfs_traversal_compacted`
+26.6 → 27.2 ms (1.03). Too little for the one, and the other pays for it.
+
 ## Properties, paths and batch growth: A/B against 0.2.4 (2026-12-27)
 
 Both sides built the same way (standalone, RelWithDebInfo, GCC 16) on a shared
@@ -335,7 +369,7 @@ Footprint rows are exact for the seed. Like the previous table, bytes/node and
 bytes/edge each divide the WHOLE store by one count, so neither is a per-entity
 cost on its own; `budget` is the store against 32 B/node + 48 B/edge, which is the
 target ([README.md](README.md#storage)). Both rows include a pending overlay; a
-freshly compacted base costs 32 B/node + 40 B/edge plus bitmaps.
+freshly compacted base cost 32 B/node + 40 B/edge plus bitmaps then.
 
 Earlier the same day, on a quieter box, single runs measured `bulk_insert` at
 115.1 ms for the previous store and 68.1 ms for this one (1.7×), and the walks at
@@ -349,8 +383,11 @@ What each row measures:
   node, repeated 3 times (300k node visits total per row), forward and reverse.
 - `churn` — remove every second node (each removal tombstones its incident edges),
   then re-add 50k nodes and 250k edges; compaction runs inside it.
-- `footprint` — `graph_lite_graph_memory_usage` after the churn: total bytes per
-  live node and per live edge, tombstones and overlay slack included.
+- `footprint` — `graph_lite_graph_memory_usage` after the churn, tombstones and
+  overlay slack included: the store's bytes, and their share of the target, 32 B for
+  each live node and 48 B for each live edge. The bytes/node and bytes/edge of the
+  tables here divide the whole store by one of the two counts. The benchmark does not
+  print them any more: they read as costs, and are not.
 
 ## What the numbers say
 

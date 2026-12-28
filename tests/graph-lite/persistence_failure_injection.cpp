@@ -1,16 +1,19 @@
 // Test-only syscall interposition for persistence failure paths.
 #include <dlfcn.h>
 #include <fcntl.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <csignal>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 namespace {
 bool fail(const char* name) {
@@ -30,8 +33,26 @@ std::atomic<long> fail_at{0};
 std::atomic<int> fail_with{EIO};
 std::atomic<const char*> faulted{nullptr};
 
+// What another process does to the file while a load reads it: once armed, runs
+// before the Nth call of one name.
+void (*meddle)() = nullptr;
+const char* meddle_call = nullptr;
+long meddle_countdown = 0;
+
+// How often the calls of one name were made.
+const char* counted_call = nullptr;
+long counted = 0;
+
+void let_meddle(const char* name) {
+    if (meddle != nullptr && std::strcmp(name, meddle_call) == 0 && --meddle_countdown == 0)
+        std::exchange(meddle, nullptr)();
+}
+
 // True when this call is the one to fail, errno set.
 [[nodiscard]] bool step(const char* name) {
+    let_meddle(name);
+    if (counted_call != nullptr && std::strcmp(name, counted_call) == 0)
+        ++counted;
     const long kill_target = kill_at.load();
     const long fail_target = fail_at.load();
     if (kill_target <= 0 && fail_target <= 0)
@@ -46,8 +67,14 @@ std::atomic<const char*> faulted{nullptr};
     return true;
 }
 
+// Bytes a full disk still takes; negative: it is not full.
+std::atomic<long> disk_left{-1};
+
 // How a filesystem without renameat2's RENAME_NOREPLACE refuses it; 0: it has it.
 std::atomic<int> rename_refusal{0};
+
+// How fstat refuses an open file; 0: it does not.
+std::atomic<int> stat_refusal{0};
 } // namespace
 
 extern "C" void graph_lite_test_enable_interposition() {}
@@ -72,8 +99,39 @@ extern "C" void graph_lite_test_interrupt_at_step(long target) {
     fail_with.store(EINTR);
 }
 
+// The same, failing as the kernel does where a page of the file cannot be had.
+extern "C" void graph_lite_test_fault_at_step(long target) {
+    graph_lite_test_fail_at_step(target);
+    fail_with.store(EFAULT);
+}
+
+// Runs `act` before the `nth` call of `name` from now (1-based), once; null
+// disarms. True if an armed one has run or none was armed.
+extern "C" bool graph_lite_test_meddle(const char* name, long nth, void (*act)()) {
+    const bool ran = meddle == nullptr;
+    meddle_call = name;
+    meddle_countdown = nth;
+    meddle = act;
+    return ran;
+}
+
+// Counts the calls of `name` from now on; null stops. How many the last name had.
+extern "C" long graph_lite_test_count(const char* name) {
+    counted_call = name;
+    return std::exchange(counted, 0);
+}
+
+// From now on writes find room for `bytes` more, then ENOSPC; negative: no limit.
+extern "C" void graph_lite_test_disk_bytes(long bytes) {
+    disk_left.store(bytes);
+}
+
 extern "C" void graph_lite_test_refuse_renames(int error) {
     rename_refusal.store(error);
+}
+
+extern "C" void graph_lite_test_refuse_stats(int error) {
+    stat_refusal.store(error);
 }
 
 // The call the armed fault hit, or null when the sweep ran past the last one.
@@ -116,6 +174,14 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
         errno = EIO;
         return -1;
     }
+    if (const long left = disk_left.load(); left >= 0) {
+        if (left == 0 && size > 0) {
+            errno = ENOSPC;
+            return -1;
+        }
+        size = std::min(size, static_cast<size_t>(left));
+        disk_left.store(left - static_cast<long>(size));
+    }
     return real(fd, data, size);
 }
 
@@ -125,6 +191,15 @@ extern "C" ssize_t pread(int fd, void* data, size_t size, off_t offset) {
     using Function = ssize_t (*)(int, void*, size_t, off_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "pread"));
     return real(fd, data, size, offset);
+}
+
+extern "C" int madvise(void* address, size_t length, int advice) noexcept {
+    constexpr int kPopulateRead = 22; // MADV_POPULATE_READ, which older C libraries do not name
+    if (advice == kPopulateRead && step("madvise_populate"))
+        return -1;
+    using Function = int (*)(void*, size_t, int);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "madvise"));
+    return real(address, length, advice);
 }
 
 extern "C" int fsync(int fd) {
@@ -160,6 +235,18 @@ extern "C" int stat(const char* path, struct stat* info) {
     if (result == 0 && fail("different_owner"))
         info->st_uid = ::geteuid() == 0 ? 1 : 0;
     return result;
+}
+
+// No step of a sweep: fsync and close above and below ask it for themselves.
+extern "C" int fstat(int fd, struct stat* info) {
+    let_meddle("fstat");
+    if (const int error = stat_refusal.load(); error != 0) {
+        errno = error;
+        return -1;
+    }
+    using Function = int (*)(int, struct stat*);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "fstat"));
+    return real(fd, info);
 }
 
 extern "C" int renameat(int from_dir, const char* from, int to_dir, const char* to) {

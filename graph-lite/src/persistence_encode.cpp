@@ -1,7 +1,8 @@
 // v2 writer. Builds the whole image in memory, then hands it to the atomic
 // replacement helper. The base segment's arrays are copied verbatim — the
 // seam refuses big-endian hosts, so host order IS the file's little-endian
-// order — and every header and row field is written byte by byte.
+// order — but for ids it does not store, which are written out; and every
+// header and row field is written byte by byte.
 #include "coordination.hpp"
 #include "persistence.hpp"
 #include "store.hpp"
@@ -101,12 +102,20 @@ struct Pending {
     const void* data;
     uint64_t count;
     uint64_t offset = 0;
+    uint64_t first_id = 0; // of ids that follow each other, which have no data
 };
 
 template <typename T>
 Pending section(Kind kind, std::span<const T> data) {
     assert(sizeof(T) == elem_size_of(static_cast<uint32_t>(kind)));
     return {kind, data.data(), data.size()};
+}
+
+// The file lists every id, also those the base does not.
+Pending id_section(Kind kind, const IdColumn& ids) {
+    if (ids.empty() || !ids.listed().empty())
+        return section(kind, ids.listed());
+    return {kind, nullptr, ids.size(), 0, ids[0]};
 }
 
 uint64_t align_up(uint64_t value, uint64_t alignment) {
@@ -142,9 +151,9 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
     encode_properties(collect_properties(graph), properties, strings);
 
     std::vector<Pending> sections = {
-        section(Kind::NodeIds, base.node_ids),
+        id_section(Kind::NodeIds, base.node_ids),
         section(Kind::NodeTags, base.node_tags),
-        section(Kind::EdgeIds, base.edge_ids),
+        id_section(Kind::EdgeIds, base.edge_ids),
         section(Kind::EdgeFrom, base.edge_from),
         section(Kind::EdgeTo, base.edge_to),
         section(Kind::EdgeTags, base.edge_tags),
@@ -206,8 +215,12 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
         if (s.kind == Kind::Blocks) {
             hash = hash_bytes(body, static_cast<size_t>(length));
         } else {
-            if (length > 0)
+            if (s.data != nullptr && length > 0) {
                 std::memcpy(body, s.data, static_cast<size_t>(length));
+            } else { // ids that follow each other, or an empty section
+                for (uint64_t i = 0; i < s.count; ++i)
+                    store64(body + 8 * i, s.first_id + i);
+            }
             hash = hash_section(body, length, image + blocks.offset + 8 * first_block);
             first_block += blocks_of(length);
         }

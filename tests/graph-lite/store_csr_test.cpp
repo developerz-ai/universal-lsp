@@ -16,6 +16,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -368,6 +369,50 @@ TEST(StoreCsr, FootprintStaysWithinBudget) {
     EXPECT_LE(bytes, budget) << "compacted: " << bytes << " bytes";
     EXPECT_LE(bytes, kSegmentNodeBytes * kNodes + kSegmentEdgeBytes * kEdges + 64 * 1024)
         << "a compacted store is its segment plus bitmaps";
+}
+
+// Ids that follow each other, none removed and none reserved in vain, are known
+// from the first of them: they cost nothing until a gap comes.
+TEST(StoreCsr, IdsThatFollowEachOtherAreNotStored) {
+    constexpr uint64_t kNodes = 20000;
+    constexpr uint64_t kEdges = 100000;
+    constexpr uint64_t kSlack = 64 * 1024; // the bitmaps and tag tables
+    constexpr uint64_t kListed = kSegmentNodeBytes * kNodes + kSegmentEdgeBytes * kEdges;
+    GraphPtr g = make_graph();
+    Ids nodes;
+    for (uint64_t i = 0; i < kNodes; ++i)
+        nodes.push_back(add_node(g.get(), i % 16));
+    const auto ends = [&nodes](uint64_t i) {
+        return std::pair{nodes[i * 7 % kNodes], nodes[i * 13 % kNodes]};
+    };
+    Ids edges;
+    for (uint64_t i = 0; i < kEdges; ++i)
+        edges.push_back(add_edge(g.get(), ends(i).first, ends(i).second, i % 16));
+    const auto compacted = [&g] {
+        g->compact();
+        uint64_t bytes = 0;
+        EXPECT_EQ(graph_lite_graph_memory_usage(g.get(), &bytes), GRAPH_LITE_OK);
+        return bytes;
+    };
+    const auto expect_edge = [&](uint64_t i) {
+        graph_lite_id from = 0;
+        graph_lite_id to = 0;
+        graph_lite_tag tag = 0;
+        EXPECT_EQ(graph_lite_edge_info(g.get(), edges[i], &from, &to, &tag), GRAPH_LITE_OK);
+        EXPECT_EQ((std::pair{from, to}), ends(i)) << "edge " << i;
+        EXPECT_EQ(tag, i % 16) << "edge " << i;
+    };
+
+    EXPECT_LE(compacted(), kListed - 8 * (kNodes + kEdges) + kSlack);
+    for (const uint64_t i : {uint64_t{0}, uint64_t{1}, kEdges / 2, kEdges - 1})
+        expect_edge(i);
+
+    ASSERT_EQ(graph_lite_remove_edge(g.get(), edges[kEdges / 2]), GRAPH_LITE_OK);
+    const uint64_t with_gap = compacted();
+    EXPECT_GE(with_gap, kListed - 8 * kNodes - kSegmentEdgeBytes) << "edge ids are listed now";
+    EXPECT_LE(with_gap, kListed - 8 * kNodes + kSlack) << "node ids still follow each other";
+    for (const uint64_t i : {uint64_t{0}, kEdges / 2 - 1, kEdges / 2 + 1, kEdges - 1})
+        expect_edge(i);
 }
 
 // A counter one short of UINT64_MAX — legal in a loaded file — issues that last

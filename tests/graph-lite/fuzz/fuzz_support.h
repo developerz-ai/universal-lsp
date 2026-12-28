@@ -56,7 +56,7 @@ inline graph_lite_status load(std::span<const unsigned char> bytes, Graph* out, 
     auto copy = std::make_shared<AlignedBytes>(bytes.data(), bytes.size());
     graph_lite_graph* raw = nullptr;
     const graph_lite_status status =
-        graph_lite::internal::decode(copy->span(), copy, &raw, offset, nullptr);
+        graph_lite::internal::decode(copy->span(), nullptr, copy, &raw, offset, nullptr);
     if ((status == GRAPH_LITE_OK) != (raw != nullptr))
         violated(); // published exactly when OK
     out->reset(raw);

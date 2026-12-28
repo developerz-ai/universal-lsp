@@ -275,10 +275,10 @@ bool depth_first(const Store& store, uint32_t origin, const CompiledFilter& filt
 void write_ids(const Store& store, const std::vector<uint32_t>& nodes,
                std::vector<graph_lite_id>& ids) {
     constexpr size_t kAhead = 16;
-    const std::span<const uint64_t> base_ids = store.base().node_ids;
-    const size_t base_nodes = base_ids.size();
-    const bool consecutive = base_nodes > 0 && base_ids.back() - base_ids.front() == base_nodes - 1;
-    const graph_lite_id first = consecutive ? base_ids.front() : 0;
+    const size_t base_nodes = store.base().node_ids.size();
+    const std::span<const uint64_t> listed = store.base().node_ids.listed();
+    const bool consecutive = base_nodes > 0 && listed.empty();
+    const graph_lite_id first = consecutive ? store.base().node_ids[0] : 0;
     reserve_huge(ids, nodes.size());
     for (size_t i = 0; i < nodes.size(); ++i) {
         const uint32_t node = nodes[i];
@@ -286,8 +286,8 @@ void write_ids(const Store& store, const std::vector<uint32_t>& nodes,
             ids.push_back(first + node);
             continue;
         }
-        if (i + kAhead < nodes.size() && nodes[i + kAhead] < base_nodes)
-            prefetch(&base_ids[nodes[i + kAhead]]);
+        if (i + kAhead < nodes.size() && nodes[i + kAhead] < listed.size())
+            prefetch(&listed[nodes[i + kAhead]]);
         ids.push_back(store.node_id_at(node));
     }
 }

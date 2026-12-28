@@ -23,6 +23,7 @@ namespace {
 
 using graph_lite::internal::BaseSegment;
 using graph_lite::internal::build_base_segment;
+using graph_lite::internal::IdColumn;
 using graph_lite::internal::IdRank;
 using graph_lite::internal::kNoIndex;
 using graph_lite::internal::PropertyLayout;
@@ -179,8 +180,27 @@ TEST(StoreCsrBuilders, SegmentBuildRefusalLeavesRowsIntact) {
     EXPECT_EQ(std::vector<uint32_t>(segment.in_nbr.begin(), segment.in_nbr.end()),
               (std::vector<uint32_t>{2, 0, 0, 1}));
     EXPECT_EQ(segment.node_postings.of(0).size(), 2u);
-    EXPECT_EQ(std::vector<uint64_t>(segment.edge_ids.begin(), segment.edge_ids.end()),
-              original.edge_ids);
+    ASSERT_EQ(segment.edge_ids.size(), original.edge_ids.size());
+    for (size_t e = 0; e < original.edge_ids.size(); ++e)
+        EXPECT_EQ(segment.edge_ids[e], original.edge_ids[e]);
+}
+
+TEST(StoreCsrBuilders, OnlyIdsWithAGapAreListed) {
+    const std::vector<std::vector<uint64_t>> following{
+        {}, {1}, {7, 8, 9}, {UINT64_MAX - 2, UINT64_MAX - 1}};
+    const std::vector<std::vector<uint64_t>> gaps{{1, 3}, {7, 8, 10}, {1, UINT64_MAX - 1}};
+    for (const auto* lists : {&following, &gaps})
+        for (const std::vector<uint64_t>& ids : *lists) {
+            const IdColumn column(ids);
+            EXPECT_EQ(column.listed().size(), lists == &gaps ? ids.size() : 0);
+            EXPECT_EQ(column.empty(), ids.empty());
+            ASSERT_EQ(column.size(), ids.size());
+            for (size_t i = 0; i < ids.size(); ++i)
+                EXPECT_EQ(column[i], ids[i]);
+            if (!ids.empty()) {
+                EXPECT_EQ(column.back(), ids.back());
+            }
+        }
 }
 
 TEST(StoreCsrBuilders, TagInternRefusalLeavesTableUnchanged) {

@@ -50,6 +50,9 @@ workstream asks, and goes on writing.
    asked for in the same way.
 3. It does not wait: the next item. The result comes back as a message, a red one with its digest.
 
+In a regex of suites (`bin/dev test '^(engine_mcp|engine_index)'`) each branch has to match a test. One that
+matches none stops the run and is named: that is no broken tool, but a suite that nobody would have run.
+
 The coordinator puts the requests in a file and runs `bin/dev prove <file>`
 ([how](dev-loop.md#sharing-a-machine-and-a-checkout)): each on a GitHub runner of its own, from its commit and
 not from a checkout that is being written. What has to run here runs one at a time: builds and suites take

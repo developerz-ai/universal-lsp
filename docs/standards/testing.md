@@ -179,7 +179,7 @@ Each layer has one home, cheapest first:
 | Soak (`bin/qa soak 10`)                                                | `bin/check --deep`, release build                              | before a release                           |
 | ulsp built with GCC 13, the oldest that is promised, and questioned    | `bin/check --deep`, release build                              | before a release                           |
 | TSan over the `concurrency`-labelled suites                            | `bin/check --deep` (`bin/dev tsan <regex>` for one)            | before a release                           |
-| Fuzz, all 11 libFuzzer targets, 30 min each                            | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
+| Fuzz, every libFuzzer target, 30 min each                              | `bin/check --deep` (`bin/dev fuzz <target>` for one)           | before a release; crashes become seeds     |
 | The suites that may differ on macOS and Windows                        | `ci.yml` `portability` (`native-build.ts … platform I/N`)      | a PR that names that system's code         |
 | The whole suite on macOS (`native-build.ts --macos-dev`)               | `ci.yml` `portability`; `release.yml` `macos`                  | such a PR's merge to main; every release   |
 | The whole suite on Windows (`native-build.ts --windows-dev`)           | `ci.yml` `portability`, `dev` preset on `windows-2025`         | main                                       |

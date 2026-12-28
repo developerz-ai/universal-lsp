@@ -1,0 +1,145 @@
+// What an import statement says of a name: which file it takes it from, through the packages that
+// hand it on. A file that uses one symbol may import another of its name, and a rename of the
+// first wrote that statement as proven.
+#include "engine/index/callers.hpp"
+#include "name_uses_fixture.hpp"
+
+#include <set>
+#include <string>
+
+namespace ulsp::test {
+namespace {
+
+using Lines = std::set<std::string>;
+
+class NameImports : public NameUses {
+protected:
+    Lines taken(const std::string& spec) const {
+        Lines out;
+        for (const auto& use : scan(spec).taken) {
+            out.insert(at(use.file, use.line));
+        }
+        return out;
+    }
+
+    /// The listed sites of it, with a `?` where they are not proven.
+    Lines sites(const std::string& spec) const {
+        Lines out;
+        for (const auto& s : indexer::settled_sites(*snap_, node(spec), {.root = repo()})) {
+            out.insert(at(s.file, s.line) + (s.certain ? "" : "?"));
+        }
+        return out;
+    }
+
+    void load_stars() {
+        load({{"shop/__init__.py",
+               "from .tills import *\nfrom .deep import *\n\n__all__ = [\"mint\"]\n"},
+              {"shop/tills.py", "def mint():\n    pass\n\n\ndef _low():\n    pass\n"},
+              {"shop/deep/__init__.py", "from .er import *\nfrom shop import *\n"},
+              {"shop/deep/er.py", "def far():\n    pass\n"},
+              {"other.py", "def mint():\n    pass\n\n\ndef far():\n    pass\n\n\n"
+                           "def _low():\n    pass\n"},
+              {"use.py", "from shop import mint\nfrom shop import far as away\n"
+                         "from shop import _low\n"},
+              {"besides.py", "from other import mint\n"}});
+    }
+};
+
+TEST_F(NameImports, AStarOfAPackageHandsOnWhatItsModulesHave) {
+    load_stars();
+    EXPECT_EQ(taken("shop/tills.py:mint"), (Lines{"shop/__init__.py:4", "use.py:1"}));
+    EXPECT_EQ(taken("shop/deep/er.py:far"), Lines{"use.py:2"}) << "a star of a star";
+    EXPECT_EQ(unexplained("shop/tills.py:mint"), Lines{});
+    EXPECT_EQ(unexplained("shop/deep/er.py:far"), Lines{});
+}
+
+TEST_F(NameImports, WhatAPackageHandsOnIsNoUseOfItsNamesake) {
+    load_stars();
+    EXPECT_EQ(taken("other.py:mint"), Lines{"besides.py:1"});
+    EXPECT_EQ(unexplained("other.py:mint"), Lines{});
+    EXPECT_EQ(unexplained("other.py:far"), Lines{});
+}
+
+// Python gives it for an `__all__` alone, which no fact tells.
+TEST_F(NameImports, AStarDoesNotSayThatItHandsOnALowName) {
+    load_stars();
+    EXPECT_EQ(unexplained("shop/tills.py:_low"), Lines{"use.py:3"});
+}
+
+TEST_F(NameImports, OfTwoStarsThatHaveItNeitherIsProven) {
+    load({{"two/__init__.py", "from .a import *\nfrom .b import *\n"},
+          {"two/a.py", "def both():\n    pass\n"},
+          {"two/b.py", "def both():\n    pass\n"},
+          {"use.py", "from two import both\n"}});
+    EXPECT_EQ(unexplained("two/a.py:both"), Lines{"use.py:1"});
+    EXPECT_EQ(unexplained("two/b.py:both"), Lines{"use.py:1"});
+}
+
+// Which of the two runs the file does not say, and what a function of it imports it has not.
+TEST_F(NameImports, OfTwoImportsOfOneNameNeitherIsProven) {
+    load({{"bank/__init__.py", "try:\n    from .fast import run\nexcept ImportError:\n"
+                               "    from .slow import run\n\n\ndef load():\n"
+                               "    from .fast import walk\n    return walk\n"},
+          {"bank/fast.py", "def run():\n    pass\n\n\ndef walk():\n    pass\n"},
+          {"bank/slow.py", "def run():\n    pass\n"},
+          {"use.py", "from bank import run\nfrom bank import walk\n"}});
+    EXPECT_EQ(unexplained("bank/fast.py:run"), Lines{"use.py:1"});
+    EXPECT_EQ(unexplained("bank/slow.py:run"), Lines{"use.py:1"});
+    EXPECT_EQ(unexplained("bank/fast.py:walk"), Lines{"use.py:2"});
+}
+
+TEST_F(NameImports, AFileThatUsesOneMayImportAnother) {
+    load({{"a.py", "class Till:\n    pass\n"},
+          {"b.py", "class Till:\n    pass\n"},
+          {"hand/__init__.py", "from b import Till\n"},
+          {"near.py", "import a\nfrom b import Till\n\n\ndef one():\n    a.Till()\n\n\n"
+                      "def other():\n    Till()\n"},
+          {"far.py", "import a\nfrom hand import Till\n\n\ndef one():\n    a.Till()\n\n\n"
+                     "def other():\n    Till()\n"}});
+    EXPECT_EQ(sites("a.py:Till"), (Lines{"far.py:6", "near.py:6"}));
+    EXPECT_EQ(sites("b.py:Till"), (Lines{"far.py:2", "far.py:10", "near.py:2", "near.py:10"}));
+}
+
+TEST_F(NameImports, AFileOfAnotherLanguageMayToo) {
+    load({{"src/a.ts", "export class Purse {}\n"},
+          {"src/b.ts", "export class Purse {}\n"},
+          {"src/hand.ts", "export * from './b';\n"},
+          {"src/use.ts", "import * as a from './a';\nimport { Purse } from './hand';\n"
+                         "export function one() {\n  return new a.Purse();\n}\n"
+                         "export function other() {\n  return new Purse();\n}\n"},
+          {"lib.rs", "mod ra;\nmod rb;\nmod ruse;\n"},
+          {"ra.rs", "pub struct Coin;\n"},
+          {"rb.rs", "pub struct Coin;\n"},
+          {"ruse.rs", "use crate::ra;\nuse crate::rb::Coin;\n\npub fn one() -> ra::Coin {\n"
+                      "    ra::Coin\n}\n\npub fn other() -> Coin {\n    Coin\n}\n"}});
+    EXPECT_EQ(sites("src/a.ts:Purse"), Lines{"src/use.ts:4"});
+    EXPECT_EQ(sites("src/b.ts:Purse"), (Lines{"src/use.ts:2", "src/use.ts:7"}));
+    // A path may name a module that is no file, so it is not proven to be another's.
+    EXPECT_TRUE(sites("ra.rs:Coin").contains("ruse.rs:2?"));
+    EXPECT_TRUE(sites("rb.rs:Coin").contains("ruse.rs:2"));
+}
+
+// `from fast import Drawer` fails, and what stands below it is defined for another reason.
+TEST_F(NameImports, ANameThatIsImportedOrElseDefinedIsNotProven) {
+    load({{"above.py", "try:\n    from fast import pack\nexcept ImportError:\n"
+                       "    def pack():\n        pass\n\n\npack()\n"},
+          {"quick.py", "def wrap():\n    pass\n"},
+          {"ours.py", "try:\n    from quick import wrap\nexcept ImportError:\n"
+                      "    def wrap():\n        pass\n\n\nwrap()\n"}});
+    EXPECT_EQ(sites("above.py:pack"), (Lines{"above.py:2?", "above.py:8"}));
+    EXPECT_TRUE(sites("ours.py:wrap").contains("ours.py:2?"));
+}
+
+// The alias is what the file has, and its own class is what it calls by the name.
+TEST_F(NameImports, ANameTakenUnderAnotherIsNoneOfTheFile) {
+    load({{"tills.py", "class Till:\n    pass\n"},
+          {"own.py", "from tills import Till as Base\n\n\nclass Till(Base):\n    pass\n\n\n"
+                     "def run():\n    Base()\n    Till()\n"}});
+    EXPECT_EQ(sites("own.py:Till"), Lines{"own.py:10"});
+    EXPECT_EQ(sites("tills.py:Till"), Lines{});
+    EXPECT_TRUE(indexer::alias_sites(*snap_, node("own.py:Till")).empty());
+    EXPECT_EQ(indexer::alias_sites(*snap_, node("tills.py:Till")).size(), 2U);
+}
+
+} // namespace
+} // namespace ulsp::test

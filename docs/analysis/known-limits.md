@@ -142,6 +142,10 @@ the behaviour changes, so that change updates it and this page.
   bases, the places are not listed: it is a guess where another class of the workspace has a type of
   that name. In a file of no Swift package the types of a class that another file declares are
   guesses, in its extension too. Pinned: `TypesWhereWritten`, `NestedTypes`.
+- **Java, Kotlin: a type that an object without a class takes from its base is not seen.** In the body
+  of `new Base() { }` and of `object : Base() { }`, `Kit` means `Base.Kit`; here it is the `Kit` that
+  the class around it sees, and the reference to it is certain and wrong where both exist, in Kotlin
+  a call on a value of it as well. Pinned: `PinnedTheyAreNotSeenInItsBody`.
 - **Ruby: a method that another file defines again is the one of its own file.** With `def status`
   in `class C` of `c.rb` and again in `patch.rb`, a bare `status` in `c.rb` is certain for the first,
   though Ruby runs the one loaded last: two programs of one repository have a class of one name as

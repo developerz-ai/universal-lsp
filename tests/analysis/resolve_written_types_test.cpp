@@ -183,6 +183,22 @@ INSTANTIATE_TEST_SUITE_P(
              {"Other.kt", "class Other { fun size(): Int = 9 }\n"}},
             "Outer.kt:run -calls_candidate[heuristic of 2]-> Outer.kt:T.Inner.size"}));
 
+// Known to be wrong: in the body of an object of `Base`, `Kit` is `Base.Kit`. The facts do not say
+// which names of the function stand in that body, and it is taken for the package's.
+TEST(TypesOfAnObjectsBase, PinnedTheyAreNotSeenInItsBody) {
+    graph::CodeGraph g(parse::LanguageRegistry::builtin(), test::kFixtureRoot);
+    test::load(g, two_kits("class Spec { Object make() { return new Base() {\n"
+                           "  int run(Kit k) { return k.size(); } }; } }\n"));
+    std::string run;
+    for (const auto& e : g.dump_edges()) {
+        run += e.starts_with("Spec.java:Spec.make.run ") ? e + "\n" : "";
+    }
+    EXPECT_NE(run.find(" -references[resolved]-> Kit.java:Kit\n"), std::string::npos) << run;
+    EXPECT_EQ(run.find(" -calls[resolved]-> "), std::string::npos)
+        << "what is called on it stays a guess\n"
+        << run;
+}
+
 // `ext.Store`, of a package that is not here, is no class of the file called so.
 TEST(TypesOfOtherPackages, AreNotTheClassOfTheirLastName) {
     const std::map<std::string, std::string> kotlin = {

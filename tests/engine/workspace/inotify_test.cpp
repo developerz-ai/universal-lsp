@@ -7,6 +7,7 @@
 #include "engine/core/handles.hpp"
 #include "engine/watch/watcher.hpp"
 #include "engine/workspace/workspace.hpp"
+#include "watch/inotify.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -14,8 +15,11 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <memory>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -261,6 +265,77 @@ TEST(EngineInotify, ARootWhoseParentMovesAwayIsGone) {
     EXPECT_EQ(said(*watcher), kLookAtAll);
     fs::create_directories(root);
     EXPECT_EQ(said(*watcher), kLookAtAll);
+}
+
+/// A watcher of `root`, asked to watch it, where `change` happens once, between its look at the
+/// place and the watch.
+std::unique_ptr<ulsp::watch::Watcher> watched_during(const fs::path& root,
+                                                     std::function<void()> change) {
+    auto watcher = ulsp::watch::make_inotify_watcher(
+        root, [once = std::move(change)](const fs::path& at) mutable {
+            auto place = ulsp::watch::look_at_root(at);
+            if (const auto now = std::exchange(once, nullptr)) {
+                now();
+            }
+            return place;
+        });
+    watcher->add_directory("");
+    return watcher;
+}
+
+/// It says what is written in `root`, and that the directory around it moved, of which no event is.
+void expect_watched(ulsp::watch::Watcher& watcher, const fs::path& root) {
+    std::ofstream(root / "a.c") << "int a;";
+    EXPECT_EQ(said(watcher), std::vector<std::string>{"path a.c"});
+    const fs::path around = root.parent_path();
+    fs::rename(around, around.parent_path() / "away");
+    EXPECT_EQ(said(watcher), kLookAtAll);
+    EXPECT_EQ(said(watcher), kNothing);
+}
+
+// `git worktree add` between the two: the watch was on the new directory, with no number to
+// compare, so nothing was looked for when it went.
+TEST(EngineInotify, ARootThatComesWhileItsWatchIsPlacedIsWatchedFromTheNextLook) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "work" / "repo";
+    fs::create_directory(root.parent_path());
+    const auto watcher = watched_during(root, [&] { fs::create_directory(root); });
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    expect_watched(*watcher, root);
+}
+
+TEST(EngineInotify, ARootThatGoesWhileItsWatchIsPlacedIsLookedFor) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "work" / "repo";
+    fs::create_directories(root);
+    const auto watcher = watched_during(root, [&] { fs::remove(root); });
+    EXPECT_EQ(said(*watcher), kNothing);
+    fs::create_directory(root);
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    expect_watched(*watcher, root);
+}
+
+TEST(EngineInotify, ARootReplacedWhileItsWatchIsPlacedIsLookedAtAgain) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "work" / "repo";
+    fs::create_directories(root);
+    const auto watcher = watched_during(root, [&] {
+        fs::rename(root, dir.path() / "before");
+        fs::create_directory(root);
+    });
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    expect_watched(*watcher, root);
+}
+
+TEST(EngineInotify, ARootThatIsNotThereYetIsLookedFor) {
+    const ulsp::test::TempDir dir;
+    const fs::path root = dir.path() / "work" / "repo";
+    const auto watcher = ulsp::watch::make_native_watcher(root);
+    watcher->add_directory("");
+    EXPECT_EQ(said(*watcher), kNothing);
+    fs::create_directories(root);
+    EXPECT_EQ(said(*watcher), kLookAtAll);
+    expect_watched(*watcher, root);
 }
 
 } // namespace

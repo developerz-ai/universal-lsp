@@ -198,9 +198,13 @@ the index reads a member there and no construction.
 In Python it goes to the file from each name of `store.tills` in an import (`store` is the package's
 `__init__.py`) and from a name that an import binds to a module (`tills.open()`), and from
 `from store import Till as Base`, at either name and where `Base` is used, to that `Till`, through
-the imports of the packages between. A renamed name of a library leads nowhere, whatever is called
-so here. Of two modules that an import may mean, and of a name that `try` and `except ImportError`
-both import, none is taken.
+the imports of the packages between. It looks as Python does: at what the package defines, at what it
+imports itself (not in a function of it), and then at the file beside it that is called so. A renamed
+name of a library leads nowhere, whatever is called so here. Of two modules that an import may mean,
+and of a name that `try` and `except ImportError` both import, here or in a package between, none is
+taken. Nowhere either lead `from ...tills`, where that is above the workspace, and `front` of
+`import store, shop as front`: the index has the words of a statement's first module alone. A
+package's `from .tills import *` is not followed.
 
 **Type parameters** (`T` of `class Box<T>`, TypeScript and TSX) are locals: jump, highlight,
 references, rename.

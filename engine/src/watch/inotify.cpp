@@ -6,6 +6,8 @@
 // `.git/` is ignored, so the workspace never asks for a watch there. This
 // backend takes two of its own (watch/vcs_state.hpp): a checkout, rebase or
 // pull is then one rescan of the root, and an edited `info/exclude` is seen.
+#include "watch/inotify.hpp"
+
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
 #include "engine/watch/vcs_state.hpp"
@@ -32,8 +34,9 @@ constexpr std::uint32_t watch_mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOS
 
 class InotifyWatcher final : public Watcher {
 public:
-    explicit InotifyWatcher(std::filesystem::path root)
-        : root_(std::move(root)), fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
+    InotifyWatcher(std::filesystem::path root, LookAtRoot look)
+        : root_(std::move(root)), look_(std::move(look)),
+          fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
         if (!fd_.valid()) {
             throw core::IoError("watch::inotify",
                                 std::string("inotify_init1 failed: ") + std::strerror(errno),
@@ -44,12 +47,20 @@ public:
 
     AddResult add_directory(std::string_view dir) override {
         const std::filesystem::path full = dir.empty() ? root_ : root_ / dir;
-        // Before the watch: one that is replaced in between is another one at the next poll.
-        const auto here = dir.empty() ? place() : Place{};
+        // Before the watch: one that is replaced in between is another one at the next poll. One
+        // that comes in between is not watched yet: nothing could tell it from the next.
+        const auto here = dir.empty() ? look_(root_) : RootPlace{};
+        if (dir.empty() && !here.id) {
+            miss_root();
+            return AddResult::ok;
+        }
         const int wd = ::inotify_add_watch(fd_.get(), full.c_str(), watch_mask);
         if (wd < 0) {
             if (errno == ENOSPC || errno == ENOMEM) {
                 return AddResult::limit_reached; // fs.inotify.max_user_watches, or no memory
+            }
+            if (dir.empty()) {
+                miss_root();
             }
             return AddResult::ok; // vanished or not a directory: its parent reports that
         }
@@ -101,23 +112,9 @@ private:
         }
     }
 
-    using Id = std::pair<dev_t, ino_t>;
-
-    /// What is at the path of the root.
-    struct Place {
-        std::optional<Id> id; // of the directory there
-        bool empty = false;   // no directory is there, and not only that nobody can say
-    };
-
-    Place place() const {
-        struct stat info {};
-
-        if (::lstat(root_.c_str(), &info) != 0) {
-            return {std::nullopt, errno == ENOENT || errno == ENOTDIR};
-        }
-        return S_ISDIR(info.st_mode) ? Place{Id{info.st_dev, info.st_ino}, false}
-                                     : Place{std::nullopt, true};
-    }
+    /// The root was to be watched and is not, and it has no parent here that reports it: each poll
+    /// looks for it. One that was watched before is compared there.
+    void miss_root() { root_gone_ = root_gone_ || !watched_; }
 
     /// Whether the directory that is watched is no longer the one at the path. The kernel says that
     /// one was deleted when nobody is in it any more, and `ulsp serve --mcp` is started in it, as
@@ -127,7 +124,7 @@ private:
         if (!watched_) {
             return false;
         }
-        const Place now = place();
+        const RootPlace now = look_(root_);
         return now.empty || (now.id && now.id != watched_);
     }
 
@@ -224,16 +221,31 @@ private:
     }
 
     std::filesystem::path root_;
+    LookAtRoot look_;
     core::UniqueFd fd_;
     std::unordered_map<int, std::string> dirs_; // wd → workspace-relative dir, trailing '/'
-    std::optional<Id> watched_;                 // the root, while it is watched
-    bool root_gone_ = false;
+    std::optional<RootId> watched_;             // the root, while it is watched
+    bool root_gone_ = false;                    // it is to be watched, and is not
 };
 
 } // namespace
 
+RootPlace look_at_root(const std::filesystem::path& root) {
+    struct stat info {};
+
+    if (::lstat(root.c_str(), &info) != 0) {
+        return {std::nullopt, errno == ENOENT || errno == ENOTDIR};
+    }
+    return S_ISDIR(info.st_mode) ? RootPlace{RootId{info.st_dev, info.st_ino}, false}
+                                 : RootPlace{std::nullopt, true};
+}
+
+std::unique_ptr<Watcher> make_inotify_watcher(const std::filesystem::path& root, LookAtRoot look) {
+    return std::make_unique<InotifyWatcher>(root, std::move(look));
+}
+
 std::unique_ptr<Watcher> make_native_watcher(const std::filesystem::path& root) {
-    return std::make_unique<InotifyWatcher>(root);
+    return make_inotify_watcher(root, look_at_root);
 }
 
 } // namespace ulsp::watch

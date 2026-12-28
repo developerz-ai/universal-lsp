@@ -139,7 +139,9 @@ Two things tell that the root went, and each sees what the other cannot:
   directory at the path mostly has the same.
 
 After that the place is looked at with each poll until a directory is there that can be read, and all
-of it is scanned. While it is gone, tools answer that the workspace is not a directory, and `status`
+of it is scanned. The same where the root is not there when it is first to be watched, or comes only
+after its number was asked for: the watch is placed on a directory whose number is known, or not at
+all, for one without a number would not be missed when it goes. While it is gone, tools answer that the workspace is not a directory, and `status`
 has it as its `problem:`. Tests: `EngineInotify`, `RootReturnsTest`.
 
 Read in the code and not tried: the stream of macOS goes by the path, and reports a changed root as an

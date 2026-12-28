@@ -262,12 +262,20 @@ void name_types(Service& service, std::vector<Symbol>& symbols, Cursor& cursor,
     symbols = std::move(out);
 }
 
-/// The one proven definition under the cursor, or a refusal saying why not.
+/// The one proven definition under the cursor, or a refusal saying why not. `prepareRename` asks
+/// this alone: what no new name can pass is refused here.
 Target target(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::uint32_t offset = request_offset(context, *view, service.encoding());
     auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
     if (!cursor) {
         refuse("there is no identifier at the cursor", "place the cursor on a symbol's name");
+    }
+    // `@fresh` is no identifier, and a bare word in its place is a local variable.
+    if (cursor->name.starts_with('@') && view->facts(context.stop()).language == "ruby") {
+        refuse("rename of `" + cursor->name +
+                   "` refused: `attr_reader` and its like read an "
+                   "instance variable by another name; nothing was changed",
+               "edit the places that `references` lists, and the `attr_` lines of its class");
     }
     std::vector<Symbol> symbols = resolve(service, view, *cursor, context.stop());
     name_types(service, symbols, *cursor, context.stop());
@@ -381,13 +389,6 @@ rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPt
 rpc::MutVal rename(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const std::string new_name(context.params().require("newName").as_string());
     const Target t = target(service, context, view);
-    // A bare word in its place is a local variable.
-    if (t.cursor.name.starts_with('@') && view->facts(context.stop()).language == "ruby") {
-        refuse("rename of `" + t.cursor.name +
-                   "` refused: `attr_reader` and its like read an "
-                   "instance variable by another name; nothing was changed",
-               "edit the places that `references` lists, and the `attr_` lines of its class");
-    }
     if (!identifier(new_name) || new_name == t.cursor.name) {
         throw core::ProtocolError(std::string(seam),
                                   "newName \"" + new_name + "\" is not a new identifier",

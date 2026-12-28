@@ -20,7 +20,8 @@ const std::string kStores = "class Store:\n    def run(self):\n        return 1\
                             "class Other:\n    def run(self):\n        return 2\n\n\n"
                             "class Odd:\n    def __new__(cls) -> Other:\n        return Other()\n\n"
                             "    def run(self):\n        return 3\n\n\n"
-                            "def build():\n    return Store()\n";
+                            "def build():\n    return Store()\n\n\n"
+                            "def other():\n    return Other()\n";
 const std::string kImports = "from store import Odd, Other, Store, build\n\n\n";
 const std::string kBox = kImports + "class Box:\n    spare = Store()\n\n"
                                     "    def __init__(self):\n        self.store = Store()\n";
@@ -73,6 +74,41 @@ INSTANTIATE_TEST_SUITE_P(
         uses("a function that gives two",
              kImports + "def make(x):\n    if x:\n        return Store()\n    return Other()\n",
              "from db import make\n\n\ndef go():\n    make(1).run()\n", "candidate")));
+
+// What an import binds a name to is one of its values, where the same scope gives it another.
+INSTANTIATE_TEST_SUITE_P(
+    BesideAnImport, PythonInstances,
+    ::testing::Values(
+        uses("an import below another value", kImports + "store = Store()\n",
+             kImports + "def go():\n    store = Other()\n    from db import store\n"
+                        "    store.run()\n",
+             "candidate"),
+        uses("that other value", kImports + "store = Store()\n",
+             kImports + "def go():\n    store = Other()\n    from db import store\n"
+                        "    store.run()\n",
+             "candidate", "go", "Other.run"),
+        uses("an import, or else a call", kImports + "store = Store()\n",
+             "from store import other\n\ntry:\n    from db import store\nexcept ImportError:\n"
+             "    store = other()\n\n\ndef go():\n    store.run()\n",
+             "candidate"),
+        uses("that call", kImports + "store = Store()\n",
+             "from store import other\n\ntry:\n    from db import store\nexcept ImportError:\n"
+             "    store = other()\n\n\ndef go():\n    store.run()\n",
+             "candidate", "go", "Other.run"),
+        uses("an import, or else None", kImports + "store = Store()\n",
+             "try:\n    from db import store\nexcept ImportError:\n    store = None\n\n\n"
+             "def go():\n    store.run()\n"),
+        uses("an import that hides the file's own", kImports + "store = Store()\n",
+             kImports + "store = Other()\n\n\ndef go():\n    from db import store\n"
+                        "    store.run()\n"),
+        EdgeCase{"a module, or else an object",
+                 {{"store.py", kStores},
+                  {"db.py", "def run():\n    return 0\n"},
+                  {"use.py", kImports + "try:\n    import db\nexcept ImportError:\n"
+                                        "    db = Other()\n\n\ndef go():\n    db.run()\n"}},
+                 "use.py:go",
+                 "db.py:run",
+                 "candidate"}));
 
 /// A class that keeps a Store, and `method`, a use of it in there.
 EdgeCase keeps(const char* what, const std::string& method, const std::string& expected = "certain",

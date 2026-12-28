@@ -2,6 +2,7 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "overloads.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
@@ -397,12 +398,18 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             return base && rec(base->file).surface().defs.kind[base->def] != DefKind::interface;
         });
     }
+    // An attribute that a Python class assigns is its own where no base here is known to have it.
+    const bool assigned = handed && o.language == "python";
     for (const auto r : parents) {
         const auto base = there.proven_base(r).value_or(owner);
         const auto of_base = [&] {
             return find_member(base, name, context, depth + 1, static_only, asked);
         };
         auto inherited = base != owner ? once(asked, base, {}, of_base) : std::nullopt;
+        if (assigned &&
+            (!inherited || !PythonUses(*this).holds_attribute(base, name, *inherited, depth + 1))) {
+            continue;
+        }
         if (!inherited) {
             if (auto own = overloads.past_library(refused); !own.empty()) {
                 return with_extended(std::move(own));
@@ -419,7 +426,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
                 return !inherits_jvm(o, rec(member.file), member.def);
             });
         }
-        if (handed) {
+        if (handed && !assigned) {
             std::erase_if(*inherited, [&](SymRef member) {
                 return !supplies_property(rec(member.file), member.def);
             });
@@ -443,7 +450,7 @@ Lookup::find_member(SymRef owner, std::string_view name, RefContext context, int
             }
         } else {
             if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
-                return std::nullopt;
+                return assigned ? std::optional(std::move(found)) : std::nullopt;
             }
             return with_extended(overloads.above(refused, std::move(*inherited)));
         }

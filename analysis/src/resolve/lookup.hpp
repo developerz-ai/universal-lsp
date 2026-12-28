@@ -300,9 +300,8 @@ private:
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
     Tri same_java_parameters(SymRef derived, SymRef inherited);
-    /// The class a `self`/`this` inside `enclosing` means: a class-like
-    /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
-    /// receivers: `Foo::m`, `Foo.m`).
+    /// The class a `self`/`this` inside `enclosing` means: a class-like ancestor, or the owner
+    /// named by a qualified method (`impl Foo`, Go receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
     /// Whether a bare name inside `enclosing` reaches the members of `cls`, a
     /// class-like def of this file: only through the language's implicit
@@ -457,6 +456,7 @@ private:
     friend class KotlinLookup;
     friend class RubyLookup;
     friend class PythonSuper;
+    friend class PythonUses;
     friend class Overrides;
     friend class Constructors;
     friend class InheritedTypes;

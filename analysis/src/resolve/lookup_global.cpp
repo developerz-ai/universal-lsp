@@ -6,9 +6,11 @@
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "python_uses.hpp"
 #include "ruby_lookup.hpp"
 #include "shared_packages.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace ulsp::analysis::resolve {
@@ -102,6 +104,13 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         }
         if (member && e.ref.file != file_ && out_of_reach(there, e.ref.def, facts_, enclosing)) {
             continue;
+        }
+        if (PythonUses(*this).of_instances(e.ref)) { // where a base has it, that one is among them
+            const auto one = find_member({e.ref.file, there.defs.parent[e.ref.def]},
+                                         ws_.strings.str(name), context, 0);
+            if (one && std::ranges::find(*one, e.ref) == one->end()) {
+                continue;
+            }
         }
         if ((rust_value_ && !rust_reaches(e, context)) ||
             (member && self_.language == "ruby" && ruby().refuses(e.ref))) {

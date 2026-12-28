@@ -297,6 +297,8 @@ inline constexpr Modifiers inert = Modifiers{1} << (count + 3U);
 /// A parameter of a C# record with a base class (`record Item(int Id) : Base(Id)`):
 /// the record's property unless a base has an accessible instance member of its
 /// name. The resolver decides, binding `Base` as C# does; extraction sets it.
+/// In Python an attribute that a class with a base assigns without a type: the base's, where
+/// that has one.
 inline constexpr Modifiers handed = Modifiers{1} << (count + 4U);
 /// A C struct, union or enum a `typedef` names too: `typedef struct node { ... } node;`,
 /// `typedef struct { ... } pair;`. Without it, only `struct node` means it.

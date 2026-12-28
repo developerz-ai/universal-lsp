@@ -1,6 +1,8 @@
 // Python declares an instance's attributes by assigning them: `self.side = 1`. Which of those
 // assignments is the definition, for a class has one `side` however often it is assigned.
-// One with a type, `self.side: int`, declares it whatever a base has.
+// One with a type, `self.side: int`, declares it whatever a base has. One without, in a class
+// with a base, is that base's where it has one, and it may be in another file: modifier::handed
+// leaves that to the resolver (Lookup::find_member).
 #include "analysis/parse/children.hpp"
 #include "analysis/parse/parent_cache.hpp"
 #include "collector.hpp"
@@ -65,6 +67,11 @@ bool says_type(TSNode assignment) {
     return !ts_node_is_null(ts_node_child_by_field_name(assignment, "type", 4));
 }
 
+/// `__own`, which Python calls `_Till__own`: no other class's.
+bool of_its_class(std::string_view name) {
+    return name.starts_with("__") && !name.ends_with("__");
+}
+
 } // namespace
 
 void Collector::keep_attributes() {
@@ -83,19 +90,27 @@ void Collector::keep_attributes() {
             declared.emplace(home.cls.id, parse::node_text(d.name, source_));
         }
     }
-    // The first in `__init__`, else the first.
-    std::pmr::map<Attribute, std::tuple<bool, std::uint32_t>> first(scratch_);
-    const auto placed =
-        [&](const RawDef& d) -> std::pair<Attribute, std::tuple<bool, std::uint32_t>> {
+    // Beside a base the first that says a type; then the first in `__init__`, else the first.
+    using Place = std::tuple<bool, bool, std::uint32_t>;
+    std::pmr::map<Attribute, Place> first(scratch_);
+    std::pmr::map<const void*, bool> based(scratch_);
+    const auto beside_a_base = [&](TSNode cls) {
+        const auto [base, asked] = based.try_emplace(cls.id, false);
+        if (asked) {
+            base->second = has_base(cls, source_);
+        }
+        return base->second;
+    };
+    const auto placed = [&](const RawDef& d) -> std::pair<Attribute, Place> {
         const auto home = home_of(d.node);
         if (ts_node_is_null(home.cls) || ts_node_is_null(home.method)) {
             return {};
         }
         const auto method = ts_node_child_by_field_name(home.method, "name", 4);
         return {{home.cls.id, parse::node_text(d.name, source_)},
-                {parse::node_text(method, source_) != "__init__", ts_node_start_byte(d.name)}};
+                {beside_a_base(home.cls) && !says_type(d.node),
+                 parse::node_text(method, source_) != "__init__", ts_node_start_byte(d.name)}};
     };
-    std::pmr::map<const void*, bool> based(scratch_);
     for (const auto& d : defs_) {
         if (!is_attribute(d)) {
             continue;
@@ -103,13 +118,6 @@ void Collector::keep_attributes() {
         const auto [attribute, place] = placed(d);
         if (attribute.first == nullptr || declared.contains(attribute)) {
             continue; // the class body says what it is: a value, a property
-        }
-        const auto [base, asked] = based.try_emplace(attribute.first, false);
-        if (asked) {
-            base->second = has_base(home_of(d.node).cls, source_);
-        }
-        if (base->second && !says_type(d.node)) {
-            continue; // a base in another file may declare it (own_attributes)
         }
         const auto [known, added] = first.try_emplace(attribute, place);
         known->second = std::min(known->second, place);
@@ -121,6 +129,7 @@ void Collector::keep_attributes() {
         const auto [attribute, place] = placed(d);
         const auto known = first.find(attribute);
         d.assigned = known != first.end() && known->second == place;
+        d.handed = std::get<0>(place) && !of_its_class(attribute.second);
         return !d.assigned;
     });
 }

@@ -215,6 +215,7 @@ add_library(ulsp_analysis
     src/resolve/proven_bases.cpp
     src/resolve/providers.cpp
     src/resolve/python_super.cpp
+    src/resolve/python_uses.cpp
     src/resolve/quoted_programs.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp

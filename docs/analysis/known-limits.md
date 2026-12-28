@@ -24,6 +24,15 @@ the behaviour changes, so that change updates it and this page.
   `ARecordParameterHandedToABaseInAnotherFileIsAskedOfThatBase`,
   `resolve_csharp_records_test.cpp`.
 
+- **Python: an attribute that a class with a base assigns is a definition of that class even when
+  the base has it.** `self.side = 1` in `class Cube(Box)` keeps `Cube.side`, marked `handed`
+  (`extract/collector_attributes.cpp`), for the same reason: `Box` may be in another file. The
+  resolver asks `Box` first (`Lookup::find_member`), so every use goes to `Box.side` where that has
+  one, a property or a value of its body too, and to `Cube.side` otherwise; the outline and `search`
+  list both. With a type (`self.side: int = 1`) it is `Cube`'s own, and so is one that Python renames
+  (`self.__side`). A base that is not indexed is not asked: it may have the attribute as well, and it
+  is one attribute of the object all the same. Pinned: `PythonAttributes`.
+
 - **C++: which of two functions an argument's type picks is not worked out.** `g(b)` with a `g` in
   view and one in the namespace of `b`'s type has two candidates. So has a call that is given what
   nobody tells the type of (`g(x.y)`), where another namespace has a `g` that takes as many.
@@ -201,7 +210,8 @@ the behaviour changes, so that change updates it and this page.
 
 - **A base that is computed is not seen**: Python's `class A(make_base(B))` and
   `class A(*bases)`, a mixin applied by a call in JavaScript, `type("A", (B,), {})`. `super().f()`
-  in such a class is a guess; behind another base that is written out, the other's.
+  in such a class is a guess; behind another base that is written out, the other's. The variable in
+  `Base = make_base(B)` is read by each `class A(Base)`, and is no base of it.
 
 ## What overrides what
 
@@ -419,14 +429,10 @@ as an unexplained use: a class or an id in an attribute or a string, a script's 
 
 ## Reads
 
-- **Python: an attribute assigned through `self` without a type is no definition in a class
-  with a base.** In a class with none, `self.side = 1` declares `side`, at the first assignment
-  in `__init__`, else at the first; `self.side: int = 1` declares it in any class. Without a
-  type a base, which may be in another file, may declare it, and a file on its own cannot tell:
-  its uses lead to the base's `side` when that has one, and nowhere when not. Nor is
-  `for self.side in all`, `self.a, self.b = pair` or `setattr` a definition. Tier 3 has the
-  types all the same: `self.repo.find()` resolves. Pinned:
-  `PinnedAPythonAttributeBesideAnUnseenBaseIsNoDefinition`.
+- **Python: an attribute is declared by an assignment to `self` alone.** `self.side = 1`,
+  `self.a, self.b = pair`, `for self.side in all` and `with far() as self.side` declare one, at the
+  first in `__init__`, else at the first. `setattr(self, "side", 1)`, `cls.side = 1` and what
+  another object is given (`box.side = 1`) declare none.
 - **Python: `self.kind` is the nearest class's `kind`, with a type or without.** With `kind: Kind`
   in a base and `kind = Kind.path` in the class, a method of the class reads the latter, which
   is the one Python finds. Pyright and scip-python go to the base's, the one that says a type.

@@ -287,7 +287,7 @@ run_extract_jobs(const fs::path& root, std::span<const ExtractRequest> requests,
         tasks.push_back(pool.submit(requests[i].size, [&, i](const std::stop_token&) {
             out[i] = extract_one(root, requests[i], registry, lookup, counters, trees, fault);
             if (parsed && out[i].kind == ExtractOutcome::Kind::source && !out[i].reused) {
-                parsed(out[i].record->extracted, requests[i].size);
+                parsed(out[i].record, requests[i].size);
             }
             if (progress) {
                 progress(++done, requests.size());

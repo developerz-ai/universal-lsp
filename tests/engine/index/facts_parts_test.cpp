@@ -343,15 +343,16 @@ TEST_F(FactsPartsTest, APartAnotherWriterRemovedIsWrittenAgain) {
 // parse is no work, however large.
 TEST_F(FactsPartsTest, APartIsFilledByFilesOrByWhatWasParsed) {
     const auto stored = [&](bool unparsed) {
-        FactsParts parts(cache(), {}, {});
+        FactsParts parts(cache(), {}, {}, nullptr);
         for (std::uint64_t i = 1; i <= 6; ++i) {
             analysis::extract::FileFacts facts;
             facts.language = "json";
             facts.unparsed = unparsed;
-            parts.add(std::make_shared<indexer::Extracted>(
-                          analysis::extract::FactsKey{core::hash128(std::to_string(i)), 1},
-                          std::move(facts), std::vector<indexer::DefDigest>{}),
-                      FactsParts::part_bytes / 2);
+            auto record = std::make_shared<indexer::FileRecord>();
+            record->extracted = std::make_shared<indexer::Extracted>(
+                analysis::extract::FactsKey{core::hash128(std::to_string(i)), 1}, std::move(facts),
+                std::vector<indexer::DefDigest>{});
+            parts.add(std::move(record), FactsParts::part_bytes / 2);
         }
         std::vector<std::size_t> sizes;
         for (const auto& segment : parts.finish()) {

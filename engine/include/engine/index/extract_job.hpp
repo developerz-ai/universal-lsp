@@ -38,10 +38,11 @@ using ExtractFault = std::function<void(const std::string& path)>;
 /// pool worker that did it.
 using ExtractProgress = std::function<void(std::size_t done, std::size_t known)>;
 
-/// Given the facts of each file that was parsed, of so many bytes, as soon as they are there:
-/// from the pool worker that did it. What it throws fails the batch.
+/// Given the record of each file that was parsed, of so many bytes, as soon as its facts are
+/// there: from the pool worker that did it. It may put the same facts in their place until all of
+/// the batch is done. What it throws fails the batch.
 using ExtractSink =
-    std::function<void(const std::shared_ptr<const Extracted>& facts, std::uint64_t source)>;
+    std::function<void(const std::shared_ptr<FileRecord>& record, std::uint64_t source)>;
 
 struct ExtractRequest {
     std::string path;

@@ -11,15 +11,16 @@ namespace ulsp::cache {
 
 namespace fs = std::filesystem;
 
-void FactsParts::add(std::shared_ptr<const indexer::Extracted> facts, std::uint64_t source) {
+void FactsParts::add(std::shared_ptr<indexer::FileRecord> record, std::uint64_t source) {
     Batch full;
     {
         const std::scoped_lock lock(mutex_);
-        if (refused_ || !seen_.insert(facts->key).second) {
+        const auto& facts = *record->extracted;
+        if (refused_ || !seen_.insert(facts.key).second) {
             return;
         }
-        waiting_bytes_ += facts->summary().unparsed ? 0 : source; // too large: nothing to lose
-        waiting_.push_back(std::move(facts));
+        waiting_bytes_ += facts.summary().unparsed ? 0 : source; // too large: nothing to lose
+        waiting_.push_back(std::move(record));
         if (waiting_.size() < part_files && waiting_bytes_ < part_bytes) {
             return;
         }
@@ -36,23 +37,29 @@ std::vector<FactsSegment> FactsParts::finish() {
     return std::exchange(written_, {});
 }
 
-void FactsParts::write(const Batch& facts) {
+void FactsParts::write(const Batch& records) {
     if (fault_) {
         fault_("part");
     }
     std::vector<const indexer::Extracted*> entries;
-    entries.reserve(facts.size());
-    for (const auto& ex : facts) {
-        entries.push_back(ex.get());
+    entries.reserve(records.size());
+    for (const auto& record : records) {
+        entries.push_back(record->extracted.get());
     }
     try {
         EncodedSegment encoded = encode_segment(entries);
         const detail::WriterLock lock = detail::lock_writer(dir_);
         FactsSegment segment =
             store_segment(dir_, detail::next_sequence(dir_, 0), std::move(encoded), fault_);
+        // Under the lock still: another writer's cleanup removes what no index names.
+        auto record = records.begin();
+        read_segment(dir_, segment.file, health_,
+                     [&](std::shared_ptr<const indexer::Extracted> stored) {
+                         (*record++)->extracted = std::move(stored);
+                     });
         const std::scoped_lock guard(mutex_);
         written_.push_back(std::move(segment));
-    } catch (const core::IoError& e) {
+    } catch (const core::IoError& e) { // CacheRejected too: a disk that gives back other bytes
         bool first = false;
         {
             const std::scoped_lock guard(mutex_);

@@ -310,5 +310,59 @@ TEST_F(CliAffectedEvery, SureIsProvenAndTheNearestFirst) {
               std::string::npos);
 }
 
+// `name="shop.tasks.price"` in the decorator of `price` says what a queue calls it, and is no use
+// of it: taken for one, the list had the test that a proven edge finds, and said nothing of any
+// other.
+TEST_F(CliAffectedEvery, ANameInItsOwnDecoratorIsNoUse) {
+    Files files = leaf();
+    files.emplace_back("pkg/tasks.py", "");
+    for (const std::string mark : {"@task(bind=True)", "@task(name=\"price\")",
+                                   "@task(name=\"pkg.tasks.price\")", "@task(\"cost\")"}) {
+        SCOPED_TRACE(mark);
+        files.back().second = "from queue_of import task\n\nfrom pkg.leaf import leaf\n\n\n" +
+                              mark + "\ndef price():\n    return leaf()\n";
+        index(files);
+        const auto r = run({"affected", "pkg/leaf.py"});
+        EXPECT_EQ(r.out, "tests/test_leaf.py\ntests/test_other.py\n");
+        EXPECT_EQ(r.err, "ulsp: every test file is listed: the change reaches function price "
+                         "(pkg/tasks.py:7), which a request, a process or a framework may start" +
+                             kOutside +
+                             "; --sure lists the 1 of 2 that proven edges tie to the change\n");
+    }
+    // Who writes the name anywhere else runs it, and is all that does.
+    files.back().second = "from queue_of import task\n\nfrom pkg.leaf import leaf\n\n\n"
+                          "@task(name=\"pkg.tasks.price\")\ndef price():\n    return leaf()\n";
+    files.emplace_back("tests/test_send.py", "from queue_of import send\n\n\ndef test_send():\n"
+                                             "    assert send(\"pkg.tasks.price\")\n");
+    index(files);
+    EXPECT_EQ(run({"affected", "pkg/leaf.py"}).out, "tests/test_leaf.py\ntests/test_send.py\n");
+}
+
+// Django finds a tag by the place of its file, and a page calls it by the name in the decorator.
+// That a test imports the file, to call the function itself, does not make it the only one.
+TEST_F(CliAffectedEvery, ATemplateTagIsRunByMoreThanWhoImportsItsFile) {
+    Files files = leaf();
+    files.emplace_back("shop/templatetags/money.py",
+                       "from django import template\n\nregister = template.Library()\n\n\n"
+                       "@register.filter(\"euro\")\ndef euro_filter(value):\n    return value\n\n\n"
+                       "def plain(value):\n    return value\n");
+    files.emplace_back("tests/test_money.py",
+                       "from shop.templatetags.money import euro_filter, plain\n\n\n"
+                       "def test_money():\n    assert euro_filter(1) == plain(1)\n");
+    files.emplace_back("tests/test_page.py",
+                       "from django.template import Template\n\n\ndef test_page():\n"
+                       "    assert Template(\"{% load money %}{{ 1|euro }}\").render()\n");
+    index(files);
+    const auto of_line = [&](const std::string& line) {
+        return run({"affected", "--diff", "-"},
+                   "--- a/shop/templatetags/money.py\n+++ b/shop/templatetags/money.py\n@@ -" +
+                       line + " +" + line + " @@\n-x\n+y\n")
+            .out;
+    };
+    EXPECT_EQ(of_line("8"), "tests/test_money.py\ntests/test_leaf.py\ntests/test_other.py\n"
+                            "tests/test_page.py\n");
+    EXPECT_EQ(of_line("12"), "tests/test_money.py\n") << "no template can call this one";
+}
+
 } // namespace
 } // namespace ulsp::test

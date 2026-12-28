@@ -28,8 +28,10 @@ target_sources(engine_lsp_navigation_test PRIVATE
     lsp_completion_scope_test.cpp lsp_constructor_test.cpp lsp_hover_docs_test.cpp
     lsp_import_definition_test.cpp
     lsp_impact_test.cpp lsp_member_completion_test.cpp lsp_pattern_definition_test.cpp
-    lsp_python_navigation_test.cpp lsp_type_definition_test.cpp
+    lsp_python_navigation_test.cpp lsp_rename_symmetry_test.cpp lsp_type_definition_test.cpp
     lsp_typescript_navigation_test.cpp)
+target_compile_definitions(engine_lsp_navigation_test PRIVATE
+    ULSP_TESTS_ROOT="${PROJECT_SOURCE_DIR}/tests")
 target_sources(engine_lsp_syntax_test PRIVATE lsp_kinds_test.cpp)
 target_include_directories(engine_lsp_order_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 target_include_directories(engine_lsp_diagnostics_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

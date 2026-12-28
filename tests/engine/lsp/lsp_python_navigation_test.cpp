@@ -100,6 +100,67 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
                                        {"pkg/keyword_calls.py", 6, 6}}));
 }
 
+class LspAttributeOfABase : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/bases.py", "class Declares:\n    scheme: object\n"
+                                      "class Assigns:\n    def __init__(self):\n"
+                                      "        self.scheme = 1\n");
+        spit(repo() / "pkg/built.py", "from pkg.bases import Assigns, Declares\n"
+                                      "class Basic(Declares):\n    def __init__(self):\n"
+                                      "        self.scheme = 1\n    def go(self):\n"
+                                      "        return self.scheme\n"
+                                      "class Digest(Assigns):\n    def __init__(self):\n"
+                                      "        self.scheme = 2\n");
+        LspNavigation::SetUp();
+        built_ = uri("pkg/built.py");
+        open(built_, slurp(repo() / "pkg/built.py"), "python");
+    }
+
+    std::vector<Loc> renamed(std::uint32_t line, std::uint32_t character) {
+        const auto r = request("textDocument/rename",
+                               R"({"textDocument":{"uri":")" + built_ + R"("},"position":)" +
+                                   position(line, character) + R"(,"newName":"kind"})");
+        EXPECT_EQ(r.error(), 0) << dump(r);
+        std::vector<Loc> out;
+        for (const std::string path : {"pkg/bases.py", "pkg/built.py"}) {
+            for (const auto& edit : r.result().require("changes").require(uri(path)).elements()) {
+                const auto start = edit.require("range").require("start");
+                out.emplace_back(path, start.require("line").as_uint32(),
+                                 start.require("character").as_uint32());
+            }
+        }
+        std::ranges::sort(out);
+        return out;
+    }
+
+    std::string built_;
+};
+
+// Its body says what the attribute is: the assignment here is a use of that.
+TEST_F(LspAttributeOfABase, OneThatItDeclaresIsMeantWhereItIsAssigned) {
+    const std::vector<Loc> declared{{"pkg/bases.py", 1, 4}};
+    EXPECT_EQ(locations(request("textDocument/definition", at(built_, 3, 14))), declared);
+    EXPECT_EQ(locations(request("textDocument/definition", at(built_, 5, 22))), declared);
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + built_ + R"("},"position":)" +
+                                  position(3, 14) + R"(,"context":{"includeDeclaration":true}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    EXPECT_EQ(locations(refs),
+              (std::vector<Loc>{
+                  {"pkg/bases.py", 1, 4}, {"pkg/built.py", 3, 13}, {"pkg/built.py", 5, 20}}));
+    EXPECT_EQ(renamed(3, 14),
+              (std::vector<Loc>{
+                  {"pkg/bases.py", 1, 4}, {"pkg/built.py", 3, 13}, {"pkg/built.py", 5, 20}}));
+}
+
+// Both assign it: each is a definition, and one attribute of the object.
+TEST_F(LspAttributeOfABase, OneThatBothAssignIsRenamedInBoth) {
+    EXPECT_EQ(locations(request("textDocument/definition", at(built_, 8, 14))),
+              (std::vector<Loc>{{"pkg/built.py", 8, 13}}));
+    EXPECT_EQ(renamed(8, 14), (std::vector<Loc>{{"pkg/bases.py", 4, 13}, {"pkg/built.py", 8, 13}}));
+}
+
 class LspConstructorKeywords : public LspNavigation {
 protected:
     void SetUp() override {

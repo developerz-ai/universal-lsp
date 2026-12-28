@@ -90,6 +90,52 @@ INSTANTIATE_TEST_SUITE_P(Frameworks, EngineMcpFrameworkRename,
                          testing::ValuesIn(framework_renames()),
                          [](const auto& test) { return test.param.test; });
 
+const std::string kRequest = "class Request:\n    def __init__(self):\n        self.old = {}\n\n"
+                             "    def host(self):\n        return self.old\n";
+const std::string kWsgi = "from request import Request\n\n\nclass Wsgi(Request):\n"
+                          "    def __init__(self, environ):\n        self.old = environ\n\n"
+                          "    def path(self):\n        return self.old\n";
+
+// Two classes assign it, and it is one attribute of the object: two definitions, that no edge ties.
+INSTANTIATE_TEST_SUITE_P(
+    PythonAttributes, EngineMcpFrameworkRename,
+    testing::Values(
+        FrameworkRename{
+            "OfTheBase", "Request.old", {{"request.py", kRequest}, {"wsgi.py", kWsgi}}, true},
+        FrameworkRename{
+            "OfTheSubclass", "Wsgi.old", {{"wsgi.py", kWsgi}, {"request.py", kRequest}}, true},
+        FrameworkRename{
+            "OfOneBetween",
+            "Wsgi.old",
+            {{"wsgi.py", kWsgi},
+             {"request.py", kRequest},
+             {"late.py", "from wsgi import Wsgi\n\n\nclass Plain(Wsgi):\n    pass\n\n\n"
+                         "class Late(Plain):\n    def go(self):\n        self.old = 1\n"}},
+            true},
+        FrameworkRename{"ThatTheBaseDeclares",
+                        "Wsgi.old",
+                        {{"wsgi.py", kWsgi}, {"request.py", "class Request:\n    old: object\n"}},
+                        true}),
+    [](const auto& test) { return test.param.test; });
+
+class EngineMcpPythonAttributes : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override {
+        spit(repo() / "request.py", kRequest);
+        spit(repo() / "wsgi.py", kWsgi);
+        spit(repo() / "other.py", "class Other:\n    def set(self):\n        self.old = 1\n");
+        start();
+    }
+};
+
+TEST_F(EngineMcpPythonAttributes, AChangeOfTheBasesReachesWhoReadsTheSubclasss) {
+    const auto base = call("impact", R"({"handles":["request.py:Request.old"]})");
+    EXPECT_NE(base.text.find("Wsgi.path"), std::string::npos) << base.text;
+    EXPECT_EQ(base.text.find("other.py"), std::string::npos) << base.text;
+    const auto sub = call("relations", R"({"handle":"wsgi.py:Wsgi.old"})");
+    EXPECT_NE(sub.text.find("Request.old"), std::string::npos) << sub.text;
+}
+
 class EngineMcpFixtureRename : public ulsp::test::McpFixture {
 protected:
     void SetUp() override {

@@ -364,7 +364,8 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
                 static_cast<unsigned long long>(w.index_bytes));
     // 2704 B since a test is a symbol by its title, and a key in an object a use of the member.
     // 2760 B since format 36: where the comments and strings of each file are (prose.hpp).
-    EXPECT_LT(w.facts_bytes, 2'800U);
+    // 2800 B since format 37: the package of each of the ten files, 4 B, told without its facts.
+    EXPECT_LT(w.facts_bytes, 2'840U);
     // 3341 B with that symbol (3062 B before; any function more costs about 260 B).
     EXPECT_LT(w.pack_bytes, 3'380U);
     // 3'725 to 3'742 B beside the repository's directory, whose length is the machine's.

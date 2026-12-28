@@ -418,8 +418,8 @@ if(ULSP_COUNT_STEPS)
         src/resolve/definition_readers.cpp src/resolve/extension_names.cpp
         src/resolve/extensions.cpp
         src/resolve/import_readers.cpp src/resolve/imported_names.cpp
-        src/resolve/invalidation.cpp src/resolve/kotlin_lookup.cpp
-        src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
+        src/resolve/invalidation.cpp src/resolve/keyword_args.cpp
+        src/resolve/kotlin_lookup.cpp src/resolve/kotlin_members.cpp src/resolve/lookup.cpp
         src/resolve/lookup_global.cpp src/resolve/member_writes.cpp src/resolve/module_names.cpp
         src/resolve/msbuild.cpp src/resolve/msbuild_items.cpp src/resolve/python_super.cpp
         src/resolve/python_uses.cpp src/resolve/qualified_receivers.cpp

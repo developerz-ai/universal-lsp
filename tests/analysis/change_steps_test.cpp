@@ -250,6 +250,8 @@ TEST(ChangeSteps, OfManyKeywordsOfAClassOfManyFields) {
     const auto added = [&](int fields) { return cost(50, fields) - cost(1, fields); };
     const auto of_few = added(100);
     const auto of_many = added(10'000);
+    ASSERT_GE(cost(1, 10'000), cost(1, 100) + 9'900)
+        << "the fields are read where no step is counted";
     EXPECT_LE(of_many, 2 * of_few) << of_few << " steps with a hundred fields";
 }
 

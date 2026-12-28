@@ -125,6 +125,39 @@ INSTANTIATE_TEST_SUITE_P(
             "export function run() { return load(); }\n",
             "use.ts:load")));
 
+/// `value` is that of `all` in `use.ts`, which imports `make`; what `run` in it leads to.
+EdgeCase in_value(const char* what, const std::string& value, const std::string& to,
+                  const std::string& expected = "certain") {
+    return {what,
+            {{"shop.ts", "export function make() { return 1; }\n"},
+             {"use.ts", "import { make } from './shop';\nexport const all = " + value + ";\n"}},
+            "use.ts:all.run",
+            to,
+            expected};
+}
+
+const std::string kList = "[\n  () => { function make() { return 2; } return make(); },\n"
+                          "  () => { function run() { return make(); } },\n]";
+
+// A value may hold several functions: what one declares, the one beside it does not see.
+INSTANTIATE_TEST_SUITE_P(
+    FunctionsOfOneValue, BlockItems,
+    ::testing::Values(
+        in_value("in a list, the import", kList, "shop.ts:make"),
+        in_value("in a list, not the one beside it", kList, "use.ts:all.make", "none"),
+        in_value("in a list, its own",
+                 "[\n  () => { function make() { return 2; } function run() { return make(); } },\n"
+                 "  () => { function make() { return 3; } },\n]",
+                 "use.ts:all.make"),
+        in_value("in an object",
+                 "wrap({ 'a-b': () => { function make() { return 2; } },\n"
+                 "  'c-d': () => { function run() { return make(); } } })",
+                 "shop.ts:make"),
+        in_value("in a chain of calls",
+                 "load().then(() => { function make() { return 2; } })\n"
+                 "  .then(() => { function run() { return make(); } })",
+                 "shop.ts:make")));
+
 INSTANTIATE_TEST_SUITE_P(
     Languages, BlockItems,
     ::testing::Values(EdgeCase{"tsx",
@@ -174,6 +207,14 @@ INSTANTIATE_TEST_SUITE_P(
                  "use.ts:run",
                  "a.ts:shop.make",
                  "certain"},
+        EdgeCase{"what a value may hand on, a guess",
+                 {{"a.ts", "export const useTill = define('till', () => {\n"
+                           "  function add() { return 1; }\n  return { add };\n"
+                           "}, { persist: () => true });\n"},
+                  {"use.ts", "export function run(till) { return till.add(); }\n"}},
+                 "use.ts:run",
+                 "a.ts:useTill.add",
+                 "candidate"},
         EdgeCase{"a global",
                  {{"a.ts", "export {};\ndeclare global { function make(): number }\n"},
                   {"use.ts", "export function run() { return make(); }\n"}},

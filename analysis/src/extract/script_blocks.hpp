@@ -1,6 +1,7 @@
 // TypeScript and JavaScript: a function, a class or a type is seen in the block it is written in.
-// Where a definition is around it that is the definition's body, and no more to say; in a callback
-// (`describe("a till", () => { function make() {} })`) nothing else says it.
+// Where that is the body of the definition around it there is no more to say; in a callback
+// (`describe("a till", () => { function make() {} })`, `const all = [() => { ... }, () => { ...
+// }]`) nothing else says it.
 #ifndef ULSP_ANALYSIS_SRC_EXTRACT_SCRIPT_BLOCKS_HPP
 #define ULSP_ANALYSIS_SRC_EXTRACT_SCRIPT_BLOCKS_HPP
 

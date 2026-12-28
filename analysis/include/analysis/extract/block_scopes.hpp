@@ -50,7 +50,9 @@ std::vector<std::uint32_t> confined(const FileFacts& facts);
 bool free_method(const FileFacts& facts, std::uint32_t def);
 
 /// TypeScript: `def` is of a block (Defs::block), so no file can import it. Of JavaScript that is
-/// not said: a function in `(function () { ... })()` may be what the file hands on.
+/// not said: a function in `(function () { ... })()` may be what the file hands on. Nor of what is
+/// in the value of a definition, `const useCart = defineStore("cart", () => { function add() {}
+/// })`: that may hand on its `add`.
 bool of_a_block(const FileFacts& facts, std::uint32_t def);
 
 } // namespace ulsp::analysis::extract

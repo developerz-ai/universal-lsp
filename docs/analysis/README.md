@@ -599,8 +599,11 @@ count as changed.
   one a block has for its default is no fact of its file (an editor's jump reads it off the text).
 - **A function, class or type of a TypeScript or JavaScript block** (`extract/script_blocks.cpp`,
   `Defs::block`) is seen in that block, and there before what is outside: `make()` in one callback of
-  `describe` is not the `make` that another callback declares. No other file imports it; of
-  JavaScript that is not said, where a function around the whole file may hand it on. An interface and an alias hide no value: `Api.load()`
+  `describe` is not the `make` that another callback declares, nor is one in a list of functions
+  that of the next (`const all = [() => { ... }, () => { ... }]`). No other file imports it; of
+  JavaScript that is not said, where a function around the whole file may hand it on, nor of what is
+  in a value (`const useCart = defineStore("cart", () => { function add() {} return { add }; })`),
+  which another file may call by a guess. An interface and an alias hide no value: `Api.load()`
   beside a function's `interface Api {}` is of the imported class.
 - **A property's accessors** are methods of its name in TypeScript, JavaScript and Python: a read of
   it is one of the getter, a write one of the setter, of the class that has them before any base.

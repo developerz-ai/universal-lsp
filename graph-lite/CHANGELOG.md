@@ -8,6 +8,20 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.5](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.4...graph-lite-v0.2.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **graph-lite:** a file that cannot be read is an I/O error, not a corrupt file ([d068c8e](https://github.com/developerz-ai/universal-lsp/commit/d068c8e703e419374f75ddee11ee6ac214154470))
+* **graph-lite:** a new file is saved on NFS and FUSE filesystems too ([d068c8e](https://github.com/developerz-ai/universal-lsp/commit/d068c8e703e419374f75ddee11ee6ac214154470))
+
+
+### Performance
+
+* **graph-lite:** path searches stop at the first meeting, and a batch keeps room for late ids only when it has any ([d068c8e](https://github.com/developerz-ai/universal-lsp/commit/d068c8e703e419374f75ddee11ee6ac214154470))
+* **graph-lite:** saving, loading and snapshots share string values instead of copying them ([d068c8e](https://github.com/developerz-ai/universal-lsp/commit/d068c8e703e419374f75ddee11ee6ac214154470))
+
 ## [0.2.4](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.3...graph-lite-v0.2.4) (2026-12-20)
 
 

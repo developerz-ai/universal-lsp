@@ -139,6 +139,7 @@ ref decorate setter @49:11-49:17 in=Square recv=@area
 ref type float @50:27-50:32 in=Square.area
 ref call AttributeError @51:15-51:29 in=Square.area
 ref decorate classmethod @53:6-53:17 in=Square
+ref type Square @54:23-54:29 in=Square.unit
 ref call cls @55:16-55:19 in=Square.unit
 ref decorate staticmethod @57:6-57:18 in=Square
 ref type str @58:21-58:24 in=Square.parse
@@ -226,6 +227,7 @@ import ".kinds" @12:1-12:21 names=*
 constructs.py -calls[resolved]-> constructs.py:Square.unit
 constructs.py -calls[resolved]-> constructs.py:total
 constructs.py -reads[resolved]-> constructs.py:Square
+constructs.py:Matrix -references[resolved]-> constructs.py:Vector
 constructs.py:Square -reads_candidate[heuristic of 2]-> constructs.py:Square.area
 constructs.py:Square -reads_candidate[heuristic of 2]-> constructs.py:Square.area
 constructs.py:Square.__post_init__ -reads[resolved]-> constructs.py:Square.name
@@ -235,10 +237,14 @@ constructs.py:Square.area -reads[resolved]-> constructs.py:Square.side
 constructs.py:Square.name -reads[resolved]-> constructs.py:DEFAULT_NAME
 constructs.py:Square.parse -calls[resolved]-> constructs.py:Square
 constructs.py:Square.parse -references[resolved]-> constructs.py:Square
+constructs.py:Square.unit -references[resolved]-> constructs.py:Square
 constructs.py:Stack -reads[resolved]-> constructs.py:T
+constructs.py:Stack.__init__ -references[resolved]-> constructs.py:T
 constructs.py:Stack.__init__ -writes[resolved]-> constructs.py:Stack.items
 constructs.py:Stack.__len__ -reads[resolved]-> constructs.py:Stack.items
 constructs.py:Stack.get -reads[resolved]-> constructs.py:Stack.items
+constructs.py:Stack.get -references[resolved]-> constructs.py:T
+constructs.py:Stack.get -references[resolved]-> constructs.py:T
 constructs.py:total -calls[resolved]-> constructs.py:total.scaled
 constructs.py:total -reads_candidate[heuristic of 1]-> constructs.py:Square.name
 constructs.py:total -references[resolved]-> constructs.py:Shape

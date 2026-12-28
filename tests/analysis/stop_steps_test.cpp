@@ -71,21 +71,21 @@ TEST(StopSteps, AParseStopsWhereverItIs) {
               0.03);
 }
 
-// The parse and the queries stop when asked. What is made of their matches does not ask, and is
-// 18% of an extraction: as long as a superseded job may still hold its worker.
+// The parse and the queries stop when asked. What is made of their matches does not ask, nor do the
+// types of a file this small, but between the two it is asked. A superseded job may hold its worker
+// for as long as the longer of them: some 0.15 ms a KB in a release build, so over half a second for
+// the largest file that is read (SkipPolicy::max_bytes); the types ask every few ms.
 TEST(StopSteps, AnExtractionStopsWhereverItIs) {
     const std::string text = functions(4'000);
     const auto& language = test::language("javascript");
-    EXPECT_LE(most_after_a_stop([&](const std::stop_token& stop) {
-                  const ulsp::core::ArenaScope scope;
-                  return !extract::extract_file_facts(language, text,
-                                                      {.registry = nullptr,
-                                                       .stop = stop,
-                                                       .scratch = scope.resource(),
-                                                       .skip = {}})
-                              .has_value();
-              }),
-              0.25);
+    const auto most = most_after_a_stop([&](const std::stop_token& stop) {
+        const ulsp::core::ArenaScope scope;
+        return !extract::extract_file_facts(
+                    language, text,
+                    {.registry = nullptr, .stop = stop, .scratch = scope.resource(), .skip = {}})
+                    .has_value();
+    });
+    EXPECT_LE(most, 0.25);
 }
 
 // A query is asked at each match, and by tree-sitter in between: a long table matches nothing.

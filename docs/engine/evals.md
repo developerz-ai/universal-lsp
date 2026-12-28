@@ -310,9 +310,9 @@ What that says to somebody who asks:
   functions of rack it lists five files or fewer, mostly one, where 1.4.0 listed all 40. For a function
   that everything goes through (`Rack::Request`, `Rack::Utils`) it still lists them all.
 - **For django it is the whole suite**, for 58 of the 60, and the answer says so with the reason. The
-  walk to the tests is not at fault. All of them reach the same component of 588 places where a
-  program or a request starts, and 54 of the 56 that lead there do so over guesses alone: `register`,
-  `handle` or `execute` on a value that nothing types. To leave out the rule that a framework may
+  walk to the tests is not at fault. 56 of them reach the same component of 588 places where a
+  program or a request starts, and in 54 of the 58 no proven way leads to any such place, only
+  guesses: `register`, `handle` or `execute` on a value that nothing types. To leave out the rule that a framework may
   start what is reached is no way out: by an estimate on the exported graph the lists would still have
   some 615 files, and lack 9 of 100 tests. **What would shorten them is fewer guesses at those
   names**, which is a matter of types (what `self.handle()` and `site.register()` are called on), not

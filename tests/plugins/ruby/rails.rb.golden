@@ -16,6 +16,8 @@ L72 class OrderMailer
 L73 def paid
 L77 class Checkout
 L84 def pay
+L106 describe "a sale"
+L109 it "is paid"
 
 ## facts
 language ruby
@@ -40,6 +42,12 @@ def class Checkout @77:1-92:4 name@77:7-77:15 sig="class Checkout < ApplicationR
   def method Checkout::payer_address @81:12-81:20 name@81:13-81:20 sig=":address"
   def method Checkout::store_name @82:12-82:17 name@82:13-82:17 vis=private sig=":name"
   def method Checkout::pay @84:3-91:6 name@84:7-84:10 type=::Checkout order() lines() sig="def pay(job, ids)"
+def section customer @96:3-99:6 name@96:12-96:20 type=::Customer sig="factory :customer, aliases: [:client] do"
+def section regular @98:5-98:21 name@98:14-98:21 type=provided:customer() sig="factory :regular"
+def section payer @100:3-102:6 name@100:12-100:17 type=::Shop::Person sig="factory :payer, class: \"Shop::Person\" do"
+def section buyer @104:1-104:39 name@104:13-104:18 type=Shop::Person sig="Fabricator(:buyer, from: Shop::Person)"
+def method payer @107:3-107:46 name@107:8-107:13 type=provided:payer() sig="let(:payer) { create(:payer, name: \"Ada\") }"
+def function is paid @109:3-114:6 name@109:6-109:15 sig="it \"is paid\" do"
 ref constant ActiveRecord @3:27-3:39 in=ApplicationRecord
 ref inherit Base @3:41-3:45 in=ApplicationRecord recv=ActiveRecord
 ref inherit ApplicationRecord @6:18-6:35 in=Customer
@@ -166,6 +174,41 @@ ref call order @89:41-89:46 in=Checkout::pay
 ref call deliver_later @89:48-89:61 in=Checkout::pay recv=? rpath=OrderMailer . with() paid()
 ref call order @90:5-90:10 in=Checkout::pay
 ref call lines @90:11-90:16 in=Checkout::pay recv=order rpath=::Checkout order()
+ref constant FactoryBot @95:1-95:11
+ref call define @95:12-95:18 recv=FactoryBot
+ref call factory @96:3-96:10 in=customer
+ref association Customer @96:12-96:20 in=customer
+ref call orders @97:5-97:11 in=customer
+ref call create @97:15-97:21 in=customer
+ref call order @97:23-97:28 in=customer recv=?provided
+ref call factory @98:5-98:12 in=regular
+ref call factory @100:3-100:10 in=payer
+ref association Person @100:27-100:39 in=payer recv=Shop
+ref call customer @101:5-101:13 in=payer recv=?provided
+ref call Fabricator @104:1-104:11 in=buyer
+ref constant Shop @104:26-104:30 in=buyer
+ref constant Person @104:32-104:38 in=buyer recv=Shop
+ref call describe @106:1-106:9
+ref call let @107:3-107:6 in=payer
+ref call create @107:17-107:23 in=payer
+ref call payer @107:25-107:30 in=payer recv=?provided
+ref call it @109:3-109:5 in=is paid
+ref write sale @110:5-110:9 in=is paid
+ref constant FactoryBot @110:12-110:22 in=is paid
+ref call build @110:23-110:28 in=is paid recv=FactoryBot
+ref call client @110:30-110:36 in=is paid recv=?provided
+ref call lines @111:10-111:15 in=is paid recv=sale rcall=provided:client
+ref call payer @112:5-112:10 in=is paid
+ref call orders @112:11-112:17 in=is paid recv=payer rcall=payer
+ref call create_list @113:5-113:16 in=is paid
+ref call customer @113:18-113:26 in=is paid recv=?provided[]
+test suite "a sale" @106:1-115:4
+test titled "is paid" @109:3-114:6 def=is paid
+test provider "customer" @96:3-99:6 def=customer
+test provider "client" @96:3-99:6 def=customer
+test provider "regular" @98:5-98:21 def=regular
+test provider "payer" @100:3-102:6 def=payer
+test provider "buyer" @104:1-104:39 def=buyer
 literal autoload_root "lib" @49:10-49:22
 literal autoload_ignore "assets" @49:34-49:40
 literal autoload_ignore "tasks" @49:41-49:46
@@ -208,3 +251,12 @@ rails.rb:Person -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Shop::Person -extends[resolved]-> rails.rb:ApplicationRecord
 rails.rb:Shop::Person -type_of[resolved]-> rails.rb:Order
 rails.rb:SyncJob::perform -calls[resolved]-> rails.rb:SyncJob::perform
+rails.rb:buyer -references[resolved]-> rails.rb:Shop
+rails.rb:buyer -references[resolved]-> rails.rb:Shop::Person
+rails.rb:customer -type_of[resolved]-> rails.rb:Customer
+rails.rb:is paid -calls[resolved]-> rails.rb:customer
+rails.rb:is paid -calls[resolved]-> rails.rb:payer
+rails.rb:payer -calls[resolved]-> rails.rb:customer
+rails.rb:payer -calls[resolved]-> rails.rb:payer
+rails.rb:payer -type_of[resolved]-> rails.rb:Shop::Person
+rails.rb:regular -calls[resolved]-> rails.rb:customer

@@ -216,6 +216,7 @@ void Collector::add_refs(FileFacts& f, Interner& intern, const ReceiverRules& re
         // `const { load } = deps` at the top of a file: `load` is a definition, and a member read.
         const auto def = rows.by_name_span.find(key);
         const bool defined = def != rows.by_name_span.end() && !r.delegate &&
+                             r.context != RefContext::association && // `factory :till`, of a Till
                              !(r.key && r.context == RefContext::read) &&
                              !named_by_a_type(rows.kept[def->second]->node);
         if (std::pair{key, r.also} == previous || defined || (local && !local_write)) {

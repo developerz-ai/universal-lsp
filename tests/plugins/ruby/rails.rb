@@ -90,3 +90,26 @@ class Checkout < ApplicationRecord
     order.lines
   end
 end
+
+# A factory of FactoryBot or Fabrication makes an instance of a class, and a test is given it.
+FactoryBot.define do
+  factory :customer, aliases: [:client] do
+    orders { [create(:order)] }
+    factory :regular
+  end
+  factory :payer, class: "Shop::Person" do
+    customer
+  end
+end
+Fabricator(:buyer, from: Shop::Person)
+
+describe "a sale" do
+  let(:payer) { create(:payer, name: "Ada") }
+
+  it "is paid" do
+    sale = FactoryBot.build(:client)
+    sale.lines
+    payer.orders
+    create_list(:customer, 2)
+  end
+end

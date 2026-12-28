@@ -53,6 +53,7 @@ add_library(ulsp_analysis
     src/extract/collector_snippets.cpp
     src/extract/ruby_delegates.cpp
     src/extract/ruby_examples.cpp
+    src/extract/ruby_factories.cpp
     src/extract/ruby_rebinds.cpp
     src/extract/ruby_visibility.cpp
     src/extract/constructors.cpp

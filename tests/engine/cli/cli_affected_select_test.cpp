@@ -187,6 +187,7 @@ TEST_F(CliAffectedSelect, WhatHelpsASuiteReachesItsTests) {
          {"lib/till.rb", "spec/support/till.rb", "spec/factories/tills.rb",
           "spec/fixtures/users.yml", "spec/spec_helper.rb"}) {
         EXPECT_EQ(bounded(changed), "spec/one_spec.rb\n") << changed;
+        EXPECT_EQ(run({"affected", changed}).err, "") << "it helps the tests, and is no program";
     }
 }
 

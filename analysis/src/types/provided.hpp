@@ -7,6 +7,7 @@
 
 #include <tree_sitter/api.h>
 
+#include <span>
 #include <string_view>
 
 namespace ulsp::analysis::types::detail {
@@ -20,6 +21,9 @@ public:
     bool provider(TSNode name) const;
     /// What it fills parameter `name` with, a term no code of this file made, or kNoId.
     TermId fills(TSNode name) const;
+    /// What a call gives that names a provider in its `arguments`: Ruby's `create(:till)` what the
+    /// factory of that name makes. kNoId for any other.
+    TermId asked_for(std::span<const TSNode> arguments) const;
     /// What a provider hands on that is declared as `declared` and yields `yielded` (kNoId: it
     /// yields nothing).
     TermId handed_on(TermId declared, TermId yielded, bool annotated) const;

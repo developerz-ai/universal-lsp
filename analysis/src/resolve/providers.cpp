@@ -1,12 +1,15 @@
 // What a test framework hands a test by name: pytest runs the fixture `store` for `def
 // test_total(store)` and passes what it gives. The plugin says which functions those are
 // (`@provider`), what names one (`@reference.provided`) and which files' are handed to every
-// file below them (`extraction.provider_files`).
+// file below them (`extraction.provider_files`). In Ruby one is a factory: `create(:till)` is given
+// what `factory :till` makes.
 #include "providers.hpp"
 
+#include "analysis/index/symbol_table.hpp"
 #include "closed_sets.hpp"
 #include "paths.hpp"
 #include "records.hpp"
+#include "ruby_lookup.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -83,7 +86,55 @@ std::vector<SymRef> Providers::imported(FileId file, const ProvidedAs& providers
     return found;
 }
 
+Outcome Providers::factory(std::string_view name) {
+    std::vector<SymRef> found;
+    for (const auto each : provided(name).all) {
+        if (found.size() > kCandidateCap) {
+            break; // too many to name, however many more there are
+        }
+        at_.ws_.candidates_examined.step();
+        if (!at_.ruby().unseen_test(each.file)) {
+            found.push_back(each);
+        }
+    }
+    auto o = Outcome::of(std::move(found), Provenance::resolved);
+    // `build(:till)` of a model is a method of its own, most likely.
+    const auto flags = index::path_flags(at_.ws_.files.path(at_.file_));
+    if ((flags & index::symbol_flags::test) == 0 &&
+        std::ranges::none_of(at_.facts_.tests.kind, extract::provides)) {
+        o.demote();
+    }
+    return o.kind == Outcome::Kind::none ? Outcome::park() : o;
+}
+
+std::vector<std::pair<std::uint32_t, Outcome>> Providers::built_on() const {
+    std::vector<std::pair<std::uint32_t, Outcome>> out;
+    const auto& tests = at_.facts_.tests;
+    const auto& ranges = at_.facts_.defs.range;
+    std::vector<std::uint32_t> open;
+    for (std::size_t t = 0; t < tests.size(); ++t) { // in the order they stand in
+        const auto def = tests.def[t];
+        if (!extract::provides(tests.kind[t]) || def == extract::kNone) {
+            continue;
+        }
+        while (!open.empty() && ranges[open.back()].bytes.end <= ranges[def].bytes.begin) {
+            open.pop_back();
+        }
+        if (!open.empty() && open.back() == def) {
+            continue; // by another name
+        }
+        if (!open.empty()) {
+            out.emplace_back(def, Outcome::of({{at_.file_, open.back()}}, Provenance::resolved));
+        }
+        open.push_back(def);
+    }
+    return out;
+}
+
 Outcome Providers::handed(std::string_view name, std::uint32_t enclosing) {
+    if (at_.self_.language == "ruby") {
+        return factory(name);
+    }
     auto& given = provided(name);
     if (given.all.empty()) {
         return Outcome::park(); // the framework's own, or a plugin's
@@ -164,6 +215,9 @@ std::string_view Providers::handed_as(SymRef provider) const {
 }
 
 std::vector<std::pair<std::uint32_t, Outcome>> Providers::to_all() {
+    if (at_.self_.language == "ruby") {
+        return built_on();
+    }
     std::vector<std::pair<std::uint32_t, Outcome>> out;
     if (rules_of(at_.ws_, at_.self_.language).provider_files.empty() ||
         std::ranges::none_of(at_.facts_.tests.kind, extract::runs)) {

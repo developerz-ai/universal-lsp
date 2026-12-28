@@ -323,4 +323,25 @@ TEST(SeveralModules, OfAPowershellListAreEachImported) {
                  "u.ps1 -imports[resolved]-> c.psm1"});
 }
 
+// Taken apart from a list that is one value: which name is whose is not read, so each is a guess
+// (docs/analysis/known-limits.md).
+TEST(SeveralModules, OfAListThatIsTakenApartAreGuesses) {
+    const Files scripts{{"a.js", "export function f() {}\n"}, {"b.js", "export function f() {}\n"}};
+    for (const std::string list : {"[require('./a'), require('./b')]",
+                                   "await Promise.all([import('./a'), import('./b')])"}) {
+        SCOPED_TRACE(list);
+        auto files = scripts;
+        files["u.js"] = "const [a, b] = " + list + ";\nfunction two() { b.f(); }\n";
+        const auto found = edges(files);
+        EXPECT_NE(found.find("u.js -imports[resolved]-> b.js\n"), std::string::npos) << found;
+        EXPECT_EQ(found.find("u.js:two -calls[resolved]"), std::string::npos) << found;
+    }
+    const auto zig =
+        edges({{"a.zig", "pub fn f() void {}\n"},
+               {"b.zig", "pub fn f() void {}\n"},
+               {"u.zig", "const a, const b = .{ @import(\"a.zig\"), @import(\"b.zig\") };\n"
+                         "fn two() void { b.f(); }\n"}});
+    EXPECT_EQ(zig.find("u.zig:two -calls[resolved]"), std::string::npos) << zig;
+}
+
 } // namespace

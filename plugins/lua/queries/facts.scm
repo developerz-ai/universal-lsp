@@ -15,10 +15,10 @@
     arguments: (arguments . (string content: (string_content) @import.source))) @import)
 (variable_declaration
   (assignment_statement
-    (variable_list . name: (identifier) @import.name)
-    (expression_list . value: (function_call
+    (variable_list) @import.names
+    (expression_list value: (function_call
       name: (identifier) @_r (#eq? @_r "require")
-      arguments: (arguments . (string content: (string_content) @import.source)))))) @import
+      arguments: (arguments . (string content: (string_content) @import.source))) @import.part))) @import
 (assignment_statement (variable_list name: (identifier) @name)) @reference.write
 ; `count = 2` with a parameter or local `count` around it writes that, not an outer `count`.
 (assignment_statement (variable_list name: (identifier) @reference.local))

@@ -162,7 +162,12 @@
 //                                         (Elixir's `alias A.B` binds `B`)
 //   @import.part                          a part of a statement: with @import, its
 //                                         names are the statement's; with
-//                                         @import.name, a name it has
+//                                         @import.name, a name it has. Where the statement
+//                                         has several, each is one import
+//   @import.names                         the list that the names stand in, beside the
+//                                         list of the modules, each an @import.part: one
+//                                         has the name at its place (Lua's
+//                                         `local a, b = require("a"), require("b")`)
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star
 //                                         with the path)

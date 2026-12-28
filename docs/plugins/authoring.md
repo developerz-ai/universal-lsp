@@ -297,10 +297,15 @@ These captures say what a shape alone does not:
 - A statement that names several modules: where they are children of the `@import`, or stand each in a
   child of its own (Python's `import a, b as c`, ECMAScript's `const a = require("a"), b =
   require("b")`), each is an import, with the names that its match or its part gives. Where they share
-  one child, a list, put `@import` on each source: Make's `include a.mk b.mk`, Julia's `using A, B`.
+  one child, a list, put `@import` on each source: Make's `include a.mk b.mk`, Julia's `using A, B`;
+  or `@import.part`, if one alone is to be an import that is the whole statement: SCSS's
+  `@import "a", "b"`.
 - `@import.part`: joins an import's names to it when its source stands after them. One pattern
   captures the part with `@import` and `@import.source`, the other the part with `@import.name`;
   the names of a part that no import has are none.
+- `@import.names`: the list that the names stand in, where the modules stand in one of their own:
+  Lua's `local a, b = require("a"), require("b")`. One match for each module, with `@import`, and
+  `@import.part` on the child of its list: its name is the one that has as many commas before it.
 - A `@qualifier` that starts with the language's separator (Ruby `class ::Shop::Store`) is the path from
   the root: the definitions around it are not part of the name.
 - `@reference.inherit` with a `@qualifier`: the base belongs to the type the qualifier names in this

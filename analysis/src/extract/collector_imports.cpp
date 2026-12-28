@@ -157,7 +157,8 @@ static TSNode child_around(TSNode statement, TSNode node) {
 
 // `import a, b`, `const a = require("a"), b = require("b")`: each module stands in a part of the
 // statement, and gets a row of its own with the names of that part. In every other the row is about
-// the whole: what one part has several of are pieces of one string, `"a/#{b}/c"`.
+// the whole: what one part has several of are pieces of one string, `"a/#{b}/c"`. Which node the
+// part is, the query says (@import.part), else it is the child of the statement.
 void Collector::part_imports() {
     const auto statement_of = [](const RawImportPiece& p) { return span_key(p.statement); };
     std::ranges::stable_sort(imports_, {}, statement_of);
@@ -167,21 +168,21 @@ void Collector::part_imports() {
         bool several = false;
         for (; i < imports_.size() && statement_of(imports_[i]) == statement_of(imports_[from]);
              ++i) {
-            auto& p = imports_[i];
-            p.part = p.statement;
+            const auto& p = imports_[i];
             first = ts_node_is_null(first) ? p.of : first;
             several = several || (!ts_node_is_null(p.of) && !ts_node_eq(p.of, first));
         }
-        if (!several) {
-            continue;
-        }
         const auto pieces = std::span(imports_).subspan(from, i - from);
         for (auto& p : pieces) {
-            p.part = child_around(p.statement, ts_node_is_null(p.of) ? first : p.of);
+            if (several && ts_node_is_null(p.part)) {
+                p.part = child_around(p.statement, ts_node_is_null(p.of) ? first : p.of);
+            }
         }
-        std::ranges::stable_sort(
-            pieces, {}, [](const RawImportPiece& p) { return ts_node_start_byte(p.part); });
-        if (ts_node_eq(pieces.front().part, pieces.back().part)) {
+        if (several) {
+            std::ranges::stable_sort(
+                pieces, {}, [](const RawImportPiece& p) { return ts_node_start_byte(p.part); });
+        }
+        if (!several || ts_node_eq(pieces.front().part, pieces.back().part)) {
             for (auto& p : pieces) {
                 p.part = p.statement;
             }
@@ -204,6 +205,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
         bool wildcard = false;
         bool angled = false;
         bool called = false;
+        bool beside = false; // a name stands in no part: the statement is what names this one
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && row_of(imports_[i]) == key; ++i) {
@@ -217,6 +219,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                 called = loads(p.source);
             }
             if (!ts_node_is_null(p.name) && seen.insert(span_key(p.name)).second) {
+                beside = beside || ts_node_start_byte(p.name) < ts_node_start_byte(p.part);
                 f.imports.bound_names.push_back(
                     intern(parse::node_text(p.name, source_, p.name_cut)));
                 f.imports.exported_names.push_back(intern(exported_name(p.name, source_)));
@@ -280,7 +283,7 @@ void Collector::add_imports(FileFacts& f, Interner& intern) {
                     ? visible_span(statement, f.language, python, name.substr(0, name.find('.')))
                     : visible);
         }
-        f.imports.range.push_back(range_of(imports_[i - 1].part));
+        f.imports.range.push_back(range_of(beside ? statement : imports_[i - 1].part));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
                                         first);
